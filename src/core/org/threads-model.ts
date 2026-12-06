@@ -63,12 +63,12 @@ import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
-import { ACK_PLACES, hasThreadNews, readAfter, readsWhatCameBefore, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { ackAnswersOn, ackSeenOf, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackSeenOf, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -82,7 +82,7 @@ import { heldResult, normalizeWordsOver, wordsOverMark, type ThreadWordsOver } f
 import { normalizeFullTold, type ThreadFullTold } from './card-full-told.js';
 import { normalizeAskRead, type AskReadMark } from './ask-read-mark.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
-import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
+import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
@@ -1513,6 +1513,23 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   throw notReacted('closed', last.answer?.at ?? nodeWordAt(t, lastIdx), words, read);
 }
 
+/**
+ * The rule that refuses a node's close of a card he acknowledged (Known: thread-known.ts isKnown, or
+ * one his Acknowledge still covers: ackHoldsResult, as one Walnut placed at work) that still owes him
+ * an answer (thread-answer-ack.ts owesHim), threads_reply_is_card in force. His Acknowledge read what
+ * was on it, never a question of his still without its answer, so neither it (ackHoldsResult) nor
+ * the Known checks of checkClose let the close through (review of 2026-12-06: a settle pass told the
+ * node to close one). His own words asking for the close still close it.
+ */
+function refuseOwedKnownClose(file: ThreadsFile, t: OrgThread, words?: string, unseen?: ReadonlySet<string>, closeAsked?: boolean): void {
+  if (!replyIsCardNow() || (!isKnown(t) && !ackHoldsResult(t))) return;
+  if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
+  const card = cardView(t, sharedAnswers(file.threads), { reply: true });
+  if (!owesHim(card)) return;
+  const open = (card.asks ?? card.waiting)[0]?.messages.at(-1)?.text ?? '';
+  throw new ThreadError('no_answer', 409, `Thread ${t.id}: his question ${JSON.stringify(clip(open, 120))} has no answer yet, though he acknowledged what came before it: give him its answer (the reply with its line) before this closes, or close on his own words asking for it (user_words).`);
+}
+
 /** The shortest quote that names a message of his, unless it is the whole message: a word or two is no quote. */
 const USER_WORDS_MIN = 6;
 const quotes = (text: string, quote: string): boolean => {
@@ -1877,6 +1894,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // A close of what he acknowledged with its result, by a line or the node's own thread_update: his
     // Acknowledge was his reaction (thread-known.ts ackHoldsResult; 2026-11-23, a node refused
     // not_reacted three times on cards he had acknowledged).
+    if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(file, cur, patch.user_words, opts.unseen, opts.closeAsked);
     const ackCovers = ackHoldsResult(cur);
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
     if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, opts.unseen, opts.closeAsked);

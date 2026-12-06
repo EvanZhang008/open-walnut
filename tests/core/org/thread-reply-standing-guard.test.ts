@@ -41,9 +41,8 @@ const BY_HAND: Array<{ what: string; re: RegExp }> = [
  */
 const OWN_ANSWER = [/\.(?:some|filter|find)\(\(?(\w+)\)?\s*=>\s*!\1\.answer\b/, /\.every\(\(?(\w+)\)?\s*=>\s*!!\1\.answer\b/]
 const OWN_ANSWER_READERS: Record<string, string> = {
-  'src/core/org/thread-view.ts': 'cardView `waiting`: through the rule (his words after replyStanding\'s repliedAt); holding words wait with the reply option while the thread owes them (heldOpen)',
+  'src/core/org/thread-view.ts': 'cardView `waiting`: through the rule (his words after replyStanding\'s repliedAt; with the reply option after its summaryRepliedAt, a filed answer read by his messages\' order); holding words wait with the reply option while the thread owes them (heldOpen)',
   'src/core/org/thread-one-reply.ts': 'one reply as one card: every message carries the same filed answer, none read yet; a summary is no filed answer, nor holding words the node still owes (heldOpen)',
-  'src/core/org/thread-answer-ack.ts': 'a stale press closes no card the card still waits on with no answer at all: its `waiting` exchanges, which cardView built through the rule',
   'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict); holding words are a part, which the chat\'s whole reply never replaces',
   'src/core/org/turn-queued.ts': 'whether a thread may hold a message still in a session\'s queue (a filed answer, holding words included, means the CLI took it), so the queues are read at all; not the verdict',
 }
@@ -95,7 +94,7 @@ describe('one rule for "his last message has no reply"', () => {
     const found = FILES.filter((f) => f !== RULE && OWN_ANSWER.some((re) => re.test(code(read(f)))))
     expect(found.filter((f) => !OWN_ANSWER_READERS[f]), 'a new decision from m.answer alone: route it through thread-reply-standing.ts, or list it with why it is another question').toEqual([])
     expect(Object.keys(OWN_ANSWER_READERS).filter((f) => !found.includes(f)), 'listed but no longer reads it: take it off').toEqual([])
-    expect(code(read('src/core/org/thread-view.ts'))).toMatch(/const \{ repliedAt \} = replyStanding\(t\)/)
+    expect(code(read('src/core/org/thread-view.ts'))).toMatch(/const \{ repliedAt, summaryRepliedAt \} = replyStanding\(t\)/)
   })
 
   it('every reader of "still owed" with holding words is listed', () => {

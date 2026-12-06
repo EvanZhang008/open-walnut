@@ -14,7 +14,7 @@ import { readCardTags } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { BARE_HOLD_MAX, answerForHim, cardView, hasUnreadReply, listedAbove, listedForHim, shownToHim, unreadReplyAbove } from '../../../src/core/org/thread-view.js'
 import { threadGroupWhy, threadStateOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
-import { ackAnswersOn, ackLeavesOwed, heldCardAck } from '../../../src/core/org/thread-answer-ack.js'
+import { ackAnswersOn, ackLeavesOwed, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
@@ -114,8 +114,8 @@ describe('read is his Acknowledge on that entry; the question still waits; the r
     const t = thread(f, id)
     const held = cardView(t, undefined, { reply: true }).waiting
     expect(held.map((x) => x.messages[0].id)).toEqual([q])
-    // The card's own key reads them too (heldCardAck).
-    expect(heldCardAck(t)).toEqual([{ id: q, at: t.messages[0].answer!.at }])
+    // The card's own key reads them too (owedCardAck).
+    expect(owedCardAck(t)).toEqual([{ id: q, at: t.messages[0].answer!.at }])
     const acked = ackAnswersOn(t, [{ id: q, at: t.messages[0].answer!.at }], at(5))
     expect(acked.ok).toBe(true)
     if (!acked.ok) return
@@ -141,7 +141,7 @@ describe('read is his Acknowledge on that entry; the question still waits; the r
     const t = thread(f, id)
     const acked = ackAnswersOn(t, [{ id: q, at: t.messages[0].answer!.at }], at(5))
     expect(acked).toMatchObject({ ok: false, code: 'no_answer' })
-    expect(heldCardAck(t)).toEqual([])
+    expect(owedCardAck(t)).toEqual([])
   })
 })
 
@@ -195,7 +195,7 @@ describe('review round 1', () => {
     expect(shownToHim(t, undefined, NOW)).toBe(false)
     expect(threadsForHim([t], NOW)).toEqual([])
     // No answer of his to read: only the node's own words the card draws.
-    expect(heldCardAck(t)?.filter((s) => s.id.startsWith('tm-'))).toEqual([])
+    expect(owedCardAck(t)?.filter((s) => s.id.startsWith('tm-'))).toEqual([])
   })
 
   it('S2: a task\'s thread state (the Board chip) carries the word its card reads', () => {

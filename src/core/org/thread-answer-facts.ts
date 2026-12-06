@@ -84,6 +84,21 @@ export function heldOpen(t: HoldThread, m: WithAnswer): boolean {
 }
 
 /**
+ * When he sent his newest message that has an answer of its own (holding words are none: heldOpen),
+ * '' when none: a message of his sent after it with no answer still waits for its own. Read by his
+ * messages' own times, never by their place in the store (a message filed later with a past time,
+ * thread_file) nor by an answer's time (a question he sent while the turn ran, queued behind it, was
+ * sent before that turn's answer to the one before it was filed; review of 2026-12-06). The ONE
+ * reading of "answered up to where" for the card (thread-view.ts cardView, reply option) and the
+ * sweep (thread-ended.ts hisWordOpen). Pure.
+ */
+export function answeredUpTo(t: HoldThread & { messages: ReadonlyArray<{ at: string; answer?: { interim?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }> }): string {
+  let upTo = '';
+  for (const m of t.messages) if (m.answer && !heldOpen(t, m) && m.at > upTo) upTo = m.at;
+  return upTo;
+}
+
+/**
  * His message still waits for its answer: none under it, or only holding words (heldOpen). The one
  * reading of "it has its answer" for every reader that decides whether something of his is still
  * owed (review round 2, M3). Pure.

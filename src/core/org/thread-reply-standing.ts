@@ -60,6 +60,8 @@ export interface ReplyStanding {
   hisAt: string;
   /** The node's newest reply: an answer filed under a message, or its summary ('' when none). */
   repliedAt: string;
+  /** When the node's summary was written, as a reply ('' when none): what a card reads his later words against (thread-view.ts cardView). */
+  summaryRepliedAt: string;
   /** He wrote after the summary (or there is none, or he wrote it): the node owes a new one. */
   summaryBehind: boolean;
   /** His last message has no reply: no answer filed after it, no summary of the node's written after it. */
@@ -86,7 +88,7 @@ export function replyStanding(t: StandingThread): ReplyStanding {
   const repliedAt = s && s > answeredAt ? s : answeredAt;
   const summaryBehind = !!reached && (!s || s < reached);
   const unanswered = !!reached && summaryBehind && !(answeredAt > reached);
-  return { hisAt, repliedAt, summaryBehind, unanswered };
+  return { hisAt, repliedAt, summaryRepliedAt: s ?? '', summaryBehind, unanswered };
 }
 
 /** His last message on the thread has no reply yet. Pure. */

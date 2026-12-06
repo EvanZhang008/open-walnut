@@ -31,7 +31,7 @@ import { changedForHimAt, hasUnseenAnswer, shownToHim, snoozedNow, watchedNow } 
 import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
 import { ownResult } from './thread-words-over.js';
-import { heldOpen } from './thread-answer-facts.js';
+import { answeredUpTo, heldOpen } from './thread-answer-facts.js';
 
 /** A task's work counts as ended this long after it completed. */
 export const ENDED_MS = 3 * 24 * 3600_000;
@@ -49,10 +49,13 @@ export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
  * read by that result: its own time, when it was the node's own answer.
  */
 export function hisWordOpen(t: OrgThread): boolean {
-  const own = ownResult(t)?.at;
   // Holding words are no answer, whatever the state (thread-answer-facts.ts heldOpen): his question is still open.
-  const answered = [own, ...t.messages.map((m) => (heldOpen(t, m) ? undefined : m.answer?.at))].filter((v): v is string => !!v).sort().pop() ?? '';
-  return t.messages.some((m) => heldOpen(t, m) || (m.at > answered && !isPlainReaction(m.text)));
+  // Filed answers answer his messages up to the newest answered one, by his messages' own times
+  // (answeredUpTo, the card's rule too). A summary the node wrote itself still answers what came
+  // before it (ownResult; a line's routine summary never does).
+  const own = ownResult(t)?.at ?? '';
+  const upTo = answeredUpTo(t);
+  return t.messages.some((m) => heldOpen(t, m) || (!m.answer && m.at > upTo && m.at > own && !isPlainReaction(m.text)));
 }
 
 /**

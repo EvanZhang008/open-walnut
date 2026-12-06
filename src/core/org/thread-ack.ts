@@ -22,7 +22,9 @@ import { ThreadError, updateThread, type OrgThread, type ThreadPatch, type Threa
 import { deliverableLine } from '../task-deliverable.js';
 import { ackOutcome, ackWhy, type AckOutcome, type AckReading, type AckTask } from './thread-ack-outcome.js';
 import { ACK_PLACES, ackHoldsResult, isKnown, KNOWN_CLOSE_MS, knownStep, placedSinceAck, type AckPlace, type AckWaits } from './thread-known.js';
-import { hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watchedNow } from './thread-view.js';
+import { cardView, hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watchedNow } from './thread-view.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
+import { owesHim } from './thread-answer-ack.js';
 
 export type { AckWaits } from './thread-known.js';
 
@@ -249,12 +251,29 @@ export interface KnownSettled {
 const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
   (a ?? []).length === (b ?? []).length && (a ?? []).every((x, i) => x === b![i]);
 
+/** Walnut's line when it keeps an acknowledged card that still owes him an answer at work (placed `working` in state too: the reply clock times it). */
+export const OWED_WHY = 'your question on it has no answer yet';
+
 /** A step as it is written: `place` resolved by the rule to where it goes (show when it would close with news on it). */
-type Settle = { step: 'rewait' | 'tell' | 'show' | 'close' } | { step: 'place'; to: AckPlace; why: string };
+type Settle = { step: 'rewait' | 'tell' | 'show' | 'close' } | { step: 'place'; to: AckPlace; why: string; owed?: true };
+
+/**
+ * A question of his on `t` has no answer yet (threads_reply_is_card in force, thread-answer-ack.ts
+ * owesHim): Walnut never closes the card and never tells the node "nothing on it is open"
+ * (ackDoneLine), and nothing on it is timed here; it places the card at work, state `working` too,
+ * so it leaves Acknowledged and the ordinary reply clock reminds the node of his question (review of
+ * 2026-12-06). Off, as before. The switch is read as the rest of the owes rule reads it
+ * (replyIsCardNow: threads-store.ts, threads-model.ts refuseOwedKnownClose). Pure.
+ */
+function owedNow(t: OrgThread, shared: ReadonlySet<string>): boolean {
+  return replyIsCardNow() && owesHim(cardView(t, shared, { reply: true }));
+}
 
 /** What `step` writes on `t` now, given the open tasks; null for none and wait. Pure. */
 function settleOf(t: OrgThread, step: ReturnType<typeof knownStep>, openTasks: ReadonlyMap<string, AckTask>, now: number, shared: ReadonlySet<string>): Settle | null {
   if (step === 'none' || step === 'wait') return null;
+  const owed = (): boolean => owedNow(t, shared);
+  if (step === 'close' || step === 'tell') return owed() ? null : { step };
   if (step !== 'place') return { step };
   const r = ackOutcome(t, openTasks);
   if (r.outcome !== 'closed') return { step: 'place', to: r.outcome, why: ackWhy(r) };
@@ -262,6 +281,7 @@ function settleOf(t: OrgThread, step: ReturnType<typeof knownStep>, openTasks: R
   // He watches or snoozed it: it stays in his hands, waiting, and settles as Walnut's waiting one does.
   if (watchedNow(t)) return { step: 'place', to: 'waiting', why: 'nothing on it is open; you watch it' };
   if (snoozedNow(t, now)) return { step: 'place', to: 'waiting', why: 'nothing on it is open; you snoozed it' };
+  if (owed()) return { step: 'place', to: 'working', why: OWED_WHY, owed: true };
   return { step: 'place', to: 'closed', why: ackWhy(r) };
 }
 
@@ -286,10 +306,11 @@ export async function settleKnown(acked: ReadonlyArray<KnownOnNode>, openTasks: 
   const same = (a: Settle | null, b: Settle): boolean => !!a && a.step === b.step && (a.step !== 'place' || (b.step === 'place' && a.to === b.to));
   for (const { node, threads, all } of acked) {
     const steps = new Map<string, { want: Settle; tasks?: string[] }>();
+    const shared = sharedAnswers(all ?? threads);
     for (const t of threads) {
       const want = settleNow(t, all ?? threads);
       if (want) steps.set(t.id, { want, ...(t.tasks ? { tasks: t.tasks } : {}) });
-      const due = dueAt(t, want, now);
+      const due = dueAt(t, want, now, shared);
       if (Number.isFinite(due) && (out.nextAt === undefined || due < out.nextAt)) out.nextAt = due;
     }
     if (!steps.size) continue;
@@ -321,13 +342,16 @@ export async function settleKnown(acked: ReadonlyArray<KnownOnNode>, openTasks: 
   return out;
 }
 
-/** When `t` is next due: the end of its time in Acknowledged, or KNOWN_CLOSE_MS after its waits ended (NaN: nothing timed). */
-function dueAt(t: OrgThread, want: Settle | null, now: number): number {
+/**
+ * When `t` is next due: the end of its time in Acknowledged, or KNOWN_CLOSE_MS after its waits ended
+ * (NaN: nothing timed, as for one placed at work that still owes him an answer: owedNow).
+ */
+function dueAt(t: OrgThread, want: Settle | null, now: number, shared: ReadonlySet<string>): number {
   if (want?.step === 'tell') return now + KNOWN_CLOSE_MS;
   if (want || !isKnown(t)) return NaN;
   const placed = placedSinceAck(t);
   if (!placed) return Date.parse(t.ackedAt!) + KNOWN_CLOSE_MS;
-  if (placed.by !== 'walnut' || !t.ackDone) return NaN;
+  if (placed.by !== 'walnut' || !t.ackDone || owedNow(t, shared)) return NaN;
   // He watches it: it waits on his unwatch (a change event), never on a clock; snoozed, on its date too.
   if (watchedNow(t)) return NaN;
   const due = Date.parse(t.ackDone) + KNOWN_CLOSE_MS;
@@ -342,6 +366,7 @@ function settled(t: OrgThread, s: Settle, at: string): OrgThread {
   if (s.step === 'tell') return { ...t, ackDone: at };
   if (s.step === 'rewait') { const { ackDone: _d, ...rest } = t; return rest; }
   if (s.step === 'show') return { ...t, state: 'answered', updatedAt: at, by: 'agent' };
-  if (s.step === 'place') return ackPlace(t, s.to, 'walnut', s.why, at);
+  // An owed card goes to work for real: out of Acknowledged, its state the node's, on the reply clock.
+  if (s.step === 'place') return s.owed ? { ...ackPlace(t, s.to, 'walnut', s.why, at), state: 'working' } : ackPlace(t, s.to, 'walnut', s.why, at);
   return ackPlace(t, 'closed', 'walnut', CLOSED_WHY, at);
 }

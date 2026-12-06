@@ -141,6 +141,32 @@ function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean, 
   };
 }
 
+/**
+ * The boxes by time (byTime), but a question of his still waiting is drawn after the box of his message
+ * before it, never above that one's answer. A question he sent while the turn ran, queued behind it,
+ * was sent before that turn's answer to the one before it was filed, and its box jumped above that
+ * answer the moment it was filed (2026-12-06). Each box keeps its own `at`; only the order moves. Pure.
+ */
+function byTimeWaitingAfter<M extends ViewMessage>(open: CardBox<M>[], exchanges: readonly ThreadExchange<M>[]): CardBox<M>[] {
+  const order = new Map(exchanges.map((ex, i) => [keyOf(ex), i] as const));
+  const sortAt = new Map<CardBox<M>, string>();
+  for (const b of open) {
+    const mine = order.get(b.key);
+    if (b.kind !== 'waiting' || mine === undefined) continue;
+    const before = open.filter((o) => o !== b && (order.get(o.key) ?? Infinity) < mine).map((o) => o.at).filter(Boolean).sort().pop();
+    if (before && before > b.at) sortAt.set(b, before);
+  }
+  if (!sortAt.size) return byTime(open);
+  // Moved to the time of the box before it, it goes after that box: on the same time, in his messages' order.
+  const at = (b: CardBox<M>): string => sortAt.get(b) ?? b.at;
+  const place = (b: CardBox<M>): number => order.get(b.key) ?? Infinity;
+  return open.map((b, i) => ({ b, i })).sort((p, q) => {
+    const x = at(p.b), y = at(q.b);
+    if (x && y && x !== y) return x.localeCompare(y);
+    return (sortAt.has(p.b) || sortAt.has(q.b)) && place(p.b) !== place(q.b) ? place(p.b) - place(q.b) : p.i - q.i;
+  }).map(({ b }) => b);
+}
+
 /** The card's boxes. Pure. */
 export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<M> {
   const open: CardBox<M>[] = [];
@@ -207,7 +233,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   const updates = [...(x.history ?? [])].filter((h) => h.text.trim() && h.text.trim() !== skip)
     .sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : a.at ? -1 : b.at ? 1 : 0));
   const box = (h: EarlierUpdate, ack: CardBox<M>['ack']): CardBox<M> => ({ key: h.key, ackId: ack?.id ?? h.key, kind: 'update', history: true, messages: [], text: h.text.trim(), at: h.at ?? '', ack, ...(h.under ? { before: h.under } : {}), ...(h.unread ? { unread: true as const } : {}) });
-  let opened = byTime(open);
+  let opened = byTimeWaitingAfter(open, x.exchanges);
   const folded: EarlierUpdate[] = [];
   for (const h of updates) {
     if (!h.ack) { folded.push(h); continue; }

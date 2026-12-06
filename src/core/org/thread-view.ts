@@ -22,7 +22,7 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, mayHaveHost, replyDescription, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
-import { asksAnswer, heldOpen, holdReplaced, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
+import { answeredUpTo, asksAnswer, heldOpen, holdReplaced, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
 import { readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
@@ -468,9 +468,14 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   // With the reply option a holding part is never an unread answer, open or not (isInterim).
   const unread = (described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared)).filter((x) => !(opts.reply && isInterim(x)));
   // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts),
-  // and with the reply option every message of his whose answer is only a holding part.
-  const { repliedAt } = replyStanding(t);
-  const after = exchanges.slice(lastSaid + 1).filter((x) => !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt));
+  // and with the reply option every message of his whose answer is only a holding part. With the
+  // reply option filed answers answer his messages up to his newest answered one, by his messages'
+  // own times (thread-answer-facts.ts answeredUpTo, the sweep's rule too), never by their place in the
+  // store nor by when an answer was filed; only the summary is read by its time (review of 2026-12-06).
+  const { repliedAt, summaryRepliedAt } = replyStanding(t);
+  const since = opts.reply ? summaryRepliedAt : repliedAt;
+  const upTo = opts.reply ? answeredUpTo(t) : '';
+  const after = (opts.reply ? exchanges : exchanges.slice(lastSaid + 1)).filter((x) => !x.answer && !x.opener && x.messages.some((m) => m.at > upTo && reachedAt(m) > since));
   const waiting = opts.reply ? exchanges.filter((x) => holds(x) || after.includes(x)) : after;
   let summary: SummaryLine<M>;
   const at = described?.at ? { at: described.at } : {};

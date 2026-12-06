@@ -17,7 +17,7 @@ import { cardView, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { doneKind } from '../../../src/core/org/thread-done-kind.js'
 import { settleVerdict } from '../../../src/core/org/thread-settle.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
-import { ackAnswersOn, ackClosesCard, heldCardAck } from '../../../src/core/org/thread-answer-ack.js'
+import { ackAnswersOn, ackClosesCard, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
@@ -168,12 +168,12 @@ describe('M3: a held question is owed whatever the card\'s state', () => {
 
   it('his Acknowledge reads the answers drawn and leaves the card open', () => {
     const { t } = caseS()
-    const seen = heldCardAck(t)
+    const seen = owedCardAck(t)
     expect(seen?.map((s) => s.id)).toEqual([t.messages[1].id])
     const acked = ackAnswersOn(t, seen!, at(12))
     expect(acked.ok && acked.last).toBe(false)
     expect(ackClosesCard(t, acked)).toBe(false)
-    // Without a held question his Acknowledge goes on as before (heldCardAck answers null).
-    expect(heldCardAck({ ...t, messages: t.messages.slice(1) })).toBeNull()
+    // Without a held question his Acknowledge goes on as before (owedCardAck answers null).
+    expect(owedCardAck({ ...t, messages: t.messages.slice(1) })).toBeNull()
   })
 })

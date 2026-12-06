@@ -73,8 +73,6 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/reply-part.ts > turnMessages': 'the writer: the messages a turn answers',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
   'src/core/org/thread-answered-check.ts > answerOne': 'the answered check: which messages a found answer goes under',
-  'src/core/org/thread-answer-ack.ts > ackAnswersOn': 'whether the Acknowledge leaves his question owed (the card goes back to work): each answer it reads asks ackAnswerOn',
-  'src/core/org/thread-answer-ack.ts > nodeEntriesAck': 'whether reading a node entry alone leaves his question owed (the card goes back to work), as ackAnswersOn',
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
   'src/core/org/thread-done-kind.ts > doneKind': 'a card that owes an answer never reads finished',
   'src/core/org/thread-done-kind.ts > owesAnswer': 'the node still owes his question its answer',
@@ -110,7 +108,7 @@ const SIGHT = [
   'src/core/org/thread-view.ts > forHimInList',
   'src/core/org/thread-groups.ts > threadGroupWhy',
   'src/core/org/thread-answer-ack.ts > ackAnswerOn',
-  'src/core/org/thread-answer-ack.ts > heldCardAck',
+  'src/core/org/thread-answer-ack.ts > cardSeenOf',
   'web/src/components/org/thread-reply-entries.tsx > ThreadReplyEntries',
   'web/src/components/org/PoppedThreadCard.tsx > PoppedThreadCard',
 ]
@@ -191,6 +189,7 @@ const NOT_GATE: Record<string, string> = {
   'src/core/org/thread-ack.ts > withAwaits': 'what holds a card he acknowledged, written on it for its line',
   'src/core/org/thread-ack.ts > dueAt': 'when the 10-minute rule places a card he acknowledged',
   'src/core/org/threads-store.ts > patchThread': 'the writer of his and the node\'s moves',
+  'src/core/org/threads-model.ts > refuseOwedKnownClose': 'refuses a node\'s close of a card he acknowledged that still owes him an answer: a write check, never what he sees',
   'web/src/components/org/thread-triage.ts > ackAwaitsPlace': 'Pending triage takes only cards out of his view (OrgThreads.tsx: never one listed for him, so never one with an unread reply)',
   'web/src/components/org/OrgThreads.tsx > knownHere': 'the gate\'s shape; its one caller (ThreadCard) qualifies it by hasUnreadReply',
 }

@@ -38,7 +38,7 @@ function reported(over: Partial<OrgThread> = {}): OrgThread {
 describe('his last message answered by a summary written after it (the reported shape)', () => {
   it('is answered, and no message counts as having no answer', () => {
     const t = reported()
-    expect(replyStanding(t)).toEqual({ hisAt: iso(0), repliedAt: iso(4 * HOUR), summaryBehind: false, unanswered: false })
+    expect(replyStanding(t)).toEqual({ hisAt: iso(0), repliedAt: iso(4 * HOUR), summaryRepliedAt: iso(4 * HOUR), summaryBehind: false, unanswered: false })
     expect(hisLastUnanswered(t)).toBe(false)
     expect(summaryBehindHim(t)).toBe(false)
     expect(messagesAwaitingReply(t)).toBe(0)

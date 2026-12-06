@@ -96,6 +96,7 @@ import { Answer, CardWords } from './thread-card-text';
 import { AskedIn, DecisionChoices, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept } from './thread-card-boxes-model';
+import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
@@ -266,9 +267,13 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const holding = useMemo(() => (replyCard && !asked && !held && !known ? card.waiting.filter(isInterim) : []), [card, replyCard, asked, held, known]);
   const drawn = entries.length > 0 || holding.length > 0;
   // What the card's Acknowledge sends: with a question on holding words, the answers drawn (an entry of
-  // his message among them), so the card stays; else every entry when there are several, or the close.
+  // his message among them), so the card stays; with a question of his that has no answer yet (the
+  // card owes him one, owesHim), every entry drawn, so the card stays as the server keeps it (never
+  // drawn closed and back); else every entry when there are several, or the close.
+  const owes = replyCard && !asked && !held && !known && owesHim(card);
   const ackPatch: OrgThreadPatch | null = holding.length
     ? (entries.some((e) => e.ackId) ? { ack_answers: entries.map(ackSeenOfEntry) } : null)
+    : owes ? (entries.length ? { ack_answers: entries.map(ackSeenOfEntry) } : null)
     : entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' };
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
   const cardAck = !needs && !choice && !closed && !letter && !known && showsAcknowledge(t) && !!ackPatch;

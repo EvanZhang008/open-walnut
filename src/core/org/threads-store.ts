@@ -27,8 +27,8 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
-import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ackSeenOf, heldCardAck } from './thread-answer-ack.js';
-import { sharedAnswers } from './thread-view.js';
+import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
+import { cardView, sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
@@ -633,32 +633,39 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
 /**
  * `rest` with its acknowledged answers (ack_answer, ack_answers) turned into `close: 'acked'` when
  * they are the last unread entries of an answered thread (his Acknowledge of the card); one the thread does not answer, or one
- * filed anew since he saw it, is refused here (only when none of them can be read).
+ * filed anew since he saw it, is refused here (only when none of them can be read). Read before the
+ * lock, so the write decides again from the card as it is then (thread-answer-ack.ts ackPatchNow):
+ * the close, and the card back to working while it still owes him an answer.
  */
-async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string): Promise<void> {
+async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string): Promise<AckPlan | null> {
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
   const seen = ackSeenOf(rest);
-  if (!cur || !seen) return;
+  if (!cur || !seen) return null;
   const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads));
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
-  if (ackClosesCard(cur, acked) && !rest.close) {
-    delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked';
-  } else if (replyIsCardNow() && ackLeavesOwed(cur, acked) && !rest.close && rest.state === undefined) {
-    // Only a question of his on holding words is left: the node owes him, so the card is worked on again.
-    rest.state = 'working';
-  }
+  const fields = { ...(rest.ack_answer !== undefined ? { ack_answer: rest.ack_answer } : {}), ...(rest.ack_answer_at !== undefined ? { ack_answer_at: rest.ack_answer_at } : {}), ...(rest.ack_answers !== undefined ? { ack_answers: rest.ack_answers } : {}) };
+  const closes = ackClosesCard(cur, acked) && !rest.close;
+  if (closes) { delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked'; }
+  return { seen, fields, closes };
 }
 
-/** His `close: "acked"` on a card with a held question: the answers it draws, read, and no close (heldCardAck). */
-async function heldAckKeepsCard(taskId: string, id: string, rest: ThreadPatch): Promise<void> {
+/**
+ * His `close: "acked"` on a card that still owes him an answer: the answers it draws, read, and no
+ * close (owedCardAck). On one that owes him nothing: what the card drew when he pressed, for the
+ * write to decide again under its lock (thread-answer-ack.ts cardCloseNow); null when nothing is left to decide.
+ */
+async function owedAckKeepsCard(taskId: string, id: string, rest: ThreadPatch): Promise<AckSeen[] | null> {
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
-  const seen = cur && !cur.closed ? heldCardAck(cur, sharedAnswers(file.threads)) : null;
-  if (!seen) return;
-  if (!seen.length) throw new ThreadError('no_answer', 409, `Thread ${id} has a question of his with only holding words so far and no answer of the node to acknowledge: it stays open until the node answers it, or he closes it.`);
+  if (!cur || cur.closed) return null;
+  const shared = sharedAnswers(file.threads);
+  const seen = owedCardAck(cur, shared);
+  if (!seen) return cardSeenOf(cardView(cur, shared, { reply: true }));
+  if (!seen.length) throw new ThreadError('no_answer', 409, `Thread ${id} has a question of his still waiting for its answer (none yet, or only holding words) and no answer of the node to acknowledge: it stays open until the node answers it, or he closes it.`);
   delete rest.close;
   rest.ack_answers = [...(rest.ack_answers ?? []), ...seen];
+  return null;
 }
 
 /**
@@ -679,12 +686,12 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const placing = ackMod && (place !== undefined || placeWhy !== undefined) ? ackMod.checkPlace(by, place, placeWhy, rest) : null;
   // Placed in Closed: its close, with every close check (his pin, a reply on its way, nothing unseen).
   if (placing?.to === 'closed') rest.close = 'acked';
-  // threads_reply_is_card: his Acknowledge of a card that still holds a question of his on holding
-  // words reads the answers it draws and leaves it open (thread-answer-ack.ts heldCardAck, review round 3, M3).
-  if (by === 'human' && rest.close === 'acked' && replyIsCardNow()) await heldAckKeepsCard(taskId, id, rest);
+  // threads_reply_is_card: his Acknowledge of a card that still owes him an answer reads the answers
+  // it draws and leaves it open (thread-answer-ack.ts owedCardAck, owesHim; review round 3, M3).
+  const pressSeen = by === 'human' && rest.close === 'acked' && replyIsCardNow() ? await owedAckKeepsCard(taskId, id, rest) : null;
   // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
   // Acknowledge of the card, through that path below (and a node's, through every close check).
-  if (rest.ack_answer !== undefined || rest.ack_answers !== undefined) await ackLastIsClose(taskId, id, rest, at);
+  const ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined ? await ackLastIsClose(taskId, id, rest, at) : null;
   let owner: ThreadAskOwner | null | undefined;
   if (ownerId !== undefined) {
     if (typeof ownerId !== 'string') throw new ThreadError('bad_input', 400, 'ask_owner must be a task id, or "" to take it off.');
@@ -751,13 +758,17 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
     const before = cur.threads.find((t) => t.id === id);
+    // His answers read, or his Acknowledge of the whole card, decided again from the card as it is
+    // now (thread-answer-ack.ts ackPatchNow, cardCloseNow): a question of his filed since keeps it open.
+    const acking = ackPlan ? ackPatchNow(before, sharedAnswers(cur.threads), rest, ackPlan, at, replyIsCardNow())
+      : pressSeen ? cardCloseNow(before, sharedAnswers(cur.threads), rest, pressSeen, at) : { patch: rest, closes: true };
     // He knows where it stands: it goes to Acknowledged and the node decides where it goes (thread-known.ts).
     // Acknowledged already by now (a double click, or the node just placed it): his ack closes it.
-    if (ack && ackOpen && before && !before.closed && !ack.isKnown(before)) held.reading = ack.ackOutcome(before, ackOpen);
+    if (ack && acking.closes && ackOpen && before && !before.closed && !ack.isKnown(before)) held.reading = ack.ackOutcome(before, ackOpen);
     // His words that close it, filed on another thread, go under it first (carryHisWords): no card of their own stays behind.
     if (carryLang && closeAsked !== false) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(rest).length || !before ? updateThread(cur, id, rest, by, at, source, unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : undefined) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : undefined) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);

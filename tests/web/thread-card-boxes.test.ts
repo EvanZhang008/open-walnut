@@ -334,11 +334,11 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     expect(slot.box).toMatchObject({ key: q1.id, ackId: q1.id, kind: 'waiting', messages: [q1] })
     expect(slot.own).toBeNull()
     expect(slot.box && 'split' in slot ? slot.split : null).toMatchObject({ of: open[0], rest: { key: q2.id, ackId: q2.id, kind: 'waiting', messages: [q2], ack: null } })
-    // The stored answer leaves the same two keys: the answer in the box keyed by the first, the second
-    // in a waiting box keyed by itself (behind Earlier until the next turn takes it: the card's own rule).
+    // The stored answer leaves the same two keys in the same order: the answer in the box keyed by the
+    // first, the second still waiting for its answer in an open box keyed by itself, after it (it was
+    // sent before that answer was filed, and the card still owes it: thread-answer-ack.ts owesHim).
     const after = boxes({ ...t, messages: [{ ...q1, answer: { text: 'Twelve trays.', at: at(1), part: true } } as M, q2] })
-    expect(after.open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'answer']])
-    expect([...after.open, ...after.earlier].map((b) => [b.key, b.kind])).toContainEqual([q2.id, 'waiting'])
+    expect(after.open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'answer'], [q2.id, 'waiting']])
     // The newest still the one (today's rule, or the server says nothing waits): no split.
     const whole = liveSlotOf(open, open, answeredByLive(t as never)!.m as M)
     expect(whole).toEqual({ box: open[0], own: null })
