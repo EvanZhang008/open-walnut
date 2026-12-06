@@ -1450,22 +1450,29 @@ function switchWhenCaughtUp(x: Ctx, label: string, seen: Extract<CaughtUp, { ok:
  * once that record ran out, only the holder's grant (client.ts `behind`). Without that grant the leader ran on two
  * witnesses of three from then on: the 2026-11-26 standby-behind red, caused by trial-fails and seen only in
  * standby-behind, three scenarios later. Checked here, the scenario that leaves a witness behind is the one that fails.
+ * Each witness's record must also be newer than the one it held when the scenario ended (record numbers only grow,
+ * permit/client.ts): the leader still renews. A record from before (2026-12-05: machine-b's server died of SIGBUS
+ * right after its switch, and its boot record #9 stayed on every witness through three more scenarios) is no proof
+ * the leader runs.
  */
 export async function everyWitnessHoldsLeader(x: { c: Checks; w: RemoteWorld; roles: Roles }, scenario: string, walnutId: string): Promise<void> {
   const { c, w, roles } = x
   const L = roles.leader
   const ids = w.witnessIds
   const read = () => Promise.all(ids.map((id) => recordAt(w.witnessRoot[id]!, walnutId, id)))
+  // What each witness held when the scenario ended: the record that proves the leader runs on comes after it.
+  const atEnd = await read()
+  const renewed = (held: Held[]) => held.every((h, i) => !!h && h.number > (atEnd[i]?.number ?? -1))
   const same = (held: Held[]) => held.every((h) => h?.holder === L.id && h.kind !== 'handover' && h.nonce === held[0]?.nonce)
-    && Math.max(...held.map((h) => h!.number)) - Math.min(...held.map((h) => h!.number)) <= 1
+    && Math.max(...held.map((h) => h!.number)) - Math.min(...held.map((h) => h!.number)) <= 1 && renewed(held)
   // A witness back with a live record of another process of the leader (a restart, a failed trial) takes the grant only
   // once that record ran out there: up to its hold, then a renew round or two.
   const params = await readPermitParams(L)
   const within = witnessHoldMs(params) + 2 * params.renewEveryMs + 10_000
   const ok = await waitFor(`every witness to hold ${L.id}`, async () => same(await read()), within, 1_000).then(() => true).catch(() => false)
   const held = await read()
-  c.add(`${scenario}: afterwards every witness holds ${L.id}'s own record (one process, within ${(within / 1000).toFixed(0)} s)`, ok,
-    held.map((h, i) => `${ids[i]} #${h?.number} ${h?.kind} of ${h?.holder} by ${h?.by}/${h?.nonce}`).join('; '))
+  c.add(`${scenario}: afterwards every witness holds ${L.id}'s own record, renewed after the scenario's end (one process, within ${(within / 1000).toFixed(0)} s)`, ok,
+    held.map((h, i) => `${ids[i]} #${h?.number} ${h?.kind} of ${h?.holder} by ${h?.by}/${h?.nonce} (#${atEnd[i]?.number ?? 'none'} at the end)`).join('; '))
 }
 
 /**
