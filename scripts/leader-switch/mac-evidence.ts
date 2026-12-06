@@ -55,6 +55,34 @@ const SPOTLIGHT_WORKER = /^com\.apple\.mdworker\.shared\.[0-9A-F]{8}(?:-[0-9A-F]
 export const stableLaunchctl = (list: string): string => list.split('\n').filter((l) => !SPOTLIGHT_WORKER.test((l.split('\t').pop() ?? '').trim())).join('\n')
 
 /**
+ * launchd before and after, by job label: a label that came or went (but the Spotlight workers above) is a change; a job that kept
+ * its label but whose pid or last exit status changed is the system running its own job (run 312589, 2026-12-06: com.apple.iCloudHelper
+ * went from pid 87175 to "-", an Apple agent ending on its own) and is listed only. A job the run installed or removed has a new or a
+ * missing label, which this still sees.
+ */
+export function compareLaunchctl(before: string, after: string): { ok: boolean; added: string[]; removed: string[]; restarted: string[] } {
+  const jobs = (list: string) => {
+    const m = new Map<string, string>()
+    for (const l of stableLaunchctl(list).split('\n')) {
+      const t = l.replace(/\r$/, '')
+      if (!t.trim()) continue
+      const f = t.split('\t')
+      const label = (f.length >= 3 ? f.slice(2).join('\t') : t).trim()
+      // `launchctl list`'s own header line, when the gate's sort keeps it.
+      if (label === 'Label' && f[0] === 'PID') continue
+      m.set(label, `${f[0] ?? ''}\t${f[1] ?? ''}`)
+    }
+    return m
+  }
+  const b = jobs(before)
+  const a = jobs(after)
+  const added = [...a.keys()].filter((k) => !b.has(k)).sort()
+  const removed = [...b.keys()].filter((k) => !a.has(k)).sort()
+  const restarted = [...a.keys()].filter((k) => b.has(k) && b.get(k) !== a.get(k)).sort().map((k) => `${k} (${b.get(k)!.replace('\t', ' ')} -> ${a.get(k)!.replace('\t', ' ')})`)
+  return { ok: added.length === 0 && removed.length === 0, added, removed, restarted }
+}
+
+/**
  * sandbox-denials.sh's counts (C2). Passes only when the run's own processes (the pid list, and their followed children) were denied
  * nothing, and the self test's own denials of S5 were seen in the same log (else the log reading saw nothing the sandbox surely
  * denied, and a 0 would mean nothing). The denials of a run-shaped process the pid list does not hold, on the production's paths or
@@ -116,9 +144,11 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
   else add('mac: the production processes are the same before and after', false, `${v.why.slice(0, 3).join(' | ') || v.lines.slice(0, 3).join(' | ')}`)
 
-  const lb = stableLaunchctl(before.launchctl)
-  const la = stableLaunchctl(after.launchctl)
-  add('mac: launchd holds nothing new (launchctl list and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go)', lb === la && before.launchAgents === after.launchAgents, lb === la ? (before.launchAgents === after.launchAgents ? 'the same' : 'LaunchAgents changed') : 'launchctl list changed')
+  const lc = compareLaunchctl(before.launchctl, after.launchctl)
+  const agentsSame = before.launchAgents === after.launchAgents
+  const lcWhat = [...lc.added.map((l) => `new: ${l}`), ...lc.removed.map((l) => `gone: ${l}`)]
+  add('mac: launchd holds nothing new (the jobs of launchctl list, by label, and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go)', lc.ok && agentsSame,
+    !lc.ok ? `launchctl list changed: ${lcWhat.slice(0, 4).join(' | ')}` : !agentsSame ? 'LaunchAgents changed' : lc.restarted.length ? `the same jobs; pid or status changed (the system's own, listed only): ${lc.restarted.slice(0, 4).join(' | ')}` : 'the same')
 
   // The production's ports: still held as before; none of the run's tunnel ports is left listening.
   const portOf = (a: string) => Number(a.slice(a.lastIndexOf(':') + 1))

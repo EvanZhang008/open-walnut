@@ -12,19 +12,26 @@ const NOT_UP = '(?!.*/\\.\\.(?:/|$))'
 /**
  * The files the Mac's own land and deploy pipeline writes in the account's cache, a known source of every land that runs there (the
  * run 082512 list was 50 of them, all of these):
- *   ~/.cache/walnut-cloud/{land,deploy,follow,gate}/   the tool `walnut-cloud`: the log of a land (`land/pick.log`, `land/landed.tsv`),
- *                       the deploy and follow logs, the gate's work; a tool outside this repo (docs/reference/testing-pipeline.md
- *                       names its land, deep and live verbs), its own folders only: not `~/.cache/walnut-cloud/tmp`, not any other
- *                       folder of ~/.cache, and not the land's checkout `land/push-repo` (written-since.sh counts it: PIPELINE_CHECKOUT);
+ *   ~/.cache/walnut-cloud/{land,deploy,follow,gate,deep,queue,tmp,link,link-relay}/   the tool `walnut-cloud`: the log of a land
+ *                       (`land/pick.log`, `land/landed.tsv`), the deploy and follow logs, the gate's work, the deep test's log
+ *                       (`deep/run.log`), its queue's takes (`queue/take.*`), its scratch (`tmp/wc.*`), and its host link to clouddev
+ *                       (`link/<host>.relay`; `link-relay/{alive,calls.log,lock/pid,out/<call>.json}`, the relay its queue runner asks
+ *                       through: ~/walnut-dev/bin/link.sh LINK_RELAY_DIR); a tool outside this repo (docs/reference/testing-pipeline.md
+ *                       names its land, deep and live verbs), these folders only (run 312589, 2026-12-06, wrote all of them in 4
+ *                       minutes beside a land): not a new folder of it, not any other folder of ~/.cache, and not the land's checkout
+ *                       `land/push-repo` (written-since.sh counts it: PIPELINE_CHECKOUT);
  *   ~/.cache/open-walnut/tsc-done/<40 hex>  the record of a web/ type check on an exact commit (this repo's scripts/lib/tsc-done.sh,
  *                       `pending/<40 hex>` the mark while it runs): a file named after a commit, nothing else.
  * Nothing of the run's own root and nothing under ~/.open-walnut is ever matched. The run's own processes cannot write any of these
  * (the sandbox denies ~/.cache/walnut-cloud and ~/.cache/open-walnut: mac-sandbox.ts denyFolders), so they are the pipeline's.
  */
+/** The folders of ~/.cache/walnut-cloud the pipeline writes (each as a pattern alternative; `land/` is separate, for its checkout). */
+export const PIPELINE_FOLDERS: readonly string[] = ['deploy/', 'follow/', 'gate/', 'deep/', 'queue/', 'tmp/', 'link/', 'link-relay/']
+
 export function macPipelinePatterns(home: string): RegExp[] {
   const h = escRe(home.replace(/\/+$/, ''))
   return [
-    new RegExp(`^${NOT_UP}${h}/\\.cache/walnut-cloud/(?:land/(?!push-repo(?:/|$))|deploy/|follow/|gate/).+$`),
+    new RegExp(`^${NOT_UP}${h}/\\.cache/walnut-cloud/(?:land/(?!push-repo(?:/|$))|${PIPELINE_FOLDERS.join('|')}).+$`),
     new RegExp(`^${h}/\\.cache/open-walnut/tsc-done/(?:pending/)?[0-9a-f]{40}$`),
   ]
 }

@@ -136,6 +136,14 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       expect(c.ok).toBe(true)
       expect(c.detail).toBe('7 known file(s)')
     })
+    it('the pipeline folders run 312589 wrote beside a land (deep test, queue, scratch, host link and its relay) are known', () => {
+      // The 12 pipeline paths of that run's written-since.txt, as they were (only the account name changed).
+      const c = wrote([`f ${H}/.cache/walnut-cloud/deep/run.log`, `f ${H}/.cache/walnut-cloud/follow/round`, `f ${H}/.cache/walnut-cloud/gate/main-red.stamp`,
+        `f ${H}/.cache/walnut-cloud/gate/slots/17/pid`, `f ${H}/.cache/walnut-cloud/link-relay/alive`, `f ${H}/.cache/walnut-cloud/link-relay/calls.log`,
+        `f ${H}/.cache/walnut-cloud/link-relay/lock/pid`, `f ${H}/.cache/walnut-cloud/link/clouddev.relay`, `f ${H}/.cache/walnut-cloud/queue/take.Nj9Mh7`,
+        `f ${H}/.cache/walnut-cloud/tmp/wc.2wHKJ0`, `o ${H}/.cache/walnut-cloud/link-relay/out/r-1796527282-6342-21934815.json`.replace(/^o /, 'f '), `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
+      expect(c).toMatchObject({ ok: true, detail: '12 known file(s)' })
+    })
     it('the script\'s count of the land\'s checkout is known beside the land\'s own log, and says how many were counted', () => {
       const c = wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 311`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
       expect(c).toMatchObject({ ok: true, detail: '1 known file(s), the land\'s checkout counted (311 file(s))' })
@@ -149,7 +157,9 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       expect(wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 3`, `f ${H}/.cache/walnut-cloud/land/pick.log`, `written-since: ${H}/.cache/walnut-cloud/land/push-repo timed out after 60 s: the count of ${H}/.cache/walnut-cloud/land/push-repo is partial`].join('\n')).ok).toBe(false)
     })
     it.each([
-      ['another folder of ~/.cache/walnut-cloud', `f ${H}/.cache/walnut-cloud/tmp/x`],
+      ['another folder of ~/.cache/walnut-cloud', `f ${H}/.cache/walnut-cloud/other/x`],
+      ['a file right in ~/.cache/walnut-cloud', `f ${H}/.cache/walnut-cloud/x`],
+      ['a folder whose name only starts like the link relay\'s', `f ${H}/.cache/walnut-cloud/link-relayx/x`],
       ['another cache folder', `f ${H}/.cache/other/x`],
       ['a file of tsc-done that is not a commit\'s record', `f ${H}/.cache/open-walnut/tsc-done/notes.txt`],
       ['a path that climbs out of the pipeline folder', `f ${H}/.cache/walnut-cloud/land/../../../.ssh/id`],
@@ -249,6 +259,18 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       ['a lookalike that is not com.apple', '9\t0\tcom.evil.mdworker.shared.06000000-0200-0000-0000-000000000000'],
     ])('red: %s is a change', (_n, line) => { expect(lc(base, `${base}\n${line}`).ok).toBe(false) })
     it('red: the plain com.apple.mdworker.shared job gone is a change', () => { expect(lc(base, base.replace('-\t0\tcom.apple.mdworker.shared\n', '')).ok).toBe(false) })
+    it('a job that kept its label but whose pid or status changed is the system\'s own (run 312589: com.apple.iCloudHelper ended), listed only', () => {
+      const c = lc(`${base}\n87175\t0\tcom.apple.iCloudHelper`, `${base}\n-\t0\tcom.apple.iCloudHelper`)
+      expect(c.ok).toBe(true)
+      expect(c.detail).toMatch(/com\.apple\.iCloudHelper \(87175 0 -> - 0\)/)
+      expect(lc(`${base}\n-\t0\tcom.apple.x`, `${base}\n-\t78\tcom.apple.x`).ok).toBe(true)
+    })
+    it('red: a job that is gone, and one that is new, are named', () => {
+      const gone = lc(`${base}\n87175\t0\tcom.apple.iCloudHelper`, base)
+      expect(gone.ok).toBe(false)
+      expect(gone.detail).toMatch(/gone: com\.apple\.iCloudHelper/)
+      expect(lc(base, `${base}\n-\t0\tcom.rehearsal.y`).detail).toMatch(/new: com\.rehearsal\.y/)
+    })
   })
 })
 
