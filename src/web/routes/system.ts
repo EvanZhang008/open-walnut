@@ -13,6 +13,9 @@ import { isFollower } from '../../core/server-role.js'
 import { validateBearerCredential } from '../middleware/auth.js'
 import { createDesktopUpdateCache, EMPTY_DESKTOP_UPDATE, type DesktopUpdateAnswer } from './desktop-update-cache.js'
 import { getBuildInfo } from '../../lib/build-info.js'
+import { buildWithWebCommit, servedBundleNow } from '../web-swap-marker.js'
+import { getWebAssetsReport } from './config.js'
+import { webWindowBundles } from '../ws/handler.js'
 import { memoryReport, writeHeapSnapshot } from '../../core/observability/memory-ledger.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { withoutOwnRows } from '../../core/hosts/this-machine-row.js'
@@ -31,6 +34,13 @@ async function maySeeHealthDetail(authHeader: string | undefined): Promise<boole
   if (!authHeader?.startsWith('Bearer ')) return false
   const cred = await validateBearerCredential(authHeader.slice(7))
   return !!cred && cred.kind !== 'machine'
+}
+
+/** The person's open web windows (those that report their bundle): on `served`, and on any other. */
+export function webWindowsOn(served: string, byBundle: Map<string, number> = webWindowBundles()): { bundle: string; current: number; older: number } {
+  let current = 0, older = 0
+  for (const [b, n] of byBundle) { if (b === served) current += n; else older += n }
+  return { bundle: served, current, older }
 }
 
 // GET /api/system/health — liveness always; daemon + credential detail only for
@@ -54,7 +64,18 @@ async function systemHealth(req: Request, res: Response): Promise<void> {
 
   // Build response with optional daemons field. `build` (commit + branch) stays
   // on the detailed view: an anonymous cloud caller gets liveness only.
-  const response: Record<string, unknown> = { ...health, build: getBuildInfo() }
+  // build.webCommit is the commit of the web app served, the same as /api/config's: a deploy that
+  // changed only the web app swaps it under this server and leaves build.commit as it was
+  // (2026-12-06: a lead read build.commit here, judged a web change not live, and told the user so).
+  // webWindows: the person's open web windows on the bundle served now (read off index.html: the
+  // server's own copy lags a swap by up to 60 s), and on an older one.
+  const web = getWebAssetsReport()
+  const served = (await servedBundleNow(web?.staticDir)) ?? web?.bundle ?? null
+  const response: Record<string, unknown> = {
+    ...health,
+    build: await buildWithWebCommit(getBuildInfo(), web?.staticDir),
+    ...(served ? { webWindows: webWindowsOn(served) } : {}),
+  }
 
   try {
     const config = await getConfig()

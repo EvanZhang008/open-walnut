@@ -93,16 +93,35 @@ function errorBackoffMs(consecutiveErrors: number): number {
  * shared cron-jobs.json with prod — each side blind-wrote its stale snapshot,
  * flapping jobs back to a due state and re-firing a daily job ~19× in a day.
  * All locked sections here are short (load + mutate + persist), so holding
- * the file lock for their duration is safe.
+ * the file lock for their duration is safe. The one section without the file
+ * lock (lockedInProcess) writes nothing: quiet trigger checks on a kept store.
  */
 export async function locked<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
+  return await inProcessSection(state, () => withFileLock(state.deps.storePath, fn));
+}
+
+/**
+ * The in-process half of `locked` alone: in order with every other op of this process, but with no
+ * file lock. For a section that only reads the files and changes memory; one that writes takes the
+ * file lock itself first (trigger-check-batch.ts).
+ */
+export async function lockedInProcess<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
+  return await inProcessSection(state, fn);
+}
+
+/** The file half of `locked`, taken inside a `lockedInProcess` section that must write after all. */
+export async function withStoreFileLock<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
+  return await withFileLock(state.deps.storePath, fn);
+}
+
+async function inProcessSection<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
   const prev = state.op;
   state.lockSeq = (state.lockSeq ?? 0) + 1;
   let resolve!: () => void;
   state.op = new Promise<void>((r) => { resolve = r; });
   await prev.catch(() => {});
   try {
-    return await withFileLock(state.deps.storePath, fn);
+    return await fn();
   } catch (err) {
     // The op may have changed the store in memory and never written it: read the files again.
     forgetDiskStamp(state);

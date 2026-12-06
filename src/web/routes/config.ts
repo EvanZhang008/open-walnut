@@ -68,7 +68,7 @@ import { backupEncrypted } from '../../core/backup/repo-mode.js'
 import type { BackupConfig } from '../../core/backup/types.js'
 import { getSelfRepairStatus } from '../../core/self-repair/walnut-source.js'
 import { getBuildInfo } from '../../lib/build-info.js'
-import { swappedWebCommit } from '../web-swap-marker.js'
+import { buildWithWebCommit } from '../web-swap-marker.js'
 import { permissionsApplicable } from '../../core/permissions/applicable.js'
 import { ownPlatform } from '../../core/own-machine.js'
 import { withoutCloudBoxHost } from '../../core/hosts/cloud-box-host.js'
@@ -149,7 +149,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // build.webCommit: the commit of the web app it serves, newer than build.commit after a deploy
     // that swapped only the web app under this server (web-swap-marker.ts).
     const buildInfo = getBuildInfo()
-    const build = { ...buildInfo, webCommit: (await swappedWebCommit(webAssets?.staticDir)) ?? buildInfo.commit ?? null }
+    const build = await buildWithWebCommit(buildInfo, webAssets?.staticDir)
     // The injected cloud box row is not a Settings host (nothing to edit, and a
     // save must never write it back): Settings sees config.yaml's hosts only.
     const hosts = withoutCloudBoxHost(config.hosts)

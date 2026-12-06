@@ -18,6 +18,7 @@ import { forgetFinalAnswer, noteFinalAnswer } from '../../core/hosts/repeat-answ
 import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
 import { requestOrigin } from './request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { RUN_ID_FIELDS } from '../../providers/host-exec-run-id.js'
 
 export const HANDLED_FAILURE_HEADER = 'x-walnut-handled-failure'
 
@@ -99,10 +100,11 @@ function requestPrint(body: unknown): string {
  * The mark for a host route's refusal (host_exec, host_mcp_call, host_http, host_copy). Three kinds:
  *  - an answer whose own place counts its repeats (an unknown job or copy: `data.repeats`, above);
  *  - a 429 "no slot free, nothing ran" for an op call that was already refused that way. A busy
- *    call is asked again under its own op id (`x-walnut-op-id`): the host's gateway resends it
+ *    call is asked again under its own op id (`x-walnut-op-id`), or under its own run id when it
+ *    has one and so no op id (busyCallName): the host's gateway resends it
  *    every few seconds until its time runs out (gateway-core.ts busyRelayAgainMs). 2026-11-23: the
  *    land link relay's runs on clouddev filled its task's four places for ten minutes, and eight
- *    waiting calls logged 92 warn lines until the log-spike alarm rang. A busy call with no op id,
+ *    waiting calls logged 92 warn lines until the log-spike alarm rang. A busy call with neither id,
  *    and any other 429, stays a warn each: a slot may be free next time, so a new call is not the
  *    same answer;
  *  - any other refusal (may_prompt, makes_sound, cwd_missing, a grant refusal...): Walnut decided it
@@ -125,9 +127,9 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
     return
   }
   if (err.code === 'busy' || err.status === 429) {
-    const opId = req.headers['x-walnut-op-id']
-    if (err.code !== 'busy' || typeof opId !== 'string' || !opId) return
-    if (noteFinalAnswer(`busy\u0000${req.method} ${req.path}\u0000${opId.slice(0, 80)}`) > 0) markRepeatAnswer(res)
+    const call = err.code === 'busy' ? busyCallName(req) : null
+    if (!call) return
+    if (noteFinalAnswer(`busy\u0000${req.method} ${req.path}\u0000${call}`) > 0) markRepeatAnswer(res)
     return
   }
   const repeats = noteFinalAnswer(`refusal\u0000${req.method} ${req.path}\u0000${callerOf(req)}\u0000${err.code}\u0000${requestPrint(req.body)}`)
@@ -135,6 +137,23 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
 }
 
 type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown> }
+
+/**
+ * What a busy call's resends share: its op id, else the run id its caller gave it (`job_id`). A
+ * host_exec under its own job_id goes with no op id (executor.ts ownRunId, since 2026-12-05), so
+ * keyed on the op id alone each resend was a first refusal again: 2026-12-06 two such calls the
+ * land link relay sent to clouddev logged 39 warn lines in three minutes and rang the log-spike alarm.
+ */
+function busyCallName(req: HostCallRequest): string | null {
+  const opId = req.headers['x-walnut-op-id']
+  if (typeof opId === 'string' && opId) return `op\u0000${opId.slice(0, 80)}`
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {}
+  for (const f of RUN_ID_FIELDS) {
+    const id = body[f]
+    if (typeof id === 'string' && id) return `run\u0000${f}\u0000${id.slice(0, 80)}`
+  }
+  return null
+}
 
 /** The host a host call names: the route's `:host`, else its body's `host`, else its path (a copy names no one host). */
 function hostOfCall(req: HostCallRequest): string {

@@ -49,6 +49,7 @@
  * the drift, `StaleBuildPill` shows a "Walnut updated · Reload", and
  * `reloadForUpgrade()` is the reload they asked for.
  */
+import { runningBundleId } from './running-bundle';
 import { log } from '@/utils/log';
 import { beaconFlush } from '@/utils/browser-logger';
 import { listUnsavedWork, type UnsavedScope } from '@/utils/unsaved-work';
@@ -204,14 +205,7 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
 
 // ── Stale-tab upgrade (bundle drift, reload only while hidden) ──
 
-/** The entry bundle a document is running, read off its own <script> tag. */
-export function runningBundleId(doc: Document = document): string | null {
-  for (const s of Array.from(doc.scripts)) {
-    const m = /assets\/index-([A-Za-z0-9_-]+)\.js/.exec(s.src ?? '');
-    if (m) return m[1];
-  }
-  return null;
-}
+export { runningBundleId };
 
 // ── The "this tab is stale" store (what the pill renders) ──
 

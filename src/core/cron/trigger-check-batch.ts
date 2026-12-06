@@ -12,13 +12,23 @@
  * The order of the lock's queue holds: a check joins the batch only while no other op has queued
  * behind it, and never once it started. So an add, an edit or a list waits behind at most one
  * batch of checks that queued before it, whatever the rate of checks.
+ *
+ * A batch of quiet checks whose record can wait for the routine write takes no file lock at all:
+ * it holds only this process's place in the order, reads the files' stamps (and the files, when
+ * another writer changed them) and records in memory; the routine write takes the lock and drops
+ * the lines when the files changed meanwhile (trigger-apply.ts flushRoutineChecks). 2026-12-06,
+ * the Mac: checks came about 35 a minute on an idle filesystem, each its own lock cycle, and the
+ * lock directory's create, files and removal were 22% of every file event the machine made, which
+ * macOS's file event daemon keeps while one of its subscribers lags (it grew past 10 GB). A batch
+ * whose record must be written at once (an error, a notice, a disable) puts its records back and
+ * runs again under the file lock, on what the files hold then.
  */
 
 import type { TriggerCheckedEvent } from '../../providers/trigger-check-core.js';
 import type { CronEvent, CronJob, CronServiceState } from './types.js';
 import type { TriggerCheckedApplied } from './trigger-apply.js';
-import { ensureLoaded, persist } from './store.js';
-import { emit, locked, replayGuardOf } from './timer.js';
+import { diskStampOf, ensureLoaded, keepsStore, persist } from './store.js';
+import { emit, lockedInProcess, replayGuardOf, withStoreFileLock } from './timer.js';
 
 /** What recording one check did in memory, and how soon the files must carry it. */
 export interface CheckRecord {
@@ -34,6 +44,10 @@ export interface CheckBatchDeps {
   record: (state: CronServiceState, event: TriggerCheckedEvent) => CheckRecord;
   /** The write of checks that may wait (trigger-apply.ts persistRecord). */
   routineWrite: (state: CronServiceState) => Promise<void>;
+  /** routineWrite only arms the shared write (no write now): quiet checks need no file lock. */
+  routineWaits: (state: CronServiceState) => boolean;
+  /** Arm the shared write, never write (trigger-apply.ts persistRoutineCheck). */
+  armRoutineWrite: (state: CronServiceState) => void;
 }
 
 interface Pending {
@@ -60,7 +74,7 @@ export function recordCheckBatched(state: CronServiceState, event: TriggerChecke
     }
     const next: Batch = { seq: 0, items: [{ event, resolve, reject }] };
     open.set(state, next);
-    const run = locked(state, async () => {
+    const run = lockedInProcess(state, async () => {
       // Started: a check from here on goes in the next batch.
       if (open.get(state) === next) open.delete(state);
       return await recordAll(state, next.items.map((p) => p.event), deps);
@@ -81,13 +95,47 @@ export function recordCheckBatched(state: CronServiceState, event: TriggerChecke
 }
 
 /**
- * One locked section for the batch. A check whose recording throws gets that error and leaves its
- * job as it found it (the others still write); a write that fails fails them all, as it would one.
+ * One section for the batch. A check whose recording throws gets that error and leaves its job as
+ * it found it (the others still write); a write that fails fails them all, as it would one.
  */
 async function recordAll(state: CronServiceState, events: TriggerCheckedEvent[], deps: CheckBatchDeps): Promise<Array<TriggerCheckedApplied | Error>> {
-  await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+  // Without the file lock only on the store as kept: a reload that reads the files may write them
+  // (a migration, a relabel), and reads the two files as one pair only under the lock.
+  if (events.every((e) => e.outcome === 'quiet') && deps.routineWaits(state) && keepsStore(state, await diskStampOf(state))) {
+    state.keptAt = Date.now();
+    const pass = recordEach(state, events, deps);
+    if (!pass.now) {
+      // Armed, never written here, even if the engine stopped meanwhile: the write takes the lock.
+      if (pass.routine) deps.armRoutineWrite(state);
+      for (const evt of pass.toSend) emit(state, evt);
+      return pass.results;
+    }
+    // One of them must be written now: put them all back and record them under the file lock.
+    pass.undo();
+  }
+  return await withStoreFileLock(state, async () => {
+    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+    const pass = recordEach(state, events, deps);
+    if (pass.now) await persist(state);
+    else if (pass.routine) await deps.routineWrite(state);
+    for (const evt of pass.toSend) emit(state, evt);
+    return pass.results;
+  });
+}
+
+interface Pass {
+  results: Array<TriggerCheckedApplied | Error>;
+  toSend: CronEvent[];
+  now: boolean;
+  routine: boolean;
+  /** Puts every job this pass changed back as it found it. */
+  undo: () => void;
+}
+
+function recordEach(state: CronServiceState, events: TriggerCheckedEvent[], deps: CheckBatchDeps): Pass {
   const results: Array<TriggerCheckedApplied | Error> = [];
   const toSend: CronEvent[] = [];
+  const undos: Array<() => void> = [];
   let now = false;
   let routine = false;
   for (const event of events) {
@@ -95,6 +143,7 @@ async function recordAll(state: CronServiceState, events: TriggerCheckedEvent[],
     const undo = job ? snapshot(state, job) : undefined;
     try {
       const rec = deps.record(state, event);
+      if (undo) undos.push(undo);
       results.push(rec.result);
       toSend.push(...rec.events);
       if (rec.write === 'now') now = true;
@@ -104,10 +153,8 @@ async function recordAll(state: CronServiceState, events: TriggerCheckedEvent[],
       results.push(err instanceof Error ? err : new Error(String(err)));
     }
   }
-  if (now) await persist(state);
-  else if (routine) await deps.routineWrite(state);
-  for (const evt of toSend) emit(state, evt);
-  return results;
+  // Latest first: each snapshot is the job as the check before it left it.
+  return { results, toSend, now, routine, undo: () => { for (const u of undos.reverse()) u(); } };
 }
 
 /** Puts the job (same object, so events already gathered see it) and its replay guard back. */
