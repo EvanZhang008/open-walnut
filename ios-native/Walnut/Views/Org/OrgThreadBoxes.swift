@@ -223,6 +223,11 @@ enum OrgThreadBoxes {
             }
             if e.kind == .opener {
                 drawn.insert("opener")
+                // On a decision card, a first post that is its question is the decision box (samewords).
+                if x.decision && decision == nil && e.described {
+                    decision = Box(key: "decision", kind: .decision, messages: [], text: e.text, at: e.at)
+                    continue
+                }
                 var b = Box(key: "opener", kind: .opener, messages: [], text: e.text, at: e.at)
                 if !x.closed { b.ack = OrgThreadAckSeen(id: "opener", at: e.at) }
                 open.append(b)

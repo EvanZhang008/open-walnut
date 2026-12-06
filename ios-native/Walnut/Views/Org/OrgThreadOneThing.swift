@@ -59,9 +59,11 @@ extension OrgThreadEntries {
     /// How far apart a summary and the answer it is may be written (server HOST_MS).
     static let hostSeconds: TimeInterval = 60
 
-    /// Some answer was written with the summary, so it may have a host (server mayHaveHost). Pure.
+    /// Some answer, or the node's first post, was written with the summary, so it may have a host
+    /// (server mayHaveHost). Pure.
     static func mayHaveHost(_ t: OrgThread) -> Bool {
         guard let at = summaryAt(t), let when = WalnutTask.parseISO(at) else { return false }
+        if let o = t.opener, let w = WalnutTask.parseISO(o.at), abs(w.timeIntervalSince(when)) <= hostSeconds { return true }
         return t.messages.contains { m in
             guard let a = m.answer, let w = WalnutTask.parseISO(a.at) else { return false }
             return abs(w.timeIntervalSince(when)) <= hostSeconds
@@ -70,12 +72,19 @@ extension OrgThreadEntries {
 
     /// The exchange whose answer the stored summary is, the newest such under any message of his,
     /// written within `hostSeconds` of it (server summaryHost). A cut answer (an older server's list
-    /// read) names it by its head, as `answerIsDescription` reads one. Pure.
+    /// read) names it by its head, as `answerIsDescription` reads one. The node's first post is a
+    /// host too when its very words are the summary (2026-12-06, samewords: a decision card whose
+    /// first post is its question): no reply's part, no cut head. Pure.
     static func summaryHost(_ t: OrgThread, _ xs: [OrgThreadModel.Exchange], shared: Set<String> = [], sharedToo: Bool = false) -> OrgThreadModel.Exchange? {
         let stored = splitEarlier(descriptionOf(t)).head
         guard !stored.isEmpty, let at = summaryAt(t), let when = WalnutTask.parseISO(at) else { return nil }
         let isReply = t.replyIs == "reply"
         for x in xs.reversed() {
+            if let o = x.opener, x.answer == nil {
+                guard let w = WalnutTask.parseISO(o.at), abs(w.timeIntervalSince(when)) <= hostSeconds else { continue }
+                if answerIsDescription(o.text, stored, isReply: false) { return x }
+                continue
+            }
             guard let a = x.answer, !a.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             if !sharedToo && x.messages.contains(where: { shared.contains($0.id) }) { continue }
             guard let w = WalnutTask.parseISO(a.at), abs(w.timeIntervalSince(when)) <= hostSeconds else { continue }

@@ -339,7 +339,8 @@ enum OrgThreadEntries {
         var out: [Entry] = []
         for e in xs {
             if e.known || (e.answer == nil && e.opener == nil) || isInterim(e) { continue }
-            if let o = e.opener { out.append(Entry(key: "opener", kind: .opener, exchange: e, text: o.text, at: o.at)); continue }
+            // A first post that is the summary carries it (`described`): the description draws no entry of its own.
+            if let o = e.opener { out.append(Entry(key: "opener", kind: .opener, exchange: e, text: o.text, at: o.at, described: host?.id == e.id)); continue }
             guard let answer = e.answer else { continue }
             let isHost = host.map { $0.id == e.id } ?? false
             // A whole reply that spoke for another thread too: never this card's words, unless the description is its part.
