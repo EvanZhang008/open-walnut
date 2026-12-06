@@ -29,7 +29,7 @@
 import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
-import { readCardTurn, turnPairsRow, turnReplyTexts, turnTextOutsidePairs, withTurnParts } from '../../lib/card-turn.js';
+import { readCardTurn, turnJoinsRow, turnPairsRow, turnReplyTexts, turnTextOutsidePairs, withTurnParts } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
 import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready, turnLinesNow } from './reply-card-decision.js';
@@ -203,7 +203,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   let cards: CardTag[] = [];
   let error: string | undefined;
   let answered: CardRefusal[] = [];
-  let pairsRow: ReturnType<typeof turnPairsRow> = {};
+  let pairsRow: ReturnType<typeof turnPairsRow> & ReturnType<typeof turnJoinsRow> = {};
   try {
     const { isFollower } = await import('../server-role.js');
     const { replyTagOn } = await import('./reply-card-switch.js');
@@ -224,9 +224,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     const nowFile = await store.readThreads(task.id);
-    // threads_reply_is_card: a thread two messages speak for has the turn's words for it, over every message's
-    // lines named as the threads are now (turnLinesNow), the newest whole within the cap (lib/card-turn.ts withTurnParts).
+    // threads_reply_is_card: a thread two messages speak for has the turn's words, over lines named as threads are now (lib/card-turn.ts withTurnParts).
     const readsNow = turnLinesNow(nowFile, reads);
+    pairsRow = { ...pairsRow, ...turnJoinsRow(readsNow) };
     const joined = (cs: readonly CardTag[]) => (replyIsCardNow() ? withTurnParts(cs, readsNow, { max: REPLY_PART_MAX }) : [...cs]);
     const saidNow = cardsNowRead(nowFile, read.cards);
     const said = joined(saidNow.cards);
@@ -273,7 +273,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       // `late`: the session's status question went on before this write ended, so it never named these (status-thread-carded.ts).
       const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.questionWentOn ? { late: input.questionWentOn } : {}), ...(input.now !== undefined ? { now: input.now } : {}) });
       answered = refusalsAnswered(told);
-      // `named`: every thread the lines named, written or not (`applied` holds only those that changed); `pairs`, `inline`, `unclosed`: the turn's openings (lib/card-turn.ts turnPairsRow).
+      // `named`: every thread the lines named, written or not (`applied` holds only those that changed); `pairs`, `inline`, `unclosed`: the turn's openings (lib/card-turn.ts turnPairsRow); `joined`: its joins' counts (turnJoinsRow).
       // threads_card_stream: the pages' live words of this turn wait for this (turn-cards-read.ts).
       if (cardStreamNow()) noteTurnCardsRead(task.id, sessionId);
       if (cards.length || error || pairsRow.unclosed) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))], ...pairsRow, ...(unwritten.length ? { unwritten } : {}), ...(error ? { error } : {}) });

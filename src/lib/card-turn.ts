@@ -29,11 +29,11 @@ export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: 
  *  - a later message's words for a thread whose earlier words were a result (a line in answered,
  *    done or needs) are ADDED below them, in the order written;
  *  - they REPLACE the earlier words when those were holding words (a line in working, waiting or
- *    pending: the interim message before the tool calls), or an earlier piece they rewrite, in its
- *    place, the others kept in order. A rewrite says everything of substance the earlier piece said:
- *    each of its sentences and lines is found again in the later words (rewrites); one that is not
- *    means an addition, and both stay (review 1206 r1, M2: a long head both messages shared, a quote,
- *    a code block or a table, outweighed the one line that was the answer);
+ *    pending: the interim message before the tool calls), or an earlier piece they repeat, in its
+ *    place, the others kept in order. They repeat it when each of its sentences and lines is, whole,
+ *    one of theirs (rewrites); anything else is an addition, and both stay (review 1206 r1, M2: a
+ *    long head both messages shared outweighed the one line that was the answer; r2, M3: a short
+ *    answer read as like a parallel addition);
  *  - a later line with no words changes no words (review r5, F2); across turns nothing joins;
  *  - over the card's cap (`max`), the newest words stay whole and the oldest lose their end (F3).
  * The one rule for every reader of a turn's words for a card: the turn-end write (turnWordsOf, via
@@ -49,64 +49,38 @@ export interface TurnPiece { words: string; held: boolean }
 
 /** A line in these states keeps the work open: its words are holding words, which later words replace. */
 export const HOLDING_STATES: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
-/**
- * A sentence or line of the earlier words is found again in the later ones when at least this share
- * of its pieces is there (one changed number or word in a sentence still reads as the same sentence).
- * A piece is 8 characters, or 2 in a sentence mostly of CJK characters (each one carries about what
- * four letters do, so 8 of them span a clause and one changed word took most of them). Chosen on the
- * review's cases, ten kinds of rewrite and the 24 real turns: see tests/lib/card-turn-join.test.ts.
- */
-export const UNIT_FOUND = 0.6;
-const GRAM = 8;
-const GRAM_CJK = 2;
-const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/gu;
-
-/** The pieces of `n` characters of `s`, its white space taken out. Pure. */
-function grams(s: string, n = GRAM): Set<string> {
-  const flat = s.replace(/\s+/gu, '');
-  const out = new Set<string>();
-  for (let i = 0; i + n <= flat.length; i++) out.add(flat.slice(i, i + n));
-  return out;
-}
-
-/** The share (0 to 1) of `earlier`'s 8-character pieces found again in `later`; 0 when `earlier` has none. Pure. */
-export function rewriteShare(earlier: string, later: string): number {
-  const a = grams(earlier);
-  if (!a.size) return 0;
-  const b = grams(later);
-  let n = 0;
-  for (const g of a) if (b.has(g)) n++;
-  return n / a.size;
-}
-
 /** The sentences and lines of `text`: each line, cut after a sentence's end (. ! ? ; and their CJK forms). Pure. */
 export function unitsOf(text: string): string[] {
   return text.split('\n').flatMap((l) => l.split(/(?<=[.!?;])\s+|(?<=[\u3002\uff01\uff1f\uff1b])/u)).map((u) => u.trim()).filter(Boolean);
 }
 
 /**
- * The share (0 to 1) of `earlier`'s sentences and lines found again in `later` (UNIT_FOUND of each
- * one's pieces, or the whole of one too short to have any); 1 for nothing to find. Pure.
+ * A unit as two are compared: white space collapsed, case folded, leading list or quote marks
+ * ("- ", "* ", "1. ", ">") and trailing punctuation dropped. Pure.
  */
-export function rewriteCover(earlier: string, later: string): number {
-  const units = unitsOf(earlier);
-  if (!units.length) return 1;
-  const flatLater = later.replace(/\s+/gu, '');
-  const inLater = new Map<number, Set<string>>();
-  let found = 0;
-  for (const u of units) {
-    const flat = u.replace(/\s+/gu, '');
-    const n = (flat.match(CJK)?.length ?? 0) * 2 > flat.length ? GRAM_CJK : GRAM;
-    const g = grams(flat, n);
-    if (!inLater.has(n)) inLater.set(n, grams(later, n));
-    const b = inLater.get(n)!;
-    if (g.size ? [...g].filter((x) => b.has(x)).length / g.size >= UNIT_FOUND : flatLater.includes(flat)) found++;
-  }
-  return found / units.length;
+export function unitKey(unit: string): string {
+  return unit.replace(/\s+/gu, ' ').trim().toLowerCase()
+    .replace(/^(?:>\s*|[*+\-\u2022]\s+|\d+[.)]\s+)+/u, '')
+    .replace(/[\s.,!?;:\u3002\uff01\uff1f\uff1b\uff0c\u3001\uff1a]+$/u, '');
 }
 
-/** `later` rewrites `earlier`: every sentence and line of it is found again (rewriteCover 1). Pure. */
-export const rewrites = (earlier: string, later: string): boolean => rewriteCover(earlier, later) === 1;
+/** How many of `earlier`'s units are, whole, also units of `later` (unitKey): counts only, for the log. Pure. */
+export function unitsRepeated(earlier: string, later: string): { units: number; equal: number } {
+  const keys = unitsOf(earlier).map(unitKey).filter(Boolean);
+  const said = new Set(unitsOf(later).map(unitKey));
+  return { units: keys.length, equal: keys.filter((k) => said.has(k)).length };
+}
+
+/**
+ * `later` repeats `earlier`: every unit of it is, whole, a unit of `later` (review 1206 r2, M3: any
+ * measure of likeness dropped an answer, a short one against a parallel addition, "No" inside "Note").
+ * No share, no substring: unit equals unit. So a reply said again with one sentence changed, a
+ * sentence split in two, or a long line partly repeated is an addition: said twice, nothing lost. Pure.
+ */
+export function rewrites(earlier: string, later: string): boolean {
+  const r = unitsRepeated(earlier, later);
+  return r.units > 0 && r.equal === r.units;
+}
 
 /** `text` cut to at most `n` characters, back to a space near the end when there is one. Pure. */
 function cutTo(text: string, n: number): string {
@@ -179,6 +153,24 @@ export function turnPiecesOf(reads: readonly Pick<CardRead, 'cards'>[], thread: 
 /** `thread`'s words in the turn by the rule above ('' for none), how they joined, and `total` when cut to `max`. Pure. */
 export function turnWordsOf(reads: readonly Pick<CardRead, 'cards'>[], thread: string, opts: { max?: number } = {}): { words: string; joins: TurnJoin[]; total?: number } {
   return joinTurnWords(turnPiecesOf(reads, thread), opts);
+}
+
+/**
+ * The counts of a turn's joins for its log row (reply-card.ts `reply card lines applied`), numbers
+ * only, never words: per thread two or more messages spoke for, its pieces, how each after the first
+ * joined, and for each the units of the earlier result piece it repeats most and how many of them it
+ * repeats whole. Absent when no thread joined. Pure.
+ */
+export function turnJoinsRow(reads: readonly Pick<CardRead, 'cards'>[]): { joined?: Array<{ pieces: number; joins: TurnJoin[]; units: number[]; equal: number[] }> } {
+  const threads = [...new Set(reads.flatMap((r) => r.cards.filter((c) => !c.merge).map((c) => c.thread)))];
+  const joined = threads.flatMap((thread) => {
+    const pieces = turnPiecesOf(reads, thread);
+    if (pieces.length < 2) return [];
+    const most = pieces.slice(1).map((p, i) => pieces.slice(0, i + 1).filter((e) => !e.held).map((e) => unitsRepeated(e.words, p.words))
+      .reduce((m, r) => (r.equal > m.equal || (r.equal === m.equal && r.units > m.units) ? r : m), { units: 0, equal: 0 }));
+    return [{ pieces: pieces.length, joins: joinTurnWords(pieces).joins, units: most.map((r) => r.units), equal: most.map((r) => r.equal) }];
+  });
+  return joined.length ? { joined } : {};
 }
 
 /**

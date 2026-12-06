@@ -3,8 +3,8 @@
  * threads_reply_is_card). 2026-12-06, real use: in 24 of 976 turns with card lines a second message
  * of the turn (after a Stop hook that is not Walnut's sent it on) added a few sentences under the
  * thread's line again, and the card kept only those. The rule: over a result, later words are added
- * below; they replace only holding words or an earlier piece they rewrite (every sentence and line
- * of it found again: rewrites).
+ * below; they replace only holding words or an earlier piece they repeat (every sentence and line
+ * of it, whole, one of theirs: rewrites).
  *
  * The cases (tests/fixtures/internal-lines/turn-join-cases.json) are ASCII with escapes so a Swift
  * port can read the same bytes; no Swift file reads them yet. The phone's live card
@@ -18,7 +18,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
-import { joinTurnWords, readCardTurn, rewriteCover, rewrites, rewriteShare, turnWordsOf, unitsOf, withTurnParts, type TurnJoin } from '../../src/lib/card-turn.js'
+import { joinTurnWords, readCardTurn, rewrites, turnJoinsRow, turnWordsOf, unitKey, unitsOf, unitsRepeated, withTurnParts, type TurnJoin } from '../../src/lib/card-turn.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
 import { turnLinesNow } from '../../src/core/org/reply-card-decision.js'
 import type { ThreadsFile } from '../../src/core/org/threads-model.js'
@@ -63,58 +63,61 @@ describe('the shared cases', () => {
   }
 })
 
-describe('the rewrite measure', () => {
+describe('the rewrite measure: unit equals unit (review 1206 r2, M3)', () => {
   const P1 = 'The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard.'
   const P2 = 'Water it in well after filling and let it settle for a week before planting the seedlings out.'
   const P3 = 'Leeks and chard do well in the first year; leave the carrots for the second, once the soil is loose.'
   const ANS = [P1, P2, P3].join('\n\n')
   const ADD = 'One correction to the above: the cardboard goes under the topsoil, not over it.'
   const R = (words: string) => ({ words, held: false })
-  it('the share of the earlier words found again in the later ones, white space aside', () => {
-    expect(rewriteShare(ANS, ANS)).toBe(1)
-    expect(rewriteShare(ANS, ANS.replace(/ /g, '  '))).toBe(1)
-    expect(rewriteShare(ANS, 'Something else entirely, about the hose by the shed.')).toBe(0)
-    expect(rewriteShare('short', 'short')).toBe(0)
-  })
-  it('the units are the lines, cut after each sentence', () => {
+  it('the units are the lines, cut after each sentence (and after a semicolon)', () => {
     expect(unitsOf(`${P1} ${P2}\n\n- a\n- b`)).toEqual([P1, P2, '- a', '- b'])
     expect(unitsOf('\u82d7\u5e8a\u3002\u6d47\u6c34\u3002')).toEqual(['\u82d7\u5e8a\u3002', '\u6d47\u6c34\u3002'])
   })
-  // review 1206 r1, M2: a long head both messages share outweighed, by length, the one line that was the answer.
-  it('a unit that is not found again makes it an addition, however long the head both share', () => {
-    const QUOTE = '> You asked: how deep should the raised bed be, and what mix of soil and compost goes in it, and when do I plant?'
-    expect(rewriteShare(`${QUOTE}\n\n40 cm.`, `${QUOTE}\n\nAlso water it in well first.`)).toBeGreaterThan(0.9)
-    expect(rewriteCover(`${QUOTE}\n\n40 cm.`, `${QUOTE}\n\nAlso water it in well first.`)).toBe(0.5)
-    expect(rewrites(`${QUOTE}\n\n40 cm.`, `${QUOTE}\n\nAlso water it in well first.`)).toBe(false)
-    expect(rewrites('Yes.', 'Yes. And 40 cm of soil.')).toBe(true)
+  it('a unit is compared with white space, case, leading list or quote marks and end punctuation set aside, nothing more', () => {
+    expect(unitKey('  - All   Tests pass. ')).toBe('all tests pass')
+    expect(unitKey('> 1. Yes!')).toBe('yes')
+    expect(unitKey('\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002')).toBe('\u6d4b\u8bd5\u901a\u8fc7\u4e86')
+    // A number is no list mark unless a space follows it, nor a minus sign one.
+    expect(unitKey('3.5 m')).not.toBe(unitKey('4.5 m'))
+    expect(unitKey('-5 degrees')).not.toBe(unitKey('5 degrees'))
   })
-  // Rewrites of ten kinds: every sentence found again replaces; one missing (a paragraph replaced, a summary,
-  // a translation, bullets for prose) is unsure, so both stay: a duplicate on the card, never a loss.
+  it('a unit is repeated only whole: never inside another one, never by likeness', () => {
+    expect(rewrites('No', 'Note: the shed key is under the pot.')).toBe(false)
+    expect(rewrites('All tests pass.', 'The type check passes too, and all tests pass on WebKit.')).toBe(false)
+    expect(rewrites('Yes.', 'Yes. And 40 cm of soil.')).toBe(true)
+    expect(unitsRepeated(ANS, `${P1}\n\n${P2.replace('a week', 'ten days')}\n\n${P3}`)).toEqual({ units: 4, equal: 3 })
+  })
+  // The accepted trade: what is not repeated whole is said twice, never lost.
   const kinds: Array<[string, string, boolean]> = [
-    ['one sentence changed', ANS.replace('a week', 'ten days'), true],
+    ['repeated whole and one more sentence', `${ANS} Cover with fleece if frost comes.`, true],
     ['paragraphs reordered', [P3, P1, P2].join('\n\n'), true],
-    ['the whole and one more sentence', `${ANS} Cover with fleece if frost comes.`, true],
-    ['every number changed', ANS.replace('40', '45').replace('two parts', 'three parts').replace('a week', 'two weeks').replace('first year', 'second year').replace('second, once', 'third, once'), true],
-    ['each sentence reworded slightly', ANS.replace('takes', 'needs').replace('Water it in well', 'Soak it').replace('do well', 'grow well').replace('leave the carrots', 'keep carrots').replace('let it settle', 'allow it to settle'), true],
+    ['one sentence changed', ANS.replace('a week', 'ten days'), false],
+    ['a sentence split in two', ANS.replace('cardboard.', 'cardboard. It goes on first.').replace(': two parts', '. Two parts'), false],
+    ['a long line partly repeated', `${P1.slice(0, 60)}. And more.`, false],
+    ['every number changed', ANS.replace('40', '45'), false],
     ['one of three paragraphs replaced', [P1, P2, 'Beans do well in the first year instead.'].join('\n\n'), false],
-    ['two of three replaced', [P1, 'Water lightly.', 'Beans first.'].join('\n\n'), false],
     ['shortened to a third', 'Use 40 cm of soil, two parts topsoil to one compost; water and wait a week.', false],
     ['translated', '\u82b1\u575b\u9700\u898140\u5398\u7c73\u7684\u571f\u3002', false],
-    ['bullets instead of prose', '- 40 cm soil\n- two parts topsoil, one compost\n- cardboard under\n- water, wait a week', false],
+    ['bullets instead of prose', '- 40 cm soil\n- two parts topsoil, one compost', false],
   ]
   for (const [kind, later, rewrite] of kinds) {
-    it(`${kind}: ${rewrite ? 'replaces' : 'added below'}`, () => {
+    it(`${kind}: ${rewrite ? 'replaces' : 'added below (said twice, nothing lost)'}`, () => {
       expect(joinTurnWords([R(ANS), R(later)]).joins).toEqual(['first', rewrite ? 'rewrite' : 'added'])
     })
   }
-  it('a rewrite of one earlier piece takes that piece\'s place and keeps the others in order (A, B, A\')', () => {
-    const A2 = ANS.replace('a week', 'ten days')
+  it('a repeat of one earlier piece takes that piece\'s place and keeps the others in order', () => {
+    const A2 = `${ANS} Cover with fleece if frost comes.`
     expect(joinTurnWords([R(ANS), R(ADD), R(A2)])).toEqual({ words: `${A2}\n\n${ADD}`, joins: ['first', 'added', 'rewrite'] })
-    const longA = [ANS, P1.replace('40', '45'), P2.replace('week', 'fortnight')].join('\n\n')
-    expect(joinTurnWords([R(longA), R(ADD), R(longA.replace('a week', 'ten days'))]).words).toContain(ADD)
-  })
-  it('a later text that holds two earlier pieces whole rewrites both, in the first one\'s place', () => {
     expect(joinTurnWords([R(P1), R(P2), R(`${P1} ${P2} ${P3}`)])).toEqual({ words: `${P1} ${P2} ${P3}`, joins: ['first', 'added', 'rewrite'] })
+  })
+  it('the log row of a turn\'s joins holds counts only, never words', () => {
+    const A = 'th-0a1b2c3d4e5f'
+    const reads = readCardTurn([`${ANS}\n${cardTagLine(A)}`, `${P1} Cover it.\n${cardTagLine(A)}`], { reply: true })
+    const row = turnJoinsRow(reads)
+    expect(row).toEqual({ joined: [{ pieces: 2, joins: ['first', 'added'], units: [4], equal: [1] }] })
+    expect(JSON.stringify(row)).not.toMatch(/bed|soil|th-/)
+    expect(turnJoinsRow(readCardTurn([`${ANS}\n${cardTagLine(A)}`], { reply: true }))).toEqual({})
   })
 })
 

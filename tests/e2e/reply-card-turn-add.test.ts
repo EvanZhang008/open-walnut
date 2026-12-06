@@ -85,16 +85,16 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
     await vi.waitFor(async () => { expect((await stored(id)).messages[0]?.answer?.text).toBe(answer) }, { timeout: 15_000, interval: 200 })
   }, 60_000)
 
-  it('the later words rewrite the answer: only the rewrite stays', async () => {
+  it('the later words repeat the answer whole and add to it: only the later words stay', async () => {
     await say('When do I sow the beans?')
     const rows = await cliTakes()
     const id = filedUnder(rows[0]!)
     const first = 'Sow the runner beans outside in the middle of May, once the last frost has passed, five centimetres deep and twenty apart.'
-    const again = 'Sow the runner beans outside in the middle of May, once the last frost has passed, five centimetres deep and fifteen apart.'
+    const again = `${first} Water them in the evening after sowing.`
     await streamMessage([first, '', line(id, 'middle of May')].join('\n'), rows)
     await stopHookContinues('Check the spacing.')
-    await streamMessage([again, '', line(id, 'middle of May, fifteen apart')].join('\n'))
-    await resultEnds(rows, [again, '', line(id, 'middle of May, fifteen apart')].join('\n'))
+    await streamMessage([again, '', line(id, 'middle of May, water after')].join('\n'))
+    await resultEnds(rows, [again, '', line(id, 'middle of May, water after')].join('\n'))
     await vi.waitFor(async () => { expect((await stored(id)).messages[0]?.answer?.text).toBe(again) }, { timeout: 15_000, interval: 200 })
   }, 60_000)
 

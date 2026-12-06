@@ -111,18 +111,18 @@
     }
   },
   {
-    "label": "a rewrite (every sentence of the earlier words found again): the later words only",
+    "label": "one sentence changed: an addition, said twice, nothing lost (review 1206 r2: a repeat must be whole)",
     "messages": [
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
     ],
     "words": {
-      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting."
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nThe raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting."
     },
     "joins": {
       "th-0a1b2c3d4e5f": [
         "first",
-        "rewrite"
+        "added"
       ]
     }
   },
@@ -179,20 +179,20 @@
     }
   },
   {
-    "label": "three messages: the third rewrites the second only",
+    "label": "three messages: the third changes one word of the second: added (r2)",
     "messages": [
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "And a second note: the week of settling can be cut to four days in warm weather.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "And a second note: the week of settling can be cut to three days in warm weather.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
     ],
     "words": {
-      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nAnd a second note: the week of settling can be cut to three days in warm weather."
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nAnd a second note: the week of settling can be cut to four days in warm weather.\n\nAnd a second note: the week of settling can be cut to three days in warm weather."
     },
     "joins": {
       "th-0a1b2c3d4e5f": [
         "first",
         "added",
-        "rewrite"
+        "added"
       ]
     }
   },
@@ -285,18 +285,18 @@
     }
   },
   {
-    "label": "Chinese words: a rewrite (one word changed)",
+    "label": "Chinese words: one word changed: added (r2)",
     "messages": [
       "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\uff0c\u4e24\u4efd\u8868\u571f\u914d\u4e00\u4efd\u5806\u80a5\uff0c\u5e95\u4e0b\u94fa\u4e00\u5c42\u7eb8\u677f\u3002\u586b\u597d\u4ee5\u540e\u6d47\u900f\u6c34\uff0c\u653e\u4e00\u4e2a\u661f\u671f\u518d\u79cd\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\uff0c\u4e24\u4efd\u8868\u571f\u914d\u4e00\u4efd\u5806\u80a5\uff0c\u5e95\u4e0b\u94fa\u4e00\u5c42\u7eb8\u677f\u3002\u586b\u597d\u4ee5\u540e\u6d47\u900f\u6c34\uff0c\u653e\u5341\u5929\u518d\u79cd\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
     ],
     "words": {
-      "th-0a1b2c3d4e5f": "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\uff0c\u4e24\u4efd\u8868\u571f\u914d\u4e00\u4efd\u5806\u80a5\uff0c\u5e95\u4e0b\u94fa\u4e00\u5c42\u7eb8\u677f\u3002\u586b\u597d\u4ee5\u540e\u6d47\u900f\u6c34\uff0c\u653e\u5341\u5929\u518d\u79cd\u3002"
+      "th-0a1b2c3d4e5f": "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\uff0c\u4e24\u4efd\u8868\u571f\u914d\u4e00\u4efd\u5806\u80a5\uff0c\u5e95\u4e0b\u94fa\u4e00\u5c42\u7eb8\u677f\u3002\u586b\u597d\u4ee5\u540e\u6d47\u900f\u6c34\uff0c\u653e\u4e00\u4e2a\u661f\u671f\u518d\u79cd\u3002\n\n\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\uff0c\u4e24\u4efd\u8868\u571f\u914d\u4e00\u4efd\u5806\u80a5\uff0c\u5e95\u4e0b\u94fa\u4e00\u5c42\u7eb8\u677f\u3002\u586b\u597d\u4ee5\u540e\u6d47\u900f\u6c34\uff0c\u653e\u5341\u5929\u518d\u79cd\u3002"
     },
     "joins": {
       "th-0a1b2c3d4e5f": [
         "first",
-        "rewrite"
+        "added"
       ]
     }
   },
@@ -396,20 +396,20 @@
     }
   },
   {
-    "label": "an answer, an addition, then the answer again with one change (M2: A, B, A'): A' in A's place, B kept",
+    "label": "an answer, an addition, then the answer again with one change (A, B, A'): all three (r2)",
     "messages": [
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "One correction to the above: the cardboard goes under the topsoil, not on top of the compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
     ],
     "words": {
-      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting.\n\nOne correction to the above: the cardboard goes under the topsoil, not on top of the compost."
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nOne correction to the above: the cardboard goes under the topsoil, not on top of the compost.\n\nThe raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting."
     },
     "joins": {
       "th-0a1b2c3d4e5f": [
         "first",
         "added",
-        "rewrite"
+        "added"
       ]
     }
   },
@@ -447,6 +447,216 @@
       "th-0a1b2c3d4e5f": [
         "first",
         "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 1): added",
+    "messages": [
+      "All tests pass.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The type check passes too, and all tests pass on WebKit.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "All tests pass.\n\nThe type check passes too, and all tests pass on WebKit."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 2): added",
+    "messages": [
+      "The bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The herb bed takes 40 cm of soil too, but sandier.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "The bed takes 40 cm of soil.\n\nThe herb bed takes 40 cm of soil too, but sandier."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 3): added",
+    "messages": [
+      "Yes, it is ready.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The south bed: yes, it is ready too, but needs water.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "Yes, it is ready.\n\nThe south bed: yes, it is ready too, but needs water."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 4): added",
+    "messages": [
+      "All tests pass. It is deployed to production.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The phone build: all tests pass there too, and it is deployed to production as well.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "All tests pass. It is deployed to production.\n\nThe phone build: all tests pass there too, and it is deployed to production as well."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 5): added",
+    "messages": [
+      "\u6d4b\u8bd5\u90fd\u901a\u8fc7\u4e86\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "\u53e6\u5916\uff0c\u7c7b\u578b\u68c0\u67e5\u4e5f\u90fd\u901a\u8fc7\u4e86\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "\u6d4b\u8bd5\u90fd\u901a\u8fc7\u4e86\u3002\n\n\u53e6\u5916\uff0c\u7c7b\u578b\u68c0\u67e5\u4e5f\u90fd\u901a\u8fc7\u4e86\u3002"
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 6): added",
+    "messages": [
+      "\u662f\u7684\uff0c\u5df2\u7ecf\u505a\u597d\u4e86\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "\u53e6\u5916\uff0c\u5982\u679c\u53ef\u4ee5\u7684\u8bdd\uff0c\u90a3\u4e2a\u4e5f\u5df2\u7ecf\u505a\u597d\u4e86\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "\u662f\u7684\uff0c\u5df2\u7ecf\u505a\u597d\u4e86\u3002\n\n\u53e6\u5916\uff0c\u5982\u679c\u53ef\u4ee5\u7684\u8bdd\uff0c\u90a3\u4e2a\u4e5f\u5df2\u7ecf\u505a\u597d\u4e86\u3002"
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 7): added",
+    "messages": [
+      "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "\u9999\u8349\u5e8a\u4e5f\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\u3002\n\n\u9999\u8349\u5e8a\u4e5f\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\u3002"
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 8): added",
+    "messages": [
+      "No\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "Note: the shed key is under the pot.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "No\n\nNote: the shed key is under the pot."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a short answer, then a parallel addition (review 1206 r2, M3, pair 9): added",
+    "messages": [
+      "Yes\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "Yesterday the north bed was filled.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "Yes\n\nYesterday the north bed was filled."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "an exact repeat with more words after it: the later words only",
+    "messages": [
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting. Cover it with fleece if frost comes.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting. Cover it with fleece if frost comes."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "rewrite"
+      ]
+    }
+  },
+  {
+    "label": "an exact repeat of a piece of lines in another order, and one more: the later words only (nothing lost)",
+    "messages": [
+      "North bed: 40 cm.\nSouth bed: 30 cm.\nHerb bed: 20 cm.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "Herb bed: 20 cm.\nNorth bed: 40 cm.\nSouth bed: 30 cm.\nAll three are filled.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "Herb bed: 20 cm.\nNorth bed: 40 cm.\nSouth bed: 30 cm.\nAll three are filled."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "rewrite"
+      ]
+    }
+  },
+  {
+    "label": "A, B, then A repeated whole with more words: A' in A's place, B kept",
+    "messages": [
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "One correction to the above: the cardboard goes under the topsoil, not on top of the compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting. Cover it with fleece if frost comes.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting. Cover it with fleece if frost comes.\n\nOne correction to the above: the cardboard goes under the topsoil, not on top of the compost."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added",
+        "rewrite"
+      ]
+    }
+  },
+  {
+    "label": "a repeat with case, list marks and end punctuation changed is still a repeat",
+    "messages": [
+      "- North bed is ready.\n- South bed waits\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "north bed is ready\n* South bed waits.\nHerb bed next.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "north bed is ready\n* South bed waits.\nHerb bed next."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "rewrite"
       ]
     }
   }
