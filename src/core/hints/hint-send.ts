@@ -624,6 +624,8 @@ export async function prepareQueuedHintedSend(
   sessionId: string,
   source: string | undefined,
   message: string,
+  /** The enqueuing send's step clock (core/sessions/send-steps.ts), when it has one. */
+  clock?: import('../../lib/step-clock.js').StepClock,
 ): Promise<PreparedHintedSend> {
   if (!source || !QUEUE_HINT_SOURCES.has(source) || message.startsWith('/')) return escapedOnly(message);
   try {
@@ -639,6 +641,7 @@ export async function prepareQueuedHintedSend(
       sentBy: queueSentBy(source) ?? 'agent',
       inChat: isChatSendSource(source),
       ...(source === 'wait-until' ? { emptyBodyLine: WAIT_WAKE_EMPTY_LINE } : {}),
+      ...(clock ? { clock } : {}),
     });
   } catch {
     return escapedOnly(message);

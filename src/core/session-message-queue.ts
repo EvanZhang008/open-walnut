@@ -505,7 +505,7 @@ export async function sendMessageToSession(
     // Whatever a person did not type is framed here, so the transcript says who sent it (sessions/send-frame.ts).
     opts?.clock?.mark('enqueue.notes');
     const framedBody = frameForSource(rawBody, opts?.source);
-    const outputMode = opts?.hinted ? null : await prepareQueuedHintedSend(sessionId, opts?.source, framedBody);
+    const outputMode = opts?.hinted ? null : await prepareQueuedHintedSend(sessionId, opts?.source, framedBody, opts?.clock);
     const body = outputMode?.enqueueText ?? framedBody;
     // A slash command must start its line or the CLI no longer reads it as one: Walnut's notes wait
     // for the next message (each is told only when the row holds it, below).

@@ -61,6 +61,8 @@ import { sessionImagesOf } from './session-send-v1.js'
 import { routeSource, startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidOrOutside } from './changed-by.js'
+import { sendSteps, withSendSteps } from '../../core/sessions/send-steps.js'
+import type { StepClock } from '../../lib/step-clock.js'
 
 export const quickInputV1Router = Router()
 
@@ -264,11 +266,13 @@ async function quickSend(req: Request, res: Response, taskId: string | null, bad
     res.status(400).json({ error: 'userUuid must be a v4 UUID string', code: 'bad_request' })
     return
   }
+  // Where this send's time went, logged once it is in (core/sessions/send-steps.ts).
+  const clock = sendSteps('quick:send')
   let send: () => Promise<QuickMainResult>
   if (taskId === null) {
     // A marked test run talks to its own stand-in CEO, never the user's (content-v1.ts).
     const standIn = opts.testRunGuard ? await (await import('./content-v1.js')).testRunCeo() : null
-    send = standIn ? () => sendToTaskFromRequest(req, standIn, text, images, line) : () => sendToMain(text, images, quickSource(req), line)
+    send = standIn ? () => sendToTaskFromRequest(req, standIn, text, images, line, clock) : () => sendToMain(text, images, quickSource(req), line, clock)
   } else {
     const task = await exactTask(taskId, res)
     if (!task) return
@@ -276,8 +280,9 @@ async function quickSend(req: Request, res: Response, taskId: string | null, bad
       res.status(409).json({ error: 'A test run never writes into a VP or router chat', code: 'test_run_unmarked' })
       return
     }
-    send = () => sendToTaskFromRequest(req, task, text, images, line)
+    send = () => sendToTaskFromRequest(req, task, text, images, line, clock)
   }
+  clock.mark('task')
   if (line) {
     // The same send again (the bar resends by itself once Walnut answers) is that send, run once.
     // The key names the target too: the same uuid to another task is never answered as the first.
@@ -290,6 +295,8 @@ async function quickSend(req: Request, res: Response, taskId: string | null, bad
       again: (answer) => wentInSince(answer, line, text, source), keep: (a) => !a.held,
     })
   }
+  const timed = send
+  send = () => timed().finally(() => clock.done({ taskId: taskId ?? 'main', pictures: images.length }))
   if (req.body?.follow === true) {
     await sendAndFollow(send, res, { kept: opts.kept })
     return
@@ -432,10 +439,17 @@ function quickLineOf(body: unknown): QuickLine | undefined | null {
  * (web/src/components/org/ask-main.ts): Main's live session gets it as a person's chat message,
  * with the same message hints a composer send carries; a Main with none is started with it.
  */
-export async function sendToMain(text: string, images: SessionImage[] = [], source: string = 'ui', line?: QuickLine): Promise<QuickMainResult> {
+export async function sendToMain(text: string, images: SessionImage[] = [], source: string = 'ui', line?: QuickLine, clock?: StepClock): Promise<QuickMainResult> {
+  // A caller with no clock of its own (content-v1.ts) still logs where the send's time went.
+  if (!clock) return withSendSteps('quick:send', (c) => sendToMain(text, images, source, line, c), () => ({ taskId: 'main', pictures: images.length }))
   const { ensureMainTask } = await import('../../core/org/org-store.js')
   const main: Task = await ensureMainTask()
-  return sendToTaskSession(main, await taskSessionRecord(main), text, await withSavedImages(text, images), false, source, source, undefined, line)
+  clock?.mark('main')
+  const record = await taskSessionRecord(main)
+  clock?.mark('record')
+  const cliText = await withSavedImages(text, images)
+  clock?.mark('pictures')
+  return sendToTaskSession(main, record, text, cliText, false, source, source, undefined, line, clock)
 }
 
 /**
@@ -458,7 +472,13 @@ function quickSource(req: Request): string {
 
 /** The person's message into one task's chat: its live session, or a session started with it. */
 export async function sendToTaskChat(task: Task, text: string, source: string = 'ui', images: SessionImage[] = []): Promise<QuickMainResult> {
-  return sendToTaskSession(task, await taskSessionRecord(task), text, await withSavedImages(text, images), false, source)
+  return withSendSteps('quick:send', async (clock) => {
+    const record = await taskSessionRecord(task)
+    clock.mark('record')
+    const cliText = await withSavedImages(text, images)
+    clock.mark('pictures')
+    return sendToTaskSession(task, record, text, cliText, false, source, source, undefined, undefined, clock)
+  }, () => ({ taskId: task.id, pictures: images.length }))
 }
 
 /**
@@ -474,8 +494,12 @@ async function exactTask(taskId: string, res: Response): Promise<Task | null> {
 }
 
 /** The words into one task's chat as this request's: its source, its start's source and caller. */
-async function sendToTaskFromRequest(req: Request, task: Task, text: string, images: SessionImage[], line?: QuickLine): Promise<QuickMainResult> {
-  return sendToTaskSession(task, await taskSessionRecord(task), text, await withSavedImages(text, images), false, quickSource(req), startRouteSource('api-v1', req), startingCaller(req), line)
+async function sendToTaskFromRequest(req: Request, task: Task, text: string, images: SessionImage[], line?: QuickLine, clock?: StepClock): Promise<QuickMainResult> {
+  const record = await taskSessionRecord(task)
+  clock?.mark('record')
+  const cliText = await withSavedImages(text, images)
+  clock?.mark('pictures')
+  return sendToTaskSession(task, record, text, cliText, false, quickSource(req), startRouteSource('api-v1', req), startingCaller(req), line, clock)
 }
 
 /** Who asks a start made here, beside the words. */
@@ -490,7 +514,7 @@ function startingCaller(req: Request): StartingCaller {
   return { callerSid: callerSidOrOutside(req), callerUnproven: callerUnprovenOf(req) }
 }
 
-async function sendToTaskSession(task: Task, record: SessionRecord | null, text: string, cliText: string, startedOnce = false, source: string = 'ui', firstSource = source, caller: StartingCaller = {}, line?: QuickLine): Promise<QuickMainResult> {
+async function sendToTaskSession(task: Task, record: SessionRecord | null, text: string, cliText: string, startedOnce = false, source: string = 'ui', firstSource = source, caller: StartingCaller = {}, line?: QuickLine, clock?: StepClock): Promise<QuickMainResult> {
   if (record) {
     const sessionId = record.claudeSessionId
     if (line?.resend) {
@@ -499,6 +523,7 @@ async function sendToTaskSession(task: Task, record: SessionRecord | null, text:
       const same = await sameSendSettled({
         sessionId, host: record.host, taskId: task.id, userUuid: line.userUuid, message: text, source, autoResend: line.resend === 'auto',
       })
+      clock?.mark('resend')
       if (same.state === 'queued') return { taskId: task.id, sessionId, started: false, messageId: same.messageId, midTurn: record.process_status === 'running' }
       if (same.state === 'ran') return { taskId: task.id, sessionId, started: false, alreadyDelivered: true }
     }
@@ -509,10 +534,12 @@ async function sendToTaskSession(task: Task, record: SessionRecord | null, text:
       import('../../core/hints/hint-send.js'),
       import('../../core/session-message-queue.js'),
     ])
-    const hinted = await prepareHintedSend(sessionId, record, cliText, { sentBy: source === 'ui' ? 'person' : 'agent' })
+    const hinted = await prepareHintedSend(sessionId, record, cliText, { sentBy: source === 'ui' ? 'person' : 'agent', ...(clock ? { clock } : {}) })
+    clock?.mark('hints')
     const msg = await sendMessageToSession(sessionId, text, {
       source,
       taskId: task.id,
+      ...(clock ? { clock } : {}),
       ...(hinted.enqueueText !== text ? { enqueueMessage: hinted.enqueueText } : {}),
       hinted: true,
       // The queue row carries the send's own user line; the drain hands it to the CLI.
@@ -520,7 +547,9 @@ async function sendToTaskSession(task: Task, record: SessionRecord | null, text:
       // Under the id his message was filed under (hint-send.ts rowId): the row is that message.
       ...(hinted.rowId ? { messageId: hinted.rowId } : {}),
     })
+    clock?.mark('enqueue')
     await hinted.commit()
+    clock?.mark('commit')
     log.web.info('quick input sent to task', { taskId: task.id, sessionId, messageId: msg.id })
     return { taskId: task.id, sessionId, started: false, messageId: msg.id, midTurn: record.process_status === 'running' }
   }
@@ -538,10 +567,11 @@ async function sendToTaskSession(task: Task, record: SessionRecord | null, text:
     if (err instanceof SessionExistsError && err.existingSessionId && !startedOnce) {
       const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
       const existing = await getSessionByClaudeId(err.existingSessionId)
-      if (existing) return sendToTaskSession(task, existing, text, cliText, true, source, firstSource, caller, line)
+      if (existing) return sendToTaskSession(task, existing, text, cliText, true, source, firstSource, caller, line, clock)
     }
     throw err
   }
+  clock?.mark('start')
   const startedSid = started.sessionId ?? null
   log.web.info('quick input started task', { taskId: task.id, sessionId: startedSid })
   // `continued`: the task's conversation took it (one-session-per-task.ts), not a new session.

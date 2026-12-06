@@ -295,24 +295,32 @@ export async function deliverMovedFollowUp(input: {
     await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));
     return;
   }
+  // Where this follow-up's time went, logged when it ends, failed or not (sessions/send-steps.ts).
+  const clock = (await import('../sessions/send-steps.js')).sendSteps('thread:follow', { log: 'task' });
   try {
     const { leadSession } = await import('./org-store.js');
     const s = await leadSession(input.node);
+    clock.mark('lead');
     if (!s) { await fileOnly(); return; }
     const { prepareHintedSend } = await import('../hints/hint-send.js');
     const { sendMessageToSession } = await import('../session-message-queue.js');
     // Already filed (under `key`): the holder's own capture finds it filed and only says so.
-    const prepared = await prepareHintedSend(s.claudeSessionId, s, input.message, { sentBy: 'person', threadId: input.threadId, threadKey: input.key });
+    const prepared = await prepareHintedSend(s.claudeSessionId, s, input.message, { sentBy: 'person', threadId: input.threadId, threadKey: input.key, clock });
+    clock.mark('hints');
     // Under its key, the id it was filed under, so the row is that message (org/reply-queued.ts),
     // unless the key is a queue row's id already (a chat send's, hint-send.ts rowId: that row went to
     // the node it left too, and the same id is the same send again to the queue, which would read
     // this one as sent once that one ran): then a fresh id, placed by his words.
     const own = isRowId(input.key) ? {} : { messageId: input.key };
-    await sendMessageToSession(s.claudeSessionId, prepared.displayText, { source: 'ui', taskId: input.node, enqueueMessage: prepared.enqueueText, hinted: true, ...own });
+    await sendMessageToSession(s.claudeSessionId, prepared.displayText, { source: 'ui', taskId: input.node, enqueueMessage: prepared.enqueueText, hinted: true, ...own, clock });
+    clock.mark('enqueue');
     await prepared.commit(s.claudeSessionId);
+    clock.mark('commit');
   } catch (err) {
     log.task.warn('org threads: moved follow-up not delivered', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) });
     await fileOnly().catch(() => {});
+  } finally {
+    clock.done({ taskId: input.node, threadId: input.threadId });
   }
 }
 

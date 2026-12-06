@@ -177,6 +177,12 @@ function wordsOf(m: ThreadMessage, header: (paths: readonly string[]) => string)
  * reply to an ask the thread no longer asks gets Walnut's note riding in front, never in his words.
  */
 async function sendReplies(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, human: boolean): Promise<void> {
+  // Where this reply's time went, logged when it ends, failed or not (sessions/send-steps.ts).
+  const { withSendSteps } = await import('../sessions/send-steps.js');
+  return withSendSteps('thread:reply', (clock) => sendRepliesTimed(s, owner, going, qm, human, clock), () => ({ sessionId: s.claudeSessionId, taskId: owner }), { log: 'task' });
+}
+
+async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, human: boolean, clock: import('../../lib/step-clock.js').StepClock): Promise<void> {
   const sid = s.claudeSessionId;
   const { attachmentHeaderBlock } = await import('../../lib/attachment-headers.js');
   const header = (paths: readonly string[]) => attachmentHeaderBlock('images', paths);
@@ -191,14 +197,18 @@ async function sendReplies(s: SessionRecord, owner: string, going: Array<{ threa
   const first = going[0];
   const { prepareHintedSend } = await import('../hints/hint-send.js');
   const { sendMessageToSession } = await import('../session-message-queue.js');
+  clock.mark('words');
   // Already filed (under its key): the capture finds it filed and only names the thread.
-  const prepared = await prepareHintedSend(sid, s, body, { sentBy: human ? 'person' : 'agent', threadId: first.thread.id, ...(first.message.key ? { threadKey: first.message.key } : {}) });
+  const prepared = await prepareHintedSend(sid, s, body, { sentBy: human ? 'person' : 'agent', threadId: first.thread.id, ...(first.message.key ? { threadKey: first.message.key } : {}), clock });
+  clock.mark('hints');
   await sendMessageToSession(sid, prepared.displayText, {
     // His reply goes into the running turn, as his chat does; a task's reply waits for the turn's end.
-    source: human ? 'ui' : 'agent', taskId: owner, enqueueMessage: prepared.enqueueText, hinted: true, messageId: qm, ...(human ? {} : { afterTurn: true }),
+    source: human ? 'ui' : 'agent', taskId: owner, enqueueMessage: prepared.enqueueText, hinted: true, messageId: qm, ...(human ? {} : { afterTurn: true }), clock,
   });
+  clock.mark('enqueue');
   // Queued: from here it is on its way, whatever the hints' bookkeeping does (never sent twice).
   await prepared.commit(sid).catch((err: unknown) => log.task.warn('org thread replies: hints not committed', { owner, error: err instanceof Error ? err.message : String(err) }));
+  clock.mark('commit');
 }
 
 async function markWithdrawn(owner: string, qm: string): Promise<void> {

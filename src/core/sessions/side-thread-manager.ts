@@ -20,6 +20,7 @@
  */
 
 import { log } from '../../logging/index.js';
+import { withSendSteps } from './send-steps.js';
 import type { SessionEffort, SessionOutputMode, SessionRecord } from '../types.js';
 import {
   STANDBY_THREAD_ID, forkSideThreadSession, mintSideThreadId,
@@ -224,7 +225,9 @@ class SideThreadManager {
   ): Promise<SideThread> {
     const question = input.question?.trim();
     if (!question) throw new SessionControlError('question (non-empty string) is required', 400);
-    return this.serialize(parentSid, async () => {
+    // Where this ask's time went, logged when it ends, failed or not (send-steps.ts).
+    let askedSid: string | undefined;
+    return this.serialize(parentSid, () => withSendSteps('side-thread:ask', async (clock) => {
       const threadId = mintSideThreadId();
       const title = input.title?.trim() || undefined;
       const message = input.imageContext ? `${input.imageContext}\n\n${question}` : question;
@@ -233,6 +236,7 @@ class SideThreadManager {
       const outputMode = input.outputMode;
 
       const consumed = await this.consumeStandby(parentSid, threadId, title, { model, effort });
+      clock.mark('standby');
       let threadSessionId: string;
       if (consumed) {
         threadSessionId = consumed;
@@ -248,7 +252,8 @@ class SideThreadManager {
         ]);
         const parent = await tracker.getSessionByClaudeId(parentSid).catch(() => null);
         const mode = outputMode ?? parent?.output_mode;
-        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, message, { sentBy: 'person', threads: false });
+        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, message, { sentBy: 'person', threads: false, clock });
+        clock.mark('hints');
         const forked = await forkSideThreadSession(parentSid, threadId, {
           message: prepared.enqueueText,
           ...(title ? { title } : {}),
@@ -257,9 +262,12 @@ class SideThreadManager {
           ...(outputMode ? { outputMode } : {}),
         });
         threadSessionId = forked.sessionId;
+        clock.mark('fork');
         // The spawn owns the text now; never let this bookkeeping fail the ask.
         await prepared.commit(threadSessionId);
+        clock.mark('commit');
       }
+      askedSid = threadSessionId;
 
       // The fork is committed before the store row — if anything below throws,
       // retire the orphan fork so no hidden CLI survives with no row to find it.
@@ -285,10 +293,13 @@ class SideThreadManager {
           if (desiredMode) await updateSessionRecord(threadSessionId, { output_mode: desiredMode });
           const record = await getSessionByClaudeId(threadSessionId).catch(() => null);
           const { prepareHintedSend } = await import('../hints/hint-send.js');
-          const prepared = await prepareHintedSend(threadSessionId, record, message, { sentBy: 'person', threads: false });
+          const prepared = await prepareHintedSend(threadSessionId, record, message, { sentBy: 'person', threads: false, clock });
+          clock.mark('hints');
           const { sendMessageToSession } = await import('../session-message-queue.js');
-          await sendMessageToSession(threadSessionId, prepared.enqueueText, { source: 'side-thread', hinted: true });
+          await sendMessageToSession(threadSessionId, prepared.enqueueText, { source: 'side-thread', hinted: true, clock });
+          clock.mark('enqueue');
           await prepared.commit();
+          clock.mark('commit');
         }
       } catch (err) {
         void this.retireSession(threadSessionId, 'side_thread_create_failed');
@@ -319,7 +330,7 @@ class SideThreadManager {
       return {
         id: entry.id, threadSessionId, ...(title ? { title } : {}), createdAt: entry.createdAt,
       };
-    });
+    }, () => ({ parentSid, ...(askedSid ? { sessionId: askedSid } : {}) }), { log: 'session' }));
   }
 
   /** Re-point a usable standby's lane at the real thread id. Returns its id, or

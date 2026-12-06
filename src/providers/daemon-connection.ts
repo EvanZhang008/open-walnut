@@ -4255,45 +4255,56 @@ export class DaemonConnection {
         // does: the replica has no session record to resolve it from, and the
         // edge marker lives here on the primary, which is why the wrapping
         // happens at the enqueue rather than back on the EC2 box.
-        const { prepareHintedSend } = await import('../core/hints/hint-send.js')
-        // The companion composes the voice hint into a voice send; it is kept.
-        const { voiceReplyBlock } = await import('../core/sessions/voice-reply.js')
-        // A Follow up is filed under its thread, as the primary box's send route files one: the
-        // thread the frame carries, else the one the phone announced for this id (an older daemon in
-        // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
-        const { followUpThreadOf, followUpIntentFor } = await import('../core/org/thread-follow-up-intent.js')
-        const threadId = followUpThreadOf(framed.threadId) ?? followUpIntentFor(record.taskId, messageId)
-        // His words on a thread holding a live decision answer it, as on the leader's route: judged before
-        // anything is queued, delivered through the letter or the Board as this relay's own row, and his
-        // plain words are then neither queued nor filed (org/follow-up-answer.ts; only with the person's mark).
-        const answered = framed.person === true && record.taskId
-          ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, messageId, stopFence, threadId) : null
-        if (answered) return answered
-        // His words with pictures stay a follow-up there: the node is told why, in one block Walnut composes.
-        const left = framed.person === true && record.taskId && threadId
-          ? await (await import('../core/org/follow-up-answer.js')).picturesLeftDecision(record.taskId, threadId, message) : null
-        const pictures = left ? await import('../core/hints/decision-pictures-note.js') : null
-        const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
-        const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
-          sentBy: 'person', upstreamBlocks: [voiceReplyBlock(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId } : {}),
-        })
-        const { sendMessageToSession } = await import('../core/session-message-queue.js')
-        // The row and the id's fate are one write (relay-fates.ts): no crash
-        // point leaves a queued message the companion would be told is unseen.
-        const msg = await sendMessageToSession(sessionId, message, {
-          source: 'mobile',
-          taskId: record.taskId,
-          messageId,
-          stopFence,
-          relayTaken: true,
-          ...(outputMode.changed || leftBlock ? { enqueueMessage: outputMode.enqueueText } : {}),
-          hinted: true,
-        })
-        await outputMode.commit()
-        log.session.info('DaemonConnection: message relay enqueued (durable)', {
-          host: this.hostKey, relayId, sessionId, messageId: msg.id,
-        })
-        reply = { relayId, result: { messageId: msg.id } }
+        // Where this relayed send's time went, logged when it ends, failed or not (core/sessions/send-steps.ts).
+        const clock = (await import('../core/sessions/send-steps.js')).sendSteps('relay:send', { log: 'session' })
+        try {
+          const { prepareHintedSend } = await import('../core/hints/hint-send.js')
+          // The companion composes the voice hint into a voice send; it is kept.
+          const { voiceReplyBlock } = await import('../core/sessions/voice-reply.js')
+          // A Follow up is filed under its thread, as the primary box's send route files one: the
+          // thread the frame carries, else the one the phone announced for this id (an older daemon in
+          // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
+          const { followUpThreadOf, followUpIntentFor } = await import('../core/org/thread-follow-up-intent.js')
+          const threadId = followUpThreadOf(framed.threadId) ?? followUpIntentFor(record.taskId, messageId)
+          // His words on a thread holding a live decision answer it, as on the leader's route: judged before
+          // anything is queued, delivered through the letter or the Board as this relay's own row, and his
+          // plain words are then neither queued nor filed (org/follow-up-answer.ts; only with the person's mark).
+          const answered = framed.person === true && record.taskId
+            ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, messageId, stopFence, threadId) : null
+          clock.mark('answer')
+          if (answered) return answered
+          // His words with pictures stay a follow-up there: the node is told why, in one block Walnut composes.
+          const left = framed.person === true && record.taskId && threadId
+            ? await (await import('../core/org/follow-up-answer.js')).picturesLeftDecision(record.taskId, threadId, message) : null
+          const pictures = left ? await import('../core/hints/decision-pictures-note.js') : null
+          const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
+          const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
+            sentBy: 'person', upstreamBlocks: [voiceReplyBlock(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId } : {}), clock,
+          })
+          clock.mark('hints')
+          const { sendMessageToSession } = await import('../core/session-message-queue.js')
+          // The row and the id's fate are one write (relay-fates.ts): no crash
+          // point leaves a queued message the companion would be told is unseen.
+          const msg = await sendMessageToSession(sessionId, message, {
+            source: 'mobile',
+            taskId: record.taskId,
+            messageId,
+            stopFence,
+            relayTaken: true,
+            ...(outputMode.changed || leftBlock ? { enqueueMessage: outputMode.enqueueText } : {}),
+            hinted: true,
+            clock,
+          })
+          clock.mark('enqueue')
+          await outputMode.commit()
+          clock.mark('commit')
+          log.session.info('DaemonConnection: message relay enqueued (durable)', {
+            host: this.hostKey, relayId, sessionId, messageId: msg.id,
+          })
+          reply = { relayId, result: { messageId: msg.id } }
+        } finally {
+          clock.done({ sessionId, relayId })
+        }
       }
     }
     return reply

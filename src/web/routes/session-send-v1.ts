@@ -50,6 +50,8 @@ export function sendImageAttachError(res: Response, err: unknown): boolean {
 // ─── POST /sessions/:id/messages ────────────────────────────────────────────
 
 export async function postSessionMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+  // Where this send's time went, logged when it ends, refused or failed too (core/sessions/send-steps.ts).
+  let clock: import('../../core/sessions/send-steps.js').SendSteps | undefined
   try {
     const sessionId = String(req.params.id ?? '')
     if (!SID_RE.test(sessionId)) {
@@ -177,8 +179,11 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       return
     }
 
+    const steps = (await import('../../core/sessions/send-steps.js')).sendSteps('mobile:send')
+    clock = steps
     const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
     const record = await getSessionByClaudeId(sessionId)
+    steps.mark('record')
     if (!record) {
       sendError(res, 404, 'not_found', `Session not found: ${sessionId}`)
       return
@@ -204,6 +209,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       }
       enqueueText = withImagePaths(text, savedPaths)
     }
+    steps.mark('pictures')
 
     // Additive idempotency (parity with the cloud relay): a retrying phone
     // reuses its original qm- id, so a retry after a lost 202 can't enqueue
@@ -224,6 +230,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(clientMessageId ? { clientId: clientMessageId } : {}),
       })
       : null
+    steps.mark('answer')
     if (answer?.kind === 'letter') {
       if (answer.delivery.status === 'failed') {
         // On the letter, not delivered: the app keeps his words, and its resend of this id delivers that turn.
@@ -243,7 +250,9 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       ...(clientMessageId ? { threadKey: clientMessageId } : {}),
       // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId).
       ...(namedThread ? { threadId: namedThread } : {}),
+      clock: steps,
     })
+    steps.mark('hints')
     const cliText = outputMode.enqueueText
     const { sendMessageToSession, findQueuedMessage, settledLineUuid } = await import('../../core/session-message-queue.js')
     // The same repeat on the primary: a row still queued or already settled under this id is a
@@ -261,6 +270,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     }
     const interruptNow = interrupt && !(clientMessageId
       && ((await findQueuedMessage(clientMessageId)) || settledLine))
+    steps.mark('repeat')
     const msg = await sendMessageToSession(sessionId, text, {
       source: routeSource('mobile', req),
       taskId: record.taskId,
@@ -270,8 +280,11 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       ...(interruptNow ? { interrupt: true } : {}),
       ...(afterTurn ? { afterTurn: true } : {}),
       hinted: true,
+      clock: steps,
     })
+    steps.mark('enqueue')
     await outputMode.commit()
+    steps.mark('commit')
     const { isAfterTurnHold } = await import('../../core/sessions/queue-after-turn.js')
     const heldForTurn = afterTurn && isAfterTurnHold(msg)
     log.web.info('mobile session send accepted', { sessionId, messageId: msg.id, imageCount: images.length, voice, interrupt, afterTurn: heldForTurn })
@@ -283,6 +296,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     })
   } catch (err) {
     next(err)
+  } finally {
+    clock?.done({ sessionId: String(req.params.id ?? '') })
   }
 }
 

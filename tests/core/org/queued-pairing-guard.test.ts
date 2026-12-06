@@ -143,7 +143,7 @@ const SENDS: Record<string, string> = {
   'src/web/routes/quick-input-v1.ts > sendToTaskSession': 'rowId: the quick input queues under it',
   'src/web/routes/session-send-v1.ts > postSessionMessage': 'the phone\'s qm- id is both (threadKey and messageId); with none, rowId',
   'src/providers/daemon-connection.ts > BULK_FORWARD_FORBIDDEN': 'the companion relay\'s id is both (threadKey and messageId)',
-  'src/core/org/thread-reply.ts > sendReplies': 'a reply from a card above: its row is the message\'s delivery.queued, matched by id',
+  'src/core/org/thread-reply.ts > sendRepliesTimed': 'a reply from a card above: its row is the message\'s delivery.queued, matched by id',
   'src/core/org/thread-follow.ts > deliverMovedFollowUp': 'a follow-up moved to another node: its row takes the key it was filed under, unless that key is a chat row\'s id (then read by words)',
   'src/core/sessions/side-thread-manager.ts > isRevivable x2': 'a side thread\'s sends (a new one and a revived one): threads false, nothing is filed',
 }
