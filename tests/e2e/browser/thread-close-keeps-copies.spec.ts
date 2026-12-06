@@ -20,6 +20,8 @@
  *      scrolls to hold his row), he presses it and moves away: the copy keeps its place in its hold,
  *      the list goes back to the top only once it is gone (2026-12-06, thread-close-motion-folds: the
  *      keeper's release on his leave glided the copy 126 px in its hold, about 4 runs in 10).
+ *  (j) a card above grows by 100 px while the copy holds (a live card above that streams words), his
+ *      pointer resting on the card below: the copy stays with the rows around it.
  * Invented garden data, written into each node's file before its first read.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -37,6 +39,7 @@ const CASES = {
   g2000: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   h: [...fill('up', 6), ...Array.from({ length: 10 }, (_, i): [string, number] => [`k${i}`, 3 + (i % 3)]), ['reader', 5], ...fill('down', 4)] as Layout,
   i: [['above', 8], ['target', 3], ...fill('down', 5)] as Layout,
+  j: [...fill('up', 4), ['grow', 3], ['first', 3], ['reader', 3], ...fill('down', 4)] as Layout,
 }
 type Key = keyof typeof CASES
 let nodes = new Map<Key, CaseNode>()
@@ -247,3 +250,37 @@ test('(i) at the top, a card above opens under his still pointer, he acknowledge
   expect(last.scrollTop, 'back at the top where he was, after the copy').toBeLessThan(1)
 })
 
+test('(j) a card above grows by 100 px while the copy holds, the pointer on the card below: the copy stays with the rows around it', async ({ page }) => {
+  const n = nodes.get('j')!
+  const { tracks } = await setUp(page, n, 'j', 'grow', -20)
+  const reader = page.locator(cardSel(n.ids.reader!))
+  const y0 = (await boxOf(reader)).y
+  await watchFrames(page, tracks, { box: BOX })
+  await acknowledge(page, page.locator(cardSel(n.ids.first!)), reader)
+  // The gate: the card above grows the frame the copy's clock reads 1000 ms (its hold), by a block of its own.
+  await page.locator(COPY).first().evaluate((copy, sel) => new Promise<void>((done, fail) => {
+    const card = document.querySelector<HTMLElement>(sel)
+    const tick = () => {
+      const a = copy.getAnimations().find((x) => x.effect instanceof KeyframeEffect && x.effect.getKeyframes().length > 0)
+      if (card && a && Number(a.currentTime ?? 0) >= 1000) {
+        const more = document.createElement('div')
+        more.style.height = '100px'
+        card.appendChild(more)
+        done()
+      } else if (!card || !copy.isConnected) fail(new Error('no card above, or the copy went first'))
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }), cardSel(n.ids.grow!))
+  await untilGone(page, 12_000)
+  await afterRest(page)
+  await framesDrawn(page, 30)
+  const r = await stopFrames(page)
+  const jump = copyJumps(r)
+  const tops = topsOf(r, 'reader')
+  const grew = topsOf(r, 'first')
+  console.log('keeps copies j', JSON.stringify({ jump, worst: worst(tops, y0), end: tops.at(-1)! - y0, grow: [topsOf(r, 'grow')[0], topsOf(r, 'grow').at(-1)], first: grew.length }))
+  expect(jump.px, `a copy moved ${jump.px.toFixed(1)} px at ${jump.at} ms`).toBeLessThanOrEqual(1)
+  expect(jump.drift, `a copy drifted ${jump.drift.toFixed(1)} px from where it was drawn`).toBeLessThanOrEqual(1)
+  expect(Math.abs(worst(tops, y0)), 'the card under the pointer never moved').toBeLessThanOrEqual(0.5)
+})

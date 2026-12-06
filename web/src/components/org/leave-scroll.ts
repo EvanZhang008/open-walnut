@@ -3,10 +3,13 @@
  * placed out of the flow (PLACED_ATTR) is drawn inside the box it scrolls with: every write here moves
  * each such copy of that box back by what the scroll moved, so every copy keeps where it is drawn
  * (2026-12-06 review: a second close's write dragged the first close's fading copy 479 px). A copy
- * on a surface, or in another box, is not touched.
+ * on a surface, or in another box, is not touched. And the scroll keeper's release waits in a box
+ * while a copy holds in it (stayBox, SCROLL_STAY_ATTR), never for good (healStay).
  */
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { scrollBoxOf } from '@/utils/open-at-newest';
+import { SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR } from '@/hooks/scroll-anchor';
+import { COPY_ROWS } from './leave-motion-parts';
 
 /** A copy placed out of the flow at its own spot, where it fades (closeUp). */
 export const PLACED_ATTR = 'data-copy-placed';
@@ -36,3 +39,35 @@ export function takeFraction(b: HTMLElement, part: number): void {
   drift.set(b, d - (st - b.scrollTop));
 }
 export const forgetDrift = (b: HTMLElement): void => { drift.delete(b); };
+
+/** A leave's release waits in a box while any copy holds in it (SCROLL_STAY_ATTR, counted): the box, or null. */
+const stays = new WeakMap<HTMLElement, number>();
+export function stayBox(box: HTMLElement | null): HTMLElement | null {
+  if (!box) return null;
+  const n = stays.get(box) ?? 0;
+  if (n === 0) box.setAttribute(SCROLL_STAY_ATTR, '');
+  stays.set(box, n + 1);
+  return box;
+}
+export function unstayBox(box: HTMLElement): void {
+  const n = stays.get(box) ?? 0;
+  if (n === 0) return;
+  if (n > 1) { stays.set(box, n - 1); return; }
+  letStayGo(box);
+}
+/** No copy left in the box: a count an end never took back goes too, so the release never waits for good. */
+export function healStay(box: HTMLElement | null): void {
+  if (box && stays.has(box) && !box.querySelector(COPY_ROWS)) letStayGo(box);
+}
+/**
+ * The count gone, the mark goes a frame on and the release runs: a copy handed to the next list
+ * (leave-motion.ts handoff, then take) is counted again by then, so no release runs in between.
+ */
+function letStayGo(box: HTMLElement): void {
+  stays.delete(box);
+  requestAnimationFrame(() => {
+    if (stays.has(box)) return;
+    box.removeAttribute(SCROLL_STAY_ATTR);
+    box.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
+  });
+}

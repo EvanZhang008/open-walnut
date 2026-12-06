@@ -53,9 +53,9 @@ import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import {
   CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
-  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, showAgain, stayBox, viewChangedAt, watchInput, windowHis, type Removed,
+  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { forgetDrift } from './leave-scroll';
+import { forgetDrift, healStay, stayBox } from './leave-scroll';
 import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { drawnByHisLeave, keepTaken, takeUnseen } from './leave-own-rows';
@@ -388,6 +388,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.lifted) dropParent(g.lifted);
     dropHolds(g);
     ghosts.delete(g);
+    healStay(box);
     if (surface && !ghosts.size) { stop(); opts.onIdle?.(); }
   }
 
@@ -455,6 +456,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       goWithRoot(g);
       ghosts.delete(g);
     }
+    healStay(box);
     room.set(root, 0);
   }
 

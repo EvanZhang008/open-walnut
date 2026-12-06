@@ -9,11 +9,11 @@ import { shownGlides } from './leave-own-rows';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
-import { PLACED_ATTR, forgetDrift, takeFraction, writeScroll } from './leave-scroll';
+import { PLACED_ATTR, forgetDrift, takeFraction, unstayBox, writeScroll } from './leave-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
 import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf } from './ack-box';
-import { COPY_ROWS, COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, unstayBox, stopSlide, type Removed } from './leave-motion-parts';
+import { COPY_ROWS, COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
