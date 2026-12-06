@@ -128,29 +128,39 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(ackAwaitsPlace({ ...acked, askedIn: { task: 't' } })).toBe(false)
   })
   it('Pending triage is folded at first, its click kept, and his unfiled message stands above the fold', () => {
-    const view = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
+    // The list's folds live in one hook (useThreadListFolds.ts) since 2026-12-06.
+    const view = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadListFolds.ts`, 'utf8')
     // 2026-12-02, the user: "this need ot auto collpes also".
     expect(view).toMatch(/usePageView\('org', 'threads\.showTriage', false, isBoolean\)/)
-    expect(view).toMatch(/kept\('triage', keptTriage\)/)
+    expect(view).toMatch(/keptGroup\('triage', keptTriage\)/)
     const group = fs.readFileSync(`${process.cwd()}/web/src/components/org/ThreadTriageGroup.tsx`, 'utf8')
-    // His message before Walnut filed it is never inside the fold (2026-12-01: "it shoud immediately show up").
-    expect(group).toMatch(/\{pending && <ul[^>]*data-show="triage-pending"/)
+    // His message before Walnut filed it is never inside the fold (2026-12-01: "it shoud immediately show up"),
+    // unless every group folds (threads_fold_by_state): then a send opens the fold for the visit
+    // (tests/web/thread-group-folds.test.ts).
+    expect(group).toMatch(/const pendingList = pending && <ul[^>]*data-show="triage-pending"/)
+    expect(group).toMatch(/\{!inside && pendingList\}\s*\{\(inside \? total : count\) > 0 &&/)
     expect(group).toMatch(/\{open && count > 0 && <ul/)
   })
   it('both layouts draw Pending triage after the cards for him and before In progress', () => {
     // 2026-12-03, the user: "should be after the need before inprogress".
     const at = (src: string, re: RegExp) => { const m = re.exec(src); expect(m, String(re)).not.toBeNull(); return m!.index }
-    const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
-    const render = flat.slice(at(flat, /<ThreadLayersContext\.Provider value=/))
-    // The flat list: his open cards (Needs you, then the results), Pending triage, then the folds.
-    expect(at(render, /data-show="open"/)).toBeLessThan(at(render, /^\s*\{triageGroup\}$/m))
-    expect(at(render, /^\s*\{triageGroup\}$/m)).toBeLessThan(at(render, /data-testid="org-threads-snoozed"/))
-    expect(at(render, /^\s*\{triageGroup\}$/m)).toBeLessThan(at(render, /data-testid="org-threads-hidden"/))
-    expect(render.match(/^\s*\{triageGroup\}$|<ThreadTriageGroup\b/gm)?.length).toBe(1)
-    // The grouped view draws it itself, between the groups for him and the folded ones (In progress first).
+    const threads = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
+    const render = threads.slice(at(threads, /<ThreadLayersContext\.Provider value=/))
+    // Both layouts get the one Pending triage OrgThreads makes.
+    expect(threads.match(/<ThreadTriageGroup\b/g)?.length).toBe(1)
     expect(render).toMatch(/<OrgThreadsByState triage=\{triageGroup\}/)
+    expect(render).toMatch(/<OrgThreadsFlat [^\n]*triage=\{triageGroup\}/)
+    // The flat list (OrgThreadsFlat.tsx): his open cards (Needs you, then the results), Pending triage,
+    // then the folds; with every group folding (threads_fold_by_state, 2026-12-06), Pending triage last.
+    const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsFlat.tsx`, 'utf8')
+    expect(at(flat, /data-show="open"/)).toBeLessThan(at(flat, /\{foldsOn \? watching : triage\}/))
+    expect(at(flat, /\{foldsOn \? watching : triage\}/)).toBeLessThan(at(flat, /data-testid="org-threads-snoozed"/))
+    expect(at(flat, /data-testid="org-threads-closed"/)).toBeLessThan(at(flat, /\{foldsOn && triage\}/))
+    // The grouped view draws it itself, between the groups for him and the folded ones (In progress
+    // first); with every group folding, in FOLD_ORDER, last (tests/web/thread-group-folds.test.ts).
     const grouped = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsByState.tsx`, 'utf8')
     expect(grouped).toMatch(/\{FOR_HIM_GROUPS\.map\(\(g\) => section\(g\)\)\}\s*\{triage\}\s*\{FOLDED_GROUPS\.map\(\(g\) => section\(g\)\)\}/)
+    expect(grouped).toMatch(/foldsOn \? FOLD_ORDER\.map\(/)
     expect(FOR_HIM_GROUPS).toEqual(['needs', 'read'])
     expect(FOLDED_GROUPS[0]).toBe('working')
     // Sending brings his card into view where it stands, never the top of the list.
@@ -163,9 +173,11 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(src).toMatch(/<ThreadTriageGroup\b/)
     expect(src).toMatch(/hidden: orderedForHim\([^\n]*!inTriage\.has\(t\)/)
     expect(src).toMatch(/groupThreads\(\(all \?\? \[\]\)\.filter\(\(t\) => !triageIds\.has\(t\.id\)\)/)
-    // A card brought into view opens its fold for this visit only, never his kept choice.
-    expect(src).not.toMatch(/setShowHidden\(true\)|setShowSnoozed\(true\)|setShowClosed\(true\)|setDoneOpen\(true\)/)
-    expect(src).toMatch(/if \(keep \|\| !open\) setDoneOpen\(open\)/)
+    // A card brought into view opens its fold for this visit only, never his kept choice (the folds' hook).
+    const folds = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadListFolds.ts`, 'utf8')
+    for (const f of [src, folds]) expect(f).not.toMatch(/setKept\w*\(true\)|setDoneOpen\(true\)|\.set\(true\)/)
+    expect(folds).toMatch(/if \(keep \|\| !open\) setDoneOpen\(open\)/)
+    expect(folds).toMatch(/if \(groupMemory && \(keep \|\| !open\)\) groupMemory\.set\(g, open\)/)
   })
 })
 

@@ -11,14 +11,16 @@
  * category, Pending triage", "put it first in pending triage not in working"): its words fly from the
  * box into it, above Pending triage's folded line (2026-12-02: "this need ot auto collpes also"),
  * the group standing after the cards for him and before In progress (2026-12-03: "should be after the
- * need before inprogress"), the card brought into view.
+ * need before inprogress"), the card brought into view. With every group folding (experiment
+ * threads_fold_by_state) Pending triage is the last group, folded, and a message he sends opens it for
+ * this visit so the card is in view all the same (useThreadListFolds.ts).
  * Once Walnut filed it, the thread it opened goes into that fold (its line lights up) and waits there
  * until the agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its
  * own subject, it goes to its state's group. Words filed into a thread he already had light that card up
  * where it is (threads-only-motion.ts). The chat itself is the session's raw record: the ⋮ menu's Show chat
  * opens it (SessionPanel).
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import { useTasksContext } from '@/contexts/TasksContext';
@@ -26,10 +28,9 @@ import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimental } from '@/hooks/useExperimental';
 import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
-import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
-import { OrgThreads, type FoldMemory } from '@/components/org/OrgThreads';
-import { usePageViewOf } from '@/utils/view-memory';
+import { OrgThreads } from '@/components/org/OrgThreads';
+import { useFoldMemory } from '@/components/org/thread-group-folds';
 import { TRIAGE_LABEL } from '@/components/org/thread-triage';
 import { ThreadState } from '@/components/org/ThreadState';
 import type { ThreadBadge } from '@/components/org/thread-badge';
@@ -48,8 +49,6 @@ const PENDING_MAX_MS = 60_000;
 const mounted = new Map<string, number>();
 
 /** A thread's own card, never its copy in Watching (drawn first). */
-const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
-
 const cardOf = (root: HTMLElement | null, id: string): HTMLElement | null =>
   root?.querySelector<HTMLElement>(`.org-thread[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`) ?? null;
 
@@ -86,12 +85,8 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   const briefOff = useExperimental('brief_off');
   const byState = !!task.org_role && briefOff;
   const now = useMinuteNow(true);
-  // The folds he opened here, kept for this task alone, closed at first (OrgThreads foldMemory).
-  const [openedFolds, setOpenedFolds] = usePageViewOf<string[]>('threads-only', 'folds', task.id, [], isNames);
-  const setFold = useLeanCallback((name: string, open: boolean) => setOpenedFolds((was) => (
-    open ? (was.includes(name) ? was : [...was, name]) : (was.includes(name) ? was.filter((x) => x !== name) : was)
-  )), [setOpenedFolds]);
-  const foldMemory = useMemo<FoldMemory>(() => ({ opened: new Set(openedFolds), set: setFold }), [openedFolds, setFold]);
+  // The folds he chose here, kept for this task alone (OrgThreads foldMemory, thread-group-folds.ts).
+  const foldMemory = useFoldMemory('threads-only', 'folds', task.id);
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {

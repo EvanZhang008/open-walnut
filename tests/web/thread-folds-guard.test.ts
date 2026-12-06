@@ -6,8 +6,10 @@
  * Fails when:
  *  - a new group of src/core/org/thread-groups.ts has no place: every group is either open
  *    (FOR_HIM_GROUPS: Needs you, Done) or folded (FOLDED_GROUPS), in the view's order;
- *  - the web view draws its groups in another order, brings back a filter row, or keeps an opened
- *    fold through utils/view-memory.ts (an opened fold is plain state, folded again next time);
+ *  - the web view draws its groups in another order, brings back a filter row, or (with
+ *    threads_fold_by_state off) keeps an opened fold through utils/view-memory.ts (an opened fold is
+ *    plain state, folded again next time). With the switch on every group folds and his choice is
+ *    kept per node (2026-12-06: tests/web/thread-group-folds.test.ts);
  *  - a fold head is not the shared DisclosureButton, or a folded group's head no longer sticks to
  *    the pane's bottom (three reviews on his data: under the Done cards the folds were out of sight);
  *  - the phone keeps its folds in @AppStorage, misses a fold for a folded group, or brings back its
@@ -18,6 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS } from '../../src/core/org/thread-groups.js'
+import { blankComments, quotedStrings } from '../helpers/source-literals.js'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
@@ -41,9 +44,10 @@ describe('every Threads group has its place: open or folded', () => {
     const view = read(BY_STATE)
     // Pending triage between them (2026-12-03, the user: "should be after the need before inprogress").
     expect(view).toMatch(/\{FOR_HIM_GROUPS\.map\(\(g\) => section\(g\)\)\}\s*\{triage\}\s*\{FOLDED_GROUPS\.map\(\(g\) => section\(g\)\)\}/)
-    // Each fold head is the shared Disclosure, in the list after Done: it scrolls with the list and is
-    // never pinned to the pane (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示").
-    expect(view).toContain('<DisclosureButton block expanded={open}')
+    // Each fold head is the shared Disclosure (ThreadGroupHead.tsx), in the list after Done: it scrolls
+    // with the list and is never pinned to the pane (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示").
+    expect(view).toContain('<ThreadGroupHead open={open}')
+    expect(read('web/src/components/org/ThreadGroupHead.tsx')).toContain('<DisclosureButton block expanded={open}')
     expect(view).not.toContain('--org-thread-fold-from-end')
     expect(read('web/src/styles/org-threads.css')).not.toMatch(/\.org-thread-group[^{]*\{[^}]*position:\s*(sticky|fixed)/)
     expect(fs.existsSync(path.join(root, 'web/src/components/org/ThreadsFilterBar.tsx'))).toBe(false)
@@ -55,12 +59,21 @@ describe('every Threads group has its place: open or folded', () => {
     }
   })
 
-  it('an opened fold is never kept: no view memory for it', () => {
+  it('with the switch off an opened group fold is never kept: its one kept memory is read only with the switch on', () => {
     expect(read(BY_STATE)).not.toMatch(/usePageView|useView\b/)
-    // The Threads' other kept choices are the toggles of the view without groups (byState off).
-    const keys = [...read(THREADS).matchAll(/usePageView(?:Of)?(?:<[^>]*>)?\(\s*'org',\s*'([^']+)'/g)].map((m) => m[1])
-    expect(keys.length).toBeGreaterThan(0)
-    for (const k of keys) expect(k, `kept view choice ${k}`).not.toMatch(/fold|filter|group|open/i)
+    expect(read(THREADS)).not.toMatch(/usePageView|useView\b/)
+    // The list's folds live in one hook: the flat lists' page-wide toggles, and the groups' memory
+    // that only the switch reads (groupMemory), every other group fold plain state of the visit.
+    const folds = read('web/src/components/org/useThreadListFolds.ts')
+    expect(folds).toContain("const groupMemory = foldMemory ?? (foldsOn ? ownMemory : undefined);")
+    expect(folds).toContain("if (foldsOn && groupMemory) return new Set(THREAD_GROUPS.filter((g) => visitFolds.has(g) || foldShown(groupMemory, g)));")
+    // Every kept choice of the list is one of these: a new one (a second memory for a group's fold,
+    // a kept filter) fails here until it is named. The groups' memory is the one key with "Folds".
+    const kept = quotedStrings(blankComments(folds), /^threads\./).sort()
+    expect(kept).toEqual(['threads.groupFolds', 'threads.showClosed', 'threads.showDone', 'threads.showInProgress', 'threads.showSnoozed', 'threads.showTriage'])
+    for (const f of [BY_STATE, THREADS, 'web/src/components/org/OrgThreadsFlat.tsx', 'web/src/components/org/ThreadGroupHead.tsx', 'web/src/components/org/ThreadTriageGroup.tsx']) {
+      expect(read(f), `${f} keeps no view choice of its own`).not.toMatch(/usePageView|useView\b/)
+    }
   })
 
   it('the phone folds each folded group in view state, never @AppStorage, with no jump bar', () => {

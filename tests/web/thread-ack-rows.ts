@@ -28,6 +28,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     MoveNote: row('a move\'s line: his own leave draws none (thread-moves.ts), one drawn for it waits (keepsOwnLines); another card\'s line after his copy waits as a row'),
     'org-thread-group': row('a group that did not exist before (his acknowledge put the card in Acknowledged or Closed): folded, its head alone, it waits; open with a card in it, it arrives as cards do'),
     'org-thread-group-head': row('drawn with its group, folded or open'),
+    ThreadGroupHead: row('a folding group\'s head with its count and dot (ThreadGroupHead.tsx): drawn with its group, folded or open'),
+    Fragment: view('Watching or Pending triage in its place when every group folds (threads_fold_by_state): the order a switch picks, never drawn by an acknowledge'),
     'org-thread-list': cards('a group\'s cards: drawn with an open group, or when he opens its fold'),
     'org-thread-groups': view('the list\'s root: drawn unless every group is empty'),
   },
@@ -88,6 +90,9 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     LoadingState: view('loading'),
     ThreadOriginFilter: view('the filter by where a thread came from'),
     OrgThreadsByState: view('the list by state'),
+    OrgThreadsFlat: view('the flat list (OrgThreadsFlat.tsx), drawn while the groups are off'),
+  },
+  'web/src/components/org/OrgThreadsFlat.tsx': {
     'org-threads-empty': row('the empty line of the flat list, drawn as the last open card goes'),
     ThreadsEmpty: row('the same, with nothing snoozed or at work'),
     'org-thread-list-snoozed': view('the snoozed cards, opened by his click'),
@@ -155,6 +160,9 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   'web/src/components/org/ThreadTriageGroup.tsx': {
     'org-thread-list': row('his messages not filed yet, or the group\'s cards once he opened it: with a card in it, it arrives as cards do'),
-    'org-thread-group-head': row('Pending triage\'s head and count, drawn with its first thread'),
+    ThreadGroupHead: row('Pending triage\'s head and count, drawn with its first thread (or his first unfiled message when every group folds)'),
+  },
+  'web/src/components/org/ThreadGroupHead.tsx': {
+    'org-thread-group-unread': row('a folded head\'s unread dot: inside the head\'s own line, it changes no height'),
   },
 }

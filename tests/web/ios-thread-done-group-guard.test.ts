@@ -55,7 +55,10 @@ describe('the phone reads the web\'s Threads groups and words', () => {
   })
 
   it('the Done fold keeps his tap under the web\'s own key', () => {
-    const key = /usePageView\('org', '(threads\.showDone)', false/.exec(read('web/src/components/org/OrgThreads.tsx'))
+    // The list's folds live in one hook since 2026-12-06 (useThreadListFolds.ts). This key is the
+    // Done fold with threads_fold_by_state off; with it on, each client keeps every group's fold per
+    // node (the web in thread-group-folds.ts useFoldMemory).
+    const key = /usePageView\('org', '(threads\.showDone)', false/.exec(read('web/src/components/org/useThreadListFolds.ts'))
     expect(key, 'the web keeps the Done fold').not.toBeNull()
     expect(DONE_KIND).toContain(`static let foldKey = ViewMemory.key("org", "${key![1]}")`)
   })

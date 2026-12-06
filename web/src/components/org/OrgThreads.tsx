@@ -50,7 +50,7 @@
  *              the bottom, Reopen on each
  */
 import { countRender } from '@/utils/render-count';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -65,7 +65,6 @@ import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import { THREAD_LIST_SOURCE, threadAnswerSource, threadOpenerSource, threadStandInSource, threadSummarySource } from './thread-text-source';
 import { fullTime, timeAgo } from '@/utils/time';
-import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -98,15 +97,18 @@ import { AskedIn, DecisionChoices, FollowUp, NeedsAnswer, ThreadTools, type OnFo
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept } from './thread-card-boxes-model';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { FOLDED_GROUPS, backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
+import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import { useDoneKindSwitches } from './done-kind-switch';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
-import { quietTitle, waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
+import { waitingOn } from '@/components/approvals/thread-approvals';
 import { KnownBlock } from './ThreadKnown';
-import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
+import { OrgThreadsByState } from './OrgThreadsByState';
+import { OrgThreadsFlat } from './OrgThreadsFlat';
+import { useThreadListFolds } from './useThreadListFolds';
+import { groupHasNews, serverShows, type FoldMemory, type FoldName } from './thread-group-folds';
 import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
@@ -122,9 +124,7 @@ import { Exchange, newLine, quoteOf } from './thread-exchange';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
-/** No fold opened: how every node's Threads come up. */
-const NO_FOLDS: ReadonlySet<ThreadGroup> = new Set();
-import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { LoadingState } from '@/components/common/EmptyState';
 
 /** Where Walnut's stand-in summary line comes from (core/org/thread-view.ts SummaryLine). */
 const STAND_IN_SOURCE: Record<Exclude<NonNullable<SummaryLine['from']>, 'none'>, (name: string) => string> = {
@@ -141,8 +141,6 @@ function standInNote(from: keyof typeof STAND_IN_SOURCE, name: string, replyTag:
   if (!replyTag) return `${STAND_IN_SOURCE[from](name)}; ${name} has not written a summary yet`;
   return from === 'answer' ? null : STAND_IN_SOURCE[from](name);
 }
-/** Folds kept per task: the names of the ones he opened (a group id, or the flat list's hidden, snoozed, closed). */
-export interface FoldMemory { opened: ReadonlySet<string>; set: (name: string, open: boolean) => void }
 
 interface Props {
   name: string;
@@ -526,71 +524,15 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;
-  // Whether the week's closed threads are open stays as it was left (utils/view-memory.ts).
-  const [keptClosed, setKeptClosed] = usePageView('org', 'threads.showClosed', false, isBoolean);
-  const [keptHidden, setKeptHidden] = usePageView('org', 'threads.showInProgress', false, isBoolean);
-  const [keptSnoozed, setKeptSnoozed] = usePageView('org', 'threads.showSnoozed', false, isBoolean);
-  // Threads only keeps each task's own folds, closed at first (2026-12-01, the user: "the inprogress
-  // shoud be defalt be closed", then "they should be independt, also the same status shoudl be
-  // remmebeded next time I open same layout"): foldMemory. Every other view keeps one choice for all.
-  const kept = (name: string, own: boolean) => (foldMemory ? foldMemory.opened.has(name) : own);
-  const showClosed = kept('closed', keptClosed);
-  const showHidden = kept('hidden', keptHidden);
-  const showSnoozed = kept('snoozed', keptSnoozed);
-  const setShowClosed = (v: boolean) => (foldMemory ? foldMemory.set('closed', v) : setKeptClosed(v));
-  const setShowHidden = (v: boolean) => (foldMemory ? foldMemory.set('hidden', v) : setKeptHidden(v));
-  const setShowSnoozed = (v: boolean) => (foldMemory ? foldMemory.set('snoozed', v) : setKeptSnoozed(v));
-  // The folds he opened (OrgThreadsByState): plain state of this view on this node, never kept, so
-  // coming back (another node, the pane closed, a reload) shows them folded again; in Threads only
-  // the ones he opened are kept for the task (foldMemory).
   const foldNode = owner?.id ?? name;
-  const [folds, setFolds] = useState<{ node: string; opened: ReadonlySet<ThreadGroup> }>({ node: foldNode, opened: NO_FOLDS });
-  // Another node shown in this same view: its folds start folded (and A, B, A folds A again).
-  if (folds.node !== foldNode) setFolds({ node: foldNode, opened: NO_FOLDS });
-  // The lists a card brought into view opened for this visit only (never kept): a focus, an approval.
-  type Visit = { node: string; hidden: boolean; snoozed: boolean; closed: boolean; finished: boolean; triage: boolean };
-  const NO_VISIT = { hidden: false, snoozed: false, closed: false, finished: false, triage: false };
-  const [listsOpen, setListsOpen] = useState<Visit>({ node: foldNode, ...NO_VISIT });
-  if (listsOpen.node !== foldNode) setListsOpen({ node: foldNode, ...NO_VISIT });
-  const visit = listsOpen.node === foldNode ? listsOpen : { node: foldNode, ...NO_VISIT };
-  const hiddenOpen = showHidden || visit.hidden;
-  const snoozedOpen = showSnoozed || visit.snoozed;
-  const closedOpen = showClosed || visit.closed;
-  const openList = (which: keyof typeof NO_VISIT, on: boolean) => setListsOpen((l) => (l.node === foldNode && l[which] === on ? l : { ...(l.node === foldNode ? l : { ...NO_VISIT }), node: foldNode, [which]: on }));
-  // The finished threads' own Done group (threads_done_group) keeps whether he opened it, folded at first.
-  const [keptDone, setKeptDone] = usePageView('org', 'threads.showDone', false, isBoolean);
-  // Pending triage, folded at first like In progress (ThreadTriageGroup); his click is kept.
-  const [keptTriage, setKeptTriage] = usePageView('org', 'threads.showTriage', false, isBoolean);
-  const triageOpen = kept('triage', keptTriage) || visit.triage;
-  const setTriageOpen = (v: boolean) => (foldMemory ? foldMemory.set('triage', v) : setKeptTriage(v));
-  const doneOpen = kept('finished', keptDone) || visit.finished;
-  const setDoneOpen = (v: boolean) => (foldMemory ? foldMemory.set('finished', v) : setKeptDone(v));
+  // Which folds are open: his kept choices and this visit's (useThreadListFolds.ts).
+  const folds = useThreadListFolds(foldNode, foldMemory, Children.count(pending));
+  const { shown, openFold, openList } = folds;
   const doneKinds = useDoneKindSwitches();
   // The tasks he reads as Working now: a thread of one of them is drawn In progress, not Waiting (threads_working_by_task).
   const working = useWorkingTasksOf(tasks);
   // The node that may back its own threads: not an org lead, which only its tasks back (thread-at-work.ts backingNode).
   const backing = backingNode(owner);
-  const visitFolds = folds.node === foldNode ? folds.opened : NO_FOLDS;
-  const memo = foldMemory?.opened;
-  const shownFolds = useMemo<ReadonlySet<ThreadGroup>>(() => (memo?.size ? new Set([...visitFolds, ...FOLDED_GROUPS.filter((g) => memo.has(g))]) : visitFolds), [visitFolds, memo]);
-  const opened = useMemo(() => (doneOpen ? new Set([...shownFolds, 'finished' as const]) : shownFolds), [doneOpen, shownFolds]);
-  /** `keep`: his own click (kept in Threads only); a card brought into view opens its fold for this visit only. */
-  const openFold = useLeanCallback((g: ThreadGroup, open: boolean, keep = true) => {
-    if (g === 'finished') {
-      // His click is kept; a reveal opens it for this visit only; a close closes both.
-      if (keep || !open) setDoneOpen(open);
-      openList('finished', open && !keep);
-      return;
-    }
-    if (foldMemory && (keep || !open)) foldMemory.set(g, open);
-    setFolds((f) => {
-      const was = f.node === foldNode ? f.opened : NO_FOLDS;
-      if (f.node === foldNode && was.has(g) === open) return f;
-      const next = new Set(was);
-      if (open) next.add(g); else next.delete(g);
-      return { node: foldNode, opened: next };
-    });
-  }, [foldNode, foldMemory]);
   const all = state.threads;
   const needsFirst = useExperimental('top_thread');
   // Bumped when a merged record's minute in Pending triage ends (below), so the lists are made again.
@@ -662,7 +604,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
     if (triageIds.has(t.id)) { openList('triage', true); return; }
     if (allGroups) {
       const g = THREAD_GROUPS.find((x) => allGroups[x].some((y) => y.id === t.id));
-      if (g && FOLDED_GROUPS.includes(g)) openFold(g, true, false);
+      if (g && !shown.has(g)) openFold(g, true, false);
       return;
     }
     if (snoozedIds.has(t.id)) openList('snoozed', true);
@@ -694,27 +636,29 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const liftedIds = useLiftedLive((id) => {
     const t = (all ?? []).find((x) => x.id === id);
     if (!t || t.closed) return true;
-    if (triageIds.has(t.id)) return triageOpen;
-    if (allGroups) { const g = THREAD_GROUPS.find((x) => allGroups[x].some((y) => y.id === t.id)); return !!g && (!FOLDED_GROUPS.includes(g) || opened.has(g)); }
+    if (triageIds.has(t.id)) return folds.triage.open;
+    if (allGroups) { const g = THREAD_GROUPS.find((x) => allGroups[x].some((y) => y.id === t.id)); return !!g && shown.has(g); }
     if (forHimIds.has(t.id)) return true;
-    return snoozedIds.has(t.id) ? snoozedOpen : hiddenOpen;
+    return snoozedIds.has(t.id) ? folds.snoozed.open : folds.hidden.open;
   }, hold.reading);
   const lifted = useMemo(() => liftedIds.flatMap((id) => (all ?? []).filter((t) => t.id === id)), [liftedIds, all]);
-  const nothing = all !== null && !state.error && !lifted.length && !triage.length && !pending && (groups ? !THREAD_GROUPS.some((g) => groups[g].length > 0) : !open.length && !hidden.length && !snoozed.length);
   // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts).
   const card = (t: OrgThread, copy?: WatchingCopy) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) }} {...(copy ? { copy } : {})} />;
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
   const layers = useThreadLayersValue(all, state);
+  // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
+  const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => serverShows(t, listedIds.has(t.id)));
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);
   const watchingList = all !== null && (
-    <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={(writes) => { for (const w of writes) void state.update(w.id, { watch_at: w.watch_at }); }} />
+    <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={(writes) => { for (const w of writes) void state.update(w.id, { watch_at: w.watch_at }); }} {...(folds.watching ? { fold: folds.watching, news: newsOf('watching', watching) } : {})} />
   );
   // Pending triage: after the cards for him (Needs you, then the results) and before In progress, in
-  // both layouts (2026-12-03, the user: "should be after the need before inprogress").
+  // both layouts (2026-12-03, the user: "should be after the need before inprogress"); with every
+  // group folding (threads_fold_by_state), last, his unfiled messages inside its fold.
   const triageGroup = all !== null && (triage.length > 0 || !!pending)
-    ? <ThreadTriageGroup count={triage.length} pending={pending} open={triageOpen} onOpen={(v) => { openList('triage', v); setTriageOpen(v); }}>{triage.map((t) => card(t))}</ThreadTriageGroup>
+    ? <ThreadTriageGroup count={triage.length} pending={pending} open={folds.triage.open} onOpen={folds.triage.set} {...(folds.foldsOn ? { inside: { pending: Children.count(pending), news: newsOf('triage', triage) } } : {})}>{triage.map((t) => card(t))}</ThreadTriageGroup>
     : null;
   return (
     <ThreadLayersContext.Provider value={layers}>
@@ -724,33 +668,11 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={origin.setPick} />}
       {lifted.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
-      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} watching={watchingList} groups={hold.groups} opened={opened} onOpen={openFold} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
-      {!groups && (<>
-      {watchingList}
-      {all !== null && !open.length && !lifted.length && !triage.length && !pending && (hidden.length || snoozed.length
-        ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
-            : <ThreadsEmpty />)}
-      {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{hold.open.map((t) => card(t))}</ul>}
-      {triageGroup}
-      {snoozed.length > 0 && (
-        <DisclosureButton expanded={snoozedOpen} className="org-threads-closed-toggle" data-testid="org-threads-snoozed" onClick={() => { openList('snoozed', !snoozedOpen); setShowSnoozed(!snoozedOpen); }}>
-          {snoozed.length} snoozed
-        </DisclosureButton>
+      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {!groups && all !== null && (
+        <OrgThreadsFlat folds={folds} name={name} card={card} watching={watchingList} triage={triageGroup} open={hold.open} hidden={hidden} snoozed={snoozed} closed={closed}
+          empty={!open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
-      {snoozedOpen && snoozed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{snoozed.map((t) => card(t))}</ul>}
-      {hidden.length > 0 && (
-        <DisclosureButton expanded={hiddenOpen} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => { openList('hidden', !hiddenOpen); setShowHidden(!hiddenOpen); }}>
-          {hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}
-        </DisclosureButton>
-      )}
-      {hiddenOpen && hidden.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{hidden.map((t) => card(t))}</ul>}
-      {closed.length > 0 && (
-        <DisclosureButton expanded={closedOpen} className="org-threads-closed-toggle" data-testid="org-threads-closed" onClick={() => { openList('closed', !closedOpen); setShowClosed(!closedOpen); }}>
-          {closed.length} closed this week
-        </DisclosureButton>
-      )}
-      {closedOpen && closed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-closed" data-show="closed">{closed.map((t) => card(t))}</ul>}
-      </>)}
       <ThreadDupRecord node={owner?.id} name={name} threads={all} now={clock} />
     </div>
     </AtWorkProvider>

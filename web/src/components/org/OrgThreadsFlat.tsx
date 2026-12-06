@@ -1,0 +1,61 @@
+/**
+ * A node's Threads without groups (OrgThreads with byState off): his open cards, then Pending
+ * triage, the snoozed, the ones in progress and the week's closed, each of the last four folded to
+ * one line until he opens it (useThreadListFolds.ts). Watching comes first.
+ *
+ * With every group folding (experiment threads_fold_by_state) his open cards lead, Watching follows
+ * them folded, and Pending triage is last, below the rest (thread-group-folds.ts FOLD_ORDER).
+ */
+import type { ReactNode } from 'react';
+import type { OrgThread } from '@/api/org-threads';
+import { DisclosureButton } from '@/components/controls';
+import { EmptyState } from '@/components/common/EmptyState';
+import { quietTitle, waitingWords } from '@/components/approvals/thread-approvals';
+import { ThreadsEmpty } from './OrgThreadsByState';
+import type { ThreadListFolds } from './useThreadListFolds';
+
+export function OrgThreadsFlat({ folds, name, card, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
+  folds: ThreadListFolds;
+  name: string;
+  card: (t: OrgThread) => ReactNode;
+  watching: ReactNode;
+  triage: ReactNode;
+  /** His open cards, in the order the list holds while he reads (useThreadsHold). */
+  open: readonly OrgThread[];
+  hidden: readonly OrgThread[];
+  snoozed: readonly OrgThread[];
+  closed: readonly OrgThread[];
+  /** Nothing for him above the folds: no open card, none written now, nothing in Pending triage. */
+  empty: boolean;
+  waitingHidden: number;
+  waitingBelow: number;
+}) {
+  const { foldsOn } = folds;
+  return (<>
+    {!foldsOn && watching}
+    {empty && (hidden.length || snoozed.length
+      ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
+      : <ThreadsEmpty />)}
+    {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{open.map((t) => card(t))}</ul>}
+    {foldsOn ? watching : triage}
+    {snoozed.length > 0 && (
+      <DisclosureButton expanded={folds.snoozed.open} className="org-threads-closed-toggle" data-testid="org-threads-snoozed" onClick={() => folds.snoozed.set(!folds.snoozed.open)}>
+        {snoozed.length} snoozed
+      </DisclosureButton>
+    )}
+    {folds.snoozed.open && snoozed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{snoozed.map((t) => card(t))}</ul>}
+    {hidden.length > 0 && (
+      <DisclosureButton expanded={folds.hidden.open} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => folds.hidden.set(!folds.hidden.open)}>
+        {hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}
+      </DisclosureButton>
+    )}
+    {folds.hidden.open && hidden.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{hidden.map((t) => card(t))}</ul>}
+    {closed.length > 0 && (
+      <DisclosureButton expanded={folds.closed.open} className="org-threads-closed-toggle" data-testid="org-threads-closed" onClick={() => folds.closed.set(!folds.closed.open)}>
+        {closed.length} closed this week
+      </DisclosureButton>
+    )}
+    {folds.closed.open && closed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-closed" data-show="closed">{closed.map((t) => card(t))}</ul>}
+    {foldsOn && triage}
+  </>);
+}

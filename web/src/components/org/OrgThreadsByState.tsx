@@ -15,16 +15,23 @@
  * 重要"; they had been pinned along the pane's bottom since 2026-11-22).
  *
  * A card that leaves a group on screen leaves a line in its place for a few seconds (thread-moves.ts).
+ *
+ * With every group folding (experiment threads_fold_by_state, `foldsOn`; thread-group-folds.ts):
+ * Needs you and To review first, open at first but folding by their heads too, then Watching and
+ * the other groups folded, then Pending triage last. Which groups show their cards is the list's
+ * (`shown`, useThreadListFolds.ts), his choice kept; a folded head carries the unread dot when
+ * something in it is for him.
  */
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { focusUnlessTyping, isTypingField } from '@/utils/focus-unless-typing';
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { DisclosureButton } from '@/components/controls';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
-import { MOVE_NOTE_MS, shownGroups, useThreadMoves, type ThreadMove } from './thread-moves';
+import { MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
+import { ThreadGroupHead } from './ThreadGroupHead';
+import { FOLD_ORDER } from './thread-group-folds';
 import { EmptyState } from '@/components/common/EmptyState';
 
 /** What an empty threads list says it is for (both list layouts). */
@@ -117,10 +124,14 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, onShowThread, epoch = 0, watching, triage }: {
+export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, card, name, owner, onShowThread, epoch = 0, watching, triage }: {
   groups: Record<ThreadGroup, OrgThread[]>;
-  /** The folded groups he opened while here. */
-  opened: ReadonlySet<ThreadGroup>;
+  /** The groups whose cards are drawn: Needs you and Done always, a folded one he opened (useThreadListFolds.ts). */
+  shown: ReadonlySet<ThreadGroup>;
+  /** Every group folds, Pending triage last (threads_fold_by_state). */
+  foldsOn?: boolean;
+  /** Something in a group is for him (thread-group-folds.ts groupHasNews): its folded head's dot. */
+  newsOf?: (g: ThreadGroup, list: readonly OrgThread[]) => boolean;
   onOpen: (g: ThreadGroup, open: boolean) => void;
   card: (t: OrgThread) => ReactNode;
   name: string;
@@ -139,7 +150,6 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
    */
   triage?: ReactNode;
 }) {
-  const shown = useMemo(() => shownGroups(opened), [opened]);
   const { moves, dismiss } = useThreadMoves(groups, shown, epoch);
   const rootRef = useRef<HTMLDivElement>(null);
   // The focus was in these Threads (a card's button, its menu portalled out but still its child):
@@ -170,7 +180,7 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
   };
   const section = (g: ThreadGroup): ReactNode => {
     const list = groups[g];
-    const folds = FOLDED_GROUPS.includes(g);
+    const folds = foldsOn || FOLDED_GROUPS.includes(g);
     const open = shown.has(g);
     const notes = open ? moves.filter((m) => m.from === g) : [];
     if (!list.length && !notes.length) return null;
@@ -178,14 +188,13 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
     const items: ReactNode[] = open ? list.map((t) => card(t)) : [];
     for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
-    const count = <span className="org-thread-group-count" data-testid="org-thread-group-count">{list.length}</span>;
     return (
       <section
         key={g} className="org-thread-group" data-testid="org-thread-group" data-group={g} data-open={open ? 'true' : 'false'}
       >
         {folds
           ? (
-            <DisclosureButton block expanded={open} trailing={count} className="org-thread-group-fold" data-testid="org-thread-group-head" onClick={(e) => {
+            <ThreadGroupHead open={open} count={list.length} news={foldsOn && !!newsOf?.(g, list)} onClick={(e) => {
               onOpen(g, !open);
               // Opened below the fold of the pane, its cards would start off screen and the click look
               // like nothing (2026-11-21 review): the head goes to the top, its cards under it.
@@ -193,9 +202,9 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
               if (!open) requestAnimationFrame(() => head.scrollIntoView({ block: 'start', behavior: 'smooth' }));
             }}>
               {label}
-            </DisclosureButton>
+            </ThreadGroupHead>
           )
-          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}{count}</h3>}
+          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}<span className="org-thread-group-count" data-testid="org-thread-group-count">{list.length}</span></h3>}
         {open && <ul className="org-thread-list" data-testid="org-thread-list" data-show={g}>{items}</ul>}
       </section>
     );
@@ -206,10 +215,12 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
       onFocus={(e) => { hadFocus.current = true; wasTyping.current = isTypingField(e.target); focusAt.current = placeOf(e.target, groups) ?? focusAt.current; }}
       onBlur={(e) => { if (!e.relatedTarget || !(e.currentTarget.contains(e.relatedTarget as Node))) hadFocus.current = false; }}
     >
-      {watching}
-    {FOR_HIM_GROUPS.map((g) => section(g))}
-    {triage}
-    {FOLDED_GROUPS.map((g) => section(g))}
+      {foldsOn ? FOLD_ORDER.map((f) => (f === 'watching' || f === 'triage' ? <Fragment key={f}>{f === 'watching' ? watching : triage}</Fragment> : section(f))) : (<>
+        {watching}
+        {FOR_HIM_GROUPS.map((g) => section(g))}
+        {triage}
+        {FOLDED_GROUPS.map((g) => section(g))}
+      </>)}
     </div>
   );
 }

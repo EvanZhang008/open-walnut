@@ -27,6 +27,7 @@ import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { mainComposer } from './threads-helpers'
 import { stretchTimersOver } from '../../helpers/wall-clock-cures'
+import { pinPageFlags } from './page-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -398,6 +399,68 @@ test('Threads only: Pending triage stands after Needs you and before In progress
   await expect(hidden).toHaveAttribute('aria-expanded', 'false')
   await expect(view.locator(`.org-thread[data-thread-id="${working}"]`)).toHaveCount(0)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-8-order-filed.png` })
+  expect(pageErrors).toEqual([])
+})
+
+/*
+ * With every group folding (experiment threads_fold_by_state; web/src/components/org/thread-group-folds.ts):
+ * Pending triage is the last group, folded. A message he sends opens it for this visit, his card in
+ * view at once (his rule of 2026-12-01: what he types shows up immediately), and his kept choice of
+ * the fold is not written: the next visit starts folded.
+ */
+test('Threads only with every group folding: Pending triage last, a send opens it for the visit', async ({ page }) => {
+  test.setTimeout(300_000)
+  const engine = test.info().project.name
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, ['threads_fold_by_state'])
+  await presetPanelView(page, { section: 'all', project: '' })
+  await openHome(page)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
+  const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Herb plan ready')
+  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
+  await expect(panel.getByText('Herb plan ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
+  await api('PATCH', `/api/tasks/${taskId}`, { title: `${engine}-herbs ${stamp}`, threads_on: true, threads_only: true })
+  const sid = { 'x-walnut-caller-sid': sessionId }
+  const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is its own subject.' }
+  const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Basil or mint by the door? ${stamp}`, text: 'Both like the sun there.', state: 'needs', from: 'node', ...why }, sid)).thread.id
+  const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order thyme plugs ${stamp}`, text: 'Comparing two nurseries.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
+  const view = panel.getByTestId('threads-only-view')
+  await expect(view.locator(`.org-thread[data-thread-id="${needs}"]`)).toBeVisible({ timeout: 15_000 })
+  const hidden = view.getByTestId('org-threads-hidden')
+  await expect(hidden).toBeVisible()
+  const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
+  await expect(triage).toHaveCount(0)
+  const composer = mainComposer(panel)
+  await composer.fill('snapshot-long-turn:8000:Pinch out the basil tips')
+  await composer.press('Enter')
+  // His message: in Pending triage, opened for this visit, in view at once.
+  const pendingCard = triage.getByTestId('threads-only-pending')
+  await expect(pendingCard).toBeVisible({ timeout: 1_500 })
+  await expect(pendingCard).toBeInViewport()
+  const head = triage.getByTestId('org-thread-group-head')
+  await expect(head).toHaveAttribute('aria-expanded', 'true')
+  await expect(triage.getByTestId('org-thread-group-count')).toHaveText('1')
+  // Last: below his open cards and below In progress.
+  const tops = await view.evaluate((root, id) => {
+    const top = (el: Element | null) => (el ? el.getBoundingClientRect().top : null)
+    return { needs: top(root.querySelector(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)), hidden: top(root.querySelector('[data-testid="org-threads-hidden"]')), triage: top(root.querySelector('[data-testid="org-thread-group"][data-group="triage"]')) }
+  }, needs)
+  expect(tops.needs!).toBeLessThan(tops.hidden!)
+  expect(tops.hidden!).toBeLessThan(tops.triage!)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-9-folds-on-pending.png` })
+  // Filed: the thread it opened stands in the open fold.
+  await expect.poll(async () => (await threadsOf(taskId)).find((t) => t.messages.some((m) => m.text.includes('Pinch out the basil tips')))?.id ?? '', { timeout: 15_000 }).not.toBe('')
+  const filed = (await threadsOf(taskId)).find((t) => t.messages.some((m) => m.text.includes('Pinch out the basil tips')))!
+  const filedCard = triage.locator(`.org-thread[data-thread-id="${filed.id}"]`)
+  await expect(filedCard.or(view.locator(`.org-thread[data-thread-id="${filed.id}"]`)).first()).toBeVisible({ timeout: 15_000 })
+  // The visit opened it; his kept choice of the fold was not written.
+  const keptFolds = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('open-walnut-view:threads-only.folds')).map((k) => localStorage.getItem(k) ?? ''))
+  for (const v of keptFolds) expect(v).not.toContain('triage')
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-9-folds-on-filed.png` })
   expect(pageErrors).toEqual([])
 })
 

@@ -231,11 +231,14 @@ const KEPT: ReadonlyArray<{ file: string; state: string; key: RegExp; what: stri
   { file: 'components/org/OrgNodeDetail.tsx', state: 'flipped', key: /usePageViewOf<string\[\]>\('org', 'node\.sectionFlips2', row\.key,/, what: 'the All tasks sections folded or opened, per node' },
   // 2026-11-06, the user: "and can expand for more detail"; what was opened stays opened.
   { file: 'components/org/OrgChartVp.tsx', state: 'open', key: /usePageViewOf\('org', 'chart\.open', key, false, isBoolean\)/, what: 'an org chart card or project row opened, per card and per row' },
-  { file: 'components/org/OrgThreads.tsx', state: 'keptClosed', key: /usePageView\('org', 'threads\.showClosed'/, what: 'the week\'s closed threads shown' },
+  { file: 'components/org/useThreadListFolds.ts', state: 'keptClosed', key: /usePageView\('org', 'threads\.showClosed'/, what: 'the week\'s closed threads shown' },
   // 2026-12-01, the user, of Threads only: "they should be independt, also the same status shoudl be remmebeded next time I open same layout".
-  { file: 'components/sessions/ThreadsOnlyView.tsx', state: 'openedFolds', key: /usePageViewOf<string\[\]>\('threads-only', 'folds', task\.id,/, what: 'the folds opened in a task\'s Threads only, per task' },
+  // One memory for every list's folds (useFoldMemory): Threads only keeps them per task under its old
+  // key, and with every group folding (threads_fold_by_state, 2026-12-06) an Org node's per node.
+  { file: 'components/org/thread-group-folds.ts', state: 'opened', key: /usePageViewOf<string\[\]>\(page, name, id, \[\], isNames\)/, what: 'the groups he opened on one Threads list' },
+  { file: 'components/org/thread-group-folds.ts', state: 'shut', key: /usePageViewOf<string\[\]>\(page, `\$\{name\}Shut`, id, \[\], isNames\)/, what: 'the groups that start open he folded on one Threads list' },
   // 2026-11-23, the user: Watching is "its own category" like the task panel's, whose fold is kept.
-  { file: 'components/org/OrgThreadsWatching.tsx', state: 'open', key: /usePageView\('org', 'threads\.watchingOpen', true, isBoolean\)/, what: 'the Threads view\'s Watching group folded or open' },
+  { file: 'components/org/OrgThreadsWatching.tsx', state: 'ownOpen', key: /usePageView\('org', 'threads\.watchingOpen', true, isBoolean\)/, what: 'the Threads view\'s Watching group folded or open' },
   { file: 'pages/AppsPage.tsx', state: 'kept', key: /usePageView<AppsFilter>\('apps', 'filter'/, what: 'the Apps category chip' },
   // Kept as KeptStatusFilter: a To read chip an older build kept opens as Needs you (statusFilterShown).
   { file: 'components/board/BoardStatusView.tsx', state: 'kept', key: /usePageViewOf<KeptStatusFilter \| null>\('board', 'statusFilter2', ownerId,/, what: 'a board\'s status filter, per board' },

@@ -35,10 +35,13 @@ describe('the held order of a Threads list', () => {
     // The pointer and the focus both reach the hold: the root spreads every handler.
     expect(src).toContain('onClick={onEntityClick} {...hold.handlers}>')
     expect(src).toMatch(/groups=\{hold\.groups\}/)
-    // The open list is drawn from the held order.
-    expect(src).toMatch(/\{hold\.open\.map\(\(t\) => card\(t\)\)\}/)
+    // The open list is drawn from the held order: the flat layout (OrgThreadsFlat.tsx) is handed it.
+    expect(src).toMatch(/<OrgThreadsFlat [^\n]*open=\{hold\.open\}/)
+    const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsFlat.tsx`, 'utf8')
+    expect(flat).toMatch(/\{open\.map\(\(t\) => card\(t\)\)\}/)
     // The open list and the groups are never drawn from the unheld arrays.
     expect(src).not.toMatch(/\{open\.map\(\(t\) => card\(t\)\)\}/)
+    expect(src).not.toMatch(/open=\{open\}/)
     expect(src).not.toMatch(/groups=\{groups\}/)
   })
 

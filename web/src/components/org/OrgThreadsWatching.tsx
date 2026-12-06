@@ -6,19 +6,22 @@
  * AND in its own group, by the same card (OrgThreads ThreadItem with a `copy`); nothing else about
  * it moves. The list is oldest watch first and he drags a card by its grip to reorder it, written as
  * the thread's `watched.at` (the task Watching's order, tasks/status-sections.ts watchReorder). It
- * opens unfolded; a fold he makes lasts while he is here, never remembered (the other groups' rule).
+ * opens unfolded and keeps his fold (utils/view-memory.ts). With every group folding (experiment
+ * threads_fold_by_state) the list gives its fold (`fold`, thread-group-folds.ts): folded at first,
+ * kept with the list's other groups, its folded head carrying the unread dot (`news`).
  */
 import { memo, useMemo, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, type AnimateLayoutChanges, defaultAnimateLayoutChanges } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { DisclosureButton } from '@/components/controls';
 import { ICON_EYE_FILLED } from '@/components/common/Icons';
 import type { OrgThread } from '@/api/org-threads';
 import { watchReorder } from '../tasks/status-sections';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ThreadLayersContext } from './thread-layers-context';
+import { ThreadGroupHead } from './ThreadGroupHead';
+import type { Fold } from './useThreadListFolds';
 
 /**
  * The card drawn a second time, in Watching (OrgThreads.tsx ThreadCard): its element ids get a suffix
@@ -52,14 +55,20 @@ export function watchingReorder(threads: readonly OrgThread[], fromId: string, t
   return watchReorder(rows, fromId, toIndex, now).map((w) => ({ id: w.id, watch_at: w.watched_at }));
 }
 
-export function OrgThreadsWatching({ threads, card, onReorder }: {
+export function OrgThreadsWatching({ threads, card, onReorder, fold, news = false }: {
   /** The watched threads, in Watching's order (thread-view.ts watchingOf). */
   threads: readonly OrgThread[];
   card: (t: OrgThread, copy: WatchingCopy) => ReactNode;
   onReorder: (writes: { id: string; watch_at: string }[]) => void;
+  /** Its fold as the list keeps it (threads_fold_by_state); left out, its own. */
+  fold?: Fold;
+  /** Something in it is for him (thread-group-folds.ts groupHasNews): the folded head's dot. */
+  news?: boolean;
 }) {
   // Folded or open stays as he left it, like the task panel's Watching (utils/view-memory.ts).
-  const [open, setOpen] = usePageView('org', 'threads.watchingOpen', true, isBoolean);
+  const [ownOpen, setOwnOpen] = usePageView('org', 'threads.watchingOpen', true, isBoolean);
+  const open = fold ? fold.open : ownOpen;
+  const setOpen = fold ? fold.set : setOwnOpen;
   const sensors = useSensors(useSensor(PointerSensor, DRAG));
   const ids = useMemo(() => threads.map((t) => t.id), [threads]);
   const onDragEnd = useLeanCallback((e: DragEndEvent) => {
@@ -69,12 +78,11 @@ export function OrgThreadsWatching({ threads, card, onReorder }: {
     if (writes.length) onReorder(writes);
   }, [ids, threads, onReorder]);
   if (!threads.length) return null;
-  const count = <span className="org-thread-group-count" data-testid="org-thread-group-count">{threads.length}</span>;
   return (
     <section className="org-thread-group org-thread-watching" data-testid="org-thread-group" data-group="watching" data-open={open ? 'true' : 'false'}>
-      <DisclosureButton block expanded={open} trailing={count} className="org-thread-group-fold" data-testid="org-thread-group-head" onClick={() => setOpen(!open)}>
+      <ThreadGroupHead open={open} count={threads.length} news={news} onClick={() => setOpen(!open)}>
         <span className="org-thread-group-label"><span className="org-thread-watching-eye" aria-hidden="true">{ICON_EYE_FILLED}</span>Watching</span>
-      </DisclosureButton>
+      </ThreadGroupHead>
       {open && (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
