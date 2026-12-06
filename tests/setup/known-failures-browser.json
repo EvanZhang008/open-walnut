@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 218,
+  "count": 216,
   "failures": [
     "action-cards-and-time.spec.ts :: suggest action cards › card renders, its button runs the real op, and the receipt survives a reload",
     "action-cards-and-time.spec.ts :: time tracking › real interaction earns human time banked against the right task and kind",
@@ -217,9 +217,7 @@
     "turn-snapshots.spec.ts :: the Turns view lists each turn with its files, renders a turn diff, restores, and undoes",
     "whale-history-gap.spec.ts :: while the gap cannot be filled the message is never under the reply; retry fills it",
     "whale-history.spec.ts :: a turn after paging extends the view by delta and keeps the pages",
-    "work-turn-closed-run.spec.ts :: a working turn stays one closed run while calls run, and after it ends",
-    "workflow-live-run.spec.ts :: a live workflow run: the graph only claims what the clocks prove, as it happens",
-    "workflow-overview.spec.ts :: Workflow overview at real fan-out density › the real manifest identifies the failure without a 107-cell diagram"
+    "work-turn-closed-run.spec.ts :: a working turn stays one closed run while calls run, and after it ends"
   ],
   "reasons": {
     "action-cards-and-time.spec.ts :: suggest action cards › card renders, its button runs the real op, and the receipt survives a reload": "Error: expect(received).not.toContain(expected) // indexOf",
@@ -442,8 +440,6 @@
     "turn-snapshots.spec.ts :: the Turns view lists each turn with its files, renders a turn diff, restores, and undoes": "Error: expect(locator).toContainText(expected) failed",
     "whale-history-gap.spec.ts :: while the gap cannot be filled the message is never under the reply; retry fills it": "Error: expect(locator).toHaveAttribute(expected) failed",
     "whale-history.spec.ts :: a turn after paging extends the view by delta and keeps the pages": "Error: Timeout 5000ms exceeded while waiting on the predicate",
-    "work-turn-closed-run.spec.ts :: a working turn stays one closed run while calls run, and after it ends": "Error: no new mock session appeared for task pw-task-001",
-    "workflow-live-run.spec.ts :: a live workflow run: the graph only claims what the clocks prove, as it happens": "Error: expect(locator).toHaveClass(expected) failed",
-    "workflow-overview.spec.ts :: Workflow overview at real fan-out density › the real manifest identifies the failure without a 107-cell diagram": "Error: the five stages share one row"
+    "work-turn-closed-run.spec.ts :: a working turn stays one closed run while calls run, and after it ends": "Error: no new mock session appeared for task pw-task-001"
   }
 }

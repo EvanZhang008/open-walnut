@@ -3427,7 +3427,11 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .wf-transcript-toggle:hover { background: var(--bg); }
 
 /* Workflow overview: the stage graph (WorkflowStageGraph), then the chosen phase's agents. */
-.wf-overview { display: flex; min-height: 0; flex: 1; flex-direction: column; background: var(--bg-secondary); }
+/* --wf-strip-*: the left-to-right strip's sizes, in px without the unit. A stage card and the
+   connector before it at their full width, the least each shrinks to so the stages keep one row, and
+   the strip's side padding. workflow-stages.ts holds the same numbers and decides when the row no
+   longer fits. */
+.wf-overview { display: flex; min-height: 0; flex: 1; flex-direction: column; background: var(--bg-secondary); --wf-strip-card: 164; --wf-strip-card-min: 140; --wf-strip-link: 84; --wf-strip-link-min: 54; --wf-strip-pad: 20; }
 .wf-overview-tools { display: flex; padding: 10px 12px 0; }
 .wf-overview--wide .wf-overview-tools { padding: 12px 20px 0; }
 .wf-search {
@@ -3472,7 +3476,8 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .wf-stage-card-title { flex: 1; min-width: 0; font-size: var(--font-size-md); font-weight: 600; }
 .wf-stage-card--future .wf-stage-card-title { font-weight: 500; }
 .wf-stage-card-count { flex: none; color: var(--fg-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
-.wf-stage-card-sub { color: var(--fg-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The line under the meter wraps like the name: a card at its least width never cuts it. */
+.wf-stage-card-sub { color: var(--fg-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
 .wf-stage-card-sub--failed { color: var(--warning); }
 .wf-stage-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; font-size: 9.5px; font-weight: 700; line-height: 1; }
 .wf-stage-icon--done { color: var(--success); font-size: var(--font-size-sm); }
@@ -3518,14 +3523,20 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   transform: translateY(-50%);
 }
 .wf-stage-link--stream .wf-stage-link-label, .wf-stage-link--loop .wf-stage-link-label { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--bg)); }
-.wf-stage-graph--strip { display: flex; flex-wrap: wrap; align-items: center; row-gap: 12px; padding: 12px 20px; }
-.wf-stage-graph--strip .wf-stage { display: flex; align-items: center; }
-.wf-stage-stack { display: flex; flex-direction: column; gap: 6px; width: 164px; }
-.wf-stage-link--h { display: flex; flex: none; flex-direction: column; align-items: center; gap: 2px; width: 84px; padding: 0 6px; }
-.wf-stage-link-verb { min-height: 13px; color: var(--fg); font-size: var(--font-size-xs); font-weight: 600; white-space: nowrap; }
+/* A stage is its connector and its card, and the strip is ONE row: it never wraps (the card shows
+   the column where the row does not fit, WorkflowGraph.tsx). Between the least and the full sizes
+   every card takes the same share of its range and every connector the same share of its own (the
+   grow factors are the ranges), so the cards of a row are one width, the first one included. A
+   connector's words wrap between its two cards, never over one. */
+.wf-stage-graph--strip { --wf-strip-card-range: calc(var(--wf-strip-card) - var(--wf-strip-card-min)); --wf-strip-link-range: calc(var(--wf-strip-link) - var(--wf-strip-link-min)); display: flex; align-items: center; padding: 12px calc(var(--wf-strip-pad) * 1px); }
+.wf-stage-graph--strip .wf-stage { display: flex; flex: calc(var(--wf-strip-card-range) + var(--wf-strip-link-range)) 1 calc((var(--wf-strip-card-min) + var(--wf-strip-link-min)) * 1px); align-items: center; min-width: 0; max-width: calc((var(--wf-strip-card) + var(--wf-strip-link)) * 1px); }
+.wf-stage-graph--strip .wf-stage:first-child { flex: var(--wf-strip-card-range) 1 calc(var(--wf-strip-card-min) * 1px); max-width: calc(var(--wf-strip-card) * 1px); }
+.wf-stage-stack { display: flex; flex: var(--wf-strip-card-range) 1 calc(var(--wf-strip-card-min) * 1px); flex-direction: column; gap: 6px; min-width: 0; }
+.wf-stage-link--h { display: flex; flex: var(--wf-strip-link-range) 1 calc(var(--wf-strip-link-min) * 1px); flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 0 6px; text-align: center; }
+.wf-stage-link-verb { min-height: 13px; color: var(--fg); font-size: var(--font-size-xs); font-weight: 600; }
 .wf-stage-link--stream .wf-stage-link-verb, .wf-stage-link--loop .wf-stage-link-verb { color: var(--accent); }
 .wf-stage-link-arrow { width: 100%; height: 10px; overflow: visible; }
-.wf-stage-link-counts { min-height: 12px; color: var(--fg-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-stage-link-counts { min-height: 12px; color: var(--fg-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   .wf-stage-meter-running, .wf-stage-link path { animation: none; }
 }

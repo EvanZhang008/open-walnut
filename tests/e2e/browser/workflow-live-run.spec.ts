@@ -103,6 +103,7 @@ test('a live workflow run: the graph only claims what the clocks prove, as it ha
   await expect(wfCard).toBeVisible({ timeout: 30_000 })
   await wfCard.locator('.wf-card-collapse').click()
   const overview = wfCard.locator('.wf-overview')
+  // At this window the chat's card is too narrow for five stages in one row: they stack.
   await expect(overview).toHaveClass(/wf-overview--narrow/)
   await expect(overview.locator('.wf-stage-card-title')).toHaveText(['Scope', 'Search', 'Fetch', 'Verify', 'Synthesize'])
 

@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import type { WorkflowPhase, WorkflowAgent } from '@/hooks/useBackgroundTasks';
 import { buildLayout, NO_PHASE_OPEN, preferredPhase, visibleWorkflowAgents } from './workflow-layout';
-import { buildStages } from './workflow-stages';
+import { buildStages, stripMinWidth } from './workflow-stages';
 import { StageColumn, StageStrip } from './WorkflowStageGraph';
 import { fmtTokens } from './background-ledger';
 import { DisclosureChevron } from '@/components/controls';
@@ -95,23 +95,28 @@ const AgentRow = memo(function AgentRow({ agent, expanded, onToggle, onOpenTrans
   );
 });
 
-/** True when the overview is wide enough to read the stages left to right. */
-function useIsWide(ref: RefObject<HTMLElement | null>, min: number): boolean {
+/**
+ * True while the box the element sits in gives it at least `min` px. The box, not the element: the
+ * stacked layout can be tall enough to bring that box a scrollbar, which takes the element's width
+ * with it, and the layout then held itself stacked in a sheet wide enough for the row (WebKit,
+ * 2026-12-06). The exact width, since a rounded one calls a box half a pixel too narrow wide enough.
+ */
+function useRoomFor(ref: RefObject<HTMLElement | null>, min: number): boolean {
   const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setWide(el.clientWidth > min);
+    const box = ref.current?.parentElement ?? ref.current;
+    if (!box) return;
+    const measure = () => setWide(box.getBoundingClientRect().width >= min);
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    observer.observe(box);
     return () => observer.disconnect();
   }, [ref, min]);
   return wide;
 }
 
-/** Wider than this, the stages read left to right with the list below them. */
-const WIDE_MIN_PX = 620;
+/** Narrower than this the stages always stack, however few they are. */
+const WIDE_MIN_PX = 621;
 
 export const WorkflowGraph = memo(function WorkflowGraph({ phases, agents, finished, chosenPhase, onChoosePhase, query, onQueryChange, expandedAgent, onToggleAgent, onOpenTranscript }: {
   phases: WorkflowPhase[];
@@ -128,10 +133,14 @@ export const WorkflowGraph = memo(function WorkflowGraph({ phases, agents, finis
   onOpenTranscript: (agent: WorkflowAgent) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const wide = useIsWide(rootRef, WIDE_MIN_PX);
   const all = useMemo(() => buildLayout(phases, agents, { keepEmpty: true }), [phases, agents]);
   const layout = useMemo(() => all.filter(phase => phase.agents.length > 0), [all]);
   const stages = useMemo(() => buildStages(all, finished), [all, finished]);
+  // The stages read left to right only where they fit ONE row (they shrink a little first); where
+  // they do not, in the chat or in the full-screen sheet, they stack: never a row with a stage
+  // left over under it (2026-12-06: five stages drew as four and one). The count of stages can
+  // change while a run goes on, and the layout follows it.
+  const wide = useRoomFor(rootRef, Math.max(WIDE_MIN_PX, stripMinWidth(stages.length)));
   const auto = preferredPhase(layout)?.index;
   // The wide layout always shows one phase's list; the narrow one may have none open.
   const openIndex = chosenPhase === NO_PHASE_OPEN ? (wide ? auto : undefined) : (chosenPhase ?? auto);

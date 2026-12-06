@@ -153,7 +153,7 @@ export function StageColumn({ stages, openIndex, onChoose, renderList }: {
   );
 }
 
-/** Wide layout: stages left to right (wrapping), the chosen phase highlighted. */
+/** Wide layout: stages left to right in one row, the chosen phase highlighted. */
 export function StageStrip({ stages, openIndex, onChoose }: {
   stages: Stage[];
   openIndex: number | undefined;

@@ -155,6 +155,20 @@ function linkBetween(from: LaidOutPhase[], to: LaidOutPhase[], growing: boolean)
 }
 
 /**
+ * The left-to-right strip's sizes, px: a stage card and the connector before it at their full
+ * width, the least each shrinks to, and the strip's side padding. The stylesheet holds the same
+ * numbers as --wf-strip-* on .wf-overview (tests/web/workflow-graph/workflow-strip-fit.test.ts
+ * pins the two equal). The least sizes hold five stages in one row in the narrowest full-screen
+ * sheet (960px wide, web/src/styles/fullscreen-tab.css).
+ */
+export const STRIP = { card: 164, cardMin: 140, link: 84, linkMin: 54, pad: 20 } as const;
+
+/** The least width of an overview whose `stages` stages read left to right in ONE row. */
+export function stripMinWidth(stages: number): number {
+  return 2 * STRIP.pad + stages * STRIP.cardMin + Math.max(0, stages - 1) * STRIP.linkMin;
+}
+
+/**
  * Stages in order, each with the phases that ran side by side in it, its cards'
  * states, and how it followed the stage before. `layout` must keep phases that
  * have no agents yet (they render as "next"); `finished` is the whole run being over.

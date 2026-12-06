@@ -162,8 +162,9 @@ test.describe('Workflow overview at real fan-out density', () => {
     await expect(card).not.toHaveClass(/open-walnut-fullscreen/)
     await card.locator('.wf-card-collapse').click()
     await expect(card.locator('.wf-overview')).toBeVisible()
-    // The session column stacks the stages top to bottom; the chosen phase's
-    // agents open right under its card, and the sentence sits on each connector.
+    // At this window the chat's card is too narrow for the five stages in one row, so it
+    // stacks them top to bottom (a wider one keeps the row: the case below walks both); the
+    // chosen phase's agents open right under its card, and the sentence sits on each connector.
     const column = card.locator('.wf-stage-graph--column')
     await expect(column).toBeVisible()
     await expect(card.locator('.wf-stage-graph--strip')).toHaveCount(0)
@@ -214,6 +215,76 @@ test.describe('Workflow overview at real fan-out density', () => {
     await page.screenshot({ path: `${dir}/dark-overview.png`, scale: 'css' })
     expect(errors).toEqual([])
     expect(failedRequests).toEqual([])
+  })
+
+  // The class of the 2026-12-06 defect: five stages drawn as four and one. The strip's sizes were
+  // fixed for a 1216px sheet; the sheet and the chat's card have other widths now, and they change
+  // with the window. Whatever the window, the stages are one row, or the column: never a row with
+  // a stage left over under it, and no word of a card or a connector cut or over a card.
+  test('the stages never leave one behind on a second row: one row where they fit, the column where they do not', async ({ page }) => {
+    const panel = await openTaskSession(page, SESSION_ID, TASK_ID)
+    const card = panel.locator('.wf-card')
+    await expect(panel.locator('.wf-card-count')).toContainText('106/107 agents done', { timeout: 30_000 })
+    // A scroll bar that takes room, as on a Mac set to always show them: the stacked layout is tall
+    // enough to bring the card's box one, and that bar must not be what keeps the stages stacked
+    // (2026-12-06, WebKit: a sheet wide enough for the row stayed stacked 15px short). Headless
+    // Chromium draws no scroll bar, so the stacked layout gets the same 16px taken by a margin.
+    await page.addStyleTag({ content: '.wf-overview--narrow { margin-right: 16px; }' })
+    await card.locator('.wf-card-collapse').click()
+    await expect(card.locator('.wf-overview')).toBeVisible()
+    /** 'column', or 'strip' with the number of rows its five cards stand on. */
+    const layout = () => card.evaluate((el) => {
+      const cards = [...el.querySelectorAll('.wf-stage-graph--strip .wf-stage-card')]
+      if (!cards.length) return el.querySelector('.wf-stage-graph--column') ? 'column' : 'none'
+      const widths = new Set(cards.map(c => Math.round(c.getBoundingClientRect().width)))
+      return `strip, ${new Set(cards.map(c => Math.round(c.getBoundingClientRect().top))).size} row, ${widths.size} card width`
+    })
+    /** The layout once it holds still: two reads, two frames apart, that agree. */
+    const settledLayout = async () => {
+      let seen = await layout()
+      await expect.poll(async () => {
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))))
+        const now = await layout()
+        const still = now === seen
+        seen = now
+        return still
+      }, { message: 'the layout holds still' }).toBe(true)
+      return seen
+    }
+    /** A card's line that is cut, or a connector's words that reach past the connector (over a card). */
+    const wordsOutOfPlace = () => card.evaluate((el) => [
+      ...[...el.querySelectorAll('.wf-stage-card-sub')].filter(s => s.scrollWidth > s.clientWidth),
+      ...[...el.querySelectorAll('.wf-stage-link-verb, .wf-stage-link-counts')].filter((w) => {
+        const words = w.getBoundingClientRect()
+        const link = (w.parentElement as HTMLElement).getBoundingClientRect()
+        return words.left < link.left - 0.5 || words.right > link.right + 0.5
+      }),
+    ].map(w => w.textContent))
+    const inChat: string[] = []
+    for (const width of [1040, 1280, 1512, 1728]) {
+      await page.setViewportSize({ width, height: 800 })
+      const chat = await settledLayout()
+      expect(chat, `in the chat, window ${width}px`).toMatch(/^(column|strip, 1 row, 1 card width)$/)
+      inChat.push(chat.split(',')[0]!)
+      await card.locator('.wf-card-fullscreen').click()
+      await expect(card).toHaveClass(/open-walnut-fullscreen/)
+      await expect.poll(layout, { message: `full screen, window ${width}px` }).toBe('strip, 1 row, 1 card width')
+      expect(await wordsOutOfPlace(), `full screen, window ${width}px`).toEqual([])
+      if (width === 1040) {
+        // The narrowest sheet, its connectors at their least: the longest words a connector
+        // carries (a loop's, a branch's counts) wrap between the two cards.
+        await card.locator('.wf-stage-link-verb').nth(2).evaluate(el => { el.textContent = 'takes turns' })
+        await card.locator('.wf-stage-link-counts').nth(2).evaluate(el => { el.textContent = '107 → 12 + 12' })
+        expect(await layout(), 'long connector words').toBe('strip, 1 row, 1 card width')
+        expect(await wordsOutOfPlace(), 'long connector words').toEqual([])
+        await card.locator('.wf-stage-link-verb').nth(2).evaluate(el => { el.textContent = 'after all' })
+        await card.locator('.wf-stage-link-counts').nth(2).evaluate(el => { el.textContent = '25 → 75' })
+      }
+      await page.keyboard.press('Escape')
+      await expect(card).not.toHaveClass(/open-walnut-fullscreen/)
+    }
+    // The walk saw both: a chat card too narrow for the row, and one that holds it.
+    expect([...new Set(inChat)].sort()).toEqual(['column', 'strip'])
   })
 
   test('a later workflow resets the old phase and search without losing the new run', async ({ page }) => {
@@ -269,9 +340,11 @@ test.describe('Workflow overview at real fan-out density', () => {
   })
 })
 
-/** Nothing the user reads is cut: the title, the running and failed counts, and the tally. */
+/** Nothing the user reads is cut: the title, the running and failed counts, and the tally. The
+ *  tallies drop their optional parts over a few frames after the card changes width, so this reads
+ *  until they have (one read right after a resize saw three parts still cut in WebKit, 2026-12-06). */
 async function expectNothingClipped(root: ReturnType<Page['locator']>, label: string) {
-  const clipped = await root.evaluate(el => {
+  await expect.poll(() => root.evaluate(el => {
     const count = el.querySelector('.wf-card-count') as HTMLElement
     const c = count.getBoundingClientRect()
     return ['.wf-card-title', '.wf-card-running', '.wf-card-failed', '.wf-card-count-done', '.wf-card-count-short'].flatMap(sel => {
@@ -281,8 +354,7 @@ async function expectNothingClipped(root: ReturnType<Page['locator']>, label: st
       const cut = part.scrollWidth > part.clientWidth + 1 || (sel !== '.wf-card-title' && r.right > c.right + 0.5)
       return cut ? [sel] : []
     })
-  })
-  expect(clipped, label).toEqual([])
+  }), { message: label }).toEqual([])
 }
 
 /** The after-turn line that names the session's background work (SessionWorkingIndicator). */
