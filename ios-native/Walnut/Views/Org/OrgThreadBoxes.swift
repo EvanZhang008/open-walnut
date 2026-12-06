@@ -17,10 +17,11 @@ import Foundation
 /// messages that wait for nothing (a plain "ok, thanks"): nothing there is his to acknowledge.
 ///
 /// The summary a newer one replaced (`history`, the node's earlier update) is never a part of a box
-/// (2026-12-05, one reply is one thing, point 7). Unread, it is a box of its own: the earlier note a
-/// write carried directly before its summary's box, with no Acknowledge, read and leaving with it
-/// (`leavesWith`); an older summary under a newer answer with its own Acknowledge. Read, it is one
-/// entry behind Earlier, after the folded exchanges.
+/// (2026-12-05, one reply is one thing, point 7). The earlier note a write carried is never a box of
+/// its own, read or not (2026-12-06, one thing is one box): it is one entry behind Earlier, marked
+/// `unread` while its summary is (that summary's Acknowledge reads both), and the Earlier row carries
+/// the unread dot. An older summary under a newer answer he has not read keeps its own box with its
+/// own Acknowledge (an update and an answer are two things).
 enum OrgThreadBoxes {
     static let experimentID = "threads_card_boxes"
 
@@ -51,11 +52,10 @@ enum OrgThreadBoxes {
         var handedTo: [String]?
         /// The node's earlier update: a summary a newer one replaced (`Input.history`).
         var history = false
-        /// On the carried earlier note's box: the time of the summary it sits under ("before <time>").
+        /// On the carried earlier note's entry: the time of the summary it sits under ("before <time>").
         var before: String?
-        /// On the carried earlier note's open box: the Acknowledge id of its summary's box, which reads
-        /// both, so the two leave together.
-        var leavesWith: String?
+        /// Behind Earlier, words he has not read (the carried earlier note while its summary is unread).
+        var unread = false
         /// One reply that spoke for this and another thread (an Earlier box only).
         var shared = false
         /// The answer it draws, for where its links open.
@@ -67,7 +67,7 @@ enum OrgThreadBoxes {
         static func == (a: Box, b: Box) -> Bool {
             a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.at == b.at
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
-                && a.history == b.history && a.before == b.before && a.leavesWith == b.leavesWith
+                && a.history == b.history && a.before == b.before && a.unread == b.unread
                 && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut
         }
     }
@@ -82,6 +82,8 @@ enum OrgThreadBoxes {
         var isEmpty: Bool { decision == nil && open.isEmpty && earlier.isEmpty }
         /// Some box carries its own Acknowledge (the card then draws no card-wide one).
         var hasAck: Bool { decision?.ack != nil || open.contains { $0.ack != nil } }
+        /// How many entries behind Earlier he has not read (the count behind the Earlier row's dot).
+        var earlierNew: Int { earlier.filter(\.unread).count }
         /// A box's words came cut by the list read.
         var anyCut: Bool { ([decision].compactMap { $0 } + open + earlier).contains { $0.cut } }
     }
@@ -174,13 +176,13 @@ enum OrgThreadBoxes {
         var ack: OrgThreadAckSeen? = nil
         /// The key of the box it is drawn directly before while open.
         var before: String? = nil
-        /// The carried note while its summary is unread: open with no Acknowledge, before its summary's box.
-        var open = false
+        /// The carried note while its summary is unread: behind Earlier, drawn unread.
+        var unread = false
         /// The time of the summary it sits under.
         var under: String? = nil
     }
 
-    /// The key of the carried earlier note's box.
+    /// The key of the carried earlier note's entry behind Earlier.
     static let noteKey = "earlier-note"
 
     struct Input {
@@ -262,8 +264,8 @@ enum OrgThreadBoxes {
         if let u = x.readUpdate, !u.text.isEmpty, !x.decision {
             earlier.append(Box(key: "description", kind: .update, messages: [], text: u.text, at: u.at))
         }
-        // The node's earlier updates: unread, an open box before what replaced it; read, history after
-        // the folded exchanges, oldest first (one with no time last).
+        // The node's earlier updates: one with its own Acknowledge, an open box before what replaced it;
+        // every other one history after the folded exchanges, oldest first (one with no time last).
         let updates = x.history.filter { u in
             let w = u.text.trimmingCharacters(in: .whitespacesAndNewlines)
             return !w.isEmpty && w != skip
@@ -280,22 +282,15 @@ enum OrgThreadBoxes {
             b.ack = ack
             b.history = true
             b.before = h.under
+            b.unread = h.unread
             return b
         }
         var opened = byTime(open)
         var folded: [EarlierUpdate] = []
         for h in updates {
-            guard h.ack != nil || h.open else { folded.append(h); continue }
-            // Before what replaced it: the box it names, else (one with its own Acknowledge) by its time, else first.
+            guard h.ack != nil else { folded.append(h); continue }
+            // Before what replaced it: the box it names, else by its time, else first.
             let i = h.before.flatMap { k in opened.firstIndex { $0.key == k } }
-            if h.open {
-                // The carried note sits only directly before its summary's box, and leaves with it; with no such box open, it is history.
-                guard let i, let lead = opened[i].ack else { folded.append(h); continue }
-                var b = box(h, nil)
-                b.leavesWith = lead.id
-                opened.insert(b, at: i)
-                continue
-            }
             let b = box(h, x.closed ? nil : h.ack)
             if let i { opened.insert(b, at: i) } else if h.at != nil { opened = byTime(opened + [b]) } else { opened.insert(b, at: 0) }
         }
@@ -305,11 +300,10 @@ enum OrgThreadBoxes {
     /// The node's earlier updates (the web's historyOf): an older summary he has not read under a newer
     /// answer (an entry's `previous`: its own Acknowledge reads the description), and the earlier note a
     /// write carried with the summary (`carriedNoteText`), unless an answer or the summary there says it
-    /// already. The note has no read state of its own: while the summary is unread it is open, directly
-    /// before the box of that summary (the answer's box the summary is, else the update's, else the older
-    /// summary's), whose Acknowledge reads both; once read it is history. Pure.
-    static func historyOf(_ t: OrgThread, entries: [OrgThreadEntries.Entry], exchanges xs: [OrgThreadModel.Exchange],
-                          host: OrgThreadModel.Exchange?) -> [EarlierUpdate] {
+    /// already. The note has no read state of its own and is never an open box: it is history behind
+    /// Earlier, `unread` while the summary is (the summary's box, whose Acknowledge reads both), never on
+    /// a closed card (nothing there to acknowledge it with). Pure.
+    static func historyOf(_ t: OrgThread, entries: [OrgThreadEntries.Entry], exchanges xs: [OrgThreadModel.Exchange]) -> [EarlierUpdate] {
         var out: [EarlierUpdate] = []
         for e in entries {
             guard let p = e.previous, !p.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
@@ -319,11 +313,7 @@ enum OrgThreadBoxes {
         guard let note = OrgThreadEntries.carriedNoteText(t) else { return out }
         let said = [OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(t)).head, t.opener?.text] + xs.map { $0.answer?.text } + out.map(\.text)
         if said.contains(where: { $0.map { saysNote($0, note) } ?? false }) { return out }
-        let entry = entries.first { $0.kind == .description }
-        let prev = entries.first { $0.previous != nil }
-        let before = host.map(keyOf) ?? (entry != nil ? "description" : prev.map { "previous:\($0.key)" })
-        let unread = OrgThreadEntries.descriptionUnread(t)
-        out.append(EarlierUpdate(key: noteKey, text: note, before: unread ? before : nil, open: unread && before != nil,
+        out.append(EarlierUpdate(key: noteKey, text: note, unread: OrgThreadEntries.descriptionUnread(t) && t.closed == nil,
                                  under: OrgThreadEntries.summaryAt(t)))
         return out
     }
@@ -370,7 +360,7 @@ enum OrgThreadBoxes {
         }
         var out = boxes(Input(exchanges: xs, entries: entries, waiting: bodyless ? [] : asks(shown, exchanges: xs), shared: shared,
                               decision: decision && !bodyless, decisionText: decisionText, readUpdate: readUpdate, closed: t.closed != nil,
-                              wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs, host: host)))
+                              wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs)))
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
         return out
     }

@@ -10,6 +10,7 @@ import XCTest
 final class OrgThreadOneThingParityTests: XCTestCase {
     private struct Entry: Decodable, Equatable { let kind: String; let key: String; var ackId: String? = nil }
     private struct Drawn: Decodable, Equatable { let reply: String?; let replyEarlier: String? }
+    private struct BoxCount: Decodable, Equatable { let open: Int; let earlierNew: Int }
     private struct Expected: Decodable {
         let reply_of: String?
         let summaryUnread: Bool
@@ -18,6 +19,8 @@ final class OrgThreadOneThingParityTests: XCTestCase {
         let heldOpen: [Bool]
         let known: [Bool]
         let drawn: Drawn
+        /// The boxed card: its open boxes (the decision box not counted) and the entries behind Earlier he has not read.
+        let boxes: BoxCount
     }
     private struct Case: Decodable { let name: String; let thread: OrgThread; let expected: Expected }
     private struct File: Decodable { let now: String; let cases: [Case] }
@@ -46,6 +49,10 @@ final class OrgThreadOneThingParityTests: XCTestCase {
             XCTAssertEqual(xs.map(\.known), e.known, "\(c.name): known")
             let d = OrgThreadEntries.drawnSummary(t)
             XCTAssertEqual(Drawn(reply: d.reply, replyEarlier: d.replyEarlier), e.drawn, "\(c.name): drawn")
+            // As the web pins them (tests/web/thread-card-boxes.test.ts): no decision card.
+            let b = OrgThreadBoxes.of(t, shared: [], decision: false, now: now)
+            XCTAssertEqual(BoxCount(open: b.open.count, earlierNew: b.earlierNew), e.boxes, "\(c.name): boxes")
+            XCTAssertEqual(b.open.filter { $0.history && $0.ack == nil }.map(\.key), [], "\(c.name): a replaced summary is never a box with nothing to acknowledge")
         }
     }
 
@@ -57,27 +64,41 @@ final class OrgThreadOneThingParityTests: XCTestCase {
         OrgThreadBoxes.of(t, shared: [], decision: false, now: WalnutTask.parseISO("2026-12-05T21:30:00.000Z")!)
     }
 
-    /// The earlier note a write carried is never inside a box: unread, its own box directly before
-    /// its summary's (the answer's box the summary is), with no Acknowledge and leaving with that box;
-    /// read, one entry behind Earlier, after the folded exchanges.
-    func testTheCarriedNoteIsItsOwnBoxBeforeItsSummarysAndLeavesWithIt() throws {
+    /// The earlier note a write carried is never a box of its own, read or not (2026-12-06, one thing
+    /// is one box): it is one entry behind Earlier, after the folded exchanges, with no Acknowledge,
+    /// unread while its summary is; the summary's box reads both, and then nothing behind Earlier is
+    /// unread. On a closed card it is never unread.
+    func testTheCarriedNoteWaitsBehindEarlierUnreadWithItsSummary() throws {
         let t = try thread("a summary that is the answer plus the earlier note a write carried, unread")
         let b = boxes(t)
-        XCTAssertEqual(b.open.map(\.key), [OrgThreadBoxes.noteKey, "tm-0000000c0051"])
-        let note = b.open[0]
+        XCTAssertEqual(b.open.map(\.key), ["tm-0000000c0051"])
+        XCTAssertEqual(b.open[0].text, "By the shed now.")
+        let note = try XCTUnwrap(b.earlier.last)
+        XCTAssertEqual(note.key, OrgThreadBoxes.noteKey)
         XCTAssertTrue(note.history)
+        XCTAssertTrue(note.unread)
         XCTAssertNil(note.ack)
         XCTAssertEqual(note.text, "The first plan put the beds along the fence.")
         XCTAssertEqual(note.before, t.replyAt)
-        XCTAssertEqual(note.leavesWith, b.open[1].ack?.id)
-        XCTAssertEqual(b.open[1].text, "By the shed now.")
-        // One press on the summary's box reads both: neither is open after it, the note goes behind Earlier.
+        XCTAssertEqual(b.earlierNew, 1)
+        // One press on the summary's box reads both: nothing open after it, nothing unread behind Earlier.
         let after = OrgThreadEntries.afterAckAnswer(t, id: "tm-0000000c0051", at: "2026-12-05T10:06:00.000Z", now: "2026-12-05T21:30:00.000Z")
         XCTAssertTrue(boxes(after).open.isEmpty)
+        XCTAssertEqual(boxes(after).earlierNew, 0)
         let read = boxes(try thread("a summary that is the answer plus the earlier note a write carried, read"))
         XCTAssertTrue(read.open.isEmpty)
         XCTAssertEqual(read.earlier.last?.key, OrgThreadBoxes.noteKey)
+        XCTAssertFalse(read.earlier.last?.unread ?? true)
         XCTAssertNil(read.earlier.last?.ack)
+        var closed = t
+        closed.closed = OrgThread.Closed(how: "acked", at: "2026-12-05T10:06:00.000Z", by: "human")
+        XCTAssertEqual(boxes(closed).earlierNew, 0, "a closed card has nothing unread")
+    }
+
+    /// The Earlier row's name for a screen reader (the web's earlierName).
+    func testTheEarlierRowSaysWhatIsUnread() {
+        XCTAssertEqual(OrgThreadBoxStack.earlierName(1, unread: 1), "Earlier, 1 entry, 1 unread")
+        XCTAssertEqual(OrgThreadBoxStack.earlierName(3, unread: 0), "Earlier, 3 entries")
     }
 
     /// An older summary under a newer answer he has not read is that summary's own box, with its own

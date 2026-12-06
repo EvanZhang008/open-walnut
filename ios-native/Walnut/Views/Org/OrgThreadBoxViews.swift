@@ -5,7 +5,9 @@ import SwiftUI
 /// his words as the chat's own grey bubble on the right, the answer whole under it, its time, and
 /// at the bottom right its own Acknowledge. No number, no "You asked", no "Follow up" tag, nothing
 /// folded and nothing scrolling inside. Under the boxes one "Earlier · N" row opens what he already
-/// read, with no Acknowledge; opening it marks nothing read. Which boxes is `OrgThreadBoxes`.
+/// read, with no Acknowledge; opening it marks nothing read. While it holds words he has not read (the
+/// earlier note a newer summary replaced), the row carries the one unread dot after its count, and
+/// that entry its head line (2026-12-06: one thing is one box). Which boxes is `OrgThreadBoxes`.
 struct OrgThreadBoxStack: View {
     let thread: OrgThread
     let boxes: OrgThreadBoxes.Boxes
@@ -38,12 +40,9 @@ struct OrgThreadBoxStack: View {
 
     private var openList: [OrgThreadBoxes.Box] { [boxes.decision].compactMap { $0 } + boxes.open }
 
-    /// He pressed a box's Acknowledge: it, and each box that leaves with it (the carried earlier note
-    /// its Acknowledge reads too), turn grey, hold and leave together.
+    /// He pressed a box's Acknowledge: it turns grey, holds and leaves.
     private func pressed(_ b: OrgThreadBoxes.Box) {
         acked.insert(b.key)
-        guard let id = b.ack?.id else { return }
-        for o in boxes.open where o.leavesWith == id { acked.insert(o.key) }
     }
     private var drawn: [OrgLeaveBook<OrgThreadBoxes.Box>.Drawn] { book.drawn([thread.id: openList], on: leaveMotion, label: label)[thread.id] ?? [] }
     /// The rows drawn, and the live words' own box at the end when they have one. It is keyed by his
@@ -75,6 +74,11 @@ struct OrgThreadBoxStack: View {
         }
     }
 
+    /// The Earlier row's name for a screen reader: its count, and how many he has not read (the web's earlierName).
+    static func earlierName(_ n: Int, unread: Int) -> String {
+        "Earlier, \(n) \(n == 1 ? "entry" : "entries")" + (unread > 0 ? ", \(unread) unread" : "")
+    }
+
     var body: some View {
         let slot = liveSlot
         VStack(alignment: .leading, spacing: 8) {
@@ -89,6 +93,8 @@ struct OrgThreadBoxStack: View {
             // A box standing as its grey box above is not counted or drawn here until its box has gone:
             // the Earlier row never comes up under a grey box and moves what is below.
             let earlierShown = boxes.earlier.filter { !leaving.contains($0.id) }
+            // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
+            let fresh = boxes.earlierNew
             if !earlierShown.isEmpty {
                 Button {
                     withAnimation(.snappy) { earlierOpen.toggle() }
@@ -97,6 +103,8 @@ struct OrgThreadBoxStack: View {
                         Image(systemName: earlierOpen ? "chevron.down" : "chevron.right")
                             .font(.caption2.weight(.semibold))
                         Text("Earlier \u{00B7} \(earlierShown.count)")
+                        // One signal per thing: folded, the row's dot; open, only the entry's.
+                        if fresh > 0 && !earlierOpen { OrgUnreadDot().accessibilityHidden(true) }
                     }
                     .font(.footnote)
                     .foregroundStyle(Theme.tint)
@@ -104,6 +112,7 @@ struct OrgThreadBoxStack: View {
                     .walnutTouchTarget()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Self.earlierName(earlierShown.count, unread: fresh))
                 .accessibilityIdentifier("org.thread.boxes.earlier")
                 if earlierOpen {
                     ForEach(earlierShown) { b in
@@ -203,10 +212,18 @@ struct OrgThreadBoxRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let label {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("org.thread.box.head")
+                HStack(spacing: 6) {
+                    Text(label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("org.thread.box.head")
+                    // Not read yet (the carried note while its summary is unread): the one unread dot.
+                    if box.unread {
+                        OrgUnreadDot()
+                            .accessibilityLabel("Not read yet")
+                            .accessibilityIdentifier("org.thread.box.unread")
+                    }
+                }
             }
             ForEach(box.messages) { m in OrgThreadBubble(message: m) }
             if let live {
@@ -286,5 +303,15 @@ struct OrgThreadBubble: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("org.thread.box.bubble")
+    }
+}
+
+/// The one unread dot of a thread card (the web's `task-unread-dot`: 7 pt round, the error colour), no
+/// word and no number: after the Earlier row's count while it holds what he has not read, and after
+/// the head line of that entry.
+struct OrgUnreadDot: View {
+    static let size: CGFloat = 7
+    var body: some View {
+        Circle().fill(Theme.danger).frame(width: Self.size, height: Self.size)
     }
 }

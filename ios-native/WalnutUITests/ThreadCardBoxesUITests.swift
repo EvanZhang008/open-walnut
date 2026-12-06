@@ -101,8 +101,8 @@ final class ThreadCardBoxesUITests: XCTestCase {
     }
 
     /// Two answers, and a summary that is the newer one plus the earlier note a write carried into
-    /// its end (one reply is one thing, 2026-12-06): the note is a box of its own right before the
-    /// summary's answer box, with no Acknowledge, and leaves with it.
+    /// its end (one reply is one thing, 2026-12-06): the note is never a box of its own; it waits
+    /// behind Earlier, unread until the summary's answer box is acknowledged.
     /// Both asked before either answer came, so his second message reads neither answer.
     private func noteCard() -> [String: Any] {
         let asks = ["Which soil for the beds?", "Where do the beds go?"]
@@ -339,43 +339,59 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertTrue(dup.exists && upd.exists, "a card that was not acknowledged left too")
     }
 
-    /// The earlier note a write carried with the summary: its own box, labelled as the node's earlier
-    /// update with "before <time>", no Acknowledge, directly before the summary's answer box; one press
-    /// on that box turns both grey, holds them and takes them away together, the other box stays.
-    func testTheEarlierUpdateIsItsOwnBoxAndLeavesWithItsSummarysBox() throws {
+    /// The earlier note a write carried with the summary is never a box of its own (2026-12-06, one
+    /// thing is one box): the card draws its two answers' boxes, and the note is one entry behind
+    /// Earlier, "<name>'s earlier update" with "before <time>". While its summary is unread the folded
+    /// Earlier row carries the one unread dot (its name says "1 unread"); opened, the entry carries it.
+    /// One press on the summary's box reads both: that box alone turns grey and leaves, and the dot goes.
+    func testTheEarlierUpdateWaitsBehindEarlierWithTheUnreadDot() throws {
         try startFixture()
         let app = try launchPaired()
         let card = element(app, "org.thread.\(Self.noteID)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the beds")
-        // The card is taller than the screen's band with three boxes: bring its earlier update's head into sight.
+        XCTAssertTrue(poll(10) { inside(card, "org.thread.box.ack").count == 2 }, "the two answers do not have their Acknowledge")
+        XCTAssertEqual(inside(card, "org.thread.box.history").count, 0, "the earlier update is a box of its own")
+        let open = inside(card, "org.thread.box.text").allElementsBoundByIndex.map(\.label)
+        XCTAssertFalse(open.contains { $0.contains("along the fence") }, "the earlier note is drawn among the open boxes")
+        let row = inside(card, "org.thread.boxes.earlier").firstMatch
+        XCTAssertTrue(bringIntoSight(app, row), "the Earlier row is not in sight")
+        XCTAssertEqual(row.label, "Earlier, 1 entry, 1 unread", "the folded Earlier row does not say what is unread")
+        shot(app, "1-one-box-earlier-dot")
+
+        row.tap()
         let head = inside(card, "org.thread.box.head").matching(NSPredicate(format: "label ENDSWITH %@", "earlier update")).firstMatch
-        XCTAssertTrue(head.waitForExistence(timeout: 10), "no box for the earlier update")
+        XCTAssertTrue(head.waitForExistence(timeout: 5), "no entry for the earlier update behind Earlier")
         XCTAssertTrue(bringIntoSight(app, head), "the earlier update is not in sight")
+        XCTAssertTrue(inside(card, "org.thread.box.unread").firstMatch.exists, "the unread entry has no dot")
         let texts = inside(card, "org.thread.box.text").allElementsBoundByIndex.map(\.label)
         XCTAssertEqual(texts.filter { $0.contains("along the fence") }.count, 1, "the earlier note is drawn once")
         XCTAssertFalse(texts.contains { $0.contains("By the shed now") && $0.contains("along the fence") }, "the note is inside the summary's box")
         let times = inside(card, "org.thread.box.time").allElementsBoundByIndex.map(\.label)
         XCTAssertTrue(times.contains { $0.hasPrefix("before ") }, "the earlier update says when it was: \(times)")
-        XCTAssertEqual(inside(card, "org.thread.box.ack").count, 2, "the two answers have their Acknowledge, the earlier update none")
-        shot(app, "1-earlier-update-box")
+        XCTAssertEqual(inside(card, "org.thread.box.ack").count, 2, "opening Earlier changed what he can acknowledge")
+        XCTAssertEqual(row.label, "Earlier, 1 entry, 1 unread", "the open Earlier row stopped naming the unread entry")
+        shot(app, "2-earlier-open")
+        row.tap()
+        XCTAssertTrue(poll(3) { !head.exists }, "Earlier did not fold")
 
         let ack = inside(card, "org.thread.box.ack").element(boundBy: 1)
         XCTAssertTrue(bringIntoSight(app, ack), "the summary box's Acknowledge is not in sight")
         let tapped = Date()
         ack.tap()
         let ghosts = inside(card, "org.thread.leaving")
-        XCTAssertTrue(poll(1.5) { ghosts.count == 2 }, "the two boxes did not turn grey together: \(ghosts.count)")
-        XCTAssertTrue(ghosts.allElementsBoundByIndex.allSatisfy { $0.label == "Acknowledged" }, "a grey box says something else")
-        shot(app, "2-both-grey")
+        XCTAssertTrue(poll(1.5) { ghosts.count == 1 }, "not one grey box: \(ghosts.count)")
+        XCTAssertEqual(ghosts.firstMatch.label, "Acknowledged")
+        shot(app, "3-one-grey")
         Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped)))
-        XCTAssertEqual(ghosts.count, 2, "one grey box left before the other")
-        XCTAssertTrue(poll(3) { ghosts.count == 0 }, "the grey boxes stood much longer than about three seconds")
-        print("[evidence] both grey boxes left \(Int(Date().timeIntervalSince(tapped) * 1000)) ms after the tap")
+        XCTAssertEqual(ghosts.count, 1, "the grey box left before about three seconds")
+        XCTAssertTrue(poll(2.5) { ghosts.count == 0 }, "the grey box stood much longer than about three seconds")
+        print("[evidence] the grey box left \(Int(Date().timeIntervalSince(tapped) * 1000)) ms after the tap")
         XCTAssertEqual(inside(card, "org.thread.box.ack").count, 1, "the other answer's box left too, or did not stay")
-        XCTAssertTrue(inside(card, "org.thread.boxes.earlier").firstMatch.exists, "no Earlier row for what he read")
+        XCTAssertTrue(poll(5) { row.exists && !row.label.contains("unread") }, "the dot stayed after the summary was read: \(row.label)")
+        XCTAssertFalse(inside(card, "org.thread.box.unread").firstMatch.exists, "an entry still says unread")
         let write = try XCTUnwrap(state.writes.first { $0["thread"] as? String == Self.noteID }, "the Acknowledge sent no write")
         let items = try XCTUnwrap(write["ack_answers"] as? [[String: String]])
         XCTAssertEqual(items.map { $0["id"] }, [Self.noteQuestions[1]], "the write names the summary's answer only")
-        shot(app, "3-one-box-left")
+        shot(app, "4-read")
     }
 }
