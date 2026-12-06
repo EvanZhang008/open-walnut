@@ -33,6 +33,7 @@ import {
   textRefsOf, withPromptStubs, withPromptTexts, type PromptChanges, type PromptKey, type SessionPrompts,
 } from './session-prompts.js';
 import { lookForHolders } from './blocking-calls.js';
+import { copyCallerCounter } from './observability/memory-ledger.js';
 
 /** SQLite file path. Sits next to the legacy sessions.json in WALNUT_HOME. */
 export const SESSION_DB_PATH = path.join(WALNUT_HOME, 'sessions.sqlite');
@@ -1239,6 +1240,13 @@ export function _resetPromptTextCacheForTesting(): void {
   promptTextStats.reads = 0;
 }
 
+/**
+ * Who decodes a whole record with its prompt texts (rowToSession and the like): the callers ride the
+ * `memory sample` line as `promptDecodesBy`. 2026-12-06: about 12,500 such decodes in ten minutes on the
+ * Mac, across thousands of sessions, more than the text cache holds; most callers likely need no text.
+ */
+const notePromptDecode = copyCallerCounter('promptDecodes', 16, 6);
+
 function wholeRecordOf(row: Record<string, any>, handle: DatabaseType | null): SessionRecord {
   const payload = payloadOf(row);
   const inPayload = promptsOf(payload);
@@ -1248,6 +1256,7 @@ function wholeRecordOf(row: Record<string, any>, handle: DatabaseType | null): S
   const wantPersona = inPayload.systemPrompt === undefined && !!standingRef(payload.profile?.systemPromptRef);
   if (!wantAasp && !wantPersona) return recordOf(row, withPromptTexts(payload, inPayload));
   const db = handle ?? getDb();
+  if (db) notePromptDecode();
   const table = db && typeof row.claude_session_id === 'string' ? decodePrompts(db, row.claude_session_id) : {};
   const prompts = { ...inPayload };
   if (wantAasp && table.appliedAppendSystemPrompt !== undefined) prompts.appliedAppendSystemPrompt = table.appliedAppendSystemPrompt;
