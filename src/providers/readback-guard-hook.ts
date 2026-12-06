@@ -350,7 +350,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     h = ""; for (i = 1; i <= n; i++) if (!known(kl[i]) && !index(", " h ", ", ", " kl[i] ", ")) h = h (h == "" ? "" : ", ") kl[i]
     if (h != "") {
       print "c\tk" site >> F; CT["k" site] = 1
-      return "Walnut readback: " who " passes on or reports " h " as done, and nothing read it in the last day. Read it once (git or the service's build, the approval's status, the config, TestFlight) and " again " with what you read, or say why you cannot. Asked once."
+      return "Walnut readback: " who " passes on or reports " h " as done, and nothing read it in the last day. Read it once (git or the service's build, the approval's status, the config, TestFlight) and " again ", or say why you cannot. Asked once."
     }
   }
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last

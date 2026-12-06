@@ -552,7 +552,10 @@ describe('readback check: a thing one read checks, passed on or told as done (20
     expect(s.stop('The task says 1d5de8164e is live.', { active: true })).toBeNull()
     const t = session()
     t.ask('<walnut-message kind="peer-note" from="x">done</walnut-message>')
-    expect(t.pre('mcp__walnut__task_send', { to: 'Main', text: 'Pay fix is live at 1d5de8164e, the task says.' })?.permissionDecision).toBe('deny')
+    const deny = t.pre('mcp__walnut__task_send', { to: 'Main', text: 'Pay fix is live at 1d5de8164e, the task says.' })
+    expect(deny?.permissionDecision).toBe('deny')
+    // It reads as one sentence: the op's own "call it again with what you read" is not said twice.
+    expect(deny?.permissionDecisionReason).not.toMatch(/what you read.*what you read/)
     t.post('Bash', { command: 'git merge-base --is-ancestor 1d5de8164e main && echo yes' }, { stdout: 'yes' })
     expect(t.pre('mcp__walnut__task_send', { to: 'Main', text: 'Pay fix is live at 1d5de8164e, the task says.' })).toBeUndefined()
   })
