@@ -21,7 +21,8 @@ import { redactSensitiveText } from '../../logging/index.js';
 import { redactConfig } from '../config-redact.js';
 import { getVersion } from '../version.js';
 import { getBuildInfo } from '../../lib/build-info.js';
-import { recentLogFiles, lineTimeMs, tailFile, grepFileLines } from './bundle.js';
+import { recentLogFiles, tailFile } from './bundle.js';
+import { grepLogLines } from './log-window.js';
 import type { CollectOptions } from '../diagnostics/doctor.js';
 import { maskHostIdentitiesInText, redactDiagnostics, type HostIdentity } from '../diagnostics/redact.js';
 
@@ -78,14 +79,14 @@ export async function buildBugReportText(opts?: BugReportOpts): Promise<string> 
     await add('process health', () => processHealthSection());
     await add('config (secrets masked)', () => configSection());
     await add('recent server log', async () =>
-      capLines(await scanDatedLogs(recent, cutoffMs, () => true), SERVER_LOG_MAX_LINES, SERVER_LOG_MAX_BYTES));
+      capLines(await scanDatedLogs(recent, cutoffMs), SERVER_LOG_MAX_LINES, SERVER_LOG_MAX_BYTES));
     await add('recent warnings/errors', async () =>
       capLines(
-        await scanDatedLogs(recent, cutoffMs, l => l.includes('"level":"warn"') || l.includes('"level":"error"')),
+        await scanDatedLogs(recent, cutoffMs, ['"level":"warn"', '"level":"error"']),
         FILTERED_MAX_LINES,
       ));
     await add('browser console (forwarded)', async () =>
-      capLines(await scanDatedLogs(recent, cutoffMs, l => l.includes('"subsystem":"browser"')), FILTERED_MAX_LINES));
+      capLines(await scanDatedLogs(recent, cutoffMs, ['"subsystem":"browser"']), FILTERED_MAX_LINES));
     await add('ios client logs (tail)', () => iosLogsSection());
     await add('recent incidents', () => incidentsSection());
   } catch (err) {
@@ -276,19 +277,11 @@ async function incidentsSection(): Promise<string> {
 
 // ── log scanning (grepDatedLogs without the sessionId filter) ──
 
-// Streamed (grepFileLines) — the dated logs run 40-60MB and a readFileSync
-// here froze the event loop (and every in-flight request) for the whole read.
-async function scanDatedLogs(files: string[], cutoffMs: number, keep: (line: string) => boolean): Promise<string> {
+// Read through log-window.ts: only the window of each dated log (they run to 170 MB a day), and
+// with needles, only the lines that hold one become strings.
+async function scanDatedLogs(files: string[], cutoffMs: number, needles?: string[]): Promise<string> {
   const out: string[] = [];
-  for (const file of files) {
-    const hits = await grepFileLines(file, (line) => {
-      if (line.length === 0 || !keep(line)) return false;
-      // A line whose time we can't parse is KEPT (don't drop evidence).
-      const t = lineTimeMs(line);
-      return !(t !== null && t < cutoffMs);
-    });
-    out.push(...hits);
-  }
+  for (const file of files) out.push(...await grepLogLines(file, { sinceMs: cutoffMs, ...(needles ? { needles } : {}) }));
   return out.join('\n');
 }
 

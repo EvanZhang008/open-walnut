@@ -16,35 +16,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline';
 import { CLAUDE_HOME, LOG_DIR, SESSION_STREAMS_DIR } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { sortedNames } from '../../lib/dir-order.js';
 import { localDaemonDirChoice } from '../../lib/daemon-dir.js';
+import { grepLogLines } from './log-window.js';
 
-/**
- * Stream a file line-by-line, collecting the lines `keep` accepts.
- * The dated server logs run 40-60MB by end of day; the old readFileSync here
- * blocked the WHOLE event loop for the entire read+split (every in-flight HTTP
- * request stalled, not just this one). Streaming yields between chunks, so a
- * bundle capture is now invisible to concurrent requests. Missing/unreadable
- * file → empty array, matching the old catch-and-skip semantics.
- */
-export async function grepFileLines(file: string, keep: (line: string) => boolean): Promise<string[]> {
-  const out: string[] = [];
-  try {
-    const rl = readline.createInterface({
-      input: fs.createReadStream(file, { encoding: 'utf-8' }),
-      crlfDelay: Infinity,
-    });
-    for await (const line of rl) {
-      if (keep(line)) out.push(line);
-    }
-  } catch {
-    return out; // partial results are fine — bundle capture is best-effort
-  }
-  return out;
-}
+// Every log read here goes through log-window.ts: a line becomes a string only when it holds the
+// session id (or the host), and a dated log is entered where the window starts. The line-by-line
+// reads before it made one bundle grow the server by 0.8 GB (2026-12-06).
 
 /** Default look-back window for server/turn log lines. */
 const DEFAULT_WINDOW_MINS = 60;
@@ -126,8 +106,8 @@ export async function captureBundle(
       `cli-debug.txt: no ${path.join(CLAUDE_HOME, 'debug', `${sessionId}.txt`)} (CLI debug log; remote sessions write it on the remote host)`,
     );
 
-    // 4. daemon.log.txt — sid-mentioning lines across every daemon-d-*.log.
-    writeArtifact('daemon.log.txt', await captureDaemonLogs(sessionId), `daemon.log.txt: no daemon-d-*.log mentions ${sessionId}`);
+    // 4. daemon.log.txt — sid-mentioning lines across the daemon-d-*.log files written in the last day.
+    writeArtifact('daemon.log.txt', await captureDaemonLogs(sessionId, ts), `daemon.log.txt: no daemon-d-*.log mentions ${sessionId}`);
 
     // 5. turn-events.txt — the wide `obs` "turn" records for this sid.
     writeArtifact(
@@ -244,36 +224,19 @@ function safeMtime(file: string): number {
 }
 
 /**
- * Collect lines from the given dated JSON logs that mention `sessionId`, pass
- * the `extra` predicate, and fall within the time window. A line whose `time`
- * we can't parse is KEPT (don't drop evidence over a parse miss); a line older
- * than the cutoff is dropped. Returns them oldest-first across files.
+ * Collect lines from the given dated JSON logs that mention `needle`, pass the `extra` predicate,
+ * and fall within the time window. A line whose `time` we can't parse is KEPT (don't drop evidence
+ * over a parse miss); a line older than the cutoff is dropped. Returns them oldest-first across files.
  */
 async function grepDatedLogs(
   files: string[],
-  sessionId: string,
+  needle: string,
   cutoffMs: number,
   extra: (line: string) => boolean,
 ): Promise<string> {
   const out: string[] = [];
-  for (const file of files) {
-    const hits = await grepFileLines(file, (line) => {
-      if (!line.includes(sessionId)) return false;
-      if (!extra(line)) return false;
-      const t = lineTimeMs(line);
-      return !(t !== null && t < cutoffMs); // older than window → drop
-    });
-    out.push(...hits);
-  }
+  for (const file of files) out.push(...await grepLogLines(file, { needles: [needle], sinceMs: cutoffMs, keep: extra }));
   return out.join('\n');
-}
-
-/** Parse the `"time":"...Z"` field (UTC ISO) → epoch ms, or null if absent/unparseable. */
-export function lineTimeMs(line: string): number | null {
-  const m = line.match(/"time":"([^"]+)"/);
-  if (!m) return null;
-  const ms = Date.parse(m[1]);
-  return Number.isNaN(ms) ? null : ms;
 }
 
 /** A structured log line emitted by the recorder's wide turn event. */
@@ -331,25 +294,37 @@ async function captureClientEvidence(
 }
 
 /** Concatenate sid-mentioning lines from every daemon-d-*.log, labelled by file. */
-async function captureDaemonLogs(sessionId: string): Promise<string> {
+async function captureDaemonLogs(sessionId: string, nowMs: number): Promise<string> {
   // The local daemon's own dir, then the server's (the same dir on an older install, and where
-  // a daemon from before the daemon's files left /tmp wrote: lib/daemon-dir.ts).
+  // a daemon from before the daemon's files left /tmp wrote: lib/daemon-dir.ts). Every daemon
+  // leaves its own log (hundreds of them): one not written for a day belongs to a daemon long gone.
+  const since = nowMs - DAEMON_LOG_AGE_MS;
   const files: string[] = [];
+  let skipped = 0;
   for (const dir of new Set([localDaemonDirChoice().dir, LOG_DIR])) {
-    try {
-      files.push(...sortedNames(fs.readdirSync(dir))
-        .filter(f => f.startsWith('daemon-d-') && f.endsWith('.log'))
-        .map(f => path.join(dir, f)));
-    } catch { /* that dir is not there */ }
+    let names: string[];
+    try { names = await fs.promises.readdir(dir); } catch { continue; /* that dir is not there */ }
+    for (const f of sortedNames(names)) {
+      if (!f.startsWith('daemon-d-') || !f.endsWith('.log')) continue;
+      const file = path.join(dir, f);
+      const mtime = await fs.promises.stat(file).then((st) => st.mtimeMs, () => 0);
+      if (mtime >= since) files.push(file); else skipped++;
+    }
   }
+  const skippedNote = skipped > 0 ? `### ${skipped} daemon log(s) not written in the last day were not read` : '';
   if (files.length === 0) return '';
   const blocks: string[] = [];
   for (const file of files) {
-    const hits = await grepFileLines(file, l => l.includes(sessionId));
+    const hits = await grepLogLines(file, { needles: [sessionId] });
     if (hits.length > 0) blocks.push(`### ${file}`, hits.join('\n'));
   }
+  // Only with evidence: a bundle with none still notes that no daemon log mentions the session.
+  if (blocks.length > 0 && skippedNote) blocks.push(skippedNote);
   return blocks.join('\n');
 }
+
+/** A daemon log last written longer ago than this is not read for a bundle. */
+const DAEMON_LOG_AGE_MS = 24 * 60 * 60_000;
 
 /**
  * Host-connectivity evidence: current daemon pool state + the DaemonConnection

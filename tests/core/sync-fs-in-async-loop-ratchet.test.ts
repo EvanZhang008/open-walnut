@@ -48,7 +48,6 @@ const BASELINE: Record<string, number> = {
   'src/core/leader/switch/target-job.ts': 3,
   'src/core/memory-dir-migration.ts': 5,
   'src/core/notes/locked-note-residue.ts': 1,
-  'src/core/observability/bundle.ts': 1,
   'src/core/org/agents-follow.ts': 2,
   'src/core/pull-requests/providers.ts': 1,
   'src/core/secrets/fleet-secrets.ts': 1,
