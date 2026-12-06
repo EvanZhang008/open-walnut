@@ -2866,10 +2866,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     void import('../core/sessions/status-push.js').then((m) => m.startStatusPush()).catch(() => {})
     // A thread goes with its work to the node whose team does it (src/core/org/thread-follow.ts).
     if (role() === 'leader') void import('../core/org/thread-follow.js').then((m) => { threadFollowHandle?.stop(); threadFollowHandle = m.startThreadFollow() }).catch(() => {})
-    // His reply on a thread that popped up goes to the task that owns it (src/core/org/thread-reply.ts).
-    if (role() === 'leader') void import('../core/org/thread-reply.js').then((m) => { threadRepliesHandle?.stop(); threadRepliesHandle = m.startThreadReplies() }).catch(() => {})
     // threads_card_stream: a row taken or gone tells the pages, so a thread's `queued` follows the turn (src/core/org/turn-queued.ts).
     if (role() === 'leader') void import('../core/org/turn-queued.js').then((m) => { turnQueuedHandle?.stop(); turnQueuedHandle = m.startTurnQueued() }).catch(() => {})
+    // His reply on a thread that popped up goes to the task that owns it (src/core/org/thread-reply.ts).
+    if (role() === 'leader') void import('../core/org/thread-reply.js').then((m) => { threadRepliesHandle?.stop(); threadRepliesHandle = m.startThreadReplies() }).catch(() => {})
     // A decision letter waits on a thread of the task that sent it (src/core/human-inbox/letter-threads.ts).
     if (role() === 'leader') void import('../core/human-inbox/letter-threads.js').then((m) => { letterThreadsHandle?.stop(); letterThreadsHandle = m.startLetterThreads() }).catch(() => {})
     // brief_off: a Board choice waits on a thread of the leader that keeps the Board (src/core/boards/choice-threads.ts).

@@ -97,6 +97,7 @@ const STOPS: Record<string, [Kind, string]> = {
   closeDaemonDials: ['none', 'no daemon link is dialled: the network'],
   'serverPortHold.release': ['none', 'a port'],
   'hostReplicaAway.stop': ['none', 'a timer asking the link'],
+  'turnQueuedHandle.stop': ['none', 'a bus subscriber that only tells the pages to read the threads again'],
   stopMemoryPressureMonitor: ['none', 'a timer reading memory'],
   closeApiV1Streams: ['none', 'SSE streams'],
   closeAllBridges: ['none', 'daemon bridge sockets'],
