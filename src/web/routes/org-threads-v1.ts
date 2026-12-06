@@ -93,23 +93,30 @@ import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 export const orgThreadsV1Router = Router()
 
 /**
+ * What every answer of these routes carries. Never a card's `fullTold` (card-full-told.ts): it is
+ * Walnut's own bookkeeping, and no read carries it, the phone's, the web's and an agent's thread_get
+ * and thread_list alike. And a client's read (the web, the phone: no caller session) gets each
+ * thread as it is drawn while threads_reply_is_card is in force (drawnSummary: the summary without
+ * its carried earlier note, the note in its own field); an agent's thread_get and thread_list keep
+ * the stored text, and so does every read with the switch off (its cards draw the note inside the
+ * summary), and a call the CLI marks as no person's (a script, an agent's job: review round 1 of
+ * 2026-12-06, F2).
+ */
+function shapeAnswer(req: Request, res: Response): void {
+  const json = res.json.bind(res)
+  const kind = header(req, CALLER_KIND_HEADER)
+  const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
+  res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))
+}
+
+/**
  * Every handler runs under the deadline its request carries (lib/answer-by.ts): a card write waits
  * on model reads (the same-ask meaning read, the whole-card read), and none of them may run past
  * the moment its caller stops waiting (2026-11-30: three thread_create calls given up at 10 s).
  */
 export function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
-    // A card's `fullTold` (card-full-told.ts) is Walnut's own bookkeeping: no read carries it, the
-    // phone's, the web's and an agent's thread_get and thread_list alike.
-    const json = res.json.bind(res)
-    // A client's read (the web, the phone: no caller session) gets each thread as it is drawn while
-    // threads_reply_is_card is in force (drawnSummary: the summary without its carried earlier note,
-    // the note in its own field); an agent's thread_get and thread_list keep the stored text, and so
-    // does every read with the switch off (its cards draw the note inside the summary), and a call
-    // the CLI marks as no person's (a script, an agent's job: review round 1 of 2026-12-06, F2).
-    const kind = header(req, CALLER_KIND_HEADER)
-    const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
-    res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))
+    shapeAnswer(req, res)
     withCallerAnswerBy(req.headers, () => fn(req, res)).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (err instanceof ThreadError) return sendError(res, err.status, err.code, err.message)
