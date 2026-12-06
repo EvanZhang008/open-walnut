@@ -44,7 +44,8 @@ const BASELINE: Record<string, number> = {
   'src/providers/claude-code-session.ts': 3,
   'src/providers/cli-owner-core.ts': 2,
   'src/providers/daemon-connection.ts': 2,
-  'src/providers/daemon-core.ts': 7,
+  // +1 (2026-12-06): readProcStartTime reads /proc/<pid>/status for Tgid, a few hundred bytes, not a line walk.
+  'src/providers/daemon-core.ts': 8,
   'src/providers/daemon-session-tailer.ts': 1,
   'src/providers/daemon-spawn-journal.ts': 2,
   'src/providers/daemon-standalone.ts': 21,
