@@ -99,7 +99,9 @@ describe('the sheet', () => {
     expect(r).not.toMatch(/rehearsal\.ts \//)
     expect(sheet).toContain(`\n    ${r} --s0\n`)
     expect(sheet).toContain(`\n    ${r}\n`)
-    expect(sheet).toMatch(/S0 .*nothing on the Mac/)
+    expect(sheet).toMatch(/S0 .*nothing on the Mac/s)
+    // The fake Mac runs on the clouddev host, never in the dev container (no user namespaces there, another lsof): review finding 1.
+    expect(sheet).toMatch(/S0  right after the stage, on the clouddev host itself, never inside `walnut-dev run`/)
     expect(sheet).toContain('/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1/s0.json')
     expect(sheet.indexOf('\nS0 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
     expect(sheet.indexOf('\nS0 ')).toBeLessThan(sheet.indexOf('\nF1 '))

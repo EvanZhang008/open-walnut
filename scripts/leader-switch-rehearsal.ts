@@ -169,6 +169,10 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   // `--s0`: the same command run against the fake Mac (s0-record.ts), the operator's step S0 before anything on the Mac.
   const macDial = flag('--real-dial') === 'mac' && !s0
   const dialFake = !!flag('--real-dial-fake') || s0
+  if (macDial && flag('--real-dial-fake')) { console.error('--real-dial mac and --real-dial-fake are two runs: give one'); process.exit(2) }
+  const { productionIsThisComputer } = await import('./leader-switch/s0-record.js')
+  // The fake Mac's "production" is this shared computer's other sessions: logged only. The real Mac's watch stays an ABORT (s0-record.ts).
+  const sharedHere = productionIsThisComputer({ realDial: flag('--real-dial'), dialFake: flag('--real-dial-fake'), s0, host })
   if (!host && !fakeDir && !macDial) return null
   const { makeRealWorld, RealRefused } = await import('./leader-switch/real-world.js')
   const { knownWrittenPatterns, updateShapePatterns, UPDATE_BEGAN_REASON } = await import('./leader-switch/production-watch.js')
@@ -198,10 +202,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       const evidenceRoot = path.resolve(flag('--real-evidence')!)
       const key = s0Key(flagArgs, commit, planText)
       const dirty = git(['status', '--porcelain', '--untracked-files=no'])
-      if (s0) {
-        // S0's verdict, whatever ends the process (a finished run, an ABORT, a refusal): PASS only when it exits 0.
-        process.on('exit', (code) => writeS0(evidenceRoot, { verdict: code === 0 ? 'PASS' : 'FAIL', exit: code, key, commit, clean: dirty === '', args: flagArgs.filter((a) => a !== S0_FLAG), at: new Date().toISOString(), evidence: path.join(evidenceRoot, 's0', path.basename(work)) }))
-      } else {
+      if (!s0) {
         // Nothing of the real run starts before S0 passed with exactly these arguments, this commit from a clean tree, and this plan.
         const why = s0Refusal(evidenceRoot, key, commit)
         if (why) { console.error(`--real-dial mac: refused: ${why}`); process.exit(2) }
@@ -219,6 +220,9 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       if (bad) { console.error(`--real-plan ${flag('--real-plan')}: ${bad}`); process.exit(2) }
       // The token and the gate are read as the real run reads them (the gate's verdict is the real run's: it is read again after F1).
       for (const f of ['--real-token-file', '--real-gate']) { try { if (!fs.readFileSync(flag(f)!, 'utf8').trim()) throw new Error('empty') } catch (err) { console.error(`${f} ${flag(f)}: ${(err as Error).message}`); process.exit(2) } }
+      // S0's verdict, whatever ends the process from here (a finished run, an ABORT): PASS only when it exits 0. Only after every
+      // argument was judged: a refused one (an evidence folder in a repository) writes nothing.
+      if (s0) process.on('exit', (code) => writeS0(evidenceRoot, { verdict: code === 0 ? 'PASS' : 'FAIL', exit: code, key, commit, clean: dirty === '', args: flagArgs.filter((a) => a !== S0_FLAG), at: new Date().toISOString(), evidence: path.join(evidenceRoot, 's0', path.basename(work)) }))
     }
     if (macDial) {
       const plan = realPlan!
@@ -335,6 +339,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       else { console.log(`ABORT  not the production's own update: ${u ? u.why.slice(0, 6).join('; ') : 'not judged'} (production-update.txt)`); exit = 3 }
     }
     makeWritable(work)
+    console.log(keptLine())
     process.exit(exit)
   }
   const exit0 = (code: number, update: boolean) => (update ? 'a deploy of the Mac\'s production voided this run (exit 4): it is cleaned up and stopped, it proves nothing, and it is NOT run again: report to the lead' : `exit ${code}`)
@@ -352,7 +357,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
           onStop: (stop, update) => { stopThere = stop; updateOf = update },
           // The fake Mac's "production" is this computer's other processes (other sessions of a shared dev box): logged, never an ABORT.
           // The real Mac's watch is unchanged (real-world.ts productionVerdict).
-          onProductionChange: (why, kind) => { if (dialFake) { if (!fakeChangeSeen) console.log(`NOTE  real-fake: ${why.slice(0, 400)} (a process of this shared computer, not of the run: logged in procs-during.txt, not judged)`); fakeChangeSeen = true; return } void abort(why, 3, kind === 'update') } })
+          onProductionChange: (why, kind) => { if (sharedHere) { if (!fakeChangeSeen) console.log(`NOTE  real-fake: ${why.slice(0, 400)} (a process of this shared computer, not of the run: logged in procs-during.txt, not judged)`); fakeChangeSeen = true; return } void abort(why, 3, kind === 'update') } })
         return world
       } catch (err) {
         // A Mac that is busy with its own work (a test run, a simulator, a high load): wait for it, never push in (exit 5, no failure, not a void).
@@ -402,7 +407,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       // An update seen only in the last snapshot: voided, never a pass.
       if (u) print({ name: u.voided ? updateLine(u) : `real: not the production's own update (production-update.txt)`, ok: false, detail: u.why.slice(0, 6).join(' | ') })
       const pc = diff ? world.productionChanges() : ['no snapshot after']
-      if (!u && dialFake) console.log(`NOTE  real-fake: ${transport.label}'s processes before and after the run are this shared computer's, not judged here (${pc.length} changed; procs-diff.txt)`)
+      if (!u && sharedHere) console.log(`NOTE  real-fake: ${transport.label}'s processes before and after the run are this shared computer's, not judged here (${pc.length} changed; procs-diff.txt)`)
       else if (!u) print({ name: `real: ${transport.label}'s production processes are the same before and after the run (but the production daemon's own workers and sessions, logged only)`, ok: pc.length === 0, detail: pc.length ? pc.slice(0, 6).join(' | ') : diff.split('\n').slice(0, 6).join(' | ') })
       if (confined) {
         // Every file (not a folder: a folder's time moves with what is made or removed in it) created or changed
@@ -521,10 +526,16 @@ finish()
 function finish(): never {
   makeWritable(work)
   const voided = !failed && voidedBy !== ''
-  if (!failed && !voided && !has('--keep')) fs.rmSync(given ? work : root, { recursive: true, force: true })
-  console.log(failed ? `${failed} check(s) FAILED; evidence in ${work} (writable, remove it with rm -rf)` : voided ? `VOID, not passed: ${voidedBy}; evidence in ${work}` : `all checks passed; ${has('--keep') ? `evidence in ${work}` : `work dir ${given ? work : root} removed (--keep keeps it)`}`)
+  const passed = !failed && !voided
+  if (passed && !has('--keep')) for (const p of ownPlaces()) fs.rmSync(p, { recursive: true, force: true })
+  console.log(failed ? `${failed} check(s) FAILED; evidence in ${work} (writable, remove it with rm -rf)` : voided ? `VOID, not passed: ${voidedBy}; evidence in ${work}` : `all checks passed; ${has('--keep') ? `evidence in ${work}` : `${ownPlaces().join(' and ')} removed (--keep keeps it)`}`)
+  if (!passed || has('--keep')) console.log(keptLine())
   process.exit(failed ? 1 : voided ? 4 : 0)
 }
+
+/** The folders this run made of its own: the picked work dir (S0's fake Mac inside it), or the run's folder and S0's fake Mac in a given one. */
+function ownPlaces(): string[] { return given ? [work, ...(s0 ? [s0FakeDir(root)] : [])] : [root] }
+function keptLine(): string { return `KEPT  ${ownPlaces().filter((p) => fs.existsSync(p)).join(' and ') || 'nothing'} (this run's own folders, kept as evidence; remove with rm -rf)` }
 
 /**
  * `--browser`: a person's browser on A's console the whole time (console-browser.ts), recorded;

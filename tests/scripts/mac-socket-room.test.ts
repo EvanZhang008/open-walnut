@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PICKED_MARGIN_BYTES, SOCKET_MAX_BYTES, longest, macRunSockets, pickWorkRoot, runStamp, socketRoomProblem } from '../../scripts/leader-switch/socket-room.js'
 import { judgePlanSockets, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
-import { s0Key, s0Refusal, writeS0, type S0Record } from '../../scripts/leader-switch/s0-record.js'
+import { productionIsThisComputer, s0Key, s0Refusal, writeS0, type S0Record } from '../../scripts/leader-switch/s0-record.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const STAMP = runStamp(new Date('2026-12-06T03:18:28.217Z'))
@@ -82,6 +82,30 @@ describe('S0\'s record (s0-record.ts)', () => {
   })
 })
 
+describe('the production watch: relaxed for the fake Mac only, never for a real run (review mxbe2q6k-cc78 finding 6)', () => {
+  it('the real Mac, an ssh host and --real-fake keep it (an ABORT during the run, a FAIL before and after); the fake Mac and S0 log it', () => {
+    expect(productionIsThisComputer({ realDial: 'mac', s0: false })).toBe(false)
+    expect(productionIsThisComputer({ realDial: 'mac', s0: false, dialFake: '/tmp/f' })).toBe(false)
+    expect(productionIsThisComputer({ s0: false, host: 'h' })).toBe(false)
+    expect(productionIsThisComputer({ s0: false, host: 'h', dialFake: '/tmp/f' })).toBe(false)
+    expect(productionIsThisComputer({ s0: false })).toBe(false)
+    expect(productionIsThisComputer({ dialFake: '/tmp/f', s0: false })).toBe(true)
+    expect(productionIsThisComputer({ realDial: 'mac', s0: true })).toBe(true)
+  })
+  it('the driver takes both decisions from that one answer, and a real ABORT and FAIL stay its other branch', () => {
+    const src = fs.readFileSync(path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), 'utf8')
+    expect(src).toContain("const sharedHere = productionIsThisComputer({ realDial: flag('--real-dial'), dialFake: flag('--real-dial-fake'), s0, host })")
+    const watch = src.split('\n').find((l) => l.includes('onProductionChange: (why, kind) =>'))!
+    expect(watch).toMatch(/^\s*onProductionChange: \(why, kind\) => \{ if \(sharedHere\) \{.*; return \} void abort\(why, 3, kind === 'update'\) \} \}\)$/)
+    const after = src.split('\n').findIndex((l) => l.includes('if (!u && sharedHere) console.log('))
+    expect(after).toBeGreaterThan(0)
+    expect(src.split('\n')[after + 1]).toMatch(/^\s*else if \(!u\) print\(\{ name: `real: \$\{transport\.label\}'s production processes are the same before and after the run/)
+    // No other flag decides it: a fake-only flag that reached these lines would relax a real run.
+    expect(src.match(/sharedHere/g)).toHaveLength(3)
+    expect(src).toContain("if (macDial && flag('--real-dial-fake')) { console.error('--real-dial mac and --real-dial-fake are two runs: give one'); process.exit(2) }")
+  })
+})
+
 describe('the driver refuses before anything (a process; no Mac, no dial)', () => {
   const drive = (a: string[]) => spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), ...a], { cwd: REPO, encoding: 'utf8', timeout: 120_000 })
   /** A synthetic stage: the plan as make-mac-stage.ts writes it, a token, a gate file (never read from any Mac). */
@@ -107,6 +131,22 @@ describe('the driver refuses before anything (a process; no Mac, no dial)', () =
     expect(real.stderr).toMatch(/^REFUSED  the work dir .* 104 bytes/m)
     expect(real.stdout).not.toMatch(/^DIAL /m)
     expect(fs.existsSync(path.join(s.d, 's'))).toBe(false)
+  })
+  it('S0 with its evidence in this repository: refused, and no s0.json is written there (review finding 8)', () => {
+    const s = stage()
+    const inRepo = path.join(REPO, `.s0-evidence-test-${process.pid}`)
+    try {
+      const r = drive([...s.real.map((a) => (a === path.join(s.d, 'e') ? inRepo : a)), '--s0'])
+      expect(r.status).toBe(2)
+      expect(r.stderr).toMatch(/--real-evidence .* is inside this repository/)
+      expect(fs.existsSync(inRepo)).toBe(false)
+    } finally { fs.rmSync(inRepo, { recursive: true, force: true }) }
+  })
+  it('both --real-dial mac and --real-dial-fake: refused (one run, one transport)', () => {
+    const s = stage()
+    const r = drive([...s.real, '--real-dial-fake', path.join(s.d, 'f')])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('--real-dial mac and --real-dial-fake are two runs: give one')
   })
   it('the real run with no S0 verdict for its arguments: refused before it listens for the Mac', () => {
     const s = stage()

@@ -30,7 +30,7 @@ export interface S0Record {
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex')
 
-/** The driver's arguments as both runs pass them: every one but --s0, in order (the work dir too, when one is given). */
+/** The flags both runs pass, in order, without --s0 (never the work dir: the driver picks its own, or each run names it). */
 export const s0Args = (args: readonly string[]): string[] => args.filter((a) => a !== S0_FLAG)
 
 /** What S0 and the real run must share: the arguments (without --s0), the commit, and the plan file's text. */
@@ -51,4 +51,15 @@ export function s0Refusal(evidenceRoot: string, key: string, commit: string): st
   if (r.clean !== true) return `S0 at ${file} ran on a tree with changes: run S0 again from a clean tree`
   if (r.key !== key) return `S0 at ${file} ran other arguments or another plan (${(r.args ?? []).join(' ')}): run S0 again with exactly this command and ${S0_FLAG}`
   return null
+}
+
+/**
+ * Whether this computer's own process changes are logged only (a NOTE, never an ABORT nor a FAIL): only for the fake Mac of a
+ * dialing run (`--real-dial-fake`, or S0), whose "production" is this shared computer's other sessions. Never for the real Mac
+ * (`--real-dial mac` without --s0), an ssh host (`--real`) or `--real-fake`: their production watch is the run's own check.
+ */
+export function productionIsThisComputer(f: { realDial?: string; dialFake?: string; s0: boolean; host?: string }): boolean {
+  if (f.host) return false
+  if (f.realDial === 'mac') return f.s0 && !f.dialFake
+  return !!f.dialFake
 }
