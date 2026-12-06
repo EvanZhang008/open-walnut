@@ -224,10 +224,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     const nowFile = await store.readThreads(task.id);
-    // threads_reply_is_card: a thread two messages speak for has the turn's words for it, the later
-    // added below a result, in place of holding words or of words they rewrite (lib/card-turn.ts
-    // withTurnParts; 2026-12-06: the card kept only a second message's few added sentences).
-    // Every message's lines named as the threads are now first (turnLinesNow), then joined, the newest whole within the cap.
+    // threads_reply_is_card: a thread two messages speak for has the turn's words for it, over every message's
+    // lines named as the threads are now (turnLinesNow), the newest whole within the cap (lib/card-turn.ts withTurnParts).
     const readsNow = turnLinesNow(nowFile, reads);
     const joined = (cs: readonly CardTag[]) => (replyIsCardNow() ? withTurnParts(cs, readsNow, { max: REPLY_PART_MAX }) : [...cs]);
     const saidNow = cardsNowRead(nowFile, read.cards);

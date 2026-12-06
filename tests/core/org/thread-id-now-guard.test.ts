@@ -73,7 +73,8 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
       .filter((f) => !['src/lib/card-tag.ts', 'src/lib/card-turn.ts', 'src/lib/card-stream.ts'].includes(f) && /\breadCard(?:Tags|Turn)\(/.test(read(f)))
       .sort()
     expect(readers).toEqual(Object.keys(CARD_READERS).sort())
-    for (const f of readers) if (CARD_READERS[f] !== 'asks only whether') expect(read(f), f).toContain(CARD_READERS[f] === 'writes threads' ? 'cardsNow(' : 'threadNow(')
+    // A writer names lines as threads are now with cardsNow, or per message of a turn with turnLinesNow (cardsNow on each).
+    for (const f of readers) if (CARD_READERS[f] !== 'asks only whether') expect(read(f), f).toMatch(CARD_READERS[f] === 'writes threads' ? /\b(?:cardsNow|turnLinesNow)\(/ : /\bthreadNow\(/)
   })
 
   // The functions a thread id from outside reaches below the routes.

@@ -349,7 +349,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "Other words.",
+        "words": "The raised bed takes 40 cm of soil.\n\nOther words.",
         "closed": true
       }
     ]
@@ -881,7 +881,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "Two parts topsoil, one part compost.",
+        "words": "The raised bed takes 40 cm of soil.\n\nTwo parts topsoil, one part compost.",
         "closed": false
       }
     ]
@@ -943,7 +943,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "Second.",
+        "words": "First.\n\nSecond.",
         "closed": true
       }
     ]
@@ -985,7 +985,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "The raised bed takes 40 cm of soil.",
+        "words": "Let me measure.\n\nThe raised bed takes 40 cm of soil.",
         "closed": true
       }
     ]
@@ -1013,7 +1013,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "Two parts topsoil, one part compost.",
+        "words": "The raised bed takes 40 cm of soil.\n\nTwo parts topsoil, one part compost.",
         "closed": true
       },
       {
@@ -1051,7 +1051,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "Two parts topsoil, one part compost.",
+        "words": "The raised bed takes 40 cm of soil.",
         "closed": true
       }
     ]
@@ -1064,7 +1064,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "The raised bed takes 40 cm of soil.",
+        "words": "",
         "closed": true
       }
     ]
