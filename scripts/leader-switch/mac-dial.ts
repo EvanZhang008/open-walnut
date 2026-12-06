@@ -437,5 +437,9 @@ export function agentEnvFor(R: string, mac: boolean): Record<string, string> {
     // A Mac: system tools and the run's own bun only (no Homebrew, no /usr/local: the account's own claude, walnut and ssh are not on it).
     PATH: mac ? `${R}/bin:/usr/bin:/bin` : `${R}/bin:/usr/local/bin:/usr/bin:/bin`, NODE_EXTRA_CA_CERTS: `${R}/tls/cert.pem`,
     WALNUT_REHEARSAL_ROOT: R, WALNUT_REHEARSAL_PIDS: `${R}/run/pids.jsonl`,
+    // The daemon and log dirs are chosen at module load (src/lib/daemon-dir.ts): with none named, that choice stats the
+    // production's /tmp/open-walnut and reads its daemon.pid (run 312589: the Mac's sandbox denied it). B's own processes get
+    // their own dirs from the world; this one is the agent's and S5's load check's, and nothing runs from it.
+    WALNUT_DAEMON_DIR: `${R}/run/agent-daemon-dir`,
   }
 }

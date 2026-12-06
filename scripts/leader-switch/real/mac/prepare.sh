@@ -59,7 +59,7 @@ if SBX "$BUN" -e "const l=Bun.listen({hostname:'127.0.0.1',port:0,socket:{data()
 if SBX /bin/sh -c "echo x > '$ROOT/tmp/selftest'" 2>/dev/null; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
 # The server module loads under the sandbox with the run's own environment (no port is opened by loading it).
 cd "$ROOT/code" || exit 1
-if SBX /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_REHEARSAL_ROOT="$ROOT" \
+if SBX /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" \
      "$BUN" -e "await import('./scripts/leader-switch/mac-load-check.ts')" >/dev/null 2>"$ROOT/tmp/loadcheck.err"; then ok "the server module loads under the sandbox with the run's environment"; else no "the server module loads under the sandbox with the run's environment"; head -c 600 "$ROOT/tmp/loadcheck.err"; fi
 kill -TERM "$LPID" 2>/dev/null
 [ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
