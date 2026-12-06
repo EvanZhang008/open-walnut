@@ -23,7 +23,7 @@ import { CORNER_ORDER, appendToCornerStack } from '@/components/common/corner-st
 import { noticeCardElement } from '@/components/common/NoticeCard';
 
 /** `task` is no view of its own any more: an old `/popout?view=task` link opens the task on Home. */
-export type PopoutView = 'app' | 'file' | 'global-notes' | 'note' | 'session' | 'task';
+export type PopoutView = 'app' | 'file' | 'global-notes' | 'note' | 'phone-apps' | 'session' | 'task';
 
 export type PopoutParams = Record<string, string | number | null | undefined>;
 

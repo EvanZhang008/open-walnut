@@ -395,6 +395,18 @@
 .drawing-library-foot [role="alert"] { color: var(--error); }
 .drawing-library-foot a { color: var(--fg-muted); }
 
+/* A phone: the list is a drawer over the canvas, which keeps the whole width (DrawingWorkspace
+   `phone`); a full screen workspace is fixed, so it holds the drawer too. */
+.drawing-workspace[data-files-drawer="true"] { position: relative; }
+.drawing-workspace[data-files-drawer="true"][data-fullscreen="true"] { position: fixed; }
+.drawing-workspace[data-files-drawer="true"] .drawing-workspace-files {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 20;
+  width: min(300px, 86%);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+
 @media (max-width: 640px) {
   .drawing-workspace-files { flex-basis: 176px; }
   .drawing-library-overlay { padding: 0; }

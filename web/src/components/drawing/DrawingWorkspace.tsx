@@ -16,6 +16,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useDraft } from '@/hooks/useDraft';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { MicField, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { dictationWaitProps, useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { draftKey } from '@/utils/drafts';
@@ -223,7 +224,15 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   const [assistantRequest, setAssistantRequest] = useState<DrawingAssistantRequest | null>(null);
   const assistantAsks = useRef(0);
   const textAskId = useRef<number | null>(null);
-  const [filesShown, setFilesShown] = usePageView<boolean>('drawing', view.filesKey, view.filesDefault, isBoolean);
+  const [filesKept, setFilesKept] = usePageView<boolean>('drawing', view.filesKey, view.filesDefault, isBoolean);
+  // On a phone (the iPhone's plugin Apps, a phone's browser) the list is a drawer over the canvas,
+  // shut until asked for and shut again once a drawing is picked: beside the canvas it took half the
+  // screen and hid the tools (2026-12-06). Its open state is this screen's own, so a phone never
+  // changes the list a wide window keeps.
+  const phone = usePhoneLayout();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const filesShown = phone ? drawerOpen : filesKept;
+  const setFilesShown = phone ? setDrawerOpen : setFilesKept;
   const [keptFullScreen, setKeptFullScreen] = usePageView<boolean>('drawing', view.fullScreenKey ?? 'fullScreenUnkept', false, isBoolean);
   const [previewFullScreen, setPreviewFullScreen] = useState(false);
   const [fullScreen, setFullScreen] = view.fullScreenKey ? [keptFullScreen, setKeptFullScreen] : [previewFullScreen, setPreviewFullScreen];
@@ -477,6 +486,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   };
 
   const openFile = async (path: string) => {
+    if (phone) setDrawerOpen(false);
     if (snap?.path === path || !(await canLeave())) return;
     // The composer's Draw keeps its draft's controller: it switches the draft to that file.
     setSource(sketchKey ? { kind: 'sketch', key: sketchKey, open: path } : { kind: 'file', path });
@@ -485,6 +495,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   /** A new sketch: its file is made in this place with its first content (no empty files). */
   const createNew = async () => {
     if (busy) return;
+    if (phone) setDrawerOpen(false);
     setBusy('new');
     setNotice(null);
     try {
@@ -694,7 +705,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   const noticeLine = notice ?? (errorWords && !errorClose.hidden ? errorWords : null);
 
   return (
-    <div ref={root} className="drawing-workspace" data-files-shown={filesShown ? 'true' : 'false'} data-theme-resolved={theme}
+    <div ref={root} className="drawing-workspace" data-files-shown={filesShown ? 'true' : 'false'} data-files-drawer={phone ? 'true' : undefined} data-theme-resolved={theme}
       data-fullscreen={fullScreen ? 'true' : 'false'} onKeyDownCapture={onKeyDownCapture} onKeyDown={onKeyDown}
       data-drawing-path={currentPath ?? undefined} data-drawing-revision={snap?.revision ?? undefined} data-save-state={state ?? 'none'}>
       {lost && <span hidden data-walnut-unsaved="A drawing that is not saved" />}

@@ -47,6 +47,11 @@ struct SettingsView: View {
                 }
                 serverInfoSection
                 automationSection
+                // The Apps plugins add, run on the phone (experiment phone_plugin_apps). The demo
+                // has no server to run a plugin.
+                if !inDemo && ServerClientSettings.shared.isOn("phone_plugin_apps") {
+                    PluginAppsSettingsSection()
+                }
                 if !inDemo {
                     DirectorsSettingsSection()
                 }
@@ -89,6 +94,8 @@ struct SettingsView: View {
                 await loadServerInfo()
             }
             .task { await loadServerInfo() }
+            // Settings draws the Apps row from the server's experiments: read them when it opens.
+            .task { if !inDemo { await ServerClientSettings.shared.refreshIfStale() } }
             // Re-read the iOS permission state every time Settings opens: the
             // user may have changed it in iOS Settings since, and a stale
             // "granted" would hide the one row that explains the silence.

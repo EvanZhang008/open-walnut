@@ -752,6 +752,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
     ownSwitchOnly: true,
   },
+  {
+    id: 'phone_plugin_apps',
+    name: 'Plugin apps on the phone',
+    summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',
+    description: 'The Walnut app on a paired phone gets an Apps row in its Settings. It lists every app a plugin added to this Walnut, and a tap opens that app on the phone, signed in as the phone, doing what it does in the console: the same plugin, the same data. Back returns to the list and Done closes it. A plugin added or turned off on the computer shows up or leaves the list by itself. Off: the phone has no Apps row; plugin apps open only in the console.',
+    default: false,
+  },
 ] as const;
 
 /**

@@ -1,0 +1,61 @@
+import XCTest
+@testable import Walnut
+
+/// Settings › Apps (PluginAppsView): what the page loads, how it signs in as this phone, and
+/// where it may go (PluginAppsPage). 2026-12-06, the user: "the plugin, it can be used on the
+/// phone too".
+final class PluginAppsPageTests: XCTestCase {
+    func testLauncherIsThePairedServersPhoneLauncher() {
+        XCTAssertEqual(PluginAppsPage.launcherURL(base: URL(string: "http://192.168.1.20:3456")!)?.absoluteString,
+                       "http://192.168.1.20:3456/popout?view=phone-apps")
+        XCTAssertEqual(PluginAppsPage.launcherURL(base: URL(string: "https://walnut.example.com/")!)?.absoluteString,
+                       "https://walnut.example.com/popout?view=phone-apps")
+        // A server behind a path prefix keeps it.
+        XCTAssertEqual(PluginAppsPage.launcherURL(base: URL(string: "https://example.com/walnut")!)?.absoluteString,
+                       "https://example.com/walnut/popout?view=phone-apps")
+    }
+
+    func testOriginReadsAsTheBrowserReadsIt() {
+        XCTAssertEqual(PluginAppsPage.origin(of: URL(string: "http://127.0.0.1:52011/popout?view=phone-apps")!), "http://127.0.0.1:52011")
+        XCTAssertEqual(PluginAppsPage.origin(of: URL(string: "https://Walnut.Example.com:443/x")!), "https://walnut.example.com")
+        XCTAssertEqual(PluginAppsPage.origin(of: URL(string: "http://100.64.0.2:80/")!), "http://100.64.0.2")
+    }
+
+    func testThePageStaysOnItsOwnServer() {
+        let page = URL(string: "http://192.168.1.20:3456/popout?view=phone-apps")!
+        // Inside the page: the App, a deep link, the console a link leaves to.
+        XCTAssertEqual(PluginAppsPage.navigation(to: URL(string: "http://192.168.1.20:3456/popout?view=app&app=walnut-drawing:main"), from: page, linkActivated: false), .allow)
+        XCTAssertEqual(PluginAppsPage.navigation(to: URL(string: "http://192.168.1.20:3456/apps/walnut-drawing:main"), from: page, linkActivated: true), .allow)
+        XCTAssertEqual(PluginAppsPage.navigation(to: URL(string: "about:blank"), from: page, linkActivated: false), .allow)
+        // Another port of the same machine is another origin.
+        XCTAssertEqual(PluginAppsPage.navigation(to: URL(string: "http://192.168.1.20:8080/"), from: page, linkActivated: false), .cancel)
+        // A tapped link elsewhere goes to Safari; a script's redirect elsewhere goes nowhere.
+        let outside = URL(string: "https://example.com/docs")!
+        XCTAssertEqual(PluginAppsPage.navigation(to: outside, from: page, linkActivated: true), .openOutside(outside))
+        XCTAssertEqual(PluginAppsPage.navigation(to: outside, from: page, linkActivated: false), .cancel)
+        XCTAssertEqual(PluginAppsPage.navigation(to: URL(string: "javascript:alert(1)"), from: page, linkActivated: true), .cancel)
+        XCTAssertEqual(PluginAppsPage.navigation(to: nil, from: page, linkActivated: true), .cancel)
+    }
+
+    func testSignInScriptWritesTheTokenOnlyOnItsOrigin() throws {
+        let token = "abc\"def\\</script>\u{2028}"
+        let script = try XCTUnwrap(PluginAppsPage.signInScript(token: token, origin: "http://127.0.0.1:52011"))
+        XCTAssertTrue(script.contains("window.location.origin !== \"http:\\/\\/127.0.0.1:52011\"") || script.contains("window.location.origin !== \"http://127.0.0.1:52011\""))
+        XCTAssertTrue(script.contains("'walnut.deviceToken'"))
+        // Never renewed as a browser's sign-in: the phone's pairing stays the phone's.
+        XCTAssertTrue(script.contains("setItem('walnut.deviceTokenUntil', 'never')"))
+        // The token is a quoted literal: its quote and backslash cannot end the string.
+        XCTAssertFalse(script.contains("abc\"def"))
+        XCTAssertEqual(PluginAppsPage.jsonString(token).flatMap { try? JSONSerialization.jsonObject(with: Data("[\($0)]".utf8)) as? [String] }, [token])
+        XCTAssertNil(PluginAppsPage.signInScript(token: nil, origin: "http://127.0.0.1:1"))
+        XCTAssertNil(PluginAppsPage.signInScript(token: "", origin: "http://127.0.0.1:1"))
+    }
+
+    func testBarTitleDropsTheConsoleSuffix() {
+        XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Drawing · Walnut"), "Drawing")
+        XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Apps · Walnut"), "Apps")
+        XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Walnut"), "Apps")
+        XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: nil), "Apps")
+        XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Rhythm"), "Rhythm")
+    }
+}

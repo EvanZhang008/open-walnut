@@ -1,0 +1,109 @@
+import XCTest
+
+/// Settings › Apps against a real paired server with the Drawing plugin installed and the
+/// `phone_plugin_apps` experiment on: the row opens the plugin launcher, a tap opens Drawing
+/// inside the phone, one rectangle drawn with a finger saves to Notes on that server, Back
+/// returns to the list, and Done closes the page.
+///
+/// Its runner hands it (as TalkRealServerUITests):
+///  - `WALNUT_UITEST_SERVER` / `WALNUT_UITEST_TOKEN`: a paired test server (never the user's
+///    real one), reachable from the simulator, best on a non-loopback address so the page
+///    signs in with the phone's token as a phone does;
+///  - `WALNUT_UITEST_REAL_SERVER=1`: the opt-in.
+///
+/// Without them it is skipped. Screenshots are kept every half second, so the run reads as a
+/// clip. 2026-12-06, the user: "the plugin, it can be used on the phone too".
+final class PluginAppsRealServerUITests: XCTestCase {
+    private var env: [String: String] { ProcessInfo.processInfo.environment }
+    private var frame = 0
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        guard env["WALNUT_UITEST_REAL_SERVER"] == "1" else {
+            throw XCTSkip("needs a paired test server (WALNUT_UITEST_REAL_SERVER=1)")
+        }
+        guard env["WALNUT_UITEST_SERVER"] != nil, env["WALNUT_UITEST_TOKEN"] != nil else {
+            throw XCTSkip("needs WALNUT_UITEST_SERVER and WALNUT_UITEST_TOKEN")
+        }
+    }
+
+    private func shot(_ name: String) {
+        frame += 1
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = String(format: "frame-%04d-%@", frame, name)
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier)).firstMatch
+    }
+
+    /// Screenshots every half second until `done` holds or `seconds` pass.
+    private func film(_ name: String, seconds: Double, until done: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            shot(name)
+            if done() { return true }
+            usleep(500_000)
+        }
+        shot(name)
+        return done()
+    }
+
+    /// Text inside the web view, by its words.
+    private func webText(_ web: XCUIElement, _ words: String) -> XCUIElement {
+        web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch
+    }
+
+    func testDrawingOpensFromSettingsAndSavesADrawing() throws {
+        let app = UITestLaunch.launch([
+            UITestLaunch.serverURLArgument, UITestLaunch.pairedServer(env["WALNUT_UITEST_SERVER"] ?? ""),
+            "-walnut.deviceToken", env["WALNUT_UITEST_TOKEN"] ?? "",
+        ])
+        app.tab(.settings).tap()
+        let row = element(app, "settings.pluginApps")
+        // The row shows once Settings has read the server's experiments.
+        if !film("settings", seconds: 20, until: { row.exists }) {
+            XCTFail("Settings has no Apps row: is phone_plugin_apps on for this server?")
+            return
+        }
+        row.tap()
+
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 20))
+        let drawingRow = webText(web, "Drawing")
+        XCTAssertTrue(film("launcher", seconds: 60, until: { drawingRow.exists && drawingRow.isHittable }), "the launcher never listed Drawing")
+        shot("launcher-listed")
+        drawingRow.tap()
+
+        // No drawing yet on this server: start one, as a person does.
+        let newDrawing = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "New drawing")).firstMatch
+        XCTAssertTrue(film("drawing-app", seconds: 60, until: { newDrawing.exists && newDrawing.isHittable }), "Drawing never opened")
+        newDrawing.tap()
+
+        // The editor's status line says where a first stroke goes.
+        let hint = webText(web, "Saved to Notes when you draw")
+        XCTAssertTrue(film("drawing-open", seconds: 60, until: { hint.exists }), "Drawing never opened")
+        XCTAssertTrue(element(app, "pluginApps.back").waitForExistence(timeout: 5), "no Back from the App to the list")
+
+        // The rectangle tool, then one drag with a finger across the canvas.
+        let rectangle = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Rectangle")).firstMatch
+        XCTAssertTrue(rectangle.waitForExistence(timeout: 10), "no Rectangle tool")
+        rectangle.tap()
+        shot("rectangle-tool")
+        let from = web.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        let to = web.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6))
+        from.press(forDuration: 0.15, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+
+        let saved = webText(web, "Saved")
+        XCTAssertTrue(film("saving", seconds: 30, until: { saved.exists && !hint.exists }), "the drawing never saved")
+        shot("saved")
+
+        // Back to the list, then Done closes the page.
+        element(app, "pluginApps.back").tap()
+        XCTAssertTrue(film("back-to-list", seconds: 20, until: { webText(web, "Drawing").exists && !element(app, "pluginApps.back").exists }))
+        element(app, "pluginApps.done").tap()
+        XCTAssertTrue(film("closed", seconds: 10, until: { row.exists && row.isHittable }))
+    }
+}

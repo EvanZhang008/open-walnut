@@ -1,0 +1,91 @@
+import Foundation
+
+/// What the phone's plugin Apps page loads and what it lets the page do (PluginAppsView.swift).
+///
+/// The page is the paired Walnut's own web launcher, `/popout?view=phone-apps`
+/// (web/src/popout/PopoutPhoneApps.tsx): every App a plugin added, read from the same App
+/// Registry the console's Apps page reads, and a tap opens the App alone in the same page. The
+/// plugin's web module runs there as it does in the console, so a plugin works on the phone with
+/// no phone code of its own.
+///
+/// The page signs in as this phone: before any of its script runs, a user script puts the
+/// phone's device token where the web app keeps a signed-in browser's (`walnut.deviceToken` in
+/// localStorage, web/src/api/device-token.ts), and marks it as one the server does not renew
+/// (`walnut.deviceTokenUntil = never`), so the page never trades the phone's pairing for a
+/// browser sign-in. The script writes only on the paired server's own origin, the web view's
+/// store is non-persistent (nothing stays on disk), and the page may navigate only inside that
+/// origin: a link elsewhere opens in Safari.
+///
+/// Pure, so unit tests pin each rule (PluginAppsPageTests).
+enum PluginAppsPage {
+    /// The launcher's address on the paired server, or nil when the base cannot take a path.
+    static func launcherURL(base: URL) -> URL? {
+        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        // A base that carries a path prefix (a proxy that serves Walnut under /walnut) keeps it.
+        let prefix = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.path = prefix + "/popout"
+        components.queryItems = [URLQueryItem(name: "view", value: "phone-apps")]
+        components.fragment = nil
+        return components.url
+    }
+
+    /// `scheme://host[:port]` of a URL, as `location.origin` reads it, or nil without a host.
+    static func origin(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return nil }
+        let defaultPort = scheme == "https" ? 443 : scheme == "http" ? 80 : nil
+        let shownHost = host.contains(":") ? "[\(host)]" : host
+        if let port = url.port, port != defaultPort { return "\(scheme)://\(shownHost):\(port)" }
+        return "\(scheme)://\(shownHost)"
+    }
+
+    /// Whether `target` is on the same origin as the page the phone opened.
+    static func isSameOrigin(_ target: URL?, as page: URL) -> Bool {
+        guard let target, let a = origin(of: target), let b = origin(of: page) else { return false }
+        return a == b
+    }
+
+    /// What a main-frame navigation does: stay in the page, open in Safari, or nothing.
+    enum Navigation: Equatable { case allow, openOutside(URL), cancel }
+
+    static func navigation(to target: URL?, from page: URL, linkActivated: Bool) -> Navigation {
+        guard let target else { return .cancel }
+        if target.scheme == "about" { return .allow }
+        if isSameOrigin(target, as: page) { return .allow }
+        // A real tap on a link elsewhere is the person's own move: Safari takes it. A script's
+        // redirect or a form post elsewhere never carries the page (and its token) away.
+        if linkActivated, let scheme = target.scheme?.lowercased(), scheme == "https" || scheme == "http" || scheme == "mailto" {
+            return .openOutside(target)
+        }
+        return .cancel
+    }
+
+    /// The user script that signs the page in, or nil when there is nothing to sign in with.
+    static func signInScript(token: String?, origin: String) -> String? {
+        guard let token, !token.isEmpty, let tokenLiteral = jsonString(token), let originLiteral = jsonString(origin) else { return nil }
+        return """
+        (function () {
+          if (window.location.origin !== \(originLiteral)) return;
+          try {
+            window.localStorage.setItem('walnut.deviceToken', \(tokenLiteral));
+            window.localStorage.setItem('walnut.deviceTokenUntil', 'never');
+          } catch (e) {}
+        })();
+        """
+    }
+
+    /// The page's title for the bar: the document's title without the console's " · Walnut".
+    static func barTitle(documentTitle: String?) -> String {
+        let raw = (documentTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = " · Walnut"
+        let title = raw.hasSuffix(suffix) ? String(raw.dropLast(suffix.count)) : raw
+        return title.isEmpty || title == "Walnut" ? "Apps" : title
+    }
+
+    /// A JavaScript string literal of `value` (JSON quoting), never raw interpolation.
+    static func jsonString(_ value: String) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
+              let array = String(data: data, encoding: .utf8) else { return nil }
+        // `["…"]` → `"…"`
+        return String(array.dropFirst().dropLast())
+    }
+}

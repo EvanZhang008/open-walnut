@@ -22,6 +22,8 @@ const LOADERS: Record<string, Loader> = {
   file: () => import('./PopoutFileView').then((m) => m.PopoutFileView),
   'global-notes': () => import('./PopoutGlobalNotes').then((m) => m.PopoutGlobalNotes),
   note: () => import('./PopoutNote').then((m) => m.PopoutNote),
+  // The iPhone app's plugin launcher (PopoutPhoneApps.tsx).
+  'phone-apps': () => import('./PopoutPhoneApps').then((m) => m.PopoutPhoneApps),
   session: () => import('./PopoutSession').then((m) => m.PopoutSession),
   task: () => import('./PopoutTask').then((m) => m.PopoutTask),
 };

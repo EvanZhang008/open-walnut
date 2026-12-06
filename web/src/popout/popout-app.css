@@ -6,3 +6,8 @@
 .popout-app {
   height: 100%;
 }
+/* An app window has no floating menu button to clear: the phone layout's 48 px top room for it
+   (globals.css .plugin-native-app) left a blank band over the App on a phone (2026-12-06). */
+.popout-app .plugin-native-app {
+  padding-top: 0;
+}

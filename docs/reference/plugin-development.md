@@ -1186,6 +1186,12 @@ An App (and a plugin page) draws only inside the box Walnut gives it, so the sid
 
 Three things stay your choice. A modal `<dialog>` still makes the whole page inert while it is open, Walnut's sidebar included (the browser's rule): fine for a short confirmation, wrong for a screen that stays up, such as a pause screen, which belongs in your own tree as an overlay with the rest of your App made `inert`. While a popover or dialog is open it is drawn above Walnut's own popups where they meet your box, so keep them short-lived. And render everything inside your App's root: a portal to `document.body`, or `walnut.unsafe.dom`, leaves the box on purpose, so do not.
 
+### Your App on the phone
+
+The Walnut iPhone app opens plugin Apps too, with no phone code from you: Settings, Apps lists every App a plugin added to the Walnut the phone is paired with, and a tap opens it on the phone. The phone shows Walnut's own launcher page (`/popout?view=phone-apps`) in a web view signed in with the phone's device token, so your web module, your routes and your ops run as they do in the console, on the same data; Back returns to the list and Done closes it. A link out of Walnut opens in Safari. The row is behind the experiment `phone_plugin_apps` (Settings, Experimental) while it is new.
+
+Two things follow for an author. Your App is drawn about 390 px wide on a phone: lay it out to fit (the console's phone breakpoint is `(max-width: 768px)`), never scroll sideways, and give anything you press at least 44 px. And a phone has no keyboard shortcut and no hover: every action needs a control you can tap.
+
 ### Settings, CSS, and pages
 
 `walnut.ui.settings` adds a settings panel to your plugin's page in Apps, under Settings, above the form your `configSchema` describes. That page is the one home of a plugin's settings and sign-in; no plugin has a row or a page in Settings, and an old `/settings#<plugin>:<panel>` link opens the panel there. `walnut.ui.injectCss` adds an owner-tagged stylesheet that Walnut removes when the plugin unloads. Scope your selectors to a class you own, because the stylesheet is global while it is mounted.
