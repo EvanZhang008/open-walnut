@@ -142,6 +142,17 @@ describe('something of the list where he is (the keeper may make room at the top
     for (const last of [gone, hidden, root, d.body]) expect(somethingUnder(root, { x: 5, y: 900 }, past, last as unknown as Element)).toBe(false)
     expect(somethingUnder(root, null, past, shown as unknown as Element), 'no pointer').toBe(false)
   })
+  // 2026-12-05 review: a wheel scroll with a still pointer moves the rows, and an engine may send no
+  // pointer move after it; the remembered element would then answer for a place he no longer points at.
+  it('what was under the pointer is dropped at every input that scrolls the rows under it (the wheel, a finger, a scrolling key)', () => {
+    const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
+    expect(src).toContain("const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;")
+    expect(src).toContain("const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);")
+    expect(src).toMatch(/const drop = \(e: Event\) => \{ if \(e\.type !== 'keydown' \|\| SCROLL_KEYS\.has\(\(e as KeyboardEvent\)\.key\)\) hit\.current = null; \};\s*for \(const t of DROP_ON\) window\.addEventListener\(t, drop, \{ capture: true, passive: true \}\);/)
+    // Only a pointer move (or entering the list) writes it, and every scroll input above is one of the keeper's.
+    expect(src.match(/hit\.current = e\.target instanceof Element \? e\.target : null;/g)).toHaveLength(2)
+    for (const t of ['wheel', 'touchmove', 'keydown']) expect(SCROLL_INPUT_EVENTS as readonly string[]).toContain(t)
+  })
 })
 
 // What readCard returns for "he is at the list" with no card to hold (the list itself) is never held

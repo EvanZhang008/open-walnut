@@ -19,7 +19,7 @@
  *
  * Both lists of OrgThreads use it: the plain list and the groups (OrgThreadsByState).
  */
-import { useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { SCROLL_REPICK_EVENT } from '@/hooks/scroll-anchor';
@@ -108,6 +108,10 @@ export function somethingUnder(root: HTMLElement | null, pointer: { x: number; y
   return Array.from(root.children).some((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().top > pointer.y);
 }
 
+/** The inputs that scroll the rows under a still pointer (somethingUnder's `last` goes with them), and the keys among them. */
+const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
+
 /** What the list's root spreads: the order's hold and where he is reading. */
 export interface ThreadsHoldHandlers {
   onPointerEnter: (e: PointerEvent<HTMLElement>) => void;
@@ -148,6 +152,14 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // What was under the pointer at his last move (somethingUnder's `last`).
   const hit = useRef<Element | null>(null);
   const repick = () => boxRef.current?.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
+  // A scroll by the wheel, a finger or a key moves the rows under a still pointer, and an engine may
+  // send no move after it (2026-12-05 review: WebKit not shown either way): what was under it at his
+  // last move says nothing then, so the layout answers until his next move.
+  useEffect(() => {
+    const drop = (e: Event) => { if (e.type !== 'keydown' || SCROLL_KEYS.has((e as KeyboardEvent).key)) hit.current = null; };
+    for (const t of DROP_ON) window.addEventListener(t, drop, { capture: true, passive: true });
+    return () => { for (const t of DROP_ON) window.removeEventListener(t, drop, true); };
+  }, []);
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
   useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current));
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
