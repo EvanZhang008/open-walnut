@@ -97,7 +97,9 @@ test.beforeAll(async ({ request }) => {
       reply: LONG_REPLY, replyAt: at(48), replyIs: 'reply', replyWhole: LONG, replyEarlier: EARLIER, replyKey: replyKeyOf(LONG_REPLY), latest: LATEST, latest_at: at(48),
       messages: [
         { id: 'tm-00000000c011', at: at(300), text: 'Which of the gates need new hinges before the sheep move, and can the order go out this week?', via: 'chat' },
-        { id: 'tm-00000000c012', at: at(60), text: 'And the latch for the north gate too.', via: 'follow-up', answer: { at: at(50), text: LONG } },
+        // The answer and the summary are one reply, filed at one time: an answer is the summary only when the two
+        // were written together (thread-reply-view.ts HOST_MS); an older answer in the same words is another reply.
+        { id: 'tm-00000000c012', at: at(60), text: 'And the latch for the north gate too.', via: 'follow-up', answer: { at: at(48), text: LONG } },
       ],
     },
     {
