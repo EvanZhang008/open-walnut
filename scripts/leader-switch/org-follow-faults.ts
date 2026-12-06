@@ -23,6 +23,17 @@ import { startOrgNode, type Follow, type OrgKit } from './org-follow-rehearsal.j
 
 const LOCAL = (h: unknown) => !h || h === '__local__'
 
+/** A machine's permit as GET /api/leader/status gives it (switch/runtime.ts status()). */
+export type PermitNow = { mayAct?: boolean; record?: { number?: number; holder?: string } | null } | null | undefined
+
+/**
+ * `to` leads by the switch under way: it may act on a record of its own newer than `before`, the record the old leader
+ * led with before the switch (null: not known, then mayAct on its own record is taken).
+ */
+export function leadsByThisSwitch(p: PermitNow, to: string, before: number | null): boolean {
+  return p?.mayAct === true && p.record?.holder === to && (before === null || (p.record?.number ?? -1) > before)
+}
+
 export async function orgNodesFaults(k: OrgKit): Promise<void> {
   const { c, w, roles } = k
   const L = roles.leader
@@ -66,14 +77,20 @@ export async function orgNodesFaults(k: OrgKit): Promise<void> {
   if (doubt && !c.add(`${label}: ${O.id}'s session daemon is a process of its own`, !!pidO, `pid ${pidO}`)) return
   // Its watch ends when this scenario ends (`cancel`), so it never pauses the daemon later; a resume is sent then too.
   // It reads O's sessions store only once O leads: a reader beside the promotion broke it ("promote: attempt to write a
-  // readonly database", the first run of this scenario).
+  // readonly database", the first run of this scenario). O leads by this switch only with a record newer than the one
+  // L leads with before it: a server of O that led in an earlier scenario of the run may still say mayAct before the
+  // switch replaces it (2026-12-06, the whole off-mode run: the watch began before O's trial, and took the switch's own
+  // restarts of O's servers for a server gone).
   const cancel = path.join(O.dir, `org-faults-${tag}.done`)
   const known = vpD ? await io.op('taskSessionIds', path.join(L.home, 'sessions.sqlite'), vpD.taskId) : []
   type Paused = { sid?: string; at?: string; timedOut?: true; why?: string }
   const watch: { pausing: Promise<Paused> | null } = { pausing: null }
+  const permitOf = async (m: typeof O): Promise<PermitNow> => (await w.api(m, 'GET', '/api/leader/status').catch(() => null))?.json?.permit
+  const ledBefore = { number: null as number | null }
+  const leadsNow = (p: PermitNow, to: typeof O) => leadsByThisSwitch(p, to.id, ledBefore.number)
   const watchOnceLeading = async (_from: unknown, to: typeof O) => {
     if (!vpD || !pidO) return
-    const leads = await k.waitFor(`${to.id} to lead`, async () => (await w.api(to, 'GET', '/api/leader/status').catch(() => null))?.json?.permit?.mayAct === true || null, 300_000, 100).then(() => true).catch(() => false)
+    const leads = await k.waitFor(`${to.id} to lead by this switch`, async () => leadsNow(await permitOf(to), to) || null, 300_000, 100).then(() => true).catch(() => false)
     watch.pausing = leads
       // A server of O that dies meanwhile ends the watch, named (its log is the switch's: side.ts spawnServer).
       ? ioAt(O.dir).op('pauseAtNewSession', { db: path.join(O.home, 'sessions.sqlite'), taskId: vpD.taskId, known, pid: pidO, under: O.dir, timeoutMs: 900_000, cancel, server: { port: to.port, log: path.join(to.home, 'local', 'leader-switch', 'server-leader.log') } })
@@ -84,6 +101,7 @@ export async function orgNodesFaults(k: OrgKit): Promise<void> {
   try {
     // ---- the switch ----
     await k.writeAndBatch('org-nodes-faults')
+    ledBefore.number = (await permitOf(L))?.record?.number ?? null
     const sw = await k.runSwitch(`${label}: switch ${L.id} -> ${O.id}`, watchOnceLeading)
     if (!c.add(`${label}: the switch ${L.id} -> ${O.id} completes`, sw.state?.step === 'done' && sw.target?.step === 'done', `exit ${sw.code}: ${sw.out.trim().split('\n').slice(-2).join(' | ')}`)) return
     const follow = async () => (await w.api(O, 'GET', '/api/leader/agents-follow').catch(() => null))?.json?.follow as Follow | null

@@ -12,6 +12,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { FAULT_OPS, listensOn } from '../../scripts/leader-switch/machine-ops-faults.js'
+import { leadsByThisSwitch } from '../../scripts/leader-switch/org-follow-faults.js'
 import Database from '../../src/lib/sqlite.js'
 
 const dirs: string[] = []
@@ -92,5 +93,18 @@ describe.skipIf(process.platform !== 'linux')('the org faults watch for a new se
     try {
       expect(listensOn(portOf(server))).toBe(true)
     } finally { await close(server) }
+  })
+})
+
+describe('the org faults watch begins once the new leader leads by this switch', () => {
+  it('takes a mayAct on a record of its own newer than the old leader\'s, and nothing older', () => {
+    // The old leader led with #198 before the switch.
+    expect(leadsByThisSwitch({ mayAct: true, record: { number: 200, holder: 'machine-b' } }, 'machine-b', 198)).toBe(true)
+    // A server of machine-b from an earlier lead (#150) that still says mayAct: not this switch's lead.
+    expect(leadsByThisSwitch({ mayAct: true, record: { number: 150, holder: 'machine-b' } }, 'machine-b', 198)).toBe(false)
+    expect(leadsByThisSwitch({ mayAct: true, record: { number: 199, holder: 'machine-a' } }, 'machine-b', 198)).toBe(false)
+    expect(leadsByThisSwitch({ mayAct: false, record: { number: 200, holder: 'machine-b' } }, 'machine-b', 198)).toBe(false)
+    expect(leadsByThisSwitch(null, 'machine-b', 198)).toBe(false)
+    expect(leadsByThisSwitch({ mayAct: true, record: { number: 3, holder: 'machine-b' } }, 'machine-b', null)).toBe(true)
   })
 })
