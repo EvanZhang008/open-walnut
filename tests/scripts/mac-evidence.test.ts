@@ -141,8 +141,14 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const c = wrote([`f ${H}/.cache/walnut-cloud/deep/run.log`, `f ${H}/.cache/walnut-cloud/follow/round`, `f ${H}/.cache/walnut-cloud/gate/main-red.stamp`,
         `f ${H}/.cache/walnut-cloud/gate/slots/17/pid`, `f ${H}/.cache/walnut-cloud/link-relay/alive`, `f ${H}/.cache/walnut-cloud/link-relay/calls.log`,
         `f ${H}/.cache/walnut-cloud/link-relay/lock/pid`, `f ${H}/.cache/walnut-cloud/link/clouddev.relay`, `f ${H}/.cache/walnut-cloud/queue/take.Nj9Mh7`,
-        `f ${H}/.cache/walnut-cloud/tmp/wc.2wHKJ0`, `o ${H}/.cache/walnut-cloud/link-relay/out/r-1796527282-6342-21934815.json`.replace(/^o /, 'f '), `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
+        `f ${H}/.cache/walnut-cloud/tmp/wc.2wHKJ0`, `o ${H}/.cache/walnut-cloud/link-relay/out/r-1796527282-6342-21934815.json`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
       expect(c).toMatchObject({ ok: true, detail: '12 known file(s)' })
+    })
+    it('a link relay call file gone before its type was read (o) is the pipeline\'s; any other o, and one outside the relay\'s call folders, is not', () => {
+      expect(wrote(`o ${H}/.cache/walnut-cloud/link-relay/out/r-1796527282-6342-21934815.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(true)
+      expect(wrote(`o ${H}/.cache/walnut-cloud/link-relay/sock\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
+      expect(wrote(`o ${H}/.cache/walnut-cloud/gate/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
+      expect(wrote(`o /Users/other/.cache/walnut-cloud/link-relay/out/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
     })
     it('the script\'s count of the land\'s checkout is known beside the land\'s own log, and says how many were counted', () => {
       const c = wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 311`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))

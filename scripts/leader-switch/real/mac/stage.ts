@@ -131,7 +131,7 @@ C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/po
     sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt
     sh <scripts/leader-switch/real/mac/sandbox-denials.sh text> /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids ${R} ${i.decoyPort} > ${i.evidence}/sandbox-denials.txt   (the denials of the run since S2, and S5's own as the check that the log is read; it must run before the next line removes the marker)
     rm -f /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids
-    then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence}   (PASS exit 0, FAIL 1, VOID 4)
+    then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence} --known-written ${i.evidence}/known-written.txt   (PASS exit 0, FAIL 1, VOID 4; known-written.txt: the globs of the files this Mac's other programs write, which the operator keeps outside any repo and copies in first)
 F2  last, after C2 (and after any VOID or ABORT): end the hold (inline), save as ${i.evidence}/freeze-end.txt:
     cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status
 After a VOID (a deploy of the Mac's production during the run) or an ABORT: C0, C1, C2 and F2 first, then stop and report to the lead. The run is made

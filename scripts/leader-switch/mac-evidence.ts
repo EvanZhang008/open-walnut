@@ -167,7 +167,11 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   add('mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')
 
   // The Mac's own land and deploy pipeline (walnut-cloud's cache folders, the type-check records): a known source; its checkout counted by the script.
-  const split = splitPipelineCounts(f['written-since.txt']!, before.home)
+  // A call file of the pipeline's link relay (~/walnut-dev/bin/link.sh: in/, work/, out/<call>.json, each removed once taken) that
+  // was gone by the time written-since.sh read its type is listed `o`: the same file as an `f` (run 312589 had one).
+  const relayCall = new RegExp(`^o (${before.home.replace(/[.+^$()|/\\*?[\]{}]/g, '\\$&')}/\\.cache/walnut-cloud/link-relay/(?:in|work|out)/r-\\d+-\\d+-\\d+\\.json)$`)
+  const writtenText = f['written-since.txt']!.split('\n').map((l) => l.trimEnd().replace(relayCall, 'f $1')).join('\n')
+  const split = splitPipelineCounts(writtenText, before.home)
   const w = sortWritten(split.rest, [...macPipelinePatterns(before.home), ...(o.known ?? [])])
   // A list the host cut lost its start: what is left proves nothing about what was cut, so it never passes.
   const cut = /\[Walnut cut/.test(f['written-since.txt']!)
