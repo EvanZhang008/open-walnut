@@ -22,8 +22,16 @@ const files = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { 
 /** Code lines only: a comment names the event, it hears nothing. */
 const code = (f: string) => read(f).split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n')
 
-/** Where a file hears an event: an `interest` list, a test of the event's name, a case, the feed's list. */
-const hears = (name: string, constant: string) => new RegExp(`interest:\\s*\\[[^\\]]*\\b${constant}\\b|name\\s*===\\s*EventNames\\.${constant}\\b|case EventNames\\.${constant}\\b|^\\s*'${name}',`, 'm')
+/**
+ * Where a file hears an event: an `interest` list naming it (the bus matches interest by prefix,
+ * event-bus.ts: a literal such as 'org-threads:' hears every event it begins), a test of the event's
+ * name, a case, the feed's list.
+ */
+const hears = (name: string, constant: string) => {
+  const named = new RegExp(`interest:\\s*\\[[^\\]]*\\b${constant}\\b|name\\s*===\\s*EventNames\\.${constant}\\b|case EventNames\\.${constant}\\b|^\\s*'${name}',`, 'm')
+  const byPrefix = (src: string) => [...src.matchAll(/interest:\s*\[([^\]]*)\]/g)].some((m) => [...m[1]!.matchAll(/['"`]([^'"`]+)['"`]/g)].some((l) => name.startsWith(l[1]!)))
+  return { test: (src: string) => named.test(src) || byPrefix(src) }
+}
 const CHANGED = hears('org-threads:changed', 'ORG_THREADS_CHANGED')
 const QUEUED = hears('org-threads:queued', 'ORG_THREADS_QUEUED')
 
@@ -72,6 +80,14 @@ describe('the live card\'s notice (org-threads:queued)', () => {
     expect(SERVER.filter((f) => QUEUED.test(code(f)))).toEqual([])
     expect(code('src/web/routes/events-v1.ts')).not.toContain('org-threads:queued')
     expect(code('src/core/org/turn-queued.ts')).toContain('EventNames.ORG_THREADS_QUEUED')
+  })
+
+  it('a reader that subscribes by a prefix of the name is found too', () => {
+    const prefixed = "bus.subscribe('x', h, { global: true, interest: ['org-threads:'] })"
+    expect(QUEUED.test(prefixed)).toBe(true)
+    expect(CHANGED.test(prefixed)).toBe(true)
+    expect(CHANGED.test("bus.subscribe('x', h, { global: true, interest: ['org-thread-'] })")).toBe(false)
+    expect(QUEUED.test("bus.subscribe('x', h, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })")).toBe(false)
   })
 
   it('in the web, the threads store alone hears it, never the board', () => {

@@ -8,6 +8,10 @@
  * The class: every way a read of a node's threads starts. They are enumerated from the hook's
  * source (each `load('<why>')` and each event it listens to), and every one is driven here while
  * a read is on its way; a new way that calls the fetch past the scheduler fails the source check.
+ *
+ * And the live card's queue list (org-threads:queued, core/org/turn-queued.ts): the event alone
+ * changes which of his messages the card's words answer, with no read; a read already on its way
+ * does not put its older list back (review 1206 livebox r2, M1').
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,6 +55,7 @@ vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useOrgThreads, resetOrgThreadsForTest, OWNER_READ_GAP_MS } = await import('../../web/src/components/org/useOrgThreads')
+const { answeredByLive } = await import('../../web/src/components/org/card-stream-model')
 
 const NODE = 'vp-node-1'
 const thread = (title: string): OrgThread => ({
@@ -213,8 +218,75 @@ describe('every read of a node goes through the one scheduler', () => {
     // Driven above: open (mount), changed, reconnect, owner-changed (task:updated), write (update, heard).
     // failed and split go the way write does (DROPS_IN_FLIGHT); snooze-ended is a timer of its own read.
     expect([...reasons].sort()).toEqual(['changed', 'failed', 'open', 'reconnect', 'snooze-ended', 'split', 'write'])
-    expect([...events].sort()).toEqual(['_ws:reconnected', 'org-threads:changed', 'task:completed', 'task:deleted', 'task:updated'])
+    // org-threads:queued is no read (driven below): it lays its list over the threads held.
+    expect([...events].sort()).toEqual(['_ws:reconnected', 'org-threads:changed', 'org-threads:queued', 'task:completed', 'task:deleted', 'task:updated'])
     // An owner change never reads by itself: it goes through the node-wide, throttled timer.
     expect(src).not.toMatch(/load\('owner-changed'\)/)
+  })
+})
+
+describe('the live card\'s queue list (org-threads:queued) is laid over the threads held, with no read', () => {
+  const SID = 'session-bakery-1'
+  /** His two questions on the thread, neither answered yet; `queued` as the server's read gives it. */
+  const asked = (queued?: Record<string, string[]>): OrgThread => ({
+    ...thread('Loaves'),
+    messages: [{ id: 'tm-q1', text: 'How many loaves?', at: '2026-12-06T10:00:00.000Z' }, { id: 'tm-q2', text: 'And rolls?', at: '2026-12-06T10:01:00.000Z' }],
+    ...(queued ? { queued } : {}),
+  } as unknown as OrgThread)
+  const picked = (i = 0) => answeredByLive(surfaces[i].threads![0]!, SID)?.m.id ?? null
+
+  it('the event alone changes which message the words answer, on every surface, and reads nothing', async () => {
+    await mount()
+    await answer([asked({ [SID]: ['tm-q2'] })])
+    expect(surfaces.map((_, i) => picked(i))).toEqual(['tm-q1', 'tm-q1', 'tm-q1'])
+    const calls = api.calls
+    // The CLI took his second question too: the list empties.
+    await emit('org-threads:queued', { taskId: NODE, queued: {} })
+    expect(surfaces.map((x) => x.threads?.[0]?.queued)).toEqual([undefined, undefined, undefined])
+    expect(surfaces.map((_, i) => picked(i))).toEqual(['tm-q2', 'tm-q2', 'tm-q2'])
+    // Both wait again (a new turn not started): none of his is the one.
+    await emit('org-threads:queued', { taskId: NODE, queued: { 'th-a1b2c3': { [SID]: ['tm-q1', 'tm-q2'] } } })
+    expect(surfaces[0].threads?.[0]?.queued).toEqual({ [SID]: ['tm-q1', 'tm-q2'] })
+    expect(picked()).toBeNull()
+    expect(api.calls, 'no read for the event').toBe(calls)
+  })
+
+  it('a read on its way when the event came does not put its older list back', async () => {
+    await mount()
+    await answer([asked({ [SID]: ['tm-q2'] })])
+    // A thread change starts a read; the server answered it before the CLI took the second question.
+    await emit('org-threads:changed', { taskId: NODE })
+    await emit('org-threads:queued', { taskId: NODE, queued: {} })
+    await answer([asked({ [SID]: ['tm-q2'] })])
+    expect(surfaces[0].threads?.[0]?.queued, 'the event\'s list, newer than the read').toBeUndefined()
+    expect(picked()).toBe('tm-q2')
+    // A read that starts after the event is the server's word again.
+    await emit('org-threads:changed', { taskId: NODE })
+    await answer([asked({ [SID]: ['tm-q1'] })])
+    expect(surfaces[0].threads?.[0]?.queued).toEqual({ [SID]: ['tm-q1'] })
+    expect(picked()).toBe('tm-q2')
+  })
+
+  it('an event for another node changes nothing here; this node\'s does', async () => {
+    await mount()
+    await answer([asked()])
+    await emit('org-threads:queued', { taskId: 'another-node', queued: { 'th-a1b2c3': { [SID]: ['tm-q2'] } } })
+    expect(surfaces[0].threads?.[0]?.queued).toBeUndefined()
+    expect(picked()).toBe('tm-q2')
+    await emit('org-threads:queued', { taskId: NODE, queued: { 'th-a1b2c3': { [SID]: ['tm-q2'] } } })
+    expect(picked()).toBe('tm-q1')
+  })
+
+  it('with no list (an older server: no field, no event) the older rule holds: the newest with no answer', async () => {
+    await mount()
+    await answer([asked()])
+    expect(surfaces[0].threads?.[0]?.queued).toBeUndefined()
+    expect(picked()).toBe('tm-q2')
+    // An event with no list is no list: nothing changes.
+    await emit('org-threads:queued', { taskId: NODE })
+    expect(picked()).toBe('tm-q2')
+    // A newer server's list moves it.
+    await emit('org-threads:queued', { taskId: NODE, queued: { 'th-a1b2c3': { [SID]: ['tm-q2'] } } })
+    expect(picked()).toBe('tm-q1')
   })
 })
