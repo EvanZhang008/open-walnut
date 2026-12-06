@@ -49,7 +49,8 @@ describe('every witness holds a record of the leader renewed after the scenario'
   it('passes once the leader renews after it (#9, then #10)', async () => {
     const { x, hold } = world()
     hold(9)
-    const renew = setTimeout(() => hold(10), 500)
+    // Written well after the first read of the records (the "at the end" one), which a loaded machine may delay.
+    const renew = setTimeout(() => hold(10), 1_500)
     try {
       await everyWitnessHoldsLeader(x, 'scenario', WALNUT, { withinMs: 6_000 })
     } finally { clearTimeout(renew) }

@@ -93,8 +93,8 @@ describe.skipIf(process.platform !== 'linux')('the org faults watch for a new se
     const watch = FAULT_OPS.pauseAtNewSession({ db: w.db, taskId: 't1', known: ['old-sid'], pid: 999_999, under: w.dir, timeoutMs: 7_000, cancel: w.cancel, server: { port, log: w.log } })
     await sleep(700)
     await close(first)
-    // Gone for about 2 s (the watch sees it gone), then back for the rest of the watch.
-    await sleep(2_000)
+    // Gone for about 1 s (well under the 3 s of the rule, so a loaded machine cannot stretch it over), then back for the rest of the watch.
+    await sleep(1_000)
     const back = await listen(port)
     try {
       const r = await watch
