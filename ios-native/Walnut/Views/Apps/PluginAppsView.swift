@@ -275,7 +275,7 @@ final class PluginAppsLoader: NSObject {
             return
         }
         phase = .loading
-        documentNavigation = webView.walnutLoad(URLRequest(url: target))
+        documentNavigation = webView.walnutLoad(Self.request(target))
     }
 
     fileprivate func finished(_ navigation: WKNavigation?) {
@@ -297,6 +297,15 @@ final class PluginAppsLoader: NSObject {
         if phase == .loading {
             phase = .failed("This Walnut sent the page to another address, which the phone does not open here.")
         }
+    }
+
+    /// A page request of this Walnut: marked as a test run under automation (TestRunMark), so
+    /// the page a UI test opens is a test's. The page's own requests sign in with the token the
+    /// sign-in script put in its storage.
+    private static func request(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.markTestRun()
+        return request
     }
 
     fileprivate func saved(_ file: URL) {
@@ -380,7 +389,7 @@ extension PluginAppsLoader: WKNavigationDelegate, WKUIDelegate, WKDownloadDelega
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let target = navigationAction.request.url, PluginAppsPage.isWebURL(target) else { return nil }
         switch PluginAppsPage.navigation(to: target, from: url, linkActivated: true) {
-        case .allow: webView.load(URLRequest(url: target))
+        case .allow: webView.walnutLoad(Self.request(target))
         case .openOutside(let outside): UIApplication.shared.open(outside)
         case .cancel: break
         }
