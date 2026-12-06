@@ -1255,10 +1255,6 @@ struct OrgThreadCard: View {
         .overlay(alignment: .topLeading) { if highlighted { DebugRevealMarker(threadId: t.id, visible: true, outlineOf: highlightFocus) } }
         #endif
         .opacity(closed ? 0.75 : 1)
-        // Greyed: what he was typing in its Follow up lets go of the keyboard.
-        .onChange(of: ackStayed) { _, stayed in
-            if stayed { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-        }
         // Boxed, every follow-up is on the card: nothing to open (and nothing to spring open later).
         .onAppear { if startsOpen, !boxed, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true } }
         // Opened (its Conversation, or a folded row) with a cut answer in it: the whole thread.
@@ -1680,7 +1676,9 @@ struct OrgThreadCard: View {
             busy: OrgThreadFollowUpSends.shared.inFlight.contains(key),
             failureNote: "Not sent. Your words and pictures are still here.",
             // A picture alone is a Follow up too.
-            requiresWords: false
+            requiresWords: false,
+            // Greyed: its own Follow up lets go of the keyboard; another card's he types in keeps it.
+            letsGo: ackStayed
         ) { text, images in
             guard OrgThreadFollowUpSends.shared.begin(key) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(key) }

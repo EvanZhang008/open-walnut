@@ -157,13 +157,16 @@ struct VoiceDictationField<Field: View>: View {
     /// outline takes outside the field, so a screen that scrolls the box to an
     /// edge never cuts the outline off.
     var revealID: String?
+    /// The box is put away while it shows (a thread card greyed): a take in progress stops and
+    /// is kept, as when the box leaves the screen.
+    var away = false
     @ViewBuilder var field: () -> Field
 
     var body: some View {
         VoiceDictationBody(
             text: $text, surface: surface, box: box, placement: placement,
             blocked: blocked, recorder: recorder, refocus: refocus,
-            revealID: revealID, field: field
+            revealID: revealID, away: away, field: field
         )
         // Recorder and callback identity follow the object, not the view seat.
         // A late take retains the old binding instead of writing to the next box.
@@ -180,6 +183,7 @@ private struct VoiceDictationBody<Field: View>: View {
     let recorder: VoiceRecorder?
     let refocus: (() -> Void)?
     let revealID: String?
+    let away: Bool
     @ViewBuilder var field: () -> Field
     @State private var ownRecorder = VoiceRecorder()
     @FocusState private var focused: Bool
@@ -245,6 +249,9 @@ private struct VoiceDictationBody<Field: View>: View {
         // A Send that waits for this box's words puts them in the same way, quietly:
         // the box is about to be sent, so the keyboard stays where it is.
         .joinsSendGate(sendGate, voice: voice, key: surface) { insert($0, focus: false) }
+        .onChange(of: away) { _, now in
+            if now, voice.state == .recording { voice.preserveAndStop(reason: "box-put-away") }
+        }
         // A group, so the field, the mic and the notices keep their own identifiers.
         .accessibilityElement(children: .contain)
     }

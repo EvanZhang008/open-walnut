@@ -42,6 +42,9 @@ struct ReplyBox: View {
     /// no touch outside its own bounds, so a list floating above the row would pass its taps to
     /// the row above. Under the field the field and its caret still never move.
     var listOpensBelow = false
+    /// The box is put away (its thread card greyed, acknowledged): it lets go of the keyboard if
+    /// it holds it, and its mic stops a take (kept). Another box he is typing in keeps both.
+    var letsGo = false
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -144,6 +147,7 @@ struct ReplyBox: View {
         .onChange(of: draftKey) { _, next in suggest.attach(draftKey: next) }
         // The `/` list is read once the box is used, never for every card on a board.
         .onChange(of: focused) { _, isFocused in if isFocused { suggest.prefetchCommands() } }
+        .onChange(of: letsGo) { _, away in if away, focused { focused = false } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(idPrefix)
     }
@@ -153,7 +157,7 @@ struct ReplyBox: View {
         if let voiceBox {
             VoiceDictationField(
                 text: draft, surface: draftKey, box: voiceBox, placement: .beside,
-                blocked: blocked, refocus: { focused = true }
+                blocked: blocked, refocus: { if !letsGo { focused = true } }, away: letsGo
             ) { replyField }
         } else {
             replyField

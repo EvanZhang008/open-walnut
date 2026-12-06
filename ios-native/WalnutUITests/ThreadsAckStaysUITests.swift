@@ -275,4 +275,70 @@ final class ThreadsAckStaysUITests: XCTestCase {
         XCTAssertFalse(after.acked?.contains("acknowledged") ?? false, "the head still says some are acknowledged")
         shot(app, "3-both-gone")
     }
+
+    /// Above the chat box, which rides on the keyboard while it is up; drags never start on `field`.
+    @discardableResult
+    private func bringAboveKeyboard(_ app: XCUIApplication, _ el: XCUIElement, avoiding field: XCUIElement) -> Bool {
+        let box = element(app, "chat.composer")
+        let band = { () -> ClosedRange<CGFloat> in
+            let list = listBand(app)
+            var top = list.upperBound
+            if let keys = keyboardTop(app) { top = min(top, keys - 8) }
+            if box.exists { top = min(top, box.frame.minY - boxClearance) }
+            return list.lowerBound...max(list.lowerBound + 1, top)
+        }
+        return scrollList(app, el, band: band, avoiding: field) { distanceIntoBand($0, band()) } && el.isHittable
+    }
+
+    private func hasFocus(_ el: XCUIElement) -> Bool { (el.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+
+    /// A card that greys lets go of the keyboard only when he was typing in it: words he is writing
+    /// in another card's Follow up keep the keyboard and take what he types next.
+    func testOnlyTheGreyedCardsOwnFollowUpLetsGoOfTheKeyboard() throws {
+        try startFixture()
+        let app = try launchPaired()
+        self.app = app
+        let (a, b, c) = (Self.cards[0].id, Self.cards[1].id, Self.cards[2].id)
+        let cardA = element(app, "org.thread.\(a)")
+        XCTAssertTrue(cardA.waitForExistence(timeout: 45), "no card for the seed order")
+        let keys = app.keyboards.element
+        let composer = element(app, "chat.composer")
+
+        // He writes in the first card's own Follow up and acknowledges that card: the keyboard goes.
+        let inputA = element(app, "org.thread.followUp.\(a).input")
+        XCTAssertTrue(bringIntoSight(app, inputA), "the first card's Follow up is not in sight")
+        inputA.tap()
+        XCTAssertTrue(keys.waitForExistence(timeout: 8), "no keyboard for the Follow up")
+        inputA.typeText("Two boxes")
+        let ackA = inside(cardA, "org.thread.box.ack").firstMatch
+        XCTAssertTrue(bringAboveKeyboard(app, ackA, avoiding: inputA), "the first card's Acknowledge is not in sight above the keyboard")
+        ackA.tap()
+        XCTAssertTrue(poll(3) { (try? self.moment())?.greyed(a) == true }, "the card did not grey in place")
+        XCTAssertTrue(poll(3) { !keys.exists }, "the greyed card's own Follow up kept the keyboard")
+        shot(app, "4-own-box-let-go")
+
+        // He writes in the third card's Follow up, then acknowledges the second card.
+        let inputC = element(app, "org.thread.followUp.\(c).input")
+        XCTAssertTrue(bringIntoSight(app, inputC), "the third card's Follow up is not in sight")
+        inputC.tap()
+        XCTAssertTrue(keys.waitForExistence(timeout: 8), "no keyboard for the Follow up")
+        inputC.typeText("Paint first")
+        // Where the box he types in stands once the keyboard is up (the chat box rides on it).
+        print("[evidence] typing box bottom \(Int(inputC.frame.maxY)), chat box top \(composer.exists ? Int(composer.frame.minY) : -1), keyboard top \(Int(keyboardTop(app) ?? -1))")
+        let cardB = element(app, "org.thread.\(b)")
+        let ackB = inside(cardB, "org.thread.box.ack").firstMatch
+        XCTAssertTrue(bringAboveKeyboard(app, ackB, avoiding: inputC), "the second card's Acknowledge is not in sight above the keyboard")
+        ackB.tap()
+        XCTAssertTrue(poll(3) { (try? self.moment())?.greyed(b) == true }, "the second card did not grey in place")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(keys.exists, "another card greying took the keyboard from the Follow up he was writing in")
+        XCTAssertTrue(hasFocus(inputC), "the Follow up he was writing in lost the keyboard")
+        inputC.typeText(" today")
+        XCTAssertTrue(waitForValue(inputC, "Paint first today"), "what he typed next did not go on in his Follow up")
+        shot(app, "5a-card-greyed-keyboard-up")
+        // The box he is typing in, brought into sight: his words and the keyboard still there.
+        XCTAssertTrue(bringAboveKeyboard(app, inputC, avoiding: inputC), "the Follow up he types in is not in sight above the keyboard")
+        XCTAssertTrue(hasFocus(inputC), "scrolling to the Follow up took the keyboard")
+        shot(app, "5b-typing-box-in-sight")
+    }
 }
