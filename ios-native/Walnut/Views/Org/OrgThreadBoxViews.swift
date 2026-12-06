@@ -78,14 +78,17 @@ struct OrgThreadBoxStack: View {
                     .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
                 if d.row.kind == .decision, d.leave == nil, let choices { choices }
             }
-            if !boxes.earlier.isEmpty {
+            // A box standing as its grey box above is not counted or drawn here until its box has gone:
+            // the Earlier row never comes up under a grey box and moves what is below.
+            let earlierShown = boxes.earlier.filter { !leaving.contains($0.id) }
+            if !earlierShown.isEmpty {
                 Button {
                     withAnimation(.snappy) { earlierOpen.toggle() }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: earlierOpen ? "chevron.down" : "chevron.right")
                             .font(.caption2.weight(.semibold))
-                        Text("Earlier \u{00B7} \(boxes.earlier.count)")
+                        Text("Earlier \u{00B7} \(earlierShown.count)")
                     }
                     .font(.footnote)
                     .foregroundStyle(Theme.tint)
@@ -95,8 +98,7 @@ struct OrgThreadBoxStack: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("org.thread.boxes.earlier")
                 if earlierOpen {
-                    // A box standing as its grey box above is not drawn here a second time.
-                    ForEach(boxes.earlier.filter { !leaving.contains($0.id) }) { b in
+                    ForEach(earlierShown) { b in
                         OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit)
                     }
                 }

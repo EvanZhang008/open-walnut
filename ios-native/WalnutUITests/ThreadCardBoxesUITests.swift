@@ -260,13 +260,17 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertTrue(bringIntoSight(app, pair), "the two-answer card is not in sight")
         let firstAck = inside(pair, "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringIntoSight(app, firstAck), "the first box's Acknowledge is not in sight")
+        // Read before the tap: the card's own height and the card below it.
+        let below = upd.frame
+        let cardBefore = pair.frame
         let tapped = Date()
         firstAck.tap()
         let ghost = inside(pair, "org.thread.leaving").firstMatch
-        let below = upd.frame
         XCTAssertTrue(poll(1.5) { ghost.exists }, "no grey box where the answer was")
         let seen = Date()
         XCTAssertEqual(ghost.label, "Acknowledged")
+        XCTAssertFalse(inside(pair, "org.thread.boxes.earlier").firstMatch.exists, "the Earlier row came up under the grey box")
+        XCTAssertEqual(pair.frame.height, cardBefore.height, accuracy: 1, "the card changed its height while the grey box stood")
         Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped)))
         XCTAssertTrue(ghost.exists, "the grey box left before about three seconds")
         XCTAssertEqual(upd.frame.minY, below.minY, accuracy: 1, "a card below moved while the grey box stood")
@@ -283,11 +287,11 @@ final class ThreadCardBoxesUITests: XCTestCase {
         // 5. The last answer acknowledged: the whole card turns grey with its title, then leaves.
         let lastAck = inside(pair, "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringIntoSight(app, lastAck), "the last box's Acknowledge is not in sight")
+        let under = upd.frame
         let tapped2 = Date()
         lastAck.tap()
         let cardGhost = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
                                                                               "org.thread.leaving", "Acknowledged \u{00B7} Rental plan")).firstMatch
-        let under = upd.frame
         XCTAssertTrue(poll(1.5) { cardGhost.exists }, "the card did not turn into the grey box")
         let seen2 = Date()
         Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped2)))
