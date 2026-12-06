@@ -54,6 +54,7 @@ struct VoiceAskPage: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let voice {
                 VoiceModeBar(voice: voice, activity: nil, working: false, onExit: { dismiss() })
+                    .previewDockFloor(key: "voice-ask")
             }
         }
         .navigationTitle("Voice")

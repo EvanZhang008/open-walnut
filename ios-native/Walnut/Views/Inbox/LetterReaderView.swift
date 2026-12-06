@@ -142,6 +142,8 @@ struct LetterReaderView: View {
         .safeAreaInset(edge: .bottom) {
             composer
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+                // A docked preview's seat sits above the reply box, never on its Send.
+                .previewDockFloor(key: "letter-reply:\(letterId)")
                 // Under a session it opened, or on a tab out of sight, the reply
                 // box is off screen and leaves the send gate (`composerCovered`).
                 .environment(\.composerCovered, tabHidden || openedSession != nil)

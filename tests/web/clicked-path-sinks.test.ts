@@ -59,6 +59,7 @@ describe('clicked paths are looked up before a viewer opens', () => {
 const IOS_EXEMPT: Record<string, string> = {
   'ios-native/Walnut/Views/ClickedPath.swift': 'the lookup itself',
   'ios-native/Walnut/Views/HTMLFilePreview.swift': 'the HTML preview names the file it already shows (its dock seat)',
+  'ios-native/Walnut/Stores/FilePreviewDock.swift': 'DEBUG only: seats the path a UI test names in a launch argument (debugSeatIfAsked), no tap',
   'ios-native/Walnut/Timeline/TimelineCollectionController.swift': 'only parses the tap and hands it to its body as .previewFile, which looks it up',
 }
 /**

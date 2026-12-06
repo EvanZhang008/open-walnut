@@ -49,6 +49,8 @@ private struct VoiceSearchRow: ViewModifier {
                 }
                 .background(.bar)
                 .accessibilityElement(children: .contain)
+                // A docked preview's seat sits above the row while it shows, never on its mic.
+                .previewDockFloor(key: "voice-search.\(box)")
             }
             // The same lifecycle as every dictation box: its own surface, recovery into this search
             // only, and a take the person leaves stopped and kept, never deleted.

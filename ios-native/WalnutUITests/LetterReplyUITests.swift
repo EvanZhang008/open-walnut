@@ -37,6 +37,39 @@ final class LetterReplyUITests: XCTestCase {
         super.tearDown()
     }
 
+    // MARK: - A docked preview's seat and the Inbox's own bars
+
+    /// 2026-12-05: the collapsed HTML preview's seat (`file.dock.bar`) rests on the bar at the
+    /// bottom of the page in front. On the Inbox that is the tab bar, the selection keys while
+    /// rows are being picked, and a letter's reply box: the seat was drawn across them.
+    @MainActor
+    func testADockedPreviewsSeatRestsOnTheInboxsOwnBars() async throws {
+        _ = try await prepared()
+        let app = try launchPaired(PreviewDockSeat.arguments)
+        let tab = app.tab(.inbox)
+        XCTAssertTrue(tab.waitForExistence(timeout: 60), "the tab bar never appeared")
+        tab.tap()
+        XCTAssertTrue(element(app, "inbox.row.\(Self.letterA)").waitForExistence(timeout: 30), "no letters on the Inbox")
+        var seat = PreviewDockSeat.restsOnTabBar(app)
+        XCTAssertTrue(seat.ok, "the Inbox list: the seat does not rest on the tab bar (\(seat.seen))")
+
+        let select = element(app, "inbox.select")
+        XCTAssertTrue(select.waitForExistence(timeout: 10), "no Select on the Inbox")
+        select.tap()
+        XCTAssertTrue(element(app, "inbox.selection.markAllRead").waitForExistence(timeout: 10), "no selection keys")
+        seat = PreviewDockSeat.restsOn(app, keys: ["inbox.selection.markAllRead", "inbox.selection.markRead", "inbox.selection.markUnread"])
+        XCTAssertTrue(seat.ok, "Select mode: the seat does not rest on the selection keys (\(seat.seen))")
+        element(app, "inbox.selectDone").tap()
+        XCTAssertTrue(element(app, "inbox.selection.markAllRead").waitForNonExistence(timeout: 10), "Select mode did not end")
+        seat = PreviewDockSeat.restsOnTabBar(app)
+        XCTAssertTrue(seat.ok, "after Select mode: the seat does not rest on the tab bar (\(seat.seen))")
+
+        openLetter(app, Self.letterA)
+        XCTAssertTrue(replyField(app).waitForExistence(timeout: 20), "no reply box on the letter")
+        seat = PreviewDockSeat.restsOn(app, keys: ["inbox.letter.replyField", "inbox.letter.mic", "inbox.letter.send"])
+        XCTAssertTrue(seat.ok, "a letter: the seat does not rest on the reply box (\(seat.seen))")
+    }
+
     // MARK: - The report's repro: an uncommitted Pinyin composition, then Send
 
     /// What was sent must equal what the field showed, and the field must be empty

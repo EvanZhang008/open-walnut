@@ -574,7 +574,26 @@ final class FilePreviewDock {
     var composerClearance: ComposerClearance {
         let claim = composerSurfaceClaims.last(where: { $0.base == composerSurfaceBase })
         let surface = claim?.surface ?? composerSurfaceBase
-        let keys = composers.keys(onSurface: surface)
+        var keys = composers.keys(onSurface: surface)
+        // Whether the heights below belong to the surface in front (step 3 reads them).
+        var placed = true
+        // Question 0, asked before the four: which floors are ON SCREEN at all? What
+        // was registered or remembered for a surface says a composer was there once;
+        // a page pushed over it has no way to say it is gone (`DockFloorSighting`).
+        if let sightings = floorSightings {
+            switch DockFloorRule.verdict(sightings, surface: surface, tab: composerSurfaceBase) {
+            case .nothing:
+                // Also the first frame or two of a pushed page whose composer is not
+                // in the window yet: the seat is on the tab bar for them, not hidden
+                // (question 4). Hiding while a claim stands would hide it for good on
+                // a page pushed over the claimant, which is the bug this answers.
+                unknownClearanceLogged = nil
+                return .noComposer
+            case .floors(let shown, let here):
+                keys = shown
+                placed = here
+            }
+        }
         var tallest: CGFloat = 0
         for key in keys {
             if let height = composerHeights.height(for: key), height > tallest {
@@ -585,7 +604,7 @@ final class FilePreviewDock {
             unknownClearanceLogged = nil
             return .measured(tallest)
         }
-        if let remembered = surfaceComposerHeights.height(for: surface.raw), remembered > 0 {
+        if placed, let remembered = surfaceComposerHeights.height(for: surface.raw), remembered > 0 {
             unknownClearanceLogged = nil
             return .measured(remembered)
         }
@@ -599,6 +618,54 @@ final class FilePreviewDock {
         unknownClearanceLogged = nil
         return .noComposer
     }
+
+    // MARK: - Floors on screen (2026-12-05: the seat hung over a page with no composer)
+
+    /// Every floor that exists (`DockFloorProbe`), held weakly. Not observed: what a
+    /// reader has to hear about is a floor entering or leaving the window, and that
+    /// is `floorEpoch`.
+    @ObservationIgnored private var floors = DockFloors()
+
+    /// Moves each time a floor enters or leaves the window. Observed, and read by
+    /// `floorSightings`, so the bar is placed again when a page is pushed over a
+    /// composer or popped off it.
+    private(set) var floorEpoch = 0
+
+    /// The floors as they stand, or nil while none was ever tracked (a harness root,
+    /// a test of the registry alone: the registry then answers on its own).
+    private var floorSightings: [DockFloorSighting]? {
+        _ = floorEpoch
+        return floors.sightings
+    }
+
+    /// A floor's probe exists. Held weakly; called again for the same probe is free.
+    func trackFloor(_ probe: any DockFloorProbing) {
+        floors.track(probe)
+    }
+
+    /// A floor entered or left the window.
+    func floorWindowChanged() {
+        floorEpoch &+= 1
+    }
+
+    #if DEBUG
+    /// `-walnut.debugDockPreview <path>`: a preview collapsed into the seat at launch,
+    /// so a UI test can measure where the seat sits with no file to serve and no
+    /// sheet to dismiss. The same two transitions a real open and dismissal run.
+    static let debugSeatKey = "walnut.debugDockPreview"
+
+    /// Once a launch: a test that closes the seat keeps it closed.
+    private static var debugSeated = false
+
+    func debugSeatIfAsked(defaults: UserDefaults = .standard) {
+        guard !Self.debugSeated else { return }
+        Self.debugSeated = true
+        guard docked == nil, let path = defaults.string(forKey: Self.debugSeatKey), !path.isEmpty else { return }
+        let target = FilePreviewTarget(path: path, host: nil)
+        present(target)
+        collapse(target, offset: 0)
+    }
+    #endif
 
     /// Surface the hide-while-unknown leg was last logged for, so a body-pass storm
     /// cannot flood the log with the same line. Cleared whenever the clearance is

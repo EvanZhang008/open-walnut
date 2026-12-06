@@ -256,6 +256,8 @@ struct RoutinesView: View {
             if let refreshError {
                 // Its X hides this failure; the next read that fails says so again.
                 ClosableNotice(key: refreshError) { close in refreshBanner(refreshError, close: close) }
+                    // A docked preview's seat sits above the notice, never on its X.
+                    .previewDockFloor(key: "routines-notice")
             }
         }
         .refreshable { await load() }

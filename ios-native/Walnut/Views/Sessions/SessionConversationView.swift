@@ -292,6 +292,9 @@ struct SessionConversationView: View {
                     )
                 }
                 .walnutPalette(.chat)
+                // The voice bar holds the composer's seat: the preview seat clears it
+                // by its own height, not by the height of the composer it replaced.
+                .previewDockFloor(key: "voice:\(session.id)", surface: .session(session.id))
             } else {
                 composer
                     // Covered by the host's page, or by this page's own fork.

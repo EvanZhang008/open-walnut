@@ -29,7 +29,7 @@ const cutComments = (text: string) => text.split('\n').map((l) => (l.includes('/
 /** The Swift tests that read sources as text, by how they find them. */
 const walksSources = (src: string) => /enumerator\(at|contentsOfDirectory\(at/.test(src)
 
-const TWINS = ['UITestLaunchRatchetTests.swift', 'LeaderUnreachableTests.swift']
+const TWINS = ['UITestLaunchRatchetTests.swift', 'LeaderUnreachableTests.swift', 'PreviewDockFloorGuardTests.swift']
 
 /** Swift source ratchets with no twin yet (2026-12-02). Only shrinks: a new one comes with its twin. */
 const WITHOUT_TWIN = [
@@ -58,6 +58,7 @@ const COVERED: Record<string, string[]> = {
   'UITestLaunchRatchetTests.swift': ['testNoUITestConstructsItsOwnApp', 'testNoUITestSetsLaunchArgumentsByHand',
     'testEveryAttachToTheAppUnderTestIsGatedOnTheSpringBoardOptIn', 'testTheOneSafariAttachOnlyWatchesSafari', 'testTheHelperStillPinsTheBlackhole'],
   'LeaderUnreachableTests.swift': ['testNoRefusalPathNamesALeaderCodeByHand'],
+  'PreviewDockFloorGuardTests.swift': ['testOnlyAFloorWithAProbeReportsAHeightToTheDock', 'testEveryBarAtTheBottomOfAPageIsAFloorOrNeverUnderTheSeat'],
 }
 
 describe('a twinned file has a twin for each of its tests that reads sources', () => {
@@ -183,5 +184,41 @@ describe('LeaderUnreachableTests: no refusal path names a "Mac is away" code by 
       }
     }
     expect(found, 'read APIError.isLeaderUnreachableForNow / isLeaderUnreachable (or isNotSupportedCloud) instead').toEqual(allowed)
+  })
+})
+
+describe('PreviewDockFloorGuardTests: every bar at the bottom of a page is a floor of the preview seat, or never under it', () => {
+  const swift = read('WalnutTests/PreviewDockFloorGuardTests.swift')
+  /** Its `code(_:)`: the lines that are a comment whole are dropped. */
+  const code = (text: string) => text.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
+  const app = swiftUnder('Walnut').map((rel) => ({ f: path.relative('Walnut', rel), text: code(read(rel)) }))
+  const reporters = [...(/let allowed = \[([\s\S]*?)\n\s*\]/.exec(swift)?.[1] ?? '').matchAll(/"([^"]+\.swift)":/g)].map((m) => m[1]!)
+  const probe = /code\(composer\)\.contains\("([^"]+)"\)/.exec(swift)?.[1]
+  const bars = Object.fromEntries([...(/static let bars: [^\n]*= \[([\s\S]*?)\n {4}\]/.exec(swift)?.[1] ?? '')
+    .matchAll(/^\s*"([^"]+\.swift)": \((\d+), \.(floor|notUnderSeat)/gm)].map((m) => [m[1]!, { sites: Number(m[2]), floor: m[3] === 'floor' }]))
+  const floorMarks = [...(/let floorMarks = \[([^\]]+)\]/.exec(swift)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]!)
+  const BAR = '.safeAreaInset(edge: .bottom'
+
+  it('reads the same lists as the Swift test', () => {
+    expect(swift).toContain('text.contains("reportComposer(")')
+    expect(swift).toContain(`count("${BAR}", in: text)`)
+    expect(reporters).toContain('Views/Chat/ComposerView.swift')
+    expect(probe).toContain('DockFloorProbe(')
+    expect(Object.keys(bars).length).toBeGreaterThan(10)
+    expect(floorMarks).toContain('.previewDockFloor(')
+  })
+
+  it('only a floor with a probe reports a height to the dock', () => {
+    const others = app.filter((s) => s.text.includes('reportComposer(') && !reporters.includes(s.f)).map((s) => s.f)
+    expect(others, 'a height with no probe hangs the seat over a pushed page: use .previewDockFloor(key:surface:) on the bar').toEqual([])
+    expect(app.find((s) => s.f === 'Views/Chat/ComposerView.swift')?.text, 'ComposerBar lost its DockFloorProbe').toContain(probe!)
+  })
+
+  it('every bar at the bottom of a page is listed, as a floor that marks one or as never under the seat', () => {
+    const found = Object.fromEntries(app.map((s) => [s.f, s.text.split(BAR).length - 1] as const).filter(([, n]) => n > 0))
+    expect(found, 'a new bar: add .previewDockFloor(key:) and list its file as .floor, or as .notUnderSeat with why (a sheet)')
+      .toEqual(Object.fromEntries(Object.entries(bars).map(([f, b]) => [f, b.sites])))
+    const unmarked = app.filter((s) => bars[s.f]?.floor && !floorMarks.some((m) => s.text.includes(m))).map((s) => s.f)
+    expect(unmarked, `listed as a floor and marks none (${floorMarks.join(', ')})`).toEqual([])
   })
 })

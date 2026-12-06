@@ -71,6 +71,8 @@ struct InboxView: View {
                             plan: InboxSelectionPlan(rows: rows, selection: selection),
                             onMark: markSelection
                         )
+                        // A docked preview's seat sits above these keys, never on them.
+                        .previewDockFloor(key: "inbox-selection")
                     }
                 }
                 .refreshable {

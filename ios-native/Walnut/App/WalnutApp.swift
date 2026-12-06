@@ -431,6 +431,9 @@ struct MainTabView: View {
             // `onAppear`) while the user is somewhere else, so a composer that exists is
             // no evidence at all about what is on screen.
             filePreview?.setComposerSurfaceBase(Self.composerSurface(for: selection))
+            #if DEBUG
+            filePreview?.debugSeatIfAsked()
+            #endif
         }
         .onChange(of: selection) { _, tab in
             ViewMemory.write(tab, "app", "tab")

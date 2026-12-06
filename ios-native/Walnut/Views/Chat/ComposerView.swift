@@ -600,6 +600,11 @@ struct ComposerBar: View {
             }
         }
         .composerBand()
+        // Is this composer ON SCREEN? Its height says how much to clear; this says
+        // whether it is under the seat at all. A page pushed over the composer takes
+        // its view out of the window, and the seat then stops clearing it
+        // (`DockFloorSighting`: the seat hung mid-page over a VP's Threads).
+        .background(DockFloorProbe(key: draftKey, surface: surface))
         // Publish the composer's WHOLE height (notices + voice-retry row +
         // thumbnail strip + field + control row) so the file-preview dock bar can
         // seat itself above all of it.
