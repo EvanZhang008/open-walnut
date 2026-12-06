@@ -564,7 +564,7 @@ ordinary planned stop). In order (`server.ts` `stopServer`, `final-stop.ts`):
    delivery keeps failing) and the real PR watch (a running CI) beside real final batches: with the gate
    off the home changes at every batch and the window ends in a refusal; with it the second batch finds
    nothing changed.
-3. **The final batch**: standby batches of the stopped home until one finds nothing changed (a
+3. **The final batch**: first the sessions' records (below, "Sessions in the data home"), then standby batches of the stopped home until one finds nothing changed (a
    void batch is tried again after 250 ms, the pause doubling with each void one in a row up to 2 s; one the
    target refuses while it applies this server's last periodic batch, after 1 s), ending 30 s before the commit deadline (the new leader's promote, trial
    and commit, `catch-up.ts` `PROMOTE_TRIAL_MS`), then a verify pass. A writer that lands
@@ -616,8 +616,9 @@ holds `/a/b/c`, never `/a/b-c`). A VP or lead runs in its own task folder and is
 - **Records** (the engine's own: transcripts, subagent transcripts, large tool results, the folder's memory, the task
   list; a session the history archive compressed travels as it is, `<sid>.jsonl.gz` and its manifest, and opens in
   the new folder) travel with the standby copy into `<standby dir>/carry` ([Standby copy](./standby-copy.md), a carry), never
-  into the new machine's engine dir before the commit. The final batch sends them until unchanged after the home's,
-  and the final mark names that batch; the new leader refuses to promote without it. The catch-up before the
+  into the new machine's engine dir before the commit. The final batch sends them until unchanged before the home's
+  (they stand still once their sessions stopped; the home's batch is the last thing before the mark, so a late write of
+  this server lands in a batch or makes another one), and the final mark names that batch; the new leader refuses to promote without it. The catch-up before the
   handover and the last look count the carry that rides each batch, so a carry that has not caught up (the first one
   sends every record: 2.2 GB in 10,448 files took 105 s on one machine's disk, a link is slower) refuses the switch
   before anything stops, saying the records' size, how the carry stands and about how long sending them takes. That

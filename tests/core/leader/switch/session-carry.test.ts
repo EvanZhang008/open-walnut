@@ -231,6 +231,33 @@ describe('the switch stop\'s final batch of the records', () => {
     expect(mark).toMatchObject({ batch: 5, carry: { batch: 7, homeFolder: '-old-home' } })
   })
 
+  it('a write that lands in the home while the records go is in a batch the mark names (the home goes last)', async () => {
+    // A writer of this server that no stop reached (a timer an event armed) writes while the records' batch runs.
+    const home = dir()
+    const files = new Map<string, unknown>()
+    let dirty = false
+    let homeBatch = 10
+    const order: string[] = []
+    const base = peer({ carry: 'ok' }, files)
+    const p = {
+      ...base,
+      carryBatch: async (src: never) => { order.push('records'); dirty = true; return base.carryBatch(src) },
+      // A home batch carries what changed since the one before it, and says so.
+      batch: async () => { order.push('home'); const unchanged = !dirty; dirty = false; return { ok: true, manifest: {} as never, commit: { batch: ++homeBatch, unchanged, written: unchanged ? 0 : 1, deleted: 0 } as never, stats: {} as never } },
+      writeFile: async (n: string, v: unknown) => { order.push('mark'); files.set(n, { ...(v as object), uncarried: dirty }) },
+    } as SwitchPeer
+    const r = await finishSwitchStop({ home, sw: { switchId: 'S1', to: 'machine-b', peer: p, commitDeadline: Date.now() + PROMOTE_TRIAL_MS + 60_000, phase: 'stopping' }, stoppedAt: new Date().toISOString(), signal: new AbortController().signal, carry, log: () => {} })
+    forgetHandedOver()
+    expect(r.ok).toBe(true)
+    const mark = files.get(finalMarkName('S1')) as Record<string, unknown>
+    // Nothing the home holds at the mark is outside its batches, and the mark names the batch that found it unchanged.
+    expect(mark.uncarried).toBe(false)
+    expect(mark).toMatchObject({ batch: homeBatch, carry: { batch: 7, homeFolder: '-old-home' } })
+    expect(order.at(-1)).toBe('mark')
+    expect(order.at(-2)).toBe('home')
+    expect(order.indexOf('home')).toBeGreaterThan(order.lastIndexOf('records'))
+  })
+
   it('writes no mark when the records do not go (the switch rolls back)', async () => {
     const { r, mark } = await run('fails', 300)
     expect(r.ok).toBe(false)

@@ -12,8 +12,9 @@
  *      more and the ones running end, the standby's own batches stop
  *   2. the final batch, as the LAST step of stopServer, over its copy link (peer.ts): batches until one
  *      finds nothing changed (a writer that lands after one is in the next), bounded by the commit window
- *   3. a verify pass; then the same for the engine records of the sessions in the data home (session-carry.ts,
- *      into the carry beside the copy), then the final mark naming both batches, its last write to the other machine
+ *   3. first the same for the engine records of the sessions in the data home (session-carry.ts, into the carry
+ *      beside the copy: those sessions were stopped at the start, so their records stand still), then the home's batches
+ *      and a verify pass, then at once the final mark naming both batches, its last write to the other machine
  *   4. its result in its home's local/leader-switch/final-stop.json (never in a batch), then every
  *      host link closes and the process exits
  * A signal during it (a launcher's SIGTERM) ends the batch without a mark and the process within
@@ -265,7 +266,7 @@ export async function finishSwitchStop(o: {
   home: string; sw: HandedOverSwitch; stoppedAt: string; signal: AbortSignal; test?: FinalBatchTest; writers?: WritersSettled
   /**
    * The engine records of the sessions in the data home (session-carry.ts carrySource, with the selection the stop of
-   * those sessions made): their final batch runs after the home's, and the mark names it. One that does not reach
+   * those sessions made): their final batch runs before the home's, and the mark names it. One that does not reach
    * an unchanged batch in time fails the stop (no mark). None: the mark names no records (the new leader refuses it).
    */
   carry?: { source: () => Promise<CarrySource>; homeFolder: string }
@@ -276,11 +277,11 @@ export async function finishSwitchStop(o: {
   // (catch-up.ts timeline): a mark later than that only makes the target roll back at the deadline.
   const markBy = o.sw.commitDeadline - PROMOTE_TRIAL_MS
   try {
-    const b = await runFinalBatch({ home: o.home, peer: o.sw.peer, deadlineAt: markBy, signal: o.signal, ...(o.test ? { test: o.test } : {}), ...(o.writers ? { writers: o.writers } : {}) })
-    if (!b.ok) {
-      o.log('warn', 'leader switch: no final mark (the switch rolls back)', { switchId: o.sw.switchId, why: b.why, batches: b.batches })
-      return write({ switchId: o.sw.switchId, ok: false, why: b.why, stoppedAt: o.stoppedAt, at: new Date().toISOString() })
-    }
+    // The sessions' records first, the home last: those sessions were stopped at the stop's start, so their records
+    // stand still, while a write of this server's own that no stop reached (a timer an event armed) may still land in
+    // the home. With the home's batch last, such a write is in a batch the mark names or it makes the next one; only
+    // the mark's own write is after it. (Until 2026-12-06 the home went first and the records' batch, seconds long on
+    // a real home, ran between the home's last look and the mark: a write in it reached no batch.)
     let carried: FinalMark['carry'] | undefined
     if (o.carry) {
       const t0 = Date.now()
@@ -295,6 +296,11 @@ export async function finishSwitchStop(o: {
       }
       carried = { batch: c.batch, homeFolder: o.carry.homeFolder }
       o.log('info', 'leader switch: the sessions\' records sent', { switchId: o.sw.switchId, batch: c.batch, batches: c.batches, ms: Date.now() - t0 })
+    }
+    const b = await runFinalBatch({ home: o.home, peer: o.sw.peer, deadlineAt: markBy, signal: o.signal, ...(o.test ? { test: o.test } : {}), ...(o.writers ? { writers: o.writers } : {}) })
+    if (!b.ok) {
+      o.log('warn', 'leader switch: no final mark (the switch rolls back)', { switchId: o.sw.switchId, why: b.why, batches: b.batches })
+      return write({ switchId: o.sw.switchId, ok: false, why: b.why, stoppedAt: o.stoppedAt, at: new Date().toISOString() })
     }
     if (o.signal.aborted) return write({ switchId: o.sw.switchId, ok: false, why: 'the switch stop was stopped by a signal before its mark', stoppedAt: o.stoppedAt, at: new Date().toISOString() })
     // The new leader could not promote, try and commit before the deadline: a mark now would only say so later.
