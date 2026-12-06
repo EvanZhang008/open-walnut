@@ -12,7 +12,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { FAULT_OPS, listensOn } from '../../scripts/leader-switch/machine-ops-faults.js'
-import { leadsByThisSwitch } from '../../scripts/leader-switch/org-follow-faults.js'
+import { ledNumberOf, leadsByThisSwitch } from '../../scripts/leader-switch/org-follow-faults.js'
 import Database from '../../src/lib/sqlite.js'
 
 const dirs: string[] = []
@@ -105,6 +105,20 @@ describe('the org faults watch begins once the new leader leads by this switch',
     expect(leadsByThisSwitch({ mayAct: true, record: { number: 199, holder: 'machine-a' } }, 'machine-b', 198)).toBe(false)
     expect(leadsByThisSwitch({ mayAct: false, record: { number: 200, holder: 'machine-b' } }, 'machine-b', 198)).toBe(false)
     expect(leadsByThisSwitch(null, 'machine-b', 198)).toBe(false)
-    expect(leadsByThisSwitch({ mayAct: true, record: { number: 3, holder: 'machine-b' } }, 'machine-b', null)).toBe(true)
+  })
+
+  it('judges nothing without the old leader\'s number: no mayAct is taken as this switch\'s lead', () => {
+    expect(leadsByThisSwitch({ mayAct: true, record: { number: 3, holder: 'machine-b' } }, 'machine-b', null)).toBe(false)
+    expect(leadsByThisSwitch({ mayAct: true, record: { number: 9_999, holder: 'machine-b' } }, 'machine-b', null)).toBe(false)
+  })
+
+  it('reads the old leader\'s number again when the status fails or has no permit, and gives null when it never comes', async () => {
+    let calls = 0
+    const flaky = async () => { calls++; if (calls === 1) throw new Error('ECONNRESET'); return calls === 2 ? null : { mayAct: true, record: { number: 198, holder: 'machine-a' } } }
+    expect(await ledNumberOf(flaky, 5, 0)).toBe(198)
+    expect(calls).toBe(3)
+    let never = 0
+    expect(await ledNumberOf(async () => { never++; return { mayAct: true, record: null } }, 5, 0)).toBeNull()
+    expect(never).toBe(5)
   })
 })

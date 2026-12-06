@@ -28,10 +28,25 @@ export type PermitNow = { mayAct?: boolean; record?: { number?: number; holder?:
 
 /**
  * `to` leads by the switch under way: it may act on a record of its own newer than `before`, the record the old leader
- * led with before the switch (null: not known, then mayAct on its own record is taken).
+ * led with before the switch. Without that number (null) "newer than the old lead" cannot be judged, so nothing leads
+ * by this switch: taking any mayAct then would bring back the false red of an older lead of `to` (the scenario stops
+ * and says so instead, see ledNumberOf).
  */
 export function leadsByThisSwitch(p: PermitNow, to: string, before: number | null): boolean {
-  return p?.mayAct === true && p.record?.holder === to && (before === null || (p.record?.number ?? -1) > before)
+  return before !== null && p?.mayAct === true && p.record?.holder === to && (p.record?.number ?? -1) > before
+}
+
+/**
+ * The number of the record a machine leads with now, read up to `tries` times `waitMs` apart (a status that fails or
+ * has no permit yet is not an answer); null when it never gave one.
+ */
+export async function ledNumberOf(permitOf: () => Promise<PermitNow>, tries = 5, waitMs = 1_000): Promise<number | null> {
+  for (let i = 0; i < tries; i++) {
+    const n = (await permitOf().catch(() => null))?.record?.number
+    if (typeof n === 'number') return n
+    if (i < tries - 1) await new Promise((r) => setTimeout(r, waitMs))
+  }
+  return null
 }
 
 export async function orgNodesFaults(k: OrgKit): Promise<void> {
@@ -101,7 +116,8 @@ export async function orgNodesFaults(k: OrgKit): Promise<void> {
   try {
     // ---- the switch ----
     await k.writeAndBatch('org-nodes-faults')
-    ledBefore.number = (await permitOf(L))?.record?.number ?? null
+    ledBefore.number = await ledNumberOf(() => permitOf(L))
+    if (!c.add(`${label}: ${L.id}'s record number is known before the switch (without it "leads by this switch" cannot be judged)`, ledBefore.number !== null, ledBefore.number === null ? `GET /api/leader/status on ${L.id} gave no permit record in 5 tries` : `#${ledBefore.number}`)) return
     const sw = await k.runSwitch(`${label}: switch ${L.id} -> ${O.id}`, watchOnceLeading)
     if (!c.add(`${label}: the switch ${L.id} -> ${O.id} completes`, sw.state?.step === 'done' && sw.target?.step === 'done', `exit ${sw.code}: ${sw.out.trim().split('\n').slice(-2).join(' | ')}`)) return
     const follow = async () => (await w.api(O, 'GET', '/api/leader/agents-follow').catch(() => null))?.json?.follow as Follow | null
