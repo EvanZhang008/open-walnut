@@ -5785,6 +5785,18 @@ export async function updateSummary(idPrefix: string, content: string, source: {
 export async function listTasksByIds(ids: string[]): Promise<Task[]> {
   if (ids.length === 0) return [];
   await ensureInit();
+  // Off the cached snapshot, one shallow copy a task, as getTask: a `SELECT *` here decoded every
+  // asked row's whole text and JSON again, about 2 MB a call, 180 MB in a few minutes on the Mac
+  // (2026-12-06, the server's sqlite caller note: 81 calls, the largest reader after a boot).
+  if (STORE_CACHE_ENABLED) {
+    const index = await taskIndex();
+    const out: Task[] = [];
+    for (const id of new Set(ids)) {
+      const task = index.get(id);
+      if (task) out.push(cloneTask(task));
+    }
+    return out;
+  }
   const db = getDb()!;
   const out: Task[] = [];
   // SQLite parameter limit is 999; chunk defensively.
