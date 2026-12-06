@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { demoPaths } from '../../src/commands/demo-home.js'
+import { psProgram } from '../../src/utils/ps-program.js'
 import {
   assertNoDemoResidualProcesses, cwdInDemo, darwinRow, environVerdict, lstartMs, openFilesVerdict, parseLaunchctlList, parseLsofCwd, parseLsofFiles, parsePs,
   psEnvVerdict, resolveHidden,
@@ -995,6 +996,10 @@ describe('source guards', () => {
     for (const allowed of ['PS_ROW.exec(line)', '/Uid/.exec(text)', 'server.log']) expect(allowed).not.toMatch(unsafe)
     for (const denied of ['exec(command)', 'spawn(command)', 'process.kill(pid)', 'log.info(message)', 'console.log(message)', 'env: process.env', 'shell: true']) expect(denied).toMatch(unsafe)
     expect(text).not.toMatch(unsafe)
-    expect([...text.matchAll(/deps\.run\('([^']+)'/g)].map(m => m[1])).toEqual(['/bin/ps', '/usr/sbin/lsof', '/bin/launchctl', '/usr/sbin/lsof', '/bin/ps'])
+    // Every program the sweep runs, by its literal path, or psProgram(): /bin/ps unless WALNUT_PS_PROGRAM names an absolute
+    // path (src/utils/ps-program.ts: the leader-switch rehearsal's plain copy on a Mac, whose sandbox refuses the setuid /bin/ps).
+    expect([...text.matchAll(/deps\.run\((psProgram\(\)|'[^']+')/g)].map(m => m[1])).toEqual(['psProgram()', "'/usr/sbin/lsof'", "'/bin/launchctl'", "'/usr/sbin/lsof'", 'psProgram()'])
+    expect(psProgram({})).toBe('/bin/ps')
+    expect(psProgram({ WALNUT_PS_PROGRAM: 'ps' })).toBe('/bin/ps')
   })
 })
