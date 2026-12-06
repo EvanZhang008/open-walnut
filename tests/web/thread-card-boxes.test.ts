@@ -325,6 +325,22 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     expect(whole).toEqual({ box: open[0], own: null })
   })
 
+  // turnadd (lib/card-turn.ts joinTurnWords): the running turn wrote two messages for the thread.
+  it('a turn of two messages, his later question queued: the box being answered gets both messages\' words joined, the queued one none', () => {
+    const SID = 'sess-live-2'
+    const TH = 'th-0a1b2c3d4e5f'
+    const q1 = msg('tm-0000000000j1', 6, 'How many seed trays fit the cold frame?')
+    const q2 = msg('tm-0000000000j2', 2, 'And which compost goes in them?')
+    const t = { id: TH, state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { id: string; queued: Record<string, string[]> }
+    const first = [cardOpenLine(TH), 'Forty trays fit.', cardTagLine(TH)].join('\n')
+    const second = [cardOpenLine(TH), 'One more thing: line each tray'].join('\n')
+    expect(liveCardsOf([first, second], false).get(TH)).toEqual({ thread: TH, words: 'Forty trays fit.\n\nOne more thing: line each tray', writing: true })
+    const { open } = boxes(t)
+    const slot = liveSlotOf(open, open, answeredByLive(t as never, SID)!.m as M)
+    expect(slot.box).toMatchObject({ key: q1.id, messages: [q1] })
+    expect('split' in slot ? slot.split?.rest : null).toMatchObject({ key: q2.id, messages: [q2] })
+  })
+
   it('his first question on holding words, his second still queued: the words in the first\'s holding box, never the second\'s box', () => {
     const SID = 'sess-live-1'
     const q1 = msg('tm-0000000000h1', 8, 'Do we have a saw for the old trees?', { text: HOLD, minAgo: 7, interim: true })

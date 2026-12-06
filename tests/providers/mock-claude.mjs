@@ -2547,6 +2547,52 @@ if (outputFormat === 'stream-json') {
       // `{thread}` in the words is the thread Walnut filed this message under (the first th- id its
       // hint names), and with ` gate:<file>` the stream stops at `[[gate]]` until <file> exists
       // (60 s at most), so a spec can look at a reply half written (tests/e2e/browser/card-stream.spec.ts).
+      // `stream-partial-saymulti:<base64url>` says several assistant messages in one turn (a turn its Stop hook sent on),
+      // split at a line `[[next]]`; inside a message `[[gate]]`, `[[gate1]]`... pause until the gate file
+      // (`<gate>`, `<gate>-1`...) exists. `{thread}` is the thread his message went to
+      // (tests/e2e/browser/thread-card-live-box.spec.ts).
+      if (mode.startsWith('saymulti:')) {
+        (async () => {
+          const pause = () => new Promise((r) => setTimeout(r, chunkDelayMs > 0 ? chunkDelayMs : 150));
+          const said = Buffer.from(/^saymulti:([A-Za-z0-9_-]+)/.exec(mode)?.[1] ?? '', 'base64url').toString('utf8');
+          const filed = /\bth-[0-9a-f]{6,32}\b/.exec(message)?.[0] ?? 'th-000000000000';
+          const gate = (mode.match(/\sgate:(\S+)/) || [])[1];
+          const msgs = said.replaceAll('{thread}', filed).split('\n[[next]]\n');
+          let all = ''; let lastWords = '';
+          for (let m = 0; m < msgs.length; m++) {
+            const id = `${msgId}_sm${m}_${process.pid.toString(36)}${Date.now().toString(36)}`;
+            const parts = msgs[m].split(/(\[\[gate\d*\]\])/);
+            emitStream(wrap({ type: 'message_start', message: { id, role: 'assistant', content: [], model: 'mock-model', usage: { input_tokens: 10, output_tokens: 1 } } }));
+            emitStream(wrap({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }));
+            let words = '';
+            for (const part of parts) {
+              const g = /^\[\[gate(\d*)\]\]$/.exec(part);
+              if (g) {
+                const file = g[1] ? `${gate}-${g[1]}` : gate;
+                const capAt = Date.now() + 60_000;
+                while (file && !fs.existsSync(file) && Date.now() < capAt) await new Promise((r) => setTimeout(r, 100));
+                continue;
+              }
+              words += part;
+              for (const piece of part.match(/\S+\s*/g) ?? (part ? [part] : [])) {
+                emitStream(wrap({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }));
+                await pause();
+              }
+            }
+            emitStream(wrap({ type: 'content_block_stop', index: 0 }));
+            emitStream({ type: 'assistant', message: { id, role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: words }], stop_reason: m === msgs.length - 1 ? 'end_turn' : null, usage: { input_tokens: 10, output_tokens: 20 } }, session_id: outputSessionId });
+            all += words; lastWords = words;
+          }
+          emitStream(wrap({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } }));
+          emitStream(wrap({ type: 'message_stop' }));
+          process.stdout.write(JSON.stringify({
+            type: 'result', subtype: 'success', is_error: false, duration_ms: 50, num_turns: 1, result: lastWords,
+            session_id: outputSessionId, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 10, output_tokens: 20 },
+          }) + '\n', () => process.exit(0));
+        })();
+        return;
+      }
+
       if (mode.startsWith('say:')) {
         (async () => {
           const pause = () => new Promise((r) => setTimeout(r, chunkDelayMs > 0 ? chunkDelayMs : 150));
