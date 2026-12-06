@@ -12,6 +12,7 @@ import { wsProtocolsFor } from '../../../src/lib/ws-bearer-protocol';
 import { LEAN_SIGNATURE, LeanFrameCache } from './ws-lean';
 import { mintOpId } from './op-id';
 import { AUTOMATED_PARAM, automatedWindow } from './test-run';
+import { runningBundleId } from '../utils/running-bundle';
 import { leaderErrorMessage, WS_LEADER_AWAY, WS_LEADER_BACK } from './leader-presence';
 import { demoPageGeneration, initDemoGeneration, isDemoOrigin } from '../utils/demo-generation';
 
@@ -189,6 +190,9 @@ class WsClient {
     if (!this.leanOff) params.set('lean', LEAN_SIGNATURE);
     // A window automation drives says so: nothing it sends is the person's (./test-run.ts automatedWindow).
     if (automatedWindow()) params.set(AUTOMATED_PARAM, 'webdriver');
+    // The bundle this window runs: the server's health counts windows still on an older one.
+    const bundle = runningBundleId();
+    if (bundle) params.set('bundle', bundle);
     const query = params.toString();
     const url = `${proto}://${window.location.host}/ws${query ? '?' + query : ''}`;
     this.lean.reset();
