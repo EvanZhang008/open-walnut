@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
+import { buildPlan, driverCommand, manifestText, pickPort, profileFor, renderSheet, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
 import { judgeHostExecAnswer, parseGate } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
@@ -48,7 +48,7 @@ describe('pickPort', () => {
 describe('the sheet', () => {
   const sheet = renderSheet(input, buildPlan(input), ['code.tgz', 'dist.tgz', 'nm.tgz', 'run.tgz', 'bun', 'manifest.txt'])
   it('has every step with its values filled in', () => {
-    for (const s of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C0', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
+    for (const s of ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C0', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
     // The deploy hold: started after the gate and before anything is made, ended last (also after a VOID or an ABORT).
     expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status && { tail -1 '/Users/sam/.local/state/open-walnut/deploy-queue/runner.log' 2>/dev/null || echo "runner.log missing"; }`)
     // A deploy already stopping or starting production when the freeze came is not held: the runner's last line says so. The three
@@ -92,6 +92,41 @@ describe('the sheet', () => {
     expect(sheet).toContain('/usr/bin/sandbox-exec -f /private/tmp/wrb-ab12cd/run/rehearsal.sb')
     expect(sheet).toContain('PATH=\'/private/tmp/wrb-ab12cd/bin:/usr/bin:/bin\'')
   })
+  it('S0 runs R\'s exact command with --s0 on clouddev after the stage and before F1; R is that command, waited for before S2 (run 312589)', () => {
+    const r = driverCommand(input)
+    expect(r).toBe('bun scripts/leader-switch-rehearsal.ts --remote --real-dial mac --real-plan /home/u/.local/state/open-walnut/tasks/t/s/mac-ab12cd/plan.json --real-token-file /home/u/.local/state/open-walnut/tasks/t/s/mac-ab12cd/token --real-gate /home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1/preflight.txt --real-evidence /home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1 --only mac-shaped')
+    // No work dir: the driver picks a short one (socket-room.ts), so no person sizes it at run time.
+    expect(r).not.toMatch(/rehearsal\.ts \//)
+    expect(sheet).toContain(`\n    ${r} --s0\n`)
+    expect(sheet).toContain(`\n    ${r}\n`)
+    expect(sheet).toMatch(/S0 .*nothing on the Mac/)
+    expect(sheet).toContain('/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1/s0.json')
+    expect(sheet.indexOf('\nS0 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
+    expect(sheet.indexOf('\nS0 ')).toBeLessThan(sheet.indexOf('\nF1 '))
+    expect(sheet).toMatch(/started BEFORE S2,\s+and S2 waits for its line "DIAL  dial: listening on \/home\/u\/.local\/state\/open-walnut\/tasks\/t\/s\/ag-ab12cd\.sock, waiting for the agent"/)
+  })
+  it('S5 and S7 give their sandboxed processes files of the root as stdout and stderr, not the job\'s own log (go4 sandbox denials)', () => {
+    const line = (s: string) => sheet.split('\n').slice(sheet.split('\n').findIndex((l) => l.startsWith(`${s} `))).find((l) => /prepare\.sh|sandbox-exec/.test(l))!
+    expect(line('S5')).toContain('prepare.sh /private/tmp/wrb-ab12cd </dev/null >/private/tmp/wrb-ab12cd/run/selftest.out 2>&1 ; rc=$? ; cat /private/tmp/wrb-ab12cd/run/selftest.out ; exit $rc')
+    const s7 = line('S7')
+    expect(s7).not.toMatch(/^\s*exec /)
+    expect(s7).toContain('--token-file /private/tmp/wrb-ab12cd/run/token </dev/null >/private/tmp/wrb-ab12cd/run/agent.out 2>&1 & a=$! ;')
+    // The operator still sees the agent's output (wait_for "agent: dialed"), and the job ends with the agent.
+    expect(s7).toContain('/usr/bin/tail -n +1 -f /private/tmp/wrb-ab12cd/run/agent.out & t=$! ; wait $a ; rc=$? ; sleep 1 ; kill $t ; exit $rc')
+    expect(sheet).toMatch(/S7 {2}the agent, background job, wait_for output "agent: dialed"/)
+  })
+  it('the S7 line, as a shell runs it, shows the agent\'s lines on its own output and exits with the agent\'s code', () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 's7-'))
+    try {
+      fs.mkdirSync(path.join(d, 'run'))
+      // A stand-in for sandbox-exec and the agent: prints the dial line on stderr, checks its stdout is the root's file, exits 3.
+      const s7 = line7().replaceAll('/private/tmp/wrb-ab12cd', d).replace(/\/usr\/bin\/sandbox-exec .*? <\/dev\/null/, () => `sh -c '[ "$(readlink /proc/$$/fd/1)" = "${d}/run/agent.out" ] && echo "agent: dialed" >&2 && exit 3; exit 9' </dev/null`).replace('/usr/bin/tail', 'tail')
+      const r = spawnSync('bash', ['-c', s7], { encoding: 'utf8', timeout: 20_000 })
+      expect(r.stdout).toContain('agent: dialed')
+      expect(r.status).toBe(3)
+    } finally { fs.rmSync(d, { recursive: true, force: true }) }
+  })
+  const line7 = () => sheet.split('\n').slice(sheet.split('\n').findIndex((l) => l.startsWith('S7 '))).find((l) => /sandbox-exec/.test(l))!.trim()
   it('keeps the person\'s part to three things and never offers allow_prompts or a sign-in command to an agent', () => {
     expect(sheet).toMatch(/says go, taps Allow once, and renews his own sign-in/)
     expect(sheet).not.toMatch(/allow_prompts: ?true|allow_prompts=true/)

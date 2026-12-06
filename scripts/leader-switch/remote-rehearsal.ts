@@ -27,6 +27,7 @@ import { handOffLine } from '../../src/core/leader/switch/candidate-command.js'
 import { machineIdFile } from '../../src/core/machine-id.js'
 import { RELAY_BEGIN_PATH, RELAY_JOB_PATH, leaderRelaySocketPath } from '../../src/core/leader/switch/leader-relay.js'
 import { RELAY_SOCKET_MAX_BYTES } from '../../src/lib/leader-relay-names.js'
+import { MAC_WORLD_DIR } from './socket-room.js'
 import { checkReportName, newSwitchId, switchFolder, type CheckReport } from '../../src/core/leader/switch/ticket.js'
 import { retakeAfterRestartMs } from '../../src/core/leader/switch/runtime.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/permit/types.js'
@@ -1668,7 +1669,7 @@ async function rehearseMacShaped(root: string, c0: Checks, opts: { portA: number
   const off = variant?.portOffset ?? 20
   let w: RemoteWorld
   try {
-    w = await (opts.world ?? makeRemoteWorld)(path.join(root, variant?.dir ?? 'mac'), { portA: opts.portA + off, portB: opts.portB + off, log, inProcessDaemon: opts.inProcessDaemon, shape: 'mac', ...(variant?.world ?? {}) })
+    w = await (opts.world ?? makeRemoteWorld)(path.join(root, variant?.dir ?? MAC_WORLD_DIR), { portA: opts.portA + off, portB: opts.portB + off, log, inProcessDaemon: opts.inProcessDaemon, shape: 'mac', ...(variant?.world ?? {}) })
   } catch (err) {
     c.add('mac-shaped: the world starts (B keeps no witness, H\'s service keeps w-h)', false, err instanceof Error ? err.message : String(err))
     return

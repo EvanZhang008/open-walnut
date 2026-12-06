@@ -25,6 +25,7 @@ import { freePort } from '../lib/free-port.mjs'
 import { daemonLockPort } from '../../src/providers/daemon-instance-lock.js'
 import { MAX_SOCKET_PATH, startEndpointRelay, type ShResult, type Transport } from './transport.js'
 import type { MachineIO } from './machine-io.js'
+import { bMachineDir, daemonSockets, machineDaemonDir } from './socket-room.js'
 
 export interface DialPlan {
   run: string
@@ -70,7 +71,7 @@ export const portAllowed = (p: DialPlan, port: number): boolean => Number.isInte
  * runtime a server of B's takes over from it, keep `<root>/machine/daemon` (remote-world.ts), so it is known before anything starts.
  */
 export function runLockPort(uid: number, root: string, local = false): number {
-  let dir = `${root.replace(/\/+$/, '')}/machine/daemon`
+  let dir = machineDaemonDir(bMachineDir(root))
   if (local) {
     // The fake Mac is a folder of this computer: the daemon takes its folder's real path (lockDirFor), through links in the folders above it.
     let at = dir
@@ -145,9 +146,15 @@ export function judgePlan(p: DialPlan): string | null {
   return judgePlanSockets(p, true) ?? judgePlanPorts(p) ?? judgePlanPlace(p)
 }
 
-/** The unix socket paths a run makes are at most 103 bytes (`master` too: a real Mac's; the fake has no master socket). */
+/**
+ * The longest unix socket paths of a plan's folders: the shared folder's (the agent's, a tunnel's at the range's longest port),
+ * the master's (`master`: a real Mac's; the fake has none), and those B's daemon makes under the root (socket-room.ts).
+ */
+export const planSockets = (p: DialPlan, master: boolean): string[] => [agentSocket(p), reverseSocket(p, p.range[1]), forwardSocket(p, p.range[1]), ...(master ? [masterSocket(p)] : []), ...daemonSockets(machineDaemonDir(bMachineDir(p.root)))]
+
+/** The unix socket paths a run makes are at most 103 bytes (planSockets). */
 export function judgePlanSockets(p: DialPlan, master: boolean): string | null {
-  for (const f of [agentSocket(p), reverseSocket(p, p.range[1]), forwardSocket(p, p.range[1]), ...(master ? [masterSocket(p)] : [])]) {
+  for (const f of planSockets(p, master)) {
     if (Buffer.byteLength(f) > MAX_SOCKET_PATH) return `the socket path ${f} is ${Buffer.byteLength(f)} bytes (at most ${MAX_SOCKET_PATH}): use a shorter folder`
   }
   return null
@@ -292,6 +299,7 @@ export class DialTransport implements Transport {
     this.server = net.createServer((c) => this.onConnection(c))
     await new Promise<void>((resolve, reject) => { this.server!.once('error', reject); this.server!.listen({ path: sock }, () => resolve()) })
     fs.chmodSync(sock, 0o600)
+    this.o.log?.(`dial: listening on ${sock}, waiting for the agent`)
     if (this.o.fakeControlRelay) this.controlRelay = await startEndpointRelay({ host: '127.0.0.1', port: p.control }, { path: sock })
   }
 
@@ -430,7 +438,7 @@ export async function dialDriver(addr: string, token: string, o: { waitMs?: numb
 
 /** The environment of the agent on the other machine (the operator's start command and the driver's world both use it). */
 export function agentEnvFor(R: string, mac: boolean): Record<string, string> {
-  const bDir = `${R}/machine`
+  const bDir = bMachineDir(R)
   return {
     HOME: bDir, USERPROFILE: bDir, TMPDIR: `${R}/tmp`, LANG: mac ? 'en_US.UTF-8' : 'C.UTF-8',
     XDG_STATE_HOME: `${bDir}/.local/state`, XDG_DATA_HOME: `${bDir}/.local/share`, XDG_CONFIG_HOME: `${bDir}/.config`, XDG_CACHE_HOME: `${bDir}/.cache`,

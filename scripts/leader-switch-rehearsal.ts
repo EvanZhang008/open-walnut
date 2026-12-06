@@ -7,8 +7,13 @@
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored] [--slow-copy-back]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-production-update <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-fake <folder here> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
- *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-dial mac --real-plan <plan.json> --real-token-file <file> --real-gate <gate output> --real-evidence <dir outside any repo> [--real-production-update <Mac deploy shape>] [--real-wait-minutes N] --only mac-shaped
- *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-dial-fake <folder here> [--real-evidence <dir>] --only mac-shaped
+ *   bun scripts/leader-switch-rehearsal.ts [<work dir>] --remote --real-dial mac --real-plan <plan.json> --real-token-file <file> --real-gate <gate output> --real-evidence <dir outside any repo> [--real-production-update <Mac deploy shape>] [--real-wait-minutes N] --only mac-shaped [--s0]
+ *   bun scripts/leader-switch-rehearsal.ts [<work dir>] --remote --real-dial-fake <folder here> [--real-evidence <dir>] --only mac-shaped
+ *
+ * With a Mac that dials in (or its fake) the work dir may be left out: the driver makes a short one under /tmp, and it refuses a
+ * given one at once, before anything else, when a unix socket of the run would not fit under it (socket-room.ts; B's root is
+ * judged the same way). `--s0` runs the real Mac's exact command against the fake Mac (the operator's step S0, s0-record.ts);
+ * the real run refuses unless S0 passed with the same arguments, commit and plan.
  *
  * Without a scenario flag it runs the main one: A leads, a standby copy to B, load through
  * A's API, the switch to B, every check, A started again by hand (online and offline), writes
@@ -64,12 +69,44 @@ import { rehearseConsole } from './leader-switch/console-rehearsal.js'
 import { rehearseLateWriter, rehearseLauncherRace, rehearseServerKilledInFinalBatch, rehearseSignalInFinalBatch, rehearseStopWait } from './leader-switch/stop-rehearsal.js'
 import { KILL_POINTS, TRIAL_FAILURES, rehearseCancel, rehearseCancelAfterCommit, rehearseFlagOff, rehearseHomePrefix, rehearseNoWitnesses, rehearseRestart, rehearseLedgerControl, rehearseKill, rehearseSwitchAndBack, rehearseTrialFailure, type Check } from './leader-switch/rehearsal.js'
 
+import { PICKED_MARGIN_BYTES, SOCKET_MAX_BYTES, longest, macRunSockets, pickWorkRoot, runStamp, socketRoomProblem, REMOTE_DIR } from './leader-switch/socket-room.js'
+
 const args = process.argv.slice(2)
-const root = args[0]
-if (!root || root.startsWith('--')) {
+const flagOf = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
+// A run with a Mac that dials in, its fake, or its S0: the work dir may be left out (the driver picks a short one), and every
+// unix socket path of both worlds is judged before anything else (socket-room.ts; run 312589 found a long one only after the dial).
+const dialRun = flagOf('--real-dial') === 'mac' || args.includes('--real-dial-fake')
+const s0 = args.includes('--s0')
+if (s0 && flagOf('--real-dial') !== 'mac') { console.error('--s0 is the real Mac run\'s own command (--real-dial mac ...) run against the fake Mac'); process.exit(2) }
+const given = args[0] && !args[0].startsWith('--') ? args[0] : null
+if (!given && !dialRun) {
   console.error('usage: bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N [--filler tracked|ignored] [--slow-copy-back (with --remote)]] [--kills] [--stops] [--trials] [--flag-off] [--restarts] [--paths] [--console] [--plugin-backend] [--all] [--no-back] [--port-base N] [--keep]')
   process.exit(2)
 }
+const flagArgs = given ? args.slice(1) : args
+const stamp = runStamp()
+const root = given ?? pickWorkRoot(stamp)
+// A work dir the driver picked that the run left with no file in it (a refusal before anything ran): gone at exit.
+if (!given) process.on('exit', () => { if (noFileIn(root)) fs.rmSync(root, { recursive: true, force: true }) })
+function noFileIn(dir: string): boolean {
+  try { return fs.readdirSync(dir, { withFileTypes: true }).every((e) => e.isDirectory() && noFileIn(path.join(dir, e.name))) } catch { return true }
+}
+if (dialRun) {
+  // B's roots: the Mac's (the plan's), the fake Mac's folder here, and S0's own fake Mac (in the work dir: s0FakeDir).
+  const bRoots: string[] = []
+  const planFile = flagOf('--real-plan')
+  const refuse = (why: string) => { console.error(`REFUSED  ${why}; nothing was done (no stage, no ssh, nothing on the Mac)`); if (!given) fs.rmSync(root, { recursive: true, force: true }); process.exit(2) }
+  // A plan that does not read is refused below with the other arguments (realWorld), still before anything is done.
+  if (planFile) { try { bRoots.push(String((JSON.parse(fs.readFileSync(planFile, 'utf8')) as { root: unknown }).root)) } catch { /* realWorld refuses it */ } }
+  if (flagOf('--real-dial-fake')) bRoots.push(path.join(path.resolve(flagOf('--real-dial-fake')!), 'b2b-real'))
+  if (s0) bRoots.push(path.join(s0FakeDir(root), 'b2b-real'))
+  const why = socketRoomProblem(path.resolve(root, stamp), bRoots)
+  if (why) refuse(`the work dir ${root} is too deep for the run's unix sockets: ${why}; give a shorter one, or none (the driver picks one)`)
+  const l = longest(macRunSockets(path.resolve(root, stamp), '/').here)
+  console.log(`WORK  ${root} (${given ? 'given' : `picked by the driver, ${PICKED_MARGIN_BYTES} bytes under the limit at least`}); the longest unix socket of this computer's side is ${l.bytes} bytes of ${SOCKET_MAX_BYTES}: ${l.path}`)
+}
+/** S0's fake Mac: a folder of the work dir (short, as the work dir is). */
+function s0FakeDir(r: string): string { return path.join(path.resolve(r), 'f') }
 const has = (f: string) => args.includes(f)
 const gbAt = args.indexOf('--gb')
 const gb = gbAt >= 0 ? Number(args[gbAt + 1]) : 0
@@ -83,9 +120,9 @@ const all = has('--all')
   const repo = path.resolve(import.meta.dirname, '..')
   const git = (a: string[]) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }) } catch { return '' } }
   const changed = git(['status', '--porcelain', '--untracked-files=no']).split('\n').filter((l) => l.trim())
-  console.log(`REHEARSAL  commit ${git(['rev-parse', 'HEAD']).trim() || 'unknown'}, tree ${changed.length ? `with ${changed.length} changed file(s): ${changed.slice(0, 5).map((l) => l.slice(3)).join(', ')}` : 'clean'}; args ${args.slice(1).join(' ')}; in_process_daemon ${process.env.WALNUT_IN_PROCESS_DAEMON === '1' || process.env.WALNUT_IN_PROCESS_DAEMON === '0' ? `forced ${process.env.WALNUT_IN_PROCESS_DAEMON === '1'} by WALNUT_IN_PROCESS_DAEMON` : 'as each rehearsal config says (default true)'}; ${new Date().toISOString()}`)
+  console.log(`REHEARSAL  commit ${git(['rev-parse', 'HEAD']).trim() || 'unknown'}, tree ${changed.length ? `with ${changed.length} changed file(s): ${changed.slice(0, 5).map((l) => l.slice(3)).join(', ')}` : 'clean'}; args ${flagArgs.join(' ')}; in_process_daemon ${process.env.WALNUT_IN_PROCESS_DAEMON === '1' || process.env.WALNUT_IN_PROCESS_DAEMON === '0' ? `forced ${process.env.WALNUT_IN_PROCESS_DAEMON === '1'} by WALNUT_IN_PROCESS_DAEMON` : 'as each rehearsal config says (default true)'}; ${new Date().toISOString()}`)
 }
-const work = path.resolve(root, new Date().toISOString().replace(/[:.]/g, '-'))
+const work = path.resolve(root, stamp)
 fs.mkdirSync(work, { recursive: true })
 
 let failed = 0
@@ -112,7 +149,7 @@ if (has('--remote')) {
   const { inProcessDaemonLabel } = await import('./leader-switch/remote-world.js')
   // Every result of this run is under this setting: the header says it, and so does every measured line.
   console.log(`REMOTE  under ${inProcessDaemonLabel(ipd)}`)
-  const r = await rehearseRemote(path.join(work, 'remote'), print, { portA: port + 2, portB: port + 3, fillerGb: gb, filler, log, inProcessDaemon: ipd, ...(has('--slow-copy-back') ? { slowCopyBack: true } : {}), ...(args.includes('--git-watch') ? { gitWatch: path.resolve(String(args[args.indexOf('--git-watch') + 1])) } : {}), ...(onlyAt >= 0 ? { only: String(args[onlyAt + 1]).split(',') } : {}), ...(real ? { world: real.make, onWorld: real.onWorld } : {}) })
+  const r = await rehearseRemote(path.join(work, REMOTE_DIR), print, { portA: port + 2, portB: port + 3, fillerGb: gb, filler, log, inProcessDaemon: ipd, ...(has('--slow-copy-back') ? { slowCopyBack: true } : {}), ...(args.includes('--git-watch') ? { gitWatch: path.resolve(String(args[args.indexOf('--git-watch') + 1])) } : {}), ...(onlyAt >= 0 ? { only: String(args[onlyAt + 1]).split(',') } : {}), ...(real ? { world: real.make, onWorld: real.onWorld } : {}) })
   for (const n of r.notes) console.log(`NOTE  ${n}`)
   for (const [k, v] of Object.entries(r.times)) console.log(`TIME  ${k}: ${v} (under ${r.inProcessDaemon})`)
   await real?.after()
@@ -127,10 +164,11 @@ if (has('--remote')) {
 async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehearsal.js').MakeWorld; onWorld: (w: import('./leader-switch/remote-world.js').RemoteWorld) => void; after: () => void | Promise<void> } | null> {
   const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
   const host = flag('--real')
-  const fakeDir = flag('--real-fake') ?? flag('--real-dial-fake')
+  const fakeDir = flag('--real-fake') ?? flag('--real-dial-fake') ?? (s0 ? s0FakeDir(root) : undefined)
   // A Mac that dials in (mac-dial.ts): the operator makes the root and starts the agent; the driver waits for the dial.
-  const macDial = flag('--real-dial') === 'mac'
-  const dialFake = !!flag('--real-dial-fake')
+  // `--s0`: the same command run against the fake Mac (s0-record.ts), the operator's step S0 before anything on the Mac.
+  const macDial = flag('--real-dial') === 'mac' && !s0
+  const dialFake = !!flag('--real-dial-fake') || s0
   if (!host && !fakeDir && !macDial) return null
   const { makeRealWorld, RealRefused } = await import('./leader-switch/real-world.js')
   const { knownWrittenPatterns, updateShapePatterns, UPDATE_BEGAN_REASON } = await import('./leader-switch/production-watch.js')
@@ -146,19 +184,45 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   if (macDial || dialFake) {
     const { DialTransport } = await import('./leader-switch/mac-dial.js')
     const { randomBytes } = await import('node:crypto')
-    if (macDial) {
+    // The real Mac's arguments, judged the same way for its run and for its S0 (only the transport differs).
+    let realPlan: import('./leader-switch/mac-dial.js').DialPlan | null = null
+    if (macDial || s0) {
+      const what = s0 ? '--real-dial mac --s0' : '--real-dial mac'
       // One run only (Evan's word: run it once). A VOID or an ABORT cleans up and stops: there is no ledger and no automatic rerun.
       if (flag('--real-void-ledger')) { console.error('--real-void-ledger is gone: a Mac run is made once, a VOID or an ABORT stops it and the lead is told'); process.exit(2) }
-      // The Mac runs only a commit that is on trunk, from a clean tree, and its evidence never goes into a repository (nat.txt holds the Mac's addresses).
-      const dirty = git(['status', '--porcelain', '--untracked-files=no'])
-      const onTrunk = (() => { try { execFileSync('git', ['-C', repo, 'merge-base', '--is-ancestor', commit, 'refs/trunk/main']); return true } catch { return false } })()
-      if (dirty || !onTrunk) { console.error(`--real-dial mac: refused: the commit ${commit} ${dirty ? 'has a changed tree' : 'is not on trunk (refs/trunk/main)'}; the Mac runs only a landed commit`); process.exit(2) }
       const need = ['--real-plan', '--real-token-file', '--real-gate', '--real-evidence'].filter((f) => !flag(f))
-      if (need.length) { console.error(`--real-dial mac needs ${need.join(', ')}`); process.exit(2) }
+      if (need.length) { console.error(`${what} needs ${need.join(', ')}`); process.exit(2) }
+      const { S0_FLAG, s0Key, s0Refusal, writeS0 } = await import('./leader-switch/s0-record.js')
+      let planText = ''
+      try { planText = fs.readFileSync(flag('--real-plan')!, 'utf8'); JSON.parse(planText) } catch (err) { console.error(`--real-plan ${flag('--real-plan')}: ${(err as Error).message}`); process.exit(2) }
+      const evidenceRoot = path.resolve(flag('--real-evidence')!)
+      const key = s0Key(flagArgs, commit, planText)
+      const dirty = git(['status', '--porcelain', '--untracked-files=no'])
+      if (s0) {
+        // S0's verdict, whatever ends the process (a finished run, an ABORT, a refusal): PASS only when it exits 0.
+        process.on('exit', (code) => writeS0(evidenceRoot, { verdict: code === 0 ? 'PASS' : 'FAIL', exit: code, key, commit, clean: dirty === '', args: flagArgs.filter((a) => a !== S0_FLAG), at: new Date().toISOString(), evidence: path.join(evidenceRoot, 's0', path.basename(work)) }))
+      } else {
+        // Nothing of the real run starts before S0 passed with exactly these arguments, this commit from a clean tree, and this plan.
+        const why = s0Refusal(evidenceRoot, key, commit)
+        if (why) { console.error(`--real-dial mac: refused: ${why}`); process.exit(2) }
+      }
+      // The Mac runs only a commit that is on trunk, from a clean tree, and its evidence never goes into a repository (nat.txt holds the Mac's addresses).
+      // S0 runs any commit (its record names it and whether the tree was clean; the real run then needs both to be its own).
+      const onTrunk = (() => { try { execFileSync('git', ['-C', repo, 'merge-base', '--is-ancestor', commit, 'refs/trunk/main']); return true } catch { return false } })()
+      if (!s0 && (dirty || !onTrunk)) { console.error(`--real-dial mac: refused: the commit ${commit} ${dirty ? 'has a changed tree' : 'is not on trunk (refs/trunk/main)'}; the Mac runs only a landed commit`); process.exit(2) }
       const { evidenceInRepo } = await import('./leader-switch/mac-evidence.js')
-      const inRepo = evidenceInRepo(path.resolve(flag('--real-evidence')!))
+      const inRepo = evidenceInRepo(evidenceRoot)
       if (inRepo) { console.error(`--real-evidence ${flag('--real-evidence')} is ${inRepo}: the evidence of a Mac run (nat.txt holds its addresses) stays in the task folder, never in a repository`); process.exit(2) }
-      const plan = JSON.parse(fs.readFileSync(flag('--real-plan')!, 'utf8')) as import('./leader-switch/mac-dial.js').DialPlan
+      realPlan = JSON.parse(planText) as import('./leader-switch/mac-dial.js').DialPlan
+      const { judgePlan } = await import('./leader-switch/mac-dial.js')
+      const bad = judgePlan(realPlan)
+      if (bad) { console.error(`--real-plan ${flag('--real-plan')}: ${bad}`); process.exit(2) }
+      // The token and the gate are read as the real run reads them (the gate's verdict is the real run's: it is read again after F1).
+      for (const f of ['--real-token-file', '--real-gate']) { try { if (!fs.readFileSync(flag(f)!, 'utf8').trim()) throw new Error('empty') } catch (err) { console.error(`${f} ${flag(f)}: ${(err as Error).message}`); process.exit(2) } }
+      if (s0) { const { parseGate } = await import('./leader-switch/mac-judge.js'); try { parseGate(fs.readFileSync(flag('--real-gate')!, 'utf8')) } catch (err) { console.error(`--real-gate ${flag('--real-gate')}: ${(err as Error).message}`); process.exit(2) } }
+    }
+    if (macDial) {
+      const plan = realPlan!
       bRoot = plan.root
       transport = new DialTransport({ plan, token: fs.readFileSync(flag('--real-token-file')!, 'utf8').trim(), log: (l) => console.log(`DIAL  ${l}`) })
       const { parseDeployShape } = await import('./leader-switch/mac-judge.js')
@@ -183,7 +247,10 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       const lock = runLockPort(process.getuid!(), bRoot, true)
       let control = await freePort({ range: [20000, 29999] })
       while (control === lock) control = await freePort({ range: [20000, 29999] })
-      const plan: import('./leader-switch/mac-dial.js').DialPlan = { run: 'fake', root: bRoot, sd, cd: 'fake', control, range, fixed, never: [3456, 3457, 3491] }
+      // S0: the real plan's ports (its range, fixed part, production ports and decoy), with the fake Mac's folders and control port.
+      const plan: import('./leader-switch/mac-dial.js').DialPlan = realPlan
+        ? { ...realPlan, run: 's0', root: bRoot, sd, cd: 'fake', control }
+        : { run: 'fake', root: bRoot, sd, cd: 'fake', control, range, fixed, never: [3456, 3457, 3491] }
       transport = new DialTransport({ plan, token: randomBytes(32).toString('hex'), inner: new FakeTransport(), fakeControlRelay: true, log: (l) => console.log(`DIAL  ${l}`) })
     }
   } else if (host) {
@@ -217,7 +284,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   const operator = macDial
   // The other machine's own evidence (its preflight, process snapshots, the agent's log, the cleanup's output): a
   // folder that outlives the dev container (`--real-evidence`), else beside the run.
-  const evidence = path.resolve(flag('--real-evidence') ?? path.join(work, 'real'), path.basename(work))
+  const evidence = path.resolve(flag('--real-evidence') ?? path.join(work, 'real'), ...(s0 ? ['s0'] : []), path.basename(work))
   console.log(`REAL  B on ${transport.label}, its root ${bRoot}; commit ${commit}${host ? ' (on trunk)' : ' (the driver\'s own test: any commit)'}; no way c link of its own: after w-b's one-time setup over a setup-only link, A reaches w-b by its door and, once B has led, over its daemon link to B's host replica (every cut severs both and is checked); evidence ${evidence}`)
   // `--real-confined`: the time before anything of B starts, and A's own places (each a folder of its own).
   const confined = has('--real-confined')
@@ -247,6 +314,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   let stopThere: (() => Promise<void>) | null = null
   let updateOf: (() => import('./leader-switch/real-world.js').UpdateResult | null) | null = null
   let ending = false
+  let fakeChangeSeen = false
   // `update`: the production there is updating itself; the part stops the same way, then the update is judged once it
   // is over: voided (exit 4, never a pass) when it had the update's whole shape, else the usual ABORT (exit 3).
   const abort = async (why: string, code: number, update = false) => {
@@ -283,7 +351,9 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
         world = await makeRealWorld(root, { ...o, transport, bRoot, evidence, fillerGb: gb, keepRoot: has('--keep-real-root'), knownWritten, productionUpdate, dial: dialOpts,
           ...(host ? {} : { notProduction: [repo, path.resolve(work)] }),
           onStop: (stop, update) => { stopThere = stop; updateOf = update },
-          onProductionChange: (why, kind) => { void abort(why, 3, kind === 'update') } })
+          // The fake Mac's "production" is this computer's other processes (other sessions of a shared dev box): logged, never an ABORT.
+          // The real Mac's watch is unchanged (real-world.ts productionVerdict).
+          onProductionChange: (why, kind) => { if (dialFake) { if (!fakeChangeSeen) console.log(`NOTE  real-fake: ${why.slice(0, 400)} (a process of this shared computer, not of the run: logged in procs-during.txt, not judged)`); fakeChangeSeen = true; return } void abort(why, 3, kind === 'update') } })
         return world
       } catch (err) {
         // A Mac that is busy with its own work (a test run, a simulator, a high load): wait for it, never push in (exit 5, no failure, not a void).
@@ -332,7 +402,8 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       // An update seen only in the last snapshot: voided, never a pass.
       if (u) print({ name: u.voided ? updateLine(u) : `real: not the production's own update (production-update.txt)`, ok: false, detail: u.why.slice(0, 6).join(' | ') })
       const pc = diff ? world.productionChanges() : ['no snapshot after']
-      if (!u) print({ name: `real: ${transport.label}'s production processes are the same before and after the run (but the production daemon's own workers and sessions, logged only)`, ok: pc.length === 0, detail: pc.length ? pc.slice(0, 6).join(' | ') : diff.split('\n').slice(0, 6).join(' | ') })
+      if (!u && dialFake) console.log(`NOTE  real-fake: ${transport.label}'s processes before and after the run are this shared computer's, not judged here (${pc.length} changed; procs-diff.txt)`)
+      else if (!u) print({ name: `real: ${transport.label}'s production processes are the same before and after the run (but the production daemon's own workers and sessions, logged only)`, ok: pc.length === 0, detail: pc.length ? pc.slice(0, 6).join(' | ') : diff.split('\n').slice(0, 6).join(' | ') })
       if (confined) {
         // Every file (not a folder: a folder's time moves with what is made or removed in it) created or changed
         // since the marker, outside B's root and A's places (and /proc, /sys, /dev), each place by every name it has
@@ -450,8 +521,8 @@ finish()
 function finish(): never {
   makeWritable(work)
   const voided = !failed && voidedBy !== ''
-  if (!failed && !voided && !has('--keep')) fs.rmSync(work, { recursive: true, force: true })
-  console.log(failed ? `${failed} check(s) FAILED; evidence in ${work} (writable, remove it with rm -rf)` : voided ? `VOID, not passed: ${voidedBy}; evidence in ${work}` : `all checks passed; ${has('--keep') ? `evidence in ${work}` : `work dir ${work} removed (--keep keeps it)`}`)
+  if (!failed && !voided && !has('--keep')) fs.rmSync(given ? work : root, { recursive: true, force: true })
+  console.log(failed ? `${failed} check(s) FAILED; evidence in ${work} (writable, remove it with rm -rf)` : voided ? `VOID, not passed: ${voidedBy}; evidence in ${work}` : `all checks passed; ${has('--keep') ? `evidence in ${work}` : `work dir ${given ? work : root} removed (--keep keeps it)`}`)
   process.exit(failed ? 1 : voided ? 4 : 0)
 }
 

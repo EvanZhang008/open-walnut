@@ -53,6 +53,13 @@ export const manifestText = (entries: Array<{ name: string; sha256: string }>): 
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
+/**
+ * The real driver's command (R) on clouddev, from the checkout at the commit. No work dir: the driver picks a short one itself.
+ * S0 is this same command with `--s0` (s0-record.ts): run against the fake Mac, and the real one refuses without its PASS.
+ */
+export const driverCommand = (i: StageInput): string =>
+  `bun scripts/leader-switch-rehearsal.ts --remote --real-dial mac --real-plan ${i.sd}/mac-${i.run}/plan.json --real-token-file ${i.sd}/mac-${i.run}/token --real-gate ${i.evidence}/preflight.txt --real-evidence ${i.evidence} --only mac-shaped`
+
 /** The operator's sheet: each step with its exact command, filled in. The operator pastes; nothing is composed by hand. */
 export function renderSheet(i: StageInput, p: DialPlan, files: string[]): string {
   const stg = `${i.sd}/mac-${i.run}`
@@ -69,6 +76,11 @@ The only things Evan does: says go, taps Allow once, and renews his own sign-in 
 S1  (its own step: read only, nothing is written on the Mac, one BatchMode ssh to ${i.cd} checks the way S3 goes; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
     then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt ...
+S0  right after the stage, on clouddev only, nothing on the Mac (foreground, about 5 minutes): the real driver's exact command with --s0,
+    against the fake Mac (the same arguments; only the transport differs). It judges every argument, the socket paths of both sides and
+    the plan's ports, and runs the fake Mac's whole run; its verdict goes to ${i.evidence}/s0.json, and R refuses to start without its PASS:
+    ${driverCommand(i)} --s0
+    Exit 0 and "all checks passed": go on to F1. Anything else stops here (nothing of the run is on the Mac): report to the lead.
 F1  only after S1 says go, or its only wait reasons are deploy processes (every wait line starts "a deploy of the Mac's production
     is under way: pid"; any other wait or a refuse stops here), and the deploy freeze is live (the lead says so): hold the Mac's
     deploy queue for the run (inline):
@@ -96,12 +108,18 @@ S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${
     cd ${R}/run && exec ${master}
 S4  pull and verify (background job or foreground under 10 minutes):
     cd ${R}/stage && for n in ${files.join(' ')}; do ${ssh} ${i.cd} "cat ${stg}/$n" > $n || exit 1; done && shasum -a 256 -c manifest.txt && tar -xzf code.tgz -C ${R}/code && tar -xzf dist.tgz -C ${R}/code && tar -xzf nm.tgz -C ${R}/code && tar -xzf run.tgz -C ${R}/run && cp bun ${R}/bin/bun && chmod 755 ${R}/bin/bun && rm -f code.tgz dist.tgz nm.tgz run.tgz bun
-S5  prepare (a staged file): sh ${R}/code/scripts/leader-switch/real/mac/prepare.sh ${R} ; save the output as ${i.evidence}/selftest.txt
+S5  prepare (a staged file; it and its sandboxed children write to a file of the root and read /dev/null, never this job's own log,
+    which the sandbox denies): sh ${R}/code/scripts/leader-switch/real/mac/prepare.sh ${R} </dev/null >${R}/run/selftest.out 2>&1 ; rc=$? ; cat ${R}/run/selftest.out ; exit $rc
+    save the output as ${i.evidence}/selftest.txt
 S6  background job: /usr/bin/caffeinate -i -t 3000
-S7  the agent, background job, wait_for output "agent: dialed", cwd ${R}/code:
-    exec /usr/bin/sandbox-exec -f ${R}/run/rehearsal.sb /usr/bin/env -i ${env} ${R}/bin/bun scripts/leader-switch/machine-agent.ts --dial 127.0.0.1:${p.control} --token-file ${R}/run/token
+S7  the agent, background job, wait_for output "agent: dialed", cwd ${R}/code. Its stdout and stderr are a file of the root and its stdin
+    /dev/null (the sandbox denies this job's own log); the job shows the file with tail and ends with the agent's exit code:
+    : > ${R}/run/agent.out ; /usr/bin/sandbox-exec -f ${R}/run/rehearsal.sb /usr/bin/env -i ${env} ${R}/bin/bun scripts/leader-switch/machine-agent.ts --dial 127.0.0.1:${p.control} --token-file ${R}/run/token </dev/null >${R}/run/agent.out 2>&1 & a=$! ; /usr/bin/tail -n +1 -f ${R}/run/agent.out & t=$! ; wait $a ; rc=$? ; sleep 1 ; kill $t ; exit $rc
 
-R   the driver (clouddev, background, 2 hours; it listens on ${agentSocket(p)} and waits for the dial) is started BEFORE S3.
+R   the driver (clouddev, background, 2 hours; it listens on ${agentSocket(p)} and waits for the dial) is started BEFORE S2,
+    and S2 waits for its line "DIAL  dial: listening on ${agentSocket(p)}, waiting for the agent" (R refuses at once without S0's PASS
+    for this exact command, or with a work dir too deep for a socket; then nothing is done on the Mac and the lead is told):
+    ${driverCommand(i)}
 
 C0  first, while the root is still there (also after a VOID or an ABORT): the run's pids, for C2's sandbox count (inline, short):
     sh <scripts/leader-switch/real/mac/run-pids.sh text> ${R} /private/tmp/wrb-${i.run}.since.pids ; save the output as ${i.evidence}/run-pids.txt

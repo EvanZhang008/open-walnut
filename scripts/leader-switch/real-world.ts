@@ -38,6 +38,7 @@ import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
+import { bMachineDir } from './socket-room.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
 import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
@@ -440,7 +441,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     }
 
     // 5. The agent: B's hands there, every place of its env inside the root.
-    const bDir = `${R}/machine`
+    const bDir = bMachineDir(R)
     const agentEnv = agentEnvFor(R, op)
     const envWords = Object.entries(agentEnv).map(([k, v]) => shq(`${k}=${v}`)).join(' ')
     // The fake dial world starts its agent through the inner transport, with the dial arguments; on a Mac the operator starts it.

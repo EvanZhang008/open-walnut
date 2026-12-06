@@ -9,27 +9,45 @@
  * Mac was given (run/plan.json). Every port must be inside the plan's range, not the production's and not the control port, A's and
  * B's in the plan's fixed part below this computer's ephemeral range; and
  * the run's own check "every port a process of the run listens on is inside the plan's range" must have passed.
+ *
+ * It gives no work dir: the driver picks a short one itself (socket-room.ts; run 312589 was given one a byte too long and failed
+ * only after the Mac had dialed in). While it runs, every unix socket under the work dir and the fake Mac's folder is listed; each
+ * must be under a place socket-room.ts (and mac-dial.ts planSockets) judges, and no longer than the longest it lists there: a new
+ * socket deeper than that list fails here, the day it is added, not on the Mac.
  */
 import { describe, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { longest, macRunSockets } from '../../scripts/leader-switch/socket-room.js'
+import { planSockets } from '../../scripts/leader-switch/mac-dial.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
 describe('the fake Mac run: every port handed to the Mac is the plan\'s', () => {
   it('opens each tunnel, A\'s and B\'s servers and every listener inside the plan\'s range', async ({ expect, skip }) => {
-    // A short folder (6 letters under /tmp): the run's unix sockets are capped at 103 bytes and its own folders sit under it.
+    // A short folder (6 letters under /tmp) for the fake Mac and the evidence; the work dir is the driver's own pick.
     const base = fs.mkdtempSync('/tmp/')
+    let work: string | null = null
+    const sockets = new Set<string>()
+    const census = () => {
+      for (const dir of [base, ...(work ? [work] : [])]) {
+        try { for (const p of execFileSync('find', [dir, '-type', 's'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n')) if (p) sockets.add(p) } catch { /* a folder going away mid-walk */ }
+      }
+    }
     try {
       const out = await new Promise<string>((resolve) => {
         let text = ''
-        const child = spawn(process.execPath, [path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), path.join(base, 'w'), '--remote', '--real-dial-fake', path.join(base, 'f'), '--real-evidence', path.join(base, 'e'), '--only', 'mac-shaped'], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] })
-        child.stdout.on('data', (d) => { text += String(d) })
+        const child = spawn(process.execPath, [path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), '--remote', '--real-dial-fake', path.join(base, 'f'), '--real-evidence', path.join(base, 'e'), '--only', 'mac-shaped'], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] })
+        const timer = setInterval(census, 500)
+        child.stdout.on('data', (d) => { text += String(d); work ??= /^WORK {2}(\S+) /m.exec(text)?.[1] ?? null })
         child.stderr.on('data', (d) => { text += String(d) })
-        child.on('close', () => resolve(text))
+        child.on('close', () => { clearInterval(timer); resolve(text) })
       })
       if (/is not below its \d+ cores/.test(out)) skip('this computer is too loaded for the rehearsal\'s own preflight')
+      expect(work, `the driver names the work dir it picked:\n${out.slice(0, 2000)}`).toMatch(/^\/tmp\/[a-z0-9]{4}$/)
+      expect(out).not.toMatch(/^FAIL {2}(mac-shaped: )?boot:/m)
+      expect(out).toMatch(/^PASS {2}boot: A's standby batches reach B's standby folder/m)
       // The agent's refusal, in the words of mac-dial.ts validateTunnelSpec, anywhere in the run.
       expect(out.slice(-3000)).not.toMatch(/tunnel refused|outside the plan's range/)
       expect(fs.existsSync(path.join(base, 'e')), `the run made no evidence folder; its output:\n${out.slice(-2500)}`).toBe(true)
@@ -55,8 +73,19 @@ describe('the fake Mac run: every port handed to the Mac is the plan\'s', () => 
       expect(fixed.filter((n) => n < Number(part![1]) || n > Number(part![2]))).toEqual([])
       expect(out).toMatch(/^PASS {2}real: every port a process of the run listens on .* is inside the plan's range/m)
       expect(out).not.toMatch(/^FAIL {2}real: every (tunnel|port)/m)
+      // Every socket the run made, against the places and the longest paths the up-front check judged (socket-room.ts, planSockets).
+      const stamp = path.basename(evid)
+      const room = macRunSockets(path.join(work!, stamp), path.join(base, 'f', 'b2b-real'))
+      const sd = path.join(base, 'f', 'sd')
+      const planned = planSockets({ run: 'fake', root: path.join(base, 'f', 'b2b-real'), sd, cd: 'fake', control: plan.control, range: plan.range, never: plan.never }, false)
+      const places: Array<[string, number]> = [[path.join(work!, stamp) + '/', longest(room.here).bytes], [path.join(base, 'f', 'b2b-real') + '/', longest(room.there).bytes], [sd + '/', longest(planned.filter((p) => p.startsWith(sd + '/'))).bytes]]
+      expect(sockets.size, 'the census saw the run\'s sockets').toBeGreaterThanOrEqual(3)
+      const uncovered = [...sockets].filter((p) => { const at = places.find(([dir]) => p.startsWith(dir)); return !at || Buffer.byteLength(p) > at[1] })
+      expect(uncovered, `sockets outside the places socket-room.ts judges, or longer than its longest there (${places.map(([d, n]) => `${d} ${n}`).join('; ')})`).toEqual([])
+      expect(fs.existsSync(work!), 'a passing run removes the work dir it picked, a failed one keeps it as evidence').toBe(/^\d+ check\(s\) FAILED/m.test(out))
     } finally {
       fs.rmSync(base, { recursive: true, force: true })
+      if (work) fs.rmSync(work, { recursive: true, force: true })
     }
   }, 900_000)
 })

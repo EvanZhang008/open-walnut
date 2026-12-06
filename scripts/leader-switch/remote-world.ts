@@ -60,6 +60,7 @@ import net from 'node:net'
 import path from 'node:path'
 import YAML from 'yaml'
 import { makeMachine, REPO, stopLeftovers, withTestKnobs, type Machine } from './world.js'
+import { MACHINES_DIR, machineDaemonDir } from './socket-room.js'
 import { windowEnv, writeAppDir } from '../../tests/helpers/replica-cluster.js'
 import { startSilentLinkProxy, type SilentLinkProxy } from '../../tests/helpers/silent-link-proxy.js'
 import { makeLoopbackCert, startTlsFront, type LoopbackCert, type TlsFront } from '../../tests/helpers/loopback-tls.js'
@@ -355,12 +356,12 @@ export interface WorldOptions {
 /** Rehearsal (a): B on this computer, a folder beside A's. */
 export async function makeRemoteWorld(root: string, opts: WorldOptions): Promise<RemoteWorld> {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
-  const b = makeMachine(path.join(root, 'machines'), 'b', opts.portB)
+  const b = makeMachine(path.join(root, MACHINES_DIR), 'b', opts.portB)
   const place: BPlacement = {
     kind: 'one-box', label: 'this computer', wayC: true, b, io: LOCAL,
     basePath: process.env.PATH ?? '', envExtra: {}, envExtraA: {},
     certOnB: async (cert) => cert.certFile,
-    routeHomeOnB: (id) => path.join(root, 'machines', id.replace(/^machine-/, '')),
+    routeHomeOnB: (id) => path.join(root, MACHINES_DIR, id.replace(/^machine-/, '')),
     routeHomeOfB: b.dir,
     walnut: [process.execPath, path.join(REPO, 'src', 'cli.ts')],
     forward: async () => {}, unforward: async () => {}, reverse: async () => {},
@@ -397,7 +398,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
   // Every process started from here (the servers, the jobs, the commands) trusts the loopback certificate, nothing else changes.
   process.env.NODE_EXTRA_CA_CERTS = cert.certFile
   const certB = await place.certOnB(cert)
-  const machinesDir = path.join(root, 'machines')
+  const machinesDir = path.join(root, MACHINES_DIR)
   // B's manager cannot install a build here (the test transport runs only its probes, and a server from source has
   // none to send): on one computer it runs this tree instead, as the console rehearsal's does (console-world.ts).
   const followerApp = !mac && place.kind === 'one-box' ? path.join(root, 'follower-app') : null
@@ -432,7 +433,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       // A walnut program named by a word (rehearsal (b)): found through each machine HOME's profile.
       const watchHere = opts.watchByDaemon === true && m === b
       await io.op('writeBin', bin, { ...(place.walnut.length === 1 && !path.isAbsolute(place.walnut[0]!) ? { profileHome: m.dir } : {}), ...(watchHere ? { walnut: true } : {}) })
-      const dir = path.join(m.dir, 'daemon')
+      const dir = machineDaemonDir(m.dir)
       // The built standalone twin: the very daemon this machine's server adopts as its own (same build).
       // It dials the companion's bridge through w-k's TLS front: it trusts the loopback certificate.
       // The door world's H: the launcher's entry instead, with the host's switch on (WALNUT_HOST_RUNS_SESSIONS), as
