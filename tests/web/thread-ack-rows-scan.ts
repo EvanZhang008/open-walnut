@@ -73,3 +73,40 @@ export function conditionalRowsOf(code: string, file = 'x.tsx'): CondRow[] {
   visit(sf)
   return out
 }
+
+const opening = (n: ts.Node): ts.JsxOpeningLikeElement | null => (ts.isJsxElement(n) ? n.openingElement : ts.isJsxSelfClosingElement(n) ? n : null)
+const classOf = (el: ts.JsxOpeningLikeElement, sf: ts.SourceFile): string => {
+  for (const p of el.attributes.properties) if (ts.isJsxAttribute(p) && p.name.getText(sf) === 'className' && p.initializer) return p.initializer.getText(sf)
+  return ''
+}
+
+/**
+ * The rows of one component's card (tests/web/top-card-rows-guard.test.ts): the JSX children of the
+ * first element function `fn` draws with `rootClass` in its className, through fragments, `? :`,
+ * `&&` / `||` / `??` and their parentheses, never into an element; each named as above.
+ */
+export function cardRows(file: string, fn: string, rootClass: string): string[] {
+  const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const has = new RegExp(`\\b${rootClass}\\b`)
+  let root: ts.JsxElement | undefined
+  const find = (n: ts.Node, inFn: boolean): void => {
+    if (root) return
+    const here = inFn || (ts.isFunctionDeclaration(n) && n.name?.text === fn)
+    if (here && ts.isJsxElement(n) && has.test(classOf(n.openingElement, sf))) { root = n; return }
+    ts.forEachChild(n, (c) => find(c, here))
+  }
+  find(sf, false)
+  if (!root) throw new Error(`${file}: no element of class ${rootClass} in ${fn}`)
+  const out: string[] = []
+  const rowsIn = (n: ts.Node): void => {
+    const el = opening(n)
+    if (el) out.push(nameOf(el, sf))
+    else if (ts.isJsxFragment(n)) n.children.forEach(rowsIn)
+    else if (ts.isJsxExpression(n)) { if (n.expression) rowsIn(n.expression) }
+    else if (ts.isParenthesizedExpression(n)) rowsIn(n.expression)
+    else if (ts.isConditionalExpression(n)) { rowsIn(n.whenTrue); rowsIn(n.whenFalse) }
+    else if (ts.isBinaryExpression(n)) { rowsIn(n.left); rowsIn(n.right) }
+  }
+  root.children.forEach(rowsIn)
+  return out
+}

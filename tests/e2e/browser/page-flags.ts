@@ -20,8 +20,12 @@ export interface PageFlags {
   set(flags: Record<string, boolean>): Promise<void>
 }
 
-/** Pins `flags` (names pinned on, or each flag's value) and `off` off on the page, whatever the server's config says (every_experiment included). Register BEFORE the first load. */
-export async function pinPageFlags(page: Page, flags: readonly string[] | Record<string, boolean>, off: readonly string[] = []): Promise<PageFlags> {
+/**
+ * Pins `flags` (names pinned on, or each flag's value) and `off` off on the page, whatever the server's config says (every_experiment included). Register BEFORE the first load.
+ * `ui`: settings of the page's own `config.ui` pinned in the same read (one route answers the config: a
+ * second one registered beside it, hidden-lines-helpers.ts, is never asked once this one answers).
+ */
+export async function pinPageFlags(page: Page, flags: readonly string[] | Record<string, boolean>, off: readonly string[] = [], ui: Record<string, unknown> = {}): Promise<PageFlags> {
   const pinned: Record<string, boolean> = { ...(Array.isArray(flags) ? Object.fromEntries(flags.map((f) => [f, true])) : flags), ...Object.fromEntries(off.map((f) => [f, false])) }
   // The page's own socket, for `set` (the app opens one at /ws).
   await page.addInitScript(() => {
@@ -46,8 +50,8 @@ export async function pinPageFlags(page: Page, flags: readonly string[] | Record
     // A read still out when the test ends (one `set` started, say): the page is gone, nothing to answer.
     const res = await route.fetch().catch(() => null)
     if (!res) return
-    const body = await res.json().catch(() => ({})) as { config?: { experimental?: Record<string, boolean> } }
-    body.config = { ...body.config, experimental: { ...body.config?.experimental, ...pinned } }
+    const body = await res.json().catch(() => ({})) as { config?: { experimental?: Record<string, boolean>; ui?: Record<string, unknown> } }
+    body.config = { ...body.config, experimental: { ...body.config?.experimental, ...pinned }, ...(Object.keys(ui).length ? { ui: { ...body.config?.ui, ...ui } } : {}) }
     await route.fulfill({ response: res, json: body }).catch(() => {})
   })
   return {

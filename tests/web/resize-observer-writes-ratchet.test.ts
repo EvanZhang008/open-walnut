@@ -28,6 +28,7 @@ const SELF_ONLY: Record<string, { count: number; why: string }> = {
   'web/src/hooks/useRoomAbove.ts': { count: 1, why: 'a variable on the composer box that only its popovers read, as their max-height' },
   'web/src/components/org/TopThread.tsx': { count: 1, why: 'data-clipped on the observed blocks, which draws a mask and moves nothing' },
   'web/src/utils/strip-edges.ts': { count: 1, why: 'data-strip-more on the strip, which draws a mask and moves nothing' },
+  'web/src/components/org/thread-card-boxes-sight.ts': { count: 1, why: 'data-more on the compact card\'s boxes, which draws their end fade and moves nothing' },
   'web/src/components/sessions/cut-cue.ts': { count: 1, why: 'data-cut on the observed rows, which only shows a chevron inside them' },
   'web/src/components/common/useShiftClickGuard.ts': { count: 1, why: 'data-settling, which changes opacity only' },
   'web/src/components/org/thread-focus.ts': { count: 1, why: 'a scroll margin and a scroll into view, no size' },

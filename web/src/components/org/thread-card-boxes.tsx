@@ -54,6 +54,7 @@ import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
 import { boxesOfCard, compactLineOf, earlierName, earlierNew, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { useBoxesInSight } from './thread-card-boxes-sight';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -217,6 +218,7 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   chatSid?: string | null;
 }) {
   const earlierId = useId();
+  const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
@@ -236,10 +238,13 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   const row = (b: Box, earlier = false, extra: Partial<BoxProps> = {}) => (
     <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null} {...extra} />
   );
+  // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
+  const newest = open[open.length - 1];
+  useBoxesInSight(groundRef, !!compact, t.id, `${newest?.key ?? ''}\n${newest?.at ?? ''}`);
   const ownLive: Box | null = slot?.own ? { key: slot.own.key, ackId: 'live', kind: 'answer', messages: slot.own.messages, at: '', ack: null } : null;
   if (!boxes.decision && !open.length && !boxes.earlier.length && !ownLive) return null;
   return (
-    <div className="org-thread-boxes-ground" data-testid="org-thread-boxes">
+    <div ref={groundRef} className="org-thread-boxes-ground" data-testid="org-thread-boxes">
       {line && (
         <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" aria-label={line.label} onClick={compact!.onShowAll}>
           {line.text}{line.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}

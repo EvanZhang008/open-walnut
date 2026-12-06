@@ -28,7 +28,16 @@ describe('the top of a chat reads one list of word blocks', () => {
     }
   })
 
-  const css = () => ['web/src/styles/top-thread.css', 'web/src/styles/thread-reply-card.css', 'web/src/styles/thread-reply-entries.css'].map(code).join('\n')
+  // Every style file: a block's rule in the top can live beside its own card's styles (the boxes' block,
+  // thread-card-boxes.css, was missed while only three files were read: 2026-12-06).
+  const STYLES = 'web/src/styles'
+  const css = () => fs.readdirSync(path.join(ROOT, STYLES)).filter((f) => f.endsWith('.css')).sort().map((f) => code(`${STYLES}/${f}`)).join('\n')
+  /** Blocks that scroll inside themselves in the top but are no word block, and why. */
+  const NOT_WORDS: Record<string, string> = {
+    // A floor of lines here made the plain boxed card take a half at 1440 x 900 (263 to 395 px tall); its
+    // window is kept by the card's optional rows instead (top-card-rows.ts).
+    '.org-thread-boxes-ground': 'the boxed card\'s stack: its floor is two lines of its newest answer (top-card-rows.ts floorBoxes) and its end fades by a rule of its own (thread-card-boxes.css), with no Show all',
+  }
   const scrollRules = () => [...css().matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => /overflow-y:\s*auto/.test(m[2]) && /\.top-thread-list/.test(m[1]))
   /** The blocks a selector list makes scroll: each selector's last part, a `:is(...)` read as each class in it. */
   const scrolled = (selectors: string): string[] => {
@@ -52,7 +61,8 @@ describe('the top of a chat reads one list of word blocks', () => {
   it('every block that scrolls inside itself in the top is on the list, so it is fitted and faded too (review round 3, S7)', () => {
     const blocks = [...new Set(scrollRules().flatMap((m) => scrolled(m[1])))].sort()
     expect(blocks.length).toBeGreaterThanOrEqual(TOP_WORD_BLOCKS.length)
-    expect(blocks.filter((b) => !(TOP_WORD_BLOCKS as readonly string[]).includes(b)), 'a block that scrolls in the top but is on no list: add it to TOP_WORD_BLOCKS').toEqual([])
+    expect(blocks.filter((b) => !(TOP_WORD_BLOCKS as readonly string[]).includes(b) && !(b in NOT_WORDS)), 'a block that scrolls in the top but is on no list: add it to TOP_WORD_BLOCKS').toEqual([])
+    expect(Object.keys(NOT_WORDS).filter((b) => !blocks.includes(b)), 'listed here but no longer scrolls in the top').toEqual([])
     // The reading of a selector, on the shapes the styles use.
     expect(scrolled('.top-thread-list > .org-thread > :is(.org-thread-summary, .org-thread-unread),\n.top-thread-list .x > .ask-card-detail')).toEqual(['.org-thread-summary', '.org-thread-unread', '.ask-card-detail'])
   })

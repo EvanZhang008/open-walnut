@@ -9,10 +9,13 @@
    down to a floor of about three lines (SessionActionStrip floorWords, set inline as min-height),
    the top growing from a third to a half when the floors need it, while the strip's items keep at
    most about 30% of the room (they scroll as one block beyond it), and the stepper, the card's
-   head, its choices, its box and its buttons stay in sight. */
+   head, its choices, its box and its buttons stay in sight. A boxed card's rows a plain one has not
+   (the line that opens it whole, its chips, a title on two lines, its id, a banner) add their own
+   height to that share (--session-top-extra, components/org/top-card-rows.ts): they never take the
+   window of its newest box, and the chat gives up only them (2026-12-06). */
 .session-top {
   flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 8px; min-width: 0;
-  max-height: var(--session-top-room, calc(100% / 3)); min-height: 0;
+  max-height: calc(var(--session-top-room, calc(100% / 3)) + var(--session-top-extra, 0px)); min-height: 0;
 }
 .session-top > .action-needed.is-strip {
   margin: 0; flex: 0 0.2 auto; overflow-y: auto; overscroll-behavior: contain;

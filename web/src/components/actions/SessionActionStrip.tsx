@@ -29,6 +29,7 @@ import { motionMode } from '@/utils/motion';
 import { backingNode } from '@open-walnut/thread-groups';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
 import { TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
+import { floorBoxes, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
@@ -180,15 +181,43 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
       // body and never folds away (snug), or its Show would open nothing (2026-11-27, a 390 px phone:
       // Show on the strip's one line left the top empty, the question nowhere on the page).
       const stripOnly = !el.querySelector(':scope > .top-thread:not(.is-hidden)');
-      for (const [i, level] of ROOM_LEVELS.entries()) {
-        el.style.setProperty('--session-top-room', `${Math.floor(h / level.share)}px`);
-        el.dataset.room = level.room;
-        // Measured while the level shows them (full and snug show every block).
-        floorWords(el, level.floor);
-        el.dataset.share = String(level.share);
-        if (i === ROOM_LEVELS.length - 1 || (stripOnly && level.room === 'full' && level.share === 2)) break;
-        if (level.room === 'min' ? el.offsetHeight <= h * MIN_SHARE : el.scrollHeight <= el.clientHeight + 1) break;
-      }
+      // The levels from `from` on, each tried until the top holds its card; `grow`: the boxed card's rows
+      // a plain one has not add their height to the level's share (top-card-rows.ts), never past
+      // MIN_SHARE of the body, the most any level takes; the rows a level hides count nothing. Answers
+      // the level it stopped at and the rows measured at its first step.
+      const levels = (grow: boolean, from = 0): { at: number; rows: number } => {
+        let rows0 = -1;
+        let at = from;
+        for (; at < ROOM_LEVELS.length; at++) {
+          const level = ROOM_LEVELS[at]!;
+          const room = Math.floor(h / level.share);
+          el.style.setProperty('--session-top-room', `${room}px`);
+          el.dataset.room = level.room;
+          // Measured while the level shows them (full and snug show every block).
+          floorWords(el, level.floor);
+          // The boxes of a boxed card keep two lines of their newest answer (top-card-rows.ts
+          // floorBoxes), measured at this level.
+          floorBoxes(el);
+          const rows = grow || rows0 < 0 ? optionalRowsHeight(el) : 0;
+          if (rows0 < 0) rows0 = rows;
+          el.style.setProperty('--session-top-extra', `${grow ? Math.min(rows, Math.max(0, Math.floor(h * MIN_SHARE) - room)) : 0}px`);
+          el.dataset.share = String(level.share);
+          if (at === ROOM_LEVELS.length - 1 || (stripOnly && level.room === 'full' && level.share === 2)) break;
+          if (level.room === 'min' ? el.offsetHeight <= h * MIN_SHARE : el.scrollHeight <= el.clientHeight + 1) break;
+        }
+        return { at, rows: Math.max(0, rows0) };
+      };
+      // The levels as they always were: the level a card stands at with its rows inside its share.
+      const plain = levels(false);
+      // No optional row (a plain card, or no boxed card): that is all, one pass.
+      if (plain.rows === 0) return;
+      // A boxed card with optional rows: that level's share (a half at most, the room a card that
+      // spills there gets) grown by its rows, so they never take its newest box's window; unless the
+      // level without them shows more of that box. Neither less than a plain card, nor less than before
+      // (2026-12-06).
+      const before = newestBoxShown(el) ?? 0;
+      levels(true, Math.min(plain.at, 1));
+      if ((newestBoxShown(el) ?? 0) < before) levels(false, plain.at);
     };
     fit();
     let frame = 0;

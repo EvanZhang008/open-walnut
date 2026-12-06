@@ -54,6 +54,13 @@
 
 /* The card above a chat keeps its one bounded room (top-thread.css): the stack gives way there, as its entries did. */
 .top-thread-list > .org-thread > .org-thread-boxes-ground { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
+/* There the block's end fades while more is below, as the folded description's does
+   (thread-reply-card.css), never more than a third of a short window (its newest answer is brought to
+   the window's top: thread-card-boxes-sight.ts). */
+.top-thread-list > .org-thread > .org-thread-boxes-ground[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - min(2.4em, 33%)), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - min(2.4em, 33%)), transparent);
+}
 
 /* The one unread dot (globals.css .task-unread-dot) after the Earlier row's count and after the head line
    of an entry in it he has not read: centred on the line's text, a small gap before it. */
