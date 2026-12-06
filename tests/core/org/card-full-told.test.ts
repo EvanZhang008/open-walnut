@@ -179,7 +179,7 @@ describe('a card\'s tellings are kept with the card', () => {
       expect(handlers.length, file).toBeGreaterThan(0)
       for (const l of handlers) expect(l, file).toMatch(/, route\(async/)
     }
-    expect(await fs.readFile(new URL('../../../src/web/routes/org-threads-v1.ts', import.meta.url), 'utf8')).toMatch(/res\.json = \(body: unknown\) => json\(withoutFullTold\(body\)\)/)
+    expect(await fs.readFile(new URL('../../../src/web/routes/org-threads-v1.ts', import.meta.url), 'utf8')).toMatch(/res\.json = \(body: unknown\) => json\(drawn \? drawnBody\(withoutFullTold\(body\)\) : withoutFullTold\(body\)\)/)
   })
 
   it('the stored record is read strictly: a broken one is dropped, a good one survives a read from disk', () => {

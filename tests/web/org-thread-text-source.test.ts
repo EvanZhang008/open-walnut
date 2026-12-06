@@ -107,18 +107,17 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
   const src = code('web/src/components/org/thread-card-boxes.tsx')
   const elements = (name: string) => [...src.matchAll(new RegExp(`<${name}\\b([\\s\\S]*?)\\/?>`, 'g'))].map((m) => m[1])
 
-  it('the answer words, the words being written and the earlier summary, each with its writer', () => {
+  it('the answer words and the words being written, each with its writer', () => {
     // A box's answer: its entry's, its opener's or its exchange's writer (sourceOfBox); words being
     // written: their session's answer. A new block must be listed here with its writer.
     const desc = elements('ThreadReplyDescription')
     expect(desc).toHaveLength(2)
     expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(1)
     expect(desc.filter((a) => /source=\{threadAnswerSource\(/.test(a))).toHaveLength(1)
-    // The summary a box's words replaced: the card's summary, written by its node.
-    const agentText = elements('AgentText')
-    expect(agentText).toHaveLength(1)
-    expect(agentText[0]).toMatch(/\{\.\.\.threadSummarySource\(t\)\}/)
-    for (const a of [...desc, ...agentText]) expect(a, 'never the node\'s own task as the writer').not.toMatch(/\btask=|\bowner\b|\bsessionId=/)
+    // The node's earlier update behind Earlier (a summary a newer one replaced): the card's summary, written by its node.
+    expect(src).toMatch(/if \(b\.history\) return threadSummarySource\(t\);/)
+    expect(elements('AgentText')).toHaveLength(0)
+    for (const a of desc) expect(a, 'never the node\'s own task as the writer').not.toMatch(/\btask=|\bowner\b|\bsessionId=/)
     // His words: the card's own Words part, as the old rows draw them.
     expect(src).toMatch(/<Words m=\{m\} \/>/)
     expect(src).not.toMatch(/dangerouslySetInnerHTML/)

@@ -34,6 +34,7 @@ const LISTED: Record<string, string> = {
   'src/core/org/threads-model.ts: next.reply =': 'setReply itself, the one writer',
   'src/core/org/thread-open-tags.ts: t.reply =': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back: the kept whole stays beside it (its digest moves with it)',
   'src/core/org/threads-model.ts: ...patch': 'the store\'s own patch before it is written (a returned decision, the kept earlier result): it reaches setReply',
+  'src/core/org/thread-reply-view.ts: ...t': 'drawnSummary: the copy a client\'s read is sent (the summary without its carried note), never stored',
   'src/core/org/thread-report-ask.ts: ...t': 'a view of a task\'s ask as its thread, read only, never stored',
   'src/core/org/reply-card.ts: ...input': 'a turn\'s input (its reply text), not a thread',
   'src/providers/daemon-connection.ts: kept.reply =': 'a kept call\'s reply promise, not a thread',

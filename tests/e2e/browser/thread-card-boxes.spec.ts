@@ -380,8 +380,22 @@ test('the menu with no chat beside (Threads only): Split out on his box, no menu
   const update = boxesOf(b).filter({ has: page.getByTestId('org-thread-entry-head') }).first()
   await expect(update).toHaveAttribute('data-kind', 'update')
   await expect(update.getByTestId('org-thread-entry-head')).toContainText("'s update")
-  // The summary it replaced stays in the same box, labelled.
-  await expect(update.getByTestId('org-thread-previous')).toContainText('Earlier summary')
+  // The summary it replaced is never in a box (one reply is one thing, point 7): it is the node's
+  // earlier update behind the card's Earlier, counted there, with no Acknowledge and no menu.
+  await expect(b.getByText('Earlier summary')).toHaveCount(0)
+  await expect(b.getByTestId('org-thread-previous')).toHaveCount(0)
+  await expect(update).not.toContainText(EARLIER_NOTE)
+  await expect(b.getByTestId('org-thread-history')).toHaveText('Earlier · 1')
+  await b.getByTestId('org-thread-history').click()
+  const history = b.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry')
+  await expect(history).toHaveCount(1)
+  await expect(history.getByTestId('org-thread-entry-head')).toContainText("'s earlier update")
+  await expect(history).toContainText(EARLIER_NOTE)
+  await expect(history.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await expect(history.getByTestId('org-thread-box-more')).toHaveCount(0)
+  await b.getByTestId('org-thread-history').click()
+  // No boxed card on the page says "Earlier summary".
+  await expect(view.getByTestId('org-thread-boxes').getByText('Earlier summary')).toHaveCount(0)
   // No chat on screen here (review round 2, R2-3): an update box has nothing to offer, so no "...".
   await expect(update.getByTestId('org-thread-box-more')).toHaveCount(0)
   const menu = page.getByTestId('org-thread-box-menu')

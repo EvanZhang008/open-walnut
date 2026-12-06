@@ -116,6 +116,35 @@ export function earlierNoteOf(t: Described): string | undefined {
 }
 
 /**
+ * A thread as a client draws it (2026-12-05, one reply is one thing, point 7): the summary without the
+ * earlier note a write carried into its end, and that note in its own field, `replyEarlier`, tied to
+ * the summary sent (`replyKey`), so a client never draws it inside the summary and never compares it
+ * with an answer. The stored thread keeps writing the note into `reply` (it is the only copy of the
+ * result it replaced: on his data, 110 open cards, none of them said anywhere else on the card), so an
+ * older version reads its own data unchanged; only what the clients are sent changes. A whole kept
+ * beside the stored `reply` stays beside the one sent. A summary that is a note alone (no words above
+ * the head) is sent as stored. Pure.
+ */
+export function drawnSummary<T extends Described>(t: T): T {
+  if (!t.reply) return t;
+  const { head, note } = splitEarlier(t.reply);
+  if (!note || !head) return t;
+  const out: T = { ...t, reply: head, replyEarlier: earlierNoteOf(t) ?? note, replyKey: replyKeyOf(head) };
+  if (out.replyWhole !== undefined && !besideReply(t)) delete out.replyWhole;
+  return out;
+}
+
+/**
+ * `reply` with its earlier note inside it, as the card without the reply option draws it: the stored
+ * text, or a client's read of it (drawnSummary) put back together. Pure.
+ */
+export function replyWithNote(t: Described): string {
+  const reply = t.reply?.trim() ?? '';
+  const note = splitEarlier(reply).note ? undefined : earlierNoteOf(t);
+  return note && reply ? `${reply}\n\n${earlierHeadFor(reply, note)} ${note}` : reply;
+}
+
+/**
  * The exchange whose answer the stored description is (answerIsDescription: the same words, or the
  * part of a reply the answer holds whole), the newest such, under ANY message of his (answers are not
  * filed in the order of his messages: 2026-12-05, a summary that was the answer of the second of three

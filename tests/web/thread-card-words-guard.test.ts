@@ -278,14 +278,13 @@ describe('thread card words', () => {
     for (const file of walkTsx(WEB)) {
       const src = read(file)
       if (file.endsWith('thread-reply-card.tsx') || !tags(src, 'ThreadReplyDescription').length) continue
-      // A card drawn as boxes (threads_card_boxes, the approved design of 2026-12-05): every word shows,
-      // nothing folds, so the summary a box replaced stays whole in the same box, labelled, above its footer.
+      // A card drawn as boxes (threads_card_boxes, the approved design of 2026-12-05): a box draws his
+      // messages, one answer, its keys and its time line; the summary a newer one replaced is the node's
+      // earlier update behind the card's Earlier (2026-12-05, one reply is one thing, point 7), never in a box.
       if (file.endsWith('thread-card-boxes.tsx')) {
         expect(src).not.toMatch(/<PreviousSummary\b|<DisclosureButton[^>]*>\s*Previous summary/)
-        const earlier = src.indexOf('data-testid="org-thread-previous"')
-        expect(earlier, 'a box draws the summary it replaced').toBeGreaterThan(0)
-        expect(src.slice(earlier, earlier + 400)).toMatch(/>Earlier summary\{/)
-        expect(earlier, 'above the box footer').toBeLessThan(src.indexOf('className="org-thread-entry-meta"', earlier))
+        expect(src).not.toMatch(/org-thread-previous|Earlier summary/)
+        expect(src).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
         continue
       }
       expect(src, `${path.relative(WEB, file)} mounts the reply box without the previous summary`).toMatch(/<PreviousSummary\b/)

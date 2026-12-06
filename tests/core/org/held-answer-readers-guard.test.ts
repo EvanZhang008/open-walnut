@@ -103,6 +103,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
   'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
   'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
+  'web/src/components/org/thread-card-boxes-model.ts > historyOf': 'whether an answer there already says the earlier note: holding words that say it say it too',
   'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',
 }
 

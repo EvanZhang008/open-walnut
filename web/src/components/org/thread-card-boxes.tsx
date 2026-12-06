@@ -12,7 +12,9 @@
  * its own Acknowledge (a real answer he has not acknowledged) and its "..." menu (Show in chat, Split
  * out). No number, no "You asked", no "Follow up" tag, no "Still waiting" row, nothing folded and
  * nothing scrolling inside. Under the boxes one "Earlier · N" row opens the boxes he acknowledged,
- * white, with their menu and no Acknowledge; opening it marks nothing read.
+ * white, with their menu and no Acknowledge; opening it marks nothing read. A summary a newer one
+ * replaced is one entry there too ("<name>'s earlier update"), never inside a box: a box draws his
+ * messages, one answer, its keys and its time line only (tests/web/thread-card-box-parts-guard.test.ts).
  *
  * Each box carries what the close motion reads (leave-motion-parts.ts ENTRY_ROWS: `data-entry` and
  * `data-ack-id`, the id its Acknowledge sends), so a box he acknowledges leaves as a card does.
@@ -30,7 +32,6 @@ import type { Task } from '@open-walnut/core';
 import { readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
-import { AgentText } from '@/components/common/AgentText';
 import { fullTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -87,6 +88,8 @@ function Bubble({ m, onShow }: { m: OrgThreadMessage; onShow: ((m: OrgThreadMess
 }
 
 function sourceOfBox(b: Box, t: OrgThread) {
+  // The node's earlier update: the card's summary, written by its node.
+  if (b.history) return threadSummarySource(t);
   if (b.entry) return sourceOf(b.entry, t);
   if (b.kind === 'opener' && t.opener) return threadOpenerSource(t.opener);
   if (b.exchange?.answer) return threadAnswerSource(b.exchange.answer);
@@ -95,6 +98,8 @@ function sourceOfBox(b: Box, t: OrgThread) {
 
 /** The quiet head of a box of the node's own words. */
 function labelOf(b: Box, t: OrgThread, name: string): string | null {
+  // A summary a newer one replaced, behind Earlier (thread-card-boxes-model.ts historyOf).
+  if (b.history) return `${name}'s earlier update`;
   if (b.kind === 'update') return `${name}'s update`;
   if (b.kind === 'opener' && t.opener) return `${name} opened this · ${fromLabel(t.opener)}`;
   if (b.kind === 'decision' && !b.messages.length) return `${name} asks`;
@@ -141,12 +146,6 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
       ) : b.text ? <ThreadReplyDescription text={b.text} source={sourceOfBox(b, t)} /> : null}
       {choices}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
-      {b.earlierSummary && (
-        <div className="org-thread-box-earlier" data-testid="org-thread-previous">
-          <div className="org-thread-box-label">Earlier summary{b.earlierSummary.at ? ` · ${clock(b.earlierSummary.at, now)}` : ''}</div>
-          <div className="org-thread-earlier" data-testid="org-thread-previous-text"><AgentText text={b.earlierSummary.text} compact shortLinks {...threadSummarySource(t)} /></div>
-        </div>
-      )}
       {b.kind !== 'decision' && (
         <div className="org-thread-entry-meta">
           <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
@@ -155,7 +154,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
           </span>
           <span className="org-thread-box-end">
             {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
-            {(beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
+            {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
           </span>
         </div>
       )}

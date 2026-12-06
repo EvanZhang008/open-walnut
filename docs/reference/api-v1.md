@@ -1882,6 +1882,13 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   draw it once, in that answer's box, read when that answer is read. A read with `answer_max`
   never cuts that answer (holding words included), so a client that compares texts still finds it.
   An older client ignores the field.
+  2026-12-06, the same experiment: a client's read (no `x-walnut-caller-sid`) of these routes sends
+  `reply` without the earlier note a write carried into its end ("**Earlier on this card:** ...")
+  and that note in `replyEarlier`, with `replyKey` the digest of the `reply` sent
+  (`src/core/org/thread-reply-view.ts` drawnSummary). Draw it as the node's earlier update behind
+  the card's Earlier, never inside the summary nor compared with an answer. The stored text is
+  unchanged: an agent's read and every read with the experiment off still carry the note in `reply`.
+  An older client that reads `replyEarlier` beside `reply` (by `replyKey`) still shows it.
   Additive, 2026-12-03 (the same experiment): a thread may carry `titleTaken`, when a session's own
   title was taken (later titles from a session are not written; `PATCH` answers `title_kept` with
   why, beside the thread). A message may carry `readsNothing: true`: a follow-up of his that is no

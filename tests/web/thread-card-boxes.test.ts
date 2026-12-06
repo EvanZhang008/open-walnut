@@ -15,6 +15,7 @@ import { boxesOfCard, cardBoxesOf, liveSlotOf } from '../../web/src/components/o
 import { answeredByLive, liveCardsOf } from '../../web/src/components/org/card-stream-model'
 import { LiveStore } from '../../web/src/components/org/card-stream'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
+import { drawnSummary } from '../../src/core/org/thread-reply-view'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -95,22 +96,39 @@ describe('the boxes of a card', () => {
     expect(boxes(t).open[0].handedTo).toEqual(['task-shed-1'])
   })
 
-  it('an update of the node\'s own is a box with its own Acknowledge, and the summary it replaced stays in it', () => {
+  it('an update of the node\'s own is a box with its own Acknowledge; the summary it replaced is the node\'s earlier update behind Earlier, never in a box', () => {
     const older = 'Looked at the gates; the order comes next.'
     const entries = [
       { key: 'description', kind: 'description' as const, text: 'The hinges are ordered for Thursday.', at: at(5), described: true as const, earlier: older },
     ]
-    const b = cardBoxesOf({ exchanges: [], entries, waiting: [], shared: new Set(), decision: false, closed: false })
+    const b = cardBoxesOf({ exchanges: [], entries, waiting: [], shared: new Set(), decision: false, closed: false, history: [{ key: 'earlier-note', text: older }] })
     expect(b.open).toHaveLength(1)
-    expect(b.open[0]).toMatchObject({ kind: 'update', key: 'description', ackId: 'description', messages: [], ack: { id: 'description', at: at(5) }, earlierSummary: { text: older } })
-    // The description older than the newest answer goes with that answer as its earlier summary.
+    expect(b.open[0]).toMatchObject({ kind: 'update', key: 'description', ackId: 'description', messages: [], ack: { id: 'description', at: at(5) } })
+    expect(b.open[0]).not.toHaveProperty('earlierSummary')
+    expect(b.earlier.map((x) => [x.key, x.kind, x.history, x.text, x.ack])).toEqual([['earlier-note', 'update', true, older, null]])
+    // The description older than the newest answer: the answer is its box, the description the earlier update behind Earlier, with its time.
     const t: T = {
       state: 'answered', reply: older, replyAt: at(30),
       messages: [msg('tm-0000000000e1', 31, 'Is the order in?', { text: 'The hinges are ordered.', minAgo: 20 })],
     }
-    const [ans] = boxes(t).open
-    expect(ans.kind).toBe('answer')
-    expect(ans.earlierSummary).toEqual({ text: older, at: at(30) })
+    const got = boxes(t)
+    expect(got.open.map((x) => x.kind)).toEqual(['answer'])
+    expect(got.earlier.filter((x) => x.history).map((x) => [x.text, x.at])).toEqual([[older, at(30)]])
+  })
+
+  it('the earlier note a write carried with the summary is one entry behind Earlier, after the folded exchanges, from its own field or the summary\'s end', () => {
+    const NOTE = 'The first plan put the beds along the fence.'
+    const read = msg('tm-0000000000e2', 40, 'Where do the beds go?', { text: 'By the shed now.', minAgo: 35 })
+    const stored: T = { state: 'answered', reply: `By the shed now.\n\n**Earlier on this card:** ${NOTE}`, replyAt: at(35), replyIs: 'reply', reactedAt: at(1), messages: [{ ...read, readAt: at(2) }] } as T
+    for (const t of [stored, drawnSummary(stored)]) {
+      const b = boxes(t)
+      expect(b.open).toEqual([])
+      expect(b.earlier.map((x) => [x.key, x.history ?? false])).toEqual([['tm-0000000000e2', false], ['earlier-note', true]])
+      expect(b.earlier[1]).toMatchObject({ text: NOTE, ack: null, messages: [] })
+    }
+    // Said already by an answer there: no second copy.
+    const said: T = { ...stored, messages: [{ ...read, readAt: at(2), answer: { ...read.answer!, text: `By the shed now. ${NOTE}` } }] } as T
+    expect(boxes(said).earlier.filter((x) => x.history)).toEqual([])
   })
 
   it('a description he read that no exchange answered goes behind Earlier as an update', () => {
@@ -129,8 +147,8 @@ describe('the boxes of a card', () => {
     expect(b.decision).toMatchObject({ kind: 'decision', ack: null, text: 'Paint the fence this weekend or next?', messages: [] })
     expect(b.open.map((x) => [x.key, x.kind])).toEqual([['tm-0000000000f1', 'answer']])
     expect(b.open[0].ack).not.toBeNull()
-    // The question is in its own box, never again as the answer's earlier summary.
-    expect(b.open[0].earlierSummary).toBeUndefined()
+    // The question is in its own box, never again as an earlier update.
+    expect(b.earlier.filter((x) => x.history)).toEqual([])
     // The node's reply that asks it, as the answer to his message: that box is the decision, no Acknowledge.
     const asks: T = { state: 'needs', reply: 'Which green, dark or light?', replyAt: at(5), replyIs: 'reply', messages: [msg('tm-0000000000f2', 6, 'Paint the fence', { text: 'Which green, dark or light?', minAgo: 5 })] }
     const d = boxes(asks, true)

@@ -64,7 +64,8 @@ import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { cardMessages, cardView, exchangesOf, listedForHim, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
-import { summaryHost } from '../../core/org/thread-reply-view.js'
+import { drawnSummary, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
+import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
 import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
@@ -100,7 +101,12 @@ export function route(fn: (req: Request, res: Response) => Promise<void>) {
     // A card's `fullTold` (card-full-told.ts) is Walnut's own bookkeeping: no read carries it, the
     // phone's, the web's and an agent's thread_get and thread_list alike.
     const json = res.json.bind(res)
-    res.json = (body: unknown) => json(withoutFullTold(body))
+    // A client's read (the web, the phone: no caller session) gets each thread as it is drawn while
+    // threads_reply_is_card is in force (drawnSummary: the summary without its carried earlier note,
+    // the note in its own field); an agent's thread_get and thread_list keep the stored text, and so
+    // does every read with the switch off (its cards draw the note inside the summary).
+    const drawn = !header(req, 'x-walnut-caller-sid') && replyIsCardNow()
+    res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))
     withCallerAnswerBy(req.headers, () => fn(req, res)).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (err instanceof ThreadError) return sendError(res, err.status, err.code, err.message)
@@ -108,6 +114,17 @@ export function route(fn: (req: Request, res: Response) => Promise<void>) {
       sendError(res, 500, 'internal', err instanceof Error ? err.message : String(err))
     })
   }
+}
+
+/** A read's `thread` and each of its `threads` as a client draws them (drawnSummary). Copies only what changes. */
+function drawnBody(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body
+  const b = body as { thread?: unknown; threads?: unknown }
+  const one = (t: unknown) => (t && typeof t === 'object' && typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t)
+  const thread = one(b.thread)
+  const threads = Array.isArray(b.threads) ? b.threads.map(one) : b.threads
+  if (thread === b.thread && (threads === b.threads || (threads as unknown[]).every((t, i) => t === (b.threads as unknown[])[i]))) return body
+  return { ...b, ...(b.thread !== undefined ? { thread } : {}), ...(b.threads !== undefined ? { threads } : {}) }
 }
 
 /** A task's lines as threads, only under the experiment task_threads and for a task that is no Org node (an Org node's lines stay its chat's). */
@@ -181,7 +198,6 @@ async function callerTurn(req: Request, task: Task, by: ThreadWriter): Promise<R
   if (!sid || by !== `task:${task.id}`) return undefined
   const { replyTurnOf } = await import('../../core/org/reply-card.js')
   // threads_reply_is_card: after a restart the turn starts at the session record's read mark (reply-turn-read.ts).
-  const { replyIsCardNow } = await import('../../core/org/reply-is-card-switch.js')
   const rec = replyIsCardNow() ? await (await import('../../core/session-tracker.js')).getSessionByClaudeId(sid).catch(() => null) : undefined
   // His messages still in its queue are named on it: this turn never read them (core/org/reply-queued.ts fenceTurn).
   return (await import('../../core/org/reply-queued.js')).fencedTurn(replyTurnOf(sid, task, Date.now(), rec), task.id)

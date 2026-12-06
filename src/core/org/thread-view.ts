@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription, summaryHost } from './thread-reply-view.js';
+import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { asksAnswer, heldOpen, holdReplaced, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
@@ -446,7 +446,8 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     // A stored description that is an answer there names that answer (summaryHost): one thing, drawn once.
     summary = { text: described.text, by: 'node', whole: true, ...at, ...(described.exchange ? { exchange: described.exchange } : {}), ...(earlier ? { earlier } : {}), ...(summaryBehindHim(t) ? { stale: true } : {}) };
   }
-  else if (t.reply?.trim()) summary = { text: t.reply.trim(), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
+  // Without the reply option the summary is drawn with its earlier note inside it, as stored (a client's read sends the note apart: drawnSummary).
+  else if (t.reply?.trim()) summary = { text: replyWithNote(t), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
   else {
     // The newest of the node's own words on the thread, never one reply shared with another thread.
     const said = exchanges.filter((x) => (x.answer || x.opener) && !x.messages.some((m) => shared.has(m.id)));

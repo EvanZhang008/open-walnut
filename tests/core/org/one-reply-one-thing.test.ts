@@ -21,7 +21,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cardView, changedForHimAt, exchangesOf, hasThreadNews, heldOpen, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
-import { summaryHost } from '../../../src/core/org/thread-reply-view.js'
+import { descriptionOf, drawnSummary, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AckSeen } from '../../../src/core/org/thread-answer-ack.js'
 import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
 import { putsInSight } from '../../../src/core/org/card-full.js'
@@ -130,6 +130,29 @@ describe('a summary that is an answer plus the earlier note a write carried into
     expect(card.summary.exchange?.messages[0]?.id).toBe('tm-c1')
     expect(card.summary.text).toContain(NOTE)
   })
+  it('a client is sent the summary without the note, the note in its own field; a whole kept beside stays beside; a note alone is sent as stored', () => {
+    const t = { ...carried(), replyWhole: `${PAGE} ${HOW}` } as T & { replyWhole: string; replyKey?: string }
+    t.replyKey = replyKeyOf(t.reply)
+    const d = drawnSummary(t)
+    expect(d.reply).toBe(PAGE)
+    expect(d.replyEarlier).toBe(NOTE)
+    expect(d.replyKey).toBe(replyKeyOf(PAGE))
+    expect(descriptionOf(d)).toBe(`${PAGE} ${HOW}`)
+    // The same card read from what the client got: drawn once, the note still on it.
+    const plain = drawnSummary(carried())
+    expect(summaryHost(plain, exchangesOf(plain))?.messages[0]?.id).toBe('tm-c1')
+    expect(cardView(plain, new Set(), { reply: true }).entries?.[0]?.earlier).toBe(NOTE)
+    // The card without the reply option draws the note inside the summary, as stored, from either form.
+    expect(cardView(plain, new Set()).summary.text).toBe(carried().reply)
+    expect(cardView(carried(), new Set()).summary.text).toBe(carried().reply)
+    // A whole written beside another reply is not sent as if beside this one.
+    expect(drawnSummary({ ...t, replyKey: 'ffffffff' })).not.toHaveProperty('replyWhole')
+    // Nothing above the head: no summary words to send apart from it, so as stored.
+    const alone = { ...carried(), reply: `**Earlier on this card:** ${NOTE}` }
+    expect(drawnSummary(alone)).toBe(alone)
+    expect(drawnSummary({ ...carried(), reply: PAGE })).toMatchObject({ reply: PAGE })
+  })
+
   it('read once: when he read that answer, the summary with its note is read and the card leaves', () => {
     const t = carried('2026-12-05T10:07:00.000Z')
     expect(summaryUnread(t)).toBe(false)

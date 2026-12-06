@@ -23,6 +23,8 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { replyKeyOf } from '../../src/core/org/thread-reply-view.js'
+import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 
 let base = ''
 let leadId = ''
@@ -30,6 +32,7 @@ const HOUR = 3600_000
 const T0 = Date.now()
 const iso = (msAgo: number) => new Date(T0 - msAgo).toISOString()
 const FENCE = `The north fence is done: ${'every post is set in gravel and the wire is tight along the whole row. '.repeat(8).trim()}`
+const NOTE = 'The first plan put the gate on the east side.'
 const HOLD = `Still looking at the gate hinges: ${'the old ones are rusted through and I am checking which size the farm shop has in stock. '.repeat(4).trim()}`
 
 type Row = OrgThread & { shown: boolean; reply_of?: string; messages: Array<{ id: string; answer?: { text: string; clipped?: true } }> }
@@ -50,6 +53,11 @@ function fixture(): OrgThread[] {
       reply: HOLD, replyAt: iso(HOUR), createdAt: iso(3 * HOUR), updatedAt: iso(HOUR), by: 'task:lead',
       messages: [{ id: 'tm-b0000201', at: iso(2 * HOUR), text: 'Which hinges for the gate?', via: 'chat', readAt: iso(30 * 60_000), answer: { text: HOLD, at: iso(HOUR), part: true, interim: true } }],
     },
+    {
+      id: 'th-b00003', title: 'The gate side', titled: true, state: 'answered', replyIs: 'reply',
+      reply: `The gate goes on the west side.\n\n**Earlier on this card:** ${NOTE}`, replyAt: iso(HOUR), createdAt: iso(3 * HOUR), updatedAt: iso(HOUR), by: 'task:lead',
+      messages: [{ id: 'tm-b0000301', at: iso(2 * HOUR), text: 'Which side for the gate?', via: 'chat', answer: { text: 'The gate goes on the west side.', at: iso(HOUR), part: true } }],
+    },
   ] as OrgThread[]
 }
 
@@ -63,6 +71,13 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => { await stopServer() })
+
+/** threads_reply_is_card in force, or not (with the card lines and one matter it needs). */
+async function switches(on: boolean): Promise<void> {
+  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_is_card: on, threads_reply_tag: on, threads_one_matter: on } }) })
+  expect(put.status).toBe(200)
+  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(on) }, { timeout: 5000 })
+}
 
 describe('the summary and the answer it is are one entry, for every client', () => {
   it('the cut list read keeps that answer whole and names it (reply_of); holding words too', async () => {
@@ -84,6 +99,27 @@ describe('the summary and the answer it is are one entry, for every client', () 
     expect(threads.find((t) => t.id === 'th-b00001')!.reply_of).toBe('tm-b0000101')
     const one = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00001`)).json()) as { thread: Row }
     expect(one.thread.reply_of).toBe('tm-b0000101')
+  })
+
+  it('a client\'s read sends the summary without its carried earlier note, the note in its own field; an agent\'s read, and every read with the switch off, keep the stored text', async () => {
+    type Drawn = Row & { reply?: string; replyEarlier?: string; replyKey?: string }
+    const list = async () => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1`)).json()) as { threads: Drawn[] }).threads.find((t) => t.id === 'th-b00003')!
+    // The switch off: as stored, the note inside the summary (the card without the reply option draws it there).
+    expect((await list()).reply).toContain(NOTE)
+    await switches(true)
+    const { threads } = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1&answer_max=40`)).json()) as { threads: Drawn[] }
+    const gate = threads.find((t) => t.id === 'th-b00003')!
+    expect(gate.reply).toBe('The gate goes on the west side.')
+    expect(gate.replyEarlier).toBe(NOTE)
+    expect(gate.replyKey).toBe(replyKeyOf(gate.reply))
+    expect(gate.reply_of).toBe('tm-b0000301')
+    const one = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`)).json()) as { thread: Drawn }
+    expect(one.thread).toMatchObject({ reply: 'The gate goes on the west side.', replyEarlier: NOTE })
+    const agent = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads`, { headers: { 'x-walnut-caller-sid': 'sid-not-a-session' } })).json()) as { threads?: Drawn[] }
+    const stored = agent.threads?.find((t) => t.id === 'th-b00003')
+    expect(stored?.reply).toContain(NOTE)
+    await switches(false)
+    expect((await list()).reply).toContain(NOTE)
   })
 
   it('a summary that is an answer he read is read: the card is not listed for him', async () => {

@@ -103,7 +103,11 @@
      true,
      false,
      false
-    ]
+    ],
+    "drawn": {
+     "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -200,7 +204,11 @@
      true,
      true,
      true
-    ]
+    ],
+    "drawn": {
+     "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -297,7 +305,11 @@
      true,
      true,
      true
-    ]
+    ],
+    "drawn": {
+     "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -341,7 +353,11 @@
     ],
     "known": [
      false
-    ]
+    ],
+    "drawn": {
+     "reply": "Use the dark green for the gate.",
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -380,7 +396,11 @@
     ],
     "known": [
      true
-    ]
+    ],
+    "drawn": {
+     "reply": "Use the dark green for the gate.",
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -431,7 +451,11 @@
     "known": [
      true,
      true
-    ]
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -482,7 +506,11 @@
     "known": [
      true,
      true
-    ]
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -526,7 +554,11 @@
     ],
     "known": [
      false
-    ]
+    ],
+    "drawn": {
+     "reply": "A summary in words of its own.",
+     "replyEarlier": null
+    }
    }
   },
   {
@@ -565,7 +597,104 @@
     ],
     "known": [
      true
+    ],
+    "drawn": {
+     "reply": "A summary in words of its own.",
+     "replyEarlier": null
+    }
+   }
+  },
+  {
+   "name": "a summary that is the answer plus the earlier note a write carried, unread",
+   "thread": {
+    "id": "th-0000000c0005",
+    "title": "Bed rows",
+    "state": "answered",
+    "createdAt": "2026-12-05T10:00:00.000Z",
+    "updatedAt": "2026-12-05T10:06:00.000Z",
+    "reply": "By the shed now.\n\n**Earlier on this card:** The first plan put the beds along the fence.",
+    "replyAt": "2026-12-05T10:05:00.000Z",
+    "lineReplyAt": "2026-12-05T10:05:00.000Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0051",
+      "at": "2026-12-05T10:00:00.000Z",
+      "text": "where do the beds go?",
+      "via": "chat",
+      "answer": {
+       "text": "By the shed now.",
+       "at": "2026-12-05T10:06:00.000Z",
+       "part": true
+      }
+     }
     ]
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0051",
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-0000000c0051",
+      "ackId": "tm-0000000c0051"
+     }
+    ],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     false
+    ],
+    "drawn": {
+     "reply": "By the shed now.",
+     "replyEarlier": "The first plan put the beds along the fence."
+    }
+   }
+  },
+  {
+   "name": "a summary that is the answer plus the earlier note a write carried, read",
+   "thread": {
+    "id": "th-0000000c0005",
+    "title": "Bed rows",
+    "state": "answered",
+    "createdAt": "2026-12-05T10:00:00.000Z",
+    "updatedAt": "2026-12-05T10:06:00.000Z",
+    "reply": "By the shed now.\n\n**Earlier on this card:** The first plan put the beds along the fence.",
+    "replyAt": "2026-12-05T10:05:00.000Z",
+    "lineReplyAt": "2026-12-05T10:05:00.000Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0051",
+      "at": "2026-12-05T10:00:00.000Z",
+      "text": "where do the beds go?",
+      "via": "chat",
+      "answer": {
+       "text": "By the shed now.",
+       "at": "2026-12-05T10:06:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T10:07:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0051",
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "By the shed now.",
+     "replyEarlier": "The first plan put the beds along the fence."
+    }
    }
   }
  ]

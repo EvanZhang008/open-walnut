@@ -25,6 +25,7 @@ import { truncatePreview } from '../human-inbox/preview.js'
 import { DECISION_QUIET_MS } from '../human-inbox/away-thread.js'
 import type { LetterRecord } from '../human-inbox/types.js'
 import type { OrgThread } from '../org/threads-model.js'
+import { splitEarlier } from '../org/thread-reply-view.js'
 import type { AwayState } from '../org/user-away.js'
 import type { PushTokenEntry, Task } from '../types.js'
 import { deliverPush } from './deliver.js'
@@ -42,7 +43,8 @@ export function threadPushContent(thread: Pick<OrgThread, 'id' | 'title' | 'ask'
   const url = node.org_role ? `/org?node=${encodeURIComponent(nodeKey)}` : `/tasks/${encodeURIComponent(node.id)}?view=threads`
   return {
     title: thread.title.slice(0, TITLE_MAX),
-    body: truncatePreview(thread.ask?.trim() || thread.reply?.trim() || '') || 'Waiting on your answer',
+    // The summary without the earlier note a write carried into its end (thread-reply-view.ts splitEarlier).
+    body: truncatePreview(thread.ask?.trim() || splitEarlier(thread.reply ?? '').head || '') || 'Waiting on your answer',
     data: {
       type: THREAD_PUSH_TYPE,
       taskId: node.id,

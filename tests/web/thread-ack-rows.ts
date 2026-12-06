@@ -133,7 +133,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-live-writing': card('"Writing" while those words come'),
     ThreadReplyDescription: card('a box\'s answer, whole'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
-    'org-thread-previous': card('the summary a box\'s words replaced'),
     'div.org-thread-entry-meta': card('a box\'s last line (none on a decision): when, its Acknowledge and its "..."'),
     'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
     CardBoxMenu: card('a box\'s "...": by the chat beside and what splits out, never by an acknowledge (its menu is a portal, not a row)'),

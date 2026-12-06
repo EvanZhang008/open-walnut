@@ -44,7 +44,6 @@
 .org-thread-box-handed { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .org-thread-box-handed .org-thread-entry-handed .org-thread-task { margin-left: 6px; }
 /* The summary this box's words replaced, in the same box. */
-.org-thread-box-earlier { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px solid var(--border); }
 
 /* The decision on a card waiting on him: its choices under its words. */
 .org-thread-box.is-decision .org-thread-box-choices { margin-top: 2px; }
