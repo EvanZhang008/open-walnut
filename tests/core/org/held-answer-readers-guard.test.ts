@@ -102,6 +102,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-open-tags.ts > cleanMessage': 'the stored words of an answer, a raw opening tag taken off on read',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
+  'src/core/org/turn-queued.ts > hasOpenAsk': 'whether a queue can hold one of the thread\'s messages back: one with any answer, holding words included, was taken by the CLI',
   'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
   'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
   'web/src/components/org/thread-card-boxes-model.ts > historyOf': 'whether an answer there already says the earlier note: holding words that say it say it too',

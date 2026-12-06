@@ -108,6 +108,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-queued.ts > fencedTurn': 'a turn fenced with the session\'s queue as it is now',
     'src/core/org/reply-card.ts > applyReplyCards': 'what the turn\'s end saw: its lines, its parts and its read mark',
     'src/core/sessions/status-thread-question.ts > threadQuestionFor': 'the status question\'s fence for each thread',
+    'src/core/org/turn-queued.ts > queuedOnThreads': 'the live card\'s list of his messages still waiting per session, which the web skips (answeredByLive)',
   },
   fenceTurn: {
     'src/core/org/reply-card-stop.ts > check': 'the trial merge\'s turn',
@@ -123,6 +124,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-card.ts > sawMessage': 'the one predicate every card-line pairing reads',
     'src/core/org/reply-queued.ts > fenceTurn': 'the turn\'s fence names the messages it says, inside the turn\'s window',
     'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message the session read, per message',
+    'src/core/org/turn-queued.ts > queuedOnThreads': 'which of a thread\'s messages still wait in the queue, per message, for the live card',
   },
   // Whether the CLI took his message's row: the fence's own placement, never a second reading of the queue.
   queueFateOf: {

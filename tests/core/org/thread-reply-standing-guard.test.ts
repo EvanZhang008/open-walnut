@@ -45,6 +45,7 @@ const OWN_ANSWER_READERS: Record<string, string> = {
   'src/core/org/thread-one-reply.ts': 'one reply as one card: every message carries the same filed answer, none read yet; a summary is no filed answer, nor holding words the node still owes (heldOpen)',
   'src/core/org/thread-answer-ack.ts': 'a stale press closes no card the card still waits on with no answer at all: its `waiting` exchanges, which cardView built through the rule',
   'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict); holding words are a part, which the chat\'s whole reply never replaces',
+  'src/core/org/turn-queued.ts': 'whether a thread may hold a message still in a session\'s queue (a filed answer, holding words included, means the CLI took it), so the queues are read at all; not the verdict',
 }
 
 /**

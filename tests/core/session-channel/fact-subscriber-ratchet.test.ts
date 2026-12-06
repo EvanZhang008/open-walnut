@@ -23,6 +23,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/session-hooks/dispatcher.ts': 'session hooks: the leader runs its hooks on the forwarded turn ends',
   'src/core/user-status-sync.ts': "the user's status: derived on the leader from the forwarded facts",
   'src/core/push-notification.ts': 'push: the leader tells the phone',
+  'src/core/org/turn-queued.ts': 'the live card: a queue row of a host\'s session moved, so the leader\'s pages read the threads again; it judges nothing',
   'src/core/org/thread-answers.ts': 'org threads: the leader keeps the threads',
   'src/core/org/thread-reply.ts': 'org threads: the leader keeps the threads',
   'src/core/org/thread-audit.ts': "org threads: the thread check's notes on their way are kept on the leader (a delivered row ends its review)",
@@ -183,6 +184,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/sessions/thread-takeaway.ts': 'merges',
   'src/core/sessions/thread-title.ts': 'merges',
   'src/core/stt/learn-from-sends.ts': 'merges',
+  // A page reads the threads again, and the queue as it is then: the same late as fresh.
+  'src/core/org/turn-queued.ts': 'merges',
 }
 
 const LATE_PROOF: Partial<Record<LateRule, RegExp>> = {
