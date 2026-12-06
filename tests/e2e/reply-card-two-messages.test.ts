@@ -8,7 +8,9 @@
  * its own, and the turn's Stop check named it; the turn's second message answered it, above a line
  * for the first thread and a merge line that took the second thread in. Walnut read the last message
  * only: the first message's answer was never filed, and the second message's words went under both
- * questions. Here the same order with invented garden data.
+ * questions. Here the same order with invented garden data. Since 2026-12-06 the card itself holds
+ * both messages' words for the thread, in order (lib/card-turn.ts joinTurnWords), while each question
+ * keeps the answer of the message that answered it.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -64,6 +66,8 @@ describe('one turn, two messages for one thread: each question gets the message 
     }, { timeout: 10_000, interval: 200 })
     const t = of((await readThreads(flow.taskId)).threads, bed)!
     expect(t.messages[1].mergedFrom).toBe(hose)
-    expect(descriptionOf(t)).toBe(HOSE)
+    // The card shows what the turn said on the thread, both messages in order (lib/card-turn.ts
+    // joinTurnWords, 2026-12-06); each question above keeps its own message's answer.
+    expect(descriptionOf(t)).toBe(`${BED}\n\n${HOSE}`)
   }, 90_000)
 })

@@ -7,8 +7,10 @@
  * placement line alone gave another thread's words to that card (review round 1, M1, M2).
  *
  * One rule, at the turn's end (reply-card.ts applyReplyCards), for EVERY card with no part and no
- * summary of its own: the card takes the part of the NEWEST message of the turn that holds a line
- * for its thread with words above it (the lines as they name threads now: cardsNow). When no
+ * summary of its own: the card takes the turn's words for its thread, every message's line for it
+ * with words above it joined by the turn's rule (lib/card-turn.ts joinTurnWords: a later one added
+ * below a result, in place of holding words or of words it rewrites; the lines as they name threads
+ * now: cardsNow). When no
  * message of the turn holds one, the turn's last message with words gives its whole text only when
  * that message holds no card line at all and no message of the turn holds an opening line
  * (threads_card_stream: the turn is read as one, card-turn.ts, and a fault's words go on no card);
@@ -26,7 +28,7 @@
  * was; a message cut at the record's cap loses its tail, so its line, and its card gets no part too.
  */
 import type { CardTag } from '../../lib/card-tag.js';
-import { readCardTurn, turnOpensCards } from '../../lib/card-turn.js';
+import { readCardTurn, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { replyPartText } from './reply-part.js';
 import { cardsNow } from './reply-card-decision.js';
@@ -50,12 +52,12 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
   const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);
   // threads_card_stream in force (cardStreamNow): a turn with an opening line is never filed whole.
   const lastWhole = at >= 0 && !reads[at].tagged && !(cardStreamNow() && turnOpensCards(reads)) ? wholeText(messages[at]) : '';
+  const byMessage = lines.map((cards) => ({ cards }));
   return cards.map((c) => {
     if (!wordless(c)) return c;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const own = lines[i].find((l) => l.thread === c.thread && replyPartText(l.part));
-      if (own) return { ...c, part: own.part };
-    }
+    // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
+    const words = turnWordsOf(byMessage, c.thread).words;
+    if (replyPartText(words)) return { ...c, part: words };
     return lastWhole ? { ...c, part: lastWhole } : c;
   });
 }

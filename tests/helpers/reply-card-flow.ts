@@ -262,6 +262,15 @@ export async function streamPieces(pieces: readonly string[], rows: QueuedMessag
   for (const delta of pieces) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
 }
 
+/**
+ * A Stop hook that is not Walnut's sends the turn on (its reason reaches the model as a user line, as
+ * Claude Code records it): in the transcript only, between two messages of the same turn; the turn
+ * goes on with its next message (streamMessage) and ends on its result (resultEnds).
+ */
+export async function stopHookContinues(reason: string): Promise<void> {
+  await writeChat([{ type: 'user', text: `Stop hook feedback:\n${reason}` }])
+}
+
 /** A tool call of the turn, between its messages: in the transcript only (the stream's text record has none). */
 export async function toolCall(command: string): Promise<void> {
   await writeChat([{ type: 'assistant', text: command, tool: true }])

@@ -17,14 +17,15 @@
  *  - an opening whose thread has no end line by the turn's end (`last`);
  *  - one thread opened twice in ONE message (the second opening's words and the end line after it
  *    are not read, so the first stays the card: two end lines naming one thread would drop both). An
- *    opening in a LATER message of the turn than its thread's last one starts that thread over
+ *    opening in a LATER message of the turn than its thread's last one starts a new pair for it
  *    (2026-12-05, real use: an interim message before the tool calls, then the final reply): its
- *    words and line are the card, as a later message's line wins for a thread two name, and nothing
- *    is told; left open, it is an opening left open as any other. A later message's line for a
- *    thread an earlier message's pair closed, with no opening before it there (review r5, F1), starts
- *    it over the same way: the words above it in that message, back to the tag before it, are its
- *    card. A later pair, or such a line, with no words keeps the words the thread had and gives only
- *    its state and latest (review r5, F2: reply-card-earlier.ts takes the newest words of the turn);
+ *    words are that message's part, and nothing is told; left open, it is an opening left open as
+ *    any other. A later message's line for a thread an earlier message's pair closed, with no opening
+ *    before it there (review r5, F1), takes the words above it in that message, back to the tag
+ *    before it, as its part the same way. How a message's part joins the earlier ones is the turn's
+ *    rule, never this one's (card-turn.ts joinTurnWords: added below a result, in place of holding
+ *    words or of words it rewrites; 2026-12-06), and a later pair or line with no words gives only
+ *    its state and latest (review r5, F2);
  *  - an opening that names no thread id, or carries other attributes;
  *  - a line of a thread the turn never opened where its words were lost or misplaced (review round
  *    2, L6), named with where they went, so the session can give them again: it stands in the words
@@ -67,6 +68,7 @@ export function openingOf(tag: string): Opening {
 /** What a turn's earlier messages leave open for the next one (readCardTurn). */
 export interface PairCarry {
   /** Each thread opened so far: its words, a chunk per message, and whether its end line took them. */
+  /** `before`: the words of a pair of it an earlier message left open, which only the live card shows until new words come. */
   segs: Array<{ thread: string; chunks: string[]; taken: boolean; before?: string }>;
   /** The thread whose words the text goes on now (-1: none). */
   current: number;
@@ -153,12 +155,13 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       if ('fault' in o) { faults.push(o.fault); c.malformed = true; c.broken = true; return; }
       const prior = c.segs.findIndex((x) => x.thread === o.thread);
       if (prior >= 0 && !openedHere.has(o.thread)) {
-        // Opened in an earlier message of the turn: it starts over here (the live card keeps the words it had until new ones come).
+        // Opened in an earlier message of the turn: a new pair here, its words this message's part (card-turn.ts joins them).
         openedHere.add(o.thread);
         // A second opening in its earlier message no longer drops this message's line (review r5, M1).
         if (c.again.includes(o.thread)) c.again = c.again.filter((t) => t !== o.thread);
-        const had = segText(c.segs[prior]) || c.segs[prior].before;
-        c.segs[prior] = { thread: o.thread, chunks: [], taken: false, ...(had ? { before: had } : {}) };
+        // Its pair left open there: those words are holding words the live card keeps until new ones come (card-stream.ts).
+        const left = c.segs[prior].taken ? '' : segText(c.segs[prior]) || c.segs[prior].before;
+        c.segs[prior] = { thread: o.thread, chunks: [], taken: false, ...(left ? { before: left } : {}) };
         c.current = prior;
         return;
       }
@@ -192,10 +195,9 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     const closed = seg ? undefined : c.segs.find((x) => x.thread === named && x.taken);
     const words = lines.slice(from, s.start).map(bare).join('\n').trim();
     if (closed && !inside && !wasBroken && !openedHere.has(named) && !takenHere.has(named) && words) {
-      // Its pair closed in an earlier message: this line starts it over with the words above it here (F1).
+      // Its pair closed in an earlier message: this line's part is the words above it here (F1; card-turn.ts joins them).
       outside.splice(outAt);
-      const had = segText(closed) || closed.before;
-      Object.assign(closed, { chunks: [words], taken: true, ...(had ? { before: had } : {}) });
+      Object.assign(closed, { chunks: [words], taken: true });
       takenHere.add(named);
       c.justTook = named;
       parts[n] = segText(closed);

@@ -8,7 +8,7 @@
 import { cardSpans, stripCardTags } from './card-tag.js';
 import { segText } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
-import { readCardTurn } from './card-turn.js';
+import { joinTurnWords, readCardTurn, turnPiecesOf } from './card-turn.js';
 
 const HEAD = '<walnut-card';
 
@@ -17,7 +17,8 @@ export interface CardStreamPart { thread: string; words: string; closed: boolean
 
 /**
  * The threads' words of a turn so far, its messages oldest first (card-pairs.ts): each thread
- * opened, with exactly the words its card's part holds once its line comes, and whether it came. A
+ * opened, with exactly the words its card's part holds once its line comes (the turn's rule across
+ * its messages: card-turn.ts joinTurnWords), and whether it came. A
  * tag that has started and not closed at the end ends the text there; the words still being written
  * show no step of a tag. A second opening of a thread, and words after an opening that went wrong,
  * are no card's: never streamed. Pure.
@@ -33,9 +34,16 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   const carry = reads[reads.length - 1]?.carry;
   if (!carry) return [];
   return carry.segs.map((seg, i) => {
-    const words = i === carry.current ? soFar(segText(seg)) : segText(seg);
-    // A thread a later message started over keeps the words it had until the new ones come (card-pairs.ts).
-    return { thread: seg.thread, words: words || seg.before || '', closed: seg.taken };
+    // Its words by the turn's rule (card-turn.ts joinTurnWords): every message's line for it so far,
+    // then, while its line has not come, the words being written, below a result or in place of
+    // holding words; an earlier message's words stay until new ones come.
+    const pieces = turnPiecesOf(reads, seg.thread);
+    if (!seg.taken) {
+      // A pair of it an earlier message left open: holding words, kept until new ones come (card-pairs.ts `before`).
+      if (seg.before) pieces.push({ words: seg.before, held: true });
+      pieces.push({ words: i === carry.current ? soFar(segText(seg)) : segText(seg), held: false });
+    }
+    return { thread: seg.thread, words: joinTurnWords(pieces).words, closed: seg.taken };
   });
 }
 

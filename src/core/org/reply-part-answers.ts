@@ -44,6 +44,7 @@
  * Guard: tests/core/org/reply-part-answers-guard.test.ts.
  */
 import type { CardTag } from '../../lib/card-tag.js';
+import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import { threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { isInterim, mayFillHeld } from './thread-answer-facts.js';
@@ -66,9 +67,10 @@ type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words'>;
 /**
  * Which message of the turn answered each of `ids` (messages of `t`), where a message of the turn
  * merged a thread into `t`; null when none did (then the thread's line speaks for all of them).
- * A message moved in by the merge line of message i (its `mergedFrom`) is answered by the last
- * message from i on, before the next merge into `t`, that holds a line for `t` with words; one that
- * was there already, by the last such message before the first merge. None there: the thread's line.
+ * A message moved in by the merge line of message i (its `mergedFrom`) is answered by the messages
+ * from i on, before the next merge into `t`, that hold a line for `t` with words, joined by the turn's
+ * rule (lib/card-turn.ts joinTurnWords: a later one added below a result), the newest line's state;
+ * one that was there already, by those before the first merge. None there: the thread's line.
  * `blocks`: each message's lines as read, oldest first. Pure.
  */
 function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readonly CardTag[])[], ids: readonly string[]): Map<string, PartLine> | null {
@@ -77,11 +79,20 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
   if (!at.length) return null;
   const speaks = blocks.map((b) => cardsNow(file, b.filter((c) => !c.merge)).find((c) => c.thread === t.id && replyPartText(c.part)));
   const out = new Map<string, PartLine>();
+  // One line per window, so the messages of one window share one answer (partAnswers groups by line).
+  const byWindow = new Map<string, PartLine>();
   for (const id of ids) {
     const from = t.messages.find((m) => m.id === id)?.mergedFrom;
     const opened = from ? Math.max(0, merges.findIndex((m) => m.has(from))) : 0;
     const close = at.find((i) => i > opened) ?? blocks.length;
-    for (let i = close - 1; i >= opened; i--) { const s = speaks[i]; if (s) { out.set(id, s); break; } }
+    const lines = speaks.slice(opened, close).filter((s): s is CardTag => !!s);
+    const newest = lines[lines.length - 1];
+    if (!newest) continue;
+    // The window's words by the turn's one rule (lib/card-turn.ts joinTurnWords), the newest line's state.
+    const key = `${opened}:${close}`;
+    const line = byWindow.get(key) ?? { ...newest, part: joinTurnWords(lines.map(pieceOf)).words };
+    byWindow.set(key, line);
+    out.set(id, line);
   }
   return out;
 }

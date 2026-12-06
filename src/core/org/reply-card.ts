@@ -29,7 +29,7 @@
 import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
-import { readCardTurn, turnPairsRow, turnReplyTexts, turnTextOutsidePairs } from '../../lib/card-turn.js';
+import { readCardTurn, turnPairsRow, turnReplyTexts, turnTextOutsidePairs, withTurnParts } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
 import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
@@ -222,14 +222,18 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     const nowFile = await store.readThreads(task.id);
-    const saidNow = cardsNowRead(nowFile, read.cards);
+    // threads_reply_is_card: a thread two messages speak for has the turn's words for it, the later
+    // added below a result, in place of holding words or of words they rewrite (lib/card-turn.ts
+    // withTurnParts; 2026-12-06: the card kept only a second message's few added sentences).
+    const joined = (cs: readonly CardTag[]) => (replyIsCardNow() ? withTurnParts(cs, reads) : [...cs]);
+    const saidNow = cardsNowRead(nowFile, joined(read.cards));
     const said = saidNow.cards;
-    // A newer message wins for a thread two name, the check's held lines lose to all (2026-12-03: a turn of two messages for one thread read the second only).
+    // A newer message's line gives the state and latest for a thread two name, the check's held lines lose to all (2026-12-03: a turn of two messages for one thread read the second only).
     const blocks = reads.slice(0, -1).map((r) => r.cards);
     // A pair that went wrong in the turn (lib/card-pairs.ts): its words are on no card, told once.
     refuse(...reads.flatMap((r) => r.faults ?? []).map((f) => refusal.opening(f.error, f.thread)));
     const last = new Set(said.map((c) => c.thread));
-    const earlier = earlierLines(nowFile, blocks).filter((c) => !last.has(c.thread));
+    const earlier = earlierLines(nowFile, blocks.map(joined)).filter((c) => !last.has(c.thread));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
     const spoken = new Set([...last, ...earlier.map((c) => c.thread)]);
     cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(c.thread)), ...earlier, ...said];

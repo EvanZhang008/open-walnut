@@ -7,7 +7,7 @@
  * last one says which threads' words never got their line. A turn with no opening line reads each
  * message exactly as readCardTags alone does. Pure, shared with the web client.
  */
-import { readCardTags, type CardRead, type CardReadOptions } from './card-tag.js';
+import { readCardTags, type CardRead, type CardReadOptions, type CardTag } from './card-tag.js';
 import { emptyCarry, type PairCarry } from './card-pairs.js';
 
 /** Each message of a turn (oldest first) read with the pairs the ones before it left open. Pure. */
@@ -18,6 +18,107 @@ export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: 
     const read = readCardTags(m, { ...opts, carry, last: i === messages.length - 1 });
     carry = read.carry ?? carry;
     return read;
+  });
+}
+
+/**
+ * One turn, one thread, its words from several messages (threads_reply_is_card; 2026-12-06, real
+ * use: 24 of 976 turns with lines, a Stop hook that is not Walnut's sent the turn on and a second
+ * message added a few sentences under the same thread's line; the card kept only those and the
+ * answer was on no card). The card is what the conversation shows for that thread in that turn:
+ *  - a later message's words for a thread whose earlier words were a result (a line in answered,
+ *    done or needs) are ADDED below them, in the order written;
+ *  - they REPLACE the earlier words when those were holding words (a line in working, waiting or
+ *    pending: the interim message before the tool calls), or when they rewrite them (REWRITE_SHARE
+ *    of the earlier words found again in the later ones: rewriteShare);
+ *  - a later line with no words changes no words (review r5, F2); across turns nothing joins.
+ * The one rule for every reader of a turn's words for a card: the turn-end write (turnWordsOf, via
+ * withTurnParts in core/org/reply-card.ts and reply-card-earlier.ts), with or without opening lines
+ * (card-pairs.ts gives each message's pair its own words, as an end line gives a message's words),
+ * and the live card (card-stream.ts), so the words a card shows while the later message is written
+ * are the words it keeps. Guard: tests/lib/turn-words-readers-guard.test.ts.
+ */
+export type TurnJoin = 'first' | 'added' | 'replaced_holding' | 'rewrite';
+/** One message's words for a thread: `held` when its line kept the work open (working, waiting, pending). */
+export interface TurnPiece { words: string; held: boolean }
+
+/** A line in these states keeps the work open: its words are holding words, which later words replace. */
+export const HOLDING_STATES: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
+/**
+ * The share of the earlier words found again in the later ones at or above which the later words
+ * rewrite them (chosen on the 24 real turns, where the share ran 0 to 0.38, median 0.02, and on
+ * built rewrites: a repeat with one sentence changed reads 0.8 and up). A wrong rewrite loses an
+ * answer, a wrong addition says a thing twice: below it, an addition, as the chat shows both.
+ */
+export const REWRITE_SHARE = 0.7;
+const GRAM = 8;
+
+/** The pieces of 8 characters of `s`, its white space taken out (a CJK text reads the same). Pure. */
+function grams(s: string): Set<string> {
+  const flat = s.replace(/\s+/gu, '');
+  const out = new Set<string>();
+  for (let i = 0; i + GRAM <= flat.length; i++) out.add(flat.slice(i, i + GRAM));
+  return out;
+}
+
+/** The share (0 to 1) of `earlier`'s 8-character pieces found again in `later`; 0 when `earlier` has none. Pure. */
+export function rewriteShare(earlier: string, later: string): number {
+  const a = grams(earlier);
+  if (!a.size) return 0;
+  const b = grams(later);
+  let n = 0;
+  for (const g of a) if (b.has(g)) n++;
+  return n / a.size;
+}
+
+/** The words of one thread's pieces in a turn, oldest first, by the rule above, and how each piece after the first joined. Pure. */
+export function joinTurnWords(pieces: readonly TurnPiece[]): { words: string; joins: TurnJoin[] } {
+  const kept: TurnPiece[] = [];
+  const joins: TurnJoin[] = [];
+  for (const p of pieces) {
+    const words = p.words.trim();
+    if (!words) continue;
+    const last = kept[kept.length - 1];
+    if (!last) { kept.push({ words, held: p.held }); joins.push('first'); continue; }
+    if (last.held) { kept.pop(); kept.push({ words, held: p.held }); joins.push('replaced_holding'); continue; }
+    const whole = kept.map((k) => k.words).join('\n\n');
+    if (rewriteShare(whole, words) >= REWRITE_SHARE) { kept.length = 0; kept.push({ words, held: p.held }); joins.push('rewrite'); continue; }
+    if (kept.length > 1 && rewriteShare(last.words, words) >= REWRITE_SHARE) { kept.pop(); kept.push({ words, held: p.held }); joins.push('rewrite'); continue; }
+    kept.push({ words, held: p.held });
+    joins.push('added');
+  }
+  return { words: kept.map((k) => k.words).join('\n\n'), joins };
+}
+
+/** A line's piece: its words above it (its part) and whether its state keeps the work open. Pure. */
+export const pieceOf = (c: Pick<CardTag, 'part' | 'state'>): TurnPiece => ({ words: (c.part ?? '').trim(), held: HOLDING_STATES.has(c.state ?? '') });
+
+/**
+ * Each message's line for `thread` with words, oldest first (a merge line speaks for none). A merge
+ * into the thread between them changes nothing here: the card shows what the turn said on it, and each
+ * of his questions keeps the words of the messages that answered it (core/org/reply-part-answers.ts
+ * partByMessage, which joins by this rule within each merge's window). Pure.
+ */
+export function turnPiecesOf(reads: readonly Pick<CardRead, 'cards'>[], thread: string): TurnPiece[] {
+  return reads.flatMap((r) => r.cards.filter((c) => c.thread === thread && !c.merge).map(pieceOf)).filter((p) => p.words);
+}
+
+/** `thread`'s words in the turn by the rule above ('' for none), and how they joined. Pure. */
+export function turnWordsOf(reads: readonly Pick<CardRead, 'cards'>[], thread: string): { words: string; joins: TurnJoin[] } {
+  return joinTurnWords(turnPiecesOf(reads, thread));
+}
+
+/**
+ * `cards` (lines of the turn's messages, as read) with each part the turn's words for its thread
+ * (turnWordsOf): a thread two messages speak for keeps both, a card with none of its own the
+ * turn's. A merge line keeps its own (it speaks for no words). Pure.
+ */
+export function withTurnParts(cards: readonly CardTag[], reads: readonly Pick<CardRead, 'cards'>[]): CardTag[] {
+  if (reads.length < 2) return [...cards];
+  return cards.map((c) => {
+    if (c.merge) return c;
+    const { words } = turnWordsOf(reads, c.thread);
+    return words && words !== (c.part ?? '').trim() ? { ...c, part: words } : c;
   });
 }
 
