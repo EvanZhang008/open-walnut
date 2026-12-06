@@ -78,6 +78,25 @@ function scheduleOwnerRefresh(now = Date.now()): void {
   }
 }
 
+/**
+ * The task fields a clock's placement reads (clock-placement.ts placementOf): a complete task, and
+ * where a transfer moved its work. The host comes from its sessions (session:started, session:result).
+ */
+export const PLACEMENT_TASK_FIELDS: ReadonlySet<string> = new Set(['phase', 'transferred_to']);
+
+/**
+ * Whether this event can move a watched task's clock. A task:updated that names its fields and
+ * none the placement reads moves nothing: 2026-12-06, the Mac, the targets of session routines
+ * (Main, the leads) were updated many times a minute (notes, status, focus), and each re-placed
+ * every host's clocks, about 14 placements a minute, a store list and a lock cycle per host each.
+ */
+export function placementMayMove(name: string, data: unknown): boolean {
+  if (name !== 'task:updated') return true;
+  const fields = data && typeof data === 'object' ? (data as { fields?: unknown }).fields : undefined;
+  if (!Array.isArray(fields) || fields.length === 0) return true;
+  return fields.some((f) => typeof f !== 'string' || PLACEMENT_TASK_FIELDS.has(f));
+}
+
 /** Started once at boot: a session that starts on a watched task, or a task that moves, re-places its routine. */
 export function startClockPlacementWatch(): void {
   if (watchStarted) return;
@@ -96,7 +115,7 @@ export function startClockPlacementWatch(): void {
         if (typeof d.sessionId === 'string' && isQuietTurn(d.sessionId, d.turnGen)) return;
       }
       if (event.name !== 'session:started' && [...ownerOfJob.values()].includes(taskId)) scheduleOwnerRefresh();
-      else if (watchedTasks.has(taskId)) scheduleClockPlacement();
+      else if (watchedTasks.has(taskId) && placementMayMove(event.name, event.data)) scheduleClockPlacement();
     }, { global: true, interest: ['session:started', 'session:result', 'task:updated', 'task:completed', 'task:deleted'] });
   });
 }
