@@ -269,7 +269,7 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
     const job = applyUpdate(state, id, patch, opts);
     await persist(state);
     armTimer(state);
-    emit(state, { jobId: id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs });
+    emit(state, { jobId: id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs, edit: true });
     return job;
   });
 }
@@ -313,7 +313,7 @@ export async function updateMany(
     if (changed.length > 0) {
       await persist(state);
       armTimer(state);
-      for (const { id, job } of changed) emit(state, { jobId: id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs });
+      for (const { id, job } of changed) emit(state, { jobId: id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs, edit: true });
     }
     return results;
   });
@@ -637,6 +637,7 @@ export async function toggle(state: CronServiceState, id: string) {
       jobId: id,
       action: 'updated',
       nextRunAtMs: job.state.nextRunAtMs,
+      edit: true,
     });
     return job;
   });
@@ -701,7 +702,7 @@ export async function applyTargetRepairs(
     }
     if (done.length > 0) {
       await persist(state);
-      for (const id of done) emit(state, { jobId: id, action: 'updated' });
+      for (const id of done) emit(state, { jobId: id, action: 'updated', edit: true });
       armTimer(state);
     }
     return done;

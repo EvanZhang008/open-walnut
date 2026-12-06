@@ -38,6 +38,7 @@ import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-
 import { ownerChain, resolveDecisionOwner } from './decision-owner.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
 import { noteNothingWakes } from './sessions/nothing-wakes.js';
+import { wakesTask, wakeWordsOf } from './routines/routine-wake-target.js';
 import { isExternalImportTask, isProgramRunTask, type Task } from './types.js';
 import type { ThreadCounts } from './org/thread-view.js';
 import { holderThreadsOf, holdsOnThread, repliedOnThread, threadRelatives, type HolderThreads } from './org/thread-held-decision.js';
@@ -532,11 +533,59 @@ export function triggerSpent(
   return !(Number.isFinite(reported) && reported >= t.firedAtMs);
 }
 
+/**
+ * The task an enabled trigger delivers into: a routine with a check whose executor wakes the task its
+ * config names (routine-wake-target.ts), on whatever host it checks, whatever it watches, however new.
+ * The one admission of a trigger, both into the status facts (readRoutines) and into the note's read
+ * of the triggers now (enabledTriggersNow); the status's own filters come after it. Pure.
+ */
+export function triggerTaskOf(job: Pick<import('./cron/types.js').CronJob, 'enabled' | 'check' | 'executor'>): string | null {
+  const target = (job.executor?.config as { target?: unknown } | undefined)?.target;
+  return job.enabled && !!job.check && wakesTask(job) && typeof target === 'string' ? target : null;
+}
+
+/**
+ * Every enabled trigger that delivers into the task, read now from the cron store (never the pass's
+ * kept facts, which a trigger made since may postdate) and with none of the status's filters
+ * (standingTriggers, ownWorkInFlight): what sessions/nothing-wakes.ts checks right before it tells a
+ * session nothing wakes it. 2026-12-06: a session armed its deploy watch seconds before its turn
+ * ended and was told three times that nothing would wake it. Null when the store cannot be read:
+ * unknown is not none.
+ */
+export async function enabledTriggersNow(taskId: string): Promise<string[] | null> {
+  try {
+    const { listRoutines } = await import('./routines/routines-core.js');
+    const { jobs } = await listRoutines(true, { kept: true });
+    return (jobs as import('./cron/types.js').CronJob[]).filter((job) => triggerTaskOf(job) === taskId).map((job) => job.id);
+  } catch (err) {
+    rethrowFrozenWrite(err);
+    log.task.debug('user-status: the triggers could not be read now', { taskId, error: errText(err) });
+    return null;
+  }
+}
+
+/**
+ * A routine's definition changed (an add, an edit, a pause, a resume, a delete; never a run or a
+ * check, about one a second on a busy server): the kept routine facts go and every task is derived
+ * again. Called by the cron engine's one event hook (web/server.ts onEvent): its events reach the
+ * WebSocket clients, never the bus, so a bus subscription never heard them, and a trigger made in a
+ * turn counted only after the minute's sweep.
+ */
+export function routinesChanged(evt: Pick<import('./cron/types.js').CronEvent, 'action' | 'edit'>): void {
+  if (!movesRoutineFacts(evt)) return;
+  dropSlow('triggers', 'schedules', 'checks');
+  if (live) markAll();
+}
+
+/** Whether a cron event wrote a routine's definition (routinesChanged). Pure. */
+export function movesRoutineFacts(evt: Pick<import('./cron/types.js').CronEvent, 'action' | 'edit'>): boolean {
+  return evt.action === 'added' || evt.action === 'removed' || (evt.action === 'updated' && evt.edit === true);
+}
+
 /** The routines that run in a task's session: armed triggers (a check), or plain scheduled runs;
  *  `checks`: when an armed trigger of the task last ran its check. */
 async function readRoutines(kind: 'triggers' | 'schedules' | 'checks'): Promise<Map<string, any>> {
   const schedules = kind === 'schedules';
-  const { wakesTask, wakeWordsOf } = await import('./routines/routine-wake-target.js');
   const out = new Map<string, any>();
   await safely('triggers', async () => {
     const { listRoutines } = await import('./routines/routines-core.js');
@@ -561,7 +610,7 @@ async function readRoutines(kind: 'triggers' | 'schedules' | 'checks'): Promise<
       if (schedules && !job.check) {
         const next = job.state?.nextRunAtMs;
         list.push({ name: job.name, ...(typeof next === 'number' ? { nextAt: new Date(next).toISOString() } : {}) });
-      } else if (!schedules && job.check && triggerRunState(job) === 'armed') {
+      } else if (!schedules && triggerTaskOf(job) === target) {
         const firedAtMs = lastFireAtMs(job);
         list.push({ id: job.id, name: wakeWordsOf(job), fires: job.state?.fireCount ?? 0, ...(firedAtMs !== undefined ? { firedAtMs } : {}), ...(job.ownWork ? { ownWork: true as const } : {}), ...(job.ownWork && job.state?.lastCheck?.idle === true ? { lastCheck: { idle: true as const, atMs: job.state.lastCheck.atMs } } : {}) });
       } else continue;
@@ -1370,8 +1419,10 @@ export async function deriveUserStatuses(ids: ReadonlySet<string>, nowMs = Date.
 
 /**
  * A fresh claim of its own work that nothing wakes (user-status.ts claimsWorkNothingWakes, on this
- * pass's own facts): Walnut tells the session (sessions/nothing-wakes.ts). Only where the status is
- * derived (`live`: the leader, boot-policy.ts 'user-status'), so a host-run session is told once.
+ * pass's own facts): Walnut tells the session (sessions/nothing-wakes.ts), which first reads the
+ * task's triggers again now (enabledTriggersNow), since a pass's routine facts are kept between
+ * passes. Only where the status is derived (`live`: the leader, boot-policy.ts 'user-status'), so a
+ * host-run session is told once.
  */
 function noteIfNothingWakes(task: Task, input: UserStatusInput, nowMs: number): void {
   const report = input.report;
@@ -1744,12 +1795,6 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       dropSlow('choices');
       markAll();
       return;
-    case EventNames.CRON_JOB_ADDED:
-    case EventNames.CRON_JOB_UPDATED:
-    case EventNames.CRON_JOB_REMOVED:
-      dropSlow('triggers', 'schedules', 'checks');
-      markAll();
-      return;
     // A node's Threads moved: its own status (a thread waiting on the user is its Needs you).
     case EventNames.ORG_THREADS_CHANGED:
       // Acted on by hand (the Org page, the phone, a node's own op): the fast lane, its dot moves now.
@@ -1780,7 +1825,7 @@ export function startUserStatusSync(): void {
       EventNames.SESSION_STATUS_CHANGED, EventNames.SESSION_PERMISSION_REQUEST, EventNames.SESSION_PERMISSION_RESOLVED,
       EventNames.SESSION_ENDED, EventNames.SESSION_STARTED, EventNames.SESSION_USAGE_LIMIT,
       EventNames.HUMAN_INBOX_LETTER, LETTER_ANSWERED, LETTER_STATE, APPROVAL_CHANGED, EventNames.BOARD_CHANGED,
-      EventNames.CRON_JOB_ADDED, EventNames.CRON_JOB_UPDATED, EventNames.CRON_JOB_REMOVED,
+      // A routine's change arrives by routinesChanged: the cron engine's events never reach the bus.
       EventNames.ORG_THREADS_CHANGED, EventNames.HOST_STATUS, EventNames.CONFIG_CHANGED,
     ],
   });

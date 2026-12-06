@@ -2711,6 +2711,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     },
     onEvent: (evt) => {
       broadcastEvent(`cron:job-${evt.action}`, evt)
+      // The status pass keeps its routine facts between passes: a definition written drops them
+      // (an add, an edit, a delete; routinesChanged ignores runs and checks).
+      void import('../core/user-status-sync.js').then((m) => m.routinesChanged(evt)).catch(() => {})
       // A definition changed, so the wake subscriber's interest set (derived from
       // the stored jobs) may be stale. This hook is the ONE place every mutation
       // path passes through — REST, the agent's cron tools, the cloud relay —

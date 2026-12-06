@@ -138,6 +138,7 @@ describe('the note: once per window, through the queue, small', () => {
     const deps = {
       now: () => now,
       send: async (sid: string, text: string, taskId: string) => { sent.push({ sid, text, taskId }) },
+      armed: async () => [],
     }
     expect(await noteNothingWakes('task-1', 'sid-1', REPORTS.working, deps)).toBe(true)
     expect(sent).toHaveLength(1)
@@ -157,7 +158,7 @@ describe('the note: once per window, through the queue, small', () => {
 
   it('says nothing of a report that claims no work of its own, or of an old one', async () => {
     const sent: string[] = []
-    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) } }
+    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) }, armed: async () => [] }
     expect(await noteNothingWakes('task-2', 'sid-2', { state: 'needs', ask: 'x', at: AT } as StatusReport, deps)).toBe(false)
     expect(await noteNothingWakes('task-2', 'sid-2', { state: 'done', at: AT } as StatusReport, deps)).toBe(false)
     // A stop a restart finds hours later is not told at once with every other.
@@ -168,7 +169,7 @@ describe('the note: once per window, through the queue, small', () => {
 
   it('passes that race tell it once', async () => {
     const sent: string[] = []
-    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) } }
+    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) }, armed: async () => [] }
     const both = await Promise.all([noteNothingWakes('task-4', 'sid-4', REPORTS.working, deps), noteNothingWakes('task-4', 'sid-4', REPORTS.working, deps)])
     expect(both.filter(Boolean)).toHaveLength(1)
     expect(sent).toEqual(['sid-4'])
@@ -182,7 +183,7 @@ describe('the note: once per window, through the queue, small', () => {
 
   it('a failed send never throws and is not retried in a loop', async () => {
     let tries = 0
-    const deps = { now: () => NOW, send: async () => { tries++; throw new Error('queue down') } }
+    const deps = { now: () => NOW, send: async () => { tries++; throw new Error('queue down') }, armed: async () => [] }
     expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, deps)).toBe(false)
     expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, deps)).toBe(false)
     expect(tries).toBe(1)
