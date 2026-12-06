@@ -119,7 +119,11 @@ final class PostEraseLogTests: XCTestCase {
         let finished = await waitFor(3) { outcome.done }
         XCTAssertTrue(finished)
         XCTAssertEqual(outcome.error?.code, .cancelled, "the download was not cancelled by the erase")
-        XCTAssertTrue(SlowImageProtocol.stopped)
+        // The session calls the loader's stopLoading on its own thread, and may do so after it
+        // handed the cancellation to the completion (CI 2026-12-06: the error read cancelled and
+        // `stopped` was still false that instant), so the stop is waited for, not read at once.
+        let stopped = await waitFor(3) { SlowImageProtocol.stopped }
+        XCTAssertTrue(stopped, "the cancelled download's loader was never stopped")
         // Past the moment the stub would have answered: still nothing cached.
         try? await Task.sleep(for: .milliseconds(Int(SlowImageProtocol.answerAfter * 1000) + 300))
         XCTAssertNil(URLCache.shared.cachedResponse(for: request))
