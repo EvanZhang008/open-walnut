@@ -27,6 +27,7 @@ import { bus } from '../event-bus.js'
 import { keptMap } from '../kept-asks.js'
 import { log } from '../../logging/index.js'
 import { siteKey } from '../vault/url-match.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { askSignIn, endSignIn, endedAsks, getAsk, markHeard, markLapsed, markRung, markUnrung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
 import { endNote, grantReady, lapsedAsks, lateWords, readyNote, taskSession, takeReady, tellTask } from './sign-in-late.js'
 import { ownerChanged, tabOwner } from './hub.js'
@@ -398,7 +399,8 @@ export function initSignInRing(d: RingDeps): void {
     const a = (event.data as { approval?: ApprovalView } | undefined)?.approval
     if (a && prompts.has(a.id) && deps) void onSignInAnswer(a, deps)
   }, { global: true, interest: ['approval:changed'] })
-  const t = setInterval(() => { void lapseDue().catch(() => undefined) }, LAPSE_CHECK_MS)
+  // (A leader switch's stop began: nothing more is written to the home.)
+  const t = setInterval(() => { if (homeWritesStopped()) return; void lapseDue().catch(() => undefined) }, LAPSE_CHECK_MS)
   t.unref?.()
 }
 

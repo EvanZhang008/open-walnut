@@ -29,6 +29,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/audio-capture.ts': [['stopped', 'stopped by stopServer before the final batch', 'audioCaptureService.stop('], 'same'],
   'src/core/blocking-calls.ts': [['none', 'Every 10 min logs the child starts it tallied in memory (by command) and empties the tally. No file write.']],
   'src/core/browser-control/replay-store.ts': [['stopped', 'stopped by stopServer before the final batch', 'replaySweeperHandle.stop(']],
+  'src/core/browser-control/sign-in-ring.ts': [['gated', 'Every 15 s lapseDue() marks the open passkey asks whose page stopped waiting (kept-asks/browser-sign-in.json) and replaces their card; the tick asks first.']],
   'src/core/browser-sign-in.ts': [['gated', 'sweepIdleBrowserSignIns (every 6 h, first at 60 s) reads auth.json device records;']],
   'src/core/changes/watch.ts': [['stopped', 'stopped by stopServer before the final batch', 'stopChangeWatch(']],
   'src/core/cloud-chat-outbox.ts': [['none', 'Every 60 s (and 5 s after boot) hands banked chat turns to the primary over the bridge and deletes cache/cloud-chat-outbox/<turn>.json (machine).']],
