@@ -6101,7 +6101,7 @@ const { ensureWatcher, stopSessionWatcher, addSubscriber } = sessionTailer
 // ── Attach, send, sendRaw, the turn-start marker, setMode, status (daemon-session-commands.ts) ──
 // What is defined further down in the body is asked on use.
 const sessionCommands = createDaemonSessionCommands({ STREAMS_DIR, sessions, core, streamFold, sessionStartGate, sessionStopVersions,
-  cronRuntime: () => cronRuntime, cliOwner, hostResume, readStartTimeAsync, reapSession, startOrphanPoll, persistRegistry,
+  cronRuntime: () => cronRuntime, cliOwner, hostResume, readStartTimeAsync, commandLineOf, reapSession, startOrphanPoll, persistRegistry,
   cancelTurnRetry: (sid, reason) => cancelTurnRetry(sid, reason),
   addSubscriber: (ws, sid, fromOffset) => addSubscriber(ws, sid, fromOffset),
   logMsg, sendOk, sendError })
@@ -6533,7 +6533,7 @@ function sendFrame(ws: ServerWebSocket<WsData>, frame: Record<string, unknown>, 
 
 // ── The session idle scanner, the keep-alive verdict, the cron evidence, the boot adoption (daemon-idle-scan.ts) ──
 const idleScan = createDaemonIdleScan({ daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime: () => cronRuntime, daemonCommands,
-  isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
+  isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
   startOrphanPoll, logMsg })
 const { SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, SESSION_SCAN_INTERVAL_MS, SESSION_IDLE_SCAN_MS, hasRecentSchedulerFiring, deriveSessionProtection,
   scanIdleSessions, recordAdoptedOwners, cleanupOrphanedProcessGroups } = idleScan
@@ -6773,7 +6773,11 @@ function ownPidAlive(pid: number): boolean {
  */
 async function commandLineOf(pid: number): Promise<string | null> {
   if (fs.existsSync('/proc/self/cmdline')) {
-    try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf-8').split('\0').filter(Boolean).join(' ') } catch { return '' }
+    // '' only for a pid that is gone; any other read failure tells nothing (null).
+    try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf-8').split('\0').filter(Boolean).join(' ') } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      return code === 'ENOENT' || code === 'ESRCH' ? '' : null
+    }
   }
   const ps = await boundedExecFile(
     (f, a, options, callback) => execFile(f, a, options, (error, stdout) => callback(error, String(stdout ?? ''))),

@@ -10,7 +10,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { shouldAutoRespond, buildControlResponse, type SessionMode, type UserMarkerInput, lockLiveFifo, type DaemonCore } from './daemon-core.js'
+import { shouldAutoRespond, buildControlResponse, type SessionMode, type UserMarkerInput, lockLiveFifo, pgidProcessIsSession, type DaemonCore } from './daemon-core.js'
 import { Subscribers, type SessionData, type TaskState, type SessionGate, type SendOutcome, type DaemonCronRuntime } from './daemon-session-types.js'
 import type { createStreamFold } from './stream-fold-core.js'
 import type { FoldState } from './daemon-fold.js'
@@ -30,6 +30,8 @@ export interface DaemonSessionCommandsDeps<W extends object> extends DaemonRepli
   cliOwner: Pick<CliOwner, 'adopt'>
   hostResume: Pick<HostResume, 'pinMode' | 'remember'>
   readStartTimeAsync: (pid: number) => Promise<string | null>
+  /** A live process's command line, '' when it is gone, null when it cannot be read. ASYNC (a `ps` on macOS). */
+  commandLineOf: (pid: number) => Promise<string | null>
   reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
   startOrphanPoll: (sid: string) => void
   persistRegistry: () => void
@@ -40,7 +42,7 @@ export interface DaemonSessionCommandsDeps<W extends object> extends DaemonRepli
 }
 
 export function createDaemonSessionCommands<W extends object>(deps: DaemonSessionCommandsDeps<W>) {
-  const { STREAMS_DIR, sessions, core, streamFold, sessionStartGate, sessionStopVersions, cronRuntime, cliOwner, hostResume, readStartTimeAsync, reapSession, startOrphanPoll, persistRegistry, cancelTurnRetry, addSubscriber, logMsg, sendOk, sendError } = deps
+  const { STREAMS_DIR, sessions, core, streamFold, sessionStartGate, sessionStopVersions, cronRuntime, cliOwner, hostResume, readStartTimeAsync, commandLineOf, reapSession, startOrphanPoll, persistRegistry, cancelTurnRetry, addSubscriber, logMsg, sendOk, sendError } = deps
 
   // ── Attach to existing session ──
   // An attach for a sid this daemon does not hold: build its session from the
@@ -58,6 +60,14 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
       process.kill(pid, 0) // check alive
       alive = true
     } catch { pid = null; alive = false }
+    // A live pid is the session's CLI only when its command line names the session
+    // (pgidProcessIsSession): the file outlives its CLI, and its number may be another
+    // process's or thread's now. Unreadable (null) keeps the probe's answer.
+    if (alive && pid && await pgidProcessIsSession(pid, sid, commandLineOf) === false) {
+      logMsg('info', 'attach: the pid of the session\'s pgid file is not its CLI; the session is dead', { sid, pid })
+      pid = null
+      alive = false
+    }
 
     // A FIFO an earlier daemon made may still be readable (LIVE_FIFO_MODE).
     if (alive) lockLiveFifo(fs, pipePath)

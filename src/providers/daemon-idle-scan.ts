@@ -10,7 +10,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { hasDiskCronInterest, lockLiveFifo, type DaemonCore } from './daemon-core.js'
+import { hasDiskCronInterest, lockLiveFifo, pgidProcessIsSession, type DaemonCore } from './daemon-core.js'
 import { Subscribers, type SessionData, type TaskState, type DaemonCronRuntime } from './daemon-session-types.js'
 import type { CliOwner } from './cli-owner-core.js'
 import type { FoldState } from './daemon-fold.js'
@@ -43,6 +43,8 @@ export interface DaemonIdleScanDeps<W extends object> {
   killSessionProcessGroup: (pid: number, sid: string) => unknown
   namedSessionId: (args: string[]) => string | undefined
   readStartTimeAsync: (pid: number) => Promise<string | null>
+  /** A live process's command line, '' when it is gone, null when it cannot be read. ASYNC (a `ps` on macOS). */
+  commandLineOf: (pid: number) => Promise<string | null>
   reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
   rebuildFoldStateFromJsonl: (jsonlPath: string) => { boundary: number; state: FoldState }
   rebuildTaskStateFromJsonl: (jsonlPath: string, now: number) => TaskState
@@ -51,7 +53,7 @@ export interface DaemonIdleScanDeps<W extends object> {
 }
 
 export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<W>) {
-  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, logMsg } = deps
+  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, logMsg } = deps
 
   // ── Session idle scanner ──
   // Runs every 60s, kills orphaned sessions per the decision tree:
@@ -355,7 +357,13 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
             continue
           }
 
-          if (isProcessGroupAlive(pid)) {
+          // A live group is the session's CLI only when its leader's command line names the
+          // session (pgidProcessIsSession): a recycled pid is someone else's, never adopted.
+          if (isProcessGroupAlive(pid) && await pgidProcessIsSession(pid, sid, commandLineOf) === false) {
+            // Not adopted and not removed: a renamed session's CLI names its first id, and the file
+            // is the only way back to it; nothing is signalled either way.
+            logMsg('info', 'startup cleanup: the pid of a pgid file is not its session\'s CLI; not adopted', { sid, pid })
+          } else if (isProcessGroupAlive(pid)) {
             // Live process with no sessions.json entry — legacy pgid-only
             // (daemon died mid-spawn before persistRegistry). Adopt instead of
             // kill: the Claude CLI and its JSONL are intact, only the registry

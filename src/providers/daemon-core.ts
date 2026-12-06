@@ -493,8 +493,11 @@ export function reconcileVerdict(
     if (errCode !== 'ESRCH') return 'reconcile-identity-unknown'
     return 'reconcile-dead'
   }
+  // A thread id answers kill(pid, 0) but is never a CLI (readProcStartTime's thread-of-<tgid>),
+  // with or without a recorded start time.
+  const current = io.startTimeOf(pid)
+  if (current?.startsWith('thread-of-')) return 'reconcile-pid-recycled'
   if (entry.startTime) {
-    const current = io.startTimeOf(pid)
     if (current && current !== entry.startTime) return 'reconcile-pid-recycled'
     if (currentBoot && !current) return 'reconcile-identity-unknown'
   } else if (currentBoot) {
@@ -1184,7 +1187,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       wanted.forEach((pid, i) => known.set(pid, reads[i] ?? null))
     }
     await prefetch(Object.entries(registry)
-      .filter(([sid, e]) => !sessions.has(sid) && !!e.startTime && Number.isSafeInteger(e.pid) && e.pid > 1)
+      // Every entry, with a start time or not: a pid that is now a thread reads as one (reconcileVerdict).
+      .filter(([sid, e]) => !sessions.has(sid) && Number.isSafeInteger(e.pid) && e.pid > 1)
       .map(([, e]) => e.pid))
     const startTimeOf = (pid: number): string | null => known.get(pid) ?? null
     const sliceMs = deps.reconcileSliceMs ?? 8
@@ -2926,6 +2930,25 @@ export function defaultReadStartTime(fs: typeof import('node:fs'), pid: number, 
 }
 
 /**
+ * Whether the process a session's `.pgid` file names is that session's CLI: its command line
+ * names the sid (argvNamesSession). A pid in that file outlives its CLI (a reboot, an exit no
+ * daemon saw), and kill(pid, 0) answers for whatever has the number now: a recycled pid, or on
+ * Linux a thread id of another process (2026-12-06: an MCP server's worker thread took a dead CLI's
+ * pid after a reboot; an attach adopted it as the running CLI, every send hit ENXIO and every
+ * restart of the session was refused for a CLI that did not exist). true: it is; false: it is
+ * not: a command line that names something else (a recycled pid, another process's thread);
+ * null: nothing is proven either way (its command line could not be read, or is empty: a
+ * zombie leader whose group still runs, or a pid gone since the probe), and the caller keeps
+ * what its liveness probe said.
+ */
+export async function pgidProcessIsSession(pid: number, sid: string, commandLineOf: (pid: number) => Promise<string | null>): Promise<boolean | null> {
+  if (!Number.isSafeInteger(pid) || pid <= 1) return false
+  const line = await commandLineOf(pid)
+  if (line === null || !line.trim()) return null
+  return argvNamesSession(line, sid)
+}
+
+/**
  * Whether `argv` (a command line as ps prints it) is the CLI this daemon spawned
  * for `sid`: print mode (`-p`/`--print`, which every CLI Walnut starts carries,
  * so a person's interactive `claude -r <sid>` in a terminal never passes), a
@@ -2970,13 +2993,23 @@ export function argvNamesSession(argv: string, sid: string, spawned?: SpawnedArg
  * null: no such pid; `undefined`: no /proc (macOS), ask ps. Every start-time check of the daemon
  * twins, the supervisor, the service entry and daemon.stamp reads it (the shell twin is
  * daemon-live-sh.ts w_stat_start). Self-contained.
+ *
+ * A thread id is not a process: /proc/<tid>/stat and kill(tid, 0) answer for one like a process,
+ * though ps and /proc's listing do not show it. Its "start time" is `thread-of-<tgid>`, which no
+ * recorded start time equals, so a recorded pid that is now another process's thread reads as a
+ * different process (2026-12-06: a dead CLI's pid, an MCP server's worker thread after a reboot,
+ * passed every identity check and held its session's restart for hours).
  */
 export function readProcStartTime(fs: Pick<typeof import('node:fs'), 'readFileSync' | 'existsSync'>, pid: number): string | null | undefined {
   try {
     const raw = fs.readFileSync(`/proc/${pid}/stat`, 'utf-8')
     const rparen = raw.lastIndexOf(')')
     if (rparen < 0) return null
-    return raw.slice(rparen + 2).split(' ')[19] || null
+    const start = raw.slice(rparen + 2).split(' ')[19] || null
+    let tgid: number | null = null
+    try { tgid = Number(/^Tgid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf-8'))?.[1] ?? NaN) } catch { /* gone since: the stat answered */ }
+    if (tgid !== null && Number.isSafeInteger(tgid) && tgid > 0 && tgid !== pid) return `thread-of-${tgid}`
+    return start
   } catch {
     return fs.existsSync('/proc/self/stat') ? null : undefined
   }
