@@ -5,7 +5,7 @@
  * threads_line_words_current). The card: the line's words above the result he has not read, the
  * result kept as `wordsOver`. The rules:
  *   - a node's thread_update with a new summary over it (threads_card_check): the result is the note;
- *   - Walnut's merge carrying a summary (threads-model.ts carrySummary), either way round;
+ *   - Walnut's merge carrying a summary (thread-merge-carry.ts), either way round;
  *   - a decision fold (thread-decision-fold.ts foldable, backWhy).
  * A valid mark is read whatever the switch says (only a line composing needs it, review r1): a card
  * composed while it was on keeps its result after it goes off. With no mark (a user who never turned

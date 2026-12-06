@@ -56,7 +56,7 @@ import type { ThreadVia } from './thread-row-words.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { cardCheckNow, cardSummaryOf, earlierResultOf, forNowMark, joinRefusal, mergeLosslessNow, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, mergeLosslessNow, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -79,6 +79,7 @@ import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
 import { foldedMergeRefusal, normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
 import { heldResult, normalizeWordsOver, wordsOverMark, type ThreadWordsOver } from './thread-words-over.js';
+import { carriedSummaryOf, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
 import { normalizeFullTold, type ThreadFullTold } from './card-full-told.js';
 import { normalizeAskRead, type AskReadMark } from './ask-read-mark.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
@@ -471,6 +472,14 @@ export interface OrgThread extends ReplyCardThreadFields {
   layersRead?: string;
   /** A status line's words went above the result he has not read, kept here (experiment threads_line_words_current, thread-words-over.ts). Holds only while `at` is `replyAt`; an older version keeps it unread. */
   wordsOver?: ThreadWordsOver;
+  /**
+   * The digest of the `reply` whose earlier note a merge wrote from words he had read, or progress
+   * only (thread-merge-carry.ts): his reading time then counts the summary's own words
+   * (thread-view.ts summaryReadText). Holds only beside that `reply`: any other write of the summary
+   * leaves it stale by itself, nothing has to clear it (as wordsOver). Absent on every other card; an
+   * older version keeps it unread.
+   */
+  seenNote?: string;
   messages: ThreadMessage[];
   /** The closed thread this one asks again about. */
   follows?: string;
@@ -1955,12 +1964,6 @@ function watchOnly(file: ThreadsFile, cur: OrgThread, patch: ThreadPatch, by: Th
   return { file: replace(file, next, at), thread: next };
 }
 
-/** A node-opened thread's newest word: its summary when written after its first post, else that post. */
-function newestNodeWord(t: OrgThread): { text: string; at: string; by?: ThreadWriter; sid?: string; host?: string } | null {
-  if (t.reply && t.replyAt && (!t.opener || t.replyAt > t.opener.at)) return { text: t.reply, at: t.replyAt, by: t.reply_by, sid: t.reply_sid, host: t.reply_host };
-  return t.opener ? { text: t.opener.text, at: t.opener.at, by: t.opener.by, sid: t.opener.sid, host: t.opener.host } : null;
-}
-
 /**
  * He asked the node to combine threads, in his own words: the node's `user_words` are in a message
  * of his on one of this node's threads, open or closed (his words about cards are filed wherever
@@ -1981,13 +1984,13 @@ export interface MergeOptions {
   /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
   record?: boolean;
   /**
-   * The moving card's summary is carried onto the kept card, the newer of the two first and the other
-   * under it as an earlier note (thread-one-matter.ts withEarlier), so the merge takes no result out of
-   * his sight. Unset: with threads_merge_lossless on, every merge but his own carries it (a node's
-   * merge line or merge_into, a join made later, Walnut's own: 2026-12-02, 7 of 10 node merges of a
-   * card with a summary lost it); his own is his hand or a merge he asked for (`userWords`). Off, only
-   * a caller that asks (Walnut's auto merge) carries it. A result he already acknowledged never
-   * goes above the kept card's own summary (carrySummary).
+   * The moving card's summary is carried onto the kept card, one card's words on top and the other's
+   * under them as an earlier note (thread-merge-carry.ts, the one rule), so the merge takes no result
+   * out of his sight. Unset: with threads_merge_lossless on, every merge but his own carries it (a
+   * node's merge line or merge_into, a join made later, Walnut's own: 2026-12-02, 7 of 10 node merges
+   * of a card with a summary lost it); his own is his hand or a merge he asked for (`userWords`). Off,
+   * only a caller that asks (Walnut's auto merge) carries it. Two cards the node opened always carry,
+   * whoever merges (their words are the node's own posts, never his).
    */
   carry?: boolean;
 }
@@ -1996,8 +1999,9 @@ export interface MergeOptions {
  * Put thread `fromId` under `intoId`: its messages join the target in time order, its tasks too,
  * and it is gone. The node does this when a new message is about an open subject. Two threads the
  * node opened itself merge too (2026-11-23: two such threads about one issue could only be closed):
- * the target keeps its first post, and the other's newest word becomes the summary when it is newer
- * than the target's, so it is not lost.
+ * the target keeps its first post, and the other's words are carried by the one rule
+ * (thread-merge-carry.ts): until 2026-12-06 the other's newer word replaced the target's summary
+ * whole, and a one-line progress post took the place of a result he had not read.
  */
 export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, by: ThreadWriter, at: string, opts: MergeOptions = {}): { file: ThreadsFile; thread: OrgThread } {
   if (fromId === intoId) throw new ThreadError('same_thread', 400, 'A thread cannot be merged into itself.');
@@ -2037,17 +2041,21 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // It carries the join it refused: with threads_join_later the write that meets it remembers it (thread-join-due.ts).
   const apart = joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
   if (apart) throw carryJoin(new ThreadError('bad_input', 409, apart), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) });
-  // Both opened by the node: the other's newest word, when newer than the target's summary (or first
-  // post), is the summary now. An older word of the node (a first post its own summary replaced, or
-  // one older than the target's summary) is not kept: the card shows only the newest, and the node's
-  // chat still holds it. His words are always kept (messages).
-  const carried = from.opener && into.opener ? newestNodeWord(from) : null;
-  const intoWordAt = into.reply ? into.replyAt ?? '' : into.opener?.at ?? '';
+  // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
+  // were (refused above otherwise): those always carry, as since 2026-11-23. His words are always kept (messages).
+  const hisOwn = by === 'human' || !!opts.userWords;
+  const carry = from.opener || (opts.carry ?? (!hisOwn && mergeLosslessNow())) ? mergeCarryOf(from, into) : null;
+  const carried = carry ? carriedSummaryOf(from, into, carry) : null;
+  // Words he has not read are never cut by a merge he did not make: both do not fit on one card.
+  if (carried?.cutUnread && !hisOwn) {
+    const n = carried.cutUnread;
+    throw new ThreadError('bad_input', 409, `Thread ${fromId} carries ${n.from} characters and ${intoId} ${n.into}, more than one card holds whole (${THREAD_REPLY_MAX}), and he has not read all of them: merging would cut them. Keep them apart, or shorten one with thread_update first.`);
+  }
   // A watch goes with the messages: the thread he watches is the one they are in now (his watch wins).
   const watched = into.watched?.by === 'human' ? into.watched : from.watched?.by === 'human' ? from.watched : into.watched ?? from.watched;
   // His words reach `into` now; under a summary carried from `from` they are where they were.
   // Each says the thread it came out of: a split of it later is an undo (ThreadMessage.mergedFrom).
-  const moved = (carried && carried.at > intoWordAt ? from.messages : arrived(from, into, at, opts.replyTurn)).map((m) => ({ ...m, mergedFrom: fromId }));
+  const moved = (carry && carry.top !== 'into' ? from.messages : arrived(from, into, at, opts.replyTurn)).map((m) => ({ ...m, mergedFrom: fromId }));
   const messages = [...into.messages, ...moved].sort((a, b) => a.at.localeCompare(b.at));
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
@@ -2057,6 +2065,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A keep either thread had goes with the kept one, the older when both (review 2026-12-04): a kept
   // thread merged into one that is not would follow again.
   const quoteKept = [into.quoteKept, from.quoteKept].filter((k): k is QuoteKept => !!k).sort((a, b) => a.at.localeCompare(b.at))[0];
+  const turn = mergedState(from, into, opts.replyTurn);
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow).
@@ -2069,13 +2078,11 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(quoteKept ? { quoteKept } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
     // His words joined it: the node's turn again, unless the merging reply answers them. A node's own post alone (no message of his) changes no turn.
-    ...mergedState(from, into, opts.replyTurn),
+    ...turn,
   };
-  if (carried && carried.at > intoWordAt) {
-    // Its writer as recorded with it (none recorded stays unknown, never guessed).
-    setReply(next, clip(carried.text, THREAD_REPLY_MAX), carried.by ?? null, carried.sid ? { sid: carried.sid, ...(carried.host ? { host: carried.host } : {}) } : undefined);
-    next.replyAt = carried.at;
-  } else if (opts.carry ?? (by !== 'human' && !opts.userWords && mergeLosslessNow())) carrySummary(next, from, into);
+  if (carry && carried) applyCarry(next, from, into, carry, carried);
+  // A result he has not read on top is in his sight, unless the card waits on his decision or his words wait for the node.
+  if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') next.state = 'answered';
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
   const threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);
@@ -2096,37 +2103,34 @@ function arrived(from: OrgThread, into: OrgThread, at: string, turn?: ReplyTurn)
 }
 
 /**
- * Walnut's own merge carries the moving card's summary (MergeOptions.carry): the newer summary is
- * the kept card's, written by its own writer at its own time (so an answer it did not cover still
- * shows under it, thread-view.ts supersededBySummary), and the older stays under it as one earlier
- * note. A moving card with no summary of its own changes nothing. Mutates `next` (the kept card).
+ * The kept card takes the summary the carry composed (thread-merge-carry.ts): written by the writer
+ * of the words on top, at their time; on the kept card's own words its time, its line mark and its
+ * latest line stay, so a result he has not read stays unread. Mutates `next` (the kept card).
  */
-function carrySummary(next: OrgThread, from: OrgThread, into: OrgThread): void {
-  // Each card's summary as it stands for (cardSummaryOf): under a status line's words, the result he has not read.
-  const moving = cardSummaryOf(from);
-  if (!moving) return;
-  const kept = cardSummaryOf(into);
-  const fromAt = from.replyAt ?? from.updatedAt;
-  const intoAt = into.replyAt ?? into.updatedAt;
-  // A result he already acknowledged (his Acknowledge, or marked known since it was written) is no
-  // news: it never goes above the kept card's own summary, only under it as its earlier note. A kept
-  // card with no summary still takes it, so the merge drops nothing (review 2026-12-02).
-  const heKnew = resultKnown(from, fromAt);
-  // The kept card is no longer the write a line's mark names (thread-words-over.ts).
-  if (heldResult(into) !== undefined) delete next.wordsOver;
-  if (!kept || (fromAt > intoAt && !heKnew)) {
-    setReply(next, withEarlierOf(moving, into, kept, THREAD_REPLY_MAX), from.reply_by ?? null, from.reply_sid ? { sid: from.reply_sid, ...(from.reply_host ? { host: from.reply_host } : {}) } : undefined);
-    next.replyAt = fromAt;
-    if (from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
-  } else {
-    // The kept card's own summary stays on top, by its writer; only the note under it is new.
-    setReply(next, withEarlierOf(kept, from, moving, THREAD_REPLY_MAX), into.reply_by ?? null, into.reply_sid ? { sid: into.reply_sid, ...(into.reply_host ? { host: into.reply_host } : {}) } : undefined);
+function applyCarry(next: OrgThread, from: OrgThread, into: OrgThread, plan: MergeCarry, s: CarriedSummary): void {
+  const top = plan.top === 'into' ? into : from;
+  const o = plan.top === 'opener' ? from.opener! : undefined;
+  // Its writer as recorded with it (none recorded stays unknown, never guessed).
+  const by = o ? o.by ?? null : top.reply_by ?? null;
+  const sid = o ? o.sid : top.reply_sid;
+  const host = o ? o.host : top.reply_host;
+  setReply(next, s.reply, by, sid ? { sid, ...(host ? { host } : {}) } : undefined);
+  if (s.whole !== undefined) {
+    next.replyIs = 'reply';
+    next.replyWhole = s.whole;
+    if (s.earlier) next.replyEarlier = s.earlier;
+    next.replyKey = replyKeyOf(s.reply);
   }
-}
-
-/** He acknowledged the card's result, or it was marked known, after it was written (`at`). Pure. */
-function resultKnown(t: Pick<OrgThread, 'ackedAt' | 'known'>, at: string): boolean {
-  return (!!t.ackedAt && t.ackedAt >= at) || (!!t.known && t.known.at >= at);
+  // Its note holds only words he had read, or progress: his reading time counts the summary's own words.
+  if (s.seenNote) next.seenNote = replyKeyOf(s.reply);
+  // The newest line stays: the top card's, or with the moving first post on top the moving card's when it has one, else the kept one's.
+  const line = o && !from.latest ? into : top;
+  if (line.latest) { next.latest = line.latest; if (line.latest_at) next.latest_at = line.latest_at; }
+  // The card is no longer the write a line's mark names (thread-words-over.ts): its result is the summary now.
+  if (plan.top !== 'into' || heldResult(into) !== undefined) delete next.wordsOver;
+  if (plan.top === 'into') return;
+  next.replyAt = o ? o.at : from.replyAt ?? from.updatedAt;
+  if (!o && from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
 }
 
 export interface MoveEnd { task: string; title: string }

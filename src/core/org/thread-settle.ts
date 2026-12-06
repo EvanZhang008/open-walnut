@@ -36,7 +36,7 @@ import { awayAfterMs } from './away-after.js';
 import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, heldOpen, isInterim, readAfter, summaryAt, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
+import { exchangesOf, heldOpen, isInterim, readAfter, summaryAt, summaryReadText, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
 import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
@@ -187,7 +187,7 @@ function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
     if (others.some((o) => o.messages.some((m) => answerShareable(m.answer) && open.some((a) => answerShareable(a) && sameAnswer(a, m.answer!))))) return 'shared_answer';
   }
   const s = summaryAt(t);
-  const unread = !!s && !!t.reply?.trim() && !readAfter({ at: s, text: t.reply! }, threadReactionAt(t)) && !(t.known?.by === 'human' && !!t.known.at && t.known.at >= s);
+  const unread = !!s && !!t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, threadReactionAt(t)) && !(t.known?.by === 'human' && !!t.known.at && t.known.at >= s);
   if (unread) {
     const shown = t.messages.map((m) => m.answer?.text ?? '').join('\n');
     if (proofsIn(t.reply).some((p) => !shown.includes(p))) return 'proof_unseen';
@@ -233,7 +233,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   const s = summaryAt(t);
   const read = threadReactionAt(t);
   const marked = t.known?.by === 'human' && !!t.known.at && !!s && t.known.at >= s;
-  if (s && t.reply?.trim() && !readAfter({ at: s, text: t.reply }, read) && !marked) {
+  if (s && t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !marked) {
     // A card a line's words went above an unread result (thread-words-over.ts): the result keeps its
     // own time, and it too must have been written in a turn he saw (review r1: the line's turn alone
     // settled a result he never read).

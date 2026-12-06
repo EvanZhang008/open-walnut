@@ -33,6 +33,7 @@ const STATE_WRITERS: Record<string, string> = {
   mergeMovedCopy: 'a moved copy meeting his words in the source turns working',
   addMovedMessages: 'a copy he closed here keeps its state',
   openThread: 'a thread a node opens (its first state)',
+  mergeThreads: 'a merge that puts a moving unread result on top brings the card in his sight (thread-merge-carry.ts raises)',
 }
 
 describe('the latest line follows the state at every door', () => {

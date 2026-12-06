@@ -29,7 +29,7 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
-  'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, and the drop of one written beside another reply',
+  'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, the drop of one written beside another reply, and a merge\'s carry keeping the whole the card on top already held (applyCarry, thread-merge-carry.ts)',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored whole on read, its words otherwise as written (read through descriptionOf as before)',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, descriptionOf)',
@@ -51,7 +51,9 @@ describe('a reply whole is read only through descriptionOf', () => {
     expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyWhole\b/g)?.length).toBe(4)
+    expect(model.match(/\breplyWhole\b/g)?.length).toBe(5)
+    // A merge keeps the part whole the card on top held, beside the reply it writes (thread-merge-carry.ts).
+    expect(model).toMatch(/next\.replyWhole = s\.whole;\s*if \(s\.earlier\) next\.replyEarlier = s\.earlier;\s*next\.replyKey = replyKeyOf\(s\.reply\);/)
     expect(code('src/core/org/thread-reply-fields.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     expect(model).toMatch(/delete next\.replyIs;\s*delete next\.replyWhole;/)
     expect(model).toMatch(/if \(full !== text\) next\.replyWhole = full;/)
@@ -87,6 +89,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
+  'src/core/org/thread-merge-carry.ts descriptionOf': [1, 'a merge keeps the part whole of the card on top, beside the note the other card\'s words go into'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
 }
 
@@ -135,7 +138,7 @@ describe('the readers of the description are listed, and no answer carries the w
  */
 const EARLIER: Record<string, string> = {
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
-  'src/core/org/threads-model.ts': 'its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, and the drop of one written beside another reply',
+  'src/core/org/threads-model.ts': 'its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, the drop of one written beside another reply, and a merge\'s carry: the note beside a part kept whole, the other card\'s words added (applyCarry)',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored note on read, its words otherwise as written',
   'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',
   'src/core/org/thread-reply-view.ts': 'earlierNoteOf, the one reader, only beside its reply (replyKey); asideStale',
@@ -151,7 +154,7 @@ describe('the earlier note beside a part has one writer and one reader', () => {
 
   it('the store writes it only with a part, from replyEarlierOf, and drops it in setReply', () => {
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(4)
+    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(5)
     expect(code('src/core/org/thread-reply-fields.ts').match(/\breplyEarlier\b/g)?.length).toBe(1)
     expect(model).toMatch(/const earlier = full && whole \? replyEarlierOf\(cur, full, /)
     expect(model).toMatch(/if \(earlier\) next\.replyEarlier = earlier;/)

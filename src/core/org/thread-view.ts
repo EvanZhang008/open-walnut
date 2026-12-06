@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, mayHaveHost, replyDescription, replyWithNote, summaryHost } from './thread-reply-view.js';
+import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredUpTo, asksAnswer, heldOpen, holdReplaced, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
@@ -137,6 +137,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   replyEarlier?: string;
   /** The digest of the `reply` those two were written beside (OrgThread.replyKey): read through thread-reply-view.ts. */
   replyKey?: string;
+  /** The digest of the `reply` whose earlier note a merge wrote from words he had read or progress only (OrgThread.seenNote). */
+  seenNote?: string;
   /** The last change and who made it (his writes are `human`). */
   updatedAt?: string;
   by?: string;
@@ -721,6 +723,19 @@ export function lineWordsSinceAck(t: ViewThread): boolean {
   return t.lineReplyAt !== undefined ? t.lineReplyAt === t.replyAt : !!t.lineState && t.lineState >= t.ackedAt;
 }
 
+/**
+ * The words of the summary his reaction must have had time to read: the whole summary, its earlier
+ * note included (a note most often keeps a result he has not seen), except where a merge marked the
+ * note as holding only words he had read or progress (`seenNote`, the digest of the `reply` it wrote:
+ * thread-merge-carry.ts): there its own words alone, so a note a merge adds under a summary he read
+ * does not make it unread again (2026-12-06 review: his "thanks" 8 s after a 130-character result read
+ * it; the same card with a 200-character progress note under it read as unread). No mark, or one a
+ * later write left behind: the whole text, as before. Pure.
+ */
+export function summaryReadText(t: Pick<ViewThread, 'reply' | 'replyEarlier' | 'replyKey' | 'seenNote'>): string {
+  return t.seenNote && t.seenNote === replyKeyOf(t.reply) ? carriedNote(t).head : t.reply ?? '';
+}
+
 /** The summary is newer than what he read of it: his reaction after he could read it, or his own Acknowledge. Pure. */
 export function summaryUnread(t: ViewThread): boolean {
   const hit = memo?.unread.get(t);
@@ -745,7 +760,7 @@ function summaryUnreadNow(t: ViewThread): boolean {
   const summary = summaryAt(t);
   // His reaction reads the summary only when it came after he could read it (readAfter); his own
   // Acknowledge (a human known mark) always does.
-  const reacted = summary && t.reply?.trim() && !readAfter({ at: summary, text: t.reply }, reaction) ? '' : reaction;
+  const reacted = summary && t.reply?.trim() && !readAfter({ at: summary, text: summaryReadText(t) }, reaction) ? '' : reaction;
   const summaryRead = t.known?.by === 'human' && t.known.at && t.known.at > reacted ? t.known.at : reacted;
   // He acknowledged this description on its own (its box): read while it is still the one of that time.
   if (summary && t.entriesRead?.description === summary) return false;

@@ -26,6 +26,7 @@ import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
+import { cutEnd } from '../text-cut.js';
 
 // The switch's cache is its own module (one-matter-switch.ts), so another switch can read it with no rule module.
 import { oneMatterNow } from './one-matter-switch.js';
@@ -182,6 +183,22 @@ export function withEarlierWhole(summary: string, earlier: string | undefined, m
   if (!before || flat(main).includes(flat(before))) return main.length <= max ? main : null;
   const out = `${main}\n\n${headFor(main, before)} ${before}`;
   return out.length <= max ? out : null;
+}
+
+/**
+ * `summary` with `earlier` under it as one note: whole when it fits within `max` (withEarlierWhole),
+ * else cut at the room left with a visible mark, never capped at EARLIER_MAX first nor dropped while
+ * a character fits (a merge he made himself keeps as much of the other card as the card holds). Pure.
+ */
+export function withEarlierCut(summary: string, earlier: string | undefined, max: number): string {
+  const whole = withEarlierWhole(summary, earlier, max);
+  if (whole !== null) return whole;
+  const main = withoutEarlier(summary);
+  const before = withoutEarlier(earlier ?? '');
+  const head = headFor(main, before);
+  const room = max - main.length - head.length - 3;
+  if (room < 2) return main.slice(0, cutEnd(main, max));
+  return `${main}\n\n${head} ${before.slice(0, cutEnd(before, room - 1)).trimEnd()}\u2026`;
 }
 
 /** How many characters `summary` may take above `earlier` kept whole (withEarlierWhole), 0 when none. Pure. */

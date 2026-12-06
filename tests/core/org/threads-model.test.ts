@@ -482,18 +482,20 @@ describe('a thread the node opens itself', () => {
     expect(mergeThreads(f, first.id, second.id, 'task:lead-1', at(10)).thread.opener?.text).toBe('The deploy test fails again after the retry.')
   })
 
-  it('a target summary newer than the other\'s words stays; the other\'s summary counts over its own first post', () => {
+  // 2026-12-06: the other's words go under the target's summary as its earlier note, never dropped (thread-merge-carry.ts).
+  it('a target summary newer than the other\'s words stays, the other\'s words under it; the other\'s summary counts over its own first post', () => {
     let f = openThread(emptyThreads('lead-1'), { title: 'CI is red', text: 'The deploy test fails on main.', from: 'task', state: 'answered' }, 'task:lead-1', at(0)).file
     const first = f.threads[0]
     f = openThread(f, { title: 'Main CI red again', text: 'It fails again.', from: 'task', state: 'answered' }, 'task:lead-1', at(5)).file
     const second = f.threads.find((t) => t.id !== first.id)!
     const fixed = updateThread(f, first.id, { reply: 'Fixed: the retry passes.' }, 'task:lead-1', at(20)).file
     const kept = mergeThreads(fixed, second.id, first.id, 'task:lead-1', at(21)).thread
-    expect(kept).toMatchObject({ reply: 'Fixed: the retry passes.', replyAt: at(20) })
+    expect(kept).toMatchObject({ reply: 'Fixed: the retry passes.\n\n**Earlier on this card:** It fails again.', replyAt: at(20) })
     // Only a node's post joined (no message of his): its state stays.
     expect(kept.state).toBe('answered')
     const found = updateThread(f, second.id, { reply: 'Root cause: a stale cache key.' }, 'task:lead-1', at(8)).file
-    expect(mergeThreads(found, second.id, first.id, 'task:lead-1', at(9)).thread).toMatchObject({ reply: 'Root cause: a stale cache key.', replyAt: at(8) })
+    // Its own first post, unread and not in its summary, has no other place once it is gone: under the summary.
+    expect(mergeThreads(found, second.id, first.id, 'task:lead-1', at(9)).thread).toMatchObject({ reply: 'Root cause: a stale cache key.\n\n**Earlier on this card:** It fails again.', replyAt: at(8) })
   })
 
   // Review 2026-11-23: merging a thread that waits on him under one that does not dropped his decision.
