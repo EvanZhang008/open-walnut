@@ -401,6 +401,7 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/lib/home-processes.ts': { n: 1, why: '`lsof` or `ps`, this machine\'s processes' },
   'src/core/file-pool-watch.ts': { n: 1, why: '`sample`, `lsof` or `/bin/sh` reading /proc: this process\'s own threads and files' },
   'src/lib/hybrid-search/embedder.ts': { n: 1, why: 'forks its embed worker' },
+  'src/commands/demo-process.ts': { n: 1, why: '`ps` (psProgram(): /bin/ps, or the leader-switch rehearsal\'s plain copy), a demo process\'s start' },
   'src/commands/demo-residual-processes.ts': { n: 1, why: '`ps`, `lsof`, `launchctl` (the `walnut demo` command)' },
   'src/commands/demo.ts': { n: 1, why: 'the system opener (the `walnut demo` command)' },
   'src/providers/oneshot-client.ts': { n: 1, why: 'an engine\'s CLI on this machine' },
