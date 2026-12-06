@@ -154,7 +154,7 @@ describe('GET /api/tasks blocked flags and session status', () => {
     expect(rows.get(b.blockedByOpen)!.is_blocked).toBe(true);
   });
 
-  it('copies only the sessions the listed tasks link, not the whole store', async () => {
+  it('copies no session row, not even the ones the listed tasks link, and never the whole store', async () => {
     const b = await seedBoard();
     const app = createApp();
     const before = _sessionStoreStatsForTesting();
@@ -163,7 +163,8 @@ describe('GET /api/tasks blocked flags and session status', () => {
     expect(res.body.tasks).toHaveLength(3);
     const after = _sessionStoreStatsForTesting();
     expect(after.cloneReads - before.cloneReads).toBe(0);
-    // sess-slot, sess-orphan and sess-archived: none of the 12 unrelated rows.
-    expect(after.clonedRows - before.clonedRows).toBe(3);
+    // The enrichment reads the store's own rows of sess-slot, sess-orphan and sess-archived, read
+    // only (listSessionsForTasks): no row is copied, and none of the 12 unrelated rows is touched.
+    expect(after.clonedRows - before.clonedRows).toBe(0);
   });
 });
