@@ -1329,7 +1329,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 
 .sync-unsynced {
   background: var(--warning);
-  color: var(--on-accent);
+  color: var(--on-warning);
 }
 
 .sync-local {
@@ -1338,7 +1338,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .sync-error {
-  background: var(--error);
+  background: var(--error-fill);
   color: var(--on-accent);
 }
 
@@ -1622,7 +1622,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 /* ===== Sessions ===== */
 
 /* Session detail & chat history */
-
 
 
 /* The same dashed separator as a stretch left out mid-chat (.session-gap-divider):
@@ -3215,7 +3214,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   line-height: 1;
 }
 .wf-card-state .task-group-streaming-dot { margin: 0; }
-.wf-card-state--failed { border-radius: 50%; background: var(--warning); color: var(--bg); font-size: var(--font-size-xs); }
+.wf-card-state--failed { border-radius: 50%; background: var(--warning); color: var(--on-warning); font-size: var(--font-size-xs); }
 .wf-card-meter {
   display: inline-flex;
   width: 56px;
@@ -3477,7 +3476,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .wf-stage-card-sub--failed { color: var(--warning); }
 .wf-stage-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; font-size: 9.5px; font-weight: 700; line-height: 1; }
 .wf-stage-icon--done { color: var(--success); font-size: var(--font-size-sm); }
-.wf-stage-icon--failed { color: var(--bg); background: var(--warning); }
+.wf-stage-icon--failed { color: var(--on-warning); background: var(--warning); }
 .wf-stage-icon--running .task-group-streaming-dot { margin: 0; }
 .wf-stage-icon--waiting { width: 11px; height: 11px; border: 1.5px solid var(--accent); }
 .wf-stage-icon--future { width: 11px; height: 11px; border: 1.5px dashed var(--fg-muted); opacity: 0.7; }
@@ -6215,34 +6214,6 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   white-space: nowrap;
 }
 
-.chat-stop-btn {
-  background: var(--error);
-  border-color: var(--error);
-  color: var(--on-accent);
-  white-space: nowrap;
-}
-
-.chat-stop-btn:hover {
-  filter: brightness(0.85);
-}
-
-.chat-interrupt-btn {
-  background: var(--warning);
-  border-color: var(--warning);
-  color: var(--on-accent);
-  white-space: nowrap;
-  font-size: var(--font-size-sm);
-}
-
-.chat-interrupt-btn:hover {
-  filter: brightness(0.85);
-}
-
-.chat-interrupt-btn:disabled {
-  border-color: transparent;
-  background: var(--btn-off-fill);
-  color: var(--btn-off-text);
-}
 
 .chat-input-buttons {
   display: flex;
@@ -10125,8 +10096,8 @@ body.walnut-dragging {
 .todo-item-select-checkbox:hover { border-color: var(--accent); }
 .todo-item-select-checkbox svg { width: 11px; height: 11px; }
 .todo-item-select-checkbox.checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 /* Right under the panel's toolbar (TodoPanel), never a footer under the list: the notice stack at
    the bottom left covered its verbs there (2026-11-16, corner-stack.css). */
@@ -10548,7 +10519,6 @@ body.walnut-dragging {
   font-weight: 500;
   line-height: 1.4;
 }
-
 
 
 /* ── CopyableId: an id as a quiet reference (theme vars only, no pinned pair) ── */
@@ -11436,34 +11406,6 @@ body.walnut-dragging {
   min-width: 0;
 }
 
-.todo-panel-tab {
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--fg-muted);
-  background: transparent;
-  border: 1px solid var(--border-strong);
-  white-space: nowrap;
-  transition: all 0.15s;
-}
-
-.todo-panel-tab:hover {
-  color: var(--fg);
-  background: var(--bg-tertiary);
-}
-
-.todo-panel-tab-active {
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-}
-
-.todo-panel-tab-overlay {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  cursor: grabbing;
-}
-
 
 /* ===== Todo Panel Toggle Completed ===== */
 
@@ -12140,22 +12082,6 @@ body.walnut-dragging {
 /* Sortable (custom-mode) variant: the row is its own drag handle. */
 .tier-separator-sortable { touch-action: none; }
 
-/* Starred tab golden accent */
-.todo-panel-tab-starred {
-  color: var(--warning);
-  border-color: var(--warning);
-}
-
-.todo-panel-tab-starred:hover {
-  color: var(--warning);
-  background: rgba(255, 149, 0, 0.08);
-}
-
-.todo-panel-tab-starred.todo-panel-tab-active {
-  background: var(--warning);
-  border-color: var(--warning);
-  color: var(--on-accent);
-}
 
 .todo-group-arrow {
   font-size: 9px;
@@ -13337,20 +13263,6 @@ html .task-kebab-section-label.wn-menu-heading {
   flex-shrink: 0;
 }
 
-.cron-toggle-btn {
-  min-width: 38px;
-  text-align: center;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-}
-
-.cron-toggle-btn.cron-toggle-on {
-  background: var(--success);
-  border-color: var(--success);
-  color: var(--on-accent);
-}
 
 .cron-confirm-text {
   margin: 0 0 10px;
@@ -13402,37 +13314,6 @@ html .task-kebab-section-label.wn-menu-heading {
   word-break: break-word;
 }
 
-/* Cron filter tabs */
-
-.cron-filter-tabs {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-
-.cron-filter-tab {
-  padding: 6px 14px;
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-md);
-  font-weight: 500;
-  color: var(--fg-muted);
-  background: transparent;
-  border: 1px solid var(--border-strong);
-  white-space: nowrap;
-  transition: all 0.15s;
-}
-
-.cron-filter-tab:hover {
-  color: var(--fg);
-  background: var(--bg-secondary);
-  border-color: var(--border-strong);
-}
-
-.cron-filter-tab.active {
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-}
 
 /* Cron form */
 
@@ -13686,33 +13567,6 @@ html .task-kebab-section-label.wn-menu-heading {
   justify-content: flex-end;
 }
 
-.agent-confirm-delete {
-  background: var(--error);
-  color: var(--on-accent);
-  border: none;
-  border-radius: var(--radius-full);
-  padding: 4px 12px;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.agent-confirm-delete:hover {
-  opacity: 0.85;
-}
-
-.agent-confirm-reset {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  border: none;
-  border-radius: var(--radius-full);
-  padding: 4px 12px;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.agent-confirm-reset:hover {
-  opacity: 0.85;
-}
 
 /* Agent filter chips (the shared ChipGroup): placement only */
 .agent-filter-chips {
@@ -14618,8 +14472,9 @@ html .task-kebab-section-label.wn-menu-heading {
   transition: background 0.1s, filter 0.1s;
 }
 .sps-status-btn:hover:not(:disabled) { filter: brightness(1.08); }
-.sps-status-valid { background: var(--success); color: var(--on-accent); }
-.sps-status-missing { background: var(--warning); color: var(--on-accent); font-size: var(--font-size-xs); }
+/* Green and amber are light: their words are dark (white read 2.2:1 on them). */
+.sps-status-valid { background: var(--success); color: var(--on-success); }
+.sps-status-missing { background: var(--warning); color: var(--on-warning); font-size: var(--font-size-xs); }
 .sps-status-unknown { background: var(--accent-fill); color: var(--on-accent); }
 .sps-status-btn:disabled { background: var(--btn-off-fill); color: var(--btn-off-text); cursor: default; }
 
@@ -17178,23 +17033,6 @@ a.tag-chip:hover .tag-chip-value,
   color: var(--fg);
 }
 
-/* Triage tab in TodoPanel — distinct styling, pinned outside scrollable tabs */
-.todo-panel-tab-triage {
-  flex-shrink: 0;
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.todo-panel-tab-triage:hover {
-  background: var(--accent-subtle);
-  color: var(--accent);
-}
-
-.todo-panel-tab-triage.todo-panel-tab-active {
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-}
 
 /* ===== Focus Dock ===== */
 
@@ -17637,8 +17475,6 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 
-
-
 .provider-card-body {
   padding: 0 14px 14px 34px;
 }
@@ -17983,7 +17819,7 @@ a.tag-chip:hover .tag-chip-value,
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--error);
+  background: var(--error-fill);
   color: var(--on-accent);
   font-size: var(--font-size-2xl);
   font-weight: 700;
@@ -24887,7 +24723,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   height: 16px;
   border-radius: 50%;
   background: var(--success);
-  color: var(--on-accent);
+  color: var(--on-success);
   font-size: var(--font-size-md);
   font-weight: 700;
   line-height: 16px;

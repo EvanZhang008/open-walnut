@@ -36,6 +36,8 @@
   --chat-hue-accent-text: var(--accent-text);
   --chat-hue-warning: var(--warning);
   --chat-hue-success: var(--success);
+  --chat-hue-on-warning: var(--on-warning);
+  --chat-hue-on-success: var(--on-success);
 }
 
 :root[data-theme="dark"] {
@@ -84,6 +86,9 @@
   --session-ref-subtle-hover: var(--chat-grey-subtle-hover);
   --success: var(--chat-grey-soft);
   --warning: var(--chat-grey-soft);
+  /* Words on that grey as a fill: the page's own ground (white reads 4.6:1 on the light grey, black 6.5:1 on the dark one). */
+  --on-success: var(--bg);
+  --on-warning: var(--bg);
   --heartbeat: var(--chat-grey-soft);
   --priority-immediate: var(--chat-grey-soft);
   --priority-important: var(--chat-grey-soft);
@@ -114,6 +119,8 @@
   --accent-subtle: var(--chat-hue-accent-subtle);
   --warning: var(--chat-hue-warning);
   --success: var(--chat-hue-success);
+  --on-warning: var(--chat-hue-on-warning);
+  --on-success: var(--chat-hue-on-success);
 }
 
 /* A link in grey reads as a link by its underline, shown at rest, not only on hover. */

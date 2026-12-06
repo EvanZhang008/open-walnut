@@ -35,8 +35,8 @@
 }
 .bg-tasks-detail-head .bg-task-stop--armed {
   color: var(--on-accent);
-  background: var(--error);
-  border-color: var(--error);
+  background: var(--error-fill);
+  border-color: var(--error-fill);
 }
 .bg-tasks-detail-head .bg-task-stop--armed:hover:not(:disabled) { color: var(--on-accent); }
 /* Stopping: it cannot be pressed again, so it is the off key (its words at full strength, never faded). */

@@ -96,7 +96,7 @@ export function AgentCard({ agent, onEdit, onClone, onDelete, onReset }: AgentCa
                     Cancel
                   </button>
                   <button
-                    className={`btn btn-sm ${confirmAction === 'delete' ? 'agent-confirm-delete' : 'agent-confirm-reset'}`}
+                    className={`btn btn-sm btn-primary${confirmAction === 'delete' ? ' btn-danger' : ''}`}
                     onClick={() => {
                       if (confirmAction === 'delete') onDelete(agent.id);
                       else if (onReset) onReset(agent.id);

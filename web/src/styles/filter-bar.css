@@ -159,7 +159,7 @@ html :is(.fb-group-title, .fb-layout-title).wn-menu-heading { padding: 4px 8px 2
 }
 .fb-check-box svg { width: 10px; height: 10px; stroke-width: 2.2; }
 .fb-opt.is-selected .fb-check-box,
-.fb-opt.is-mixed .fb-check-box { background: var(--accent); border-color: var(--accent); }
+.fb-opt.is-mixed .fb-check-box { background: var(--accent-fill); border-color: var(--accent-fill); }
 .fb-check-dash { width: 8px; height: 2px; border-radius: 1px; background: currentColor; }
 /* Status: To Do, In Progress and Need Action sit under the Open row. */
 .fb-opt.is-child .fb-opt-body { padding-left: 30px; }

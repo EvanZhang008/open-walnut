@@ -318,7 +318,7 @@ tr[data-choice][data-answered], li[data-choice][data-answered] { display: none; 
 .wn-remind-btn { opacity: .75; }
 .wn-remind-btn:hover, .wn-remind-btn[aria-expanded="true"] { opacity: 1; }
 .wn-remind-btn.wn-remind-on { opacity: 1; border-color: var(--wn-wip, #2f6feb); color: var(--wn-wip, #2f6feb); }
-.wn-remind-btn.wn-remind-due { opacity: 1; border-color: var(--wn-wait, #d97706); background: var(--wn-wait, #d97706); color: #fff; font-weight: 600; }
+.wn-remind-btn.wn-remind-due { opacity: 1; border-color: var(--wn-wait, #d97706); background: var(--wn-wait, #d97706); color: color-mix(in srgb, var(--wn-wait, #d97706) 22%, #000); font-weight: 600; }
 .wn-remind-clear { padding: 0 6px; border-color: transparent; opacity: .6; }
 .wn-remind-clear:hover { opacity: 1; background: rgba(128,128,128,.16); }
 .wn-remind-panel {

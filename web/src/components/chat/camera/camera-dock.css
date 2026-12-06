@@ -48,7 +48,7 @@
   font-size: var(--font-size-sm);
   font-weight: 500;
 }
-.camera-hud.is-rec { background: var(--error); font-variant-numeric: tabular-nums; }
+.camera-hud.is-rec { background: var(--error-fill); font-variant-numeric: tabular-nums; }
 /* Over the picture, as the badges beside it: their dark glass under the key's tint. Sound off says so
    in its words; faded, it read fainter than the key that cannot be pressed while it records. */
 .camera-sound { --btn-under: var(--camera-glass); }

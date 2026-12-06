@@ -47,6 +47,14 @@
      against its page (18%), so its label keeps less red (2026-12-05, measured: at 70% it read
      3.0:1 on a card of --bg-tertiary and 3.7:1 on --bg-secondary; light read 4.4:1 in a chat). */
   --btn-danger-share: 60%;
+  /* The error red as a fill under white words: the red confirm's fill (--btn-danger-fill), and
+     what is not a family key (a failed mark, an armed Stop, a recording timer). */
+  --error-fill: color-mix(in srgb, var(--error) 84%, var(--btn-shade));
+  /* Words on a solid amber or green: the colour itself taken almost to black. Both are light, and
+     white read 2.2:1 on them. A surface that swaps --warning or --success says these again
+     (chat-palette.css). */
+  --on-warning: color-mix(in srgb, var(--warning) 22%, var(--btn-shade));
+  --on-success: color-mix(in srgb, var(--success) 22%, var(--btn-shade));
   /* The accent as a fill under white words (--on-accent), for what is not a family key: a picked
      day or tab, today's number, a count, the person's bubble, a key a screen draws itself. The same
      colour as the primary key's fill, so white reads 4.5:1 on it. A surface that swaps --accent (a
@@ -72,7 +80,7 @@
      taken a little darker for a fill, and the red a little toward the text colour for a label. */
   --btn-primary-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
   --btn-primary-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
-  --btn-danger-fill: color-mix(in srgb, var(--error) 84%, var(--btn-shade));
+  --btn-danger-fill: var(--error-fill);
   --btn-danger-fill-hover: color-mix(in srgb, var(--error) 72%, var(--btn-shade));
   --btn-danger-text: color-mix(in srgb, var(--error) var(--btn-danger-share), var(--fg));
   box-sizing: border-box;

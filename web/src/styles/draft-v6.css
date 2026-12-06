@@ -17,6 +17,8 @@
   --accent-text: var(--chat-hue-accent-text);
   --warning: var(--chat-hue-warning);
   --success: var(--chat-hue-success);
+  --on-warning: var(--chat-hue-on-warning);
+  --on-success: var(--chat-hue-on-success);
 }
 .draft-v6-body {
   flex: 1 1 auto;

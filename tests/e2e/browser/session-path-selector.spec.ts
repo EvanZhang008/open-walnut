@@ -17,6 +17,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { draftComposer, openDraft, shownHomePath } from './draft-helpers'
+import { pixelContrast } from './pixel-contrast'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
@@ -346,12 +347,15 @@ test('status button shows existence verdict: green ✓ for real dir, amber "+ fo
   await input(page).fill(`${fixtureRoot}/projects/walnut`)
   await expect(page.locator('.sps-status-btn.sps-status-valid')).toBeVisible()
   await expect(page.locator('.sps-status-btn')).toHaveText('✓')
+  // Green and amber are light fills: their words are dark and read on them (white read 2.2:1, 2026-12-05).
+  expect((await pixelContrast(page.locator('.sps-status-btn'))).ratio, 'the ✓ reads on its green').toBeGreaterThanOrEqual(4.5)
 
   // Missing dir → amber "+ folder" (create folder & start), never a silent plain
   // start. Label must name the object — "+ new" alone read as "new session".
   await input(page).fill(`${fixtureRoot}/projects/no-such-dir`)
   await expect(page.locator('.sps-status-btn.sps-status-missing')).toBeVisible()
   await expect(page.locator('.sps-status-btn')).toHaveText('+ folder')
+  expect((await pixelContrast(page.locator('.sps-status-btn'))).ratio, '"+ folder" reads on its amber').toBeGreaterThanOrEqual(4.5)
 })
 
 test('⇧Enter on a missing path routes to create & start (createCwd:true), not a plain start', async ({ page }) => {

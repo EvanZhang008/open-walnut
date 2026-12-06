@@ -20,7 +20,15 @@
  *    bubble, a key a screen draws itself) stand on the same fill, `--accent-fill`: every surface
  *    that swaps the accent declares it again, so it follows; no rule writes white on the accent
  *    as it comes (4.0:1 on the light blue, 3.7:1 on the dark one, 3.3:1 on a dark chat's grey),
- *    and none mixes a fill of its own.
+ *    and none mixes a fill of its own;
+ *  - words on a state colour: white read 3.55:1 on the error red and 2.2:1 on the amber and the
+ *    green. Red under white words is `--error-fill`; words on amber or green are `--on-warning`
+ *    and `--on-success`, said again by every surface that swaps those colours.
+ *
+ * White on a fill is looked for in one rule and across a base rule and its state (`.hud` writes
+ * white, `.hud.is-rec` gives the red), in plain CSS and in a `.css.ts`; the page colour written as
+ * words (`--bg`, white in the light theme) counts as white on a state colour. Out of reach: a
+ * colour an element inherits from another element, and an inline style.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -83,10 +91,12 @@ const hex = (v: string): Rgb | null => {
   const h = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join('') : m[1]!
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as Rgb
 }
-/** A value as a colour in a theme: a hex, or a var() of a root token that is one. */
+/** A value as a colour in a theme: a hex, a var() of a root token that is one, or a mix of two such. */
 function colour(value: string, theme: Theme, seen: string[] = []): Rgb {
   const direct = hex(value)
   if (direct) return direct
+  const mixed = value.match(/^color-mix\(in srgb, (var\(--[\w-]+\)|#[0-9a-f]{3,6}) (\d+(?:\.\d+)?)%, (var\(--[\w-]+\)|#[0-9a-f]{3,6})\)$/i)
+  if (mixed) return mix(colour(mixed[1]!, theme, seen), Number(mixed[2]), colour(mixed[3]!, theme, seen))
   const ref = value.match(/^var\((--[\w-]+)\)$/)
   expect(ref, `"${value}"${seen.length ? ` (through ${seen.join(' > ')})` : ''} is a colour this guard can read: a hex or a var() of a root token; teach it the new form`).not.toBeNull()
   expect(seen).not.toContain(ref![1])
@@ -106,6 +116,51 @@ const lum = (c: Rgb): number => {
 const ratio = (a: Rgb, b: Rgb): number => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
 
 const buttons = fs.readFileSync(path.join(WEB, 'styles/buttons.css'), 'utf8')
+
+/** Every stylesheet: plain CSS and the ones written in a .css.ts (a Board's frame). */
+const sheets = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const p = path.join(dir, e.name)
+  return e.isDirectory() ? sheets(p) : /\.css(?:\.ts)?$/.test(e.name) ? [p] : []
+})
+/** A selector list cut at the commas that are not inside brackets. */
+const splitTop = (list: string): string[] => {
+  const out: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const c of list) {
+    if (c === '(' || c === '[') depth++
+    else if (c === ')' || c === ']') depth--
+    if (c === ',' && depth === 0) { out.push(cur); cur = '' } else cur += c
+  }
+  return [...out, cur]
+}
+/** The element a selector styles: the tag, the classes and the pseudo-element of its last compound. */
+const subject = (selector: string): string[] => {
+  const flat = selector.replace(/\[[^\]]*\]/g, '').replace(/:(?:not|is|where|has)\((?:[^()]|\([^()]*\))*\)/g, '').trim()
+  const last = flat.split(/[\s>+~]+/).pop() ?? ''
+  return [...last.matchAll(/^[a-z][\w-]*|\.[\w-]+|::[\w-]+/gi)].map((m) => m[0])
+}
+type Rule = { at: string; subjects: string[][]; body: string }
+const rules: Rule[] = sheets(WEB).sort().flatMap((f) => {
+  const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    at: `${path.relative(WEB, f)}: ${m[1]!.trim().replace(/\s+/g, ' ').slice(-90)}`,
+    subjects: splitTop(m[1]!).map(subject).filter((s) => s.length > 0),
+    body: m[2]!,
+  }))
+})
+const hasColour = /(?:^|[;\s])color:/
+/** The rules that put white words on a fill `isFill` names: the white and the fill in one rule, or
+ *  the fill in a rule with no colour of its own for an element another rule writes white on (a
+ *  base rule and its state: `.hud { color: white }` and `.hud.is-rec { background: red }`). */
+const whiteOn = (white: RegExp, isFill: (body: string) => boolean): string[] => {
+  const whites = rules.filter((r) => white.test(r.body))
+  const sameElement = (w: Rule, f: Rule): boolean => w.subjects.some((ws) => f.subjects.some((fs2) => ws.every((c) => fs2.includes(c))))
+  return rules
+    .filter((r) => isFill(r.body))
+    .filter((r) => white.test(r.body) || (!hasColour.test(r.body) && whites.some((w) => sameElement(w, r))))
+    .map((r) => r.at)
+}
 
 describe('the white words on a solid key read 4.5:1 or more', () => {
   it('the measure finds the 2026-12-05 key and passes the blues the rule was written for', () => {
@@ -182,7 +237,9 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
       const white = colour(rootValue('--on-accent', theme), theme)
       const shade = colour(rootValue('--btn-shade', theme), theme)
       const red = colour(rootValue('--error', theme), theme)
-      for (const token of ['--btn-danger-fill', '--btn-danger-fill-hover']) {
+      // The confirm's resting fill is the one red under white words (--error-fill).
+      expect(buttons).toMatch(/--btn-danger-fill: var\(--error-fill\);/)
+      for (const token of ['--error-fill', '--btn-danger-fill-hover']) {
         const m = buttons.match(new RegExp(`${token}: color-mix\\(in srgb, var\\(--error\\) (\\d+)%, var\\(--btn-shade\\)\\);`))
         expect(m, token).not.toBeNull()
         const r = ratio(white, mix(red, Number(m![1]), shade))
@@ -241,24 +298,22 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
     // names an accent: the theme's, its lighter one for the pointer, or another name for one (the
     // Ask Walnut amber, the hue a chat keeps, a Board's own). The fill is var(--accent-fill); where
     // that token is out of reach (a Board's frame) the accent 86% or less toward black.
-    // Two exceptions, named: the Apps page's "make" card, a picture (a gradient that passes
-    // through the accent), and the composer's Send, an arrow and no words, which keeps the theme's
-    // own blue even inside a chat (input-box.css).
-    const KEPT = ['styles/apps-page.css: .apps-make', 'styles/input-box.css: .wn-input-send']
-    const sheets = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-      const p = path.join(dir, e.name)
-      return e.isDirectory() ? sheets(p) : /\.css(?:\.ts)?$/.test(e.name) ? [p] : []
-    })
-    const rules = sheets(WEB).sort().flatMap((f) => {
-      const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-      return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ at: `${path.relative(WEB, f)}: ${m[1]!.trim().replace(/\s+/g, ' ').slice(-90)}`, body: m[2]! }))
-    })
+    // The exceptions, named: the Apps page's "make" card, a picture (a gradient that passes
+    // through the accent); the composer's Send, an arrow and no words, which keeps the theme's own
+    // blue even inside a chat (input-box.css); and the Ask Walnut side panel's New key, on the
+    // panel's own amber, where white reads 5:1 or more.
+    const KEPT = [
+      'styles/apps-page.css: .apps-make',
+      'styles/input-box.css: .wn-input-send',
+      'styles/walnut-agent.css: .ask-walnut-drawer.is-panel .ask-walnut-drawer-new',
+      'styles/walnut-agent.css: .ask-walnut-drawer.is-panel .ask-walnut-drawer-new:hover',
+    ]
     const white = /(?:^|[;\s])color:\s*(?:var\(--(?:on-accent|wn-accent-fg)\b[^)]*\)|#fff(?:fff)?\b|white\b)/i
     const ACCENT = /var\(--(?:accent|accent-hover|walnut-accent|walnut-accent-strong|chat-hue-accent|wn-accent)\b(?!-)/
     /** A rule's fill, without the accents it takes 86% or less toward black. */
     const fillOf = (body: string): string => (body.match(/(?:^|[;\s])background(?:-color)?:\s*([^;]+)/)?.[1] ?? '')
       .replace(/color-mix\(in srgb, var\(--[\w-]+(?:, #[0-9a-f]{6})?\) (\d+)%, #000\)/gi, (whole, share) => (Number(share) <= 86 ? 'deepened' : whole))
-    expect(rules.filter((r) => white.test(r.body) && ACCENT.test(fillOf(r.body))).map((r) => r.at)).toEqual(KEPT)
+    expect(whiteOn(white, (body) => ACCENT.test(fillOf(body)))).toEqual(KEPT)
     // The measure sees what it is for: the two forms found on 2026-12-05.
     expect(ACCENT.test(fillOf('background: var(--walnut-accent); color: var(--on-accent)'))).toBe(true)
     expect(ACCENT.test(fillOf('background: var(--btn-primary-fill, var(--accent)); color: var(--on-accent)'))).toBe(true)
@@ -272,16 +327,51 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
     expect(rules.filter((r) => /var\(--accent-fill\)/.test(r.body)).length).toBeGreaterThanOrEqual(40)
   })
 
-  it('white words on a state colour: no new one (the next class)', () => {
-    // White reads 3.55:1 on the error red, 2.2:1 on the warning amber and on the success green.
-    // The red count (badge.css, the standard's look) and these rules are what exists; lower a
-    // number when one goes, and a new one takes a fill that white reads on.
-    const KNOWN: Record<string, number> = { '--error': 5, '--warning': 4, '--success': 3 }
-    const css = walk(WEB).map((f) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
-    const bodies = [...css.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]!).filter((b) => /(?:^|[;\s])color:\s*var\(--on-accent\)/.test(b))
-    for (const [token, known] of Object.entries(KNOWN)) {
-      const n = bodies.filter((b) => new RegExp(`(?:^|[;\\s])background(?:-color)?:\\s*var\\(${token}\\)\\s*(?:;|$)`).test(b.trim())).length
-      expect(n, `white words on var(${token})`).toBe(known)
+  it('no rule writes white on a state colour as it comes, and the words on one read 4.5:1 or more', () => {
+    // The red count (badge.css) is the standard's own look and sets its colours through the
+    // badge's tokens: it is not one of these rules. Two pictures are named, each a gradient that
+    // passes through an amber: the Apps page's hero icon and the Org page's Main avatar.
+    // White is also the page colour written as words (--bg is white in the light theme).
+    const white = /(?:^|[;\s])color:\s*(?:var\(--(?:on-accent|wn-accent-fg|bg)\)|#fff(?:fff)?\b|white\b)/i
+    // A state colour as it comes: its token, or its value written out. A wash (the colour at a
+    // small share over the surface) is not a fill.
+    const STATE = /var\(--(?:error|warning|success)\b(?!-)|#(?:ff3b30|ff453a|ff9500|ff9f0a|34c759|30d158)\b/i
+    const fillOf = (body: string): string => (body.match(/(?:^|[;\s])background(?:-color)?:\s*([^;]+)/)?.[1] ?? '')
+      .replace(/color-mix\(in srgb, var\(--(?:error|warning|success)\) (\d+)%, [^()]*(?:\([^()]*\))?[^()]*\)/g, (whole, share) => (Number(share) <= 40 ? 'wash' : whole))
+    expect(whiteOn(white, (body) => STATE.test(fillOf(body))), 'red under white words is var(--error-fill); words on amber or green are var(--on-warning) / var(--on-success)').toEqual(['styles/apps-page.css: .apps-hero-icon', 'styles/org-page.css: .org-avatar.is-main'])
+    // The measure sees the forms found on 2026-12-05: one rule, and a base rule with its state.
+    expect(STATE.test(fillOf('background: var(--warning); color: var(--bg)'))).toBe(true)
+    expect(STATE.test(fillOf('background: #FF3B30'))).toBe(true)
+    expect(STATE.test(fillOf('background: var(--error-fill)'))).toBe(false)
+    expect(STATE.test(fillOf('background: color-mix(in srgb, var(--error) 12%, transparent)'))).toBe(false)
+    expect(subject('.camera-dock > .camera-hud.is-rec:hover')).toEqual(['.camera-hud', '.is-rec'])
+    expect(subject('.pill:is(.ok, .warn)[data-x="a b"]::before')).toEqual(['.pill', '::before'])
+    expect(subject('.pw-sort button.on')).toEqual(['button', '.on'])
+
+    // The red under white words is the red confirm's own fill, and the red is one colour everywhere.
+    const redFill = buttons.match(/--error-fill: (color-mix\(in srgb, var\(--error\) \d+%, var\(--btn-shade\)\));/)
+    expect(redFill).not.toBeNull()
+    expect([...new Set(all.filter((d) => d.name === '--error' || d.name === '--error-fill').map((d) => `${d.name} ${d.scope}`))].sort()).toEqual(['--error :root', '--error-fill :root'])
+    for (const theme of THEMES) {
+      expect(rootValue('--error-fill', theme)).toBe(redFill![1])
+      const r = ratio(colour(rootValue('--on-accent', theme), theme), colour(rootValue('--error-fill', theme), theme))
+      expect(r, `${theme}: white on --error-fill reads ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5)
+    }
+
+    // Amber and green: every surface that gives them a value (the page, a chat's grey, the cards
+    // and the draft that take the hue back) gives their words one too, and the words read.
+    for (const [state, words] of [['--warning', '--on-warning'], ['--success', '--on-success']] as const) {
+      const scopes = [...new Set(all.filter((d) => d.name === state).map((d) => d.scope))].sort()
+      expect(scopes.length, state).toBeGreaterThanOrEqual(4)
+      expect([...new Set(all.filter((d) => d.name === words).map((d) => d.scope))].sort(), words).toEqual(scopes)
+      for (const scope of scopes) {
+        for (const theme of THEMES) {
+          const r = ratio(colour(valueIn(scope, words, theme), theme), colour(valueIn(scope, state, theme), theme))
+          expect(r, `${theme}, ${scope.slice(0, 50)}: ${words} on ${state} reads ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+      // White on it as it comes is what this replaced.
+      expect(ratio([255, 255, 255], colour(rootValue(state, 'light'), 'light'))).toBeLessThan(3)
     }
   })
 })

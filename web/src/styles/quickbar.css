@@ -400,11 +400,13 @@ html.qb-panel-doc #root {
 }
 
 /* --- Modes (quickbar-modes.ts): the chip names the mode, the list or the answer sits under the box. */
-.qb-mode-chip { gap: 6px; padding: 0 9px 0 11px; color: var(--on-accent); border-color: transparent; }
-.qb-mode-chip.qb-mode-tasks { background: var(--success); }
-.qb-mode-chip.qb-mode-notes { background: #e8a800; }
-.qb-mode-chip.qb-mode-ask { background: #5e5ce6; }
-.qb-mode-chip .qb-to-name { color: var(--on-accent); }
+/* A mode's own colour and the words that read on it. The green and the amber are light fills: their
+   words are the colour taken almost to black (white read 2.2:1 on them); the indigo carries white. */
+.qb-mode-tasks, .qb-result-icon-tasks { --qb-mode-fill: var(--success); --qb-mode-words: var(--on-success); }
+.qb-mode-notes, .qb-result-icon-notes { --qb-mode-fill: #e8a800; --qb-mode-words: color-mix(in srgb, var(--qb-mode-fill) 22%, var(--btn-shade)); }
+.qb-mode-ask { --qb-mode-fill: #5e5ce6; --qb-mode-words: var(--on-accent); }
+.qb-to.qb-mode-chip { gap: 6px; padding: 0 9px 0 11px; background: var(--qb-mode-fill); color: var(--qb-mode-words); border-color: transparent; }
+.qb-mode-chip .qb-to-name { color: inherit; }
 .qb-mode-x { font-size: 14px; line-height: 1; opacity: 0.8; }
 
 /* The empty box's modes: a button each, then one muted sentence naming the words that switch
@@ -457,10 +459,9 @@ html.qb-panel-doc #root {
   width: 24px;
   height: 24px;
   border-radius: var(--radius-sm);
-  color: var(--on-accent);
+  background: var(--qb-mode-fill);
+  color: var(--qb-mode-words);
 }
-.qb-result-icon-tasks { background: var(--success); }
-.qb-result-icon-notes { background: #e8a800; }
 .qb-result-body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .qb-result-title { font-size: 14px; font-weight: 550; }
 .qb-result-sub { font-size: var(--font-size-sm); color: var(--qb-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
