@@ -548,7 +548,8 @@ function applyRuns(g: ExecGrant, p: PendingRun): void {
 
 function scheduleRunFlush(): void {
   if (runFlushTimer) return
-  // A leader switch's stop began (lib/leader-clocks.ts): the counts stay in memory, the grants file is not written.
+  // A leader switch's stop began (lib/leader-clocks.ts): this timer writes nothing. The counts stay in memory for
+  // the stop's own flush (web/server.ts 'grant runs flush'), which runs before the final batch.
   runFlushTimer = setTimeout(() => { runFlushTimer = null; if (homeWritesStopped()) return; void flushRunNotes() }, RUN_NOTE_FLUSH_MS)
   runFlushTimer.unref?.()
 }

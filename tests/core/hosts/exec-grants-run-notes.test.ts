@@ -75,6 +75,8 @@ describe('grant run notes', () => {
     // The timer's callback returns at the gate before it starts any write: nothing is under way after it.
     await vi.advanceTimersByTimeAsync(grants.RUN_NOTE_FLUSH_MS)
     vi.useRealTimers()
+    // Room for a write the timer would have started without the gate (it is not awaited by anything).
+    for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r))
     expect(fs.readFileSync(file, 'utf8')).toBe(before)
     expect(grants.listGrants().find((x) => x.id === g.id)).toMatchObject({ runs: 1, lastCommand: 'a' })
     resumeLeaderClocks()

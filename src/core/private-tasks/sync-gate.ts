@@ -13,6 +13,7 @@
  * here. A restart judges again every task still `checking`.
  */
 import { log } from '../../logging/index.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { backgroundAiDisabled } from '../cheap-model.js';
 import type { Config, SyncHold, Task } from '../types.js';
 import { privateWordIn, wordsReason } from './birth.js';
@@ -279,7 +280,8 @@ export async function wireSyncGate(): Promise<void> {
   const { onConfigWritten } = await import('../config-manager.js');
   onConfigWritten(() => {
     if (pending) clearTimeout(pending);
-    pending = setTimeout(() => { pending = null; void releaseUnshared('setting'); }, 2_000);
+    // Not once a leader switch's stop began (lib/leader-clocks.ts): the next leader's boot gives them back.
+    pending = setTimeout(() => { pending = null; if (homeWritesStopped()) return; void releaseUnshared('setting'); }, 2_000);
     pending.unref?.();
   });
   void releaseUnshared('boot');

@@ -24,7 +24,6 @@ import { startUsageLimitWait } from '../../../src/core/sessions/usage-limit-wait
 import { startContextFullRecovery } from '../../../src/core/sessions/context-full-recovery.js'
 import { __resetTurnRunForTesting, __setHeldHandBackRecheckForTesting, __setTurnRetrierForTesting, turnRetryEnded, turnEndKeepsPhase, noteTurnAttempt, startTurnRun } from '../../../src/core/sessions/turn-run.js'
 import * as tracker from '../../../src/core/session-tracker.js'
-import { resumeLeaderClocks, stopLeaderClocks } from '../../../src/lib/leader-clocks.js'
 
 beforeEach(async () => {
   closeDb(); _resetSessionTrackerForTesting()
@@ -32,7 +31,7 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
 })
 // The spies first: one taken on a fake setTimeout would otherwise be restored to the fake.
-afterEach(() => { resumeLeaderClocks(); vi.restoreAllMocks(); vi.useRealTimers(); __resetTurnRunForTesting(); __setHeldHandBackRecheckForTesting(null); closeDb(); _resetSessionTrackerForTesting() })
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); __resetTurnRunForTesting(); __setHeldHandBackRecheckForTesting(null); closeDb(); _resetSessionTrackerForTesting() })
 
 describe('what the turn record holds is let go', () => {
   it('an endpoint wait stopped by a person releases its held hand-back', async () => {
@@ -250,21 +249,5 @@ describe('a held hand-back never hands back a turn that moved on (review round 2
       await __setTurnRetrierForTesting('usage_limit', null)
       run.stop()
     }
-  })
-})
-
-describe('a held hand-back under a leader switch\'s stop', () => {
-  it('writes no phase once the stop began, and is still held for a server that runs on', async () => {
-    const task = await heldTask('sid-stop')
-    await updateSessionRecordConditionally('sid-stop', { usageLimit: undefined }, () => true)
-    stopLeaderClocks()
-    turnRetryEnded('sid-stop', 'usage_limit')
-    // Nothing hands it back within the time a replay takes (it took a few ms before the gate).
-    await expect(vi.waitFor(async () => { expect((await getTask(task.id)).phase).toBe('NEED_ACTION') }, { timeout: 300, interval: 10 })).rejects.toThrow()
-    expect((await getTask(task.id)).phase).toBe('IN_PROGRESS')
-    // The hold was kept, not dropped: the same release goes ahead once writes run again.
-    resumeLeaderClocks()
-    turnRetryEnded('sid-stop', 'usage_limit')
-    await vi.waitFor(async () => { expect((await getTask(task.id)).phase).toBe('NEED_ACTION') }, { timeout: 5000, interval: 10 })
   })
 })

@@ -24,6 +24,7 @@ import {
   heldWords, holdAsk, kick as kickHeld, markAsked, reservedHeld, startHeldSweep, stepKey, type HeldAsk, type HeldVerdict, type SweepDeps,
 } from './held-asks.js'
 import { log } from '../../logging/index.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { approvalDigest } from './digest.js'
 import { notAskerWhy, type WithdrawCaller } from './withdraw.js'
 import { deviceLabel } from './device-name.js'
@@ -119,6 +120,8 @@ function armExpiry(rec: ApprovalRecord): void {
   const ms = Math.max(0, Date.parse(rec.expiresAt) - Date.now()) + 50
   const t = setTimeout(() => {
     expiryTimers.delete(rec.id)
+    // Not once a leader switch's stop began (lib/leader-clocks.ts): the next leader's boot expires the overdue ones.
+    if (homeWritesStopped()) return
     void sweepExpired().catch((err) => log.web.warn('approvals: expiry sweep failed', { error: String(err) }))
   }, Math.min(ms, 2_147_000_000))
   t.unref?.()

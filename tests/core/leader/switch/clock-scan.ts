@@ -102,6 +102,7 @@ export function rearmingFiles(root: string): Record<string, number> {
  *  - `const { startY } = await import('x')`;
  *  - `(await import('x')).startY(`;
  *  - `const m = await import('x')` with `m.startY(` after it;
+ *  - `const [{ startY }, b] = await Promise.all([import('x'), import('z')])`, each name paired with its import by place;
  *  - `import { startY } from 'x'` at the top of the file.
  */
 export function starterSpecs(server: string): string[] {
@@ -117,6 +118,12 @@ export function starterSpecs(server: string): string[] {
   for (const m of server.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*await\s+import\(\s*'([^']+)'\s*\)/g)) {
     const after = server.slice(m.index! + m[0].length, m.index! + m[0].length + 2000)
     if (new RegExp(`(?<![\\w$.])${m[1]!.replace(/\$/g, '\\$')}\\s*\\.\\s*start[A-Z]\\w*\\(`).test(after)) specs.add(m[2]!)
+  }
+  for (const m of server.matchAll(/(?:const|let)\s*\[([^\]]*)\]\s*=\s*await\s+Promise\.all\(\s*\[([^\]]*)\]/g)) {
+    // The names split at the commas outside braces: `{ a, b }, c` is two places.
+    const places = m[1]!.replace(/\{[^}]*\}/g, (b) => b.replace(/,/g, ';')).split(',')
+    const imports = [...m[2]!.matchAll(/import\(\s*'([^']+)'\s*\)/g)].map((i) => i[1]!)
+    places.forEach((place, i) => { if (/\bstart[A-Z]\w*/.test(place) && imports[i]) specs.add(imports[i]!) })
   }
   for (const m of server.matchAll(/^import\s*\{([^}]*)\}\s*from\s*'([^']+)'/gm)) {
     if (/\bstart[A-Z]\w*/.test(m[1]!)) specs.add(m[2]!)

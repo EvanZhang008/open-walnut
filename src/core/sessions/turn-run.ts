@@ -403,10 +403,21 @@ export function noteHeldHandBack(sessionId: string, reason: TurnRetryReason, rep
   const same = prior && prior.stamp === stamp
   const h: HeldHandBack = { reason, stamp, gen, replay, tries: same ? prior.tries : 0, since: same ? prior.since : Date.now() }
   if (Date.now() - h.since >= HELD_HANDBACK_MAX_MS) { heldHandBacks.delete(sessionId); return }
+  armRecheck(sessionId, h)
+  heldHandBacks.set(sessionId, h)
+}
+
+function armRecheck(sessionId: string, h: HeldHandBack): void {
+  if (h.timer) clearTimeout(h.timer)
   const wait = recheckMs[Math.min(h.tries, recheckMs.length - 1)]
   h.timer = setTimeout(() => { h.tries++; void releaseHeldHandBack(sessionId, undefined, h) }, wait)
   h.timer.unref?.()
-  heldHandBacks.set(sessionId, h)
+}
+
+/** A release asked for while a leader switch's stop runs: nothing is written; a recheck that fired is armed again. */
+function keepHeld(sessionId: string, only?: HeldHandBack): void {
+  const h = heldHandBacks.get(sessionId)
+  if (h && only === h) armRecheck(sessionId, h)
 }
 
 /** A retrier closed its wait on this session (no continue of its own follows): a hand-back it held goes ahead. */
@@ -415,9 +426,10 @@ export function turnRetryEnded(sessionId: string, reason: TurnRetryReason): void
 }
 
 async function releaseHeldHandBack(sessionId: string, over: TurnRetryReason | undefined, only?: HeldHandBack): Promise<void> {
-  // A leader switch's stop began (lib/leader-clocks.ts): the replay writes the task's phase, so it stays held. The
-  // process ends with the switch; the next leader's own read of the session hands it back.
-  if (homeWritesStopped()) return
+  // A leader switch's stop began (lib/leader-clocks.ts): the replay writes the task's phase, so it stays held, its
+  // recheck armed again. The process ends with the switch and the hold with it, as at any restart of the server; a
+  // server that runs on (the stop was given up) rechecks it then.
+  if (homeWritesStopped()) return keepHeld(sessionId, only)
   const h = heldHandBacks.get(sessionId)
   if (!h || (only && h !== only)) return
   if (h.timer) clearTimeout(h.timer)

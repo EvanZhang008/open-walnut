@@ -375,6 +375,8 @@ const EVENT_GATES: Record<string, string> = {
   'src/core/org/thread-audit-outstanding.ts': 'the review of the thread check\'s notes on their way (a timer a thread change arms), checked before it writes',
   'src/core/deferred-door-work.ts': 'the retry of deferred outward work (a re-arming timer)',
   'src/core/private-tasks/kept-digest.ts': 'the kept digest\'s two timers (re-arming)',
+  'src/core/private-tasks/sync-gate.ts': 'the 2 s timer a config write arms: holds of services no longer shared are given back (task writes); started by wireSyncGate, a name the starter scan does not read',
+  'src/core/approvals/store.ts': 'the expiry timer of each pending approval (one a record, armed at boot and at each ask): sweepExpired writes approvals/; started by initApprovals',
   'src/core/sessions/session-stop.ts': 'a session stop\'s retry and its fail deadline (each re-arms)',
   'src/core/sessions/subtask-notices.ts': 'the 3 s coalesce timers that flush edge notices into a session\'s queue',
   'src/core/sessions/turn-end-wait.ts': 'the turn-end wait\'s timer',
@@ -422,6 +424,7 @@ describe('the leader\'s clocks, from the source', () => {
     expect(starterSpecs("const g = await import('../g.js')\n  if (ready) g.startG()\n")).toEqual(['../g.js'])
     expect(starterSpecs("const h = await import('../h.js')\n  h.read()\n")).toEqual([])
     expect(starterSpecs("import { router, startI, stopI } from './routes/i.js'\n")).toEqual(['./routes/i.js'])
+    expect(starterSpecs("const [{ startJ, other }, { experimentalEnabled }, tm] = await Promise.all([\n  import('../j.js'), import('../k.js'), import('../l.js'),\n])\n")).toEqual(['../j.js'])
   })
 
   it('every module the server starts is classified (a starter with no clock of its own: a re-arming timer, a bus handler, a helper)', () => {
@@ -486,6 +489,12 @@ describe('the leader\'s clocks, from the source', () => {
     expect(heard.indexOf(`if (${GATE}) return`)).toBeGreaterThan(0)
     expect(heard.indexOf(`if (${GATE}) return`)).toBeLessThan(heard.indexOf('noteSentWithDictations('))
     expect(heard.indexOf(`if (${GATE}) return`)).toBeLessThan(heard.indexOf('learnFromSend('))
+    const syncGate = codeOf(read('src/core/private-tasks/sync-gate.ts'))
+    expect(gatedAt(syncGate, syncGate.indexOf('pending = setTimeout(')), 'the sync gate\'s timer after a config write').toBe(true)
+    const approvals = codeOf(read('src/core/approvals/store.ts'))
+    const expiry = definitionOf(approvals, 'armExpiry')
+    expect(expiry.indexOf(`if (${GATE}) return`)).toBeGreaterThan(0)
+    expect(expiry.indexOf(`if (${GATE}) return`)).toBeLessThan(expiry.indexOf('sweepExpired('))
     // A held hand-back's recheck (a timer armed again through the phase) and a retrier's end both go through one function.
     const release = functionBody(read('src/core/sessions/turn-run.ts'), 'async function releaseHeldHandBack(')
     expect(release.slice(release.indexOf('{'))).toMatch(/^\{\s*if \(homeWritesStopped\(\)\) return/)
