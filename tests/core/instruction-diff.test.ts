@@ -368,20 +368,20 @@ describe('a reworded line is told once, as its new wording (2026-11-11)', () => 
     + `## ${p.standing}\n${[...p.lines, ...(p.extra ?? [])].map((l) => `- ${l}`).join('\n')}\n\n`
     + `## Replies\n- Answer the exact question first, then the details, in plain words with one real example.\n`
   const LINES = [
-    'Never play a sound on any of the machines at home: no speech, no music, no volume change at all.',
-    'Run every command on his own machines yourself, and ask him only for what takes his own hand, like a phone code.',
-    'Bring him only his own decisions, one sentence on what and why, plus your pick and the reason for it.',
-    'Free disk space only from caches and build output that can be rebuilt, never from his own files.',
-    'A bug he reports again goes to the one task that owns the shared cause, and gets fixed at the root.',
-    'Tell him a cause or a number only once it was checked where it comes from, not guessed and fixed a minute later.',
+    'Never post to the shared calendar on a weekend: no invites, no reminders, no time changes at all.',
+    'Sort every photo in the family albums yourself, and ask him only for the ones that need his own memory, like a name.',
+    'Bring him only the trips worth taking, two lines on where and when, plus the cheapest date and the reason for it.',
+    'Archive only notes that are older than a year and were never opened, never the ones he pinned.',
+    'A recipe he asks for again goes to the one list that already holds it, and gets updated in place.',
+    'Tell him a price only once it was read on the shop page itself, not remembered and fixed a minute later.',
   ]
   /** The same rules said shorter, as a save that makes room under the budget writes them. */
   const SHORTER = [
-    'Never play a sound on the machines at home: no speech, no music, no volume change.',
-    'Run every command on his machines yourself; ask him only for what takes his own hand, like a phone code.',
+    'Never post to the shared calendar on weekends: no invites, no reminders, no time changes.',
+    'Sort every photo in the family albums yourself; ask him only for the ones that need his memory, like a name.',
     LINES[2],
-    'Free disk only from rebuildable caches and build output, never his own files.',
-    'A bug reported again goes to the one task owning the shared cause, fixed at the root.',
+    'Archive only notes over a year old and never opened, never the ones he pinned.',
+    'A recipe asked for again goes to the one list already holding it, updated in place.',
     LINES[5],
   ]
   const ADDED = 'Tasks run on the default engine; another one only when he names it.'

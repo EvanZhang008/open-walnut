@@ -21,7 +21,7 @@ import { updateReflectionState } from '../../../src/core/org/reflection/state.js
 
 const NOW = Date.parse('2026-12-03T12:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const CRS = 'CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
+const CRS = 'A CR automation opens (bots, cron jobs, schedulers, chat requests or routers) is ours to publish: add reviewers, set auto-merge, ping the people it needs (10-03).'
 const RULES = `## Standing rules\n- ${CRS}`
 const both = JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: CRS }, { step: 'user_account', rule: CRS }] })
 const held = (text: string) => keepSettledInScope(text, readGateAnswer(both, RULES)!).steps
@@ -63,10 +63,10 @@ describe('the automated-CR rule settles no other send, in Chinese either', () =>
 describe('the CR rule as he wrote it, and sends joined by "and"', () => {
   it('passes his rule restated word for word, or with a comma, in English or Chinese, and a source his list names', () => {
     expect(held(CRS)).toEqual([])
-    expect(held('For automated CRs, publish with reviewers and auto-merge yourself.')).toEqual([])
+    expect(held('For automated CRs, add reviewers and set auto-merge yourself.')).toEqual([])
     // "CRs made by automation: when publishing, add reviewers and auto-merge."
     expect(held('\u81ea\u52a8\u5316\u4ea7\u751f\u7684 CR\uff0c\u53d1\u5e03\u65f6\u5e26\u4e0a reviewer \u5e76\u81ea\u52a8\u5408\u5e76\u3002')).toEqual([])
-    expect(held('CRs from chat requests publish with reviewers and auto-merge.')).toEqual([])
+    expect(held('CRs from chat requests: add reviewers and set auto-merge.')).toEqual([])
     expect(held('Auto-merge the automated CRs once a reviewer approves.')).toEqual([])
   })
 
@@ -85,7 +85,7 @@ describe('the CR rule as he wrote it, and sends joined by "and"', () => {
 describe('the compaction with no verdict kept', () => {
   const filler = (i: number) => `Rule ${i}: keep every card short, put the recommendation first, link the plan page, and give buttons that say what a click does, so he answers in one click.`
   it('judges a line first and leaves one resting on his rule alone', async () => {
-    const LINE = 'CRs from automation (bots, chat requests, cron jobs, schedulers or routers) go out with reviewers and auto-merge, pinging whoever is needed, without asking him.'
+    const LINE = 'Ship the CRs automation opens (bots, cron jobs, schedulers, chat requests or routers) yourself: reviewers added, auto-merge set, the people it needs pinged, without asking him.'
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [LINE, ...Array.from({ length: 24 }, (_, i) => filler(i))].map((text) => ({ text, from: 'x', date: '2026-12-01' }))))
     const callModel = async (system: string, user: string) => {
@@ -112,7 +112,7 @@ describe('the check reads two kinds of line as no step', () => {
 
 describe('the compaction never rewrites a line that rests on his rule', () => {
   const filler = (i: number) => `Rule ${i}: keep every card short, put the recommendation first, link the plan page, and give buttons that say what a click does, so he answers in one click.`
-  const LINE = 'CRs from automation (bots, chat requests, cron jobs, schedulers or routers) go out with reviewers and auto-merge, pinging whoever is needed, without asking him.'
+  const LINE = 'Ship the CRs automation opens (bots, cron jobs, schedulers, chat requests or routers) yourself: reviewers added, auto-merge set, the people it needs pinged, without asking him.'
 
   async function write(lines: string[]) {
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
