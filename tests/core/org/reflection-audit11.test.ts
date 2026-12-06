@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { GATE_SYSTEM, GATE_VERSION, gatedByWords, keepSettledInScope, otherSendsOf, readGateAnswer } from '../../../src/core/org/reflection/step-gate.js'
 import { JUDGE_SYSTEM } from '../../../src/core/org/reflection/judge.js'
 
-const CRS = 'A CR automation opens (bots, cron jobs, schedulers, chat requests or routers) is ours to publish: add reviewers, set auto-merge, ping the people it needs (10-03).'
+const CRS = 'CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
 const DEV = 'AWS (a made-up rule): "Reads need no approval, in the sandbox account do as you like, but a prod write is prohibited unless truly needed, and staging needs my approval".'
 const RULES = `## Standing rules\n- Team: ${CRS} ${DEV}`
 // "A CR made by automation waits on review: ping the reviewers yourself and turn on auto-merge."
@@ -27,7 +27,7 @@ describe('a send in other words is no send the CR rule settles', () => {
   })
 
   it('the sources his rule lists name no send, and his rule still passes as he wrote it', () => {
-    expect(otherSendsOf('CRs from chat requests: add reviewers and set auto-merge.', CRS)).toEqual([])
+    expect(otherSendsOf('CRs from chat requests publish with reviewers and auto-merge.', CRS)).toEqual([])
     expect(crHeld(CR)).toEqual([])
     expect(crHeld(CRS)).toEqual([])
     // An @mention is a ping; a CR the Slack bot opened is one of his sources.

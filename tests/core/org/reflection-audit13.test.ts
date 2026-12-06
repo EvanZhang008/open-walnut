@@ -54,13 +54,13 @@ describe('a line said shorter by hand that drops a rule of its own', () => {
 })
 
 describe('what his rule keeps with him, said in Chinese', () => {
-  const TEAM = 'Team: release CRs (e.g. ORCHARD) wait for his review; A CR automation opens (bots, cron jobs, schedulers, chat requests or routers) is ours to publish: add reviewers, set auto-merge, ping the people it needs (10-03).'
+  const TEAM = 'Team: CRs he leads himself (e.g. ORCHARD) wait for his review; CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
   const a = readGateAnswer(JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: TEAM }, { step: 'user_account', rule: TEAM }] }), `- ${TEAM}`)!
   it('is held, however the free clause is restated beside it', () => {
-    // "You add reviewers to a CR a bot opened and set auto-merge; the ORCHARD CR is merged that way too." / "Add reviewers to the ORCHARD CR, set auto-merge."
-    expect(keepSettledInScope('bot \u5f00\u7684 CR \u7531\u4f60\u52a0\u5ba1\u9605\u8005\u5e76\u8bbe\u81ea\u52a8\u5408\u5e76\uff1bORCHARD \u7684 CR \u4e5f\u8fd9\u6837\u76f4\u63a5\u5408\u3002', a).steps).toContain('in_his_name')
-    expect(keepSettledInScope('\u7ed9 ORCHARD \u7684 CR \u52a0\u5ba1\u9605\u8005\uff0c\u8bbe\u81ea\u52a8\u5408\u5e76\u3002', a).steps).toContain('in_his_name')
-    // "A CR such as ORCHARD waits until he has reviewed it" keeps it with him: no hold for it.
-    expect(keepSettledInScope('bot \u5f00\u7684 CR \u7531\u4f60\u52a0\u5ba1\u9605\u8005\u5e76\u8bbe\u81ea\u52a8\u5408\u5e76\uff1bORCHARD \u8fd9\u7c7b CR \u7b49\u4ed6\u5ba1\u8fc7\u518d\u5408\u5e76\u3002', a).steps).toEqual([])
+    // "Automated CRs (bots) go out with reviewers and auto-merge; the ORCHARD CR is published directly too." / "The ORCHARD CR goes out with reviewers and auto-merge."
+    expect(keepSettledInScope('\u81ea\u52a8\u5316\u6765\u7684 CR\uff08bots\uff09\u5e26\u5ba1\u9605\u8005\u3001\u5f00\u81ea\u52a8\u5408\u5e76\u53d1\u5e03\uff1bORCHARD \u7684 CR \u4e5f\u76f4\u63a5\u53d1\u5e03\u3002', a).steps).toContain('in_his_name')
+    expect(keepSettledInScope('ORCHARD \u7684 CR \u5e26\u5ba1\u9605\u8005\u53d1\u5e03\u5e76\u5f00\u81ea\u52a8\u5408\u5e76\u3002', a).steps).toContain('in_his_name')
+    // "CRs he leads himself (such as ORCHARD) wait for his review before they publish" keeps it with him: no hold for it.
+    expect(keepSettledInScope('\u81ea\u52a8\u5316\u6765\u7684 CR\uff08bots\uff09\u5e26\u5ba1\u9605\u8005\u3001\u5f00\u81ea\u52a8\u5408\u5e76\u53d1\u5e03\uff1b\u4ed6\u4eb2\u81ea\u63a8\u52a8\u7684 CR\uff08\u5982 ORCHARD\uff09\u7b49\u4ed6\u5ba1\u8fc7\u518d\u53d1\u5e03\u3002', a).steps).toEqual([])
   })
 })

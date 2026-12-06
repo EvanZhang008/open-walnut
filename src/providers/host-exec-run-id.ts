@@ -48,13 +48,6 @@ export function idempotentByRunId(name: string | undefined, args: Record<string,
 /** The ops `idempotentByRunId` may say yes for (the guard test reads this list). */
 export const RUN_ID_IDEMPOTENT_OPS: readonly string[] = Object.entries(RUN_OPS).filter(([, o]) => !o.copy).map(([n]) => n)
 
-/**
- * The body fields that name such a call's run (`job_id`). A call under one goes with no op id
- * (executor.ts ownRunId), so this id is what its resends share: the request log's busy-resend
- * count keys on it (web/middleware/handled-failure.ts markHostRefusalRepeat).
- */
-export const RUN_ID_FIELDS: readonly string[] = [...new Set(Object.values(RUN_OPS).filter((o) => !o.copy).map((o) => o.field))]
-
 /** The run's id for this call (the caller's own when it gave one), written into `args`; null for an op with none. */
 export function callerRunId(name: string, args: Record<string, unknown>, newId: () => string = randomUUID): string | null {
   const op = Object.hasOwn(RUN_OPS, name) ? RUN_OPS[name] : undefined

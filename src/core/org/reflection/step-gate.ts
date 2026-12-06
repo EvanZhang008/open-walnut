@@ -248,8 +248,8 @@ const namesSubject = (text: string, subjects: readonly string[]) =>
 
 /**
  * The sentences of USER RULES a quoted passage is from, whole, when they settle `step`: they name it and what they
- * are about (a product, "CRs"). Null otherwise. A piece of a sentence that drops its subject ("set auto-merge and add
- * reviewers") is read by the sentence it came from. A sentence of the passage that keeps a step with him is left
+ * are about (a product, "CRs"). Null otherwise. A piece of a sentence that drops its subject ("go out with reviewers
+ * and auto-merge") is read by the sentence it came from. A sentence of the passage that keeps a step with him is left
  * out (2026-12-05 audit: one rule sentence of his kept one kind of change with him and let agents publish another,
  * and the line restating it was held because the quote took both); the names it keeps with him come back as
  * `keeps`, and a text naming one is not settled (keepSettledInScope). Pure.

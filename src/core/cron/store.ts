@@ -6,10 +6,8 @@
  * DEFINITIONS only and rides git-sync between machines; cron-state.json (same
  * dir) holds per-job RUNTIME state and is machine-local + gitignored, so a
  * git-sync echo of another box's stale nextRunAtMs can never re-fire a job
- * here. Both files are written only inside locked() (timer.ts), which holds
- * the cross-process file lock on storePath — no separate sidecar lock. One
- * section skips the file lock: a batch of quiet trigger checks whose store is
- * kept (keepsStore below), which reads only the two stamps.
+ * here. Both files are only read/written inside locked() (timer.ts), which
+ * holds the cross-process file lock on storePath — no separate sidecar lock.
  *
  * Safety: persist() creates a .backup file before writing an empty store
  * to prevent accidental data loss (e.g., a rogue DELETE sweep from tests).
@@ -98,12 +96,6 @@ export function forgetDiskStamp(state: CronServiceState): void {
  * the largest source of the server's garbage). Any other writer (a second process, git-sync, the
  * routines copy) changes the stamp, so the reload reads what it wrote, as before.
  */
-/** A forced reload with the files at `stamp` keeps the store in memory: no read, no write. */
-export function keepsStore(state: CronServiceState, stamp: string): boolean {
-  return Boolean(state.store && state.disk && stamp === state.disk.stamp
-    && (Date.now() - state.disk.readAt < CRON_REREAD_MAX_MS || state.routineWriteDue));
-}
-
 export async function ensureLoaded(
   state: CronServiceState,
   opts?: { forceReload?: boolean; skipRecompute?: boolean },
@@ -117,7 +109,8 @@ export async function ensureLoaded(
   // the first reload after it reads them. Writing them here instead was a second write clock
   // beside that one (2026-11-25, the live server: the 1.1 MB sidecar about 5 times a minute
   // where one clock alone makes 2).
-  if (keepsStore(state, stamp)) {
+  if (state.store && state.disk && stamp === state.disk.stamp
+    && (Date.now() - state.disk.readAt < CRON_REREAD_MAX_MS || state.routineWriteDue)) {
     state.keptAt = Date.now();
     if (!opts?.skipRecompute) recomputeNextRuns(state);
     return;

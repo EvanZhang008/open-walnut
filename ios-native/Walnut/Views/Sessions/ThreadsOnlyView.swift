@@ -97,7 +97,7 @@ struct ThreadsOnlyView: View {
 
     // MARK: - Sends
 
-    /// Each new send: its card is drawn at the top of Pending triage at once, that group opens and comes into
+    /// Each new send: its card is drawn at the top of Pending triage at once, the top comes into
     /// view, and its words fly from above the box into that card. A send taken back (it did not go)
     /// takes its card and bubble with it.
     private func launch() {

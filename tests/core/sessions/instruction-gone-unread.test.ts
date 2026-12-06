@@ -34,7 +34,7 @@ const GONE = /A part of your instructions \(v[0-9a-f]{8}\) is gone/;
 
 async function writeUser(): Promise<void> {
   await fs.mkdir(path.dirname(USER_FILE), { recursive: true });
-  await fs.writeFile(USER_FILE, '---\nname: User Profile\n---\n\n## Standing rules\n- Water the balcony plants on Fridays.\n- Reply in Chinese.\n');
+  await fs.writeFile(USER_FILE, '---\nname: User Profile\n---\n\n## Standing rules\n- Never make sound on his machines.\n- Reply in Chinese.\n');
   await refreshUserProfile();
 }
 
@@ -131,7 +131,7 @@ describe('a session told a part is gone that is still there hears it still appli
     } };
     const notice = instructionNoticeFor(told, task)!;
     expect(notice).toContain(`An earlier notice said this part of your instructions (${profile.version}) was gone. It was not: it still applies`);
-    expect(notice).toContain('Water the balcony plants on Fridays.');
+    expect(notice).toContain('Never make sound on his machines.');
     // Told whole now: nothing more is due for it.
     const after: Rec = { ...told, taskRoutingNoted: { ...told.taskRoutingNoted!,
       blocks: { 'user-profile': { version: profile.version, words: profile.words, form: profile.form } } } };

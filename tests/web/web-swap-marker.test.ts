@@ -1,5 +1,5 @@
 /**
- * /api/config's and /api/health's build.webCommit names the web app this server serves, also after a deploy that
+ * /api/config's build.webCommit names the web app this server serves, also after a deploy that
  * swapped only the web app under it (src/web/web-swap-marker.ts). 2026-12-02: build.commit said
  * 627ee6654 while production served the web app of 69f296b82c, and a task judged production by it.
  *
@@ -10,7 +10,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { WEB_SWAP_MARKER, buildWithWebCommit, swappedWebCommit } from '../../src/web/web-swap-marker.js'
+import { WEB_SWAP_MARKER, swappedWebCommit } from '../../src/web/web-swap-marker.js'
 
 const REPO = path.resolve(__dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8')
@@ -30,17 +30,6 @@ describe('swappedWebCommit', () => {
   })
 })
 
-describe('buildWithWebCommit', () => {
-  it('names the swapped web app, else the build commit', async () => {
-    const d = tmp()
-    const b = { version: '1.0.0', commit: '627ee6654', branch: 'main', builtAt: null, dirty: false }
-    expect(await buildWithWebCommit(b, d)).toEqual({ ...b, webCommit: '627ee6654' })
-    fs.writeFileSync(path.join(d, WEB_SWAP_MARKER), '69f296b82c61\n')
-    expect(await buildWithWebCommit(b, d)).toEqual({ ...b, webCommit: '69f296b82c61' })
-    expect(await buildWithWebCommit({ ...b, commit: null }, null)).toEqual({ ...b, commit: null, webCommit: null })
-  })
-})
-
 describe('the swap and the server agree', () => {
   it('scripts/web-swap.mjs writes the marker the server reads, and requires --web-commit', () => {
     const swap = read('scripts/web-swap.mjs')
@@ -49,16 +38,10 @@ describe('the swap and the server agree', () => {
     expect(swap).toMatch(/writeAtomic\(path\.join\(now\.staticDir, MARKER\)/)
   })
 
-  it('every route that reports a build names the web app served too (buildWithWebCommit)', () => {
-    // 2026-12-06: /api/config had build.webCommit and /api/health did not; a lead read /api/health.
-    const dir = path.join(REPO, 'src/web/routes')
-    const reporters = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && /\bbuild(: |\s*=\s*)[^\n]*getBuildInfo\(\)|const buildInfo = getBuildInfo\(\)/.test(read(`src/web/routes/${f}`)))
-    expect(reporters.sort()).toEqual(['config.ts', 'system.ts'])
-    for (const f of reporters) {
-      const src = read(`src/web/routes/${f}`)
-      expect(src, f).toMatch(/buildWithWebCommit\((getBuildInfo\(\)|buildInfo), \w+\?\.staticDir\)/)
-      expect(src, f).not.toMatch(/build: getBuildInfo\(\)/)
-    }
+  it('/api/config reports build.webCommit from the marker, else the build commit', () => {
+    const route = read('src/web/routes/config.ts')
+    expect(route).toContain('webCommit: (await swappedWebCommit(webAssets?.staticDir)) ?? buildInfo.commit ?? null')
+    expect(route).not.toContain('build: getBuildInfo()')
   })
 
   it('every script that swaps a web app under a running server goes through web-swap.mjs', () => {

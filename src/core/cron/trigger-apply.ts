@@ -249,11 +249,11 @@ export function applyTriggerChecked(
   state: CronServiceState,
   event: TriggerCheckedEvent,
 ): Promise<TriggerCheckedApplied> {
-  // The checks queued together share one section; quiet ones take no file lock (trigger-check-batch.ts).
-  return recordCheckBatched(state, event, { record: recordTriggerCheck, routineWrite: persistRecord, routineWaits: routineWriteWaits, armRoutineWrite: persistRoutineCheck });
+  // The checks queued together share one locked section (trigger-check-batch.ts).
+  return recordCheckBatched(state, event, { record: recordTriggerCheck, routineWrite: persistRecord });
 }
 
-/** One check on the loaded store, in memory: the batch holds its section, writes and sends the events. */
+/** One check on the loaded store, in memory: the batch holds the lock, writes and sends the events. */
 function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent): CheckRecord {
   const job = state.store?.jobs.find((j) => j.id === event.id);
   if (!job || !job.check) return { result: { found: false, disabled: false }, write: 'none', events: [] };
@@ -456,12 +456,8 @@ export function persistRoutineCheck(state: CronServiceState): void {
  * engine writes at once; on a host replica persist refuses (the Mac writes the routines), at once too.
  */
 async function persistRecord(state: CronServiceState): Promise<void> {
-  if (routineWriteWaits(state)) persistRoutineCheck(state);
+  if (!state.stopped && !isHostReplicaProgram()) persistRoutineCheck(state);
   else await persist(state);
-}
-
-function routineWriteWaits(state: CronServiceState): boolean {
-  return !state.stopped && !isHostReplicaProgram();
 }
 
 /** Write what routine checks left waiting, under the store lock (also on stop). */

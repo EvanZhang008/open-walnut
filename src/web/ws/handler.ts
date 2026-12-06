@@ -58,8 +58,6 @@ interface Client {
   automated?: AutomatedClientKind
   /** The upgrade was a person's own (routes/person-caller.ts isPersonCaller), as an HTTP request is read. */
   person?: boolean
-  /** The entry bundle a web window runs (`/ws?bundle=<id>`, web/src/utils/running-bundle.ts); unset for other clients. */
-  bundle?: string
 }
 
 /** Close code of a socket whose device was signed out (revoked) while it was open. */
@@ -724,16 +722,11 @@ export function attachWss(server: HttpServer): WebSocketServer {
     // New connections default to "global" mode (full firehose) — unchanged behavior.
     const device = (request as DeviceUpgrade | undefined)?.walnutDevice
     let lean = false
-    let bundle: string | undefined
-    try {
-      const url = new URL(request?.url ?? '/', 'http://ws.local')
-      lean = wantsLean(url)
-      bundle = windowBundleOf(url)
-    } catch { /* a bad URL asks for nothing */ }
+    try { lean = wantsLean(new URL(request?.url ?? '/', 'http://ws.local')) } catch { /* a bad URL asks for nothing */ }
     const socketId = `${process.pid}-${++socketCounter}`
     const automated = automatedClientOf(request?.headers, request?.url)
     const person = !!request && isPersonCaller(request)
-    const client: Client = { ws, seq: 0, alive: true, mode: 'global', interest: new Set(), socketId, traffic: new SocketTraffic(), ...(device ? { device } : {}), ...(lean ? { lean: newLeanState() } : {}), ...(automated ? { automated } : {}), ...(person ? { person } : {}), ...(bundle ? { bundle } : {}) }
+    const client: Client = { ws, seq: 0, alive: true, mode: 'global', interest: new Set(), socketId, traffic: new SocketTraffic(), ...(device ? { device } : {}), ...(lean ? { lean: newLeanState() } : {}), ...(automated ? { automated } : {}), ...(person ? { person } : {}) }
     clients.add(client)
     log.ws.info('client connected', { clientCount: clients.size, lean, socketId, ...(automated ? { automated } : {}) })
     // A browser's socket ends with its access token: the page renews and comes back (WS_RENEW_SIGN_IN).
@@ -825,21 +818,4 @@ export function closeWss(): void {
  */
 export function clientCount(): number {
   return clients.size
-}
-
-/** The bundle a web window names on its socket (`?bundle=`), when it reads like one. */
-export function windowBundleOf(url: URL): string | undefined {
-  const b = url.searchParams.get('bundle')
-  return b && /^[A-Za-z0-9_-]{4,64}$/.test(b) ? b : undefined
-}
-
-/**
- * The web windows open now, by the entry bundle each runs: a person's windows only (a browser under
- * automation is a test). A window a page older than this report opened names no bundle and is not
- * counted.
- */
-export function webWindowBundles(): Map<string, number> {
-  const out = new Map<string, number>()
-  for (const c of clients) if (c.bundle && !c.automated) out.set(c.bundle, (out.get(c.bundle) ?? 0) + 1)
-  return out
 }
