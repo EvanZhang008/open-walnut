@@ -28,9 +28,9 @@ const checks = judgeMacEvidence(files, { deploy: pu ? parseDeployShape(fs.readFi
 // The unattributed denials, for a person to read (never a finding): written next to the other evidence.
 const unattributed = files['sandbox-denials.txt'] !== undefined ? unattributedLines(files['sandbox-denials.txt']) : []
 if (unattributed.length) fs.writeFileSync(path.join(dir, 'unattributed.txt'), `${unattributed.join('\n')}\n`, { mode: 0o600 })
-// Every file the operator's known-written list (not the pipeline's own folders) took as another program's, for a person to read.
-const byList = checks.flatMap((c) => c.files ?? [])
-if (byList.length) fs.writeFileSync(path.join(dir, 'known-by-list.txt'), `${byList.join('\n')}\n`, { mode: 0o600 })
+// Every file the operator's known-written list (not the pipeline's own folders) took as another program's (known-by-list.txt), for a person to read.
+// And every file in a per-user temp folder (in-temp.txt), neither known nor a finding.
+for (const c of checks) if (c.files?.length && c.filesFile) fs.writeFileSync(path.join(dir, c.filesFile), `${c.files.join('\n')}\n`, { mode: 0o600 })
 let failed = 0
 let voided = 0
 for (const c of checks) {

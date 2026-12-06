@@ -1,7 +1,12 @@
-/** The known source patterns of a Mac's written-since list: plain globs under /private/tmp, /private/var, /var/folders (the per-user temp folders, as written-since.sh prints them) or /Users (only * as a wildcard). */
+/**
+ * The known source patterns of a Mac's written-since list: plain globs under /private/tmp, /private/var or /Users (only * as a wildcard).
+ * Never one in a per-user temp folder (MAC_USER_TEMP): a process of the run that took the system's TMPDIR writes there too, the sandbox
+ * does not deny it, so a glob there could hide the run's own file (VP, 2026-12-06). Those files are listed for a person instead.
+ */
 export function macKnownPatterns(text: string): RegExp[] {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((g) => {
-    if (!/^\/(private\/(tmp|var)|var\/folders|Users)\//.test(g) || g.split('/').includes('..') || /[?[\]{}\\\s]/.test(g)) throw new Error(`a known-written pattern must be a plain glob under /private/tmp/, /private/var/, /var/folders/ or /Users/ (only * as a wildcard): ${g}`)
+    if (/^\/(private\/)?var\/folders\//.test(g)) throw new Error(`a known-written pattern may not name a per-user temp folder (/var/folders): its files are listed for a person, never known: ${g}`)
+    if (!/^\/(private\/(tmp|var)|Users)\//.test(g) || g.split('/').includes('..') || /[?[\]{}\\\s]/.test(g)) throw new Error(`a known-written pattern must be a plain glob under /private/tmp/, /private/var/ or /Users/ (only * as a wildcard): ${g}`)
     return new RegExp(`^${g.split('*').map((x) => x.replace(/[.+^$()|/]/g, '\\$&')).join('[^/]*')}$`)
   })
 }
@@ -26,6 +31,9 @@ const NOT_UP = '(?!.*/\\.\\.(?:/|$))'
  * (the sandbox denies ~/.cache/walnut-cloud and ~/.cache/open-walnut: mac-sandbox.ts denyFolders), so they are the pipeline's.
  */
 /** The folders of ~/.cache/walnut-cloud the pipeline writes (each as a pattern alternative; `land/` is separate, for its checkout). */
+/** A file in a per-user temp folder (`/var/folders/<a>/<b>/T/...`, as written-since.sh prints it, or under /private): listed for a person. */
+export const MAC_USER_TEMP = /^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/T\/.+$/
+
 export const PIPELINE_FOLDERS: readonly string[] = ['deploy/', 'follow/', 'gate/', 'deep/', 'queue/', 'tmp/', 'link/', 'link-relay/']
 
 export function macPipelinePatterns(home: string): RegExp[] {

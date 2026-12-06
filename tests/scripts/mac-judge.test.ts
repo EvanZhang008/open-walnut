@@ -285,9 +285,9 @@ describe('macKnownPatterns', () => {
     expect(() => macKnownPatterns('/etc/*')).toThrow()
     expect(() => macKnownPatterns('/Users/../etc')).toThrow()
   })
-  it('takes /var/folders as written-since.sh prints the per-user temp folders (run 312589), and not /var elsewhere', () => {
-    const [re] = macKnownPatterns('/var/folders/*/*/T/tmp.*')
-    expect(re!.test('/var/folders/ph/qft0000gq/T/tmp.x3M4088jsE')).toBe(true)
+  it('refuses a glob in a per-user temp folder (a run that took the system TMPDIR writes there, unrefused by the sandbox)', () => {
+    expect(() => macKnownPatterns('/var/folders/*/*/T/tmp.*')).toThrow(/per-user temp folder/)
+    expect(() => macKnownPatterns('/private/var/folders/*/*/T/x')).toThrow(/per-user temp folder/)
     expect(() => macKnownPatterns('/var/db/*')).toThrow()
   })
 })

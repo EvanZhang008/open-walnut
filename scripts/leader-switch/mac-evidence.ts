@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, runOfRoot, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
 import { sortWritten } from './production-watch.js'
 import { judgeSelfTest } from './mac-sandbox.js'
-import { macPipelinePatterns, splitPipelineCounts } from './mac-written.js'
+import { MAC_USER_TEMP, macPipelinePatterns, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -123,7 +123,7 @@ export function unattributedLines(t: string): string[] {
 
 export interface EvidenceFiles { [name: string]: string | undefined }
 /** `note`: a line for a person to read, never a pass or a fail (ok is true). */
-export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean; note?: boolean; files?: string[] }
+export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean; note?: boolean; files?: string[]; filesFile?: string }
 
 /**
  * What the operator's saved files say after the run (preflight.txt is the gate before, post.txt the same gate script after the
@@ -181,7 +181,11 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const writtenText = f['written-since.txt']!.split('\n').map((l) => l.trimEnd().replace(relayCall, 'f $1')).join('\n')
   const split = splitPipelineCounts(writtenText, before.home)
   const pipeline = macPipelinePatterns(before.home)
-  const w = sortWritten(split.rest, [...pipeline, ...(o.known ?? [])])
+  // A file in a per-user temp folder is neither known nor a finding: the sandbox does not deny writes there, so it may be the run's
+  // (a process that took the system's TMPDIR) or another program's, and only a person can tell. Each is named in a NOTE (in-temp.txt).
+  const inTemp: string[] = []
+  const rest = split.rest.split('\n').filter((l) => { const m = /^f (.+)$/.exec(l.trimEnd()); if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false } return true }).join('\n')
+  const w = sortWritten(rest, [...pipeline, ...(o.known ?? [])])
   // What only the operator's own known-written list took as another program's (review r1: a wide glob there could hide a file of
   // the run's): every one is named, in the NOTE below and in known-by-list.txt (judge-evidence.ts).
   const byList = w.known.filter((file) => !pipeline.some((re) => re.test(file)))
@@ -191,7 +195,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', unknown.length === 0,
     unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`)
 
-  if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList })
+  if (inTemp.length) out.push({ name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
+  if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
 
   if (f['selftest.txt'] !== undefined) {
     const st = judgeSelfTest(f['selftest.txt'])

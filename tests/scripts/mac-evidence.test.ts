@@ -150,6 +150,16 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       expect(wrote(`o ${H}/.cache/walnut-cloud/gate/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
       expect(wrote(`o /Users/other/.cache/walnut-cloud/link-relay/out/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
     })
+    it('a file in a per-user temp folder is neither known nor a failure: each is named in a NOTE for a person (in-temp.txt)', () => {
+      const t = ['f /var/folders/ph/qft0000gq/T/tmp.x3M4088jsE', 'f /var/folders/ph/qft0000gq/T/open-walnut-stage.1/runtime/0.6.42-6b/.walnut-runtime', `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n')
+      const checks = judgeMacEvidence(files({ 'written-since.txt': t }))
+      expect(get(checks, /wrote nothing/)).toMatchObject({ ok: true, detail: '1 known file(s)' })
+      const note = checks.find((c) => c.note && /per-user temp folder/.test(c.name))!
+      expect(note.files).toHaveLength(2)
+      expect(note.filesFile).toBe('in-temp.txt')
+      // Not a temp folder: /var/folders/<a>/<b>/C (the cache) and a file of another shape stay of unknown source.
+      expect(wrote(`f /var/folders/ph/qft0000gq/C/x\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
+    })
     it('every file only the operator\'s known-written list took as known is named in a NOTE (never the pipeline\'s own)', () => {
       const checks = judgeMacEvidence(files({ 'written-since.txt': `f /private/tmp/other-tool.log\nf ${H}/.cache/walnut-cloud/land/pick.log` }), { known: [/^\/private\/tmp\/other-tool\.log$/] })
       expect(get(checks, /wrote nothing/).ok).toBe(true)
