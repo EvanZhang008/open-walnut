@@ -97,7 +97,7 @@ describe('a handed-back worker that waits on a task of its own reads Waiting on 
 // 2026-11-23, the user: "I don't even know if they are actually working or stopped". A task whose
 // own CLI sat idle read Working ("its own work goes on") only because its report said working while
 // its subtasks ran: the work going on is its team's. It reads Waiting on them, the same with its CLI
-// idle or stopped, in progress or parked; with no subtask at work, its idle CLI still carries it.
+// idle or stopped, in progress or parked; with no subtask at work, only work outliving its turn carries it.
 describe('a task whose own session is idle while its subtasks work reads Waiting on them, never Working', () => {
   const at = new Date(NOW - 60_000).toISOString()
   const working = { state: 'working', at, now: 'Driving the team' } as never
@@ -118,8 +118,10 @@ describe('a task whose own session is idle while its subtasks work reads Waiting
   it('parked with no report, it names its subtasks at work, not "a message"', () => {
     expect(deriveUserStatus(base({ phase: 'WAITING', report: null }), NOW)).toMatchObject({ state: 'waiting', kind: 'task', waitingOn: 'Its subtasks at work: A, B, C' })
   })
-  it('with no subtask at work, its idle CLI and its working report still read Working, as before', () => {
-    expect(deriveUserStatus(base({ phase: 'IN_PROGRESS', openWorkers: 0, workersAtWork: [] }), NOW)).toMatchObject({ state: 'working', carriesOn: 'process' })
+  it('with no subtask at work, its working report reads Working only while its own work outlives the turn', () => {
+    expect(deriveUserStatus(base({ phase: 'IN_PROGRESS', openWorkers: 0, workersAtWork: [], outliving: ['background'] }), NOW)).toMatchObject({ state: 'working', carriesOn: 'process' })
+    // 2026-12-05: an idle CLI with nothing armed carries nothing on.
+    expect(deriveUserStatus(base({ phase: 'IN_PROGRESS', openWorkers: 0, workersAtWork: [] }), NOW).state).not.toBe('working')
     // A turn running is Working whatever its team does.
     expect(deriveUserStatus(base({ phase: 'IN_PROGRESS', processStatus: 'running' }), NOW).state).toBe('working')
   })

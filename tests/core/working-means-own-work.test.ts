@@ -41,7 +41,8 @@ const OWN_REPORTS: Record<string, StatusReport> = {
 }
 const PHASES = ['WAITING', 'IN_PROGRESS', 'NEED_ACTION'] as const
 const BACK = {
-  process: { processStatus: 'idle' },
+  // Its live CLI carries it only through work that outlives the turn (an idle CLI alone waits on nobody).
+  process: { processStatus: 'idle', outliving: ['background'] },
   watch: { processStatus: 'stopped', triggers: ['build 8102649705'] },
   clock: { processStatus: 'stopped', waitUntil: LATER },
 } as const
@@ -68,8 +69,19 @@ describe('the task\'s own work is Working, whatever its phase', () => {
       phase: 'WAITING', hasSession: true, processStatus: 'idle', triggers: ['mvzvk04j-ea85'], waitUntil: LATER,
       phaseChangedAt: MOVED, report: OWN_REPORTS.working,
     }, NOW)
-    expect(s).toMatchObject({ state: 'working', carriesOn: 'process', until: LATER })
+    expect(s).toMatchObject({ state: 'working', carriesOn: 'watch', until: LATER })
     expect(s.line?.text).toBe('The build of my change is running')
+  })
+
+  // 2026-12-05: a session ended its turn saying its simulator test was queued, with no Monitor,
+  // trigger or background command, and read Working until the idle reap ended it.
+  it('an idle CLI with nothing outliving its turn, no watch and no clock is no Working', () => {
+    for (const phase of PHASES) {
+      for (const report of Object.values(OWN_REPORTS)) {
+        const s = deriveUserStatus({ phase, hasSession: true, processStatus: 'idle', outliving: [], phaseChangedAt: MOVED, report }, NOW)
+        expect(s.state, phase).not.toBe('working')
+      }
+    }
   })
 
   it('a claim of work with nothing to bring it back is no Working', () => {

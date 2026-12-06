@@ -59,8 +59,11 @@ describe('the state is the phase', () => {
   it('in progress is working while a turn runs or its own work goes on, else says on whom it waits', () => {
     expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'running' }, NOW).state).toBe('working')
     expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: false }, NOW)).toMatchObject({ state: 'waiting', kind: 'not-started' })
-    expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', report: report({ state: 'working' }) }, NOW))
+    expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', outliving: ['background'], report: report({ state: 'working' }) }, NOW))
       .toMatchObject({ state: 'working', carriesOn: 'process' })
+    // An idle CLI with nothing armed waits on nobody: its claim of work is a stop (sessions/nothing-wakes.ts).
+    expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', report: report({ state: 'working' }) }, NOW).state)
+      .not.toBe('working')
     expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', isMain: true }, NOW))
       .toMatchObject({ state: 'waiting', kind: 'you', waitingOn: 'Your next message, or news from its teams' })
     expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', openWorkers: 3 }, NOW))

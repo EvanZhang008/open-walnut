@@ -1359,6 +1359,19 @@ export async function deriveUserStatuses(ids: ReadonlySet<string>, nowMs = Date.
   return out;
 }
 
+/**
+ * The status inputs of these tasks, read as a pass reads them (the same facts), for a rule that must
+ * agree with the status: sessions/nothing-wakes.ts asks claimsWorkNothingWakes of them.
+ */
+export async function statusInputsFor(ids: ReadonlySet<string>, nowMs = Date.now()): Promise<Map<string, UserStatusInput>> {
+  const out = new Map<string, UserStatusInput>();
+  if (!ids.size) return out;
+  const inputs = await readPass(ids);
+  if (!inputs) return out;
+  for (const task of inputs.targets) if (ids.has(task.id)) out.set(task.id, statusInputOf(task, inputs.facts, nowMs));
+  return out;
+}
+
 async function derivePass(
   pass: number, ids: ReadonlySet<string> | null, nowMs: number, follow: (id: string) => void,
   /** The later passes this one left a task to. */

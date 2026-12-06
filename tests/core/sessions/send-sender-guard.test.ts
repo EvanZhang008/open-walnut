@@ -112,6 +112,8 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/machine-wake.ts': 1,
   // A Walnut tool the CLI refused: one Walnut notice (walnut-notify) naming what to use instead.
   'src/core/sessions/missing-walnut-tool.ts': 1,
+  // A turn claiming its own work with nothing armed to wake it: one Walnut note (nothing-wakes).
+  'src/core/sessions/nothing-wakes.ts': 1,
   'src/core/sessions/needs-recheck.ts': 1,
   // Another team's news on the matter of an open ask: one Walnut note, source wait-until like needs-recheck.
   'src/core/sessions/matter-news.ts': 1,

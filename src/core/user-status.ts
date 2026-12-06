@@ -907,19 +907,45 @@ function ownWork(input: UserStatusInput, report: StatusReport | null, w: ReturnT
   if (ownWatch.length && input.processStatus !== 'error' && !waitsOnOthers) {
     return strip<UserStatus>({ state: 'working', carriesOn: 'watch', ...w, now: w.now ?? `Its own work runs; ${ownWatch.join(', ')} brings it back` });
   }
-  if (!report) return null;
-  const own = report.state === 'working' || (report.state === 'waiting' && report.waiting_kind === 'own');
-  if (!own || input.processStatus === 'error') return null;
-  // An idle CLI whose subtasks are at work: what goes on is its team's work, not its own (2026-11-23,
-  // the user: "I don't even know if they are actually working or stopped"). It reads as waiting on
-  // its workers below, as it does once its CLI stops, never Working on a process that does nothing.
-  const teamWorks = (input.workersAtWork ?? []).some((t) => clean(t));
-  const carriesOn: UserStatus['carriesOn'] | null = input.processStatus === 'idle' && !teamWorks ? 'process'
-    : (input.triggers ?? []).some((t) => clean(t)) ? 'watch'
-      : input.phase === 'WAITING' && input.waitUntil && Date.parse(input.waitUntil) > nowMs ? 'clock' : null;
+  if (!report || !claimsOwnWork(report) || input.processStatus === 'error') return null;
+  // An idle CLI carries nothing on by itself: its own work that runs on after its turn is in
+  // `outliving` (read above), and with none an idle CLI waits for a line nobody is due to write.
+  // 2026-12-05: a session ended its turn saying its simulator test was queued, with no Monitor,
+  // trigger or background command; its task read Working until the idle reap ended it. Only an armed
+  // watch or its WAITING clock brings it back (sessions/nothing-wakes.ts tells the session so).
+  const carriesOn = carrierOf(input, nowMs);
   if (!carriesOn) return null;
   const until = input.phase === 'WAITING' && input.waitUntil && Date.parse(input.waitUntil) > nowMs ? input.waitUntil : undefined;
   return strip<UserStatus>({ state: 'working', carriesOn, ...w, ...(until ? { until } : {}) });
+}
+
+/** The report says the task's own work goes on: FOR_USER_STATE working, or a wait of kind `own`. */
+function claimsOwnWork(report: Pick<StatusReport, 'state' | 'waiting_kind'>): boolean {
+  return report.state === 'working' || (report.state === 'waiting' && report.waiting_kind === 'own');
+}
+
+/** What brings back a task whose own work has no process of its own left: an armed watch, or its WAITING clock. */
+function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUntil'>, nowMs: number): 'watch' | 'clock' | null {
+  if ((input.triggers ?? []).some((t) => clean(t))) return 'watch';
+  return input.phase === 'WAITING' && input.waitUntil && Date.parse(input.waitUntil) > nowMs ? 'clock' : null;
+}
+
+/**
+ * A current report claims the task's own work goes on and nothing will bring its session back: no
+ * work that outlives the turn, no armed watch, no WAITING clock, a live CLI between turns. The status
+ * reads it as no Working (ownWork), and Walnut tells the session once (sessions/nothing-wakes.ts).
+ * Never for Main, a lead (their follow-ups: promise-alarm.ts), a program's run or a snoozed task. One rule for both.
+ */
+export function claimsWorkNothingWakes(
+  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus'>,
+  report: Pick<StatusReport, 'state' | 'waiting_kind'> | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (input.isMain || input.isLead || input.programRun || !report || !claimsOwnWork(report) || input.processStatus !== 'idle') return false;
+  const snooze = startDateMs(clean(input.snoozedUntil));
+  if (Number.isFinite(snooze) && snooze > nowMs) return false;
+  if ((input.outliving ?? []).length || (input.ownWorkTriggers ?? []).some((t) => clean(t))) return false;
+  return carrierOf(input, nowMs) === null;
 }
 
 function strip<T extends object>(o: T): T {
