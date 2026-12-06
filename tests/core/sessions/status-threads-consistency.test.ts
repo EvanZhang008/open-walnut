@@ -11,6 +11,10 @@
  * the phase it implies (phaseForReport) and derived (deriveUserStatus). An ask is Needs you; else any
  * working subject is Working; else any waiting subject is Waiting; never Needs you without an ask,
  * and never "It answered your question" while a subject still runs or waits.
+ *
+ * The session has armed a watch of its work (a trigger): since 2026-12-05 a claim of its own work
+ * reads Working only while something brings the session back (user-status.ts ownWork), and this
+ * matrix is about the lines, not the carrier (tests/core/sessions/nothing-wakes.test.ts has that).
  */
 import { describe, it, expect, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -61,7 +65,7 @@ function derived(answer: string) {
   const report = settleStateFromThreads({ ...read!, ...readThreadLines(answer, refs) })
   const task = { parent_task_id: undefined, org_role: undefined }
   const phase = phaseForReport(report, task as never, true, false) ?? 'IN_PROGRESS'
-  return { report, status: deriveUserStatus({ phase, hasSession: true, processStatus: 'idle', report }, NOW) }
+  return { report, status: deriveUserStatus({ phase, hasSession: true, processStatus: 'idle', report, triggers: ['Delivery watch'] }, NOW) }
 }
 
 describe('the status from the thread lines', () => {

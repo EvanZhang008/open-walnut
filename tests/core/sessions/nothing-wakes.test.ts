@@ -17,7 +17,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { claimsWorkNothingWakes, deriveUserStatus, OWN_TASK_WAIT_SOURCES, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
+import { claimsWorkNothingWakes, deriveUserStatus, MACHINE_WAIT_SOURCES, OWN_TASK_WAIT_SOURCES, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
 import {
   NOTHING_WAKES_BODY, NOTHING_WAKES_FRESH_MS, NOTHING_WAKES_REPEAT_MS, NOTHING_WAKES_SOURCE, noteNothingWakes, _resetNothingWakesForTesting,
 } from '../../../src/core/sessions/nothing-wakes.js'
@@ -85,6 +85,38 @@ describe('the status and the rule agree: a claim of own work reads Working only 
       }
       expect(claimsWorkNothingWakes({ ...base, report, openWorkers: 2 }, report, NOW)).toBe(false)
     }
+  })
+
+  it('never while the machine stopped it and Walnut brings it back: a usage limit, the endpoint, a restart, its retry, a host down', () => {
+    const base: UserStatusInput = { phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', phaseChangedAt: MOVED, outliving: [] }
+    const LATER_ISO = LATER
+    const waits: Record<(typeof MACHINE_WAIT_SOURCES)[number], Partial<UserStatusInput>> = {
+      usageLimit: { usageLimit: { state: 'waiting', engine: 'claude', window: 'five_hour', resetsAt: LATER_ISO, dueAt: LATER_ISO } as UserStatusInput['usageLimit'] },
+      endpointWait: { endpointWait: { state: 'waiting', url: 'https://model.example', since: AT } as UserStatusInput['endpointWait'] },
+      restartLoss: { restartLoss: { state: 'queued', cause: 'host_restart' } as UserStatusInput['restartLoss'] },
+      autoRetryAt: { autoRetryAt: LATER_ISO },
+      hostDown: { hostDown: 'devbox' },
+    }
+    for (const report of Object.values(REPORTS)) {
+      expect(claimsWorkNothingWakes({ ...base, report }, report, NOW)).toBe(true)
+      for (const [k, facts] of Object.entries(waits)) expect(claimsWorkNothingWakes({ ...base, report, ...facts }, report, NOW), k).toBe(false)
+    }
+  })
+
+  it('guard: every field the machine-stop reading takes is a listed machine wait, or named as none', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/core/user-status.ts'), 'utf8')
+    const body = (fn: string) => { const i = src.indexOf(fn); expect(i, fn).toBeGreaterThan(0); return src.slice(i, src.indexOf('\n}\n', i)) }
+    const NOT_A_WAIT = new Set(['phase', 'processStatus', 'statusSince'])
+    const read = new Set([...`${body('function machineStop(')}${body('function hostDownOver(')}`.matchAll(/input\.(\w+)/g)].map((m) => m[1]))
+    const listed = new Set<string>(MACHINE_WAIT_SOURCES)
+    expect([...read].filter((k) => !listed.has(k) && !NOT_A_WAIT.has(k)), 'add it to MACHINE_WAIT_SOURCES (user-status.ts), or to NOT_A_WAIT here with why').toEqual([])
+    // The turn's own waits (user-status-sync.ts turnWaitFacts) are machine waits too.
+    const sync = fs.readFileSync(path.join(ROOT, 'src/core/user-status-sync.ts'), 'utf8')
+    const turn = sync.slice(sync.indexOf('export function turnWaitFacts('), sync.indexOf('\n}\n', sync.indexOf('export function turnWaitFacts(')))
+    const set = [...turn.matchAll(/out\.(\w+) \?\?=/g)].map((m) => m[1])
+    expect(set.length).toBeGreaterThan(2)
+    expect(set.filter((k) => !listed.has(k))).toEqual([])
+    expect(body('export function claimsWorkNothingWakes(')).toContain('MACHINE_WAIT_SOURCES.some(')
   })
 
   it('unknown outliving work is no answer: never judged, and its live CLI still carries it', () => {

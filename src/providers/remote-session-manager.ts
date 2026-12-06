@@ -1441,14 +1441,19 @@ export class RemoteSessionManager implements SessionManager {
    *  capability handshake will have forced a redeploy, but be defensive) — callers must treat
    *  null as "no authoritative answer, keep current state", NOT as "no work". */
   async getState(): Promise<DaemonTaskState | null> {
-    if (!this._sid || !this.conn?.connected) return null
+    const result = await this.getStateReply()
+    // No reply (reconnecting / unsupported), an error, or no record: no authoritative task state.
+    if (!result || !result.ok || result.exists === false) return null
+    return result.taskState ?? null
+  }
+
+  /** The daemon's getState reply for this session, or undefined when it could not be asked (no link, no reply). */
+  private async getStateReply(): Promise<DaemonGetStateResult | undefined> {
+    if (!this._sid || !this.conn?.connected) return undefined
     try {
-      const result = await this.conn.send('getState', { sid: this._sid }) as DaemonGetStateResult
-      if (!result.ok) return null
-      if (result.exists === false) return null // daemon has no record — no authoritative task state
-      return result.taskState ?? null
+      return await this.conn.send('getState', { sid: this._sid }) as DaemonGetStateResult
     } catch {
-      return null // send failed (reconnecting / unsupported) — no authoritative answer
+      return undefined
     }
   }
 
@@ -1459,16 +1464,13 @@ export class RemoteSessionManager implements SessionManager {
    * fold holds in flight for a CLI that is not dead (absent from an older daemon).
    */
   async getAttachState(): Promise<AttachState> {
-    if (!this._sid || !this.conn?.connected) return { answered: false, state: null }
-    try {
-      const result = await this.conn.send('getState', { sid: this._sid }) as DaemonGetStateResult
-      if (!result.ok || result.exists === false || !result.taskState) return { answered: true, state: null }
-      const live = result.snapshot && result.snapshot.cliState !== 'dead' && Array.isArray(result.detachedIds)
-        ? result.detachedIds.filter((id): id is string => typeof id === 'string' && id !== '') : undefined
-      return { answered: true, state: result.taskState, ...(live ? { liveDetachedIds: live } : {}) }
-    } catch {
-      return { answered: false, state: null }
-    }
+    const result = await this.getStateReply()
+    if (!result) return { answered: false, state: null }
+    if (!result.ok || result.exists === false || !result.taskState) return { answered: true, state: null }
+    const live = result.snapshot && result.snapshot.cliState !== 'dead' && Array.isArray(result.detachedIds)
+      ? result.detachedIds.filter((id): id is string => typeof id === 'string' && id !== '') : undefined
+    const seen = live && Array.isArray(result.detachedLevelSeen) ? result.detachedLevelSeen.filter((id) => live.includes(id)) : undefined
+    return { answered: true, state: result.taskState, ...(live ? { liveDetachedIds: live } : {}), ...(seen?.length ? { levelSeenIds: seen } : {}) }
   }
 
   /**

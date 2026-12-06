@@ -40,6 +40,8 @@ export interface AttachState {
   state: DaemonTaskState | null
   /** The backgrounded tasks the daemon's fold holds in flight for a live CLI; absent from an older daemon. */
   liveDetachedIds?: string[]
+  /** Those of them a background_tasks_changed list has named (the level's universe). */
+  levelSeenIds?: string[]
 }
 import type { LineFate } from './line-fate-core.js'
 

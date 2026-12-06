@@ -355,6 +355,8 @@ describe('one side across releases (sessions/restart-recovery-side.ts)', () => {
     try {
       expect(h.instance.noteLoss(older, 'host_restart', olderBefore, { requireInfra: false })).toBe(true)
       expect(w.records.get('early-old')!.restartLoss).toBeUndefined()
+      // Held meanwhile: every hand-back of its task waits too.
+      expect(h.instance.holdsHandBack(older)).toBe(true)
       noteHostRecoversRestarts(HOST, false)
       await w.advance(60_000)
       expect(w.records.get('early-old')!.restartLoss).toBeTruthy()
@@ -362,13 +364,108 @@ describe('one side across releases (sessions/restart-recovery-side.ts)', () => {
       _resetRestartRecoverySideForTesting()
       expect(h.instance.noteLoss(newer, 'host_restart', newerBefore, { requireInfra: false })).toBe(true)
       noteHostRecoversRestarts(HOST, true)
+      // A newer host recovers it: this leader holds for the host's word on the death, never resumes it.
+      expect(h.instance.holdsHandBack(newer)).toBe(true)
+      await w.advance(5_000)
+      w.records.set('early-new', { ...w.records.get('early-new')!, restartLoss: { at: new Date(w.t).toISOString(), cause: 'machine_reboot', lost: [], state: 'queued' } } as SessionRecord)
       await w.advance(60_000)
-      expect(w.records.get('early-new')!.restartLoss).toBeUndefined()
       expect(w.sends.map((x) => x.sessionId)).toEqual(['early-old'])
       expect(w.handBacks).toEqual([])
     } finally {
       h.stop()
     }
+  })
+
+  it('a newer host whose word came but that never stamped the death: the task is handed back, never left on a dead session', async () => {
+    asHost(null)
+    const w = new World()
+    const before = w.row('never-stamped')
+    const after = { ...before, process_status: 'stopped', status_reason: 'liveness_check_failed', statusRevision: 4 } as SessionRecord
+    w.records.set('never-stamped', after)
+    // The host-wait window bounds the hold, a link the test cannot see as up included.
+    const h = startSessionAutoRecover({ ...CFG, ownerWaitMs: 60_000 }, w.deps())
+    try {
+      expect(h.instance.noteLoss(after, 'host_restart', before, { requireInfra: false })).toBe(true)
+      noteHostRecoversRestarts(HOST, true)
+      expect(h.instance.holdsHandBack(after)).toBe(true)
+      // The leader's real witness (sessions/shutdown-death.ts) loads the daemon layer: loaded first,
+      // and real turns of the event loop between the steps let its import settle.
+      await import('../../../src/providers/daemon-connection.js')
+      for (let i = 0; i < 8 && !w.handBacks.length; i++) {
+        await w.advance(30_000)
+        await new Promise((r) => setImmediate(r))
+      }
+      expect(w.handBacks).toEqual(['task-never-stamped'])
+      expect(w.sends).toEqual([])
+    } finally {
+      h.stop()
+    }
+  })
+
+  it('a resume queued while the host was older is dropped at its fire once the host recovers its rows: one resume', async () => {
+    asHost(null)
+    noteHostRecoversRestarts(HOST, false)
+    const w = new World()
+    const before = w.row('switched')
+    const after = { ...before, process_status: 'stopped', status_reason: 'liveness_check_failed', statusRevision: 4 } as SessionRecord
+    w.records.set('switched', after)
+    const h = startSessionAutoRecover(CFG, w.deps())
+    try {
+      expect(h.instance.noteLoss(after, 'host_restart', before, { requireInfra: false })).toBe(true)
+      await w.advance(1_000)
+      expect(w.records.get('switched')!.restartLoss).toMatchObject({ state: 'queued' })
+      // The host comes back on the newer release before the queued resume fires (delayMs 5 s).
+      noteHostRecoversRestarts(HOST, true)
+      await w.advance(60_000)
+      expect(w.sends).toEqual([])
+    } finally {
+      h.stop()
+    }
+  })
+
+  it('a boot\'s pass over unfinished losses takes only this side\'s: a host\'s copied row on the leader, and a host\'s own under an older leader, are skipped', async () => {
+    const loss = () => ({ at: new Date(T0 - 60_000).toISOString(), cause: 'machine_reboot', lost: [], state: 'queued', phaseAtLoss: 'IN_PROGRESS' })
+    asHost(null)
+    noteHostRecoversRestarts(HOST, true)
+    const w = new World()
+    w.row('copied-loss', { process_status: 'stopped', restartLoss: loss() } as never)
+    const h = startSessionAutoRecover(CFG, w.deps())
+    try {
+      expect(await h.instance.resumeUnfinished()).toBe(0)
+    } finally {
+      h.stop()
+    }
+    asHost(HOST)
+    noteLeaderLeavesRecovery(false)
+    const w2 = new World()
+    w2.row('own-loss', { process_status: 'stopped', restartLoss: loss() } as never)
+    const h2 = startSessionAutoRecover(CFG, w2.deps())
+    try {
+      expect(await h2.instance.resumeUnfinished()).toBe(0)
+      await w2.advance(60_000)
+      expect(w2.sends).toEqual([])
+      // With the newer leader's word, the host picks up its own.
+      noteLeaderLeavesRecovery(true)
+      expect(await h2.instance.resumeUnfinished()).toBe(1)
+    } finally {
+      h2.stop()
+    }
+  })
+
+  it('a death refused only for the leader\'s missing word is offered again once the word comes', async () => {
+    const { reofferRefusedDeaths, _noteRefusedForWordForTesting } = await import('../../../src/core/session-channel/host-resend.js')
+    const w = new World()
+    w.row('refused', { process_status: 'stopped', status_reason: 'liveness_check_failed' })
+    w.row('moved-on', { process_status: 'idle' })
+    _noteRefusedForWordForTesting('refused')
+    _noteRefusedForWordForTesting('moved-on')
+    const offered: string[] = []
+    const got = await reofferRefusedDeaths({ row: async (sid) => w.records.get(sid) ?? null, noteDeath: async (row) => { offered.push(row.claudeSessionId); return true } })
+    expect(got).toEqual(['refused'])
+    expect(offered).toEqual(['refused'])
+    // Once: the set is cleared.
+    expect(await reofferRefusedDeaths({ row: async (sid) => w.records.get(sid) ?? null, noteDeath: async () => true })).toEqual([])
+    expect(read('src/core/session-channel/host-resend.ts')).toMatch(/refusedForWord\.add\(row\.claudeSessionId\); return false/)
   })
 
   it('no word of the host within the host-wait window: the task is handed back, never left held', async () => {
@@ -447,7 +544,7 @@ describe('one side across releases (sessions/restart-recovery-side.ts)', () => {
     expect(hostResend).toMatch(/caps\.includes\(LEADER_HOST_RECOVERY_CAP\)/)
     expect(hostResend).toMatch(/onConfigCopyChanged\(/)
     // The stale repair stamps no death while an older leader recovers this host's rows.
-    expect(hostResend).toMatch(/noteDeath: async \(row\) => \{\n\s*if \(!\(await import\('\.\.\/sessions\/restart-recovery-side\.js'\)\)\.leaderLeavesRecoveryToHost\(\)\) return false/)
+    expect(hostResend).toMatch(/noteDeath: async \(row\) => \{\n[^\n]*\n\s*if \(!\(await import\('\.\.\/sessions\/restart-recovery-side\.js'\)\)\.leaderLeavesRecoveryToHost\(\)\) \{ refusedForWord\.add\(row\.claudeSessionId\); return false \}/)
     // wouldAttempt asks the one rule.
     expect(code('src/core/session-auto-recover.ts')).toContain("if (recoveryJudgedElsewhere(record)) return { ok: false, reason: 'judged-elsewhere' }")
   })
@@ -460,6 +557,10 @@ describe('recovery reads a host\'s own row as this machine\'s', () => {
     const offenders = files.flatMap((f) => read(f).split('\n').map((l, i) => ({ f, i: i + 1, l }))
       .filter(({ l }) => /\bisLocalHost\(/.test(l) && !/export const isLocalHost/.test(l) && !/^\s*(\/\/|\*)/.test(l)))
     expect(offenders.map(({ f, i }) => `${f}:${i}`), 'use onThisMachine(row) (auto-recover-env.ts)').toEqual([])
+    // Nor the inline form of onThisMachine: one rule, in one place.
+    const inline = files.flatMap((f) => read(f).split('\n').map((l, i) => ({ f, i: i + 1, l }))
+      .filter(({ l }) => /execHostOf\([^)]*\)\s*[!=]==\s*undefined/.test(l) && !/export const onThisMachine/.test(l) && !/^\s*(\/\/|\*)/.test(l)))
+    expect(inline.map(({ f, i }) => `${f}:${i}`), 'use onThisMachine(row) (auto-recover-env.ts)').toEqual([])
   })
 })
 
@@ -475,7 +576,7 @@ describe('ratchet: a recovery the leader runs alone has its counterpart on a hos
       expect(named, `${row.job}: name the host-side file that recovers a host's own rows in its why`).toBeTruthy()
       expect(read(`src/core/${named}`), `${row.job}: ${named} starts restart recovery`).toMatch(/startSessionAutoRecover\(/)
     }
-    expect(hostResend).toMatch(/noteDeath: async \(row\) =>[\s\S]{0,300}noteRestartDeath\(row, 'boot'/)
+    expect(hostResend).toMatch(/noteDeath: async \(row\) =>[\s\S]{0,500}noteRestartDeath\(row, 'boot'/)
     expect(hostResend).toMatch(/resumeUnfinished\(\)/)
   })
 

@@ -238,7 +238,7 @@ export function defaultDeps(): AutoRecoverDeps {
         // At boot this machine's daemon may still be connecting: give it a
         // moment, since its fold is the better fact. A remote host may be off.
         // This machine: a row of its own, or one this host replica owns (execHostOf undefined).
-        for (let i = 0; conn === null && execHostOf(record) === undefined && i < 20; i++) {
+        for (let i = 0; conn === null && onThisMachine(record) && i < 20; i++) {
           await new Promise((r) => setTimeout(r, 1000))
           conn = getPooledSnapshotConnection(execHostOf(record))
         }
@@ -260,7 +260,7 @@ export function defaultDeps(): AutoRecoverDeps {
     },
     cwdExists: async (record) => {
       // Only a folder on this machine can be checked here (a host replica's own row is on it).
-      if (!record.cwd || execHostOf(record) !== undefined) return null
+      if (!record.cwd || !onThisMachine(record)) return null
       try {
         return (await fs.stat(record.cwd)).isDirectory()
       } catch {

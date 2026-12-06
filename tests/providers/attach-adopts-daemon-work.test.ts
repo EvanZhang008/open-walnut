@@ -41,7 +41,7 @@ type Internals = {
   _bgTasks: Map<string, { status: string; isBackgrounded?: boolean; description?: string; endedPerLevel?: boolean }>
 }
 
-type Answer = { answered: boolean; state: DaemonTaskState | null; liveDetachedIds?: string[] }
+type Answer = { answered: boolean; state: DaemonTaskState | null; liveDetachedIds?: string[]; levelSeenIds?: string[] }
 
 function daemonState(tasks: DaemonTaskState['tasks']): DaemonTaskState {
   return { tasks, resourceVersion: 1000, updatedAt: 0, derivedRunning: 0, recentTransitions: [] }
@@ -182,6 +182,41 @@ describe('an attach adopts the detached work the daemon still runs', () => {
     expect((s as unknown as Internals)._bgTasks.get('fg-1')?.status).toBe('completed')
   })
 
+  it('an adopted task whose end shows only as a later level list without it ends here too (its bookends lost)', async () => {
+    const { s } = attachedSession(() => ({
+      answered: true,
+      state: daemonState({
+        'bash-listed': { status: 'running', v: 10, t: 0, isBackgrounded: true },
+        'bash-never-listed': { status: 'running', v: 11, t: 0, isBackgrounded: true },
+      }),
+      liveDetachedIds: ['bash-listed', 'bash-never-listed'],
+      levelSeenIds: ['bash-listed'],
+    }))
+    await s.adoptDaemonWorkAfterAttach()
+    const level = JSON.stringify({ type: 'system', subtype: 'background_tasks_changed', session_id: SID, tasks: [] })
+    ;(s as unknown as { handleStreamLine(line: string): void }).handleStreamLine(level)
+    const tasks = (s as unknown as Internals)._bgTasks
+    expect(tasks.get('bash-listed')?.endedPerLevel).toBe(true)
+    // Outside the level's proven universe: a level list says nothing of it.
+    expect(tasks.get('bash-never-listed')?.endedPerLevel).toBeFalsy()
+  })
+
+  it('a host replica asks again for every attach its daemon has not answered (no health monitor runs there)', async () => {
+    let answer: Answer = { answered: false, state: null }
+    const { s, asks } = attachedSession(() => answer)
+    runnerSessions().set('attach-adopt-key', s)
+    await s.adoptDaemonWorkAfterAttach()
+    expect(await sessionRunner.retryAttachReads()).toBe(1)
+    answer = { answered: true, state: daemonState({}), liveDetachedIds: [] }
+    expect(await sessionRunner.retryAttachReads()).toBe(1)
+    expect(s.awaitsDaemonTasks).toBe(false)
+    const n = asks()
+    expect(await sessionRunner.retryAttachReads()).toBe(0)
+    expect(asks()).toBe(n)
+    const hostResend = fs.readFileSync(path.join(ROOT, 'src/core/session-channel/host-resend.ts'), 'utf8')
+    expect(hostResend).toMatch(/step\('attach-retry'[\s\S]{0,300}sessionRunner\.retryAttachReads\(\)/)
+  })
+
   it('a fresh process clears the mark: this server then sees every line of it', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/providers/claude-code-session.ts'), 'utf8')
     expect(src).toMatch(/this\._bgTasks\.clear\(\)\n\s*this\._adoptDaemonTasks = false\n\s*this\._daemonNamedNoIds = false/)
@@ -233,6 +268,7 @@ describe('the attach and the getState client are wired to it', () => {
   it('the daemon names its live detached work by id with the fold\'s own rule, and the client reads it only for a live CLI', () => {
     const daemon = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-session-state.ts'), 'utf8')
     expect(daemon).toContain('detachedIds: detachedBgIdsOf(session.foldState)')
+    expect(daemon).toMatch(/detachedLevelSeen: detachedBgIdsOf\(session\.foldState\)\.filter\(\(tid\) => session\.foldState\?\.seenInLevel\?\.\[tid\] === 1\)/)
     const fold = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-fold.ts'), 'utf8')
     expect(fold).toContain('const detached = detachedBgIdsOf(s).length')
     const client = fs.readFileSync(path.join(ROOT, 'src/providers/remote-session-manager.ts'), 'utf8')

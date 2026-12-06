@@ -38,6 +38,9 @@ import type { RespawnOpts } from '../sessions/prompt-refresh-respawn.js'
 
 type Say = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 
+/** How often this host asks its daemon again for an attach it has not answered (attach-retry). */
+export const ATTACH_RETRY_MS = 60_000
+
 /** How often a respawn that waits for the leader looks again, and how long it waits at most. */
 const LEADER_POLL_MS = 5_000
 const LEADER_WAIT_MAX_MS = 24 * 60 * 60_000
@@ -132,17 +135,49 @@ export const RESEND_TURN_END_SUBSCRIBERS: readonly string[] = [
  * killed to this host (LEADER_HOST_RECOVERY_CAP in `leader_capabilities`)? Read now and on every round
  * that changes the copy (a downgraded leader's copy drops it). Returns the removal.
  */
-export async function followLeaderRecoveryWord(): Promise<() => void> {
+export async function followLeaderRecoveryWord(onLeaves?: () => void): Promise<() => void> {
   const [{ readConfigCopy, onConfigCopyChanged }, { LEADER_HOST_RECOVERY_CAP }, { noteLeaderLeavesRecovery }] = await Promise.all([
     import('../replication/kinds/config.js'), import('./old-leader-watch.js'), import('../sessions/restart-recovery-side.js'),
   ])
+  let was = false
   const read = async () => {
     const caps = (await readConfigCopy().catch(() => null))?.leader_capabilities
-    noteLeaderLeavesRecovery(Array.isArray(caps) && caps.includes(LEADER_HOST_RECOVERY_CAP))
+    const now = Array.isArray(caps) && caps.includes(LEADER_HOST_RECOVERY_CAP)
+    noteLeaderLeavesRecovery(now)
+    if (now && !was) onLeaves?.()
+    was = now
   }
   await read()
   const off = onConfigCopyChanged(() => { void read() })
   return () => { off(); noteLeaderLeavesRecovery(false) }
+}
+
+/** Own rows whose death the stale repair offered while the leader's word was missing (refused then). */
+const refusedForWord = new Set<string>()
+
+/**
+ * The leader's word came (followLeaderRecoveryWord): each death refused for its lack is offered to
+ * restart recovery again, unless its row moved on since (a new life, a loss stamped, archived).
+ * Returns the ids offered.
+ */
+export async function reofferRefusedDeaths(d: {
+  row(sid: string): Promise<SessionRecord | null>
+  noteDeath(row: SessionRecord): Promise<boolean>
+}): Promise<string[]> {
+  const ids = [...refusedForWord]
+  refusedForWord.clear()
+  const offered: string[] = []
+  for (const sid of ids) {
+    const row = await d.row(sid).catch(() => null)
+    if (!row || row.archived || row.restartLoss || row.process_status === 'running' || row.process_status === 'idle') continue
+    if (await d.noteDeath(row).catch(() => false)) offered.push(sid)
+  }
+  return offered
+}
+
+/** Tests: a death the stale repair offered while the word was missing. */
+export function _noteRefusedForWordForTesting(sid: string): void {
+  refusedForWord.add(sid)
 }
 
 export interface HostResendFamily {
@@ -224,7 +259,16 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
     if (IS_EPHEMERAL) return
     // Only while the leader says it leaves this host's rows to it: an older leader recovers them itself
     // (sessions/restart-recovery-side.ts), so this host's recovery refuses each (judged-elsewhere).
-    const stopFollow = await followLeaderRecoveryWord()
+    const stopFollow = await followLeaderRecoveryWord(() => {
+      void (async () => {
+        const [{ getSessionByClaudeId }, { noteRestartDeath }] = await Promise.all([import('../session-tracker.js'), import('../sessions/restart-death.js')])
+        const offered = await reofferRefusedDeaths({
+          row: (sid) => getSessionByClaudeId(sid),
+          noteDeath: (row) => noteRestartDeath(row, 'boot', 'host-stale-repair', Date.now() - process.uptime() * 1000),
+        })
+        if (offered.length) say('info', 'host sessions: deaths offered again once the leader left them to this host', { sessionIds: offered })
+      })().catch(() => undefined)
+    })
     const { getConfig } = await import('../config-manager.js')
     const off = (await getConfig().catch(() => null))?.hooks?.overrides?.['session-auto-recover']?.enabled === false
     const { startSessionAutoRecover, resolveAutoRecoverConfig, SessionAutoRecover, AUTO_RECOVER_SOURCE } = await import('../session-auto-recover.js')
@@ -242,6 +286,13 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
     void h.instance.resumeUnfinished().catch((err) => say('warn', 'host sessions: restart recovery could not read its queue', { error: err instanceof Error ? err.message : String(err) }))
     return () => { stopFollow(); h.stop() }
   })
+  // An attach the daemon did not answer is asked again (the leader's health monitor does it there; it
+  // runs on no replica, and it skips a host's rows): its outliving work stays unknown until then.
+  await step('attach-retry', async () => {
+    const timer = setInterval(() => { void sessionRunner.retryAttachReads().catch(() => 0) }, ATTACH_RETRY_MS)
+    timer.unref?.()
+    return () => clearInterval(timer)
+  })
   // The health monitor's stale-process repair, for this host's own rows (the monitor runs on no replica).
   await step('stale-repair', async () => {
     const [{ createHostStaleRepair }, { listSessions, updateSessionRecord }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
@@ -257,7 +308,8 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
       // watched it: a restart's death, which recovery takes on before the row is written stopped.
       // Not while an older leader recovers this host's rows itself (sessions/restart-recovery-side.ts).
       noteDeath: async (row) => {
-        if (!(await import('../sessions/restart-recovery-side.js')).leaderLeavesRecoveryToHost()) return false
+        // Offered again if the leader's word comes later (reofferRefusedDeaths).
+        if (!(await import('../sessions/restart-recovery-side.js')).leaderLeavesRecoveryToHost()) { refusedForWord.add(row.claudeSessionId); return false }
         return (await import('../sessions/restart-death.js')).noteRestartDeath(row, 'boot', 'host-stale-repair', Date.now() - process.uptime() * 1000)
       },
       log: say,

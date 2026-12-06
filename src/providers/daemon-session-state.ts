@@ -225,6 +225,8 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
         taskState: session.taskState,
         // The detached work its snapshot counts, by id: a server that attaches adopts these.
         detachedIds: detachedBgIdsOf(session.foldState),
+        // Those its level lists named: a later list without one ends it on the server too.
+        detachedLevelSeen: detachedBgIdsOf(session.foldState).filter((tid) => session.foldState?.seenInLevel?.[tid] === 1),
         cronSupervision,
         // The reaper's OWN keep-alive verdict, with its source — so what a
         // debugger sees here is exactly what the kill path will use.

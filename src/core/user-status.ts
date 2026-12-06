@@ -713,6 +713,15 @@ function failureOf(input: UserStatusInput, w: ReturnType<typeof words>, ask: str
  * its lead restarts it when Walnut cannot; only what neither can fix reaches the user. Read from
  * the session record's structured facts only (errorKind, status_reason, restartLoss), never text.
  */
+/**
+ * Every input that says the machine stopped the session and Walnut itself brings it back, as
+ * machineStop and hostDownOver read them. claimsWorkNothingWakes reads this list, so a session in
+ * any of these waits is never told that nothing wakes it (tests/core/sessions/nothing-wakes.test.ts
+ * fails when either function reads a field that is not listed here or named as no wait).
+ */
+export const MACHINE_WAIT_SOURCES = ['usageLimit', 'endpointWait', 'restartLoss', 'autoRetryAt', 'hostDown'] as const satisfies readonly (keyof UserStatusInput)[];
+export type MachineWaitSource = (typeof MACHINE_WAIT_SOURCES)[number];
+
 function machineStop(input: UserStatusInput, w: ReturnType<typeof words>, nowMs: number): UserStatus | null {
   // The sync passes only a loss of the session's CURRENT death (user-status-sync.ts liveRestartLoss).
   // Its turn never reached the model endpoint: Walnut continues it once the endpoint answers, and
@@ -945,7 +954,7 @@ function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUnti
  * Never for Main, a lead (their follow-ups: promise-alarm.ts), a program's run or a snoozed task. One rule for both.
  */
 export function claimsWorkNothingWakes(
-  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork'>,
+  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork' | MachineWaitSource>,
   report: Pick<StatusReport, 'state' | 'waiting_kind'> | null | undefined,
   nowMs: number = Date.now(),
 ): boolean {
@@ -956,6 +965,10 @@ export function claimsWorkNothingWakes(
   // Its outliving work is unknown here (its runner holds no live object of it yet: an ACP session
   // after a restart until its first use): unknown is not none.
   if (input.outlivingUnknown) return false;
+  // The machine stopped it and Walnut brings it back (a usage limit's reset, the model endpoint, a
+  // restart's recovery, its own retry, a host nothing reaches): a message now would cancel that wait
+  // (usage-limit-wait.ts ends on any other send) or sit queued for hours.
+  if (MACHINE_WAIT_SOURCES.some((k) => !!input[k])) return false;
   // Someone is due to write to it: a reply to a request it sent, or its workers and subtasks at work
   // (their news wakes it).
   // Every own task wait source counts (OWN_TASK_WAIT_SOURCES), so a new one joins this rule too.

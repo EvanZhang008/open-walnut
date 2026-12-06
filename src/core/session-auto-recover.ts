@@ -56,6 +56,7 @@ import { hostRecoveryOf, recoveryJudgedElsewhere, whenHostRecoveryKnown } from '
 import { judgedByHost, thisHostKey } from './sessions/session-row-owner.js'
 import type { SessionSnapshot } from '../providers/daemon-fold.js'
 import { isInfraSessionError } from './session-error-kind.js'
+import { shutdownCheckMs, shutdownWitness } from './sessions/shutdown-death.js'
 import {
   AUTO_RECOVER_SOURCE,
   defaultDeps,
@@ -156,7 +157,7 @@ export class SessionAutoRecover {
   }
 
   private tracked(sid: string): boolean {
-    if (this.classifying.has(sid) || this.shutdownChecks.has(sid) || this.queue.has(sid)) return true
+    if (this.classifying.has(sid) || this.shutdownChecks.has(sid) || this.queue.has(sid) || this.hostVerdictWaits.has(sid)) return true
     for (const set of this.inFlight.values()) if (set.has(sid)) return true
     return false
   }
@@ -425,10 +426,12 @@ export class SessionAutoRecover {
   /**
    * On the leader, a loss of a host's row before that host's first report says whether it recovers
    * its own rows (sessions/restart-recovery-side.ts): held, and decided again once the word comes
-   * (an older host: this leader recovers it; a newer one: the host does). With no word within the
-   * host-wait window it is handed back. Returns true when held.
+   * (an older host: this leader recovers it; a newer one: the host does, and this leader holds the
+   * hand-back for the host's word on the death as for any host row, handing back with no word). With
+   * no word within the host-wait window it is handed back. Tracked meanwhile (holdsHandBack). Returns
+   * true when held.
    */
-  private awaitHostVerdict(record: SessionRecord, again: () => void): boolean {
+  private awaitHostVerdict(record: SessionRecord, again: () => boolean): boolean {
     const sid = record.claudeSessionId
     if (thisHostKey() !== '' || !judgedByHost(record) || hostRecoveryOf(record.host) !== 'unknown') return false
     if (this.hostVerdictWaits.has(sid)) return true
@@ -436,7 +439,10 @@ export class SessionAutoRecover {
     const drop = whenHostRecoveryKnown(record.host!, () => {
       this.hostVerdictWaits.delete(sid)
       if (timer) this.deps.clearTimer(timer)
-      if (!this.stopped) again()
+      if (this.stopped || again()) return
+      // Not taken on here (a newer host recovers it): hold for the host's word at once (no gap in
+      // holdsHandBack), or hand back.
+      if (!this.holdForShutdownCheck(record, shutdownWitness, shutdownCheckMs())) void this.handBackIfOpen(record).catch(() => undefined)
     })
     this.hostVerdictWaits.add(sid)
     timer = this.deps.setTimer(() => {
@@ -463,6 +469,10 @@ export class SessionAutoRecover {
   ): Promise<SessionRecord | void> {
     const sid = record.claudeSessionId
     const start = this.deps.now()
+    // A stamp of this death is newer than the session's last sign of life, however long the host's
+    // link was down before it came (its stamp may date from its boot, long before this hold).
+    const lastLife = Date.parse(record.lastActiveAt ?? '')
+    const floor = Math.min(start - checkMs, Number.isFinite(lastLife) ? lastLife : Infinity) - HOST_WORD_SLACK_MS
     const nap = (ms: number) => new Promise<void>((resolve) => { this.deps.setTimer(resolve, ms) })
     await nap(checkMs + HOST_WORD_SLACK_MS)
     let wasDown = false
@@ -473,7 +483,7 @@ export class SessionAutoRecover {
       const loss = rec.restartLoss
       // Any loss stamped inside the window is the host's word, settled ones too (a host-run Main's
       // settled loss is exempt from the hand-back there, and must stay so here).
-      if (loss && lossClock(loss) >= start - checkMs - HOST_WORD_SLACK_MS) {
+      if (loss && lossClock(loss) >= floor) {
         log.session.info('restart recovery: the host took its session\'s death on', { sessionId: sid, state: loss.state })
         return
       }
@@ -684,7 +694,7 @@ export class SessionAutoRecover {
       // Rows a recovery released that still wait (recovery is off now): a Retry is the user's.
       for (const rec of await this.deps.listSessions().catch(() => [] as SessionRecord[])) {
         const loss = rec.restartLoss
-        if (!loss?.releasedIds?.length || !UNSETTLED_LOSS.has(loss.state)) continue
+        if (!loss?.releasedIds?.length || !UNSETTLED_LOSS.has(loss.state) || recoveryJudgedElsewhere(rec)) continue
         await this.deps.patchLoss(rec.claudeSessionId, (cur) => cur && { ...cur, state: 'skipped', reason: 'restart recovery is off' })
         await this.deps.parkQueued(rec.claudeSessionId, loss.releasedIds, notStartedReason('restart recovery is off')).catch(() => [])
       }
@@ -695,6 +705,9 @@ export class SessionAutoRecover {
       const loss = rec.restartLoss
       const sid = rec.claudeSessionId
       if (!loss || this.tracked(sid) || rec.archived || heldBySwitch(rec)) continue
+      // The other side's loss (a host's row copied here, or this host's own while an older leader
+      // recovers them): never picked up here, so one side resumes it.
+      if (recoveryJudgedElsewhere(rec)) continue
       // A start death's own start was out when the server stopped: its outcome is
       // read afresh (live: back; held again or nothing: started again or given up).
       const startOut = loss.cause === 'start_died' && loss.state === 'sent'
@@ -834,6 +847,12 @@ export class SessionAutoRecover {
     try {
       const rec = await this.deps.getSession(sid)
       const loss = rec?.restartLoss
+      // Queued while this side recovered it, and now the other side's (an older host came back newer,
+      // a leader rolled back): that side resumes it, never both. Its loss is that side's field.
+      if (rec && recoveryJudgedElsewhere(rec)) {
+        log.session.info('restart recovery: dropped, the other side recovers it now', { sessionId: sid, host: rec.host ?? null })
+        return
+      }
       if (this.withdrawn.delete(sid) || !rec || rec.archived || !loss || loss.state !== 'queued' || !rec.taskId) {
         log.session.info('restart recovery: dropped, record changed', { sessionId: sid, state: loss?.state ?? null })
         await this.settleHeld(sid, rec && !rec.archived ? 'deliver' : { park: notStartedReason('the session was archived') })

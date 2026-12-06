@@ -34,7 +34,7 @@ const TOLD_MAX = 2_000;
 export const NOTHING_WAKES_BODY = 'Your turn ended saying your own work goes on, but nothing will bring you back to it: '
   + 'no background command, subagent, trigger or wait_until clock of yours is armed, and nobody is due to message you. '
   + 'Keep going now, or arm one that wakes you (walnut-trigger skill, or a background command that ends with the work) '
-  + 'before you end the turn. Walnut says this at most once every two hours.';
+  + 'before your turn ends. Walnut says this at most once every two hours.';
 
 const told = new Map<string, number>();
 

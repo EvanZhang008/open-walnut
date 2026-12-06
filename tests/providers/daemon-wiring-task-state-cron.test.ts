@@ -82,10 +82,10 @@ describe('versioned events + task state', () => {
     const snapshot = { v: 600, cliState: 'dead' }
     const sessions = new Map<string, unknown>()
     const handler = new Function('sessions', 'sendOk', 'sendError', 'cronSupervisionStatus',
-      'assembleSessionSnapshot', 'deriveSessionProtection', 'fs', 'path', 'STREAMS_DIR',
+      'assembleSessionSnapshot', 'deriveSessionProtection', 'fs', 'path', 'STREAMS_DIR', 'detachedBgIdsOf',
       `${code}; return cmdGetState`)(sessions, sendOk, vi.fn(), () => null,
       () => snapshot, () => ({}), new Proxy({}, { get: () => diskRead }),
-      new Proxy({}, { get: () => diskRead }), '/unused')
+      new Proxy({}, { get: () => diskRead }), '/unused', () => [])
     expect(handler({}, 1, { sid: 'cold', memoryOnly: true })).toEqual({ snapshotAvailable: false, cronSupervision: null })
     expect(diskRead).not.toHaveBeenCalled()
     sessions.set('known', { state: 'dead', taskState: {} })

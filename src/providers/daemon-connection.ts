@@ -287,6 +287,9 @@ export interface DaemonGetStateResult extends DaemonCommandResult {
    * holds in memory. Absent from an older daemon. An attach adopts these (ClaudeCodeSession).
    */
   detachedIds?: string[]
+  /** Those of `detachedIds` a background_tasks_changed list has named (the fold's level universe):
+   *  a later list without one of them ends it. Absent from an older daemon. */
+  detachedLevelSeen?: string[]
   /** C1: assembled SessionSnapshot (absent from pre-snapshot daemons). */
   snapshot?: import('./daemon-fold.js').SessionSnapshot
   /** Keep-alive verdict of the daemon's reaper (`source` set when something keeps the session alive). */

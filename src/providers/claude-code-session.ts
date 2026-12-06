@@ -2505,6 +2505,9 @@ export class ClaudeCodeSession {
     this._adoptDaemonTasks = false
     this._daemonNamedNoIds = answer.state !== null && answer.liveDetachedIds === undefined
     const ids = answer.liveDetachedIds ?? []
+    // In the level's universe as the daemon's fold proved it: a later background_tasks_changed list
+    // without one of them marks it ended here too (a task whose end bookends were lost).
+    for (const id of answer.levelSeenIds ?? []) this._bgSeenInLevel.add(id)
     const taken: string[] = []
     for (const id of ids) {
       if (this._bgTasks.has(id)) continue
@@ -14404,6 +14407,23 @@ export class SessionRunner {
    *  finished). Health monitor calls this on the periodic tick for exactly that class
    *  of session — reconcileFromDaemon() itself is a no-op (besides the daemon RPC)
    *  when nothing changed, so this is safe to poll unconditionally. */
+  /**
+   * Ask the daemon again for every attach it has not answered yet (awaitsDaemonTasks). On the leader
+   * the health monitor's tick does this per session; a host replica runs no health monitor, so its
+   * session side calls this on its own clock (session-channel/host-resend.ts 'attach-retry').
+   * Returns how many were asked.
+   */
+  async retryAttachReads(): Promise<number> {
+    let asked = 0
+    for (const session of [...this.sessions.values()]) {
+      const sid = session.sessionId
+      if (!sid || !session.awaitsDaemonTasks) continue
+      asked++
+      await this.reconcilePendingBackgroundTasks(sid).catch(() => undefined)
+    }
+    return asked
+  }
+
   async reconcilePendingBackgroundTasks(claudeSessionId: string): Promise<void> {
     const session = this.findSessionByClaudeId(claudeSessionId)
     if (!session) return
