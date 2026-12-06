@@ -44,6 +44,8 @@ import { copyCallerCounter, registerMemoryHolder } from './observability/memory-
 import { noteTranscriptLinesParsed } from '../providers/line-parse-count.js';
 import { HISTORY_OPEN_PREVIEW_BYTES } from './history-open-preview.js';
 import { withoutRowAsides } from '../lib/raw-reply.js';
+import { ownString } from '../lib/own-string.js';
+import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
 import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
 
 // The parser itself (parseSessionMessages and the row types) lives in history-parse.ts, pure, so
@@ -187,13 +189,6 @@ export { CLI_ERROR_PREFIX } from './sessions/cli-error-reply.js';
 const TAIL_SEGMENT_ROLL_BYTES = 4 * 1024 * 1024;
 /** After a roll, keep this much as the new tail (fresh lookbehind window). */
 const TAIL_SEGMENT_KEEP_BYTES = 1 * 1024 * 1024;
-
-export function historyLineCheckOf(line: string): JsonlLineCheck {
-  return { len: line.length, head: line.slice(0, 64), tail: line.slice(-64) };
-}
-function historyLineMatches(line: string, check: JsonlLineCheck): boolean {
-  return line.length === check.len && line.slice(0, 64) === check.head && line.slice(-64) === check.tail;
-}
 
 // ── In-place rewind cuts ──
 //
@@ -749,7 +744,7 @@ async function tryIncrementalHistoryRead(
     // char-safe; a byte-difference slice would corrupt on multi-byte chars).
     const firstLineEnd = reread.indexOf('\n');
     const firstLine = firstLineEnd >= 0 ? reread.slice(0, firstLineEnd) : reread;
-    if (inc.lastLineCheck && !historyLineMatches(firstLine, inc.lastLineCheck)) {
+    if (inc.lastLineCheck && !jsonlLineMatches(firstLine, inc.lastLineCheck)) {
       // Rewrite (or offset drift) — full re-parse next.
       cached.inc = undefined;
       return null;
@@ -841,7 +836,7 @@ async function tryIncrementalHistoryRead(
       // completePart begins right after it.
       inc.parsedBytes += Buffer.byteLength(completePart, 'utf-8');
       inc.lastLineStart = inc.parsedBytes - Buffer.byteLength(lastLine, 'utf-8') - 1;
-      inc.lastLineCheck = historyLineCheckOf(lastLine);
+      inc.lastLineCheck = jsonlLineCheckOf(lastLine);
       inc.tailText = newTailText;
     }
     // Charge the same quantity the full-read path charges (raw source size), NOT
@@ -1097,7 +1092,7 @@ async function seedIncrementalState(
     prefixMessages,
     parsedBytes,
     lastLineStart: parsedBytes - Buffer.byteLength(lastLine, 'utf-8') - 1,
-    lastLineCheck: canonical.length > 0 ? historyLineCheckOf(lastLine) : null,
+    lastLineCheck: canonical.length > 0 ? jsonlLineCheckOf(lastLine) : null,
     tailText,
     seedTailBytes: Buffer.byteLength(tailText, 'utf-8'),
     pendingToolIds,
@@ -1261,7 +1256,7 @@ async function resumeIncrementalState(
   if (tailBytes > 0) {
     if (!tailText.endsWith('\n')) return null;
     const lastLine = tailText.slice(tailText.lastIndexOf('\n', tailText.length - 2) + 1, -1);
-    if (inc.lastLineCheck && !historyLineMatches(lastLine, inc.lastLineCheck)) return null;
+    if (inc.lastLineCheck && !jsonlLineMatches(lastLine, inc.lastLineCheck)) return null;
   }
   inc.tailText = tailText;
   // The incremental read re-reads from the last parsed line: serve it from these bytes.
@@ -1590,7 +1585,9 @@ async function readSessionHistoryRangeHere(
   const text = await readKeptJsonlLineWindow(reader, statPath, file, start, stop, DaemonFileReader.maxReadBytes());
   if (text === null) return null;
   const stamps = text.match(/"timestamp":"([^"]+)"/g) ?? [];
-  const first = stamps[0]?.slice(13, -1);
+  // Own copies: a cut of the window shares its storage, and the window index keeps the first
+  // timestamp of every window it read (lib/own-string.ts: 298 MB of windows behind 46 of them).
+  const first = stamps[0] === undefined ? undefined : ownString(stamps[0].slice(13, -1));
   const last = stamps[stamps.length - 1]?.slice(13, -1);
   // A reply this window ends on may have been sent back for its language by a note the next window
   // starts with: the parse reads through it (history-window-sent-back.ts), and drops the rows it borrowed.

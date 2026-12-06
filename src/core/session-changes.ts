@@ -65,6 +65,7 @@ import { log } from '../logging/index.js';
 import { noteSessionChangesComputed } from './session-git-status.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { registerMemoryHolder } from './observability/memory-ledger.js';
+import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
 
 // The compute PRIMITIVES (op parse, reverse-apply reconstruction, grouping
 // policy) live in providers/session-changes-core.ts, shared verbatim with the
@@ -278,14 +279,6 @@ interface IncrementalState {
  *  and an append always grows the file. */
 function isCurrent(entry: CacheEntry, st: { mtimeMs: number; size?: number }): boolean {
   return st.mtimeMs === entry.mtimeMs && (entry.size === undefined || st.size === entry.size);
-}
-
-function lineCheckOf(line: string): { len: number; head: string; tail: string } {
-  return { len: line.length, head: line.slice(0, 64), tail: line.slice(-64) };
-}
-
-function lineMatches(line: string, check: { len: number; head: string; tail: string }): boolean {
-  return line.length === check.len && line.slice(0, 64) === check.head && line.slice(-64) === check.tail;
 }
 
 interface CacheEntry {
@@ -943,7 +936,7 @@ async function computeSessionChangesInner(
         if (range !== null) {
           const nl = range.content.indexOf('\n');
           const firstLine = nl === -1 ? range.content : range.content.slice(0, nl);
-          if (nl !== -1 && lineMatches(firstLine, prior.lastLineCheck)) {
+          if (nl !== -1 && jsonlLineMatches(firstLine, prior.lastLineCheck)) {
             const appended = range.content.slice(nl + 1);
             const { complete, tail } = splitCompleteLines(appended);
             changedPaths = new Set<string>();
@@ -963,7 +956,7 @@ async function computeSessionChangesInner(
               const lastLine = lastLineOf(complete);
               prior.lastLineStart = prior.parsedBytes + Buffer.byteLength(complete, 'utf-8')
                 - Buffer.byteLength(lastLine, 'utf-8') - 1;
-              prior.lastLineCheck = lineCheckOf(lastLine);
+              prior.lastLineCheck = jsonlLineCheckOf(lastLine);
               prior.parsedBytes += Buffer.byteLength(complete, 'utf-8');
               // The cached entry just grew IN PLACE while it stays live in the
               // cache. Re-account immediately: a throw later in this request
@@ -1005,7 +998,7 @@ async function computeSessionChangesInner(
           inc = {
             parsedBytes: streamed.parsedBytes,
             lastLineStart: streamed.lastLineStart,
-            lastLineCheck: streamed.parsedBytes > 0 ? lineCheckOf(streamed.lastLine) : null,
+            lastLineCheck: streamed.parsedBytes > 0 ? jsonlLineCheckOf(streamed.lastLine) : null,
             mainFileMap,
             effectiveCwd,
           };

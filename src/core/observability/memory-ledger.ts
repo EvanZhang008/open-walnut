@@ -259,10 +259,17 @@ export function sampleMemory(now = Date.now()): void {
 // collected yet: big list answers, voice drafts (up to 4 MB of base64 each), history
 // tails. On a copy of the maintainer's data RSS stayed at 1.3 GB for 80 s after a burst
 // of list calls and fell to 0.85 GB once a collection ran (2026-11-20). The engine sizes
-// its next collection from the machine's RAM, so on a 48 GB Mac it waits long. When RSS
-// is over GC_NUDGE_RSS_MB, the health tick asks for a collection, at most every
-// GC_NUDGE_EVERY_MS. Bun.gc(false) asks for it asynchronously: the marking runs beside
-// the event loop, never a synchronous full stop. WALNUT_GC_NUDGE=0 turns it off.
+// its next full collection from the machine's RAM, so on a 48 GB Mac it waits long. When RSS
+// is over GC_NUDGE_RSS_MB and the JS heap holds GC_NUDGE_GARBAGE_MB more than the last full
+// collection left, the health tick asks for a full collection, at most every GC_NUDGE_EVERY_MS.
+// WALNUT_GC_NUDGE=0 turns it off.
+//
+// A full one, from bun:jsc (fullGC): Bun.gc(false), asked until 2026-12-06, is a synchronous
+// collection of the young generation only. Measured on the Mac: 224 ms of the loop and nothing
+// freed from a 416 MB heap that a full collection took to 231 MB in 189 ms; and on the live
+// server the heap stood at 2.6 GB with 1.07 GB reachable (a heap snapshot, which collects
+// first), while the nudges of the half hour before freed nothing. Bun.gc(true) is full too, but
+// it also throws away every compiled function, which the server then compiles again.
 //
 // A footprint still climbing a gigabyte past the last nudge's reading is asked again at the
 // next tick, without waiting out the interval (2026-11-23: a nudge at 3.4 GB, then 8.0 GB
@@ -276,27 +283,57 @@ export const GC_NUDGE_EVERY_MS = 3 * 60_000;
 export const GC_NUDGE_RISE_MB = 512;
 /** The fast probe asks again at most this often. */
 export const GC_NUDGE_MIN_GAP_MS = 5_000;
+/**
+ * A full collection stops the loop about as long as it takes to mark what is reachable (a few
+ * hundred ms at a gigabyte), so it is asked only when it has this much garbage to take: a
+ * footprint that climbs without the heap (pages the allocator keeps, native buffers) gets none.
+ */
+export const GC_NUDGE_GARBAGE_MB = 512;
 let lastNudgeAt = -Infinity;
 /** The lowest reading since the last ask (or since start): a rise is measured from here. */
 let troughMb = Infinity;
 let nudgedFromMb: number | null = null;
+/** What the last full collection left reachable, in MB (0 before the first, which then comes at the first ask). */
+let liveAfterFullMb = 0;
+let lastGcMs: number | null = null;
 
-type GcFn = (sync: boolean) => void;
+/** A full collection; answers the bytes it left, when it says. */
+type GcFn = () => number | void;
 function bunGc(): GcFn | null {
-  const b = (globalThis as { Bun?: { gc?: GcFn } }).Bun;
-  return typeof b?.gc === 'function' ? b.gc.bind(b) : null;
+  const j = jsc as unknown as { fullGC?: () => number } | null | undefined;
+  if (j && typeof j.fullGC === 'function') return () => j.fullGC!();
+  // bun:jsc loads on the first call here; until it has, no nudge (never a young-only one).
+  if (j === undefined) void loadJsc();
+  return null;
+}
+/**
+ * The JS heap now, garbage included, in MB: process.memoryUsage().heapUsed, which on the live
+ * server read 2.6 GB with 1.07 GB reachable. Not bun:jsc heapSize(): it counts only what the last
+ * collection marked, so it stays flat through a burst (and costs a walk of the mark bits).
+ */
+function heapNowMb(): number {
+  return process.memoryUsage().heapUsed / MB;
+}
+/** Whether a full collection now has GC_NUDGE_GARBAGE_MB to take. Each reading also lowers what
+ *  the last one left to the heap now: the heap never reads under what is reachable, so the engine's
+ *  own full collections bring it down, and an ask in the middle of a burst does not hold it high. */
+function garbageToTake(heapMb: number | undefined): boolean {
+  const heap = heapMb ?? heapNowMb();
+  liveAfterFullMb = Math.min(liveAfterFullMb, heap);
+  return heap - liveAfterFullMb >= GC_NUDGE_GARBAGE_MB;
 }
 
 /**
- * Health-tick hook (every 30 s): ask the engine for a collection when the process is
- * over GC_NUDGE_RSS_MB, and log what the last one gave back at the next tick.
+ * Health-tick hook (every 30 s): ask the engine for a full collection when the process is
+ * over GC_NUDGE_RSS_MB with garbage to take, and log what the last one gave back at the next tick.
  */
-export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc(), rssMb = memoryReadingMb()): void {
+export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc(), rssMb = memoryReadingMb(), heapMb?: number): void {
   if (process.env.WALNUT_GC_NUDGE === '0' || !gc) return;
   settleNudge(rssMb);
   troughMb = Math.min(troughMb, rssMb);
   if (rssMb < GC_NUDGE_RSS_MB) return;
   if (now - lastNudgeAt < GC_NUDGE_EVERY_MS && rssMb - troughMb < GC_NUDGE_RISE_MB) return;
+  if (!garbageToTake(heapMb)) return;
   askGc(now, gc, rssMb, 'tick');
 }
 
@@ -309,10 +346,11 @@ export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc()
  * after the peak. On a 2 GB live heap a burst of parsing peaked at 4.2 to 4.6 GB without the
  * ask and 3.5 to 3.8 GB with it, at the same throughput.
  */
-export function nudgeGcOnRise(now = Date.now(), gc: GcFn | null = bunGc(), rssMb = memoryReadingMb()): boolean {
+export function nudgeGcOnRise(now = Date.now(), gc: GcFn | null = bunGc(), rssMb = memoryReadingMb(), heapMb?: number): boolean {
   if (process.env.WALNUT_GC_NUDGE === '0' || !gc) return false;
   troughMb = Math.min(troughMb, rssMb);
   if (rssMb < GC_NUDGE_RSS_MB || rssMb - troughMb < GC_NUDGE_RISE_MB || now - lastNudgeAt < GC_NUDGE_MIN_GAP_MS) return false;
+  if (!garbageToTake(heapMb)) return false;
   settleNudge(rssMb);
   askGc(now, gc, rssMb, 'rise');
   return true;
@@ -323,15 +361,22 @@ function askGc(now: number, gc: GcFn, rssMb: number, via: 'tick' | 'rise'): void
   troughMb = rssMb;
   nudgedFromMb = rssMb;
   nudgedVia = via;
-  gc(false);
+  const t0 = Date.now();
+  const left = gc();
+  lastGcMs = Date.now() - t0;
+  if (typeof left === 'number' && left > 0) liveAfterFullMb = left / MB;
 }
 
 let nudgedVia: 'tick' | 'rise' = 'tick';
 /** Log what the last ask gave back, read at the next reading after it. */
 function settleNudge(rssMb: number): void {
   if (nudgedFromMb === null) return;
-  log.obs.info('memory gc nudge', { beforeMb: nudgedFromMb, afterMb: rssMb, freedMb: nudgedFromMb - rssMb, ...(nudgedVia === 'rise' ? { via: 'rise' } : {}) });
+  log.obs.info('memory gc nudge', {
+    beforeMb: nudgedFromMb, afterMb: rssMb, freedMb: nudgedFromMb - rssMb, ...(nudgedVia === 'rise' ? { via: 'rise' } : {}),
+    ...(liveAfterFullMb > 0 ? { liveMb: Math.round(liveAfterFullMb) } : {}), ...(lastGcMs !== null ? { gcMs: lastGcMs } : {}),
+  });
   nudgedFromMb = null;
+  lastGcMs = null;
 }
 
 // ── What was running when memory jumped ────────────────────────────────────
@@ -354,9 +399,9 @@ function settleNudge(rssMb: number): void {
 export const BURST_RISE_MB = 448;
 export const BURST_WINDOW_MS = 3 * 60_000;
 export const BURST_EVERY_MS = 15 * 60_000;
-// 3 GB since 2026-12-06: the Mac's peaks run 3 to 5 GB now (never 6 GB in a week), and a collection
-// at the peak frees next to nothing (190 `memory gc nudge` lines on 12-05, most freeing under 50 MB),
-// so the peak is held objects, not garbage, and only a walk at that size says which.
+// 3 GB since 2026-12-06: the Mac's peaks run 3 to 5 GB now (never 6 GB in a week). The nudges then
+// freed next to nothing (190 `memory gc nudge` lines on 12-05, most under 50 MB) because they collected
+// the young generation only: a heap snapshot at a 2.6 GB heap found 1.07 GB reachable.
 export const BURST_HEAP_WALK_MB = 3072;
 export const BURST_HEAP_WALK_EVERY_MS = 60 * 60_000;
 
@@ -547,6 +592,8 @@ export function _resetMemoryLedgerForTesting(): void {
   lastHeapWalkAt = -Infinity;
   lastNudgeAt = -Infinity;
   nudgedFromMb = null;
+  liveAfterFullMb = 0;
+  lastGcMs = null;
   overWarnedAt.clear();
   lastSnapshotAt = -Infinity;
   lastBurstAt = -Infinity;
