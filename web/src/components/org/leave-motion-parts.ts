@@ -338,6 +338,9 @@ export function followersOf(el: HTMLElement, scope: Element, near: Near, before 
     // content moves when the room it pads its top by goes (the chat's timeline under a floating top).
     const apart = cs.position === 'absolute';
     if (apart && cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return;
+    // Above it, a row still gliding from a close before this one is drawn short of where it goes: it
+    // moves with the rest, from where it is drawn (2026-12-06: left out, it came down over the row below).
+    if (before && slides.has(s)) { out.push(s); return; }
     const r = s.getBoundingClientRect();
     if (before ? r.bottom <= near.top : r.top >= near.bottom) { if (!apart) past = true; return; }
     if (before ? r.top >= near.bottom : r.bottom <= near.top) return;

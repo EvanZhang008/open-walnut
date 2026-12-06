@@ -4,12 +4,12 @@
  * what follows it (leave-glide.ts), and what it says when it ends (leave-motion-report.ts).
  */
 import { FADE_MS, FLIP_AHEAD_MS, GREY_MS, SETTLE_MAX_MS, closeFrames, glideMs, type ClosePlan } from './close-motion';
-import { glideOf, playGlide, spotsOf } from './leave-glide';
+import { glideOf, inOrder, playGlide, spotsOf } from './leave-glide';
 import { shownGlides } from './leave-own-rows';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
-import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { PLACED_ATTR, forgetDrift, takeFraction, writeScroll } from './leave-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
 import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf } from './ack-box';
@@ -52,6 +52,8 @@ export interface Ghost {
   box: HTMLElement | null;
   /** The box whose leave's release waits from its begin until it is done (stayBox). */
   stay: HTMLElement | null;
+  /** The scroll took its gap (closeUp): its part of a pixel goes back by the scroll at its end (takeFraction). */
+  kept: boolean;
   /** It told the page it left the flow (LEFT_FLOW_EVENT): once. */
   left: boolean;
   /** What React drew beside it, or his leave drew or took away, while it held its room: unseen, or kept as it stood (`display` null), until it leaves the flow (holdBeside, leave-own-rows.ts). */
@@ -146,10 +148,12 @@ export function adopt(r: Removed, inside: readonly Ghost[], root: HTMLElement): 
   return true;
 }
 
-/** What its leaving kept in the page goes: its keeper of a part of a pixel, its holds of the box. */
+/** What its leaving kept in the page goes: its keeper of a part of a pixel (taken back by the scroll when it kept it), its holds of the box. */
 export function dropHolds(g: Ghost): void {
+  const part = g.keeper?.getBoundingClientRect().height ?? 0;
   g.keeper?.remove();
   g.keeper = null;
+  if (g.kept && g.box && part > 0) takeFraction(g.box, part);
   if (g.box) releaseBox(g.box);
   g.box = null;
   if (g.stay) unstayBox(g.stay);
@@ -194,7 +198,8 @@ export function place(g: Ghost, z: number, surface: boolean): void {
     position: 'absolute', top: `${r.top - pr.top - at.clientTop + at.scrollTop}px`, left: `${r.left - pr.left - at.clientLeft + at.scrollLeft}px`,
     width: `${r.width}px`, height: `${r.height}px`, margin: '0', boxSizing: 'border-box',
   });
-  if (!surface) out.style.zIndex = String(z);
+  // Drawn in the box it scrolls with: the close motion's scroll writes keep it where it is (leave-scroll.ts).
+  if (!surface) { out.style.zIndex = String(z); out.setAttribute(PLACED_ATTR, ''); }
   // Last in its box: the rules that read the box's first child or a row's neighbour (the chat's room
   // under its top) read the rows as they will stand.
   else out.parentElement!.appendChild(out);
@@ -263,26 +268,33 @@ export function leftFlow(g: Ghost): void {
   (g.wrap ?? g.el).dispatchEvent(new Event(LEFT_FLOW_EVENT));
 }
 
+/** A copy of a card or of an answer on its way out (markLeaving), never a keeper of a part of a pixel. */
+const COPIES = '[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"]';
 /**
  * The faded card leaves the flow and what follows it glides up over its place: only what is in view
  * or near enough below to be seen gliding (nearView); the rest takes its place as it is. `b`: the box the list
  * scrolls in, held still meanwhile, with room enough at its bottom that its scroll never moves.
  * When he reads below it (readsBelow), the scroll takes the gap instead, so what he reads keeps its
  * place, and what stands above it comes down into its place, gliding the same way; where the scroll
- * cannot take all of it (near the list's top), the rows below glide up as before.
+ * cannot take all of it (near the list's top), or a copy of another close stands among the rows above
+ * (it would come down with them), the rows below glide up as before. Every copy placed in the box
+ * keeps where it is drawn as the scroll moves (leave-scroll.ts writeScroll).
  */
 export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, delayMs = 0): void {
   const out = g.wrap ?? g.el;
   const height = out.getBoundingClientRect().height;
   const gap = height + gapOf(out.parentElement);
   const followers = followersOf(out, b ?? document.body, nearView(height));
-  const keep = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);
+  const reads = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);
   // What is seen coming down: what ends in the box's view once it moved by the gap.
-  const above = keep ? followersOf(out, b!, { top: b!.getBoundingClientRect().top - gap, bottom: window.innerHeight }, true) : [];
-  const movers = [...above, ...followers];
+  const above = reads ? followersOf(out, b!, { top: b!.getBoundingClientRect().top - gap, bottom: window.innerHeight }, true) : [];
+  // A copy among them would come down with them, in its hold: then the rows below glide up instead.
+  const keep = reads && !above.some((el) => el.matches(COPIES) || !!el.querySelector(COPIES));
+  const movers = keep ? [...above, ...followers] : followers;
   // Where each is drawn now, a glide still playing included: the next glide starts there, never a jump.
   const before = spotsOf(movers);
   for (const f of movers) stopSlide(f);
+  if (keep) inOrder(before, above, b!.getBoundingClientRect().top);
   const restTop = followers[0]?.getBoundingClientRect().top ?? 0;
   const st0 = b?.scrollTop ?? 0;
   const was = room.px;
@@ -296,10 +308,11 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
     // How far the rows below moved as it left the flow: the scroll takes that when he reads below.
     const shift = keep ? restTop - followers[0]!.getBoundingClientRect().top : 0;
     const to = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;
-    // The copy stays where it is drawn, under what comes down over it.
-    if (to !== st0) out.style.top = `${parseFloat(out.style.top) - (st0 - to)}px`;
+    g.kept = to !== st0;
+    if (!g.kept) forgetDrift(b);
     room.set(root, Math.max(was, roomBelow(to, b.scrollHeight - b.clientHeight - room.px)));
-    if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }
+    // Every copy placed in the box stays where it is drawn, this one under what comes down over it.
+    writeScroll(b, to, st0);
   }
   if (motionMode() !== 'full') return;
   // From now, never from when it was due: a close that runs late (a busy page) starts its glide where

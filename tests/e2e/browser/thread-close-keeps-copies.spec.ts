@@ -1,22 +1,38 @@
 /**
  * Every grey copy keeps where it is drawn while what he reads keeps its place (experiment
- * threads_close_motion; the scroll keeper's release in web/src/hooks/useScrollAnchor.ts, waiting while
- * a copy holds: web/src/components/org/leave-motion-parts.ts stayBox). On a lead's Threads (the Org
- * page's rail), through the built page, every frame read:
+ * threads_close_motion; web/src/components/org/leave-scroll.ts, leave-motion-run.ts closeUp, the scroll
+ * keeper's release in web/src/hooks/useScrollAnchor.ts). On a lead's Threads (the Org page's rail),
+ * through the built page, every frame read:
+ *  (f) two Acknowledges, the second pressed the frame the first copy's own clock reads 150 ms, the
+ *      pointer then resting on the card below: no copy moves over 1 px from one frame to the next, and
+ *      the card under the pointer ends where it began (2026-12-06 review: the second close's scroll
+ *      write dragged the first copy 479 px while it was 65 % visible);
+ *  (f2) the same, the second pressed while the first copy is out of the flow, its fade held there (a
+ *      gate on its phase, the same in every engine): no copy moves, the card below stays;
+ *  (g) the same two the other way round, the lower one first and the upper one 600 ms on: no copy
+ *      moves (a copy in its hold among the rows above: the rows below glide up instead of the scroll
+ *      taking the gap, which would carry it down in its hold);
+ *  (h) ten kept closes in a row, the pointer resting on the card below, no scroll of his: each ends
+ *      with that card within half a pixel, and all ten within one pixel (2026-12-06 review: 0.94 px a
+ *      close, adding up);
  *  (i) at the list's top with his pointer on the Acknowledge key, a card above (folded by its ×) opens (the keeper
  *      scrolls to hold his row), he presses it and moves away: the copy keeps its place in its hold,
  *      the list goes back to the top only once it is gone (2026-12-06, thread-close-motion-folds: the
  *      keeper's release on his leave glided the copy 126 px in its hold, about 4 runs in 10).
  * Invented garden data, written into each node's file before its first read.
  */
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { removeTask } from './thread-reply-card-helpers'
-import { afterRest, expectHeld, framesDrawn, stopFrames, untilGone, watchFrames } from './thread-close-motion-helpers'
-import { BOX, boxOf, boxState, cardSel, fill, openRail, seedCases, showAll, untilSized, type CaseNode, type Layout } from './thread-close-keeps-reader-helpers'
+import { afterRest, expectHeld, framesDrawn, stopFrames, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { BOX, acknowledge, boxOf, boxState, cardSel, copyJumps, fill, noOverlap, openRail, seedCases, setUp, showAll, topsOf, untilSized, worst, type CaseNode, type Layout } from './thread-close-keeps-reader-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const CASES = {
+  f: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  f2: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  g: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  h: [...fill('up', 6), ...Array.from({ length: 10 }, (_, i): [string, number] => [`k${i}`, 3 + (i % 3)]), ['reader', 5], ...fill('down', 4)] as Layout,
   i: [['above', 8], ['target', 3], ...fill('down', 5)] as Layout,
 }
 type Key = keyof typeof CASES
@@ -36,6 +52,136 @@ test.beforeAll(async ({ request }) => {
 
 test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
+})
+
+/** His two presses, the second at `at` ms on the first copy's clock, then the pointer on the reader; the frames until the page rests. */
+async function twoPresses(page: Page, key: Key, one: string, two: string, at: number): Promise<{ r: Rec; n: CaseNode; heights: Record<string, number>; view: { top: number; bottom: number }; y0: number; apart: number }> {
+  const n = nodes.get(key)!
+  const { heights, tracks, view } = await setUp(page, n, key, 'first', 250)
+  const reader = page.locator(cardSel(n.ids.reader!))
+  await expect(page.locator(cardSel(n.ids[two]!)).getByTestId('org-thread-ack')).toBeInViewport()
+  const y0 = (await boxOf(reader)).y
+  await watchFrames(page, tracks, { box: BOX })
+  await page.locator(cardSel(n.ids[one]!)).getByTestId('org-thread-ack').click()
+  // The second key pressed in the page the frame the first copy's clock reads `at` (no wait of the
+  // runner's own: its round trip took 400 ms and more in Linux WebKit).
+  await page.locator(COPY).first().evaluate((copy, [sel, at]) => new Promise<void>((done, fail) => {
+    const key = document.querySelector<HTMLElement>(sel)
+    const tick = () => {
+      const a = copy.getAnimations().find((x) => x.effect instanceof KeyframeEffect && x.effect.getKeyframes().length > 0)
+      if (key && a && Number(a.currentTime ?? 0) >= at) { key.click(); done() }
+      else if (!key || !copy.isConnected) fail(new Error('no second key, or the first copy went first'))
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }), [`${cardSel(n.ids[two]!)} [data-testid="org-thread-ack"]`, at] as const)
+  const r0 = await boxOf(reader)
+  await page.mouse.move(r0.x + r0.width / 2, r0.y + Math.min(r0.height / 2, 40), { steps: 4 })
+  await untilGone(page, 12_000)
+  await afterRest(page)
+  await framesDrawn(page, 60)
+  const r = await stopFrames(page)
+  // How far apart their closes run: the two copies' own clocks in the first frame that draws both
+  // (each is timed from its press; Linux WebKit draws the second copy a few hundred ms after it).
+  const ids = [n.ids[one]!, n.ids[two]!]
+  const clocks = (f: Rec['frames'][number]) => ids.map((id) => f.ghosts.find((g) => g.id === id)?.clock)
+  const both = r.frames.map(clocks).find((c) => typeof c[0] === 'number' && typeof c[1] === 'number')
+  const apart = both ? both[0]! - both[1]! : NaN
+  return { r, n, heights, view, y0, apart }
+}
+
+test('(f) two Acknowledges 150 ms apart, the pointer then on the card below: no copy moves, and that card ends where it began', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'Linux WebKit here draws a second press\'s copy 400 ms and more after it: the two closes never run inside one window by the clock; (f2) holds the first copy there instead')
+  const { r, n, heights, view, y0, apart } = await twoPresses(page, 'f', 'first', 'second', 150)
+  const jump = copyJumps(r)
+  const tops = topsOf(r, 'reader')
+  console.log('keeps copies f', JSON.stringify({ apart, jump, worst: worst(tops, y0), end: tops.at(-1)! - y0 }))
+  // Inside the window where the first copy is out of the flow as the second leaves it (its flip to its fade's end).
+  expect(apart, 'the second close runs after the first by about its press').toBeGreaterThanOrEqual(150)
+  expect(apart, 'and soon enough that both copies are out of the flow together').toBeLessThan(380)
+  expect(jump.px, `a copy moved ${jump.px.toFixed(1)} px at ${jump.at} ms`).toBeLessThanOrEqual(1)
+  expect(jump.drift, `a copy drifted ${jump.drift.toFixed(1)} px from where it was drawn`).toBeLessThanOrEqual(1)
+  expect(Math.abs(tops.at(-1)! - y0), 'the card under the pointer ends where it began').toBeLessThanOrEqual(0.5)
+  expect(Math.abs(worst(tops, y0)), 'and never moved').toBeLessThanOrEqual(0.5)
+  noOverlap(r, n.order, heights, view)
+})
+
+test('(f2) the second Acknowledge while the first copy is out of the flow, its fade held there: no copy moves', async ({ page }) => {
+  const n = nodes.get('f2')!
+  const { heights, tracks, view } = await setUp(page, n, 'f2', 'first', 250)
+  const reader = page.locator(cardSel(n.ids.reader!))
+  const y0 = (await boxOf(reader)).y
+  await watchFrames(page, tracks, { box: BOX })
+  await page.locator(cardSel(n.ids.first!)).getByTestId('org-thread-ack').click()
+  // The gate: the first copy placed out of the flow (its flip), then what it draws held there.
+  await page.locator(COPY).first().evaluate((el) => new Promise<void>((done, fail) => {
+    const until = performance.now() + 10_000
+    const tick = () => {
+      if (el.hasAttribute('data-copy-placed')) {
+        for (const a of el.getAnimations({ subtree: true })) if (a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0) a.pause()
+        done()
+      } else if (!el.isConnected || performance.now() > until) fail(new Error('the first copy never left the flow'))
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }))
+  await acknowledge(page, page.locator(cardSel(n.ids.second!)), reader)
+  await expect(page.locator(COPY), 'the second close ran to its end').toHaveCount(1, { timeout: 12_000 })
+  await afterRest(page)
+  await page.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused' && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.play() })
+  await untilGone(page, 12_000)
+  await afterRest(page)
+  await framesDrawn(page, 60)
+  const r = await stopFrames(page)
+  const jump = copyJumps(r)
+  const tops = topsOf(r, 'reader')
+  console.log('keeps copies f2', JSON.stringify({ jump, worst: worst(tops, y0), end: tops.at(-1)! - y0 }))
+  expect(jump.px, `a copy moved ${jump.px.toFixed(1)} px at ${jump.at} ms`).toBeLessThanOrEqual(1)
+  expect(jump.drift, `a copy drifted ${jump.drift.toFixed(1)} px from where it was drawn`).toBeLessThanOrEqual(1)
+  expect(Math.abs(tops.at(-1)! - y0), 'the card under the pointer ends where it began').toBeLessThanOrEqual(0.5)
+  expect(Math.abs(worst(tops, y0)), 'and never moved').toBeLessThanOrEqual(0.5)
+  // The first copy's fade held by the gate: what comes down is drawn over it by design (z -1), so only the cards are checked.
+  noOverlap(r, n.order, heights, view, false)
+})
+
+test('(g) the same two, the lower one first and the upper one 600 ms on: no copy moves', async ({ page }) => {
+  const { r, n, heights, view, apart } = await twoPresses(page, 'g', 'second', 'first', 600)
+  const jump = copyJumps(r)
+  console.log('keeps copies g', JSON.stringify({ apart, jump }))
+  // The upper copy still in its hold as the rows below the lower one start to glide (FLIP_AHEAD_MS after its flip).
+  expect(apart).toBeGreaterThanOrEqual(600)
+  expect(apart).toBeLessThan(900)
+  expect(jump.drift, `a copy drifted ${jump.drift.toFixed(1)} px from where it was drawn`).toBeLessThanOrEqual(1)
+  expect(jump.px, `a copy moved ${jump.px.toFixed(1)} px at ${jump.at} ms`).toBeLessThanOrEqual(1)
+  noOverlap(r, n.order, heights, view)
+})
+
+test('(h) ten kept closes in a row, no scroll of his: the card below ends each within half a pixel, all ten within one', async ({ page, browserName }) => {
+  const n = nodes.get('h')!
+  const { heights } = await setUp(page, n, 'h', 'reader', -450)
+  const parts = Array.from({ length: 10 }, (_, i) => heights[`k${i}`]! % 1)
+  console.log('keeps copies h parts', JSON.stringify(parts))
+  // Chromium draws these cards with a part of a pixel; Linux WebKit in whole pixels (nothing to take back there).
+  if (browserName === 'chromium') expect(parts.filter((p) => p > 0.05 && p < 0.95).length, 'cards of a height with a part of a pixel, as text draws them').toBeGreaterThan(4)
+  const reader = page.locator(cardSel(n.ids.reader!))
+  const y0 = (await boxOf(reader)).y
+  const ends: number[] = []
+  // Always the card right above the reader: once it went, the one above it came down into its place.
+  for (let i = 9; i >= 0; i--) {
+    const card = page.locator(cardSel(n.ids[`k${i}`]!))
+    await expect(card.getByTestId('org-thread-ack')).toBeInViewport()
+    await watchFrames(page, { reader: cardSel(n.ids.reader!) }, { box: BOX })
+    await acknowledge(page, card, reader)
+    await untilGone(page)
+    await afterRest(page)
+    const r = await stopFrames(page)
+    const tops = topsOf(r, 'reader')
+    ends.push(tops.at(-1)! - y0)
+    expect(Math.abs(worst(tops, y0)), `close ${10 - i}: the card below in any frame`).toBeLessThanOrEqual(0.5)
+  }
+  console.log('keeps copies h', JSON.stringify({ ends, box: await boxState(page) }))
+  expect(Math.max(...ends.map(Math.abs)), 'each close ends within half a pixel').toBeLessThanOrEqual(0.5)
+  expect(Math.abs(ends.at(-1)!), 'all ten within one pixel').toBeLessThanOrEqual(1)
 })
 
 test('(i) at the top, a card above opens under his still pointer, he acknowledges and leaves: the copy holds, the list goes back to the top after it', async ({ page }) => {

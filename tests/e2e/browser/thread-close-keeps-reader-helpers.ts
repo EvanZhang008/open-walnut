@@ -113,9 +113,10 @@ export async function acknowledge(page: Page, card: Locator, rest: Locator | 'st
 /**
  * No two cards drawn over each other in any frame where he sees them (the box's view: a row that is
  * off it takes its new place at once, by design), their heights as they stood, and no card over the
- * grey box while it shows.
+ * grey box while it shows (`grey` false: a check that holds a copy's fade itself, under which what comes
+ * down is drawn by design).
  */
-export function noOverlap(r: Rec, names: readonly string[], heights: Record<string, number>, view: { top: number; bottom: number }): void {
+export function noOverlap(r: Rec, names: readonly string[], heights: Record<string, number>, view: { top: number; bottom: number }, grey = true): void {
   // In the order they stood before his press (a glide keeps it).
   const first = r.frames[0]!.cards
   const order = names.filter((n) => typeof first[n] === 'number').sort((x, y) => first[x]! - first[y]!)
@@ -124,7 +125,7 @@ export function noOverlap(r: Rec, names: readonly string[], heights: Record<stri
   for (const f of r.frames) {
     const live = order.filter((n) => typeof f.cards[n] === 'number').map((n) => ({ n, ...seen(f.cards[n]!, f.cards[n]! + heights[n]!) })).filter((c) => c.bottom > c.top)
     for (let i = 1; i < live.length; i++) expect(over(live[i]!, live[i - 1]!), `${live[i]!.n} drawn over ${live[i - 1]!.n} at ${Math.round(f.at - r.t0)} ms`).toBeLessThanOrEqual(1)
-    for (const g of f.ghosts) {
+    for (const g of grey ? f.ghosts : []) {
       if (g.opacity * (g.fill ?? 1) < 0.15) continue
       const gs = seen(g.top, g.bottom)
       for (const c of live) expect(over(c, gs), `${c.n} over the grey box at ${Math.round(f.at - r.t0)} ms`).toBeLessThanOrEqual(1)

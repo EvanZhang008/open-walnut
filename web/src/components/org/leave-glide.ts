@@ -59,6 +59,21 @@ export function spotsOf(followers: readonly HTMLElement[]): Spot[] {
   });
 }
 
+/**
+ * The rows above a card, nearest first, as they start to come down (their glides stopped: each is at
+ * its place). One drawn over the row below it, out of the view above (it went with the scroll of a
+ * close before while that row waited for its glide), starts right above that row as their places
+ * stand, so they come down in their order (2026-12-06: two closes 230 ms apart drew one 18 px over
+ * the other as they came into view).
+ */
+export function inOrder(spots: Spot[], rows: readonly HTMLElement[], viewTop: number): void {
+  for (let i = 1; i < rows.length; i++) {
+    const s = spots[i]!;
+    const lift = s.top - (spots[i - 1]!.top - (rows[i - 1]!.getBoundingClientRect().top - rows[i]!.getBoundingClientRect().top));
+    if (lift > 0.5 && s.bottom <= viewTop) spots[i] = { ...s, top: s.top - lift, bottom: s.bottom - lift, probeTop: s.probeTop - lift };
+  }
+}
+
 /** A follower's glide: from where it stood (its first keyframe) to its place, and how long. */
 export interface Glide { frames: Keyframe[]; ms: number }
 

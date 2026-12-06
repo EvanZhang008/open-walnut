@@ -1,16 +1,19 @@
 /**
  * Guard: a thread card's close keeps what he reads where it is (experiment threads_close_motion;
- * web/src/components/org/leave-motion-run.ts closeUp, leave-motion-parts.ts readsBelow). 2026-12-05,
- * a recording: the close held the scroll keeper down and pinned the scroll, so after the hold the rows
- * below glided up by the whole card (885 px) and the card under his pointer left the view.
+ * web/src/components/org/leave-motion-run.ts closeUp, leave-motion-parts.ts readsBelow,
+ * leave-scroll.ts). 2026-12-05, a recording: the close held the scroll keeper down and pinned the
+ * scroll, so after the hold the rows below glided up by the whole card (885 px) and the card under his
+ * pointer left the view. 2026-12-06 review: a second close's scroll write dragged the first close's
+ * fading copy 479 px, and a guard on `leave-*.ts` alone let `+=`, `++` and `.scroll({...})` through.
  *
  * The class, read from the source (comments left out):
- *  - every write of a scroll in the close motion's files (web/src/components/org/leave-*.ts) is listed
- *    in WRITES with why; a new one fails until it is listed (a close that moves the scroll must ask
- *    what he reads, as closeUp does);
+ *  - every write of a scroll in web/src/components/org (every file, every form: `=`, `+=`, `-=`, `++`,
+ *    `--`, `.scroll(`, `.scrollTo(`, `.scrollBy(`, `scrollIntoView(`, an object's `scrollTop:`) is listed
+ *    in WRITES with why; a new one fails until it is listed. The close motion has one, writeScroll in
+ *    leave-scroll.ts, which moves every copy placed in the box by what the scroll moved;
  *  - closeUp asks readsBelow once, and only closeUp does: when he reads below the card, the scroll
- *    takes the gap (never past its top), the copy stays where it is drawn, and the rows above glide
- *    down; else the rows below glide up as before;
+ *    takes the gap (never past its top) through writeScroll, and the rows above glide down; else, or
+ *    with a copy of another close among the rows above, the rows below glide up as before;
  *  - every glide starts where its row is drawn (spots read before a running glide is stopped).
  */
 import fs from 'node:fs'
@@ -20,30 +23,63 @@ import { describe, expect, it } from 'vitest'
 const ROOT = process.cwd()
 const DIR = path.join(ROOT, 'web/src/components/org')
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-const files = fs.readdirSync(DIR).filter((f) => /^leave-.*\.ts$/.test(f)).sort()
+const files = fs.readdirSync(DIR).filter((f) => /\.tsx?$/.test(f)).sort()
 const read = (f: string) => strip(fs.readFileSync(path.join(DIR, f), 'utf8'))
+
+/** Every form that writes a box's scroll; reads (`=== 0`, `- to`, `x = b.scrollTop`) never match. */
+const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\w.]*\.scroll(?:Top|Left)\b|\.scroll(?:To|By)?\(|scrollIntoView(?:IfNeeded)?\(|\bscroll(?:Top|Left)\s*:/
 
 /** `file: the line as written (trimmed)` → why it writes the scroll. */
 const WRITES: Record<string, string> = {
-  'leave-motion-run.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }':
-    'closeUp: the scroll where it stood (a clamp put back), or less by the gap when he reads below the card (readsBelow)',
+  'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }':
+    'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
+  'OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;':
+    'a node\'s teams come back scrolled where he left them (org-place.ts), once as they mount',
+  'OrgChannelList.tsx: if (top) el.scrollTop = top;':
+    'the channel list comes back scrolled where he left it (org-place.ts), once its rows are in',
+  'OrgThreadsByState.tsx: if (!open) requestAnimationFrame(() => head.scrollIntoView({ block: \'start\', behavior: \'smooth\' }));':
+    'his click opening a group: its head goes to the top so its cards show (his own action)',
+  'OrgNewDirector.tsx: useEffect(() => { if (editing) { setProject(first); input.current?.focus(); form.current?.scrollIntoView({ block: \'nearest\' }); } }, [editing, first]);':
+    'his click on New: the form he opened comes into view',
+  'thread-reply-card.tsx: useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);':
+    'a folded description\'s own box starts at its top when its words change (not the list\'s box)',
+  'thread-reply-card.tsx: if (fold.whole && fold.ref.current) fold.ref.current.scrollTop = 0;':
+    'his click folding a description back: its own box to its top (not the list\'s box)',
+  'OrgTaskRail.tsx: if (el && bodyRef.current) bodyRef.current.scrollTop += el.getBoundingClientRect().top - bodyRef.current.getBoundingClientRect().top;':
+    'his click on a count in the task rail\'s header: its section to the top of the rail',
 }
 
 describe('a close keeps what he reads where it is', () => {
-  it('every scroll write of the close motion is listed', () => {
-    const found = files.flatMap((f) => read(f).split('\n').filter((l) => /\.scroll(Top|Left)\s*=(?!=)|\.scrollTo\(|\.scrollBy\(|scrollIntoView\(/.test(l)).map((l) => `${f}: ${l.trim()}`))
-    expect(found.filter((k) => !(k in WRITES)), 'a new scroll write in the close motion: list it in WRITES with why').toEqual([])
+  it('the pattern finds every form of a write and no read', () => {
+    for (const w of ['b.scrollTop = x', 'b.scrollTop += 5', 'b.scrollTop -= x', 'el.scrollTop++', '++el.scrollTop', 'el.scrollLeft--', 'b.scroll({ top: 3 })', 'b.scrollTo(0, 1)', 'b.scrollBy(0, 1)', 'el.scrollIntoView()', 'el.scrollIntoViewIfNeeded()', 'Object.assign(b, { scrollTop: 1 })']) expect(w, w).toMatch(WRITE)
+    for (const r of ['const st = b.scrollTop', 'if (b.scrollTop === 0) return', 'Math.abs(b.scrollTop - to)', 'b.scrollTop <= 0', 'b.scrollTop >= max', 'el.scrollHeight - el.clientHeight', 'onScroll()', 'scrollBoxOf(root)']) expect(r, r).not.toMatch(WRITE)
+  })
+
+  it('every scroll write of web/src/components/org is listed', () => {
+    const found = files.flatMap((f) => read(f).split('\n').filter((l) => WRITE.test(l)).map((l) => `${f}: ${l.trim()}`))
+    expect(found.filter((k) => !(k in WRITES)), 'a new scroll write: list it in WRITES with why (a close that moves the scroll goes through writeScroll)').toEqual([])
     expect(Object.keys(WRITES).filter((k) => !found.includes(k)), 'a listed write no longer in the source').toEqual([])
+  })
+
+  it('the close motion writes the scroll only through writeScroll, which keeps every copy placed in the box', () => {
+    const scroll = read('leave-scroll.ts')
+    expect(scroll).toMatch(/const moved = b\.scrollTop - from;[\s\S]*?querySelectorAll<HTMLElement>\(`\[\$\{PLACED_ATTR\}\]`\)[\s\S]*?if \(scrollBoxOf\(c\) === b\) c\.style\.top = `\$\{parseFloat\(c\.style\.top\) \+ moved\}px`;/)
+    const callers = files.flatMap((f) => (read(f).match(/\bwriteScroll\(/g) ?? []).map(() => f))
+    expect(callers.sort(), 'closeUp, and takeFraction beside it').toEqual(['leave-motion-run.ts', 'leave-scroll.ts', 'leave-scroll.ts'])
+    expect(read('leave-motion-run.ts')).toContain("if (!surface) { out.style.zIndex = String(z); out.setAttribute(PLACED_ATTR, ''); }")
   })
 
   it('closeUp asks readsBelow, and the scroll takes the gap only when it can', () => {
     const run = read('leave-motion-run.ts')
     const body = run.slice(run.indexOf('export function closeUp('), run.indexOf('\nexport function settle('))
-    expect(body).toContain('const keep = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);')
-    expect(body).toMatch(/const above = keep \? followersOf\(out, b!, \{ top: b!\.getBoundingClientRect\(\)\.top - gap, bottom: window\.innerHeight \}, true\) : \[\];/)
+    expect(body).toContain('const reads = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);')
+    expect(body, 'a copy of another close among the rows above: they would carry it down in its hold').toContain('const keep = reads && !above.some((el) => el.matches(COPIES) || !!el.querySelector(COPIES));')
+    expect(body).toContain('const movers = keep ? [...above, ...followers] : followers;')
+    expect(body).toMatch(/const above = reads \? followersOf\(out, b!, \{ top: b!\.getBoundingClientRect\(\)\.top - gap, bottom: window\.innerHeight \}, true\) : \[\];/)
     expect(body).toMatch(/const before = spotsOf\(movers\);\s*for \(const f of movers\) stopSlide\(f\);/)
     expect(body).toContain('const to = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;')
-    expect(body).toContain('if (to !== st0) out.style.top = `${parseFloat(out.style.top) - (st0 - to)}px`;')
+    expect(body).toContain('writeScroll(b, to, st0);')
+    expect(body, 'the copy is kept by writeScroll with every other copy, never by a line of its own').not.toMatch(/out\.style\.top\s*=/)
     expect(body).toContain('const moves = movers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!) }));')
     const callers = files.flatMap((f) => (read(f).match(/\breadsBelow\(/g) ?? []).map(() => f))
     expect(callers.sort()).toEqual(['leave-motion-parts.ts', 'leave-motion-run.ts'])
