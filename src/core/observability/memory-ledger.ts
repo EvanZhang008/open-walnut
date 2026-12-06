@@ -353,7 +353,10 @@ function settleNudge(rssMb: number): void {
 export const BURST_RISE_MB = 448;
 export const BURST_WINDOW_MS = 3 * 60_000;
 export const BURST_EVERY_MS = 15 * 60_000;
-export const BURST_HEAP_WALK_MB = 6144;
+// 3 GB since 2026-12-06: the Mac's peaks run 3 to 5 GB now (never 6 GB in a week), and a collection
+// at the peak frees next to nothing (190 `memory gc nudge` lines on 12-05, most freeing under 50 MB),
+// so the peak is held objects, not garbage, and only a walk at that size says which.
+export const BURST_HEAP_WALK_MB = 3072;
 export const BURST_HEAP_WALK_EVERY_MS = 60 * 60_000;
 
 const burstContexts = new Map<string, () => unknown>();
