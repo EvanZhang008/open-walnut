@@ -44,6 +44,14 @@ function jsonLines(file: string): Array<Record<string, any>> {
   return text.split('\n').flatMap((l) => { try { return l.trim() ? [JSON.parse(l) as Record<string, any>] : [] } catch { return [] } })
 }
 
+/** A log's last words for a message: its crash lines (a panic, a signal) when it has them, else its last line. */
+function logEnd(file: string): string {
+  let lines: string[] = []
+  try { lines = fs.readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).slice(-200) } catch { return '(no log)' }
+  const crash = lines.filter((l) => /panic|Bus error|Segmentation fault|SIGBUS|SIGSEGV|Bun has crashed/.test(l))
+  return (crash.length ? crash.slice(-3) : lines.slice(-1)).join(' | ').slice(0, 400) || '(empty)'
+}
+
 /** A sessions store opened read only (the repo's sqlite wrapper, src/lib/sqlite.ts). */
 async function openReadOnly(file: string) {
   const { default: Database } = await import('../../src/lib/sqlite.js')
@@ -97,12 +105,23 @@ export const FAULT_OPS = {
    * Pause `pid` (SIGSTOP) the moment a session of task `taskId` other than `known` appears in the sessions store
    * `db` (a start writes its row before it asks its daemon to spawn the CLI: task-start.ts), read every 5 ms on this
    * machine. Its id and when, or `timedOut`; the watch ends without a pause once the file `cancel` exists.
+   * With `server` (the server that writes that store), it also ends once nothing has listened on its port for 3 s:
+   * no new session can come then, and the why names the end of its log (2026-12-05: a server that died of SIGBUS
+   * in SQLite read as a 900 s wait for a row, and the next scenarios as ECONNREFUSED).
    */
-  pauseAtNewSession: async (o: { db: string; taskId: string; known: string[]; pid: number; under: string; timeoutMs: number; cancel: string }): Promise<{ sid?: string; at?: string; timedOut?: true; why?: string }> => {
+  pauseAtNewSession: async (o: { db: string; taskId: string; known: string[]; pid: number; under: string; timeoutMs: number; cancel: string; server?: { port: number; log: string } }): Promise<{ sid?: string; at?: string; timedOut?: true; why?: string }> => {
     const deadline = Date.now() + o.timeoutMs
     const known = new Set(o.known)
+    let lookAt = 0
+    let goneSince: number | null = null
     while (Date.now() < deadline) {
       if (fs.existsSync(o.cancel)) return { timedOut: true, why: 'the watch was ended before a new session appeared' }
+      if (o.server && Date.now() >= lookAt) {
+        lookAt = Date.now() + 500
+        const listens = [...tcpListeners().values()].some((addr) => addr.endsWith(`:${o.server!.port}`))
+        goneSince = listens ? null : goneSince ?? Date.now()
+        if (goneSince !== null && Date.now() - goneSince >= 3_000) return { timedOut: true, why: `no new session of ${o.taskId} in ${o.db}: the server that writes it is gone (nothing listens on port ${o.server.port}); its log ${o.server.log} ends: ${logEnd(o.server.log)}` }
+      }
       let db: Awaited<ReturnType<typeof openReadOnly>> | null = null
       let fresh: string | undefined
       try {

@@ -75,7 +75,8 @@ export async function orgNodesFaults(k: OrgKit): Promise<void> {
     if (!vpD || !pidO) return
     const leads = await k.waitFor(`${to.id} to lead`, async () => (await w.api(to, 'GET', '/api/leader/status').catch(() => null))?.json?.permit?.mayAct === true || null, 300_000, 100).then(() => true).catch(() => false)
     watch.pausing = leads
-      ? ioAt(O.dir).op('pauseAtNewSession', { db: path.join(O.home, 'sessions.sqlite'), taskId: vpD.taskId, known, pid: pidO, under: O.dir, timeoutMs: 900_000, cancel })
+      // A server of O that dies meanwhile ends the watch, named (its log is the switch's: side.ts spawnServer).
+      ? ioAt(O.dir).op('pauseAtNewSession', { db: path.join(O.home, 'sessions.sqlite'), taskId: vpD.taskId, known, pid: pidO, under: O.dir, timeoutMs: 900_000, cancel, server: { port: to.port, log: path.join(to.home, 'local', 'leader-switch', 'server-leader.log') } })
       : Promise.resolve<Paused>({ timedOut: true, why: `${to.id} did not lead` })
   }
   const resume = async () => { if (pidO) await ioAt(O.dir).op('resumePid', pidO, O.dir).catch(() => false) }
