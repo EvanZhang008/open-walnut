@@ -22,7 +22,8 @@ vi.mock('../../../src/core/session-message-queue.js', () => ({
   },
 }))
 
-import { readyNote, taskSession, tellTask } from '../../../src/core/browser-control/sign-in-late.js'
+import { SIGN_IN_OUTCOME, readyNote, taskSession, tellTask } from '../../../src/core/browser-control/sign-in-late.js'
+import { noticeWakes } from '../../../src/core/sessions/wake-policy.js'
 
 const requester = { host: 'this computer', local: true, taskId: 't-asker-1', sessionId: 's-asker-1' }
 
@@ -38,7 +39,9 @@ describe('the person\'s answer is told to the task', () => {
     expect(m.opts).toEqual({ source: 'walnut-notify', taskId: 't-asker-1', endsWait: true })
     expect(m.text).toMatch(/^<walnut-message kind="notification"/)
     expect(m.text).toMatch(/from="Walnut: browser"/)
-    expect(m.text).toMatch(/outcome="ready"/)
+    // An outcome that starts a turn (wake-policy.ts): never one that only rides the next message.
+    expect(m.text).toMatch(/outcome="sign_in_ready"/)
+    for (const o of Object.values(SIGN_IN_OUTCOME)) expect(noticeWakes(o), o).toBe(true)
     expect(m.text).toContain('Do the step that asks for the passkey again now')
     expect(m.text).toContain('accounts.example.test')
   })

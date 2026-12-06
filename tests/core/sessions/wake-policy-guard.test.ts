@@ -85,6 +85,8 @@ const DYNAMIC_OUTCOMES: Record<string, string[]> = {
   HANDED_OVER: ['handed-over'],
   // instruction-notice.ts: its attrs are one constant (OUTCOME, read below).
   'attrs: NOTICE_ATTRS': ['task-routing-policy'],
+  // browser-control/sign-in-late.ts tellTask: the person's answer on a sign-in that no call of the agent's read.
+  'SIGN_IN_OUTCOME[outcome]': ['sign_in_ready', 'sign_in_done', 'sign_in_stopped'],
   // approvals/tell-asker.ts askerNoticeFor, and heldNoticeFor (a held ask: ask again, or lapsed).
   'notice.outcome': ['approved', 'denied', 'expired', 'ask_again', 'lapsed'],
 };

@@ -338,7 +338,12 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
   p.ended = Date.now()
   prompts.changed()
   if (a.status === 'denied') {
-    if (endSignIn(p.device, p.tab, 'stopped', p.owner)) ownerChanged(p.owner)
+    if (endSignIn(p.device, p.tab, 'stopped', p.owner)) {
+      ownerChanged(p.owner)
+      // The ask's own end tells the agent (its waiting call, or its task: tellIfUnheard), in the
+      // words of a sign-in: not a second time as "your approval request", which it never made.
+      void import('../approvals/store.js').then((s) => s.noteAskerRead(a.id)).catch(() => undefined)
+    }
     return
   }
   if (a.status !== 'approved') return

@@ -61,8 +61,10 @@ const CALL_SITES: Record<string, number> = {
   'src/core/hooks/actions.ts': 1,
   // The answer to a session's own approval request, and its held ask's "ask again" or lapse: one Walnut notice each (walnut-notify).
   'src/core/approvals/tell-asker.ts': 2,
+  // The person's answer on a sign-in of theirs that no call of the agent's read (ready, Done, a no): one Walnut notice (walnut-notify).
+  'src/core/browser-control/sign-in-late.ts': 1,
   'src/core/hosts/exec-grants.ts': 1,
-  'src/core/human-inbox/letter-ops.ts': 2,         // the user's letter answer; a task's answer is framed
+  'src/core/human-inbox/letter-ops.ts': 2,        // the user's letter answer; a task's answer is framed
   'src/core/offline-handover.ts': 1,
   'src/core/org/lead-waits.ts': 1,
   'src/core/org/org-autostart.ts': 1,             // Main uses the shared routine launch gate

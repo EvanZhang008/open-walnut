@@ -483,7 +483,6 @@ test('the page stopped waiting before the person came: the card says so, their A
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   const tab = opened.body.tab as number
   const verify = (): Page => ctx.pages().filter((p) => p.url().includes('verify=1')).at(-1)!
-  await personPasskey(verify())
   let off: Record<string, any> | undefined
   await expect.poll(async () => {
     off = (await act(page, { action: 'snapshot', tab })).body.hand_off
@@ -536,6 +535,9 @@ test('the page stopped waiting before the person came: the card says so, their A
   await press(page, card(page).getByTestId('session-browser-hide'))
   await expect(popover(page)).toHaveCount(0)
 
+  // The person's passkey is there from now (the test key answers with no person, so before this
+  // the page's request, let go by the browser after its minutes, had nothing to answer it).
+  await personPasskey(verify())
   // Their yes, long after the agent gave up waiting: no dead page comes up, and the task is woken.
   await proof.caption('Later you are back and press Approve. The agent gave up waiting long ago')
   await page.getByTestId('approval-approve').first().click()

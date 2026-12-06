@@ -171,6 +171,9 @@ export function endNote(a: SignInAsk): { outcome: 'ready' | 'done' | 'stopped'; 
   return { outcome: 'stopped', body: stoppedNote(a), about: `the person did not sign in${at}` }
 }
 
+/** The notice's outcome for each answer of the person's: each starts a turn (sessions/wake-policy.ts NOTICE_WAKES). */
+export const SIGN_IN_OUTCOME = { ready: 'sign_in_ready', done: 'sign_in_done', stopped: 'sign_in_stopped' } as const
+
 /** Tell the task's session (it wakes when idle). False when it has no open session to tell. */
 export async function tellTask(requester: ApprovalRequester, outcome: 'ready' | 'done' | 'stopped', body: string, about: string): Promise<boolean> {
   try {
@@ -181,7 +184,7 @@ export async function tellTask(requester: ApprovalRequester, outcome: 'ready' | 
     }
     const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
     const { sendMessageToSession } = await import('../session-message-queue.js')
-    const text = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: browser', outcome, note: about }, body })
+    const text = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: browser', outcome: SIGN_IN_OUTCOME[outcome], note: about }, body })
     await sendMessageToSession(target.sessionId, text, { source: 'walnut-notify', ...(target.taskId ? { taskId: target.taskId } : {}), endsWait: true })
     log.web.info('browser sign-in: the task was told', { sessionId: target.sessionId, taskId: target.taskId, outcome })
     return true

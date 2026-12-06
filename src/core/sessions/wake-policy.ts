@@ -94,6 +94,9 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   refused: 'a write the session made while the server was away was refused: it must redo it',
   'given-up': 'a write the session made while the server was away was given up: it must redo it',
   'test-run': 'the person pressed a test of Talk to CEO and waits to see it answer',
+  sign_in_ready: 'the user said they are ready for a passkey step whose page had stopped waiting: the session does the step again now, while they are at their computer',
+  sign_in_done: 'the user signed in and handed the tab back while no call of the session waited on it: it carries on in that tab',
+  sign_in_stopped: 'the user ended a sign-in ask without signing in while no call of the session waited on it: it must take another way',
   'host-exec-granted': 'the user allowed the command on another host the session waits on: it runs it now',
   'task-dir-size': 'the host\'s disk is low and this task\'s directory is large: only its owner knows what to delete',
 };
