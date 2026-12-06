@@ -332,6 +332,9 @@ export interface UserStatusInput {
   /** Its session's own work that runs on after its turn (sessions/outliving-work.ts): a background
    *  command or subagent, its agent team, a wakeup or a /loop it armed. Read only with a live process. */
   outliving?: readonly OutlivingSource[];
+  /** This server cannot see its session's outliving work yet (no live object of it: an ACP session
+   *  after a restart until its first use); `outliving` is then no answer. */
+  outlivingUnknown?: boolean;
   errorMessage?: string | null;
   /** Why its session stopped (SessionRecord.status_reason): a lost host is Walnut's to recover. */
   errorReason?: string | null;
@@ -913,7 +916,8 @@ function ownWork(input: UserStatusInput, report: StatusReport | null, w: ReturnT
   // 2026-12-05: a session ended its turn saying its simulator test was queued, with no Monitor,
   // trigger or background command; its task read Working until the idle reap ended it. Only an armed
   // watch or its WAITING clock brings it back (sessions/nothing-wakes.ts tells the session so).
-  const carriesOn = carrierOf(input, nowMs);
+  // Its outliving work unknown here (outlivingUnknown): its live CLI is taken to carry it, as before.
+  const carriesOn = input.outlivingUnknown && input.processStatus === 'idle' ? 'process' : carrierOf(input, nowMs);
   if (!carriesOn) return null;
   const until = input.phase === 'WAITING' && input.waitUntil && Date.parse(input.waitUntil) > nowMs ? input.waitUntil : undefined;
   return strip<UserStatus>({ state: 'working', carriesOn, ...w, ...(until ? { until } : {}) });
@@ -933,11 +937,12 @@ function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUnti
 /**
  * A current report claims the task's own work goes on and nothing will bring its session back: no
  * work that outlives the turn, no armed watch, no WAITING clock, a live CLI between turns. The status
- * reads it as no Working (ownWork), and Walnut tells the session once (sessions/nothing-wakes.ts).
+ * reads it as no Working (ownWork), and Walnut tells the session (sessions/nothing-wakes.ts). Not
+ * while a task it asked or its workers are due to write to it, nor while its outliving work is unknown here.
  * Never for Main, a lead (their follow-ups: promise-alarm.ts), a program's run or a snoozed task. One rule for both.
  */
 export function claimsWorkNothingWakes(
-  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus'>,
+  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork'>,
   report: Pick<StatusReport, 'state' | 'waiting_kind'> | null | undefined,
   nowMs: number = Date.now(),
 ): boolean {
@@ -945,6 +950,13 @@ export function claimsWorkNothingWakes(
   const snooze = startDateMs(clean(input.snoozedUntil));
   if (Number.isFinite(snooze) && snooze > nowMs) return false;
   if ((input.outliving ?? []).length || (input.ownWorkTriggers ?? []).some((t) => clean(t))) return false;
+  // Its outliving work is unknown here (its runner holds no live object of it yet: an ACP session
+  // after a restart until its first use): unknown is not none.
+  if (input.outlivingUnknown) return false;
+  // Someone is due to write to it: a reply to a request it sent, or its workers and subtasks at work
+  // (their news wakes it).
+  // Every own task wait source counts (OWN_TASK_WAIT_SOURCES), so a new one joins this rule too.
+  if (OWN_TASK_WAIT_SOURCES.some((k) => (input[k] ?? []).some((t) => clean(t))) || (input.openWorkers ?? 0) > 0) return false;
   return carrierOf(input, nowMs) === null;
 }
 
@@ -1619,6 +1631,11 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
       const n = input.openWorkers!;
       return strip({ state: 'waiting', kind: 'task', waitingOn: n === 1 ? 'Its worker (1 open)' : `Its workers (${n} open)`, ...w });
     }
+    // A reply it asked for, or its subtasks at work: their answer or news wakes it, as in the other
+    // phases (2026-12-05: with an idle CLI no longer read as carrying its work, such a task read
+    // "It stopped" while the reply it asked for was due).
+    const team = awaitedTask(input, w);
+    if (team) return team;
     // Not stuck while its own armed trigger or scheduled routine will wake it; a failed session
     // is still read as stuck, a watch never hides it.
     const wake = input.processStatus === 'error' ? null : wakeSource(input, w, nowMs, true);

@@ -14331,6 +14331,17 @@ export class SessionRunner {
     return hasRunningLightSubagents(claudeSessionId) && !own.includes('background') ? [...own, 'background'] : own
   }
 
+  /**
+   * Whether this server can see what of the session's work outlives its turn: the object
+   * outlivingWorkOf reads is here and its state is known (a host-run session's proxy before its
+   * host's first word is not). False means unknown, never none: an ACP session is absent here after
+   * a restart until its first use, and its empty list then says nothing.
+   */
+  seesOutlivingWorkOf(claudeSessionId: string): boolean {
+    const own = this.findSessionByClaudeId(claudeSessionId) ?? this.acpSessions.get(claudeSessionId)
+    return !!own && (own as { liveUnknown?: boolean }).liveUnknown !== true
+  }
+
   /** Side questions and control requests the session's CLI has not answered yet; 0 when no runner holds it. */
   controlRequestsPendingOf(claudeSessionId: string): number {
     return this.findSessionByClaudeId(claudeSessionId)?.controlRequestsPending ?? 0

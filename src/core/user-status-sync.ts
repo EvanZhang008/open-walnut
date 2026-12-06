@@ -28,7 +28,7 @@ import { rethrowFrozenWrite } from './org/frozen-read.js';
 import { bootPolicy } from './boot-policy.js';
 import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
-import { deriveUserStatus, fallbackUserState, reportIsCurrent, rollUpAsks, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
+import { claimsWorkNothingWakes, deriveUserStatus, fallbackUserState, reportIsCurrent, rollUpAsks, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { isSignInAsk, readSignInState, signInStateStamp, signInWaitWords, type SignInState } from './sign-in-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
@@ -37,6 +37,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { ownerChain, resolveDecisionOwner } from './decision-owner.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
+import { noteNothingWakes } from './sessions/nothing-wakes.js';
 import { isProgramRunTask, type Task } from './types.js';
 import type { ThreadCounts } from './org/thread-view.js';
 import { holderThreadsOf, holdsOnThread, repliedOnThread, threadRelatives, type HolderThreads } from './org/thread-held-decision.js';
@@ -134,6 +135,8 @@ export interface StatusFacts {
     humanInputAt?: string;
     /** Its own work that runs on after its turn (sessions/outliving-work.ts), from the live runner. */
     outliving?: OutlivingSource[];
+    /** Live, but no runner object of it is here to say what outlives its turn (seesOutlivingWorkOf). */
+    outlivingUnknown?: boolean;
     /** Walnut retries its failed turn by itself at this time (session-auto-continue.ts, ISO). */
     autoRetryAt?: string;
     /** When it last did work (task-wait-wake.ts sessionWorkEndedAtMs, ms; Infinity while a turn
@@ -666,11 +669,15 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
       // Only a live process carries work on: a stopped one's runner state is its last word.
       const live = rec.process_status === 'running' || rec.process_status === 'idle';
       const outliving = live && runner ? runner.outlivingWorkOf(rec.claudeSessionId) : [];
+      // A live session no runner object holds here (an ACP session after a restart, until its first
+      // use): what outlives its turn is unknown, never none.
+      const outlivingUnknown = live && !!runner && !runner.seesOutlivingWorkOf(rec.claudeSessionId);
       const hostDown = rec.host && !rec.archived && linkDown(rec.host) ? await downHostName(rec.host) : undefined;
       // What Walnut continues its turn for, or stopped continuing it for (sessions/turn-run.ts).
       const turn = turnWaitFacts(turns.turnRunNow(rec, { failed: true }), rec);
       sessions.set(rec.claudeSessionId, {
         ...(outliving.length ? { outliving } : {}),
+        ...(outlivingUnknown ? { outlivingUnknown: true } : {}),
         ...(hostDown ? { hostDown } : {}),
         // A quiet turn (Walnut's idle compaction, sessions/quiet-turn.ts) is no running work.
         processStatus: rec.process_status === 'running' && isQuietTurn(rec.claudeSessionId) ? 'idle' : rec.process_status,
@@ -812,6 +819,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     ...(task.last_start?.state === 'failed' && task.last_start.error ? { startFailed: task.last_start.error } : {}),
     processStatus: anyRunning ? 'running' : main?.processStatus,
     outliving: [...new Set(own.flatMap(([, s]) => s.outliving ?? []))],
+    ...(own.some(([, s]) => s.outlivingUnknown) ? { outlivingUnknown: true } : {}),
     errorMessage: main?.errorMessage ?? null,
     errorReason: main?.errorReason ?? null,
     errorKind: main?.errorKind ?? null,
@@ -1360,16 +1368,15 @@ export async function deriveUserStatuses(ids: ReadonlySet<string>, nowMs = Date.
 }
 
 /**
- * The status inputs of these tasks, read as a pass reads them (the same facts), for a rule that must
- * agree with the status: sessions/nothing-wakes.ts asks claimsWorkNothingWakes of them.
+ * A fresh claim of its own work that nothing wakes (user-status.ts claimsWorkNothingWakes, on this
+ * pass's own facts): Walnut tells the session (sessions/nothing-wakes.ts). Only where the status is
+ * derived (`live`: the leader, boot-policy.ts 'user-status'), so a host-run session is told once.
  */
-export async function statusInputsFor(ids: ReadonlySet<string>, nowMs = Date.now()): Promise<Map<string, UserStatusInput>> {
-  const out = new Map<string, UserStatusInput>();
-  if (!ids.size) return out;
-  const inputs = await readPass(ids);
-  if (!inputs) return out;
-  for (const task of inputs.targets) if (ids.has(task.id)) out.set(task.id, statusInputOf(task, inputs.facts, nowMs));
-  return out;
+function noteIfNothingWakes(task: Task, input: UserStatusInput, nowMs: number): void {
+  const report = input.report;
+  if (!live || !report || !reportIsCurrent(input) || !claimsWorkNothingWakes(input, report, nowMs)) return;
+  const sid = (typeof report.session_id === 'string' && report.session_id.trim()) || task.session_id;
+  if (sid) void noteNothingWakes(task.id, sid, report);
 }
 
 async function derivePass(
@@ -1396,6 +1403,7 @@ async function derivePass(
     const later = derivedBy.get(task.id) ?? 0;
     if (later > pass) { leftTo.add(later); continue; }
     derivedBy.set(task.id, pass);
+    noteIfNothingWakes(task, input, nowMs);
     if (sameStatus(task.user_status, next)) continue;
     if (settlesAt !== null) {
       if (!settleTimers.has(task.id)) log.task.info('user-status: hand-back held', { taskId: task.id, untilMs: settlesAt });

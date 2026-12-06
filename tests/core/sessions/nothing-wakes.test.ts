@@ -1,23 +1,27 @@
 /**
  * A claim of its own work with nothing to wake the session is no Working, and Walnut tells the
- * session once (2026-12-05: a session ended its turn saying its simulator test was queued, with no
+ * session (2026-12-05: a session ended its turn saying its simulator test was queued, with no
  * Monitor, trigger or background command; its task read Working until the idle reap ended it).
  *
  *   the rule     user-status.ts claimsWorkNothingWakes, and deriveUserStatus agrees with it over a
  *                matrix of every fact it reads: whenever the rule holds the status is not Working, and
  *                a claim of own work that something carries on (outliving work, a watch, a clock)
  *                reads Working. A new carrier added to one side only fails here.
- *   the note     sessions/nothing-wakes.ts: sent once through the queue, not again within its window,
- *                never when the rule says no, and small (bytes measured)
- *   the wiring   a turn-end report (status-question.ts) asks it after its phase is applied
+ *                Not judged while someone is due to write to it (a task it asked, its workers) or while
+ *                its outliving work is unknown here (an ACP session absent until its first use).
+ *   the note     sessions/nothing-wakes.ts: sent through the queue, not again within its window, only
+ *                of a fresh report, and small (bytes measured)
+ *   the wiring   decided in the status pass itself (user-status-sync.ts derivePass) on its own facts,
+ *                only where the status is derived (the leader), so a host-run session is told once
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { claimsWorkNothingWakes, deriveUserStatus, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
+import { claimsWorkNothingWakes, deriveUserStatus, OWN_TASK_WAIT_SOURCES, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
 import {
-  NOTHING_WAKES_BODY, NOTHING_WAKES_REPEAT_MS, NOTHING_WAKES_SOURCE, noteNothingWakes, _resetNothingWakesForTesting,
+  NOTHING_WAKES_BODY, NOTHING_WAKES_FRESH_MS, NOTHING_WAKES_REPEAT_MS, NOTHING_WAKES_SOURCE, noteNothingWakes, _resetNothingWakesForTesting,
 } from '../../../src/core/sessions/nothing-wakes.js'
+import { BOOT_POLICY } from '../../../src/core/boot-policy.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const NOW = Date.parse('2026-12-05T12:00:00Z')
@@ -69,17 +73,38 @@ describe('the status and the rule agree: a claim of own work reads Working only 
     expect(claimsWorkNothingWakes(base, { state: 'waiting', waiting_kind: 'outside', waiting_on: 'a review', at: AT } as StatusReport, NOW)).toBe(false)
     expect(claimsWorkNothingWakes(base, null, NOW)).toBe(false)
   })
+
+  it('not while a task it asked or its own workers are due to write to it: the status reads Waiting on them', () => {
+    const base: UserStatusInput = { phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', phaseChangedAt: MOVED, outliving: [] }
+    for (const report of Object.values(REPORTS)) {
+      // Every own task wait source the status names (a new one joins the rule by this list).
+      for (const k of OWN_TASK_WAIT_SOURCES) {
+        const input = { ...base, report, [k]: ['Review the change'] }
+        expect(claimsWorkNothingWakes(input, report, NOW)).toBe(false)
+        expect(deriveUserStatus(input, NOW)).toMatchObject({ state: 'waiting', kind: 'task' })
+      }
+      expect(claimsWorkNothingWakes({ ...base, report, openWorkers: 2 }, report, NOW)).toBe(false)
+    }
+  })
+
+  it('unknown outliving work is no answer: never judged, and its live CLI still carries it', () => {
+    const base: UserStatusInput = { phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', phaseChangedAt: MOVED, outliving: [], outlivingUnknown: true }
+    for (const report of Object.values(REPORTS)) {
+      const input = { ...base, report }
+      expect(claimsWorkNothingWakes(input, report, NOW)).toBe(false)
+      expect(deriveUserStatus(input, NOW)).toMatchObject({ state: 'working', carriesOn: 'process' })
+    }
+  })
 })
 
-describe('the note: once, through the queue, small', () => {
+describe('the note: once per window, through the queue, small', () => {
   beforeEach(() => _resetNothingWakesForTesting())
 
-  it('tells the session once when nothing wakes it, and not again within its window', async () => {
+  it('tells the session when nothing wakes it, and not again within its window', async () => {
     let now = NOW
     const sent: Array<{ sid: string; text: string; taskId: string }> = []
     const deps = {
       now: () => now,
-      nothingWakes: async () => true,
       send: async (sid: string, text: string, taskId: string) => { sent.push({ sid, text, taskId }) },
     }
     expect(await noteNothingWakes('task-1', 'sid-1', REPORTS.working, deps)).toBe(true)
@@ -93,25 +118,39 @@ describe('the note: once, through the queue, small', () => {
     expect(sent).toHaveLength(1)
     // A later stop, past the window, is told again.
     now += NOTHING_WAKES_REPEAT_MS
-    expect(await noteNothingWakes('task-1', 'sid-1', REPORTS['waiting own'], deps)).toBe(true)
+    const later = { ...REPORTS['waiting own'], at: new Date(now - 30_000).toISOString() } as StatusReport
+    expect(await noteNothingWakes('task-1', 'sid-1', later, deps)).toBe(true)
     expect(sent).toHaveLength(2)
   })
 
-  it('says nothing when something wakes the session, or the report claims no work of its own', async () => {
+  it('says nothing of a report that claims no work of its own, or of an old one', async () => {
     const sent: string[] = []
-    const send = async (sid: string) => { sent.push(sid) }
-    expect(await noteNothingWakes('task-2', 'sid-2', REPORTS.working, { nothingWakes: async () => false, send })).toBe(false)
-    let asked = 0
-    const rule = async () => { asked++; return true }
-    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'needs', ask: 'x', at: AT } as StatusReport, { nothingWakes: rule, send })).toBe(false)
-    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'done', at: AT } as StatusReport, { nothingWakes: rule, send })).toBe(false)
-    expect(asked).toBe(0)
+    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) } }
+    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'needs', ask: 'x', at: AT } as StatusReport, deps)).toBe(false)
+    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'done', at: AT } as StatusReport, deps)).toBe(false)
+    // A stop a restart finds hours later is not told at once with every other.
+    const old = { ...REPORTS.working, at: new Date(NOW - NOTHING_WAKES_FRESH_MS - 1_000).toISOString() } as StatusReport
+    expect(await noteNothingWakes('task-2', 'sid-2', old, deps)).toBe(false)
     expect(sent).toEqual([])
+  })
+
+  it('passes that race tell it once', async () => {
+    const sent: string[] = []
+    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) } }
+    const both = await Promise.all([noteNothingWakes('task-4', 'sid-4', REPORTS.working, deps), noteNothingWakes('task-4', 'sid-4', REPORTS.working, deps)])
+    expect(both.filter(Boolean)).toHaveLength(1)
+    expect(sent).toEqual(['sid-4'])
+  })
+
+  it('says how often it repeats, as it does', () => {
+    expect(NOTHING_WAKES_REPEAT_MS).toBe(2 * 3_600_000)
+    expect(NOTHING_WAKES_BODY).toContain('at most once every two hours')
+    expect(NOTHING_WAKES_BODY).not.toMatch(/says this once\./)
   })
 
   it('a failed send never throws and is not retried in a loop', async () => {
     let tries = 0
-    const deps = { now: () => NOW, nothingWakes: async () => true, send: async () => { tries++; throw new Error('queue down') } }
+    const deps = { now: () => NOW, send: async () => { tries++; throw new Error('queue down') } }
     expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, deps)).toBe(false)
     expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, deps)).toBe(false)
     expect(tries).toBe(1)
@@ -123,14 +162,39 @@ describe('the note: once, through the queue, small', () => {
 })
 
 describe('wiring', () => {
-  it('a turn-end report asks for the note after its phase is applied, through its own send source', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'src/core/sessions/status-question.ts'), 'utf8')
-    const phase = src.indexOf('await applyReportPhase(taskId, sessionId, report, turnEndedMs)')
-    const note = src.indexOf('noteNothingWakes(taskId, sessionId, report)')
-    expect(phase).toBeGreaterThan(0)
-    expect(note).toBeGreaterThan(phase)
-    const mod = fs.readFileSync(path.join(ROOT, 'src/core/sessions/nothing-wakes.ts'), 'utf8')
-    expect(mod).toContain('sendMessageToSession(sessionId, text, { source: NOTHING_WAKES_SOURCE, taskId })')
+  const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+
+  it('the status pass decides it on its own facts, for every task it derives, before it skips an unchanged one', () => {
+    const src = read('src/core/user-status-sync.ts')
+    const body = src.slice(src.indexOf('async function derivePass('))
+    const claimed = body.indexOf('derivedBy.set(task.id, pass);')
+    const note = body.indexOf('noteIfNothingWakes(task, input, nowMs);')
+    const same = body.indexOf('if (sameStatus(task.user_status, next)) continue;')
+    expect(claimed).toBeGreaterThan(0)
+    expect(note).toBeGreaterThan(claimed)
+    expect(same).toBeGreaterThan(note)
+    const helper = src.slice(src.indexOf('function noteIfNothingWakes('), src.indexOf('async function derivePass('))
+    expect(helper).toContain('!live')
+    expect(helper).toContain('reportIsCurrent(input)')
+    expect(helper).toContain('claimsWorkNothingWakes(input, report, nowMs)')
+    expect(read('src/core/sessions/nothing-wakes.ts')).toContain('sendMessageToSession(sessionId, text, { source: NOTHING_WAKES_SOURCE, taskId })')
     expect(NOTHING_WAKES_SOURCE).toBe('nothing-wakes')
+  })
+
+  it('only where the status is derived: the leader, never a host too (one note per stop)', () => {
+    const row = BOOT_POLICY.find((r) => r.job === 'user-status')
+    expect(row).toMatchObject({ leader: true, replica: false })
+    expect(read('src/core/user-status-sync.ts')).toMatch(/if \(!bootPolicy\('user-status'\) \|\| live\) return;\n\s*live = true;/)
+    // No other place sends it (a second caller could tell a host-run session from its host as well).
+    const callers: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`
+        if (e.isDirectory()) walk(rel)
+        else if (/\.tsx?$/.test(e.name) && rel !== 'src/core/sessions/nothing-wakes.ts' && /\bnoteNothingWakes\(/.test(read(rel))) callers.push(rel)
+      }
+    }
+    walk('src')
+    expect(callers).toEqual(['src/core/user-status-sync.ts'])
   })
 })

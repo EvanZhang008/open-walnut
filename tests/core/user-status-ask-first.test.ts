@@ -88,6 +88,7 @@ const NOT_A_WAIT: Record<string, string> = {
   phaseChangedAt: 'crossed in the asks above',
   report: 'crossed in the asks above',
   dueDate: 'a due date adds words, never a wait',
+  outlivingUnknown: 'part of outliving: read only with a claim of its own work, which an ask is not',
   checkRanAt: 'when a watch last checked: a stamp on an ask',
   askCheckedAt: 'when a watch last checked the ask: a stamp on it',
   // The person chose to put it away until later (2026-10-27, snooze is a real state).

@@ -220,8 +220,6 @@ async function saveStatusAnswer(
     .then(async (v) => (await import('../org/thread-hand-quote-settle.js')).settleQuotedAfterAnswers(taskId, sessionId, turnEndedMs, v.messages)).catch(() => {});
   const { applyReportPhase } = await import('./report-phase.js');
   if (!opts.midTurn) await applyReportPhase(taskId, sessionId, report, turnEndedMs);
-  // A claim of its own work with nothing armed to wake it is told so once, now (nothing-wakes.ts).
-  if (!opts.midTurn) void import('./nothing-wakes.js').then((m) => m.noteNothingWakes(taskId, sessionId, report)).catch(() => {});
   // A lead's or Main's promise with nothing to bring it back gets a follow-up (promise-alarm.ts).
   const { notePromise } = await import('./promise-alarm.js');
   await notePromise(taskId, report);
