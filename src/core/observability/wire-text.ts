@@ -118,14 +118,58 @@ function sqlRowsLabel(source: string, file: string): string {
   return label;
 }
 
+/**
+ * Who reads the text: one read in SQL_CALLER_EVERY of each statement (its first included) names the
+ * functions that asked, and counts for that many. The wire meter alone names the statement: after a
+ * restart on 2026-12-06 the server read 687 MB of SQLite text in seven minutes, and the statement
+ * that read 101 MB (tasks by a list of ids) has callers all over the server.
+ */
+export const SQL_CALLER_EVERY = 16;
+const MAX_SQL_CALLERS = 300;
+const sqlReads = new Map<string, number>();
+const sqlCallers = new Map<string, { label: string; caller: string; n: number; chars: number }>();
+// The frames of the read itself (this meter, the observer, lib/sqlite.ts's statement), skipped.
+const READ_FRAMES = new Set(['noteSqliteRows', 'sqlCallerOf', 'rows', 'noteRows', 'get', 'all', 'iterate', 'values', 'timed', 'Error']);
+
+function sqlCallerOf(): string {
+  const names: string[] = [];
+  for (const line of (new Error().stack ?? '').split('\n').slice(1)) {
+    const name = /^\s*at (?:async )?([\w$.<>]+) \(/.exec(line)?.[1] ?? /^\s*at (?:async )?([\w$.<>]+)$/.exec(line)?.[1];
+    if (!name) continue;
+    if (names.length === 0 && READ_FRAMES.has(name.replace(/^.*\./, ''))) continue;
+    names.push(name);
+    if (names.length === 3) break;
+  }
+  return names.join('<') || '?';
+}
+
 /** The rows one SQLite read handed back (lib/sqlite.ts, through blocking-calls.ts). */
 export function noteSqliteRows(source: string, file: string, rows: readonly unknown[], now = Date.now()): void {
   const chars = rowTextChars(rows);
-  if (chars > 0) noteWireText('sqlite', sqlRowsLabel(source, file), chars, now);
+  if (!(chars > 0)) return;
+  const label = sqlRowsLabel(source, file);
+  noteWireText('sqlite', label, chars, now);
+  if (!sqlReads.has(label) && sqlReads.size >= MAX_SQL_LABELS) sqlReads.clear();
+  const seen = (sqlReads.get(label) ?? 0) + 1;
+  sqlReads.set(label, seen);
+  if ((seen - 1) % SQL_CALLER_EVERY !== 0) return;
+  const caller = sqlCallerOf();
+  const key = `${label}\u0000${caller}`;
+  const had = sqlCallers.get(key);
+  if (had) { had.n += SQL_CALLER_EVERY; had.chars += chars * SQL_CALLER_EVERY; return; }
+  if (sqlCallers.size >= MAX_SQL_CALLERS) return;
+  sqlCallers.set(key, { label, caller, n: SQL_CALLER_EVERY, chars: chars * SQL_CALLER_EVERY });
 }
 
-registerBurstContext('wireText', () => ({ totals: wireTextTotals(), top: wireTextTop(16) }));
+/** The callers that read the most SQLite text since the start (an estimate, one read in SQL_CALLER_EVERY), biggest first. */
+export function sqliteCallersTop(limit = 10): Array<{ label: string; caller: string; n: number; mb: number }> {
+  return [...sqlCallers.values()].sort((a, b) => b.chars - a.chars).slice(0, limit)
+    .map((r) => ({ label: r.label.slice(0, 60), caller: r.caller, n: r.n, mb: Math.round((r.chars / 1048576) * 10) / 10 }));
+}
+
+registerBurstContext('wireText', () => ({ totals: wireTextTotals(), top: wireTextTop(16), callers: sqliteCallersTop(10) }));
 registerSampleNote('wireTop', () => wireTextTop(5).map((r) => `${r.wire}:${r.label}=${r.n}/${r.mb}MB`).join(' '));
+registerSampleNote('sqliteCallers', () => sqliteCallersTop(6).map((r) => `${r.caller}:${r.label.slice(0, 40)}=${r.n}/${r.mb}MB`).join(' | '));
 
 registerMemoryHolder({
   name: 'wire-text.buckets',
@@ -134,11 +178,13 @@ registerMemoryHolder({
   read: () => {
     let entries = 0;
     for (const b of buckets) entries += b.by.size;
-    return { entries, bytes: entries * 96 };
+    return { entries: entries + sqlCallers.size, bytes: entries * 96 + sqlCallers.size * 200 };
   },
 });
 
 export function _resetWireTextForTesting(): void {
   buckets.length = 0;
   sqlLabels.clear();
+  sqlReads.clear();
+  sqlCallers.clear();
 }

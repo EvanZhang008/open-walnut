@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MAX_LABELS, WIRE_TEXT_WINDOW_MS, _resetWireTextForTesting, noteSqliteRows, noteWireText, rowTextChars, wireTextTop, wireTextTotals } from '../../../src/core/observability/wire-text.js';
+import { MAX_LABELS, SQL_CALLER_EVERY, WIRE_TEXT_WINDOW_MS, _resetWireTextForTesting, noteSqliteRows, sqliteCallersTop, noteWireText, rowTextChars, wireTextTop, wireTextTotals } from '../../../src/core/observability/wire-text.js';
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../../src/core/blocking-calls.js';
 import Database from '../../../src/lib/sqlite.js';
 import os from 'node:os';
@@ -79,5 +79,29 @@ describe('wire text meter', () => {
     expect(ls).toContain("noteWireText('channel-in'");
     const rl = fs.readFileSync(path.join(root, 'web/middleware/request-logger.ts'), 'utf8');
     expect(rl).toContain("noteWireText('http-out'");
+  });
+
+  it('names who read the SQLite text, through a real statement, counting one read in SQL_CALLER_EVERY for that many', () => {
+    installBlockingCallTiming();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-callers-'));
+    const db = new Database(path.join(dir, 'c.sqlite'));
+    try {
+      db.exec("CREATE TABLE t (id TEXT, body TEXT)");
+      db.prepare('INSERT INTO t VALUES (?, ?)').run('a', 'x'.repeat(10_000));
+      const stmt = db.prepare('SELECT body FROM t WHERE id = ?');
+      function boardWantsBodies(): void { for (let i = 0; i < 2 * SQL_CALLER_EVERY; i++) stmt.get('a'); }
+      function oneQuietRead(): void { stmt.all('a'); }
+      boardWantsBodies();
+      oneQuietRead();
+      const top = sqliteCallersTop(5);
+      const board = top.find((r) => r.caller.startsWith('boardWantsBodies'));
+      expect(board?.n).toBe(2 * SQL_CALLER_EVERY);
+      expect(board?.label).toContain('SELECT body FROM t');
+      expect(top[0]!.caller.startsWith('boardWantsBodies')).toBe(true);
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+      _resetBlockingCallsForTesting();
+    }
   });
 });
