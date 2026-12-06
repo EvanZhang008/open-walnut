@@ -6,6 +6,358 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.43] - 2026-12-06
+
+### Added
+
+- Thread cards as boxes, a striped grey box for what he acknowledges, and the reply on its card while it is written
+- A switch between machines moves where a trigger's check runs, and a check on another machine keeps that machine's paths
+- Hidden parts show the lines no chat draws, with a switch for the engine's own
+- A card his Acknowledge takes away becomes a solid striped grey box with a short label
+- With hidden parts shown, a reply sent back for its language is one line above its rewrite
+- With hidden parts shown, a reply that is only the turn-end marker shows the marker as written
+- With hidden parts shown, the hints Walnut sent with a message are one line under it that opens to them
+- An experiment shows the lines Walnut hides from a reply where they were written, in their own colour
+- A thread card as a stack of boxes, one per follow-up (experiment threads_card_boxes)
+- The turn's log row counts its pairs, inline openings and openings left open
+- A person's line waiting behind a foreground Bash or subagent call moves that call to the background
+- An opening line names a thread's words so its card shows them as written
+- A card that leaves holds as a grey box for 3 s before it fades (threads_close_motion)
+- A cause or a number told to the person needs a read since his message, and a session on an older build's hooks is respawned at its next compaction
+- Thread_get and thread_list say why a thread is in its group and which answers wait
+- Every thread card folds, and quiet ones start folded (experiment threads_fold_by_state)
+- Counts are out of scope on answered cards (rule K); the confirm names the gap's kind from a closed list
+- A card gap is told or refused only once a second read confirms he needs it
+- Cmd-K opens with the mic as it was left; Cmd-Shift-K is the mic's key
+- A deploy freeze holds the Mac's production deploys until a time, at most an hour, for a run a restart would spoil
+- Work handed on with his quoted words takes their thread
+- A measure over its budget logs where its time went; Cmd+N that never ends says so
+- Page vitals read one more sample a minute after the page shows again from 10 hidden minutes
+- A close button on the Mac app's recording pill, and the dictation shortcut is set in Settings, Voice
+- Threads read To review, fold the done kind into its own Done, and acknowledge every drawn answer at once, as the web does
+- The old leader's window says what it may do, and the strip's machine names look like links
+- A reply he has not read keeps a working card for him (threads_reply_is_card): the server's read group with its stands word, holding words with substance acknowledged alone (ack_answers), a handed-on row says who has it
+- The reply is the card on the phone (experiment threads_reply_is_card): each question's own answer whole, each with its own Acknowledge, holding words wait, a latest line
+- The switch's confirm and result list what moves, the downtime counts, and the takeover's wait and limit change from the window
+- A session may not say an outside write happened before it read it back
+- Walnut on an agent tab's pill goes back to its task
+- A window not on the main Walnut's machine names that machine by its name after a switch, from one source on the server, the leader's name on a replica
+- A question handed on names its task once, by its chip, and keeps no overdue line while it works
+- A question handed on says on its card who has it
+- A reply that only hands his request on is holding words, not his answer
+- The leader's own host row folds into This Mac, kept by the hosts guard, with one rule for which rows are this machine
+- Every executor delivers a fire in doubt again, kept once by its message id; leader status lists it as delivered again
+
+### Fixed
+
+- The collapsed preview's seat rests on the bar that is on screen, never on one under a pushed page
+- The Earlier row waits for an acknowledged box's grey box to go, so nothing under it moves while it stands
+- The rehearsal's wait for the old home's stores to close ends when the open-database files left stop changing (a plugin database reopened by its own process stays)
+- The rehearsal reads the old home once its stores are closed (their -wal files gone), not once its status stops answering
+- The rehearsal reads the old home after the old server is gone, not in the milliseconds of its closing
+- The rehearsal's org node start waits for the autostarted session when its own start is answered session_exists
+- The switch log lists the checks whose folder is on the old machine also after a resumed promotion
+- A check that runs a script from the data home with its folder on the old machine only is named in the switch log, the log names the row the checks went to, and the rule table is checked by the ratchet
+- A check that works in the data home stays local, the checks and sessions name the old machine's row machine-facts keeps, and the rewrite reads exceptObjects only where a rule has it
+- The rehearsal's home snapshot leaves out a folder or file that vanishes while it walks (a live server's lock folder)
+- Every way a person's words go into a session logs where its time went
+- The relayed-claim hold says "with what you read" once
+- A later message's line for a thread an earlier pair closed starts it over too
+- A later message of the turn that opens a thread again starts it over
+- The thread audit file and the cron state are read once while unchanged
+- The first refused turn moves the session, and a restart moves one an older server left
+- Child starts name the git subcommand inside the clamp and the shell
+- A loss while an update runner is at work on the host is held and judged at reconnect
+- The row under a still pointer stays when a card above goes, and a new glide starts where the rows are drawn
+- Child starts are named by program and first word, through taskpolicy and sh
+- A row whose CLI reports its queue is taken only on the runner's word, never by default
+- Whether the CLI took a row and the fence read one placement, so they never disagree
+- Each queued question gets its own turn's answer, on the leader and on a host
+- Build in one kept clone, brought to each commit in place
+- The stop words live in a module of their own, so learn-from-sends is in no import cycle
+- Hidden parts: a half-written line is never drawn as hidden, and the raw read is never cut short
+- Hidden parts in place draw only what Walnut hid, and the raw read is decided by message id
+- The resend's guards: no agent mark in the op_result read, a manifest entry for the sent ids, and a short follow in tests
+- A resend needs a server that says it keeps run ids, and op_result, the exit code and the id record say what is known
+- A first call is refused as it was, a resend asks the host before any refusal, and old servers never get a cross-run resend
+- A resend under its own job_id never hears "nothing ran" for a run the host holds, and every path follows the one rule
+- A write made idempotent by its own job_id is sent again to the next server run and after a lost answer
+- A crash start holds deploys one gap at most, test queues read no production port, and ss works where lsof is missing (review)
+- The restart gap counts from the running server's own start, so a crash the launcher restarted holds the next deploy too
+- The child starts line every 10 minutes, as deploys restart the server sooner than an hour
+- Room kept at a list's top goes once nothing of it is under him; one grey box per leave
+- White words stand on the solid key's fill everywhere; a danger key's red label reads 4.5:1 in dark too
+- A refused read of a changed entry words its missing time without an inline stand-in
+- The tools a session called ride its record, so a host's own service can name them after a compaction
+- The white words on a solid key read 4.5:1 in a dark chat too
+- With boxes and the live card on, the words being written are in the box of his message
+- What his Acknowledge changes on a boxed card waits until its copy leaves the flow
+- A boxed card's own Acknowledge is the box's key, in the answer row between the box and Snooze
+- A box with its own Acknowledge carries what the close motion reads, as its guard on main asks
+- His words are a button and Show in chat is offered only with the chat on screen
+- Show in chat takes the server's own match of his message to a chat row
+- A message of his that asks nothing is never an open "No answer yet" box
+- A boxed card keeps its only Acknowledge, marks seen only off screen, and jumps to the exact chat row
+- A node's update or opener is acknowledged on its own, read as of its own time
+- An hourly child starts line counts every child process start by command
+- A thread stored with a raw opening tag reads back with none
+- An opening line written inline is read as one by every reader
+- The background_tasks control request is listed with the lines it makes the CLI file
+- A TestFlight build is checked by a read of that build, and the approvals list is a source read
+- A relayed commit, approval, flag or TestFlight build is checked by one read before it is passed on
+- The Where picker's Recent and Most used list the picked machine's folders and follow a change of machine
+- Every compaction says the on-demand tool schemas are gone, and the prompt says to load a tool before its first call
+- A waiting person line counts only while the CLI still holds it, and a call not started yet is asked again
+- A rule's free clause settles without the clause it keeps with him, a correction goes alone when only its diagnosis holds a step, a questionnaire for him is held by fixed words
+- The sweep counts the disk low under the disk alarm's built-in line, whatever its override
+- No row of his own acknowledge is drawn over a gliding row, and an answer that takes its card is one close
+- The card pairs module is in both daemon version lists
+- A host's own service restarts its sessions on an older build's hooks after their compaction
+- A host's search copy reads its stamps in small slices at boot
+- The live card's two answer readers ask the held fact through the shared helper
+- Held-back words go only under a message the turn took, the turn rule is the history's own, and a quoted thread answered outside the pairs takes that text
+- What he never reads in the chat is one rule, and a card's live words leave out a retried response too
+- A card's live words leave out what the chat leaves out, a reply sent back or held for its language
+- A turn that opens cards stays off every card whole, his messages inside it included
+- A reply that opens its threads is never filed whole, and a pair holds across the turn
+- The answered check's verdict on the reply the chat's read filed first marks it judged
+- A row past where a close is seen is not held, so the card still leaves the flow early
+- Rows after his leaving card taken away stay as they stood, and a hand-over keeps what waited
+- What his own acknowledge draws below a leaving card waits until the card leaves the flow
+- A page read that takes a copy never waits on a daemon swap
+- The readback check notes a first prompt before its program is on the host, holds a number a notice did not carry, and reads a likeliest guess or a worded price
+- Payments the old judge let through now wait for the person
+- The server never opens and closes a database or its -shm by hand, which dropped SQLite's locks
+- The asking task withdraws an ask Walnut made for its step
+- An answered card's gap is confirmed by two votes, and a late read's confirm runs on its own cap
+- A pay or buy word used as a noun no longer asks for a payment approval
+- His own leave plays its grey hold when the thread is redrawn as its line
+- A close's bound is a clock of its own, and its keeper is an item of its list
+- The cards below a leaving card get no layer; its keeper waits in the list from the click
+- Overlapping closes leave no layer, a close always ends, nothing moves at the click
+- A close ends when its animations end, also in WebKit
+- A card that left the flow at its hold's end no longer waits for new work
+- A leaving card leaves the flow at the end of its still hold
+- An answer's grey box gives way to its card's, and is round
+- The close lifts its list to its own layer in the still hold
+- The relayed-row helper is a plain import, so a send's row is not one module load late
+- The slow send line names each read of the hint target and the enqueue
+- His filed message is read through the same peel as its chat row
+- A chat row is matched to his message by his own words only
+- The raw view's reply never holds an AI-only body, and the notice pin follows schema 19
+- The why and unread keys keep a thread_list page's rows
+- The view memory's clear is a lean callback, so it keeps no render alive
+- A Show clears a fold by removing it, and thread cards keep 240 choices
+- An open thread card shows all its words, and the list scrolls as one
+- The org tree keeps its structure across task writes that change no tree field
+- A pass's tasks by id with its copies is a plain Map, which the web type check accepts
+- The attached host notice keeps only what its told record needs; one children index
+- The held-and-due memo keys on every record field heldNoted reads
+- A host notice's told record keeps the time of the build that attached it
+- The whole-board facts of a status pass are worked out once per store snapshot
+- A session's notice is worked out again only when an input of it changed
+- A page's waits for a host not back count toward giving up on it
+- A read just after a host comes back waits only what its request has left, and a cut delta is no 503
+- The pictures note goes before a voice send's voice block, and an unreadable letter's note keeps a reading rule
+- A picture send that left a decision open tells the node why
+- The drained answer's note gives the letter's reading rule, never "do not ask"
+- The node's own reply to his words no longer makes them a late answer
+- A relayed or drained Follow up with pictures stays a follow-up, with them
+- A relayed Follow up that answers a decision reaches the session as that answer
+- A Follow up that skipped the leader's route still answers its decision
+- The strict raw field check lives in the shared module, not in a route file
+- The raw fields stay home at the producers, the image rewrite keeps the compact tail, and the guard goes by what returns rows
+- The raw view keeps a card-only message across the incremental join and shows a reply sent back
+- The raw input and output view shows a reply exactly as the session wrote it
+- An unanswered question keeps its thread's state, and an expired quoted mark is not read
+- Quoted words are read only with the switch on, each as its own candidate
+- A node's own thread move holds like a hand-off; the review's small items
+- A kept thread follows a task its lead lists after the keep
+- A short reply is read by the answered check, not taken for no answer
+- The answered check reads his quoted words themselves, and no verdict pins nothing
+- A thread a quoted hand-off's settle kept stays where it was kept
+- A quoted thread no line spoke for moves only on the answered check's verdict
+- Holding words never read as his answer after a quoted hand-off moves the thread
+- The early first look runs only in the running pass's settings wait, and counts for the next pass
+- A connect that finds a reconcile running looks at the host's server at once
+- A Follow up reads only answers that were on his card, by the leader's clock
+- A Follow up typed on a card reads the answers that card showed
+- A round with nothing kept drops the privacy memo's rows
+- The round's host privacy is worked out once for the same rows
+- A node view shares the task list's id map instead of building its own
+- Reset comes before Change in a shortcut row, so Change never moves
+- A server that runs on through this Mac's restart reads as running at once
+- A usage limit's line on a Home row never cuts its reset time
+- A rule K read keeps an earlier whole mark; the owed read logs the confirm
+- A round's manifest digest hashes only the rows that changed
+- The own-row rule lives in the hosts layer, so a server with no witnesses loads no switch module
+- Build the handed-work lookup once per list of tasks
+- A process that decided to end never writes the launcher's ready mark
+- A self-call past its caller's wait keeps the op's own time, so a bulk write's later rows still apply
+- A resent read that named no wait_ms waits only what is left of its default
+- A lost call is not followed or sent again inside a trigger check
+- A lost read's in-process copy waits only what is left of its caller's wait
+- A lost write's follow ends within the wait left plus a grace, and a stop meanwhile prints the call id
+- A self-call waits to its caller's own wait, not the relay attempt's, and is short only once that wait has passed
+- A cut hold covers an omitted wait_ms, keeps its note for a copy, and says its own next step
+- A lost read is resent by every client after a short pause, for core reads only, with its wait cut
+- No read retry inside the server; a self-call made past its caller's deadline waits briefly
+- A wait_ms past the relayed caller's own wait is cut to it, and the answer says so
+- The server's own call to its API waits what its relayed caller still waits, and a timed out read goes once more
+- A lost call is sent again under its id on an awake machine too, a read at once
+- Correct what waits for the journal repair, recovery wording, and a faster stop-script test
+- Review fixes for the journal walk and torn tails
+- End a torn journal tail before appending repair records
+- Walk ACP journals in chunks, skip frame lines, repair off the event loop
+- A refused close's words are read, and a gap is the same only by what it is about
+- A gap told before the card read whole is news again when it comes back
+- The card read skips a card its own line ended, words it settled, and a gap told in other words
+- The transcript sweep keeps stopped sessions' saved heads across a restart
+- The quoted hand-off is in effect only with each question on too
+- A quoted hand-off mark lives at most 12 hours, and the switch is read before the thread file
+- A quoted thread with no line in the turn waits for the turn's answered check
+- A merge carries the quoted hand-off marks into the thread it keeps
+- The follow rule leaves a thread a quoted hand-off marked to its sender's turn end
+- The quote check before a send runs under the hand-off's own condition
+- A quoted hand-off reads his own words the way the decisions do
+- A quoted hand-off lists at the send and moves at the sender's turn end
+- A quoted hand-off counts his words only where they stand as a quote
+- A staple that fails on the network is tried again, so one DNS miss after an accepted notarization no longer fails the Mac app
+- A send to a session not known yet waits apart from the drain
+- The bounds on a person's saved words keep the newest
+- Only a filing after the fact is judged late, on the leader's own clock
+- A person's words at rest are bounded and stay out of the conflict log
+- One bad filing neither blocks the drain nor drops words it could file
+- The drain files a send it never delivers
+- Only a person's send is kept as his words when it skips the leader
+- A message filed late never takes the card back
+- A send a host replica delivers while no server leads is filed when the leader drains its journal
+- A send the companion delivers without the leader is filed when the leader drains
+- A Follow up's thread rides the send through the companion to the leader
+- A reply sent back for a host-run session no longer throws in the runner's subscriber
+- The web-only deploy's build runs below the server too, from one build-priority helper both deploy scripts source
+- The deploy's build runs under the utility QoS clamp on macOS, below the production server it starves
+- The card read takes a work alias as a name, and a set settled whole owes no member list
+- A page on screen is reloaded for memory only when two samples a minute apart are over the line, not for one short peak
+- The Threads page draws agent words through inline Markdown
+- A check's same-answer streak outlives a restart, is told again after a week, and a held deploy re-reads a planned restart while it waits
+- The restart gap counts from the last planned server start, an app update's too
+- The compaction hook names the tools to reload ahead of a lead's rules, where a cut cannot take it
+- A check that gets the same designed answer to its call run after run is told to its task
+- The saved strip sits right on the composer, as the approved stack design draws it
+- An on-demand attach's read-on steps end at the attach's one deadline
+- A read-on's slot has a longest hold of 60 s
+- The runner tests a withheld end's card line over the window the hooks hand on
+- The fold after a watermark reads exactly the stretch the stat measured, and a late one keeps its slot until it stops
+- The fold after a watermark goes a step at a time and yields between steps
+- A read-on past a tail window with no turn anchor folds the stretch after its watermark itself
+- The read-on bound counts only read-ons open now, and one more waits its turn a while
+- A withheld result is said when a card line is in any message of its turn
+- A follow-up end said inside a withheld turn is heard at the drain after a restart, and a read-on keeps a turn held open at its window's end
+- A session error card retired before it is published, or raised after its task completed, is not left open
+- A session error card names its task even when its producer did not, so the task completing retires it
+- A check keeps the name of the host row it was saved with
+- A session still recorded on the own host row shows as this machine's on the phone
+- A resume of a session in memory on the own host row runs here too
+- The manager only sets the view of the own host row; the held follower is the daemon's own rule
+- The reap, keys, slots and stop of a terminal read a record on the own host row as this machine; the pool lookups by a record's host are listed
+- A check on the leading machine's own host row is armed on this machine's daemon
+- The leading machine's own host row is never dialled, warmed up, managed or counted unreachable
+- A shared document or his questionnaire is in his name, colloquial sends are sends, his dev-account rule frees that account only
+- A host whose state is not known yet gives host.down no sample, not a 0
+- On a card that asks him, a name places a person and a link a side fact
+- The Threads page UI tests bring a control a full touch target above the chat box, and the conversation test checks its tap opened it
+- A sent saved message never comes back, and a gone session takes its saved messages along
+- A withheld result with no card line is not said, so the drain reads the turn with its words as before
+- A host's turn end may say its words were said, classified as its own flag
+- A withheld result with no card line reads nothing, so the turn's next end still answers his message
+- The read-on's own switch says it keeps its own switch, as every such row does
+- A read-on says each turn end once and only its last one live, writes nothing into the CLI, and is bounded per boot
+- A withheld result says its end, and a restarted leader reads on from its last judged turn end
+- A hold or the night gives no queue place, a stop before the run's own traps gives it back, and the caller leaves with no sent sources
+- A fleet run keeps its place in the Mac's simulator queue while it waits, and gives it back when it ends
+- Send all's confirm sheet lists what was asked; saved rows keep their buttons' identifiers
+- A host already counted down stays down while a re-dial runs
+- Stacked at the largest sizes, Browse folders sits far enough under the place order switch that a tap in the switch's reach picks it
+- At the largest text sizes Browse folders takes its own line instead of breaking mid-word beside the place order switch
+- At the largest text sizes the new-task sheet's Where block scrolls on the page, not over it
+- The task page fits its sheet at the largest text size: session tags stack, and a tag too wide alone shortens
+- The card-full read judges only the words of the write
+- Each answer row on a card keeps its own accessibility id, and the after-Acknowledge test asks before it acknowledges
+- Review of the unread-reply port: a reply after his Acknowledge is drawn for him, an answered card left with a held question goes back to work, only a card kept for a reply leaves on its read, the stands dot
+- The thread move UI test taps its Undo before the notice passes, and a guard keeps every passing Undo tapped right after its wait
+- A built-in plugin nobody set up is not named as needing attention
+- The checkpointer's catch-all names a pass that threw, not a replication round failure
+- A plugin that is on but not running here needs attention in the switch's confirm and result
+- A thread card is told once per version by either reader: the check's telling counts only for the words it read, and the check reads the thread again before it tells
+- Strip the card read mark from v1 answers with a key-path helper, not a status_report literal the writer guards count
+- The owed card read after review: no door waits on it, one telling per thread card, told only while the card still asks
+- The owed card read meets the repo's guards
+- A card that asks the user and went through unread is read again until it has a verdict
+- The checkpoint deadline counts awake time, and its tests wait on the work, not a clock
+- WAL checkpoints run on a worker thread, never inside a commit on the loop
+- The main Walnut's help line and tag name the CEO, never the retired Main
+- Count a host-away poll by its own path, so a healthy host's panel never resets an away one
+- A poll through one host outage is one warn line per caller and route
+- The line about an old leader's tail is said by the next round when the process that settled it ended first
+- A leader's copies to its followers go again when it gets the write permission, not at the next sweep
+- The wait for a host expected back stays under the slow-read line, and a host still out costs one wait per window
+- A read of a host's session in a window the host is expected back from waits for it
+- Cache/asked-starts.json is decided for a leader switch (a host's place, kept), known to the backup check, and in the data-locations table
+- Review round 2 of the switch's plan, result and takeover limits
+- Keep a clone's install and link it on the next deploy of the same lockfile
+- A hold note is read only while its own deploy runs, and a deploy clears only its own
+- A deploy that has built and waits before it stops production names the wait in runner.log and to its callers
+- A run of main asks ci-start.yml as it ends, so what follows it never waits for the next push
+- An end that streamed nothing and carries the last end's words is heard in any turn
+- One turn's words are read once within that turn of the runner, and a follow-up end said in a withheld turn is kept on the record
+- The rebase onto the hand-off change: a hand-off row waits on its task
+- A follow-up end is said once, and its words are read once by the words
+- Every message of a turn is read, each part filed under the question it answered
+- A status answer writes a thread's state and latest line only
+- A turn end no result announced is read with its words
+- Kept starts are read from their file off the event loop, the file is in the home manifest, and the kept answer's reason is one clause
+- A kept start waits for its task however old, keeps the companion's origin, and runs as its record's caller
+- A start kept for the Mac keeps its caller's trust, never drops a newer ask, and always runs or tells
+- A start asked while the Mac is away runs once when it is back
+- A poll through one host outage logs one warning per route, its repeats at info
+- A Mac app take ends when the Mac sleeps, locks or switches user, and never types what it heard after one
+- The old home's standby page tells a caller with no key nothing of the keys it does not draw
+- A stopped switch's help names only the keys its view offers
+- A switch's steps are listed in their order, the one now at its number
+- A witness another machine of the set keeps is named by that machine's host row when its place names no host
+- A shape drawn again reuses its own cache canvas, and a canvas the editor drops frees its pixels
+- The card's own words come before the extras in the face, the audit keeps the plain face, and the parts sentence says each part rightly
+- The card that asks him reads the same parts, the guard fills each carried field, and the first-message line survives the row cap
+- The card-full read is given his own message rows and the parent's title the card draws
+- A release takes only its own lock off the path, never the next holder's
+- After the rebase on the hand-off change, one import of the answer facts, main's handedTo type, and a long hand-off row pinned as no reply for him
+- The read mark and the word table are written the way their guards read them
+- The held row's footer follows the card's state, and its Acknowledge sits on its own line, primary when it is the card's only one
+- A reply after his Acknowledge is drawn with its own key, and the Board chip says the card's word
+- An Acknowledge of holding words reads them as of their own time, so the result filed after it is unread
+- A reply's words above a working or waiting line are its thread's description unless they only say someone is on it
+- A reply he has not read keeps its card in his sight, whatever the thread's state
+- An outage ends at any answer and at a long gap, counts untagged failures in a row, and is kept beside its peers
+- A network that never answered is unreachable for every plugin, and its wait survives restarts
+- An unreachable provider is a card only after hours of awake time
+- A sign-in failure can say how to sign in, and the card shows it
+- A UI-test launch never meets a system prompt raised on its own, and a code block's Copied waits through NoticeTiming
+- A lock its holder gave up without taking it off the path is taken over by that holder, never waited on for the life of its process
+- Words above a working or waiting line in the turn that handed his request on are the hand-off's row, never the card's description
+- A status answer never fills a hand-off's row or drops its handedTo, whatever its state
+- The reply clock reads the handed work from a module with no imports, so the web's card code never pulls the server's switches in
+- A handed question's row and the generic waiting words share the one footer line of a holding row
+- Every reader of the reply clock asks whether a handed task works, and the clock runs from its last change of state
+- The node's hand-off note sits after the routes, and the watch test knows line_fills
+- A hand-off goes with his waiting message, and only the node's own hand-off counts
+- The page's first size after the Mac slept is never judged; the next sample is
+- The brake takes a turn's rows before it awaits, an edit keeps the notice last, one rule says whose words a send holds
+- A person's words lead the whole line, and the brake judges each of his rows by the turn that took it
+- A person's words lead the line, and a turn that took them never ends on the agent-ack line alone
+- The folded own host row's fields count as exact machine values, and a row with no hostname says what to type instead of a bare empty text
+- The folded own host row's address has a Cancel and never holds saves unseen, a joined machine keeps its tunnel, the Walnut and tunnel are their own part, an IPv6 address is bracketed
+
 ## [0.6.42] - 2026-12-04
 
 ### Added
