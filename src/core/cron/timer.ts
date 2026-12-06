@@ -12,6 +12,7 @@ import type { CronJob, CronServiceState, CronEvent, ExecutorRunContext, SentInfo
 import { cloudModeSkipsJob, computeJobNextRunAtMs, isClockOwned, nextWakeAtMs, recomputeNextRuns, scheduleNextRunAtMs } from './jobs.js';
 import { ensureLoaded, forgetDiskStamp, persist } from './store.js';
 import { withFileLock } from '../../utils/file-lock.js';
+import { copyCallerCounter } from '../observability/memory-ledger.js';
 import {
   appendFireRow, auditDelivery, injectedPreview, wakeAuditEntry, TRIGGER_FIRE_LOG_MAX,
 } from './trigger-audit.js';
@@ -97,8 +98,18 @@ function errorBackoffMs(consecutiveErrors: number): number {
  * lock (lockedInProcess) writes nothing: quiet trigger checks on a kept store.
  */
 export async function locked<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
+  // Before the await: the frames above are the ops that asked.
+  noteCronFileLock();
   return await inProcessSection(state, () => withFileLock(state.deps.storePath, fn));
 }
+
+/**
+ * Who takes the store's file lock (`cronFileLocksBy` on each memory sample line). Each lock cycle
+ * makes about a dozen file events, and macOS's file event daemon keeps them all while one of its
+ * subscribers lags: 2026-12-06 the Mac's server still took it about 40 times a minute after quiet
+ * trigger checks stopped taking it, and nothing said which ops.
+ */
+const noteCronFileLock = copyCallerCounter('cronFileLocks', 4);
 
 /**
  * The in-process half of `locked` alone: in order with every other op of this process, but with no
@@ -111,6 +122,7 @@ export async function lockedInProcess<T>(state: CronServiceState, fn: () => Prom
 
 /** The file half of `locked`, taken inside a `lockedInProcess` section that must write after all. */
 export async function withStoreFileLock<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
+  noteCronFileLock();
   return await withFileLock(state.deps.storePath, fn);
 }
 
