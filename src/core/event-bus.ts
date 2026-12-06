@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { log } from '../logging/index.js';
 import type { EventPayloadMap } from './event-types.js';
+import { endHandlerMark, startHandlerMark } from './observability/bus-handler-memory.js';
 export type { EventPayloadMap } from './event-types.js';
 export { eventData } from './event-types.js';
 
@@ -513,12 +514,15 @@ export class EventBus {
 
       try {
         log.bus.debug('event delivered', { name, subscriber: subscriber.name, traceId: event.traceId });
+        // What the process grew while this handler's work ran (turn and task events only).
+        const mark = startHandlerMark(subscriber.name, name);
         const result = outside ? outside(() => subscriber.handler(event)) : subscriber.handler(event);
         // If handler returns a promise, catch async errors too
         if (result && typeof result.then === 'function') {
           result.then(
-            () => { noteBusSubscriberSuccess(subscriber.name, name); },
+            () => { endHandlerMark(mark); noteBusSubscriberSuccess(subscriber.name, name); },
             (err: unknown) => {
+              endHandlerMark(mark);
               noteBusSubscriberFailure(subscriber.name, name);
               log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}" (async)`, {
                 eventName: name,
@@ -532,6 +536,7 @@ export class EventBus {
             },
           );
         } else {
+          endHandlerMark(mark);
           // Sync handler that returned: the dispatch is already complete here.
           // (An async one is NOT — its success is the .then above; calling this
           // now would retire the card while the promise is still in flight.)

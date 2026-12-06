@@ -1,0 +1,86 @@
+/**
+ * The bus names what grew while a turn or task event's handler ran (bus-handler-memory.ts): the
+ * server's biggest memory jumps start right after a session's turn ends, and its CPU profile holds
+ * almost no samples of them (2026-12-06), so the handler rows are what the burst line can name.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { _setFootprintReaderForTesting } from '../../../src/core/observability/footprint.js'
+import {
+  MEASURED_EVENTS, _resetHandlerGrowthForTesting, recentHandlerGrowth,
+} from '../../../src/core/observability/bus-handler-memory.js'
+import { EventBus } from '../../../src/core/event-bus.js'
+
+const MB = 1048576
+let footprintMb = 1000
+let reads = 0
+let clock = 1_000_000
+
+beforeEach(() => {
+  footprintMb = 1000
+  reads = 0
+  clock = 1_000_000
+  _setFootprintReaderForTesting(() => { reads++; return footprintMb * MB })
+  _resetHandlerGrowthForTesting(() => clock)
+})
+afterEach(() => {
+  _setFootprintReaderForTesting(undefined)
+  _resetHandlerGrowthForTesting()
+})
+
+describe('memory grown while a bus handler ran', () => {
+  it('names an async handler of a turn event that grew, with its growth and time, and not a quiet one beside it', async () => {
+    const bus = new EventBus()
+    let release!: () => void
+    bus.subscribe('turn-end-work', () => new Promise<void>((resolve) => { release = resolve }), { global: true })
+    bus.subscribe('quiet', () => undefined, { global: true })
+    bus.emit('session:result', { sessionId: 's1' }, ['*'])
+    // The work grows the process by 700 MB and takes 900 ms before it settles.
+    footprintMb = 1700
+    clock += 900
+    release()
+    await new Promise((r) => setTimeout(r, 0))
+    const rows = recentHandlerGrowth()
+    expect(rows.map((r) => [r.subscriber, r.event, r.growMb, r.ms])).toEqual([['turn-end-work', 'session:result', 700, 900]])
+  })
+
+  it('a sync handler is measured too, and one that grew little and ran fast is not kept', () => {
+    const bus = new EventBus()
+    bus.subscribe('grows', () => { footprintMb += 120 }, { global: true })
+    bus.subscribe('small', () => { footprintMb += 10 }, { global: true })
+    bus.emit('task:phase-changed', { taskId: 't1' }, ['*'])
+    expect(recentHandlerGrowth().map((r) => [r.subscriber, r.growMb])).toEqual([['grows', 120]])
+  })
+
+  it('never reads the footprint for an event outside the measured set (the streaming deltas)', () => {
+    const bus = new EventBus()
+    bus.subscribe('any', () => undefined, { global: true })
+    for (let i = 0; i < 50; i++) bus.emit('session:text-delta', { delta: 'x' }, ['*'])
+    expect(reads).toBe(0)
+    expect(MEASURED_EVENTS.has('session:text-delta')).toBe(false)
+    // Every turn and task event the jumps follow is measured.
+    for (const name of ['session:result', 'session:ended', 'session:started', 'session:status-changed', 'task:updated', 'task:phase-changed']) {
+      expect(MEASURED_EVENTS.has(name), name).toBe(true)
+    }
+  })
+
+  it('keeps only the last half minute for the burst line, the most growth first', () => {
+    const bus = new EventBus()
+    let grow = 0
+    bus.subscribe('h', () => { footprintMb += grow }, { global: true })
+    grow = 200; bus.emit('task:updated', {}, ['*'])
+    clock += 31_000
+    grow = 80; bus.emit('task:updated', {}, ['*'])
+    grow = 400; bus.emit('session:ended', {}, ['*'])
+    expect(recentHandlerGrowth().map((r) => [r.event, r.growMb])).toEqual([['session:ended', 400], ['task:updated', 80]])
+  })
+
+  it('no footprint (Linux, a failed read): nothing is measured and nothing breaks', () => {
+    _setFootprintReaderForTesting(null)
+    const bus = new EventBus()
+    let ran = 0
+    bus.subscribe('h', () => { ran++ }, { global: true })
+    bus.emit('session:result', {}, ['*'])
+    expect(ran).toBe(1)
+    expect(recentHandlerGrowth()).toEqual([])
+  })
+})

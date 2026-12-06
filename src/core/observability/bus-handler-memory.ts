@@ -1,0 +1,94 @@
+/**
+ * How much the process grew while each handler of a turn-boundary event ran: the event bus reads
+ * the footprint when it hands such an event to a subscriber and again when that subscriber's work
+ * settles. The server's biggest memory jumps (0.5 to 2.4 GB within a second, 2026-12-06 on the
+ * Mac) start a second or two after a session's turn ends or starts, while its own CPU profile
+ * holds almost no samples of them, so the work that grew is named here instead: the `memory
+ * burst` line carries the handlers that settled in the last half minute with what grew while
+ * they ran, and one that grew a lot logs a line of its own.
+ *
+ * A delta counts everything the process allocated in that time, other work's too: a handler that
+ * ran across a jump shows it, and so may one beside it. Read the overlap, not one row.
+ *
+ * Only the events below are measured (about 20 microseconds a read, footprint.ts): the bus also
+ * carries tens of thousands of streaming deltas, which never reach a read. One emit hands an
+ * event to a score of subscribers in a row, so a reading is reused for READ_REUSE_MS: what a
+ * handler grows in under that is not worth a row.
+ */
+
+import { log } from '../../logging/index.js';
+import { physFootprintMb } from './footprint.js';
+import { registerBurstContext } from './memory-ledger.js';
+
+/** The events that end, start or move a turn or a task: what runs right before a jump. */
+export const MEASURED_EVENTS: ReadonlySet<string> = new Set([
+  'session:result', 'session:ended', 'session:started', 'session:status-changed',
+  'task:updated', 'task:phase-changed', 'task:created', 'board:changed',
+]);
+
+/** A handler that grew this much (MB), or ran this long (ms), is kept for the burst line. */
+const KEEP_MB = 50;
+const KEEP_MS = 500;
+/** A handler that grew this much logs a line of its own, at most once a minute. */
+const WARN_MB = 300;
+const WARN_EVERY_MS = 60_000;
+/** Kept rows: the newest only, for the burst line's last half minute. */
+const RING = 60;
+const RECENT_MS = 30_000;
+
+export interface HandlerGrowth { subscriber: string; event: string; at: number; ms: number; growMb: number; startMb: number }
+
+const ring: HandlerGrowth[] = [];
+const READ_REUSE_MS = 2;
+let lastRead: { at: number; mb: number | null } = { at: -Infinity, mb: null };
+let mono = (): number => performance.now();
+function footprintNow(): number | null {
+  const t = mono();
+  if (t - lastRead.at < READ_REUSE_MS) return lastRead.mb;
+  lastRead = { at: t, mb: physFootprintMb() };
+  return lastRead.mb;
+}
+let lastWarnAt = 0;
+let now = (): number => Date.now();
+
+/** A started measurement: null for an event that is not measured or a footprint that cannot be read. */
+export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number }
+
+export function startHandlerMark(subscriber: string, event: string): HandlerMark | null {
+  if (!MEASURED_EVENTS.has(event)) return null;
+  const startMb = footprintNow();
+  return startMb === null ? null : { subscriber, event, startedAt: now(), startMb };
+}
+
+export function endHandlerMark(mark: HandlerMark | null): void {
+  if (!mark) return;
+  const endMb = footprintNow();
+  if (endMb === null) return;
+  const at = now();
+  const row: HandlerGrowth = { subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb };
+  if (row.growMb < KEEP_MB && row.ms < KEEP_MS) return;
+  ring.push(row);
+  if (ring.length > RING) ring.shift();
+  if (row.growMb >= WARN_MB && at - lastWarnAt >= WARN_EVERY_MS) {
+    lastWarnAt = at;
+    log.obs.warn('memory grew while a bus handler ran', { ...row });
+  }
+}
+
+/** The kept rows of the last half minute, the most growth first: what the burst line carries. */
+export function recentHandlerGrowth(): HandlerGrowth[] {
+  const since = now() - RECENT_MS;
+  return ring.filter((r) => r.at >= since).sort((a, b) => b.growMb - a.growMb).slice(0, 8);
+}
+
+registerBurstContext('busHandlers', () => recentHandlerGrowth().map((r) => `${r.subscriber}<${r.event} +${r.growMb}MB ${r.ms}ms`));
+
+/** Tests only: a clock, an empty ring, and every footprint read fresh (no reuse). */
+export function _resetHandlerGrowthForTesting(clock?: () => number): void {
+  ring.length = 0;
+  lastWarnAt = 0;
+  lastRead = { at: -Infinity, mb: null };
+  now = clock ?? ((): number => Date.now());
+  let step = 0;
+  mono = clock ? (): number => (step += READ_REUSE_MS) : (): number => performance.now();
+}
