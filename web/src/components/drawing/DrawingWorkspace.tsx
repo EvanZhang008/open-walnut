@@ -487,8 +487,10 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
 
   const openFile = async (path: string) => {
     if (snap?.path === path) { setDrawerOpen(false); return; }
-    if (!(await canLeave())) return;
+    const mayLeave = await canLeave();
+    // Shut either way: a refusal's reason is drawn on the canvas, under the drawer.
     setDrawerOpen(false);
+    if (!mayLeave) return;
     // The composer's Draw keeps its draft's controller: it switches the draft to that file.
     setSource(sketchKey ? { kind: 'sketch', key: sketchKey, open: path } : { kind: 'file', path });
   };
@@ -499,8 +501,10 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
     setBusy('new');
     setNotice(null);
     try {
-      if (!(await canLeave()) || !mounted.current) return;
+      const mayLeave = await canLeave();
+      if (!mounted.current) return;
       setDrawerOpen(false);
+      if (!mayLeave) return;
       setSource({ kind: 'sketch', key: newKey, fresh: Date.now() });
     } finally {
       if (mounted.current) setBusy(null);

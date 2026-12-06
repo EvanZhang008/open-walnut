@@ -19,7 +19,7 @@ import Foundation
 /// pointed at another local port would carry the token to whatever app listens there (as
 /// HTMLFilePreview, which sets none there either).
 ///
-/// Pure, so unit tests pin each rule (PluginAppsPageTests).
+/// Pure (no file or network), so unit tests pin each rule (PluginAppsPageTests).
 enum PluginAppsPage {
     /// The launcher's address on the paired server, or nil when the base cannot take a path.
     static func launcherURL(base: URL) -> URL? {
@@ -71,16 +71,43 @@ enum PluginAppsPage {
         return scheme == "https" || scheme == "http"
     }
 
-    /// Where an App's export is kept for the share sheet: a folder of its own in the app's temp
-    /// directory, under the App's own file name with any path taken off.
-    static func downloadDestination(suggestedFilename: String, root: URL = FileManager.default.temporaryDirectory) -> URL {
+    /// The folder the page's exports go to (emptied each time the page opens: PluginAppsLoader).
+    static var exportsRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("plugin-app-exports", isDirectory: true)
+    }
+
+    /// Where an App's export is kept for the share sheet: a folder of its own under `root`, under
+    /// the App's own file name with any path taken off. The caller makes the folder.
+    static func downloadDestination(suggestedFilename: String, root: URL = exportsRoot) -> URL {
         let name = (suggestedFilename as NSString).lastPathComponent
             .replacingOccurrences(of: "/", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let folder = root.appendingPathComponent("plugin-app-exports", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         return folder.appendingPathComponent(name.isEmpty || name == "." || name == ".." ? "export" : name)
+    }
+
+    /// Where the page was, as a path and query of its server (`/popout?view=app&app=...`), so a
+    /// page drawn again (a route switch, a return from the background on Walnut Connect) opens
+    /// there and not on the list. nil for an address of another server or no address.
+    static func place(of page: URL?, base: URL) -> String? {
+        guard let page, isSameOrigin(page, as: base),
+              let components = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return nil }
+        let prefix = base.path.hasSuffix("/") ? String(base.path.dropLast()) : base.path
+        var path = components.percentEncodedPath
+        if !prefix.isEmpty, path.hasPrefix(prefix) { path = String(path.dropFirst(prefix.count)) }
+        guard path.hasPrefix("/") else { return nil }
+        return components.percentEncodedQuery.map { "\(path)?\($0)" } ?? path
+    }
+
+    /// `place` on another base (the address this phone uses now), or nil when it is no place.
+    static func url(of place: String, base: URL) -> URL? {
+        guard place.hasPrefix("/"), var components = URLComponents(url: base, resolvingAgainstBaseURL: false),
+              let placed = URLComponents(string: place) else { return nil }
+        let prefix = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.percentEncodedPath = prefix + placed.percentEncodedPath
+        components.percentEncodedQuery = placed.percentEncodedQuery
+        components.fragment = nil
+        return components.url
     }
 
     /// The user script that signs the page in, or nil when there is nothing to sign in with.

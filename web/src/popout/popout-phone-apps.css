@@ -46,6 +46,8 @@
   justify-content: center;
   /* The row's height: a finger's 44 px of words beside the tile, plus the key's own padding. */
   min-height: 44px;
+  /* A key keeps its words on one line (.btn); a name here wraps whole instead. */
+  white-space: normal;
   min-width: 0;
   flex: 1;
 }

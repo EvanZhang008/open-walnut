@@ -397,7 +397,8 @@
 
 /* A phone: the list is a drawer over the canvas, which keeps the whole width (DrawingWorkspace
    `phone`); a full screen workspace is fixed, so it holds the drawer too. */
-.drawing-workspace[data-files-drawer="true"] { position: relative; }
+/* isolation: the drawer's layer counts inside the workspace only, never against the page's own. */
+.drawing-workspace[data-files-drawer="true"] { position: relative; isolation: isolate; }
 .drawing-workspace[data-files-drawer="true"][data-fullscreen="true"] { position: fixed; }
 /* A tap beside the open drawer shuts it, as a phone's drawers do. */
 .drawing-workspace-drawer-scrim {

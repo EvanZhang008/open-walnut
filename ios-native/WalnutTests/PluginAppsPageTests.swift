@@ -79,8 +79,28 @@ final class PluginAppsPageTests: XCTestCase {
         let b = PluginAppsPage.downloadDestination(suggestedFilename: "../../etc/passwd", root: root)
         XCTAssertEqual(b.lastPathComponent, "passwd")
         XCTAssertTrue(b.standardizedFileURL.path.hasPrefix(root.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.deletingLastPathComponent().path), "the caller makes the folder")
         XCTAssertNotEqual(a.deletingLastPathComponent(), b.deletingLastPathComponent())
         XCTAssertEqual(PluginAppsPage.downloadDestination(suggestedFilename: "  ", root: root).lastPathComponent, "export")
+    }
+
+    func testAPageDrawnAgainOpensWhereItWasOnTheNewAddress() {
+        let lan = URL(string: "http://192.168.1.20:3456")!
+        let connect = URL(string: "http://127.0.0.1:52011")!
+        let page = URL(string: "http://192.168.1.20:3456/popout?view=app&app=walnut-drawing%3Amain")!
+        let place = PluginAppsPage.place(of: page, base: lan)
+        XCTAssertEqual(place, "/popout?view=app&app=walnut-drawing%3Amain")
+        XCTAssertEqual(PluginAppsPage.url(of: place!, base: connect)?.absoluteString,
+                       "http://127.0.0.1:52011/popout?view=app&app=walnut-drawing%3Amain")
+        // A page of another server is no place to come back to.
+        XCTAssertNil(PluginAppsPage.place(of: URL(string: "https://example.com/x"), base: lan))
+        XCTAssertNil(PluginAppsPage.place(of: nil, base: lan))
+        // A base with a path prefix keeps it on both sides.
+        let proxied = URL(string: "https://example.com/walnut")!
+        let p2 = PluginAppsPage.place(of: URL(string: "https://example.com/walnut/popout?view=phone-apps"), base: proxied)
+        XCTAssertEqual(p2, "/popout?view=phone-apps")
+        XCTAssertEqual(PluginAppsPage.url(of: p2!, base: proxied)?.absoluteString, "https://example.com/walnut/popout?view=phone-apps")
+        XCTAssertNil(PluginAppsPage.url(of: "relative", base: lan))
     }
 
     func testBarTitleDropsTheConsoleSuffix() {

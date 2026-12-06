@@ -1190,7 +1190,7 @@ Three things stay your choice. A modal `<dialog>` still makes the whole page ine
 
 The Walnut iPhone app opens plugin Apps too, with no phone code from you: Settings, Apps lists every App a plugin added to the Walnut the phone is paired with, and a tap opens it on the phone. The phone shows Walnut's own launcher page (`/popout?view=phone-apps`) in a web view signed in with the phone's device token, so your web module, your routes and your ops run as they do in the console, on the same data; Back returns to the list and Done closes it. A link out of Walnut opens in Safari. The row is behind the experiment `phone_plugin_apps` (Settings, Experimental) while it is new.
 
-Two things follow for an author. Your App is drawn about 390 px wide on a phone: lay it out to fit (the console's phone breakpoint is `(max-width: 768px)`), never scroll sideways, and give anything you press at least 44 px. And a phone has no keyboard shortcut and no hover: every action needs a control you can tap.
+Two things follow for an author. Your App is drawn about 390 px wide on a phone: lay it out to fit (the console's phone breakpoint is `(max-width: 768px)`), never scroll sideways, and give anything you press at least 44 px. And a phone has no keyboard shortcut and no hover: every action needs a control you can tap. A file your App offers for download (`<a download>`, a blob or data link) is saved on the phone and the bar offers to share it. Over Walnut Connect (the phone's own encrypted route, a port of the phone's 127.0.0.1) the page keeps no sign-in cookie, so an `<img src="/api/...">` or a plain link to an `/api` file does not load there: fetch it with `walnut.http.fetch`, which signs in with the token, and show it from a blob URL.
 
 ### Settings, CSS, and pages
 
