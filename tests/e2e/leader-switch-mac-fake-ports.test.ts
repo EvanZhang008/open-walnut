@@ -14,6 +14,7 @@
  * only after the Mac had dialed in). While it runs, every unix socket under the work dir and the fake Mac's folder is listed; each
  * must be under a place socket-room.ts (and mac-dial.ts planSockets) judges, and no longer than the longest it lists there: a new
  * socket deeper than that list fails here, the day it is added, not on the Mac.
+ * The fake Mac's agent runs under the stand-in of the Mac's sandbox (fake-mac-sandbox.ts), whose judgement must pass too.
  */
 import { describe, it } from 'vitest'
 import fs from 'node:fs'
@@ -83,6 +84,9 @@ describe('the fake Mac run: every port handed to the Mac is the plan\'s', () => 
       const uncovered = [...sockets].filter((p) => { const at = places.find(([dir]) => p.startsWith(dir)); return !at || Buffer.byteLength(p) > at[1] })
       expect(uncovered, `sockets outside the places socket-room.ts judges, or longer than its longest there (${places.map(([d, n]) => `${d} ${n}`).join('; ')})`).toEqual([])
       expect(fs.existsSync(work!), 'a passing run removes the work dir it picked, a failed one keeps it as evidence').toBe(/^\d+ check\(s\) FAILED/m.test(out))
+      // The fake Mac's sandbox stand-in (fake-mac-sandbox.ts): the Mac's C0 and C2 found none of the run's own processes refused
+      // (Mac run 312589: five forbidden-exec-sugid denials of the agent and B's daemon, from /bin/ps).
+      expect(out).toMatch(/^PASS {2}real-fake: the sandbox stand-in denied nothing to the run's own processes/m)
     } finally {
       fs.rmSync(base, { recursive: true, force: true })
       if (work) fs.rmSync(work, { recursive: true, force: true })

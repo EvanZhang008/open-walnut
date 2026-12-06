@@ -17,7 +17,7 @@ import { execFile, spawn } from 'node:child_process'
 import type { MachinePlace } from '../../src/core/leader/switch/settings.js'
 import { FAULT_OPS, tcpListeners } from './machine-ops-faults.js'
 import { launcherOps } from './launcher-ops.js'
-import { darwinProvider, listenersUnderRoot, platformProvider, startKeyOf, underRoot } from './mac-proc.js'
+import { darwinProvider, listenersUnderRoot, platformProvider, startKeyOf, underRoot, usesDarwinProvider } from './mac-proc.js'
 import { dialogShaped, kindOf, snapshotFromRows } from './mac-judge.js'
 import { tunnelCommand, type DialPlan, type TunnelOp } from './mac-dial.js'
 
@@ -35,7 +35,7 @@ async function stopKept(handle: string): Promise<void> { const k = kept.get(hand
 
 /** A process's start key (Linux: the start tick since boot, /proc/<pid>/stat field 22; macOS: its start second from ps), or null (gone, unreadable). */
 export function startTick(pid: number): number | null {
-  if (process.platform === 'darwin') return startKeyOf(pid, darwinProvider())
+  if (usesDarwinProvider()) return startKeyOf(pid, darwinProvider())
   try {
     const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
     const t = Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[19])
@@ -62,7 +62,7 @@ const alive = (pid: number): boolean => { if (!Number.isInteger(pid) || pid <= 1
 const agentRoot = (() => { const r = process.env.WALNUT_REHEARSAL_ROOT; if (!r) return null; try { return fs.realpathSync(r) } catch { return path.resolve(r) } })()
 const underAgentRoot = (pid: number): boolean => {
   if (!agentRoot) return true
-  if (process.platform === 'darwin') return underRoot(pid, agentRoot, darwinProvider())
+  if (usesDarwinProvider()) return underRoot(pid, agentRoot, darwinProvider())
   for (const f of ['cwd', 'exe']) { try { const t = fs.readlinkSync(`/proc/${pid}/${f}`); if (t === agentRoot || t.startsWith(agentRoot + '/')) return true } catch { /* gone or not ours */ } }
   return false
 }
@@ -386,7 +386,7 @@ export const OPS = {
    * rehearsal's processes open on this machine's network. Linux only (elsewhere none).
    */
   listenersUnder: (root: string): Array<{ pid: number; addr: string; cmd: string }> => {
-    if (process.platform === 'darwin') return listenersUnderRoot((() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })(), darwinProvider())
+    if (usesDarwinProvider()) return listenersUnderRoot((() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })(), darwinProvider())
     if (process.platform !== 'linux') return []
     // The resolved root: /proc gives a process's cwd and program resolved.
     const r = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()

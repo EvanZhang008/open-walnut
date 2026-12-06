@@ -37,6 +37,7 @@ import { shq, type ShResult, type Transport } from './transport.js'
 import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
+import { fakeMacDenials, fakeMacPrepare, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
 import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
@@ -167,6 +168,8 @@ export interface RealWorld extends RemoteWorld {
   updateBegan: () => string[]
   /** The fake transport only: this process's own reads and writes of B's files (none: every one goes through the agent). */
   localAccess: () => string[]
+  /** The fake Mac only, after stop: its sandbox stand-in's judgement (fake-mac-sandbox.ts), as the Mac's C2 is judged. */
+  sandboxChecks: () => Array<{ name: string; ok: boolean; detail: string }>
   /** The ports B's processes listened on, sampled every minute and at the stop: how many samples, and each one not on loopback. */
   listeners: () => { samples: number; seen: number; open: string[] }
   /** Every tunnel the run asked for that did not open (a port taken there or here). */
@@ -315,6 +318,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   let follower: NodeJS.Timeout | null = null
   let dialogWatcher: NodeJS.Timeout | null = null
   let cleanupOut = ''
+  const sandboxChecks: Array<{ name: string; ok: boolean; detail: string }> = []
   // After the stop: the production changes that end the run, and the files written there sorted by source.
   let procsAbort: string[] = []
   let written: Written | null = null
@@ -355,11 +359,14 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       guard?.stop()
       return
     }
+    // The fake Mac: C0 (the run's pids) while the root is there.
+    if (dialT?.inner) evidence('run-pids.txt', await fakeMacRunPids(dialT.inner, R).catch((err: Error) => `${err.message}\n`))
     // Every process of the rehearsal there, by pid, then the root.
     const c = await t.sh(script('cleanup.sh'), { args: [R, ...(opts.keepRoot ? ['--keep-root'] : [])], timeoutMs: 180_000 }).catch((err: Error) => ({ code: -1, out: '', err: err.message }))
     cleanupOut = `${c.out}${c.err ? `\n[stderr] ${c.err}` : ''}\n[exit ${c.code}]\n`
     evidence('cleanup.txt', cleanupOut)
     log(`cleanup on ${t.label}: exit ${c.code}`)
+    if (dialT?.inner) sandboxChecks.push(await fakeMacDenials(dialT.inner, R, evidence).catch((err: Error) => ({ name: 'real-fake: the sandbox stand-in denied nothing to the run\'s own processes', ok: false, detail: err.message })))
     const snap = () => t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).catch(() => null)
     const after = await snap()
     if (after && after.code === 0) later.push(after.out)
@@ -443,6 +450,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     // 5. The agent: B's hands there, every place of its env inside the root.
     const bDir = bMachineDir(R)
     const agentEnv = agentEnvFor(R, op)
+    // The fake Mac: its S5 (the sandbox stand-in, proved), and the agent reads processes the Mac's way (ps, lsof) under it.
+    if (dialT?.inner) { await fakeMacPrepare(dialT.inner, R, evidence); agentEnv.WALNUT_REHEARSAL_PROC = 'darwin' }
     const envWords = Object.entries(agentEnv).map(([k, v]) => shq(`${k}=${v}`)).join(' ')
     // The fake dial world starts its agent through the inner transport, with the dial arguments; on a Mac the operator starts it.
     let dialArgs = ''
@@ -452,7 +461,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       dialArgs = ` --dial 127.0.0.1:${dialT.o.plan.control} --token-file ${shq(`${R}/run/token`)}`
     }
     if (dialT) await dialT.listen()
-    const agentProc = t.spawn(`mkdir -p ${shq(bDir)} && cd ${shq(`${R}/code`)} && exec env -i ${envWords} ${shq(`${R}/bin/bun`)} scripts/leader-switch/machine-agent.ts${dialArgs}`)
+    const agentScript = `mkdir -p ${shq(bDir)} && cd ${shq(`${R}/code`)} && exec env -i ${envWords} ${shq(`${R}/bin/bun`)} scripts/leader-switch/machine-agent.ts${dialArgs}`
+    const agentProc = t.spawn(dialT?.inner ? fakeSandboxed(R, agentScript) : agentScript)
     const agentLog = fs.createWriteStream(path.join(opts.evidence, 'agent.log'), { flags: 'a' })
     agent = new AgentIO(t.label, agentProc, (s) => agentLog.write(`${new Date().toISOString()} ${s}\n`))
     const hello = await Promise.race([agent.hello, new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`no hello from the agent within ${(opts.dial?.waitMs ?? 120_000) / 1000} s`)), opts.dial?.waitMs ?? 120_000))])
@@ -617,7 +627,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       stop: stopThere,
     }
     const w = await buildRemoteWorld(root, opts, place)
-    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? judgeWritten(written, updateResult).unknown : ['(written-since did not run)']), updateBegan: () => (written ? judgeWritten(written, updateResult).updateBegan : []), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures], tunnelLog: () => ({ forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts] }), probes: () => [...probes] })
+    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, sandboxChecks: () => [...sandboxChecks], productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? judgeWritten(written, updateResult).unknown : ['(written-since did not run)']), updateBegan: () => (written ? judgeWritten(written, updateResult).updateBegan : []), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures], tunnelLog: () => ({ forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts] }), probes: () => [...probes] })
   } catch (err) {
     await stopThere()
     throw err

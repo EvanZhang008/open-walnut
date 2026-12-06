@@ -1,0 +1,62 @@
+/**
+ * The agent's process list on a Mac under the sandbox (scripts/leader-switch/mac-proc.ts darwinProvider), run here under the fake
+ * Mac's stand-in of it (real/fake-mac/sandbox.sh): `/bin/ps` is setuid root on macOS, and the sandbox refuses it
+ * (`forbidden-exec-sugid`, five of them in Mac run 312589). A refused ps must be an error, never an empty process list (an empty list
+ * made the run's recorded start keys null, so C0 followed none of its pids); the root's own copy of ps (WALNUT_PS_PROGRAM, made by
+ * prepare.sh) lists this account's processes under the same sandbox. Whether such a copy runs on macOS is the Mac's self test's.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+
+const REPO = path.resolve(import.meta.dirname, '../..')
+const FAKE = path.join(REPO, 'scripts/leader-switch/real/fake-mac')
+const canUnshare = (() => { try { execFileSync('unshare', ['-r', '-m', 'true'], { stdio: 'ignore' }); return fs.existsSync('/usr/bin/python3') && fs.existsSync('/bin/ps') } catch { return false } })()
+
+let base = ''
+let R = ''
+let K = ''
+beforeAll(() => {
+  if (!canUnshare) return
+  base = fs.mkdtempSync(path.join(os.tmpdir(), 'sugid-'))
+  R = path.join(base, 'root')
+  K = path.join(base, 'fake-kernel')
+  fs.mkdirSync(path.join(R, 'bin'), { recursive: true })
+  fs.symlinkSync(process.execPath, path.join(R, 'bin', 'bun'))
+  const out = execFileSync('sh', [path.join(FAKE, 'prepare.sh'), R, K], { encoding: 'utf8' })
+  expect(out).toMatch(/^prepare: all passed$/m)
+})
+afterAll(() => { if (base) fs.rmSync(base, { recursive: true, force: true }) })
+
+/** darwinProvider().list() in a bun under the stand-in: its row count and own row, or its error. */
+function listUnderStandIn(env: Record<string, string> = {}): { rows?: number; self?: boolean; error?: string } {
+  const code = `import { darwinProvider } from ${JSON.stringify(path.join(REPO, 'scripts/leader-switch/mac-proc.ts'))}
+try { const r = darwinProvider().list(); console.log(JSON.stringify({ rows: r.length, self: r.some((x) => x.pid === process.pid && x.uid === process.getuid()) })) }
+catch (e) { console.log(JSON.stringify({ error: String(e && e.message) })) }`
+  const r = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, process.execPath, '-e', code], { encoding: 'utf8', env: { ...process.env, ...env }, timeout: 60_000 })
+  return JSON.parse(r.stdout.trim().split('\n').pop() || '{}')
+}
+const sugidLines = () => fs.readFileSync(path.join(K, 'kernel.log'), 'utf8').split('\n').filter((l) => /Sandbox: bun\(\d+\) deny\(1\) forbidden-exec-sugid$/.test(l)).length
+
+describe.skipIf(!canUnshare)('mac-proc under the sandbox stand-in (a setuid ps is refused)', () => {
+  it('a refused /bin/ps is an error that names ps, never an empty list', () => {
+    const before = sugidLines()
+    const r = listUnderStandIn({ WALNUT_PS_PROGRAM: '' })
+    // The stand-in refused bun's exec of ps, as the Mac's kernel did for the agent (bun(37205) in run 312589).
+    expect(sugidLines()).toBeGreaterThan(before)
+    expect(r.rows, `the provider answered ${JSON.stringify(r)}`).toBeUndefined()
+    expect(r.error).toMatch(/\/bin\/ps/)
+  })
+  it('the root\'s copy of ps (WALNUT_PS_PROGRAM) lists this account\'s processes under the stand-in', () => {
+    fs.copyFileSync('/bin/ps', path.join(R, 'bin', 'ps'))
+    fs.chmodSync(path.join(R, 'bin', 'ps'), 0o755)
+    const before = sugidLines()
+    const r = listUnderStandIn({ WALNUT_PS_PROGRAM: path.join(R, 'bin', 'ps') })
+    expect(r.error).toBeUndefined()
+    expect(r.rows).toBeGreaterThan(1)
+    expect(r.self).toBe(true)
+    expect(sugidLines()).toBe(before)
+  })
+})

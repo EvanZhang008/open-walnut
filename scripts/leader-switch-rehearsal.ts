@@ -370,6 +370,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       if (!host) {
         const hits = world.localAccess()
         print({ name: 'real-fake: the driver never read or wrote a file of B itself (each one through the agent, as over ssh)', ok: hits.length === 0, detail: hits.length ? hits.slice(0, 3).join(' | ') : 'none' })
+        for (const c of world.sandboxChecks()) print(c)
       }
       const l = world.listeners()
       // At least B's daemon and its host replica (w-b's door) were seen listening: a sampler that saw nothing proves nothing.

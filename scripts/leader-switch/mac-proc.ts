@@ -139,7 +139,12 @@ export function linuxProvider(): ProcProvider {
   }
 }
 
-export const platformProvider = (): ProcProvider => (process.platform === 'darwin' ? darwinProvider() : linuxProvider())
+/**
+ * Does this process read processes the macOS way (ps and lsof): on a Mac, and in the fake Mac's agent (`WALNUT_REHEARSAL_PROC=darwin`,
+ * fake-mac-sandbox.ts), which runs the Mac's code path on Linux (procps ps and lsof take the same flags) under the sandbox stand-in.
+ */
+export const usesDarwinProvider = (): boolean => process.platform === 'darwin' || process.env.WALNUT_REHEARSAL_PROC === 'darwin'
+export const platformProvider = (): ProcProvider => (usesDarwinProvider() ? darwinProvider() : linuxProvider())
 
 /** One process's start key on this machine, or null (gone, unreadable). */
 export function startKeyOf(pid: number, p: ProcProvider = platformProvider()): number | null {

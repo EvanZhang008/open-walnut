@@ -1,0 +1,76 @@
+#!/bin/sh
+# The fake Mac's step S5 (rehearsal (b) with B on this Linux computer, `--real-dial-fake`; real/mac/prepare.sh is the Mac's):
+# make the sandbox stand-in (sandbox.sh) and prove it before the agent starts under it.
+#
+#   sh prepare.sh <root> <kernel dir>
+#
+# <kernel dir> lies beside the root (the root is removed at the cleanup, the stand-in's log is read after it, as the Mac's
+# unified log is). It holds the stubs, the list of paths they cover, the stand-in of the Mac's `log show` (bin/log, for
+# real/mac/sandbox-denials.sh), the stand-in kernel log, and `marker`, the run's window start (C2 reads from its time).
+# Prints `prepare: ...` and `selftest: PASS|FAIL <name>` lines (fake-mac-sandbox.ts FAKE_SELFTEST_CHECKS); exit 0 only when all passed.
+set -u
+R=${1:-}
+K=${2:-}
+case "$R" in /*/*) ;; *) echo "prepare: refusing root '$R'"; exit 2 ;; esac
+case "$K" in /*/*) ;; *) echo "prepare: refusing kernel dir '$K'"; exit 2 ;; esac
+case "$R$K" in *"'"*|*'"'*|*'\'*) echo "prepare: refusing a path with a quote or backslash"; exit 2 ;; esac
+[ -x "$R/bin/bun" ] || { echo "prepare: no $R/bin/bun (staging comes first)"; exit 2; }
+DIR=$(cd "$(dirname "$0")" && pwd -P)
+fail=0
+ok() { echo "selftest: PASS $1"; }
+no() { echo "selftest: FAIL $1"; fail=1; }
+mkdir -p "$K/bin" "$R/decoy/bin" || exit 1
+: > "$K/kernel.log"
+: > "$K/sugid-detail.log"
+touch "$K/marker"
+
+# The stub of a program macOS has setuid or setgid: one line in the Mac's compact log format, caller's name and pid (the Mac
+# names the process that asked for the exec), and what was asked for (the Mac's line names no program: this file does).
+cat > "$K/stub" <<STUB
+#!/bin/sh
+# fake Mac: a program that is setuid or setgid on macOS, refused under the sandbox stand-in (sandbox.sh)
+now=\$(date '+%Y-%m-%d %H:%M:%S.%3N')
+c=\$(cat /proc/\$PPID/comm 2>/dev/null || echo '?')
+printf '%s E  kernel[0:0] (Sandbox) Sandbox: %s(%s) deny(1) forbidden-exec-sugid\n' "\$now" "\$c" "\$PPID" >> '$K/kernel.log'
+a=\$(tr '\000' ' ' < /proc/\$PPID/cmdline 2>/dev/null | cut -c1-200)
+printf '%s %s(%s) exec %s %s; caller: %s\n' "\$now" "\$c" "\$PPID" "\$0" "\$*" "\$a" >> '$K/sugid-detail.log'
+exit 126
+STUB
+cat > "$K/decoy-stub" <<STUB
+#!/bin/sh
+# fake Mac: the self test's decoy program, refused as the profile refuses it (process-exec), in the Mac's log format
+now=\$(date '+%Y-%m-%d %H:%M:%S.%3N')
+c=\$(cat /proc/\$PPID/comm 2>/dev/null || echo '?')
+printf '%s E  kernel[0:0] (Sandbox) Sandbox: %s(%s) deny(1) process-exec* %s\n' "\$now" "\$c" "\$PPID" '$R/decoy/bin/tool' >> '$K/kernel.log'
+exit 126
+STUB
+cat > "$K/bin/log" <<STUB
+#!/bin/sh
+# fake Mac: \`log show --start "<Y-m-d H:M:S>" --style compact --predicate ...\` over the stand-in kernel log
+[ "\${1:-}" = show ] || { echo "log (fake Mac): only show" >&2; exit 64; }
+shift; s=
+while [ \$# -gt 0 ]; do case \$1 in --start) s=\$2; shift ;; esac; shift; done
+echo 'Timestamp               Ty Process[PID:TID]'
+awk -v s="\$s" 'substr(\$0, 1, 19) >= s' '$K/kernel.log'
+STUB
+chmod 755 "$K/stub" "$K/decoy-stub" "$K/bin/log"
+printf '#!/bin/sh\necho ran\n' > "$R/decoy/bin/tool"; chmod 755 "$R/decoy/bin/tool"
+echo "$R/decoy/bin/tool" > "$K/decoy-target"
+
+# The programs macOS has setuid or setgid (its /bin, /usr/bin, /usr/sbin, /usr/libexec; real/mac/prepare.sh prints the Mac's own
+# list), wherever this computer has one of the same name, each by its real path (a bind mount covers every name of a file).
+: > "$K/stubbed.all"
+for n in ps top at atq atrm batch crontab login newgrp quota su sudo traceroute traceroute6 wall write postdrop postqueue authopen security_authtrampoline; do
+  for d in /bin /sbin /usr/bin /usr/sbin /usr/libexec; do [ -f "$d/$n" ] && readlink -f "$d/$n" >> "$K/stubbed.all"; done
+done
+sort -u "$K/stubbed.all" > "$K/stubbed"; rm -f "$K/stubbed.all"
+echo "prepare: stubbed $(tr '\n' ' ' < "$K/stubbed")"
+
+SBX() { sh "$DIR/sandbox.sh" "$K" "$@"; }
+sugid() { grep -c 'forbidden-exec-sugid' "$K/kernel.log"; }
+if [ "$(SBX /usr/bin/id -u 2>/dev/null)" = "$(id -u)" ]; then ok "the stand-in runs the program as this account"; else no "the stand-in runs the program as this account"; fi
+before=$(sugid)
+if [ -n "$(/bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ -z "$(SBX /bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ "$(sugid)" -gt "$before" ]; then ok "/bin/ps is denied under the sandbox"; else no "/bin/ps is denied under the sandbox"; fi
+if SBX "$R/bin/bun" -e "require('child_process').spawnSync('$R/decoy/bin/tool')" >/dev/null 2>&1 && grep -q "process-exec\\* $R/decoy/bin/tool" "$K/kernel.log"; then ok "the stand-in log holds the decoy program's denial"; else no "the stand-in log holds the decoy program's denial"; fi
+[ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
+exit $fail
