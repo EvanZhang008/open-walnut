@@ -81,6 +81,8 @@ export interface OrgThread {
   was?: string[];
   /** threads_card_stream: how many turn ends of each of the node's sessions had their card lines written (core/org/turn-cards-read.ts). */
   cards_read?: Record<string, number>;
+  /** threads_card_stream: his messages still waiting in each session's queue, by session (core/org/turn-queued.ts): the live words answer none of them. */
+  queued?: Record<string, string[]>;
   follows?: string;
   createdAt: string;
   updatedAt: string;

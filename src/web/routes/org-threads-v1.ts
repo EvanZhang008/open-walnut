@@ -89,6 +89,7 @@ import { ACK_ANSWERS_MAX, ackAtValid, parseAckAnswers } from '../../core/org/thr
 import { withoutFullTold } from '../../core/org/card-full-told.js'
 import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
+import { queuedOnThreads } from '../../core/org/turn-queued.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -354,6 +355,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const parents = await layerParents(mine)
   // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
   const cardsRead = cardStreamNow() ? turnCardsRead(task.id) : undefined
+  // threads_card_stream: his messages still waiting in each session's queue, so the live words go to the one the turn took (org/turn-queued.ts).
+  const queued = cardStreamNow() ? await queuedOnThreads(threads, [task.session_id, ...Object.keys(cardsRead ?? {}).reverse()]) : undefined
   const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
@@ -365,6 +368,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
       counted: forHim.has(t),
       ...fieldsOf(t),
       ...(cardsRead ? { cards_read: cardsRead } : {}),
+      ...(queued?.has(t.id) ? { queued: queued.get(t.id) } : {}),
     })),
     // `lines=1`: a task's own lines, each a thread of its own (org/line-threads.ts), after the
     // stored ones and outside `limit`. Only a client that renders them asks (an older one would

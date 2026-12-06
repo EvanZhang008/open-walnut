@@ -25,7 +25,8 @@
  * longer have; never under automation, and a failed write shows him nothing.
  * The words being written (threads_card_stream, `live`: card-stream.ts) go in the answer slot of the
  * box of the message they answer (card-stream-model.ts answeredByLive), else in a box of their own at
- * the end, with that message of his when no box draws it. Only that slot reads the words, so a delta
+ * the end, with that message of his when no box draws it; his later messages still waiting in the
+ * queue are drawn in a waiting box after it (liveSlotOf `split`). Only that slot reads the words, so a delta
  * redraws it alone; once the stored card takes their place (storedTookOver) the same box draws the
  * stored answer in the same commit.
  */
@@ -235,7 +236,8 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
       )}
       <ol className="org-thread-boxes">
         {boxes.decision && row(boxes.decision, false, { choices })}
-        {open.map((b, i) => row(b, false, { lead: besideItsLead(open, i) }))}
+        {/* A waiting box whose earlier message the words answer is drawn as its two boxes (liveSlotOf `split`). */}
+        {open.map((b, i) => (slot?.box && slot.split?.of === b ? [row(slot.box), row(slot.split.rest)] : row(b, false, { lead: besideItsLead(open, i) })))}
         {ownLive && <CardBoxRow key={ownLive.key} b={ownLive} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={false} chatSid={chatSid} live={live} />}
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row

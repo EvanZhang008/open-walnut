@@ -1518,7 +1518,8 @@ export interface VaultChangedEvent {
 export interface OrgThreadsChangedEvent {
   taskId: string;
   /** `cards-read`: a turn end of the node's session wrote its card lines (org/turn-cards-read.ts), whatever they changed. */
-  kind: 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read';
+  /** `queue`: a row of a session's queue was taken or left it, and a thread has his message still unanswered (org/turn-queued.ts). */
+  kind: 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read' | 'queue';
   threadId?: string;
   /** kind `below`: the task below whose thread changed, listed on this node (org/thread-reply.ts). */
   owner?: string;

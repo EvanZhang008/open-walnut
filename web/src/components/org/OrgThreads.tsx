@@ -288,7 +288,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const live = liveNow && !closed ? liveNow : null;
   // Boxed: the words go in the box of his message they answer, or a box of their own (thread-card-boxes.tsx).
   const liveWriting = live ? live.writing : null;
-  const boxLive = useMemo(() => (boxed && liveWriting !== null ? { writing: liveWriting, ...(liveSid ? { sid: liveSid } : {}), his: answeredByLive(t)?.m ?? null } : null), [boxed, liveWriting, liveSid, t]);
+  const boxLive = useMemo(() => (boxed && liveWriting !== null ? { writing: liveWriting, ...(liveSid ? { sid: liveSid } : {}), his: answeredByLive(t, liveSid)?.m ?? null } : null), [boxed, liveWriting, liveSid, t]);
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;

@@ -198,7 +198,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
  */
 export function ThreadReplyLive({ t, sid, drawn, state }: { t: OrgThread; sid?: string; drawn: ReadonlySet<string>; state: OrgThreadsState }) {
   const live = useLiveWords(t);
-  const his = answeredByLive(t);
+  const his = answeredByLive(t, sid);
   if (!live) return null;
   return (
     <ol className="org-thread-entries" data-testid="org-thread-live-entries">

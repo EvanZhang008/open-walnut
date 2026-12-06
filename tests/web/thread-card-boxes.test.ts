@@ -300,6 +300,43 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     expect(liveSlotOf(open, open, his).box).toMatchObject({ key: 'tm-0000000000l1', kind: 'holding' })
   })
 
+  // 2026-12-06: his second question on the card waits in the queue while the turn answers the first
+  // (core/org/turn-queued.ts `queued`). Both wait in one box; the words answer the first only.
+  it('his later question still queued: the box is split, the words under the first, the second waiting after it, keyed as the stored answer leaves them', () => {
+    const SID = 'sess-live-1'
+    const q1 = msg('tm-0000000000q1', 6, 'How many seed trays for the frames?')
+    const q2 = msg('tm-0000000000q2', 2, 'And which compost goes in them?')
+    const t = { state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { queued: Record<string, string[]> }
+    const { open } = boxes(t)
+    expect(open.map((b) => [b.key, b.kind, b.messages.map((m) => m.id)])).toEqual([[q1.id, 'waiting', [q1.id, q2.id]]])
+    const his = answeredByLive(t as never, SID)!.m as M
+    expect(his.id).toBe(q1.id)
+    const slot = liveSlotOf(open, open, his)
+    expect(slot.box).toMatchObject({ key: q1.id, ackId: q1.id, kind: 'waiting', messages: [q1] })
+    expect(slot.own).toBeNull()
+    expect(slot.box && 'split' in slot ? slot.split : null).toMatchObject({ of: open[0], rest: { key: q2.id, ackId: q2.id, kind: 'waiting', messages: [q2], ack: null } })
+    // The stored answer leaves the same two keys: the answer in the box keyed by the first, the second
+    // in a waiting box keyed by itself (behind Earlier until the next turn takes it: the card's own rule).
+    const after = boxes({ ...t, messages: [{ ...q1, answer: { text: 'Twelve trays.', at: at(1), part: true } } as M, q2] })
+    expect(after.open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'answer']])
+    expect([...after.open, ...after.earlier].map((b) => [b.key, b.kind])).toContainEqual([q2.id, 'waiting'])
+    // The newest still the one (today's rule, or the server says nothing waits): no split.
+    const whole = liveSlotOf(open, open, answeredByLive(t as never)!.m as M)
+    expect(whole).toEqual({ box: open[0], own: null })
+  })
+
+  it('his first question on holding words, his second still queued: the words in the first\'s holding box, never the second\'s box', () => {
+    const SID = 'sess-live-1'
+    const q1 = msg('tm-0000000000h1', 8, 'Do we have a saw for the old trees?', { text: HOLD, minAgo: 7, interim: true })
+    const q2 = msg('tm-0000000000h2', 3, 'And is the ladder long enough?')
+    const t = { state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { queued: Record<string, string[]> }
+    const { open } = boxes(t)
+    expect(open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'holding'], [q2.id, 'waiting']])
+    expect(liveSlotOf(open, open, answeredByLive(t as never, SID)!.m as M).box).toMatchObject({ key: q1.id, kind: 'holding' })
+    // Today's rule picked the newest: the second question's box.
+    expect(liveSlotOf(open, open, answeredByLive(t as never)!.m as M).box).toMatchObject({ key: q2.id, kind: 'waiting' })
+  })
+
   it('no message of his waits: a box of their own, with no bubble', () => {
     const t: T = { state: 'answered', messages: [msg('tm-0000000000l2', 10, 'Is the gate primed?', { text: 'Yes.', minAgo: 9 })] }
     const { open } = boxes(t)

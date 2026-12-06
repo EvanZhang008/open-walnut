@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
+import { liveSlotOf } from '../../web/src/components/org/thread-card-boxes-model'
 import { neverReadBlocks } from '../../web/src/stream/render-filter'
 import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
@@ -184,6 +185,40 @@ describe('his message the words answer', () => {
     ] })
     expect(answeredByLive(t)).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
     expect(answeredByLive(thread(A, { messages: [{ id: 'tm-1', at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty.', at: at(2) } }] }))).toBeNull()
+  })
+
+  // 2026-12-06: his second question on the thread still waits in the queue while the turn answers
+  // the first. The server says which of his messages still wait (`queued`, core/org/turn-queued.ts).
+  const SID = 'sess-live-1'
+  const ask = (id: string, min: number, answered = false) => ({ id, at: at(min), text: `Question ${id}`, via: 'chat' as const, ...(answered ? { answer: { text: 'Done.', at: at(min + 1) } } : {}) })
+
+  it('two unanswered, the first taken: the words answer the first, never the one still waiting', () => {
+    const t = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)], queued: { [SID]: ['tm-2'] } })
+    expect(answeredByLive(t, SID)).toMatchObject({ m: { id: 'tm-1' }, n: 1 })
+    // Another session's queue says nothing of this one's turn.
+    expect(answeredByLive(t, 'sess-other')).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
+  })
+
+  it('three, the second taken: the second, whether the first was answered or not', () => {
+    const one = thread(A, { messages: [ask('tm-1', 1, true), ask('tm-2', 3), ask('tm-3', 5)], queued: { [SID]: ['tm-3'] } })
+    expect(answeredByLive(one, SID)).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
+    const none = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3), ask('tm-3', 5)], queued: { [SID]: ['tm-3'] } })
+    expect(answeredByLive(none, SID)).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
+  })
+
+  it('none taken yet: no message of his is the one, and the words go in a box of their own', () => {
+    const both = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)], queued: { [SID]: ['tm-1', 'tm-2'] } })
+    expect(answeredByLive(both, SID)).toBeNull()
+    // The earlier one answered, the newer still waiting: not the newer's box either.
+    const after = thread(A, { messages: [ask('tm-1', 1, true), ask('tm-2', 3)], queued: { [SID]: ['tm-2'] } })
+    expect(answeredByLive(after, SID)).toBeNull()
+    // What the boxed card draws then: a box of their own, under no message of his.
+    const boxes = [{ key: 'tm-2', kind: 'waiting' as const, messages: [ask('tm-2', 3)] }]
+    expect(liveSlotOf(boxes as never, boxes as never, answeredByLive(after, SID)?.m)).toEqual({ box: null, own: { key: 'live', messages: [] } })
+  })
+
+  it('a server that does not say (no `queued`): the older rule, the newest with no answer', () => {
+    expect(answeredByLive(thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)] }), SID)).toMatchObject({ m: { id: 'tm-2' } })
   })
 })
 

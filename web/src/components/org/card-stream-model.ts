@@ -156,11 +156,18 @@ export function nextLiftAt(s: LiftState): number | null {
   return ats.length ? Math.min(...ats) + LIFT_READ_MS : null;
 }
 
-/** His message the words answer: the newest of his on the thread with no answer, or only holding words. Pure. */
-export function answeredByLive(t: Pick<OrgThread, 'messages'>): { m: OrgThread['messages'][number]; n: number } | null {
+/**
+ * His message the words of session `sid` answer: the newest of his on the thread with no answer, or
+ * only holding words, that the session's queue does not still hold (`queued`, the server's word:
+ * core/org/turn-queued.ts). A message still waiting behind the turn is never the one it answers; when
+ * every unanswered one waits, none is, and the words go in a box of their own (liveSlotOf). A server
+ * that does not say (no `queued`) leaves the older rule: the newest with no answer. Pure.
+ */
+export function answeredByLive(t: Pick<OrgThread, 'messages' | 'queued'>, sid?: string): { m: OrgThread['messages'][number]; n: number } | null {
+  const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
   for (let i = t.messages.length - 1; i >= 0; i--) {
     const m = t.messages[i];
-    if (m.via === 'letter') continue;
+    if (m.via === 'letter' || waiting.has(m.id)) continue;
     if (!m.answer || isInterim(m)) return { m, n: i + 1 };
     return null;
   }

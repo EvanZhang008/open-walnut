@@ -1847,7 +1847,14 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   `cards_read` (additive, 2026-12-05): `{ <session id>: n }`, how many turn ends of the node's
   sessions had their card lines written since the server started (`src/core/org/turn-cards-read.ts`):
   the web's live card keeps a thread's words after a turn until its stored answer changes or this
-  count moves. A client that does not stream ignores it. `shown_count` counts the `counted` ones
+  count moves. A client that does not stream ignores it. A thread with a message of his still
+  waiting in a session's queue also carries `queued` (additive, 2026-12-06): `{ <session id>:
+  [message id, ...] }`, the messages that session's running turn has not taken
+  (`src/core/org/turn-queued.ts`, the per-message fence of `src/core/org/reply-queued.ts`; unsure
+  counts as waiting). A live card puts the words being written under the newest unanswered message
+  NOT listed for its session, and under none when every one is listed; no field means nothing is
+  known to wait (an older server reads the same). A row queued, taken or gone announces
+  `org-threads:changed` kind `queue`, so the list is read again while the turn runs. `shown_count` counts the `counted` ones
   (`user_status.threads.shown` counts the same), so a client that reads part of the list still
   draws the number its header shows. A listed thread that is not counted (pinned or overdue in the
   node's hands, a task's thread below while his reply travels to it) never lights a count up. A client reads the open ones

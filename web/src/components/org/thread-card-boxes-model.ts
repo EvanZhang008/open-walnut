@@ -300,10 +300,24 @@ export function cardAckKept(boxed: boolean, b: Pick<CardBoxes, 'decision' | 'ope
  * or only holding words), else a box of their own at the end, holding that message only when no box
  * on screen (`shown`) draws it, so it is never drawn twice. Either way the row keeps its key when the
  * stored answer takes the words' place (a box of their own is keyed by his message, as the answer's
- * box will be), so the same row draws it. Pure.
+ * box will be), so the same row draws it.
+ *
+ * His messages after the last answer wait in one box. When the words answer one of them that is not
+ * the last (the later ones still wait in the queue: core/org/turn-queued.ts), that box is drawn split
+ * (`split`): the words in the box of his messages up to that one (`box`, the box's own key), and his
+ * later ones in a waiting box after it (`split.rest`, keyed by its first message): the boxes the
+ * stored answer leaves, so nothing moves when it takes the words' place. `split.of` is the box drawn
+ * in their place. Pure.
  */
-export function liveSlotOf<M extends ViewMessage>(open: readonly CardBox<M>[], shown: readonly CardBox<M>[], his: M | null | undefined): { box: CardBox<M>; own: null } | { box: null; own: { key: string; messages: M[] } } {
+export function liveSlotOf<M extends ViewMessage>(open: readonly CardBox<M>[], shown: readonly CardBox<M>[], his: M | null | undefined): { box: CardBox<M>; own: null; split?: { of: CardBox<M>; rest: CardBox<M> } } | { box: null; own: { key: string; messages: M[] } } {
   const box = his ? open.find((b) => (b.kind === 'waiting' || b.kind === 'holding') && b.messages.some((m) => m.id === his.id)) : undefined;
+  const cut = box && box.kind === 'waiting' ? box.messages.findIndex((m) => m.id === his!.id) + 1 : 0;
+  if (box && cut > 0 && cut < box.messages.length) {
+    const head = box.messages.slice(0, cut);
+    const tail = box.messages.slice(cut);
+    const rest: CardBox<M> = { key: tail[0]!.id, ackId: tail[tail.length - 1]!.id, kind: 'waiting', messages: tail, at: tail[0]!.at, asked: tail[0]!.at, ack: null };
+    return { box: { ...box, ackId: head[head.length - 1]!.id, messages: head }, own: null, split: { of: box, rest } };
+  }
   if (box) return { box, own: null };
   const alone = !!his && !shown.some((b) => b.messages.some((m) => m.id === his.id));
   return { box: null, own: alone ? { key: his.id, messages: [his] } : { key: 'live', messages: [] } };
