@@ -170,7 +170,7 @@ export async function tellHeldAsker(t: HeldTell): Promise<boolean> {
 }
 
 /** The session that asked, else the task's own live session; none for a closed task. */
-async function targetSession(rec: Pick<ApprovalRecord, 'requester'>): Promise<{ sessionId: string; taskId?: string } | null> {
+export async function targetSession(rec: Pick<ApprovalRecord, 'requester'>): Promise<{ sessionId: string; taskId?: string } | null> {
   const { getSessionByClaudeId, getSessionsForTask } = await import('../session-tracker.js')
   const sid = rec.requester.sessionId
   const own = sid ? await getSessionByClaudeId(sid).catch(() => null) : null

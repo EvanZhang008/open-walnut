@@ -868,6 +868,7 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     throw new h.BrowserError('This browser\'s Walnut extension is older than the sign-in hand-off: ask the person in your chat to sign in on that tab themselves and to tell you when they are done (or to update the extension).', 409, 'old_extension')
   }
   const si = await import('../../core/browser-control/sign-in-ask.js')
+  const late = await import('../../core/browser-control/sign-in-late.js')
   const w = await import('../../core/browser-control/where-words.js')
   const id = typeof b.request === 'string' ? b.request.slice(0, 100) : ''
   let a = id ? si.getAsk(id) : undefined
@@ -892,17 +893,30 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
   const hold = Math.max(0, Math.min(25_000, Number(b.wait_ms) || 0, at.left - 5000))
   const now = await si.waitSignIn(a.id, hold) ?? a
   lastTab.set(at.owner, { device: at.device, tab: at.tab })
+  const facts = h.viewOf(at.owner).tabs.find((t) => t.device === at.device && t.tab === at.tab)
   if (now.end) {
-    const facts = h.viewOf(at.owner).tabs.find((t) => t.device === at.device && t.tab === at.tab)
-    return { browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}) }
+    // Read here by the agent itself: its task is not told a second time (sign-in-ring.ts tellUnheard).
+    si.markHeard(now.id)
+    // `ready`: the person said yes after the page stopped waiting; the step is done again (sign-in-late.ts).
+    return {
+      browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}),
+      ...(now.end.why === 'ready' ? { ready: true, note: late.readyNote({ site: now.site ?? now.page }) } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}),
+    }
   }
-  // Whether the person got Walnut's notification (sign-in-ring.ts): never said when it was not sent.
-  const told = now.rung ? 'Walnut asked them (a notification, and Take over in the task\'s Browser view)' : 'the task\'s Browser view asks them (Take over); Walnut sent no notification this time, so tell them in your chat'
+  // Where the person was really asked (sign-in-ring.ts): never a notification that was not sent, and the button by its name.
+  const said = { rung: now.rung === true, quiet: now.quiet === true, driving: facts?.driving === true }
+  const lapsed = now.kind === 'passkey' && !!now.lapsed && !said.driving
   res.status(202).json({
-    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, rung: now.rung === true, ...(now.site ? { site: now.site } : {}), ...(now.kind ? { kind: now.kind } : {}),
-    error: now.kind === 'passkey'
-      ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: ${told}, and the passkey prompt shows once they take it over`
-      : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: ${told}; then they sign in and press Done`,
+    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, rung: said.rung, ...(said.quiet ? { quiet: true } : {}), ...(said.driving ? { driving: true } : {}), ...(lapsed ? { lapsed: true } : {}),
+    ...(now.site ? { site: now.site } : {}), ...(now.kind ? { kind: now.kind } : {}),
+    // Open until they answer, and their answer is told to the task when no call waits (sign-in-ring.ts tellIfUnheard): a command that gave up says so.
+    untilBack: true, expiresAt: new Date(now.at + si.ASK_MS).toISOString(),
+    how: late.howToAct({ ...said, lapsed }),
+    error: lapsed
+      ? late.lapsedNote(now.site ?? now.page, said)
+      : now.kind === 'passkey'
+        ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: ${late.whereAsked(said)}. The passkey prompt shows once they have the tab`
+        : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: ${late.whereAsked(said)}. Then they sign in and press Done`,
   })
   return undefined
 }

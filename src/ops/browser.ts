@@ -64,14 +64,28 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
       }
     }
     if (body.code === 'sign_in_waiting') {
-      // `rung: false`: Walnut sent the person no notification this time (sign-in-ring.ts), so none is named.
-      const where = body.rung === false ? 'in the Browser view of this task' : 'on Walnut\'s notification, or in the Browser view of this task'
+      // `how`: what the person presses, by the words on their screen (sign-in-late.ts howToAct): a card's
+      // Approve where Walnut made one, Take over in the Browser view where it did not. Never a
+      // notification that was not sent (`rung: false`, or `quiet`: their Focus held it).
+      const how = typeof body.how === 'string' && body.how
+        ? body.how
+        : `press Take over ${body.rung === false ? 'in the Browser view of this task' : 'on Walnut\'s card, or in the Browser view of this task'}`
+      const again = `call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000`
+      // Their answer is told to this task when no call waits on it (sign-in-ring.ts): no polling of the page meanwhile.
+      const orEnd = `If it still waits after a few calls, ${OWN_WAIT_TURN_END}: the ask stays open, and Walnut tells this task their answer. Do not poll the page meanwhile.`
+      // The page stopped waiting for their passkey: they say when they are ready, then the step is done again.
+      if (body.lapsed === true) {
+        return {
+          outcome: String(body.error ?? 'The page stopped waiting for the person\'s passkey.'),
+          next: `Tell the person in one line that the page stopped waiting for their passkey and to ${how}. Then ${again} until it answers ready (or done), and on ready do the passkey step again. ${orEnd}`,
+        }
+      }
       return {
         outcome: String(body.error ?? 'Waiting for the person to sign in themselves.'),
         // A passkey shows only once they have the tab (passkey-ask.ts): never "press Touch ID" before that.
         next: `${body.kind === 'passkey'
-          ? `Tell the person in one line which site needs their passkey and that Take over (${where}) brings its prompt up; do not tell them to press Touch ID before they have taken the tab over.`
-          : `Tell the person in one line what to sign in to and that Take over (${where}) brings the tab up.`} Then call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000 until it answers done.`,
+          ? `Tell the person in one line which site needs their passkey and to ${how}; do not tell them to press Touch ID before they have the tab.`
+          : `Tell the person in one line what to sign in to and to ${how}.`} Then ${again} until it answers done. ${orEnd}`,
       }
     }
     if (body.code === 'fresh_sign_in_needs_ok') {
@@ -172,7 +186,10 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
       ? { outcome: `Finished: ${(body.finished as { filename?: string }).filename ?? '?'}.`, next: 'Read the file at that path if it is on this machine.' }
       : { outcome: `${(body.downloads as unknown[] | undefined)?.length ?? 0} download(s) of this task.`, next: 'downloads with wait to wait for the next one to finish.' }
     case 'fill_login': return { outcome: `Filled ${((body.fields as string[] | undefined) ?? []).join(' and ') || 'the login'} of "${(body.item as { title?: string } | undefined)?.title ?? ''}"${tab}; you never see the password.`, next: 'click the sign-in button (snapshot for its ref).' }
-    case 'request_sign_in': return body.done
+    case 'request_sign_in': return body.ready
+      // The person said yes after the page stopped waiting for their passkey (sign-in-late.ts): the step is done again.
+      ? { outcome: String(body.note ?? 'The person said they are ready for the passkey step now.'), next: 'Do the step that asks for the passkey again now (reload or open the page again, or its "Try again"); then request_sign_in on that tab with wait_ms 25000 until it answers done.' }
+      : body.done
       ? { outcome: `The person signed in and handed tab ${String(body.tab ?? '')} back${body.url ? ` (now at ${String(body.url)})` : ''}.`, next: 'snapshot to see where the page is now, then go on.' }
       : { outcome: `The person ended the sign-in ask (${String(body.signIn ?? 'ended')}) without handing the tab back.`, next: 'Ask the person in chat what they want; do not act in that tab again unless it is still yours (tabs).' }
     case 'fill_code': return { outcome: `Filled the one-time code of "${(body.item as { title?: string } | undefined)?.title ?? ''}"${tab}; you never see the code.`, next: 'click the verify or continue button (snapshot for its ref).' }

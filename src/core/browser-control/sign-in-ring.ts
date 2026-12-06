@@ -13,6 +13,13 @@
  * closed or went on). Two kinds ask: an agent's `request_sign_in` (routes/browser-v1.ts), and a
  * page's passkey request, which Walnut hears by itself (passkey-ask.ts).
  *
+ * A page waits for the person only so long (sign-in-late.ts; 2026-12-05, "the handed-over page
+ * expired with no reminder"). Once a passkey's held request ran out, its card is replaced by one
+ * that says so (`lapse`, the one reminder); their yes on that card is "ready": the ask ends as
+ * ready, the task is woken to do the step again, and the tab goes to them the moment the page asks
+ * (`readyTakeOver`), with no second card. And an answer of theirs that no call of the agent's read
+ * (ready, Done) is told to the task (`tellUnheard`).
+ *
  * It asks whatever the Approvals switch says: nothing here is an agent's step waiting for a yes,
  * it is a step only the person's hands can take (as a host's sign-in letter is).
  */
@@ -20,11 +27,21 @@ import { bus } from '../event-bus.js'
 import { keptMap } from '../kept-asks.js'
 import { log } from '../../logging/index.js'
 import { siteKey } from '../vault/url-match.js'
-import { askSignIn, endSignIn, markRung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
+import { askSignIn, endSignIn, endedAsks, getAsk, markHeard, markLapsed, markRung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
+import { endNote, grantReady, lapsedAsks, lateWords, readyNote, taskSession, takeReady, tellTask } from './sign-in-late.js'
 import { ownerChanged, tabOwner } from './hub.js'
 import type { ApprovalRequester, ApprovalView } from '../approvals/types.js'
 
-interface Prompt { owner: string; device: string; tab: number; site?: string; kind?: 'passkey'; at: number; ended?: number; /** The person took it up (Approve, Take over, Done): a ring they wanted. */ took?: true }
+interface Prompt {
+  owner: string; device: string; tab: number; site?: string; kind?: 'passkey'; at: number; ended?: number
+  /** The person took it up (Approve, Take over, Done): a ring they wanted. */
+  took?: true
+  /** The card that replaced a passkey's once its page stopped waiting: the one reminder of that ask. */
+  late?: true
+  /** The browser's name, for the words of the card that replaces this one. */
+  browser?: string
+  testRun?: string
+}
 /** The approvals asked for a sign-in, by approval id; kept across a restart, as the asks are (the store's name is from its first kind). */
 const prompts = keptMap<Prompt>('browser-passkey-prompts')
 /**
@@ -121,6 +138,8 @@ export function askPerson(input: AskInput): { ask: SignInAsk; rang: Promise<bool
 
 /** `fresh`: the ask was made just now (none was open on the tab). */
 async function ring(input: AskInput, ask: SignInAsk, fresh: boolean): Promise<boolean> {
+  // The person has the tab in front of them (their Take over, or their "ready"): nothing to ring for.
+  if (deps?.driving(input)) return false
   const open = [...prompts.values()].filter((p) => sameTab(p, input) && !p.ended)
   if (open.length) {
     // A card left by an ask that is gone (swept after its hour, with nothing to end it), or one that
@@ -141,7 +160,6 @@ async function ring(input: AskInput, ask: SignInAsk, fresh: boolean): Promise<bo
   if (ringing.has(slot)) return true
   ringing.add(slot)
   try {
-    const store = await import('../approvals/store.js')
     const requester = await input.requester()
     // The ask as it stands now (it ended while that was read: nothing to ring for; a passkey's ask
     // on a tab the agent asked for first is the passkey's).
@@ -149,19 +167,16 @@ async function ring(input: AskInput, ask: SignInAsk, fresh: boolean): Promise<bo
     if (!cur) return false
     ask = cur
     const words = signInWords({ kind: ask.kind, site: input.host, note: ask.note, taskTitle: requester.taskTitle, browser: input.browser })
-    const made = await store.createApproval({
-      what: words.what, detail: words.detail, detailRole: 'summary',
-      // A step only the person's hands can take, whatever the Approvals switch says: no "stop asking me".
-      outsideSwitch: true,
-      // Open until they answer; it is withdrawn when the ask ends another way.
-      timeoutMs: HOUR, untilBack: true, requester, ...(input.testRun ? { testRun: input.testRun } : {}),
-    })
+    const made = await card(words, requester, input.testRun)
     const site = input.host
-    prompts.set(made.approval.id, { owner: input.owner, device: input.device, tab: input.tab, at: Date.now(), ...(site ? { site } : {}), ...(ask.kind ? { kind: ask.kind } : {}) })
+    prompts.set(made.approval.id, {
+      owner: input.owner, device: input.device, tab: input.tab, at: Date.now(), ...(site ? { site } : {}), ...(ask.kind ? { kind: ask.kind } : {}),
+      ...(input.browser ? { browser: input.browser } : {}), ...(input.testRun ? { testRun: input.testRun } : {}),
+    })
     log.web.info('browser sign-in ask: the person is asked', { device: input.device, owner: input.owner, tab: input.tab, site, kind: ask.kind ?? 'sign-in', approvalId: made.approval.id })
     // The ask ended while the approval was made: withdrawn like any other.
     if (!openAsk(input.device, input.tab, input.owner)) { withdraw(input, 'The tab is past that step'); return false }
-    markRung(ask.id)
+    markRung(ask.id, await cardOnly(requester.taskId))
     return true
   } catch (err) {
     // Too many asks open, or the store in trouble: the Browser view still asks.
@@ -170,6 +185,25 @@ async function ring(input: AskInput, ask: SignInAsk, fresh: boolean): Promise<bo
   } finally {
     ringing.delete(slot)
   }
+}
+
+/** The one card a sign-in asks with (the first, and the one that replaces it once the page stopped waiting). */
+async function card(words: { what: string; detail: string }, requester: ApprovalRequester, testRun: string | undefined) {
+  const store = await import('../approvals/store.js')
+  return store.createApproval({
+    what: words.what, detail: words.detail, detailRole: 'summary',
+    // A step only the person's hands can take, whatever the Approvals switch says: no "stop asking me".
+    outsideSwitch: true,
+    // Open until they answer; it is withdrawn when the ask ends another way.
+    timeoutMs: HOUR, untilBack: true, requester, ...(testRun ? { testRun } : {}),
+  })
+}
+
+/** Whether the card is all the person got: quiet mode (their Focus) holds the notification outside Walnut's window. */
+async function cardOnly(taskId: string | undefined): Promise<boolean> {
+  try {
+    return await (await import('../push/quiet-hold.js')).quietHoldsPushNow({ taskId })
+  } catch { return false }
 }
 
 /** `took`: the person took it up, or the card was replaced: not one of the rings the hourly limit counts. */
@@ -189,8 +223,104 @@ export function signInTaken(device: string, tab: number, owner: string): void {
 }
 
 export interface RingDeps {
-  /** The person's Take over, as the Browser view does it: false when the browser is away or too old. */
-  takeOver: (at: { owner: string; device: string; tab: number }) => Promise<boolean>
+  /** The person's Take over, as the Browser view does it: false when the browser is away or too old. `from`: their yes on the card, or their "ready" a moment ago. */
+  takeOver: (at: { owner: string; device: string; tab: number }, from: 'approval' | 'ready') => Promise<boolean>
+  /** Whether the person has the tab now (they took it over). */
+  driving: (at: { owner: string; device: string; tab: number }) => boolean
+  /** Who asks, as a card names them: the task and its session. */
+  requester: (owner: string) => Promise<ApprovalRequester>
+}
+let deps: RingDeps | undefined
+
+/**
+ * The page of a passkey's ask stopped waiting for the person: the agent's answers and the Browser
+ * view say so from now, and the card that promised "Approve and the prompt shows" is replaced by
+ * one that asks them to say when they are at the computer. Once per ask: the one reminder.
+ */
+async function lapse(a: SignInAsk, d: RingDeps): Promise<void> {
+  markLapsed(a.id)
+  ownerChanged(a.owner)
+  const open = [...prompts.values()].filter((p) => sameTab(p, a) && !p.ended)
+  // Never rung (it rang too often), or reminded already: the Browser view and the agent's answers say it.
+  if (!open.length || open.some((p) => p.late)) return
+  const first = open[0]
+  withdraw(a, 'The page stopped waiting for your passkey', true)
+  try {
+    const requester = await d.requester(a.owner)
+    // The page asked again, or the ask ended, while that was read: the next ask rings as any other.
+    if (!openAsk(a.device, a.tab, a.owner)?.lapsed) return
+    const made = await card(lateWords({ site: first.site, taskTitle: requester.taskTitle, browser: first.browser }), requester, first.testRun)
+    const { ended: _ended, took: _took, ...kept } = first
+    prompts.set(made.approval.id, { ...kept, at: Date.now(), late: true, kind: 'passkey' })
+    log.web.info('browser sign-in ask: the page stopped waiting, the person is asked to say when they are ready', { device: a.device, owner: a.owner, tab: a.tab, site: first.site, approvalId: made.approval.id })
+    if (!openAsk(a.device, a.tab, a.owner)) { withdraw(a, 'The tab is past that step'); return }
+    markRung(a.id, await cardOnly(requester.taskId))
+  } catch (err) {
+    log.web.warn('browser sign-in ask: the reminder was not made', { device: a.device, owner: a.owner, tab: a.tab, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/** Every passkey ask whose page stopped waiting by `now` is marked and its card replaced; the asks it found. */
+export async function lapseDue(now = Date.now()): Promise<string[]> {
+  const d = deps
+  if (!d) return []
+  const due = lapsedAsks(now, (a) => d.driving(a))
+  await Promise.all(due.map((a) => lapse(a, d)))
+  return due.map((a) => a.id)
+}
+
+/**
+ * The page in this tab asks for a passkey within the minutes after the person said they are ready
+ * (their yes on the late card): the tab goes to them now, as their Take over, with no card. The
+ * ask is made first, so their Done ends it. Null: they did not say so, or the take-over failed
+ * (the ask is then rung as any other).
+ */
+export async function readyTakeOver(input: AskInput): Promise<SignInAsk | null> {
+  const d = deps
+  if (!d || !takeReady(input.owner, input.device)) return null
+  const page = input.host ? siteKey(`https://${input.host}`)?.domain : undefined
+  const site = input.site ?? input.host
+  const ask = askSignIn({ owner: input.owner, device: input.device, tab: input.tab, kind: 'passkey', ...(site ? { site } : {}), ...(page ? { page } : {}) })
+  const took = await d.takeOver(input, 'ready').catch((err) => {
+    log.web.warn('browser sign-in ask: the ready take-over failed', { device: input.device, owner: input.owner, tab: input.tab, error: err instanceof Error ? err.message : String(err) })
+    return false
+  })
+  log.web.info('browser sign-in ask: the person was ready, the tab went to them as the page asked', { device: input.device, owner: input.owner, tab: input.tab, took })
+  if (!took) return null
+  // A card still open for this tab (an earlier ask's) asks for what they now have.
+  withdraw(input, 'You said you were ready: the tab is in front of you', true)
+  ownerChanged(input.owner)
+  return ask
+}
+
+/** How long after an ask ended the agent may still read it in an answer of its own before its task is told. */
+export const TELL_AFTER_MS = 15_000
+let tellAfter = TELL_AFTER_MS
+
+/**
+ * The person's answer reaches the task: an ask that ended with their answer (ready, Done, no:
+ * sign-in-late.ts END_TOLD), which no call of the agent's read (it gave up waiting), is told to
+ * the task's session, which wakes it. True when it was told now.
+ */
+export async function tellIfUnheard(id: string): Promise<boolean> {
+  const ask = getAsk(id)
+  const note = ask && !ask.heard && deps ? endNote(ask) : null
+  if (!ask || !note || !deps) return false
+  try {
+    const told = await tellTask(await deps.requester(ask.owner), note.outcome, note.body, note.about)
+    // Told once: a restart within its ten minutes does not tell it again.
+    if (told) markHeard(id)
+    return told
+  } catch (err) {
+    log.web.warn('browser sign-in ask: telling the task failed', { owner: ask.owner, error: err instanceof Error ? err.message : String(err) })
+    return false
+  }
+}
+
+function tellUnheard(ask: SignInAsk): void {
+  if (!endNote(ask)) return
+  const t = setTimeout(() => { void tellIfUnheard(ask.id) }, tellAfter)
+  t.unref?.()
 }
 
 /** The person's answer on the approval: yes is their Take over, no ends the ask as stopped. */
@@ -208,9 +338,26 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
     log.web.info('browser sign-in ask: approved, but the tab is no longer the task\'s', { device: p.device, owner: p.owner, tab: p.tab })
     return
   }
+  // The page stopped waiting before this yes (sign-in-late.ts): bringing the tab up now shows them a
+  // dead page. Their yes is "ready": the task does the step again, and the tab goes to them as the
+  // page asks. With no session of the task's to do that, the tab comes up as before.
+  const open = openAsk(p.device, p.tab, p.owner)
+  // (A passkey's ask swept after its hour is long past its page's few minutes.)
+  const requester = (open ? open.lapsed : p.kind === 'passkey') ? await deps.requester(p.owner).catch(() => null) : null
+  if (requester && await taskSession(requester).catch(() => null)) {
+    grantReady(p.owner, p.device)
+    p.took = true
+    prompts.changed()
+    // Its end reaches the agent's waiting call, or its task a moment later (tellUnheard); with the ask swept, the task is told here.
+    if (!endSignIn(p.device, p.tab, 'ready', p.owner)) void tellTask(requester, 'ready', readyNote({ site: p.site }), `the person is ready for the passkey step${p.site ? ` (${p.site})` : ''}`)
+    log.web.info('browser sign-in ask: approved after the page stopped waiting, the task does the step again', { device: p.device, owner: p.owner, tab: p.tab, askOpen: !!open })
+    ownerChanged(p.owner)
+    void import('../approvals/store.js').then((s) => s.noteAskerRead(a.id)).catch(() => undefined)
+    return
+  }
   // An ask swept since (the person came back after its hour): the same tab asks again, so their Done ends it.
-  if (!openAsk(p.device, p.tab, p.owner)) askSignIn({ owner: p.owner, device: p.device, tab: p.tab, ...(p.kind ? { kind: p.kind } : {}), ...(p.site ? { site: p.site } : {}) })
-  const took = await deps.takeOver(p).catch((err) => {
+  if (!open) askSignIn({ owner: p.owner, device: p.device, tab: p.tab, ...(p.kind ? { kind: p.kind } : {}), ...(p.site ? { site: p.site } : {}) })
+  const took = await deps.takeOver(p, 'approval').catch((err) => {
     log.web.warn('browser sign-in ask: the take-over failed', { device: p.device, owner: p.owner, tab: p.tab, error: err instanceof Error ? err.message : String(err) })
     return false
   })
@@ -221,22 +368,42 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
   void import('../approvals/store.js').then((s) => s.noteAskerRead(a.id)).catch(() => undefined)
 }
 
+/** How often the open passkey asks are looked at for a page that stopped waiting. */
+const LAPSE_CHECK_MS = 15_000
+
 let started = false
-/** Once, when a browser is here (routes/browser-view-v1.ts): the approvals' answers and the asks' ends are heard. */
-export function initSignInRing(deps: RingDeps): void {
+/** Once, when a browser is here (routes/browser-view-v1.ts): the answers on the cards and the asks' ends are heard, and a page that stopped waiting is noticed. */
+export function initSignInRing(d: RingDeps): void {
+  deps = d
   if (started) return
   started = true
   onSignInEnded((ask) => {
-    withdraw(ask, ask.end?.why === 'done' ? 'You signed in' : ask.end?.why === 'stopped' ? 'You stopped the agent in that tab' : 'The tab is past that step', ask.end?.why === 'done')
+    const why = ask.end?.why
+    withdraw(ask, why === 'done' ? 'You signed in' : why === 'ready' ? 'You said you are ready' : why === 'stopped' ? 'You stopped the agent in that tab' : 'The tab is past that step', why === 'done' || why === 'ready')
+    tellUnheard(ask)
   })
+  // An answer of theirs from just before a restart, which the agent has not read: told now.
+  for (const ask of endedAsks()) if (!ask.heard) tellUnheard(ask)
   bus.subscribe('browser-sign-in-ring', (event) => {
     const a = (event.data as { approval?: ApprovalView } | undefined)?.approval
-    if (a && prompts.has(a.id)) void onSignInAnswer(a, deps)
+    if (a && prompts.has(a.id) && deps) void onSignInAnswer(a, deps)
   }, { global: true, interest: ['approval:changed'] })
+  const t = setInterval(() => { void lapseDue().catch(() => undefined) }, LAPSE_CHECK_MS)
+  t.unref?.()
 }
 
 /** The asks rung so far are forgotten; what hears the answers stays. */
 export function _resetSignInRingForTesting(): void {
   prompts.clear()
   ringing.clear()
+}
+
+/** Tests: what the ring reaches the browser and the task through. */
+export function _setRingDepsForTesting(d: RingDeps | undefined): void {
+  deps = d
+}
+
+/** Tests: how soon an unread end is told to the task. */
+export function _setTellAfterForTesting(ms = TELL_AFTER_MS): void {
+  tellAfter = ms
 }

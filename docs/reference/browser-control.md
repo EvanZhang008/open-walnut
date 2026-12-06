@@ -240,6 +240,24 @@ extension's Settings, reached from the key's popover in the side panel or the to
   on page load (`mediation: conditional`), a silent request, and the other kinds of
   `navigator.credentials` (`CREDENTIAL_KINDS` lists each with why). With "Save and use passkeys"
   on, a passkey Walnut keeps is asked for in Walnut's own window once you have the tab.
+- **A hand-off that outlives its page.** A page waits only so long: its passkey request is held 4
+  minutes, and the agent's own wait ends at 10 (2026-12-05: the notification was held by the
+  user's Focus, the page expired, and their Approve an hour later, on their phone, brought a dead
+  page up and woke nobody). So (`src/core/browser-control/sign-in-late.ts`, `sign-in-ring.ts`):
+  once a passkey's held request ran out with the tab not taken, the ask is `lapsed`: the agent's
+  answers and the Browser view say so, and the card is replaced, once, by "Ready to use your
+  passkey on <site>?". **Approve** on it is "ready": no tab comes up yet; the ask ends as `ready`,
+  the task is woken to do the step again, and for 5 minutes the tab of that task that next asks
+  for a passkey goes to you the moment its page asks, with the prompt and no second card (with
+  no open session of the task's, the tab comes up as before). The same holds for a yes that
+  comes after the ask's own hour. Every answer of yours reaches the task: an ask that ended
+  with ready, Done or a no, which no call of the agent's read within 15 seconds, is told to the
+  task's session, which wakes it (`END_TOLD` lists each end, told or why not; `PAGE_WAITS` each
+  kind of ask and how long its page waits). The agent is told where you were really asked:
+  while quiet mode (your Focus) holds the notification, "a card in Walnut only", never a
+  notification that was not sent; and the button by its name on your screen (the card's
+  Approve; Take over only in the Browser view). Quiet mode itself is unchanged: it holds the
+  push, and the card stays in Walnut's window and under Needs you.
 - **A wait crosses a Walnut restart.** A deploy restarts Walnut many times a day, so every ask that
   waits on you (a sign-in, a trusted upload, a step that buys, sends or deletes, a new site, a new
   sign-in on a site you have open, a saved login's fill) is kept in `WALNUT_HOME/kept-asks/`
@@ -513,7 +531,7 @@ walnut browser close                          # closes a tab it opened, gives ba
 | `screenshot` | `full?`, `format?` (`png`, default `jpeg`), `annotate?` | `full` scrolls through the page and draws one image, cut at 12000 CSS px (`cut: true`), without the agent frame in its own tabs; the scroll is put back. `annotate` (not with `full`): every element a person could act on that is on screen is outlined and numbered top to bottom on the picture (drawn by the extension; the page draws nothing), and `labels: [{ label, ref, role, name }]` maps each number to its ref, at most 150 (`note` says how many more) |
 | `upload` | `ref`, `files: [{ name, type?, base64 }]` | sets the file input's files as a pick would (input and change); 10 MB in all (`too_big`) |
 | `downloads` | `wait?`, `ms?` | downloads started from this task's tabs (filename, url, state, bytes); `wait` for the next to finish |
-| `request_sign_in` | `text?` (what to sign in to), `site?`, `request?`, `wait_ms?` | the person signs in themselves (Take over, Done); answers `needs_ok` with `request` until they hand the tab back, then `done: true` (or `signIn: "stopped"`) |
+| `request_sign_in` | `text?` (what to sign in to), `site?`, `request?`, `wait_ms?` | the person signs in themselves (Take over, Done); answers `needs_ok` with `request` until they hand the tab back, then `done: true` (or `signIn: "stopped"`; `signIn: "ready"` with a `note`: they said yes after the page stopped waiting, so do the step again); the waiting answer carries `how` (what the person presses), `quiet`, `lapsed`, `driving` |
 | `fill_login` | `item?`, `purpose?`, `request?` | signs in with the saved login for the tab's site; several (`which_login`) list `{ id, title, username }`; an approval answers `needs_ok` with `request`: call again with it |
 | `tabs` | `all?` | this task's tabs, or with `all` every tab of the browser and whose it is |
 | `take` | `tab` | one of the person's tabs becomes this task's (`person_is_here` when they are on it) |

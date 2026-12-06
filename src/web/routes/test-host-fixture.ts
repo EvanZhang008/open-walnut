@@ -330,6 +330,12 @@ async function runAction(action: string, body: Body): Promise<Record<string, unk
       if (op === 'clear') { await held._clearHeldForFixture(); fixtureTells.length = 0; return { ok: true } }
       throw new FixtureError(400, 'held-approval op is away, present, real, sweep, list or clear')
     }
+    case 'passkey-lapse': {
+      // The pages of the open passkey asks stopped waiting (sign-in-late.ts), as after their few minutes.
+      const { lapseDue } = await import('../../core/browser-control/sign-in-ring.js')
+      const { PASSKEY_HOLD_MS } = await import('../../core/browser-control/sign-in-late.js')
+      return { lapsed: await lapseDue(Date.now() + PASSKEY_HOLD_MS + 60_000) }
+    }
     case 'advance-clock': {
       advanceFixtureClock(typeof body.ms === 'number' ? body.ms : 0)
       pushAll()

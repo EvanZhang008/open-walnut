@@ -115,7 +115,7 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       // A sign-in the agent waits for rides on its tab (sign-in-ask.ts).
       const tabs = view.tabs.map((t) => {
         const a = openAsk(t.device, t.tab, `task:${taskId}`)
-        return a ? { ...t, signIn: { id: a.id, at: new Date(a.at).toISOString(), ...(a.site ? { site: a.site } : {}), ...(a.note ? { note: a.note } : {}), ...(a.kind ? { kind: a.kind } : {}) } } : t
+        return a ? { ...t, signIn: { id: a.id, at: new Date(a.at).toISOString(), ...(a.site ? { site: a.site } : {}), ...(a.note ? { note: a.note } : {}), ...(a.kind ? { kind: a.kind } : {}), ...(a.lapsed ? { lapsed: true } : {}) } } : t
       })
       // The task's recorded steps: the pill offers the replay after its tabs are gone too.
       const replay = await (await replays()).replaySummary(taskId).catch(() => undefined)
@@ -251,7 +251,7 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
   }
 
   /** The person takes the tab: from the view's Take over, or their yes on the sign-in's ring (sign-in-ring.ts). */
-  const takeOver = async (h: Hub, at: { device: string; tab: number; owner: string }, allow: import('../../core/browser-control/hub.js').WireCommand['allow'], from: 'view' | 'approval') => {
+  const takeOver = async (h: Hub, at: { device: string; tab: number; owner: string }, allow: import('../../core/browser-control/hub.js').WireCommand['allow'], from: 'view' | 'approval' | 'ready') => {
     const out = (await h.send(at.device, 'view_takeover', { tab: at.tab, owner: at.owner }, allow, 15_000) ?? {}) as Record<string, unknown>
     h.noteTab(at.device, at.tab, { driving: true })
     h.noteActed(at.device, at.tab)
@@ -270,15 +270,17 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     })
   })
 
-  // A sign-in's ring, answered yes, is the same Take over (the answer route takes a person's tap only).
-  void import('../../core/browser-control/sign-in-ring.js').then((ring) => ring.initSignInRing({
-    takeOver: async (at) => {
-      const h = await hub()
+  // A sign-in's ring, answered yes, is the same Take over (the answer route takes a person's tap only);
+  // so is the tab that goes to them as its page asks, in the minutes after they said they are ready.
+  void Promise.all([import('../../core/browser-control/sign-in-ring.js'), hub()]).then(([ring, h]) => ring.initSignInRing({
+    takeOver: async (at, from) => {
       if (!h.hasCap(at.device, 'takeover') || !h.connected().some((c) => c.device === at.device)) return false
       const s = await sites()
-      await takeOver(h, at, s.allowOf(await s.readSites()), 'approval')
+      await takeOver(h, at, s.allowOf(await s.readSites()), from)
       return true
     },
+    driving: (at) => h.viewOf(at.owner).tabs.some((t) => t.device === at.device && t.tab === at.tab && t.driving === true),
+    requester: (owner) => d.requesterFor(owner),
   })).catch(() => undefined)
 
   // The extension: a page in an agent's tab asked for a passkey while the person was not looking
@@ -300,8 +302,13 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       // The tab's own address, read by the browser as the page asked: what the person is told, and
       // what a later step is compared with. Never a name from the page.
       const host = typeof b.host === 'string' && HOST.test(b.host) ? b.host.toLowerCase() : facts?.url ? siteKey(facts.url)?.host : undefined
+      const input = { owner, device, tab, ...(host ? { host } : {}), ...(facts?.browser ? { browser: facts.browser } : {}), requester: () => d.requesterFor(owner) }
+      // They said they are ready a moment ago (their yes after an earlier page stopped waiting,
+      // sign-in-late.ts): the tab goes to them now, and the request held on this answer goes with it.
+      const ready = await (await import('../../core/browser-control/sign-in-ring.js')).readyTakeOver(input)
+      if (ready) return { ok: true, asked: true, request: ready.id }
       const pk = await import('../../core/browser-control/passkey-ask.js')
-      const { ask, rang } = pk.askPasskey({ owner, device, tab, ...(host ? { host } : {}), ...(facts?.browser ? { browser: facts.browser } : {}), requester: () => d.requesterFor(owner) })
+      const { ask, rang } = pk.askPasskey(input)
       h.noteActed(device, tab)
       h.ownerChanged(owner)
       // The extension holds the page's request on this answer and waits a few seconds for it: the

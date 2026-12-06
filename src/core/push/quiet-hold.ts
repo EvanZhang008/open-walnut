@@ -159,6 +159,24 @@ export function initQuietHold(): void {
 }
 
 /**
+ * Whether quiet holds a push about this task. A hold that names tasks (a focus block on one task,
+ * a focus space) lets a push about one of them through; every other hold still holds it.
+ */
+async function quietHolds(quiet: QuietState, about: { taskId?: string | null }): Promise<boolean> {
+  if (!quiet.active) return false
+  if (about.taskId && quiet.holds.some((h) => h.scope)) {
+    const { scopeTaskLookup } = await import('../task-manager.js')
+    if (!quietSuppresses(quiet, { taskId: about.taskId, lookup: await scopeTaskLookup() })) return false
+  }
+  return true
+}
+
+/** Whether a push about this task would be held by quiet right now (nothing is kept): what a sender tells an agent about where the person was asked. */
+export async function quietHoldsPushNow(about: { taskId?: string | null } = {}): Promise<boolean> {
+  return quietHolds(await getQuiet(), about)
+}
+
+/**
  * The reason this push is held (the sender sends nothing now; the one reminder after the hold
  * covers it), or null when it may go. Quiet holds it; so does a server that may not send now
  * (no write permission: a restart waiting for its earlier permission to run out), whose held
@@ -173,12 +191,7 @@ export async function holdPushForQuiet(channel: string, item: HeldPush, about: {
     releaseWhenDoorsOpen(() => log.notif.info('push: held while this server is not the leader', { channel }))
     return DOORS_HELD
   }
-  // A hold that names tasks (a focus block on one task, a focus space) lets a push about one of
-  // them through; every other hold still holds it.
-  if (about.taskId && quiet.holds.some((h) => h.scope)) {
-    const { scopeTaskLookup } = await import('../task-manager.js')
-    if (!quietSuppresses(quiet, { taskId: about.taskId, lookup: await scopeTaskLookup() })) return null
-  }
+  if (!(await quietHolds(quiet, about))) return null
   logQuietSkipOnce(channel, quiet)
   await keep(item)
   initQuietHold()

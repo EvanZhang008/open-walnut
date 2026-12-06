@@ -23,7 +23,11 @@ import crypto from 'node:crypto'
 import { keptMap } from '../kept-asks.js'
 import { onHoldingEnded, onTabsReported, tabOwner } from './hub.js'
 
-export type SignInEnd = 'done' | 'stopped' | 'gone'
+/**
+ * How an ask ends. `ready`: the person said yes after the page had stopped waiting for them
+ * (sign-in-late.ts): the agent does the step again, and the tab goes to them as the page asks.
+ */
+export type SignInEnd = 'done' | 'stopped' | 'gone' | 'ready'
 
 export interface SignInAsk {
   id: string
@@ -40,8 +44,16 @@ export interface SignInAsk {
   page?: string
   /** The person was rung for it (sign-in-ring.ts); absent, only the task's Browser view asks, and the agent is told so. */
   rung?: true
+  /** Rung with the card in Walnut only: quiet mode (their Focus) held the notification outside it. */
+  quiet?: true
+  /** When the page last asked for the passkey: its request is held from then, a few minutes (sign-in-late.ts). */
+  heldAt?: number
+  /** When that request ran out with the person not there: their yes can no longer bring the prompt up by itself. */
+  lapsed?: number
   at: number
   end?: { why: SignInEnd; at: number }
+  /** The agent read that end in an answer of its own call; absent a moment after the end, Walnut tells its task (sign-in-late.ts). */
+  heard?: true
 }
 
 /** An ask is kept this long at most, answered or not. */
@@ -78,6 +90,8 @@ export function askSignIn(o: { owner: string; device: string; tab: number; site?
     // The agent's own ask on a tab whose page then asked for a passkey is that passkey's ask.
     if (o.kind) had.kind = o.kind
     if (o.page) had.page = o.page
+    // The page asked (again): a request is held from now, whatever ran out before.
+    if (o.kind === 'passkey') { had.heldAt = Date.now(); delete had.lapsed }
     if (o.note || o.site || o.kind || o.page) asks.changed()
     return had
   }
@@ -86,17 +100,47 @@ export function askSignIn(o: { owner: string; device: string; tab: number; site?
   const a: SignInAsk = {
     id: `si-${crypto.randomUUID()}`, owner: o.owner, device: o.device, tab: o.tab, at: Date.now(),
     ...(o.site ? { site: o.site } : {}), ...(o.note ? { note: o.note } : {}), ...(o.kind ? { kind: o.kind } : {}), ...(o.page ? { page: o.page } : {}),
+    ...(o.kind === 'passkey' ? { heldAt: Date.now() } : {}),
   }
   asks.set(a.id, a)
   return a
 }
 
-/** The person was rung for this ask (sign-in-ring.ts): what the agent is told says so from now on. */
-export function markRung(id: string): void {
+/** The person was rung for this ask (sign-in-ring.ts): what the agent is told says so from now on. `quiet`: with the card in Walnut only. */
+export function markRung(id: string, quiet?: boolean): void {
   const a = asks.get(id)
-  if (!a || a.rung) return
+  if (!a || (a.rung && (quiet === undefined || !!a.quiet === quiet))) return
   a.rung = true
+  if (quiet) a.quiet = true; else if (quiet === false) delete a.quiet
   asks.changed()
+}
+
+/** The page's held request ran out (sign-in-late.ts). */
+export function markLapsed(id: string): void {
+  const a = asks.get(id)
+  if (!a || a.end || a.lapsed) return
+  a.lapsed = Date.now()
+  asks.changed()
+}
+
+/** Every ask still open. */
+export function openAsks(): SignInAsk[] {
+  sweep()
+  return [...asks.values()].filter((a) => !a.end)
+}
+
+/** The agent read the ask's end (the answer of its own call): nothing more to tell its task. */
+export function markHeard(id: string): void {
+  const a = asks.get(id)
+  if (!a || !a.end || a.heard) return
+  a.heard = true
+  asks.changed()
+}
+
+/** The asks that ended and are still kept (ten minutes each). */
+export function endedAsks(): SignInAsk[] {
+  sweep()
+  return [...asks.values()].filter((a) => a.end)
 }
 
 export function getAsk(id: string): SignInAsk | undefined {

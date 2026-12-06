@@ -1,0 +1,177 @@
+/**
+ * A hand-off that outlives its page. A page waits for the person only so long: its passkey request
+ * is held a few minutes (the extension's HOLD_MS), a sign-in's challenge expires, and the agent's
+ * own wait ends. 2026-12-05: the person's notification was held by their Focus, the page's request
+ * ran out after 4 minutes, the agent gave up at 10, and the card still read "Approve: the passkey
+ * prompt shows" an hour later; their Approve then, on their phone, brought an expired page up on a
+ * computer and told the task nothing ("the handed-over page expired with no reminder").
+ *
+ * So, for the whole class (an ask whose page stopped waiting before the person answered):
+ *   - the ask knows it: `lapsed`, once a passkey's held request ran out with the person not on the
+ *     tab (`lapsedAsks`); the card is then replaced by one that says so and asks them to say when
+ *     they are at the computer (sign-in-ring.ts), the one reminder they get;
+ *   - their yes on that card ends the ask as `ready` and holds for READY_MS: the agent does the
+ *     step again, and the tab goes to them the moment the page asks, with no second card
+ *     (`grantReady` / `takeReady`, read by POST /browser/passkey);
+ *   - their answer always reaches the task: an ask's end (ready, or Done) that no call of the
+ *     agent's read within a moment is told to the task's session, which wakes it (`tellTask`);
+ *   - the agent is told where the person was really asked (`whereAsked`): a card in Walnut only
+ *     while quiet mode holds the notification, and the name of the button they press.
+ */
+import { log } from '../../logging/index.js'
+import type { ApprovalRequester } from '../approvals/types.js'
+import { openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
+
+/** How long the extension holds a page's passkey request (packages/browser-extension/src/agent-passkey-page.ts HOLD_MS; a test keeps the two equal). */
+export const PASSKEY_HOLD_MS = 4 * 60_000
+/** The request is let go in the page a moment before Walnut says so. */
+const LAPSE_SLACK_MS = 10_000
+/** How long the person's "ready" holds: the agent's next passkey step in that browser goes straight to them. */
+export const READY_MS = 5 * 60_000
+
+/**
+ * How long the page of each kind of ask waits for the person, or why nothing of Walnut's runs out
+ * there. A new kind of ask is decided here (a test reads the kinds from sign-in-ask.ts).
+ */
+export const PAGE_WAITS: Record<NonNullable<SignInAsk['kind']> | 'sign-in', number | string> = {
+  passkey: PASSKEY_HOLD_MS,
+  'sign-in': 'the agent\'s own ask (a code to their phone, a QR scan): Walnut holds nothing of the page\'s, and the person signs in from whatever the page shows when they take the tab',
+}
+
+/**
+ * Every way an ask ends: told to the task when no call of its agent's read it, or why not. The
+ * person's answer never stays with Walnut alone (2026-12-05: their yes an hour later woke nobody).
+ */
+export const END_TOLD: Record<SignInEnd, true | string> = {
+  done: true,
+  ready: true,
+  stopped: true,
+  gone: 'not the person\'s answer: the tab closed, went to another site or to another task, and the agent\'s next step in it says so',
+}
+
+/** The open passkey asks whose held request ran out with the person not on the tab. */
+export function lapsedAsks(now: number, driving: (a: SignInAsk) => boolean): SignInAsk[] {
+  return openAsks().filter((a) => a.kind === 'passkey' && !a.lapsed && now - (a.heldAt ?? a.at) >= PASSKEY_HOLD_MS + LAPSE_SLACK_MS && !driving(a))
+}
+
+/** The person said they are ready, per task and browser: until when. In memory: a restart forgets it, and the next ask rings them. */
+const ready = new Map<string, number>()
+const key = (owner: string, device: string) => `${owner}\n${device}`
+
+export function grantReady(owner: string, device: string, now = Date.now()): void {
+  ready.set(key(owner, device), now + READY_MS)
+}
+
+/** Whether the person said they are ready for this task's next sign-in step; used once. */
+export function takeReady(owner: string, device: string, now = Date.now()): boolean {
+  const until = ready.get(key(owner, device))
+  if (until === undefined) return false
+  ready.delete(key(owner, device))
+  return until > now
+}
+
+/** The card that replaces a passkey's card once the page stopped waiting. */
+export function lateWords(o: { site?: string; taskTitle?: string; browser?: string }): { what: string; detail: string } {
+  const site = o.site || 'a site'
+  const who = o.taskTitle ? `"${o.taskTitle.slice(0, 60)}"` : 'a Walnut agent'
+  const task = o.taskTitle ? `The task "${o.taskTitle}"` : 'A Walnut agent'
+  return {
+    what: `Ready to use your passkey on ${site} for ${who}?`.slice(0, 300),
+    detail: [
+      `${task} asked for your passkey on ${site} (Touch ID, a security key or your phone). The page waited ${Math.round(PASSKEY_HOLD_MS / 60_000)} minutes and stopped, so nothing you press there works now.`,
+      `Approve when you are at the computer ${o.browser ? `with ${o.browser}` : 'that browser is on'}: the task asks the page again, and within a minute the tab comes up there with the passkey prompt. You are not asked a second time.`,
+      'Deny, and the task is told you did not sign in.',
+    ].join('\n'),
+  }
+}
+
+/** Where the person was asked, as the agent is told it: never a notification that was not sent. */
+export function whereAsked(a: { rung?: boolean; quiet?: boolean; driving?: boolean }): string {
+  if (a.driving) return 'they have the tab in front of them in their browser now (they took it over), so nothing more is asked of them but to finish there and press Done'
+  if (!a.rung) return 'Walnut asks them in this task\'s Browser view only (Take over); it sent them no card and no notification this time, so your line in the chat is how they hear of it'
+  if (a.quiet) return 'Walnut asked them with a card in Walnut only (bottom left of its window, and under Needs you): their Focus or quiet mode is on, so no notification went to their phone or desktop, and your line in the chat is how they hear of it'
+  return 'Walnut asked them already (a card in Walnut, bottom left of its window and under Needs you, and a notification on their devices)'
+}
+
+/** What the agent tells the person to press, by the words on their screen. `lapsed`: the page stopped waiting for their passkey. */
+export function howToAct(a: { rung?: boolean; driving?: boolean; lapsed?: boolean }): string {
+  if (a.driving) return 'finish in the tab that is in front of them, then press Done on the tab\'s pill or in this task\'s Browser view'
+  const view = 'open this task\'s Browser view (the browser chip at the top of this task\'s chat) and press Take over'
+  if (a.lapsed) {
+    return a.rung
+      ? 'press Approve on Walnut\'s card that starts "Ready to use your passkey" when they are at their computer (bottom left of Walnut there, or in Walnut on their phone)'
+      : `${view}, then press the page\'s "Try again"`
+  }
+  return a.rung
+    ? 'press Approve on Walnut\'s card that starts "Take over" (bottom left of Walnut on their computer, or in Walnut on their phone); never send them to look for a button named Take over'
+    : view
+}
+
+/** What the agent hears while a passkey's ask is lapsed. `rung`: the card that asks them to say when they are ready is there. */
+export function lapsedNote(site: string | undefined, a: { rung?: boolean } = { rung: true }): string {
+  const at = site ? ` (${site})` : ''
+  const head = `This page${at} asked for a passkey, and its request ran out: the person did not take the tab within ${Math.round(PASSKEY_HOLD_MS / 60_000)} minutes, so pressing Touch ID now does nothing, and the page may have expired. Do not tell them to press Touch ID. `
+  if (!a.rung) return `${head}Walnut sent them no card for it this time, so your line in the chat is how they hear of it: tell them to ${howToAct({ lapsed: true })}, and wait with request_sign_in and this request for their Done.`
+  return `${head}Walnut replaced their card with one that asks them to say when they are at their computer (its Approve). Do not act in this tab meanwhile. `
+    + 'Wait with request_sign_in and this request: it answers "ready" when they say so (if you are not waiting then, Walnut tells this task). '
+    + 'Then do the step that asks for the passkey again (reload the page, or its "Try again"): Walnut brings the tab to them the moment the page asks, with no second card.'
+}
+
+/** What the agent hears when the person said they are ready. */
+export function readyNote(o: { site?: string; device?: string }): string {
+  const on = o.site ? ` on ${o.site}` : ''
+  return `The person said they are ready now${o.device ? ` (Approve on ${o.device})` : ''}, after the page had stopped waiting for their passkey${on}. `
+    + 'Do the step that asks for the passkey again now, in that tab or a new one (reload the page, open it again, or its "Try again"): '
+    + `for the next ${Math.round(READY_MS / 60_000)} minutes Walnut brings that tab to them the moment the page asks, with no second card, and the passkey prompt shows. `
+    + 'Then wait for their Done with request_sign_in on that tab. Do it now, before anything else: they are waiting at their computer.'
+}
+
+/** What the task hears when the person finished a sign-in nobody was waiting on. */
+export function doneNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab'>): string {
+  return `The person signed in${a.site ? ` on ${a.site}` : ''} and pressed Done on tab ${a.tab}: the tab is yours again. No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here. Carry on with the step that needed it.`
+}
+
+/** The session of the task's that can be told (the one that asked, else its live one); none for a closed task. */
+export async function taskSession(requester: ApprovalRequester): Promise<{ sessionId: string; taskId?: string } | null> {
+  const { targetSession } = await import('../approvals/tell-asker.js')
+  return targetSession({ requester })
+}
+
+/** What the task hears when the person ended a sign-in ask without signing in, and nobody was waiting on it. */
+export function stoppedNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab'>): string {
+  return `The person ended the sign-in ask${a.site ? ` on ${a.site}` : ''} (tab ${a.tab}) without signing in: Deny on Walnut's card, or Stop. No call of yours was waiting on it (request ${a.id}), so Walnut tells you here. Do not ask again for the same step; ask them in the chat what they want.`
+}
+
+/** What the task is told of an ask that ended unread; null for an end that is not told (END_TOLD). */
+export function endNote(a: SignInAsk): { outcome: 'ready' | 'done' | 'stopped'; body: string; about: string } | null {
+  const why = a.end?.why
+  if (!why || END_TOLD[why] !== true) return null
+  const at = a.site ? ` (${a.site})` : ''
+  if (why === 'ready') return { outcome: 'ready', body: readyNote({ site: a.site ?? a.page }), about: `the person is ready for the passkey step${at}` }
+  if (why === 'done') return { outcome: 'done', body: doneNote(a), about: `the person signed in${at}` }
+  return { outcome: 'stopped', body: stoppedNote(a), about: `the person did not sign in${at}` }
+}
+
+/** Tell the task's session (it wakes when idle). False when it has no open session to tell. */
+export async function tellTask(requester: ApprovalRequester, outcome: 'ready' | 'done' | 'stopped', body: string, about: string): Promise<boolean> {
+  try {
+    const target = await taskSession(requester)
+    if (!target) {
+      log.web.info('browser sign-in: no open session of the task to tell', { taskId: requester.taskId, outcome })
+      return false
+    }
+    const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
+    const { sendMessageToSession } = await import('../session-message-queue.js')
+    const text = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: browser', outcome, note: about }, body })
+    await sendMessageToSession(target.sessionId, text, { source: 'walnut-notify', ...(target.taskId ? { taskId: target.taskId } : {}), endsWait: true })
+    log.web.info('browser sign-in: the task was told', { sessionId: target.sessionId, taskId: target.taskId, outcome })
+    return true
+  } catch (err) {
+    log.web.warn('browser sign-in: telling the task failed', { taskId: requester.taskId, outcome, error: err instanceof Error ? err.message : String(err) })
+    return false
+  }
+}
+
+export function _resetSignInLateForTesting(): void {
+  ready.clear()
+}

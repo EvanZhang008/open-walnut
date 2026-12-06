@@ -77,6 +77,9 @@ describe('the Browser view\'s words', () => {
     expect(handLine({ driving: true, signIn: { site: 'example.test' } })).toBe('You have this tab in your browser. Sign in to example.test there, then press Done: the agent carries on.')
     // A passkey (2026-12-03: "I didn't get any prompt to do touch id"): Take over is what brings its prompt up.
     expect(handLine({ signIn: { site: 'example.test', kind: 'passkey' } })).toBe('This page asks for your passkey on example.test (Touch ID, a security key or your phone). Take over: the tab comes up in your browser and the passkey prompt shows.')
+    // The page stopped waiting (2026-12-05: the handed-over page expired with no word of it): the line says so and what works now.
+    expect(handLine({ signIn: { site: 'example.test', kind: 'passkey', lapsed: true } })).toBe('This page asked for your passkey on example.test and stopped waiting. Take over, then press the page\'s Try again.')
+    expect(handLine({ driving: true, signIn: { site: 'example.test', kind: 'passkey', lapsed: true } })).toBe(handLine({ driving: true, signIn: { site: 'example.test', kind: 'passkey' } }))
     expect(handLine({ driving: true, signIn: { site: 'example.test', kind: 'passkey' } })).toBe('You have this tab in your browser. Use your passkey on example.test there (if the page shows an error, press its Try again), then press Done: the agent carries on.')
     expect(handLine({ signIn: { kind: 'passkey' } })).toBe('This page asks for your passkey (Touch ID, a security key or your phone). Take over: the tab comes up in your browser and the passkey prompt shows.')
     expect(noPictureLine({ why: 'starting' }, false)).toBe('Taking the first picture…')

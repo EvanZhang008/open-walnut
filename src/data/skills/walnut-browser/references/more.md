@@ -142,11 +142,15 @@ tab's replay.
 A passkey (Touch ID, a security key, the user's phone) shows its prompt only once the user has
 the tab in front of them. A page that asks for one in your tab makes every answer there carry
 `hand_off` (`passkey_needs_person`, with the `request` to wait on): Walnut holds the page's
-request for a few minutes and has asked the user already (a notification, and Take over in the
-task's Browser view), with no step of yours. Say in one line which site needs their passkey and
-that Take over brings the prompt up, then `request-sign-in` with that request and wait. Never
-tell them to press Touch ID before they took the tab over, and do not click the page's "Try
-again" meanwhile.
+request for 4 minutes and has asked the user already, with no step of yours. The answer says
+where (a card in Walnut; a notification too unless their Focus holds it) and what they press:
+say in one line which site needs their passkey and that exact button (Approve on Walnut's card
+that starts "Take over"; never a button named Take over they would look for), then
+`request-sign-in` with that request and wait. Never tell them to press Touch ID before they
+have the tab, and do not click the page's "Try again" meanwhile. After the 4 minutes the page
+stops waiting (`lapsed`): Walnut asks them to say when they are at their computer, and the wait
+answers `ready` (if you stopped waiting, Walnut tells your task). Then do the passkey step again
+at once (reload, or the page's "Try again"): the tab goes to them as the page asks.
 
 When the site then asks for a one-time code (two-step verification from an authenticator app),
 use `fill-code` (`action: "fill_code"`): Walnut computes the current code of the saved login's

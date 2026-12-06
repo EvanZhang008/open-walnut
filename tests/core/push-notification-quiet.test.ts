@@ -45,7 +45,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { initPushNotifications } from '../../src/core/push-notification.js'
 import { pushLetter } from '../../src/core/push/letter-push.js'
 import { clearQuiet, setQuiet, stopQuiet } from '../../src/core/quiet/quiet-state.js'
-import { heldPushes, resetQuietHold } from '../../src/core/push/quiet-hold.js'
+import { heldPushes, quietHoldsPushNow, resetQuietHold } from '../../src/core/push/quiet-hold.js'
 
 let fetchMock: ReturnType<typeof vi.fn>
 
@@ -144,6 +144,18 @@ describe('letter push', () => {
     expect(await pushLetter({ ...letter('info'), letterId: 'l-other', senderTaskId: 'task-other' }))
       .toMatchObject({ attempted: false, reason: 'quiet mode is on' })
     expect(await pushLetter({ ...letter('info'), letterId: 'l-none' })).toMatchObject({ reason: 'quiet mode is on' })
+  })
+
+  it('whether a push would be held is read without holding anything: what a sender tells an agent about where the person was asked', async () => {
+    expect(await quietHoldsPushNow({ taskId: 'task-other' })).toBe(false)
+    await setQuiet({ source: 'plugin:walnut-rhythm', scope: { tasks: ['task-focus'] } })
+    // The same answer the push itself gets: the focused task and its subtask pass, the rest is held.
+    expect(await quietHoldsPushNow({ taskId: 'task-sub' })).toBe(false)
+    expect(await quietHoldsPushNow({ taskId: 'task-other' })).toBe(true)
+    expect(await quietHoldsPushNow()).toBe(true)
+    expect(heldPushes().count).toBe(0)
+    await setQuiet({ source: 'user' })
+    expect(await quietHoldsPushNow({ taskId: 'task-focus' })).toBe(true)
   })
 
   it('a second hold without a scope still holds the focused task', async () => {

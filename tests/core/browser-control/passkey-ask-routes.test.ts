@@ -381,7 +381,9 @@ describe('an agent\'s request_sign_in rings the person too', () => {
     // The ask keeps the site as before (the tab's site, or the one the agent names); the card names the tab's own address.
     expect(r.body).toMatchObject({ code: 'sign_in_waiting', site: 'example.test' })
     expect(r.body.kind).toBeUndefined()
-    expect(r.body.error).toMatch(/Walnut asked them \(a notification, and Take over in the task's Browser view/)
+    expect(r.body.error).toMatch(/Walnut asked them already \(a card in Walnut, bottom left of its window and under Needs you, and a notification on their devices\)/)
+    // The button by the name on their screen: the card's Approve, never a button named Take over they would look for.
+    expect(r.body.how).toMatch(/^press Approve on Walnut's card that starts "Take over"/)
     await until(async () => (await rings()).length === 1)
     const [a] = await rings()
     expect(a.what).toBe(`Take over the ${HOST} tab to sign in for a Walnut agent`)
@@ -439,7 +441,8 @@ describe('an agent\'s request_sign_in rings the person too', () => {
       } else {
         // Not rung: the answer never names a notification that was not sent.
         expect(r.body.rung, `round ${i}`).toBe(false)
-        expect(r.body.error).toMatch(/Walnut sent no notification this time, so tell them in your chat/)
+        expect(r.body.error).toMatch(/it sent them no card and no notification this time, so your line in the chat is how they hear of it/)
+        expect(r.body.how).toMatch(/^open this task's Browser view .* and press Take over$/)
         expect(r.body.error).not.toMatch(/Walnut asked them/)
         expect(await rings()).toHaveLength(0)
       }

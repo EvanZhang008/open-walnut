@@ -453,3 +453,123 @@ test('an agent\'s own request_sign_in rings the person too: the card asks, Appro
   await proof.stop('agent-sign-in-walnut')
   await mine.close()
 })
+
+/** The cards that ask the person to say when they are ready: the page stopped waiting for their passkey. */
+const lateCards = async (page: Page): Promise<Array<{ id: string; what: string }>> =>
+  ((await (await page.request.get(`${base}/api/v1/approvals?status=pending`)).json()) as { approvals?: Array<{ id: string; what: string }> }).approvals?.filter((a) => a.what.startsWith(`Ready to use your passkey on ${RP}`)) ?? []
+
+// 2026-12-05, real use: the notification was held by the person's Focus, the page's request ran out
+// after 4 minutes, the agent gave up waiting, and their Approve an hour later brought an expired
+// page up and woke nobody. With PASSKEY_REAL_WAIT=1 the page's own 4 minutes pass for real (a proof
+// run: the extension lets the request go, and Walnut's own timer notices); else the fixture says
+// they passed.
+test('the page stopped waiting before the person came: the card says so, their Approve wakes the task, the agent does the step again, and the tab comes up with the prompt', async ({ page }) => {
+  const real = process.env.PASSKEY_REAL_WAIT === '1'
+  test.setTimeout(real ? 780_000 : 300_000)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  await expect(column(page)).toBeVisible({ timeout: 30_000 })
+  const mine = await ctx.newPage()
+  await mine.goto('about:blank')
+  await mine.bringToFront()
+  expect(await pending(page)).toHaveLength(0)
+  expect(await lateCards(page)).toHaveLength(0)
+
+  // A verify page that asks for the passkey as it loads; the agent opens it in its window behind theirs.
+  const opened = await act(page, { action: 'open', url: `${site.url()}?auto=1&verify=1` })
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200)
+  const tab = opened.body.tab as number
+  const verify = (): Page => ctx.pages().filter((p) => p.url().includes('verify=1')).at(-1)!
+  await personPasskey(verify())
+  let off: Record<string, any> | undefined
+  await expect.poll(async () => {
+    off = (await act(page, { action: 'snapshot', tab })).body.hand_off
+    return off?.why
+  }, { timeout: 20_000 }).toBe('passkey_needs_person')
+  const request = off!.request as string
+  await expect.poll(async () => (await pending(page)).length, { timeout: 20_000 }).toBe(1)
+  const top = async (p: Page, px: number) => { await p.evaluate((t) => { const c = document.getElementById('proof-caption'); if (c) { c.style.bottom = 'auto'; c.style.top = `${t}px` } }, px).catch(() => undefined) }
+  const first = await startProofVideo(page)
+  if (first.on) await top(page, 96)
+  await first.caption('A task\'s agent opened a verify page that asks for your passkey, in a tab behind your window. Walnut asks you with this card')
+  await expect(page.getByTestId('approval-what').first()).toContainText(`Take over the ${RP} tab to use your passkey`)
+  await first.hold(3000)
+  // The agent waits, and is told what you press by its name on your screen (never "a button named Take over").
+  const waiting = await act(page, { action: 'request_sign_in', tab, request })
+  expect(waiting.status).toBe(202)
+  expect(waiting.body.how).toMatch(/^press Approve on Walnut's card that starts "Take over"/)
+  expect(waiting.body.lapsed).toBeUndefined()
+  await first.caption('You do not come: you are away, or your Focus held the notification. The page waits 4 minutes')
+  await first.hold(3000)
+  await first.stop('agent-passkey-late-1-walnut')
+
+  // The page's few minutes pass with the tab not taken.
+  if (real) {
+    await expect.poll(async () => (await lateCards(page)).length, { timeout: 330_000, intervals: [5000] }).toBe(1)
+  } else {
+    const r = await page.request.post(`${base}/api/test/host-fixture`, { data: { action: 'passkey-lapse' } })
+    expect(((await r.json()) as { lapsed?: string[] }).lapsed).toContain(request)
+    await expect.poll(async () => (await lateCards(page)).length, { timeout: 20_000 }).toBe(1)
+  }
+  // The card that promised "Approve and the prompt shows" is gone: one card, and it says what is so now.
+  expect(await pending(page)).toHaveLength(0)
+  const proof = await startProofVideo(page)
+  const tabProof = await startProofVideo(verify())
+  if (proof.on) { await top(page, 96); await top(verify(), 300) }
+  await proof.caption('4 minutes later. The page stopped waiting, so Walnut replaced the card: it asks you to say when you are at the computer')
+  await tabProof.caption('The agent\'s tab, still behind your window. Its passkey request ran out')
+  await expect(page.getByTestId('approval-what').first()).toContainText(`Ready to use your passkey on ${RP}`, { timeout: 20_000 })
+  await page.screenshot({ path: path.join(SHOTS, 'late-card.png') })
+  await proof.hold(4000)
+  // The agent's steps and its wait say it; the Browser view too.
+  expect((await act(page, { action: 'snapshot', tab })).body.hand_off.note).toMatch(/its request ran out/)
+  const lapsedWait = await act(page, { action: 'request_sign_in', tab, request })
+  expect(lapsedWait.body).toMatchObject({ code: 'sign_in_waiting', lapsed: true })
+  expect(lapsedWait.body.how).toMatch(/^press Approve on Walnut's card that starts "Ready to use your passkey"/)
+  await press(page, chip(page))
+  await expect(hand(page)).toContainText(`This page asked for your passkey on ${RP} and stopped waiting. Take over, then press the page's Try again.`, { timeout: 20_000 })
+  await proof.caption('The task\'s Browser view says the same')
+  await proof.hold(2500)
+  await press(page, card(page).getByTestId('session-browser-hide'))
+  await expect(popover(page)).toHaveCount(0)
+
+  // Their yes, long after the agent gave up waiting: no dead page comes up, and the task is woken.
+  await proof.caption('Later you are back and press Approve. The agent gave up waiting long ago')
+  await page.getByTestId('approval-approve').first().click()
+  await expect.poll(async () => (await lateCards(page)).length, { timeout: 20_000 }).toBe(0)
+  expect(await frontOf(tab)).not.toEqual({ active: true, focused: true })
+  await proof.caption('No expired page is put in front of you. Walnut wakes the task instead: "the person is ready, do the step again"')
+  await expect.poll(async () => JSON.stringify(await (await page.request.get(`/api/v1/sessions/${sid}/history?tail=50`)).json()).includes('The person said they are ready now'), { timeout: 60_000 }).toBe(true)
+  await proof.hold(2500)
+
+  // The agent does the step again; the tab goes to them the moment the page asks, with no second card.
+  const before = authLog().length
+  await proof.caption('The agent loads the verify page again')
+  const again = await act(page, { action: 'navigate', tab, url: `${site.url()}?auto=1&verify=1&again=1` })
+  expect(again.status, JSON.stringify(again.body)).toBeLessThan(500)
+  await expect(status(verify())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 30_000 })
+  expect(await frontOf(tab)).toEqual({ active: true, focused: true })
+  expect(authLog().length).toBe(before + 1)
+  expect(await pending(page)).toHaveLength(0)
+  expect(await lateCards(page)).toHaveLength(0)
+  await tabProof.caption('The page asked again, and this time the tab came up in front of you at once: the passkey prompt showed and signed you in (a test key stands in for Touch ID)')
+  await proof.caption('The tab is in front of you with the prompt. You were not asked a second time')
+  await proof.hold(3500)
+  await verify().screenshot({ path: path.join(SHOTS, 'late-signed-in.png') })
+
+  // Done hands the tab back, and the agent goes on.
+  await press(page, chip(page))
+  await expect(hand(page)).toContainText('You have this tab in your browser', { timeout: 20_000 })
+  const held = act(page, { action: 'request_sign_in', tab, wait_ms: 20_000 })
+  await press(page, hand(page).getByRole('button', { name: 'Done' }))
+  expect((await held).body).toMatchObject({ done: true, signIn: 'done' })
+  await proof.caption('Done: the agent goes on, signed in')
+  await proof.hold(2500)
+  await proof.stop('agent-passkey-late-2-walnut')
+  await tabProof.stop('agent-passkey-late-2-tab')
+  await verify().close().catch(() => undefined)
+  await mine.close()
+})

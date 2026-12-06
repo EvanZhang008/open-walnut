@@ -20,7 +20,8 @@ export interface BrowserViewTab {
   /** The person took the tab over (Take over): the agent waits until they hand it back. */
   driving?: boolean;
   /** The agent asked the person to sign in here themselves (request_sign_in); `passkey`: the page asked for their passkey, and Walnut asked for them. */
-  signIn?: { id: string; at: string; site?: string; note?: string; kind?: 'passkey' };
+  /** `lapsed`: the page stopped waiting for the passkey (its request ran out before the person took the tab). */
+  signIn?: { id: string; at: string; site?: string; note?: string; kind?: 'passkey'; lapsed?: boolean };
 }
 
 export type BrowserEndWhy = 'closed' | 'given_back' | 'stopped' | 'gone' | 'browser_left' | 'tidied';
@@ -365,14 +366,16 @@ export const UNCHANGED_AGAIN_MS = 150;
 export const FRAME_RETRY_MS = 3000;
 
 /** The line over the picture while the person has the tab, or the agent waits for their sign-in; null when neither. */
-export function handLine(t: { driving?: boolean; signIn?: { site?: string; note?: string; kind?: 'passkey' } }): string | null {
+export function handLine(t: { driving?: boolean; signIn?: { site?: string; note?: string; kind?: 'passkey'; lapsed?: boolean } }): string | null {
   const site = t.signIn?.site ? ` to ${t.signIn.site}` : '';
   const note = t.signIn?.note ? ` ${t.signIn.note.replace(/\s+$/, '')}` : '';
   // A passkey shows only in a tab in front of the person: Take over is what brings its prompt up.
   if (t.signIn?.kind === 'passkey') {
     const on = t.signIn.site ? ` on ${t.signIn.site}` : '';
-    return t.driving
-      ? `You have this tab in your browser. Use your passkey${on} there (if the page shows an error, press its Try again), then press Done: the agent carries on.`
+    if (t.driving) return `You have this tab in your browser. Use your passkey${on} there (if the page shows an error, press its Try again), then press Done: the agent carries on.`;
+    // The page waited a few minutes and stopped: the prompt no longer comes up by itself.
+    return t.signIn.lapsed
+      ? `This page asked for your passkey${on} and stopped waiting. Take over, then press the page's Try again.`
       : `This page asks for your passkey${on} (Touch ID, a security key or your phone). Take over: the tab comes up in your browser and the passkey prompt shows.`;
   }
   if (t.driving) return t.signIn
