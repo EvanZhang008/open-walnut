@@ -13,6 +13,7 @@
  * few thousand rows): it runs on the event loop at every sample.
  */
 
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { LOG_DIR } from '../../constants.js';
@@ -419,7 +420,51 @@ export async function watchMemoryBurst(now = Date.now(), rssMb = memoryReadingMb
     ...(u ? { engineMb: mb(u.current), engineCommitMb: mb(u.currentCommit) } : {}), ...(heap ? { heap } : {}), context,
   });
   for (const fn of burstHooks) { try { fn({ rssMb, riseMb: rssMb - low }); } catch { /* a hook never stops the line */ } }
+  if (rssMb >= BURST_FOOTPRINT_MB && now - lastBurstFootprintAt >= BURST_FOOTPRINT_EVERY_MS && footprintRunner) {
+    lastBurstFootprintAt = now;
+    void footprintRunner(process.pid)
+      .then((text) => { log.obs.warn('memory burst footprint', { rssMb, categories: footprintCategories(text) }); })
+      .catch((err) => { log.obs.warn('memory burst footprint unreadable', { error: err instanceof Error ? err.message : String(err) }); });
+  }
   return true;
+}
+
+// ── Which allocator holds a peak ────────────────────────────────────────────
+//
+// 2026-12-06, the heap walk at a 3.76 GB peak: 0.93 GB of live objects and 0.64 GB the engine knew
+// of outside them; the rest was memory no JS counter sees. At 20:45 on 12-05 the footprint climbed
+// 3.3 to 4.7 GB in 10 s while the JS heap and its external count stayed flat, and the CPU profile of
+// such a minute holds a few seconds of JS at most: native allocations, not objects. macOS's own
+// `footprint -p` names the region kinds that hold the memory (the engine's heap, the allocator Bun
+// uses for its native buffers, malloc zones, mapped files), read once an hour at a peak past
+// BURST_FOOTPRINT_MB in a child process: the loop never waits on it.
+export const BURST_FOOTPRINT_MB = 3072;
+export const BURST_FOOTPRINT_EVERY_MS = 60 * 60_000;
+let lastBurstFootprintAt = -Infinity;
+type FootprintRunner = (pid: number) => Promise<string>;
+const runFootprint: FootprintRunner = (pid) => new Promise((resolve, reject) => {
+  execFile('/usr/bin/footprint', ['-p', String(pid)], { timeout: 30_000, maxBuffer: 4 * MB }, (err, stdout) => {
+    if (err) reject(err); else resolve(String(stdout));
+  });
+});
+let footprintRunner: FootprintRunner | null = process.platform === 'darwin' ? runFootprint : null;
+/** Tests only: run this instead of /usr/bin/footprint (null: none). */
+export function _setFootprintRunnerForTesting(fn: FootprintRunner | null): void { footprintRunner = fn; }
+
+const UNIT: Record<string, number> = { B: 1, KB: 1024, MB: MB, GB: 1024 * MB };
+/**
+ * The categories of a `footprint -p` table, largest dirty first: [name, dirtyMb, reclaimableMb].
+ * A row reads `2944 KB        0 B       591 MB         11    app-specific tag 1`: dirty, clean,
+ * reclaimable, regions, category.
+ */
+export function footprintCategories(text: string, limit = 10): Array<[string, number, number]> {
+  const rows: Array<[string, number, number]> = [];
+  const size = (n: string, u: string) => Math.round((Number(n) * (UNIT[u] ?? 0)) / MB);
+  for (const line of text.split('\n')) {
+    const m = /^\s*([\d.]+) (B|KB|MB|GB)\s+[\d.]+ (?:B|KB|MB|GB)\s+([\d.]+) (B|KB|MB|GB)\s+\d+\s+(\S.*?)\s*$/.exec(line);
+    if (m) rows.push([m[5]!, size(m[1]!, m[2]!), size(m[3]!, m[4]!)]);
+  }
+  return rows.sort((a, b) => b[1] - a[1]).slice(0, limit);
 }
 
 // The health tick runs every 30 s (longer when idle), so it saw the jump after its peak:
@@ -508,6 +553,7 @@ export function _resetMemoryLedgerForTesting(): void {
   lastBurstRssMb = Infinity;
   lastBurstHeapWalkAt = -Infinity;
   lastBurstHeapWalkRssMb = Infinity;
+  lastBurstFootprintAt = -Infinity;
   troughMb = Infinity;
   nudgedVia = 'tick';
   recentRss.length = 0;

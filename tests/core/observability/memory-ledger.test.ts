@@ -10,7 +10,7 @@ import {
   registerMemoryHolder, readMemoryHolders, memoryReport, sampleMemory, stringCharsOf,
   memoryHolderNames, SAMPLE_EVERY_MS, sampledStringChars, nudgeGcUnderPressure, GC_NUDGE_RSS_MB, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, nudgeGcOnRise, _resetMemoryLedgerForTesting,
   writeHeapSnapshot, SNAPSHOT_EVERY_MS, copyCallerCounter,
-  watchMemoryBurst, startMemoryBurstProbe, BURST_PROBE_EVERY_MS, BURST_HEAP_WALK_MB, registerBurstContext, onMemoryBurst, BURST_RISE_MB, BURST_WINDOW_MS, BURST_EVERY_MS,
+  watchMemoryBurst, startMemoryBurstProbe, BURST_PROBE_EVERY_MS, BURST_HEAP_WALK_MB, BURST_FOOTPRINT_MB, BURST_FOOTPRINT_EVERY_MS, footprintCategories, _setFootprintRunnerForTesting, registerBurstContext, onMemoryBurst, BURST_RISE_MB, BURST_WINDOW_MS, BURST_EVERY_MS,
 } from '../../../src/core/observability/memory-ledger.js';
 import { log } from '../../../src/logging/index.js';
 
@@ -199,6 +199,40 @@ describe('watchMemoryBurst', () => {
       // A rise against a low older than the window does not count.
       expect(await watchMemoryBurst(t + 150_000 + BURST_EVERY_MS + BURST_WINDOW_MS, 2000 + BURST_RISE_MB * 3)).toBe(false);
     } finally { off(); warn.mockRestore(); }
+  });
+
+  it('a peak past BURST_FOOTPRINT_MB names the region kinds holding the memory, once an hour', async () => {
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    const pids: number[] = [];
+    _setFootprintRunnerForTesting(async (pid) => { pids.push(pid); return [
+      '  Dirty      Clean  Reclaimable    Regions    Category',
+      '    ---        ---          ---        ---    ---',
+      '1500 MB        0 B       591 MB         11    app-specific tag 1',
+      ' 689 KB        0 B          0 B          1    page table',
+      '2.5 GB      16 KB          0 B         38    JS VM Gigacage',
+    ].join('\n'); });
+    try {
+      const t = 30_000_000;
+      await watchMemoryBurst(t, 2000);
+      expect(await watchMemoryBurst(t + 30_000, BURST_FOOTPRINT_MB)).toBe(true);
+      await vi.waitFor(() => expect(warn.mock.calls.some((c) => c[0] === 'memory burst footprint')).toBe(true));
+      expect(pids).toEqual([process.pid]);
+      expect(warn.mock.calls.find((c) => c[0] === 'memory burst footprint')?.[1]).toEqual({
+        rssMb: BURST_FOOTPRINT_MB,
+        categories: [['JS VM Gigacage', 2560, 0], ['app-specific tag 1', 1500, 591], ['page table', 1, 0]],
+      });
+      // Inside the hour a higher peak logs its burst line but reads no second footprint.
+      expect(await watchMemoryBurst(t + 60_000, BURST_FOOTPRINT_MB + BURST_RISE_MB * 2)).toBe(true);
+      expect(pids).toHaveLength(1);
+      await watchMemoryBurst(t + 60_000 + BURST_FOOTPRINT_EVERY_MS, 2000);
+      expect(await watchMemoryBurst(t + 90_000 + BURST_FOOTPRINT_EVERY_MS, BURST_FOOTPRINT_MB)).toBe(true);
+      expect(pids).toHaveLength(2);
+    } finally { _setFootprintRunnerForTesting(null); warn.mockRestore(); }
+  });
+
+  it('reads a footprint table, skipping its headers', () => {
+    expect(footprintCategories('  Dirty      Clean  Reclaimable    Regions    Category\n    0 B    5744 KB          0 B         48    __TEXT\n')).toEqual([['__TEXT', 0, 0]]);
+    expect(footprintCategories('no table here')).toEqual([]);
   });
 
   it.runIf(!!process.versions.bun)('a peak past BURST_HEAP_WALK_MB says what the heap holds by type, once an hour', async () => {
