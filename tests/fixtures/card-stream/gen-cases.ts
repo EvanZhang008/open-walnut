@@ -3,7 +3,9 @@
  * cardStreamParts (src/lib/card-stream.ts) reads from them. The phone's port
  * (ios-native/Walnut/Timeline/CardStream.swift) runs the same file in
  * ios-native/WalnutTests/CardStreamCasesTests.swift, and tests/lib/card-stream-cases.test.ts keeps
- * the file current. Regenerate with `bun tests/fixtures/card-stream/gen-cases.ts`.
+ * the file current. Regenerate with `bun tests/fixtures/card-stream/gen-cases.ts`. The cases the
+ * phone's port is behind on (the turn join rule) keep their shared words, and their words now go to
+ * turn-join-live.json, TypeScript only (tests/lib/card-stream-cases.test.ts PHONE_BEHIND).
  * Invented garden data; non-ASCII words are written as escapes.
  */
 import fs from 'node:fs'
@@ -137,14 +139,40 @@ export function cardStreamCases(): CardStreamCase[] {
   return inputs.map((c) => ({ ...c, parts: cardStreamParts(c.texts) }))
 }
 
-/** The file as written: every non-ASCII character as an escape, so it diffs and greps plainly. */
-export function casesJson(): string {
-  return JSON.stringify(cardStreamCases(), null, 2).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`) + '\n'
+/** A cases file as written: every non-ASCII character as an escape, so it diffs and greps plainly. */
+function asJson(cases: readonly CardStreamCase[]): string {
+  return JSON.stringify(cases, null, 2).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`) + '\n'
 }
 
-export const CASES_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cases.json')
+/** Every case as cardStreamParts reads it now. */
+export function casesJson(): string {
+  return asJson(cardStreamCases())
+}
+
+/**
+ * The shared file while the phone's live card has not taken the turn join rule (lib/card-turn.ts
+ * joinTurnWords; tests/lib/card-stream-cases.test.ts PHONE_BEHIND): the `behind` cases keep the
+ * parts `held` gives them (the file as the phone reads it), every other case is read now.
+ */
+export function sharedCasesJson(behind: ReadonlySet<string>, held: readonly CardStreamCase[]): string {
+  return asJson(cardStreamCases().map((c) => (behind.has(c.label) ? held.find((h) => h.label === c.label) ?? c : c)))
+}
+
+/** The TypeScript side's file: the `behind` cases, as cardStreamParts reads them now. */
+export function turnJoinJson(behind: ReadonlySet<string>): string {
+  return asJson(cardStreamCases().filter((c) => behind.has(c.label)))
+}
+
+const DIR = path.dirname(fileURLToPath(import.meta.url))
+export const CASES_FILE = path.join(DIR, 'cases.json')
+/** The cases the phone is behind on, with their words by the turn join rule (TypeScript only). */
+export const TURN_JOIN_FILE = path.join(DIR, 'turn-join-live.json')
 
 if (import.meta.main) {
-  fs.writeFileSync(CASES_FILE, casesJson())
-  console.log(`wrote ${cardStreamCases().length} cases to ${CASES_FILE}`)
+  // The cases the TypeScript file names keep the shared file's parts until the phone's port takes the rule.
+  const readCases = (f: string): CardStreamCase[] => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) as CardStreamCase[] : [])
+  const behind = new Set(readCases(TURN_JOIN_FILE).map((c) => c.label))
+  fs.writeFileSync(CASES_FILE, sharedCasesJson(behind, readCases(CASES_FILE)))
+  if (behind.size) fs.writeFileSync(TURN_JOIN_FILE, turnJoinJson(behind))
+  console.log(`wrote ${cardStreamCases().length} cases to ${CASES_FILE}, ${behind.size} the phone is behind on to ${TURN_JOIN_FILE}`)
 }

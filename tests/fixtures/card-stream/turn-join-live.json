@@ -1,0 +1,104 @@
+[
+  {
+    "label": "the same thread opened in two messages",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nOther words.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.\n\nOther words.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "closed, then opened again in a later message, its end line half written",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.\n\nTwo parts topsoil, one part compost.",
+        "closed": false
+      }
+    ]
+  },
+  {
+    "label": "opened twice in one later message: the first start over holds",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nFirst.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nSecond.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThird.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "First.\n\nSecond.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a later message's line after a closed pair: the words above it are the card",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nLet me measure.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "The raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "Let me measure.\n\nThe raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a later message's line after a closed pair takes its words back to the tag before them",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.\n\nTwo parts topsoil, one part compost.",
+        "closed": true
+      },
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a later message's second line for one thread starts nothing over",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "Two parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line for a pair closed in the same message starts nothing over",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  }
+]
