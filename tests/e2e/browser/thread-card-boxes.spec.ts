@@ -41,7 +41,7 @@ const STILLS = process.env.CARDBOX_STILLS ?? 'test-results/cardbox-stills'
 const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off']
 const ON = [...BASE_ON, 'threads_card_boxes']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
-const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009', n: 'th-00000000b00a', p: 'th-00000000b00b' }
+const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009', n: 'th-00000000b00a', p: 'th-00000000b00b', s: 'th-00000000b00c', u: 'th-00000000b00d' }
 const made: string[] = []
 const lead = { task: '', sid: '', chip: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -51,6 +51,9 @@ const WEEKEND = ['**Booked for Saturday morning.**', '', '- **Brushes:** two wid
 const ORDERED = 'Ordered two heavy hinges for the barn door from the farm shop; they come on Thursday.'
 const UPDATE = '**The hinges came early.** They are in the barn by the door, with the screws in a bag on the shelf.'
 const EARLIER_NOTE = 'Hinges ordered; the shop said Thursday.'
+// S (the card stays) and U (the compact card above the chat): his answer still unread, the node's update and the earlier note it carries.
+const NET = { q: 'Is the berry netting up?', a: 'Yes, over both rows, pegged at the ends.', update: '**The birds found a gap.** I closed it with two more pegs at the north end.', note: 'Netting ordered; it comes on Friday.' }
+const SEED = { q: 'Are the seed potatoes chitting?', a: 'Yes, on the windowsill in egg boxes.', update: '**They are ready to plant.** The shoots are a thumb long.', note: 'Potatoes laid out to chit in the shed.' }
 const LADDER = 'Yes, the long ladder hangs on the back wall of the shed, and its feet are sound.'
 const RUNG = '**The top rung is cracked, so not today by me.** The rest of the ladder is sound.\n\nI asked the repair task to fit a new rung; it has the timber and the glue.'
 const HANDED = 'Handed to the repair task: it has the timber and the glue for the rung, and it writes here when the ladder is safe again. Nothing more from me until then.'
@@ -99,6 +102,12 @@ test.beforeAll(async ({ request }) => {
     ] },
     { ...base(T.b, 'Hinges for the barn door', 'answered', 20), reply: `${UPDATE}\n\n**Earlier on this card:** ${EARLIER_NOTE}`, replyAt: at(20), messages: [
       m('tm-00000000b0b1', 120, 'Order the heavy hinges for the barn door.', { text: ORDERED, minAgo: 118 }),
+    ] },
+    { ...base(T.s, 'Netting for the berries', 'answered', 2), reply: `${NET.update}\n\n**Earlier on this card:** ${NET.note}`, replyAt: at(2), messages: [
+      m('tm-00000000b1c1', 40, NET.q, { text: NET.a, minAgo: 38 }),
+    ] },
+    { ...base(T.u, 'Seed potatoes', 'answered', 1), reply: `${SEED.update}\n\n**Earlier on this card:** ${SEED.note}`, replyAt: at(1), messages: [
+      m('tm-00000000b1d1', 30, SEED.q, { text: SEED.a, minAgo: 28 }),
     ] },
     { ...base(T.c, 'A ladder for the orchard', 'working', 10), tasks: [lead.chip], messages: [
       m('tm-00000000b0c1', 50, 'Is the long ladder still in the shed?', { text: LADDER, minAgo: 48 }),
@@ -458,6 +467,84 @@ test('the earlier update leaves with the box of its summary in one motion, and t
   const frames = await page.evaluate(() => (window as unknown as { __pair: string[] }).__pair)
   expect(frames.length).toBeGreaterThan(0)
   expect(frames.filter((f) => f === '10' || f === '01'), 'one of the two boxes left standing alone').toEqual([])
+})
+
+test('with the close motion, the earlier update and its summary turn grey together, hold and leave together while the card stays; his answer box does not move', async ({ page, request }) => {
+  // The motion plays under automation only when the page asks for it (web/src/utils/motion.ts).
+  await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
+  const view = await openThreadsOnly(page, request, 1440, [...ON, 'threads_close_motion'])
+  const s = cardIn(view, T.s)
+  await s.scrollIntoViewIfNeeded()
+  const live = (key: string) => s.locator(`[data-testid="org-thread-entry"][data-entry="${key}"]:not([data-leaving])`)
+  await expect.poll(() => boxesOf(s).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b1c1', 'earlier-note', 'description'])
+  // Every frame from the press on: each of the pair live, held grey (data-leaving) or gone, and the answer box's top.
+  await page.evaluate((id) => {
+    const w = window as unknown as { __f: Array<{ pair: string; order: string; top: number | null; t: number }> }
+    w.__f = []
+    const t0 = performance.now()
+    const sample = () => {
+      const card = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      // Each box of the pair in the card: live ('S'), its copy on its way out under the close motion's grey box ('L'; 'l' with none), or gone ('-'); the pair's order.
+      const rows = Array.from(card?.querySelectorAll<HTMLElement>('li[data-entry="earlier-note"], li[data-entry="description"]') ?? [])
+      const of = (k: string) => { const e = rows.find((x) => x.dataset.entry === k); return !e ? '-' : !e.closest('[data-leaving]') ? 'S' : e.querySelector(':scope > .thread-leaving-fill') ? 'L' : 'l' }
+      const a = card?.querySelector<HTMLElement>('[data-testid="org-thread-entry"][data-entry="tm-00000000b1c1"]')
+      w.__f.push({ pair: `${of('earlier-note')}${of('description')}`, order: rows.map((x) => x.dataset.entry).join(','), top: a ? Math.round(a.getBoundingClientRect().top) : null, t: Math.round(performance.now() - t0) })
+      if (performance.now() - t0 < 6000) requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  }, T.s)
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.s))
+  await live('description').getByTestId('org-thread-entry-ack').click()
+  expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
+  await expect(s.locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')).toHaveCount(0, { timeout: 15_000 })
+  await expect(s.locator('[data-testid="org-thread-entry"][data-entry="description"]')).toHaveCount(0)
+  await expect(live('tm-00000000b1c1')).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __f: Array<{ t: number }> }).__f; return f[f.length - 1]?.t ?? 0 }), { timeout: 10_000 }).toBeGreaterThan(5900)
+  const frames = await page.evaluate(() => (window as unknown as { __f: Array<{ pair: string; order: string; top: number | null; t: number }> }).__f)
+  fs.mkdirSync(STILLS, { recursive: true })
+  fs.writeFileSync(`${STILLS}/stays-frames.json`, JSON.stringify(frames))
+  // Together in every frame: both live, both held grey, or both gone.
+  expect(frames.filter((f) => !['SS', 'LL', '--'].includes(f.pair)), 'one of the pair without the other').toEqual([])
+  // In their order all the way: the earlier update above its summary's box.
+  expect(frames.filter((f) => f.pair !== '--' && f.order !== 'earlier-note,description'), 'the pair swapped places').toEqual([])
+  // The grey hold: both held grey for a while (about 3 s), then gone together.
+  const grey = frames.filter((f) => f.pair === 'LL')
+  expect(grey.length, 'no grey hold frame').toBeGreaterThan(10)
+  expect(grey[grey.length - 1]!.t - grey[0]!.t).toBeGreaterThan(1500)
+  expect(frames.at(-1)!.pair, 'both gone once the hold is over').toBe('--')
+  // His answer box above stays where it was while they hold.
+  expect(new Set(frames.filter((f) => f.pair !== '--').map((f) => f.top)).size, 'the answer box moved while the pair held').toBe(1)
+})
+
+test('the compact card above the chat draws the earlier update with the newest box; the count is of the others; its press reads both', async ({ page, request }) => {
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [...ON, 'top_thread'])
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const panel = panelOf(page)
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  const chip = panel.getByTestId('session-threads-chip')
+  if (await chip.isVisible().catch(() => false) && (await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 30_000 })
+  for (let i = 0; i < 14 && (await top.getAttribute('data-thread-id')) !== T.u; i++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', T.u)
+  const card = top.getByTestId('org-thread')
+  // The newest box (the update) and the note that leaves with it; his answer is the one other, counted.
+  await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['earlier-note', 'description'])
+  await expect(card.getByTestId('org-thread-earlier-answers')).toHaveText('1 earlier answer')
+  await expect(boxesOf(card).first()).toContainText(SEED.note)
+  await expect(boxesOf(card).first().getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  fs.mkdirSync(STILLS, { recursive: true })
+  await card.scrollIntoViewIfNeeded()
+  await card.screenshot({ path: `${STILLS}/compact-note.png` })
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.u))
+  await boxesOf(card).last().getByTestId('org-thread-entry-ack').click()
+  expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
+  // Both read: the card now draws only his answer, which stays open with its Acknowledge.
+  await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry'))), { timeout: 15_000 }).toEqual(['tm-00000000b1d1'])
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
 })
 
 test('Earlier opens and closes, writes nothing, and its boxes have no Acknowledge', async ({ page, request }) => {

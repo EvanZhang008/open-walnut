@@ -129,17 +129,21 @@ describe('the summary and the answer it is are one entry, for every client', () 
 
   it('his press on the box of the summary that carries the earlier note, through the PATCH route: both read, and the card with nothing else on it closes', async () => {
     await switches(true)
-    const read = async () => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`)).json()) as { thread: Row & { closed?: unknown } }).thread
-    const before = await read()
-    // The new web sends exactly the item of that box; an older client the same: the note has no item of its own.
-    const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'tm-b0000301', at: before.messages[0]!.answer!.at }] }) })
-    expect(res.status).toBe(200)
-    const after = await read()
-    expect(after.closed).toBeTruthy()
-    // An item for the note alone is no item at all (review round 2 of 2026-12-06: the note has no read state of its own).
-    const own = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00001`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'earlier', at: before.replyAt }] }) })
-    expect(own.status).toBe(400)
-    await switches(false)
+    try {
+      const read = async () => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`)).json()) as { thread: Row & { closed?: unknown } }).thread
+      const before = await read()
+      // The new web sends exactly the item of that box; an older client the same: the note has no item of its own.
+      const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'tm-b0000301', at: before.messages[0]!.answer!.at }] }) })
+      expect(res.status).toBe(200)
+      const after = await read()
+      expect(after.closed).toBeTruthy()
+      // An item for the note alone is no item at all (review round 2 of 2026-12-06: the note has no read state of its own).
+      const own = await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00001`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ack_answers: [{ id: 'earlier', at: before.replyAt }] }) })
+      expect(own.status).toBe(400)
+    } finally {
+      // Off whatever happened above, so a failure here never fails the next case too (review round 3, F13).
+      await switches(false)
+    }
   })
 
   it('a summary that is an answer he read is read: the card is not listed for him', async () => {

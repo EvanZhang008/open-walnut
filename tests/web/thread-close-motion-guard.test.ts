@@ -393,9 +393,14 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     // Shown (or taken away) as the copy leaves the flow, one of the rows that glide or waiting for
     // their end (shownGlides), and on every other ending.
     const run = codeOf('web/src/components/org/leave-motion-run.ts')
-    expect(run).toMatch(/place\(g, -1, surface\);\s*const shown = showAgain\(g\.hid\);/)
+    // The rows that go with it (pairUp: an earlier update read with its summary) leave the flow there
+    // too, what they held unseen shown with its own (2026-12-06: the earlier update and its summary's
+    // box swapped places, then one left before the other and the summary's box stood grey 2 s more).
+    expect(run).toMatch(/place\(g, -1, surface\);\s*for \(const c of goes\) \{ place\(c, -1, surface\); c\.state = 'out'; c\.coverAt = g\.coverAt; \}\s*const shown = showAgain\(g\.hid\);/)
+    expect(code).toMatch(/for \(const c of g\.with\) g\.hid\.push\(\.\.\.c\.hid\.splice\(0\)\);\s*closeUp\(g, /)
+    expect(code).toMatch(/for \(const x of \[\.\.\.entries\]\.reverse\(\)\) \{ const g = putBack\(/)
     expect(run).toMatch(/const rows = shownGlides\(shown, moves\);/)
-    expect(code).toMatch(/if \(keep\) stopCount\(g\); else reportClose\(g, surface\);\s*showAgain\(g\.hid\);/)
+    expect(code).toMatch(/if \(keep \|\| g\.lead\) stopCount\(g\); else reportClose\(g, surface\);\s*showAgain\(g\.hid\);/)
     // A row taken away fades on the copy's clock: never drawn under a row that glides over it.
     expect(rows).toMatch(/g\.hid\.push\(\{ el: node, display: null \}\);[^]*?onCopyClock\(g, node\);/)
   })

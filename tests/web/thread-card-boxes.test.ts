@@ -11,7 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { boxesOfCard, cardBoxesOf, liveSlotOf } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesOfCard, cardBoxesOf, liveSlotOf, openShown, readByCard, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
 import { answeredByLive, liveCardsOf } from '../../web/src/components/org/card-stream-model'
 import { LiveStore } from '../../web/src/components/org/card-stream'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
@@ -170,6 +170,33 @@ describe('the boxes of a card', () => {
     // A short note inside a longer answer is not said by it (F4): it stays.
     const short: T = { ...stored, reply: 'By the shed now.\n\n**Earlier on this card:** Done.', messages: [{ ...read, readAt: at(2), answer: { ...read.answer!, text: 'By the shed now. Done.' } }] } as T
     expect(boxes(short).earlier.filter((x) => x.history).map((x) => x.text)).toEqual(['Done.'])
+  })
+
+  it('a view that draws only some open boxes takes each one\'s companions with it: the compact card shows the note with the newest box, and counts only the others (review round 3 of 2026-12-06, N4)', () => {
+    const NOTE = 'The first plan put the beds along the fence.'
+    const t: T = { state: 'answered', reply: `The beds are by the shed now.\n\n**Earlier on this card:** ${NOTE}`, replyAt: at(5), messages: [msg('tm-0000000000n1', 30, 'Is the hose mended?', { text: 'Mended with a new clip.', minAgo: 28 })] } as T
+    for (const form of [t, drawnSummary(t)]) {
+      const open = boxes(form).open
+      expect(open.map((x) => x.key)).toEqual(['tm-0000000000n1', 'earlier-note', 'description'])
+      // The compact card's pick (the newest box).
+      const newest = openShown(open, open.slice(-1))
+      expect(newest.shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
+      expect(newest.hidden).toBe(1)
+      // Picking the note brings its summary's box; picking the answer alone brings nothing.
+      expect(openShown(open, [open[1]!]).shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
+      expect(openShown(open, [open[0]!])).toEqual({ shown: [open[0]], hidden: 1 })
+      // The invariant over every pick: no box with an Acknowledge is drawn without a box that leaves with it, nor one without its box.
+      const picks: CardBox[][] = [[], [open[0]!], [open[1]!], [open[2]!], [open[0]!, open[2]!], open]
+      for (const pick of picks) {
+        const { shown } = openShown(open, pick)
+        for (const b of shown) {
+          if (b.ack) expect(open.filter((x) => x.leavesWith === b.ack!.id).every((x) => shown.includes(x)), b.key).toBe(true)
+          if (b.leavesWith) expect(shown.some((x) => x.ack?.id === b.leavesWith), b.key).toBe(true)
+        }
+      }
+      // The card's own Acknowledge reads them all: no box reads another then.
+      expect(readByCard(boxes(form)).open.every((x) => !x.ack && !x.leavesWith)).toBe(true)
+    }
   })
 
   it('a description he read that no exchange answered goes behind Earlier as an update', () => {

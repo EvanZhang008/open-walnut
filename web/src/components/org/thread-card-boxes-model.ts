@@ -244,11 +244,28 @@ export function hasBoxAck(b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
 }
 
 /**
+ * The open boxes a view draws when it draws only some of them (`pick`, e.g. the compact card above a
+ * chat draws the newest): each picked box with every box that leaves with it (`leavesWith` its ack
+ * id: the carried earlier note, which that Acknowledge reads), and the box a picked one leaves with,
+ * in the card's order. `hidden`: the rest that are boxes of their own (one that leaves with another
+ * is no answer of its own). Every view that draws a subset of the open boxes asks this, so no
+ * Acknowledge ever reads a box he was not shown (review round 3 of 2026-12-06, N4;
+ * tests/web/thread-card-box-parts-guard.test.ts). Pure.
+ */
+export function openShown<M extends ViewMessage>(open: readonly CardBox<M>[], pick: readonly CardBox<M>[]): { shown: CardBox<M>[]; hidden: number } {
+  const acks = new Set(pick.flatMap((b) => (b.ack ? [b.ack.id] : [])));
+  const withs = new Set(pick.flatMap((b) => (b.leavesWith ? [b.leavesWith] : [])));
+  const shown = open.filter((b) => pick.includes(b) || (!!b.leavesWith && acks.has(b.leavesWith)) || (!!b.ack && withs.has(b.ack.id)));
+  return { shown, hidden: open.filter((b) => !shown.includes(b) && !b.leavesWith).length };
+}
+
+/**
  * The boxes of a card whose own Acknowledge reads them all (a result a task below carries for his
  * thread here: that key closes it on its task, as without boxes): no box carries one. Pure.
  */
 export function readByCard<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M> {
-  const off = (x: CardBox<M>): CardBox<M> => (x.ack ? { ...x, ack: null } : x);
+  // No box reads another either: the card's Acknowledge reads them all.
+  const off = (x: CardBox<M>): CardBox<M> => { if (!x.ack && !x.leavesWith) return x; const { leavesWith: _w, ...rest } = x; return { ...rest, ack: null }; };
   return { decision: b.decision && off(b.decision), open: b.open.map(off), earlier: b.earlier };
 }
 

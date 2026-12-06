@@ -49,7 +49,7 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
-import { boxesOfCard, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxesOfCard, liveSlotOf, openShown, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -139,7 +139,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : b.before ? `before ${clock(b.before, now)}` : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : !earlier ? b.leavesWith : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}${b.leavesWith && !earlier ? ' is-with-next' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : !earlier ? b.leavesWith : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
       {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
       {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={beside ? show : null} />)}
       {live ? (
@@ -200,7 +200,7 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   tasks?: readonly Task[];
   /** The decision's choices, drawn in its box (a card whose answer row draws them passes none). */
   choices?: ReactNode;
-  /** Drawn compact (the card above a chat): the newest box alone, and a line that opens the card whole. */
+  /** Drawn compact (the card above a chat): the newest box (with the box that leaves with it), and a line that opens the card whole. */
   compact?: { onShowAll: () => void };
   live?: BoxLive | null;
   /** The session his messages went to, where Show in chat looks first. */
@@ -211,12 +211,12 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
-  const newestOnly = !!compact && boxes.open.length > 1;
-  const open = newestOnly ? boxes.open.slice(-1) : boxes.open;
+  // Compact: the newest box with every box that leaves with it (the carried note: openShown).
+  const { shown: open, hidden: others } = compact && boxes.open.length > 1 ? openShown(boxes.open, boxes.open.slice(-1)) : { shown: boxes.open, hidden: 0 };
+  const newestOnly = others > 0;
   // In the box drawn for his message they answer; else a box of their own, with his message when no box on screen draws it.
   const slot = live ? liveSlotOf(open, [...(boxes.decision ? [boxes.decision] : []), ...open, ...(earlierOpen ? boxes.earlier : [])], live.his) : null;
   const liveBox = slot?.box ?? null;
-  const others = boxes.open.length - open.length;
   const earlierRow = boxes.earlier.length > 0 && !compact;
   const row = (b: Box, earlier = false, extra: Partial<BoxProps> = {}) => (
     <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null} {...extra} />

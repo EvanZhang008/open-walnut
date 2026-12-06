@@ -15,6 +15,8 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+/** Every source file of the web app, relative to the repo. */
+const walkWeb = (dir = 'web/src'): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkWeb(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
 const VIEW = read('web/src/components/org/thread-card-boxes.tsx')
 const MODEL = read('web/src/components/org/thread-card-boxes-model.ts')
 const row = VIEW.slice(VIEW.indexOf('function CardBoxRow'), VIEW.indexOf('\nconst NO_BOXES'))
@@ -71,6 +73,16 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(earlier\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
     // The note's box leaves with its summary's box: the same id for the close motion, no Acknowledge of its own.
     expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : !earlier \? b\.leavesWith : undefined\}/)
+  })
+
+  it('every view that draws only some of the open boxes takes their companions (openShown), so no Acknowledge reads a box he was not shown', () => {
+    const files = walkWeb().filter((f) => /thread-card-boxes-model/.test(read(f)) && !f.endsWith('thread-card-boxes-model.ts'))
+    const loose: string[] = []
+    for (const f of files) for (const [i, line] of read(f).split('\n').entries()) {
+      if (/\.open\.(?:slice|filter|splice|find|at)\(|\.open\[/.test(line) && !/openShown\(/.test(line)) loose.push(`${f}:${i + 1}`)
+    }
+    expect(loose, 'draw a subset of the open boxes through openShown (thread-card-boxes-model.ts)').toEqual([])
+    expect(VIEW).toMatch(/openShown\(boxes\.open, boxes\.open\.slice\(-1\)\)/)
     expect(VIEW).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
   })
 })
