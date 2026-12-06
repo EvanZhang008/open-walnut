@@ -371,8 +371,11 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // parsed windows (96 MB) load with session-history.ts, which now sheds them.
     // 1130 the same day: the instruction diff's parsed prompts and their hashes (48 MB) joined it. They
     // were held off it all along (up to 200 parses and 128 prompts); their caps now fit the working set.
+    // 1150 on 2026-12-06: the prompt texts record decodes hand out again (session-db.ts, 16 MB) and the
+    // wire meter's buckets (wire-text.ts, 1 MB) joined it. The prompt cache replaced reading the same
+    // texts as new strings, 354 MB in ten minutes on the Mac server.
     const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1130);
+    expect(total / 1048576).toBeLessThanOrEqual(1150);
   });
 });
 

@@ -1170,6 +1170,75 @@ export function rowToSessionIn(handle: DatabaseType, row: Record<string, any>): 
   return wholeRecordOf(row, handle);
 }
 
+/**
+ * The prompt texts record decodes read, by the table's own sha256 of each (session_prompts.sha256,
+ * written with its body): a decode of a row whose texts are unchanged reads two short hashes and
+ * hands back the strings it read before, instead of reading every text again as a new string.
+ * 2026-12-06: the Mac server read 354 MB of prompt texts in ten minutes (14,041 reads, about 25 KB
+ * each: the memory ledger's wire meter), most of it the same texts for the same sessions on every
+ * lookup. A hash names one text, so the cache is right for any file and any session; it holds at
+ * most PROMPT_TEXT_CACHE_CHARS characters, the least recently used going first.
+ */
+export const PROMPT_TEXT_CACHE_CHARS = 8 * 1024 * 1024;
+const promptTexts = new Map<string, string>();
+let promptTextChars = 0;
+const promptTextStats = { hits: 0, reads: 0 };
+
+function keepPromptText(sha: string, body: string): void {
+  if (body.length > PROMPT_TEXT_CACHE_CHARS / 8) return;
+  const had = promptTexts.get(sha);
+  if (had !== undefined) { promptTexts.delete(sha); promptTextChars -= had.length; }
+  promptTexts.set(sha, body);
+  promptTextChars += body.length;
+  while (promptTextChars > PROMPT_TEXT_CACHE_CHARS) {
+    const oldest = promptTexts.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    promptTextChars -= promptTexts.get(oldest)!.length;
+    promptTexts.delete(oldest);
+  }
+}
+
+/** tablePrompts for a record decode: the texts by their hashes, read from the table only when not held. */
+function decodePrompts(handle: DatabaseType, sid: string): SessionPrompts {
+  const hashes = prepared(handle, 'SELECT field, sha256 FROM session_prompts WHERE claude_session_id = ?').all(sid) as Array<{ field: string; sha256: unknown }>;
+  const out: SessionPrompts = {};
+  let missing = false;
+  for (const r of hashes) {
+    const k = KEY_OF[r.field];
+    if (!k) continue;
+    const text = typeof r.sha256 === 'string' ? promptTexts.get(r.sha256) : undefined;
+    if (text === undefined) { missing = true; break; }
+    // Most recently used last.
+    promptTexts.delete(r.sha256 as string);
+    promptTexts.set(r.sha256 as string, text);
+    out[k] = text;
+  }
+  if (!missing) { promptTextStats.hits++; return out; }
+  promptTextStats.reads++;
+  const rows = prepared(handle, 'SELECT field, body, sha256 FROM session_prompts WHERE claude_session_id = ?').all(sid) as Array<{ field: string; body: unknown; sha256: unknown }>;
+  const read: SessionPrompts = {};
+  for (const r of rows) {
+    const k = KEY_OF[r.field];
+    if (!k || typeof r.body !== 'string') continue;
+    read[k] = r.body;
+    // Kept only under the hash of this very body: a row whose hash column a past write left stale is never a key.
+    if (typeof r.sha256 === 'string' && r.sha256 && promptSha256(r.body) === r.sha256) keepPromptText(r.sha256, r.body);
+  }
+  return read;
+}
+
+/** The decode cache's size and use (the memory ledger reads it). */
+export function promptTextCacheStats(): { entries: number; chars: number; hits: number; reads: number } {
+  return { entries: promptTexts.size, chars: promptTextChars, ...promptTextStats };
+}
+
+export function _resetPromptTextCacheForTesting(): void {
+  promptTexts.clear();
+  promptTextChars = 0;
+  promptTextStats.hits = 0;
+  promptTextStats.reads = 0;
+}
+
 function wholeRecordOf(row: Record<string, any>, handle: DatabaseType | null): SessionRecord {
   const payload = payloadOf(row);
   const inPayload = promptsOf(payload);
@@ -1179,7 +1248,7 @@ function wholeRecordOf(row: Record<string, any>, handle: DatabaseType | null): S
   const wantPersona = inPayload.systemPrompt === undefined && !!standingRef(payload.profile?.systemPromptRef);
   if (!wantAasp && !wantPersona) return recordOf(row, withPromptTexts(payload, inPayload));
   const db = handle ?? getDb();
-  const table = db && typeof row.claude_session_id === 'string' ? tablePrompts(db, row.claude_session_id) : {};
+  const table = db && typeof row.claude_session_id === 'string' ? decodePrompts(db, row.claude_session_id) : {};
   const prompts = { ...inPayload };
   if (wantAasp && table.appliedAppendSystemPrompt !== undefined) prompts.appliedAppendSystemPrompt = table.appliedAppendSystemPrompt;
   if (wantPersona && table.systemPrompt !== undefined) prompts.systemPrompt = table.systemPrompt;

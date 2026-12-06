@@ -18,7 +18,7 @@ import type {
   SessionStatusSnapshot,
 } from './types.js';
 import {
-  PROMPT_TEXT_REFS_COLUMN, type StoredPromptState, dbGeneration, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle,
+  PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, dbGeneration, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle,
   ownRowHostKey, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
 } from './session-db.js';
@@ -111,6 +111,12 @@ registerMemoryHolder({
   name: 'session-tracker.store',
   budgetBytes: 160 * 1024 * 1024,
   read: () => ({ entries: sessionStoreCache?.length ?? 0, chars: sampledStringChars(sessionStoreCache) }),
+});
+// The prompt texts record decodes hand out again by their hashes (session-db.ts decodePrompts).
+registerMemoryHolder({
+  name: 'session-db.prompt-texts',
+  budgetBytes: 2 * PROMPT_TEXT_CACHE_CHARS,
+  read: () => { const s = promptTextCacheStats(); return { entries: s.entries, chars: s.chars }; },
 });
 
 /**

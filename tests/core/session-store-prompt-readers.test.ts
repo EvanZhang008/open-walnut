@@ -276,10 +276,12 @@ describe('ratchet (c): only named callers read the prompt table', () => {
     const db = functionsOf(fs.readFileSync(path.join(ROOT, 'src/core/session-db.ts'), 'utf8'));
     const bodyReaders = [...db].filter(([, body]) => /SELECT[^;]*\bbody\b[^;]*FROM session_prompts/.test(body)).map(([fn]) => fn).sort();
     // refreshPromptStubsIn: an offline home's stub refresh after the leader switch moved a path in a text.
-    expect(bodyReaders).toEqual(['refreshPromptStubsIn', 'shadowCheck', 'tablePrompts']);
-    // The whole read of a row (rowToSession), the stored state a writer compares, and the unsplit.
+    // decodePrompts: the whole read of a row, which takes unchanged texts by their hash (its cache).
+    expect(bodyReaders).toEqual(['decodePrompts', 'refreshPromptStubsIn', 'shadowCheck', 'tablePrompts']);
+    expect(callersOf('decodePrompts')).toEqual(['src/core/session-db.ts:wholeRecordOf']);
+    // The stored state a writer compares, and the unsplit.
     expect(callersOf('tablePrompts')).toEqual([
-      'src/core/session-db.ts:putSessionRow', 'src/core/session-db.ts:readSessionPrompts', 'src/core/session-db.ts:wholeRecordOf',
+      'src/core/session-db.ts:putSessionRow', 'src/core/session-db.ts:readSessionPrompts',
     ]);
     expect(callersOf('wholeRecordOf')).toEqual(['src/core/session-db.ts:rowToSession', 'src/core/session-db.ts:rowToSessionIn']);
     // The host channel's cut check on a stripped row, once per stored text (its hash) per process.
