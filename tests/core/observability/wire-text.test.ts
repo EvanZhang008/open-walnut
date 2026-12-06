@@ -81,7 +81,7 @@ describe('wire text meter', () => {
     expect(rl).toContain("noteWireText('http-out'");
   });
 
-  it('names who read the SQLite text, through a real statement, counting one read in SQL_CALLER_EVERY for that many', () => {
+  it('names who read the SQLite text, through a real statement: the first read for itself, one in SQL_CALLER_EVERY after it for that many', () => {
     installBlockingCallTiming();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-callers-'));
     const db = new Database(path.join(dir, 'c.sqlite'));
@@ -95,7 +95,13 @@ describe('wire text meter', () => {
       oneQuietRead();
       const top = sqliteCallersTop(5);
       const board = top.find((r) => r.caller.startsWith('boardWantsBodies'));
-      expect(board?.n).toBe(2 * SQL_CALLER_EVERY);
+      // Reads 1, 17: the first for itself, the second for the 16 after it; read 32 is not sampled yet.
+      expect(board?.n).toBe(1 + SQL_CALLER_EVERY);
+      // A statement run once counts once, not SQL_CALLER_EVERY times.
+      const once = db.prepare('SELECT id, body FROM t');
+      function bootReadsAll(): void { once.all(); }
+      bootReadsAll();
+      expect(sqliteCallersTop(10).find((r) => r.caller.startsWith('bootReadsAll'))?.n).toBe(1);
       expect(board?.label).toContain('SELECT body FROM t');
       expect(top[0]!.caller.startsWith('boardWantsBodies')).toBe(true);
     } finally {

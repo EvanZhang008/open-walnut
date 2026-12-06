@@ -119,8 +119,8 @@ function sqlRowsLabel(source: string, file: string): string {
 }
 
 /**
- * Who reads the text: one read in SQL_CALLER_EVERY of each statement (its first included) names the
- * functions that asked, and counts for that many. The wire meter alone names the statement: after a
+ * Who reads the text: the first read of each statement, and one in SQL_CALLER_EVERY after it, names
+ * the functions that asked and counts for the reads since the last sample. The wire meter alone names the statement: after a
  * restart on 2026-12-06 the server read 687 MB of SQLite text in seven minutes, and the statement
  * that read 101 MB (tasks by a list of ids) has callers all over the server.
  */
@@ -153,12 +153,15 @@ export function noteSqliteRows(source: string, file: string, rows: readonly unkn
   const seen = (sqlReads.get(label) ?? 0) + 1;
   sqlReads.set(label, seen);
   if ((seen - 1) % SQL_CALLER_EVERY !== 0) return;
+  // The first read counts for itself alone (a statement run once, the boot's whole-table read, is
+  // not sixteen); each later sample stands for the reads since the one before it.
+  const weight = seen === 1 ? 1 : SQL_CALLER_EVERY;
   const caller = sqlCallerOf();
   const key = `${label}\u0000${caller}`;
   const had = sqlCallers.get(key);
-  if (had) { had.n += SQL_CALLER_EVERY; had.chars += chars * SQL_CALLER_EVERY; return; }
+  if (had) { had.n += weight; had.chars += chars * weight; return; }
   if (sqlCallers.size >= MAX_SQL_CALLERS) return;
-  sqlCallers.set(key, { label, caller, n: SQL_CALLER_EVERY, chars: chars * SQL_CALLER_EVERY });
+  sqlCallers.set(key, { label, caller, n: weight, chars: chars * weight });
 }
 
 /** The callers that read the most SQLite text since the start (an estimate, one read in SQL_CALLER_EVERY), biggest first. */
