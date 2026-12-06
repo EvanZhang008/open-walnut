@@ -3,7 +3,9 @@
  * thread-reply-view.ts summaryHost, over every exchange and on the whole texts. A reader that compares
  * the summary with an answer on its own (the newest exchange only, or a cut copy) drew the summary
  * beside the answer it is and kept a card he read in To review. Found from the source:
- *   1. every call of answerIsDescription is listed here with why it is not that decision;
+ *   1. every call of answerIsDescription is listed here with why it is not that decision, and so is
+ *      every compare of a summary with an answer's words a reader writes on its own (review round 1
+ *      of 2026-12-06, F7: a reader comparing them by its own `flat` passed the first list);
  *   2. the readers that draw, count or send the summary beside the answers ask summaryHost;
  *   3. every reason a thread is listed for him (thread-view.ts shownToHim) is one the invariant test
  *      covers (tests/core/org/one-reply-one-thing.test.ts) or names why it lists with nothing to
@@ -33,13 +35,25 @@ const COMPARES: Record<string, [number, string]> = {
   'web/src/components/org/thread-exchange.tsx': [1, 'the conversation marks the answer the description is, on the card without the reply option'],
 }
 
+/**
+ * Each file's own compares of a summary (reply, description, summary, stored, desc) with an answer's
+ * words (answer.text) on one line, outside answerIsDescription, and why none decides which answer the
+ * summary is. A new one: ask summaryHost (or answerIsDescription), or list it with why.
+ */
+const OWN_COMPARES: Record<string, [number, string]> = {
+  'src/core/org/thread-card-entries.ts': [1, 'the host it is handed: whether its answer holds more than the description (the part of a whole reply)'],
+  'src/core/org/thread-reply-view.ts': [1, 'replyDescription: whether the newest answer is the stored words, its note left out (splitEarlier)'],
+}
+const SUMMARY_WORDS = /\b(reply|descriptionOf\(|description|summary|stored|desc)\b/
+const COMPARE = /===|!==|\.includes\(|startsWith\(|endsWith\(/
+
 /** The readers that draw, count or send the summary beside the answers: each asks summaryHost. */
 const HOST_READERS: Record<string, RegExp | RegExp[]> = {
   'src/core/org/thread-reply-view.ts': /const host = summaryHost\(t, exchanges, shared\)/,
   // summaryUnread (read once) and cardView's entries (drawn once).
   'src/core/org/thread-view.ts': [/summaryHost\(t, his, NONE, true\)/, /host: summaryHost\(t, exchanges, shared, true\)/],
-  'src/web/routes/org-threads-v1.ts': /summaryHost\(t, exchangesOf\(\{ \.\.\.t, messages: cardMessages\(t\) \}\), new Set\(\), true\)/,
-  'web/src/components/org/thread-card-boxes-model.ts': /!!summaryHost\(t, exchanges, new Set\(\), true\)/,
+  'src/web/routes/org-threads-v1.ts': /summaryHost\(t, exchangesOf\(shown === t\.messages \? t : \{ \.\.\.t, messages: shown \}\), new Set\(\), true\)/,
+  'web/src/components/org/thread-card-boxes-model.ts': /const host = stored \? summaryHost\(t, exchanges, new Set\(\), true\) : undefined/,
 }
 
 /** Every way shownToHim lists a thread, and what the card then holds for him. */
@@ -58,6 +72,15 @@ describe('which answer the summary is: one rule, every reader', () => {
       if (n > 0) found[f] = n
     }
     expect(found, 'a new compare of the summary with an answer: ask summaryHost, or list it here with why').toEqual(Object.fromEntries(Object.entries(COMPARES).map(([f, [n]]) => [f, n])))
+  })
+
+  it('every compare of a summary with an answer\'s words a reader writes on its own is listed with why', () => {
+    const found: Record<string, number> = {}
+    for (const f of [...files('src'), ...files('web/src')]) {
+      const n = code(f).split('\n').filter((l) => !/^\s*(\*|\/\/)/.test(l) && /answer[?!]?\.text/.test(l) && SUMMARY_WORDS.test(l) && COMPARE.test(l) && !/answerIsDescription\(/.test(l)).length
+      if (n > 0) found[f] = n
+    }
+    expect(found, 'a new compare of a summary with an answer: ask summaryHost, or list it here with why').toEqual(Object.fromEntries(Object.entries(OWN_COMPARES).map(([f, [n]]) => [f, n])))
   })
 
   it('the readers that draw, count or send it ask summaryHost', () => {

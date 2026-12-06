@@ -57,7 +57,7 @@ function callers(name: string): string[] {
 
 /** He read what came before his message: a receipt. */
 const READ_BEFORE: Record<string, string> = {
-  'src/core/org/thread-view.ts > exchangesOf': 'the first post is known once he wrote after he could read it (opener), and an answer once a later message of his came after he could read it (later)',
+  'src/core/org/thread-view.ts > exchangesOfNow': 'the first post is known once he wrote after he could read it (opener), and an answer once a later message of his came after he could read it (later)',
   'src/core/org/thread-view.ts > threadReactionAt': 'the newest receipt on the thread: what summaryUnread, the settled rule and the related pairs read as his reading',
   'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',
   'src/core/org/threads-model.ts > checkClose': 'a node closes on his acknowledgement only when it read what the node said before it',
@@ -72,7 +72,7 @@ const WROTE_AGAIN: Record<string, string> = {
 
 /** Readers of the newest receipt (threadReactionAt), each a "he read it" by construction. */
 const RECEIPT_READERS: Record<string, string> = {
-  'src/core/org/thread-view.ts > summaryUnread': 'the summary is read when his receipt came after he could read it',
+  'src/core/org/thread-view.ts > summaryUnreadNow': 'the summary is read when his receipt came after he could read it',
   'src/core/org/threads-model.ts > recordReaction': 'a new receipt never moves the stored one back',
   'src/core/org/thread-view.ts > supersededBySummary': 'a summary older than his receipt never covers an answer that came after it',
   'src/core/org/thread-settle.ts > answerUnseen': 'the one check of every close Walnut makes: a summary he has not read, with proof not shown, keeps it',

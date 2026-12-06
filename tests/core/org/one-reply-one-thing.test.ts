@@ -20,7 +20,7 @@
  * listed again. Invented orchard data; the reported shape pinned with invented words.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cardView, changedForHimAt, exchangesOf, hasThreadNews, heldOpen, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
+import { cardView, changedForHimAt, earlierNoteUnread, summaryAt, exchangesOf, hasThreadNews, heldOpen, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, drawnSummary, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AckSeen } from '../../../src/core/org/thread-answer-ack.js'
 import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
@@ -174,11 +174,15 @@ describe('holding words stay owed until the node, after he read its result, says
     expect(heldOpen(held(), held().messages[0]!)).toBe(true)
     expect(heldOpen(held({ lineState: '2026-12-03T09:10:00.000Z' }), held().messages[0]!)).toBe(true)
   })
-  it('he read that answer, and the node\'s line said answered after: history', () => {
-    const t = held({ lineState: '2026-12-03T10:00:00.000Z', messages: held().messages.map((m, i) => (i === 1 ? { ...m, readAt: '2026-12-03T09:30:00.000Z' } : m)) })
+  it('he read the answer of his follow-up of the same request, and the node\'s line said answered after: history', () => {
+    // His second message came within two minutes of the first: one request (thread-answer-facts.ts SAME_REQUEST_MS).
+    const t = held({ lineState: '2026-12-03T10:00:00.000Z', messages: held().messages.map((m, i) => (i === 1 ? { ...m, at: '2026-12-03T09:02:30.000Z', readAt: '2026-12-03T09:30:00.000Z' } : m)) })
     expect(heldOpen(t, t.messages[0]!)).toBe(false)
     // While the node is at work it never is.
     expect(heldOpen({ ...t, state: 'working' }, t.messages[0]!)).toBe(true)
+    // Another question minutes later is no result of it (review round 1 of 2026-12-06, M3).
+    const other = held({ lineState: '2026-12-03T10:00:00.000Z', messages: held().messages.map((m, i) => (i === 1 ? { ...m, readAt: '2026-12-03T09:30:00.000Z' } : m)) })
+    expect(heldOpen(other, other.messages[0]!)).toBe(true)
   })
 })
 
@@ -240,7 +244,10 @@ function shape(r: () => number, n: number): T {
 /** What a card lets him acknowledge: each entry, and holding words with words for him he has not read. */
 function everything(t: T): AckSeen[] {
   const card = cardView(t, new Set(), { reply: true })
-  const seen: AckSeen[] = (card.entries ?? []).map((e) => (e.kind === 'exchange' ? { id: e.ackId!, at: e.at } : { id: e.kind, at: e.at }))
+  const seen: AckSeen[] = (card.entries ?? []).flatMap((e): AckSeen[] => [e.kind === 'exchange' ? { id: e.ackId!, at: e.at } : { id: e.kind, at: e.at }, ...(e.previous ? [{ id: 'description', at: e.previous.at }] : [])])
+  // The carried earlier note, its own box on a boxed card (earlierNoteUnread), and the summary an answer replaced.
+  const at = summaryAt(t)
+  if (earlierNoteUnread(t) && at) seen.push({ id: 'earlier', at })
   for (const x of card.waiting) if (unreadReplyOf(x)) seen.push({ id: x.messages[x.messages.length - 1]!.id, at: x.answer!.at })
   return seen
 }

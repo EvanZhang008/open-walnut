@@ -194,7 +194,8 @@ describe('review round 1', () => {
     expect(hasUnreadReply(t, {}, NOW)).toBe(false)
     expect(shownToHim(t, undefined, NOW)).toBe(false)
     expect(threadsForHim([t], NOW)).toEqual([])
-    expect(heldCardAck(t)).toEqual([])
+    // No answer of his to read: only the node's own words the card draws.
+    expect(heldCardAck(t)?.filter((s) => s.id.startsWith('tm-'))).toEqual([])
   })
 
   it('S2: a task\'s thread state (the Board chip) carries the word its card reads', () => {

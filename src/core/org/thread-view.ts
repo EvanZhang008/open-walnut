@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription, replyWithNote, summaryHost } from './thread-reply-view.js';
+import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, mayHaveHost, replyDescription, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { asksAnswer, heldOpen, holdReplaced, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
@@ -49,7 +49,8 @@ export const READ_MIN_MS = 2_000;
 
 /** How long reading `text` takes him at least, in ms. */
 export function readMsFor(text: string | undefined): number {
-  const n = text ? Array.from(text).length : 0;
+  // Code points; with no surrogate pair in it a string's length is that, read with no copy (the list read, M6).
+  const n = !text ? 0 : /[\uD800-\uDBFF]/.test(text) ? Array.from(text).length : text.length;
   return Math.max(READ_MIN_MS, Math.ceil((n / READ_CHARS_PER_SECOND) * 1000));
 }
 
@@ -113,9 +114,11 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   /**
    * A node entry of his card he acknowledged on its own (a boxed card's box, thread-answer-ack.ts):
    * the time of the opener or of the description he read. It reads that entry only while the entry
-   * is still the one of that time (threads-model.ts OrgThread.entriesRead).
+   * is still the one of that time (threads-model.ts OrgThread.entriesRead). `earlier`: the summary's
+   * time when he read its carried earlier note on its own; `earlierLeft`: the summary's time when a
+   * boxed card had that note apart, unread, as he read the summary (earlierNoteUnread).
    */
-  entriesRead?: { opener?: string; description?: string };
+  entriesRead?: { opener?: string; description?: string; earlier?: string; earlierLeft?: string };
   /** He put it aside until `until` (threads-model.ts ThreadSnoozed). */
   snoozed?: { until: string; at: string };
   /** He (or the node) watches it: it is in his Watching group too (threads-model.ts ThreadWatched). */
@@ -305,14 +308,49 @@ export function cardMessages<M extends ViewMessage>(t: Pick<ViewThread<M>, 'mess
   return t.messages.some(waits) ? t.messages.filter((m) => !waits(m)) : t.messages;
 }
 
+/**
+ * One read's shared view work (the list route, review round 1 of 2026-12-06, M6): inside inViewMemo
+ * each thread object's exchanges, whether its summary is unread, and its summary's host are worked
+ * out once. Only for a read whose threads do not change while it runs (one parse of a node per
+ * version, never written in place: frozen-read.ts); outside it nothing is kept.
+ */
+export interface ViewMemo { ex: WeakMap<object, ThreadExchange<ViewMessage>[]>; unread: WeakMap<object, boolean>; host: WeakMap<object, ThreadExchange<ViewMessage> | null> }
+let memo: ViewMemo | null = null;
+export const newViewMemo = (): ViewMemo => ({ ex: new WeakMap(), unread: new WeakMap(), host: new WeakMap() });
+/** `fn` with `m` as the memo of the view work it does (synchronous: the memo ends with it). */
+export function inViewMemo<T>(m: ViewMemo, fn: () => T): T {
+  const prev = memo;
+  memo = m;
+  try { return fn(); } finally { memo = prev; }
+}
+/** The memo in force, for a reader that keeps its own per-thread result in it (the route's summary host). */
+export const viewMemo = (): ViewMemo | null => memo;
+
 /** Group the messages by the answer that covers them, in order. Messages after the last answer wait together. */
 export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange<M>[] {
+  const hit = memo?.ex.get(t);
+  if (hit) return hit as ThreadExchange<M>[];
+  const out = exchangesOfNow(t);
+  memo?.ex.set(t, out as ThreadExchange<ViewMessage>[]);
+  return out;
+}
+
+function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange<M>[] {
   const out: ThreadExchange<M>[] = [];
   const knownThrough = t.known ? t.messages.findIndex((m) => m.id === t.known!.through) : -1;
   const ackedByHim = t.closed?.by === 'human';
   if (t.opener) {
     const o = t.opener;
     out.push({ n: 0, messages: [], opener: o, known: ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
+  }
+  // Read once per thread, not once per exchange (review round 1 of 2026-12-06, M6): whether any
+  // message carries a read time, and from each place on the newest message of his that reads what
+  // came before it (readAfter only grows with his time, so the newest one decides `later`).
+  const anyRead = t.messages.some((m) => m.readAt);
+  const reactsFrom: string[] = new Array(t.messages.length + 1).fill('');
+  for (let k = t.messages.length - 1; k >= 0; k--) {
+    const m = t.messages[k]!;
+    reactsFrom[k] = readsWhatCameBefore(m) && m.at > reactsFrom[k + 1]! ? m.at : reactsFrom[k + 1]!;
   }
   let n = 1;
   let i = 0;
@@ -331,9 +369,9 @@ export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExch
     }
     const messages = t.messages.slice(i, j);
     const answer = first.answer as NonNullable<M['answer']> | undefined;
-    const later = t.messages.slice(j).some((m) => !!answer && readsWhatCameBefore(m) && readAfter(answer, m.at));
+    const later = !!answer && !!reactsFrom[j] && readAfter(answer, reactsFrom[j]);
     const read = messages.some((m) => !!answer && !!m.readAt && m.readAt >= answer.at);
-    const marked = !t.reactedAt && !t.messages.some((m) => m.readAt) && knownThrough >= i
+    const marked = !t.reactedAt && !anyRead && knownThrough >= i
       && (!t.known?.at || !answer || t.known.at >= answer.at);
     // His Acknowledge covers every answer given before it, one Walnut attached from the chat later too
     // (2026-11-24, the threads inspection, item 10: such an answer reopened a card closed for his Acknowledge).
@@ -682,21 +720,26 @@ export function lineWordsSinceAck(t: ViewThread): boolean {
 
 /** The summary is newer than what he read of it: his reaction after he could read it, or his own Acknowledge. Pure. */
 export function summaryUnread(t: ViewThread): boolean {
+  const hit = memo?.unread.get(t);
+  if (hit !== undefined) return hit;
+  const out = summaryUnreadNow(t);
+  memo?.unread.set(t, out);
+  return out;
+}
+
+function summaryUnreadNow(t: ViewThread): boolean {
   // One reply is one thing: a summary that is an answer there (summaryHost) is read when that answer
   // is, and holding words are never news (2026-12-05: a summary that was his read answer kept a card
   // in To review for good).
   // His own reads only: an agent's known mark never reads a summary (thread-reaction-ratchet.test.ts).
-  const his = t.reply?.trim() ? exchangesOf(t.known && t.known.by !== 'human' ? { ...t, known: undefined } : t) : [];
-  const host = t.reply?.trim() ? summaryHost(t, his, NONE, true) : undefined;
+  const his = mayHaveHost(t) ? exchangesOf(t.known && t.known.by !== 'human' ? { ...t, known: undefined } : t) : [];
+  const host = his.length ? summaryHost(t, his, NONE, true) : undefined;
   if (host) return !host.known && !isInterim(host);
+  // A summary no answer holds (the node's own update) is read only by him: its own Acknowledge, a
+  // whole-card press or his reaction after it; reading a later answer never reads it (review round 1
+  // of 2026-12-06, M1).
   const reaction = threadReactionAt(t);
   const summary = summaryAt(t);
-  // With the reply as the card, a summary older than the newest answer is drawn as that answer's earlier
-  // summary (thread-card-entries.ts `previous`): read when he read that answer, never news of its own after it.
-  if (summary && replyCardRead()) {
-    const newest = his.filter((x) => !!x.answer && !isInterim(x)).reduce<ThreadExchange | undefined>((a, x) => (!a || x.answer!.at > a.answer!.at ? x : a), undefined);
-    if (newest && newest.answer!.at > summary && newest.known) return false;
-  }
   // His reaction reads the summary only when it came after he could read it (readAfter); his own
   // Acknowledge (a human known mark) always does.
   const reacted = summary && t.reply?.trim() && !readAfter({ at: summary, text: t.reply }, reaction) ? '' : reaction;
@@ -706,9 +749,30 @@ export function summaryUnread(t: ViewThread): boolean {
   return !!(t.reply?.trim() && summary && summary > summaryRead && (t.replyAt || !t.known && !t.reactedAt) && !lineWordsSinceAck(t));
 }
 
+/**
+ * The earlier note a write carried with the summary (thread-reply-view.ts carriedNote: the result it
+ * replaced while he had not seen it), while he has not read it: read with the summary, as every client
+ * drew it inside the summary, unless a boxed card drew it apart when he read the summary
+ * (`entriesRead.earlierLeft`, the summary's time: its box's Acknowledge said so); read on its own by
+ * its own Acknowledge (`entriesRead.earlier`) or his Acknowledge of the whole card after the summary
+ * (review round 1 of 2026-12-06, M2). Pure.
+ */
+export function earlierNoteUnread(t: ViewThread): string | undefined {
+  const note = carriedNoteText(t);
+  const at = summaryAt(t);
+  if (!note || !at || t.entriesRead?.earlier === at) return undefined;
+  if (t.known?.by === 'human' && !!t.known.at && t.known.at >= at) return undefined;
+  return t.entriesRead?.earlierLeft === at || summaryUnread(t) ? note : undefined;
+}
+
+/** The carried note's words: kept beside the summary, else in its end (carriedNote). Pure. */
+export function carriedNoteText(t: ViewThread): string | undefined {
+  return (earlierNoteOf(t) ?? carriedNote(t).note)?.trim() || undefined;
+}
+
 /** Real words after his reaction, not a state, title, task link or move, nor a line's words on what he acknowledged. */
 export function hasThreadNews(t: ViewThread, shared: ReadonlySet<string> = NONE): boolean {
-  if (summaryUnread(t)) return true;
+  if (summaryUnread(t) || earlierNoteUnread(t)) return true;
   return exchangesOf(t).some((x) => (x.answer || x.opener) && !x.known && !isInterim(x)
     && !x.messages.some((m) => shared.has(m.id)));
 }

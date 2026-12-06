@@ -79,6 +79,7 @@
    "expected": {
     "reply_of": "tm-0000000c0013",
     "summaryUnread": true,
+    "earlierUnread": null,
     "listed": true,
     "entries": [
      {
@@ -191,6 +192,7 @@
    "expected": {
     "reply_of": "tm-0000000c0013",
     "summaryUnread": false,
+    "earlierUnread": null,
     "listed": false,
     "entries": [],
     "heldOpen": [
@@ -292,6 +294,7 @@
    "expected": {
     "reply_of": "tm-0000000c0013",
     "summaryUnread": false,
+    "earlierUnread": null,
     "listed": false,
     "entries": [],
     "heldOpen": [
@@ -340,6 +343,7 @@
    "expected": {
     "reply_of": "tm-0000000c0021",
     "summaryUnread": true,
+    "earlierUnread": null,
     "listed": true,
     "entries": [
      {
@@ -389,6 +393,7 @@
    "expected": {
     "reply_of": "tm-0000000c0021",
     "summaryUnread": false,
+    "earlierUnread": null,
     "listed": false,
     "entries": [],
     "heldOpen": [
@@ -442,6 +447,7 @@
    "expected": {
     "reply_of": null,
     "summaryUnread": false,
+    "earlierUnread": null,
     "listed": false,
     "entries": [],
     "heldOpen": [
@@ -497,6 +503,63 @@
    "expected": {
     "reply_of": null,
     "summaryUnread": false,
+    "earlierUnread": null,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     true,
+     false
+    ],
+    "known": [
+     true,
+     true
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    }
+   }
+  },
+  {
+   "name": "held question, its follow-up of the same request answered and read, the line said answered after (history)",
+   "thread": {
+    "id": "th-0000000c0003",
+    "title": "Fence and gate",
+    "state": "answered",
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z",
+    "lineState": "2026-12-03T10:00:00.000Z",
+    "messages": [
+     {
+      "id": "tm-0000000c0031",
+      "at": "2026-12-03T09:01:00.000Z",
+      "text": "how tall should the fence be?",
+      "via": "chat",
+      "answer": {
+       "text": "Looking into the fence height.",
+       "at": "2026-12-03T09:02:00.000Z",
+       "part": true,
+       "interim": true
+      }
+     },
+     {
+      "id": "tm-0000000c0032",
+      "at": "2026-12-03T09:01:30.000Z",
+      "text": "what colour should the gate be?",
+      "via": "chat",
+      "answer": {
+       "text": "Paint the gate green.",
+       "at": "2026-12-03T09:10:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-03T09:30:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "earlierUnread": null,
     "listed": false,
     "entries": [],
     "heldOpen": [
@@ -505,6 +568,62 @@
     ],
     "known": [
      true,
+     true
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    }
+   }
+  },
+  {
+   "name": "held question, its follow-up answered and read, a line moved it to pending (held)",
+   "thread": {
+    "id": "th-0000000c0003",
+    "title": "Fence and gate",
+    "state": "pending",
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z",
+    "lineState": "2026-12-03T10:00:00.000Z",
+    "messages": [
+     {
+      "id": "tm-0000000c0031",
+      "at": "2026-12-03T09:01:00.000Z",
+      "text": "how tall should the fence be?",
+      "via": "chat",
+      "answer": {
+       "text": "Looking into the fence height.",
+       "at": "2026-12-03T09:02:00.000Z",
+       "part": true,
+       "interim": true
+      }
+     },
+     {
+      "id": "tm-0000000c0032",
+      "at": "2026-12-03T09:01:30.000Z",
+      "text": "what colour should the gate be?",
+      "via": "chat",
+      "answer": {
+       "text": "Paint the gate green.",
+       "at": "2026-12-03T09:10:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-03T09:30:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "earlierUnread": null,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     true,
+     false
+    ],
+    "known": [
+     false,
      true
     ],
     "drawn": {
@@ -541,6 +660,7 @@
    "expected": {
     "reply_of": null,
     "summaryUnread": true,
+    "earlierUnread": null,
     "listed": true,
     "entries": [
      {
@@ -562,7 +682,7 @@
    }
   },
   {
-   "name": "a summary older than the answer, the answer read",
+   "name": "a summary older than the answer, the answer read: the summary is still unread, its own entry",
    "thread": {
     "id": "th-0000000c0004",
     "title": "Hose",
@@ -589,7 +709,60 @@
    },
    "expected": {
     "reply_of": null,
+    "summaryUnread": true,
+    "earlierUnread": null,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "description",
+      "key": "description"
+     }
+    ],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "A summary in words of its own.",
+     "replyEarlier": null
+    }
+   }
+  },
+  {
+   "name": "a summary older than the answer, read by its own Acknowledge",
+   "thread": {
+    "id": "th-0000000c0004",
+    "title": "Hose",
+    "state": "answered",
+    "createdAt": "2026-12-04T10:00:00.000Z",
+    "updatedAt": "2026-12-04T11:40:00.000Z",
+    "reply": "A summary in words of its own.",
+    "replyAt": "2026-12-04T10:42:00.000Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0041",
+      "at": "2026-12-04T10:00:00.000Z",
+      "text": "does the hose reach?",
+      "via": "chat",
+      "answer": {
+       "text": "The hose reaches the far row now.",
+       "at": "2026-12-04T11:03:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-04T13:00:00.000Z"
+     }
+    ],
+    "entriesRead": {
+     "description": "2026-12-04T10:42:00.000Z"
+    }
+   },
+   "expected": {
+    "reply_of": null,
     "summaryUnread": false,
+    "earlierUnread": null,
     "listed": false,
     "entries": [],
     "heldOpen": [
@@ -633,6 +806,7 @@
    "expected": {
     "reply_of": "tm-0000000c0051",
     "summaryUnread": true,
+    "earlierUnread": "The first plan put the beds along the fence.",
     "listed": true,
     "entries": [
      {
@@ -683,6 +857,7 @@
    "expected": {
     "reply_of": "tm-0000000c0051",
     "summaryUnread": false,
+    "earlierUnread": null,
     "listed": false,
     "entries": [],
     "heldOpen": [
@@ -694,6 +869,152 @@
     "drawn": {
      "reply": "By the shed now.",
      "replyEarlier": "The first plan put the beds along the fence."
+    }
+   }
+  },
+  {
+   "name": "the carried note, the answer read on a card that drew the note apart: the note unread",
+   "thread": {
+    "id": "th-0000000c0005",
+    "title": "Bed rows",
+    "state": "answered",
+    "createdAt": "2026-12-05T10:00:00.000Z",
+    "updatedAt": "2026-12-05T10:06:00.000Z",
+    "reply": "By the shed now.\n\n**Earlier on this card:** The first plan put the beds along the fence.",
+    "replyAt": "2026-12-05T10:05:00.000Z",
+    "lineReplyAt": "2026-12-05T10:05:00.000Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0051",
+      "at": "2026-12-05T10:00:00.000Z",
+      "text": "where do the beds go?",
+      "via": "chat",
+      "answer": {
+       "text": "By the shed now.",
+       "at": "2026-12-05T10:06:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T10:07:00.000Z"
+     }
+    ],
+    "entriesRead": {
+     "earlierLeft": "2026-12-05T10:05:00.000Z"
+    }
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0051",
+    "summaryUnread": false,
+    "earlierUnread": "The first plan put the beds along the fence.",
+    "listed": true,
+    "entries": [],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "By the shed now.",
+     "replyEarlier": "The first plan put the beds along the fence."
+    }
+   }
+  },
+  {
+   "name": "the carried note read on its own",
+   "thread": {
+    "id": "th-0000000c0005",
+    "title": "Bed rows",
+    "state": "answered",
+    "createdAt": "2026-12-05T10:00:00.000Z",
+    "updatedAt": "2026-12-05T10:06:00.000Z",
+    "reply": "By the shed now.\n\n**Earlier on this card:** The first plan put the beds along the fence.",
+    "replyAt": "2026-12-05T10:05:00.000Z",
+    "lineReplyAt": "2026-12-05T10:05:00.000Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0051",
+      "at": "2026-12-05T10:00:00.000Z",
+      "text": "where do the beds go?",
+      "via": "chat",
+      "answer": {
+       "text": "By the shed now.",
+       "at": "2026-12-05T10:06:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T10:07:00.000Z"
+     }
+    ],
+    "entriesRead": {
+     "earlierLeft": "2026-12-05T10:05:00.000Z",
+     "earlier": "2026-12-05T10:05:00.000Z"
+    }
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0051",
+    "summaryUnread": false,
+    "earlierUnread": null,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "By the shed now.",
+     "replyEarlier": "The first plan put the beds along the fence."
+    }
+   }
+  },
+  {
+   "name": "an older answer he read holds the summary words: no host (written hours before it)",
+   "thread": {
+    "id": "th-0000000c0002",
+    "title": "Gate paint",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:40:00.000Z",
+    "updatedAt": "2026-12-05T20:50:00.000Z",
+    "reply": "Use the dark green for the gate.",
+    "replyAt": "2026-12-05T20:50:00.020Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0021",
+      "at": "2026-12-05T20:45:00.000Z",
+      "text": "which green for the gate?",
+      "via": "chat",
+      "answer": {
+       "text": "Use the dark green for the gate.",
+       "at": "2026-12-05T18:00:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:55:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": true,
+    "earlierUnread": null,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "description",
+      "key": "description"
+     }
+    ],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ],
+    "drawn": {
+     "reply": "Use the dark green for the gate.",
+     "replyEarlier": null
     }
    }
   }

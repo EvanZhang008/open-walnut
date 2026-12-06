@@ -16,7 +16,8 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { answerForHim, cardView, exchangesOf, isInterim, unreadReplyOf, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, earlierNoteUnread, exchangesOf, isInterim, unreadReplyOf, type CardEntry, type ViewMessage, type ViewThread } from './thread-view.js';
+import { summaryAt } from './thread-reply-standing.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -30,7 +31,16 @@ export type AckRefusal = 'no_message' | 'no_answer' | 'already_read' | 'thread_c
  * ack with no time read an answer filed in its place since); a node's own ack_answer may leave it
  * out, being held to his reaction since instead (threads-model.ts updateThread).
  */
-export interface AckSeen { id: string; at?: string }
+export interface AckSeen {
+  id: string; at?: string;
+  /**
+   * His card drew the summary's carried earlier note apart, unread, when he acknowledged this (a
+   * boxed card: the note is a box of its own): reading the summary leaves the note unread
+   * (thread-view.ts earlierNoteUnread, `entriesRead.earlierLeft`). Clients that draw the note inside
+   * the summary send none, and read it with the summary.
+   */
+  apart?: true;
+}
 
 /** At most this many answers in one ack_answers. */
 export const ACK_ANSWERS_MAX = 50;
@@ -71,7 +81,7 @@ export function ackSeenOf(p: { ack_answer?: string; ack_answer_at?: string; ack_
 
 const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
 /** The node's own entries on a card (thread-card-entries.ts CardEntry.kind), named in ack_answers by kind. */
-const NODE_ENTRIES: ReadonlySet<string> = new Set(['opener', 'description']);
+const NODE_ENTRIES: ReadonlySet<string> = new Set(['opener', 'description', 'earlier']);
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
 /**
@@ -79,14 +89,14 @@ const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40
  * `at` the time his card drew (an ISO time; a node entry the card drew with no time: ""). A bare id,
  * or an item with no `at`, is refused (review round 3, S2). Pure.
  */
-export function parseAckAnswers(v: unknown): Array<Required<AckSeen>> | null {
+export function parseAckAnswers(v: unknown): Array<AckSeen & { at: string }> | null {
   if (!Array.isArray(v) || !v.length || v.length > ACK_ANSWERS_MAX) return null;
-  const out: Array<Required<AckSeen>> = [];
+  const out: Array<AckSeen & { at: string }> = [];
   for (const x of v) {
     if (!x || typeof x !== 'object') return null;
-    const { id, at } = x as { id?: unknown; at?: unknown };
+    const { id, at, apart } = x as { id?: unknown; at?: unknown; apart?: unknown };
     if (typeof id !== 'string' || !(MESSAGE_ID.test(id) || NODE_ENTRIES.has(id)) || !(ISO(at) || (at === '' && NODE_ENTRIES.has(id)))) return null;
-    out.push({ id, at: at as string });
+    out.push({ id, at: at as string, ...(apart === true ? { apart: true as const } : {}) });
   }
   return out;
 }
@@ -112,15 +122,39 @@ export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: s
   const entries = cardView(t, shared, { reply: true }).entries ?? [];
   const read: NodeEntriesRead = {};
   const refused: Array<{ id: string; code: AckRefusal; message: string }> = [];
+  const summary = summaryAt(t);
   for (const s of seen) {
     if (!NODE_ENTRIES.has(s.id)) continue;
-    const kind = s.id as keyof NodeEntriesRead;
-    const e = entries.find((x) => x.kind === kind);
+    // The summary's carried earlier note, read on its own as of the summary's time (earlierNoteUnread).
+    if (s.id === 'earlier') {
+      if (!earlierNoteUnread(t) || !summary) { refused.push({ id: s.id, code: 'already_read', message: `The earlier update${where} is not unread on his card now: nothing is left to acknowledge on it.` }); continue; }
+      if (s.at !== summary) { refused.push({ id: s.id, code: 'thread_changed', message: `The earlier update${where} changed after he saw it (${s.at ? `he saw the one of ${s.at}` : 'his click named no time'}, it is now the one of ${summary}): it stays on his card for him to read.` }); continue; }
+      read.earlier = summary;
+      continue;
+    }
+    const kind = s.id as 'opener' | 'description';
+    // The description an answer drawn after it replaced (an entry's `previous`): his box of it reads it.
+    const e = entries.find((x) => x.kind === kind) ?? (kind === 'description' ? previousEntryOf(entries, s.at) : undefined);
     if (!e) { refused.push({ id: s.id, code: 'already_read', message: `The ${kind}${where} is not on his card now (read already, or gone): nothing is left to acknowledge on it.` }); continue; }
     if (s.at !== e.at) { refused.push({ id: s.id, code: 'thread_changed', message: `The ${kind}${where} changed after he saw it (${s.at ? `he saw the one of ${s.at}` : 'his click named no time'}, it is now the one of ${e.at}): it stays on his card for him to read.` }); continue; }
-    read[kind] = e.at;
+    read[kind] = e.kind === kind ? e.at : e.previous!.at;
   }
   return { read, refused };
+}
+
+/** The entry that carries the description as its `previous` (an unread summary older than that answer), as drawn at `at`. Pure. */
+function previousEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[], at: string | undefined): CardEntry<M> | undefined {
+  return entries.find((e) => !!e.previous && (at === undefined || e.previous.at === at));
+}
+
+/**
+ * The note left unread when his press read the summary on a card that drew the note apart (an item
+ * `apart`): the summary's time, kept as `entriesRead.earlierLeft`; none when nothing says so. Pure.
+ */
+function noteLeft(t: ViewThread, seen: readonly AckSeen[], read: NodeEntriesRead): NodeEntriesRead {
+  const at = summaryAt(t);
+  if (!at || read.earlier || !seen.some((s) => s.apart) || seen.some((s) => s.id === 'earlier') || !earlierNoteUnread(t)) return {};
+  return { earlierLeft: at };
 }
 
 /**
@@ -147,26 +181,43 @@ export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: st
     cur = { ...cur, messages: one.messages };
     answers.push(one.answer);
   }
+  // The node's entries he named beside the answers, read as they were drawn (nodeEntriesOn), and the
+  // note a card drew apart, left unread by the press that read the summary (noteLeft).
+  const own = nodeSeen.length ? nodeEntriesOn(cur, nodeSeen, shared).read : {};
+  const kept = { ...own, ...noteLeft(t, seen, own) };
+  if (Object.keys(kept).length) cur = { ...cur, entriesRead: { ...cur.entriesRead, ...kept } };
   const after = cardView(cur, shared, { reply: true });
   const left = after.entries ?? [];
-  const readAll = left.every((e) => nodeSeen.some((s) => s.id === e.kind && s.at === e.at));
+  const noteOpen = !!earlierNoteUnread(cur);
+  const named = left.every((e) => nodeSeen.some((s) => s.id === e.kind && s.at === e.at));
+  const readAll = !noteOpen && named;
   const held = after.waiting.some(isInterim);
   const last = !held && readAll;
+  // A question of his the card still waits on with no answer at all (its `waiting`, through the
+  // reply rule): answers are read from the chat after the state moved (review round 1 of 2026-12-06, M4).
+  const unanswered = after.waiting.some((x) => !x.answer);
   // Nothing left on it for him and his press named only what he read already (a client that still
   // drew it): his Acknowledge of the card (2026-12-05, the user, of a card that stayed after he
   // acknowledged it three times: "it has no action left").
-  if (!answers.length && t.state === 'answered' && !t.closed && nothingLeft(left, held, skipped)) return { ok: true, messages: cur.messages, answers, last: true, skipped };
-  if (!answers.length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
-  // Owed: the card is worked on again, so the node entries he read beside the answers keep their read
-  // mark (read once: a summary he read never comes back as unread when the card is answered again).
-  const kept = readAll && held && nodeSeen.length ? nodeEntriesOn(cur, nodeSeen, shared).read : {};
-  const entriesRead = Object.keys(kept).length ? { entriesRead: { ...cur.entriesRead, ...kept } } : {};
+  if (!answers.length && t.state === 'answered' && !t.closed && nothingLeft(left, held || noteOpen, skipped, unanswered)) return { ok: true, messages: cur.messages, answers, last: true, skipped };
+  if (!answers.length && !Object.keys(own).length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
+  // The card stays with all he named read (a question of his owed, or the note drawn apart left): the
+  // node entries he read beside the answers keep their read mark (read once: a summary he read never
+  // comes back as unread when the card is answered again). Else the card's Acknowledge reads them as
+  // before (`last`), none on its own. With no answer read, they are read on their own (nodeEntriesAck).
+  const marks = { ...(!answers.length || (named && (held || noteOpen)) ? own : {}), ...noteLeft(t, seen, own) };
+  const entriesRead = Object.keys(marks).length ? { entriesRead: { ...t.entriesRead, ...marks } } : {};
   return { ok: true, messages: cur.messages, answers, last, ...(readAll && held ? { owed: true } : {}), skipped, ...entriesRead };
 }
 
-/** An answered card draws nothing for him to read, no question of his is on holding words, and every refusal is of what he read already: his press closes it (ackClosesCard). Pure. */
-function nothingLeft(left: readonly unknown[], held: boolean, refused: ReadonlyArray<{ code: AckRefusal }>): boolean {
-  return !left.length && !held && refused.length > 0 && refused.every((r) => r.code === 'already_read');
+/**
+ * An answered card draws nothing for him to read, no question of his is on holding words or without
+ * any answer yet (`unanswered`, the card's `waiting`: answers are read from the chat after the state moved, review round 1
+ * of 2026-12-06, M4), and every refusal is of what he read already: his press closes it
+ * (ackClosesCard). Pure.
+ */
+function nothingLeft(left: readonly unknown[], held: boolean, refused: ReadonlyArray<{ code: AckRefusal }>, unanswered: boolean): boolean {
+  return !left.length && !held && !unanswered && refused.length > 0 && refused.every((r) => r.code === 'already_read');
 }
 
 /** ackAnswersOn of node entries alone: each read on its own; refused only when none could be read. Pure. */
@@ -175,13 +226,13 @@ function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string 
   const first = refused[0];
   if (!Object.keys(read).length) {
     const now = cardView(t, shared, { reply: true });
-    if (t.state === 'answered' && !t.closed && nothingLeft(now.entries ?? [], now.waiting.some(isInterim), refused)) return { ok: true, messages: t.messages, answers: [], last: true, skipped: refused.map(({ id, code }) => ({ id, code })) };
+    if (t.state === 'answered' && !t.closed && nothingLeft(now.entries ?? [], now.waiting.some(isInterim) || !!earlierNoteUnread(t), refused, now.waiting.some((x) => !x.answer))) return { ok: true, messages: t.messages, answers: [], last: true, skipped: refused.map(({ id, code }) => ({ id, code })) };
   }
   if (!Object.keys(read).length) return first ? { ok: false, code: first.code, status: 409, message: first.message } : { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no entry he can read now.' };
-  const entriesRead = { ...t.entriesRead, ...read };
+  const entriesRead = { ...t.entriesRead, ...read, ...noteLeft(t, seen, read) };
   const after = cardView({ ...t, entriesRead }, shared, { reply: true });
   const held = after.waiting.some(isInterim);
-  const readAll = !(after.entries?.length);
+  const readAll = !(after.entries?.length) && !earlierNoteUnread({ ...t, entriesRead });
   return { ok: true, messages: t.messages, answers: [], last: readAll && !held, ...(readAll && held ? { owed: true } : {}), skipped: refused.map(({ id, code }) => ({ id, code })), entriesRead };
 }
 
@@ -216,7 +267,15 @@ export function heldCardAck<M extends ViewMessage>(t: ViewThread<M>, shared: Rea
   const card = cardView(t, shared, { reply: true });
   // The holding words with words for him he has not read go with them (unreadReplyOf): read, the question still owed.
   const held = card.waiting.filter((x) => isInterim(x) && unreadReplyOf(x)).flatMap((x) => { const id = x.messages[x.messages.length - 1]?.id; return id ? [{ id, at: x.answer!.at }] : []; });
-  return [...(card.entries ?? []).flatMap((e) => (e.ackId ? [{ id: e.ackId, at: e.at }] : [])), ...held];
+  // Every entry the card draws, the node's own and the summaries newer words replaced too (an entry's
+  // `previous`, the carried earlier note): his Acknowledge of the whole card reads them with the rest.
+  const entries = (card.entries ?? []).flatMap((e): AckSeen[] => [
+    ...(e.ackId ? [{ id: e.ackId, at: e.at }] : e.kind !== 'exchange' ? [{ id: e.kind, at: e.at }] : []),
+    ...(e.previous ? [{ id: 'description', at: e.previous.at }] : []),
+  ]);
+  const at = summaryAt(t);
+  const note = earlierNoteUnread(t) && at ? [{ id: 'earlier', at }] : [];
+  return [...entries, ...held, ...note];
 }
 
 /**

@@ -32,42 +32,47 @@ export function isInterim(x: WithAnswer): boolean {
   return x.answer?.interim === true;
 }
 
-/** A thread as the held rule reads it: its state, its messages, its summary and the mark of a state its node's line moved. */
-interface HoldThread { state?: string; lineState?: string; messages?: ReadonlyArray<{ readAt?: string; answer?: { interim?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }>; reply?: string; replyAt?: string }
-
-/** The node's own word that its result is in: answered, judged no news, or asking his decision. */
-const RESULT_IN = new Set(['answered', 'pending', 'needs']);
+/** A thread as the held rule reads it: its state, its messages and the mark of a state its node's line moved. */
+interface HoldThread { state?: string; lineState?: string; messages?: ReadonlyArray<{ at?: string; readAt?: string; answer?: { interim?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }> }
 
 /**
- * Words under `m` that a later result on the same thread replaced: history, never what keeps his
- * question waiting nor an entry of their own (2026-12-05, the user, of a card that showed holding
- * words with an Acknowledge above the result that replaced them, and of one that stayed in To review
- * after he acknowledged everything on it: "it has no action left"). Only while the node's own state
- * says its result is in (RESULT_IN), and only words it wrote that result after:
+ * His messages sent this close together are one request typed in several messages (2026-12-04, the
+ * reported card: four messages in 50 s, the node held the first two and answered the request under the
+ * last two). Two questions further apart are two questions (review round 1 of 2026-12-06, M3: "how tall
+ * should the fence be?" held at 09:00, "what colour should the gate be?" at 09:30).
+ */
+export const SAME_REQUEST_MS = 2 * 60_000;
+
+/**
+ * Words under `m` that the node's own result for the same request replaced: history, never what keeps
+ * his question waiting nor an entry of their own (2026-12-05, the user, of a card that stayed in To
+ * review after he acknowledged everything on it: "it has no action left"). All of these, or it stays
+ * owed (review round 3's M3, and round 1 of 2026-12-06's M3: a line that moves the state for another
+ * reason never forgets a held question):
  *  - holding words or a hand-off row (never an answer: one without `part` may be read from the chat
- *    and is the node's real answer): when a real answer there or the summary came after them, he
- *    read that result, and the node's own line said the result is in AFTER he read it (`lineState`,
- *    the state its line moved: his Acknowledge had put the card back to work for the held question,
- *    and the node, told so, still answers that it is answered). Before that the held question stays
- *    owed whatever the state (review round 3, M3: a later answer may be another question's: "how
- *    tall should the fence be?" held, "what colour should the gate be?" answered).
+ *    and is the node's real answer);
+ *  - the thread is answered (the node's word that its result is in; pending is "no news" and needs
+ *    asks him something else: neither says anything about this question);
+ *  - a real answer written after them under a message of his of the same request (sent within
+ *    SAME_REQUEST_MS of a message these words answer);
+ *  - he read that result, and the node's own line said answered AFTER he read it (`lineState`: his
+ *    Acknowledge had put the card back to work for the held question, and the node, told so, still
+ *    answers that it is answered).
  * A message of his with no answer at all is never replaced. Pure.
  */
 export function holdReplaced(t: HoldThread, m: { answer?: { interim?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }): boolean {
   const a = m.answer;
-  if (!a?.at || !t.state || !RESULT_IN.has(t.state)) return false;
-  const summaryAfter = !!t.reply?.trim() && !!t.replyAt && t.replyAt > a.at && flat(t.reply) !== flat(a.text ?? '');
+  if (!a?.at || t.state !== 'answered' || !t.lineState) return false;
   if (!isInterim(m) && a.handedTo === undefined) return false;
-  // The result's time: the newest real answer after the holding words, else the summary's.
-  const results = (t.messages ?? []).map((o) => o.answer).filter((o) => !!o?.at && o.interim !== true && o.handedTo === undefined && o.at > a.at!).map((o) => o!.at!);
-  if (summaryAfter) results.push(t.replyAt!);
-  if (!results.length || !t.lineState) return false;
+  const all = t.messages ?? [];
+  const held = all.filter((o) => o.answer?.at === a.at && o.answer?.text === a.text && !!o.at).map((o) => Date.parse(o.at!));
+  const sameRequest = (at?: string) => !!at && held.some((h) => Math.abs(Date.parse(at) - h) <= SAME_REQUEST_MS);
+  const results = all.filter((o) => !!o.answer?.at && o.answer.interim !== true && o.answer.handedTo === undefined && o.answer.at > a.at! && sameRequest(o.at)).map((o) => o.answer!.at!);
+  if (!results.length) return false;
   const resultAt = results.sort().pop()!;
-  const readAt = (t.messages ?? []).map((o) => o.readAt ?? '').filter((r) => r >= resultAt).sort().pop();
+  const readAt = all.map((o) => o.readAt ?? '').filter((r) => r >= resultAt).sort().pop();
   return !!readAt && t.lineState > readAt;
 }
-
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /**
  * `m` holds only holding words: his question still waits, and the node owes its answer, whatever the

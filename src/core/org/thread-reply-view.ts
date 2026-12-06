@@ -9,6 +9,7 @@
  */
 import type { ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js';
+import { summaryAt } from './thread-reply-standing.js';
 
 /** The experiments threads_reply_is_card is in force only with: the card line it is read from, and one matter, one card. */
 export const REPLY_IS_CARD_NEEDS = ['threads_reply_tag', 'threads_one_matter'] as const;
@@ -93,6 +94,23 @@ export function replyKeyOf(reply: string | undefined): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/**
+ * Some answer there was written with the summary (within HOST_MS of its time): only then can it have a
+ * host (summaryHost), so a reader asks this before it builds the exchanges (review round 1 of
+ * 2026-12-06, M6: the list read). Pure.
+ */
+export function mayHaveHost(t: Described & HostTimes & { messages: ReadonlyArray<{ answer?: { at: string } }> }): boolean {
+  const at = t.reply?.trim() ? summaryAt({ reply: t.reply, replyAt: t.replyAt, updatedAt: t.updatedAt ?? '', by: t.by }) : undefined;
+  if (!at) return false;
+  const when = Date.parse(at);
+  return t.messages.some((m) => !!m.answer && Math.abs(Date.parse(m.answer.at) - when) <= HOST_MS);
+}
+
+/** The summary's own times, for whether an answer was written with it (summaryHost). */
+interface HostTimes { replyAt?: string; updatedAt?: string; by?: string }
+/** How far apart a summary and the answer it is may be written (one reply filed twice: 0 s on his data). */
+export const HOST_MS = 60_000;
+
 /** What a thread keeps beside its `reply` (threads-model.ts OrgThread): read only here. */
 export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string }
 /** The whole and the note were written beside the `reply` it holds now. Pure. */
@@ -116,6 +134,23 @@ export function earlierNoteOf(t: Described): string | undefined {
 }
 
 /**
+ * The summary as its own words and the earlier note a write carried into its end. Where the thread
+ * keeps the note beside it (`replyEarlier`), only that note: a label in the summary whose words are
+ * not it is one the node quoted in its own words, and stays its words (review round 1 of 2026-12-06,
+ * F1: splitEarlier's `was` guard, from what the thread keeps). With none beside it nothing tells a
+ * quote from a status line's whole note (withEarlierWhole keeps its paragraphs: 8 open cards on his
+ * data), so it is split as every reader splits it. Pure.
+ */
+export function carriedNote(t: Described): { head: string; note?: string } {
+  const split = splitEarlier(t.reply ?? '');
+  if (!split.note) return split;
+  const kept = earlierNoteOf(t);
+  const cut = flat(split.note).replace(/\u2026$/, '').trimEnd();
+  const writers = !kept || flat(kept).startsWith(cut) || cut.startsWith(flat(kept));
+  return writers ? split : { head: (t.reply ?? '').trim() };
+}
+
+/**
  * A thread as a client draws it (2026-12-05, one reply is one thing, point 7): the summary without the
  * earlier note a write carried into its end, and that note in its own field, `replyEarlier`, tied to
  * the summary sent (`replyKey`), so a client never draws it inside the summary and never compares it
@@ -127,7 +162,7 @@ export function earlierNoteOf(t: Described): string | undefined {
  */
 export function drawnSummary<T extends Described>(t: T): T {
   if (!t.reply) return t;
-  const { head, note } = splitEarlier(t.reply);
+  const { head, note } = carriedNote(t);
   if (!note || !head) return t;
   const out: T = { ...t, reply: head, replyEarlier: earlierNoteOf(t) ?? note, replyKey: replyKeyOf(head) };
   if (out.replyWhole !== undefined && !besideReply(t)) delete out.replyWhole;
@@ -153,13 +188,19 @@ export function replyWithNote(t: Described): string {
  * (tests/core/org/summary-host-readers-guard.test.ts). `shared`: answers of one reply shared with
  * another thread are left out (a part the description is still counts: `sharedToo`). Pure.
  */
-export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false): ThreadExchange<M> | undefined {
+export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false): ThreadExchange<M> | undefined {
   const { head: stored } = splitEarlier(descriptionOf(t)?.trim() ?? '');
-  if (!stored) return undefined;
+  // Written at the same time as the answer it is (one reply filed twice: on his data within 0 s, every
+  // one); an older answer that says the same words is another reply (review round 1 of 2026-12-06, M5:
+  // a "Done." he read before never reads a newer "Done.").
+  const at = summaryAt({ reply: t.reply, replyAt: t.replyAt, updatedAt: t.updatedAt ?? '', by: t.by });
+  if (!stored || !at) return undefined;
+  const when = Date.parse(at);
   const isReply = t.replyIs === 'reply';
   for (let i = exchanges.length - 1; i >= 0; i--) {
     const x = exchanges[i]!;
     if (!x.answer?.text.trim() || (!sharedToo && x.messages.some((m) => shared.has(m.id)))) continue;
+    if (!(Math.abs(Date.parse(x.answer.at) - when) <= HOST_MS)) continue;
     if (answerIsDescription(x.answer.text, stored, isReply)) return x;
   }
   return undefined;

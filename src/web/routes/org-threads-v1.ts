@@ -63,9 +63,10 @@ import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
-import { cardMessages, cardView, exchangesOf, listedForHim, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
-import { drawnSummary, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
+import { cardMessages, cardView, exchangesOf, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
+import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
+import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
 import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
@@ -104,8 +105,10 @@ export function route(fn: (req: Request, res: Response) => Promise<void>) {
     // A client's read (the web, the phone: no caller session) gets each thread as it is drawn while
     // threads_reply_is_card is in force (drawnSummary: the summary without its carried earlier note,
     // the note in its own field); an agent's thread_get and thread_list keep the stored text, and so
-    // does every read with the switch off (its cards draw the note inside the summary).
-    const drawn = !header(req, 'x-walnut-caller-sid') && replyIsCardNow()
+    // does every read with the switch off (its cards draw the note inside the summary), and a call
+    // the CLI marks as no person's (a script, an agent's job: review round 1 of 2026-12-06, F2).
+    const kind = header(req, CALLER_KIND_HEADER)
+    const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
     res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))
     withCallerAnswerBy(req.headers, () => fn(req, res)).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
@@ -334,15 +337,17 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // counts). `shown`: his list holds it (thread-view.ts listedForHim). `counted`: it waits on him
   // (thread-groups.ts threadsForHim), the rule `user_status.threads` and `shown_count` count by, so
   // a client's count of its list (the phone's Threads tab) is the badge's. Both additive.
-  const forHim = new Set<unknown>(threadsForHim([...mine, ...below], now))
+  // The view work of this read, each thread's once (thread-view.ts inViewMemo): synchronous, on threads no one writes in place.
+  const vm = newViewMemo()
+  const forHim = new Set<unknown>(inViewMemo(vm, () => threadsForHim([...mine, ...below], now)))
   // threads_working_by_task: each thread says its group and whether a task of it works (thread-group-fields.ts); absent with the switch off.
   const groupOf = await threadGroupFields(task, now)
-  const listedSet = groupOf ? new Set<unknown>(listedForHim([...mine, ...below], now)) : null
+  const listedSet = groupOf ? new Set<unknown>(inViewMemo(vm, () => listedForHim([...mine, ...below], now))) : null
   const fieldsOf = (t: OrgThread) => (groupOf ? groupOf(t, listedSet!.has(t)) : {})
   const parents = await layerParents(mine)
   // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
   const cardsRead = cardStreamNow() ? turnCardsRead(task.id) : undefined
-  const out = [
+  const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
       ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax, replyIsCard), shared, t),
@@ -361,7 +366,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
     ...below.map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t) })),
     ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
-  ]
+  ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
   // The phone reads the one-card switch off each thread (org/one-card.ts): its buttons, no
@@ -371,7 +376,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   res.json({
     task_id: task.id, title: task.title, threads: oneCard ? out.map((t) => ({ ...t, one_card: true })) : out,
     closed_count: file.threads.filter((t) => !!t.closed).length,
-    shown_count: threadCounts([...mine, ...below], now).shown,
+    shown_count: inViewMemo(vm, () => threadCounts([...mine, ...below], now)).shown,
   })
 }))
 
@@ -432,7 +437,15 @@ function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread 
 
 /** The exchange of `t` whose answer its summary is (thread-reply-view.ts summaryHost), over the messages its card shows. */
 function hostOf(t: OrgThread) {
-  return t.reply?.trim() ? summaryHost(t, exchangesOf({ ...t, messages: cardMessages(t) }), new Set(), true) : undefined
+  // Once per thread in a read (thread-view.ts inViewMemo): the cut read asks it twice.
+  const memo = viewMemo()
+  const hit = memo?.host.get(t)
+  if (hit !== undefined) return hit ?? undefined
+  // The card's messages are the thread's own, as a rule: then its exchanges are the ones this read worked out already.
+  const shown = mayHaveHost(t) ? cardMessages(t) : undefined
+  const host = shown ? summaryHost(t, exchangesOf(shown === t.messages ? t : { ...t, messages: shown }), new Set(), true) : undefined
+  memo?.host.set(t, (host ?? null) as never)
+  return host
 }
 
 /**

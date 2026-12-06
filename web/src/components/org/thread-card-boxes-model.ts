@@ -26,8 +26,8 @@
  * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
-import { cardMessages, exchangesOf, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
-import { descriptionOf, earlierNoteOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
+import { cardMessages, carriedNoteText, earlierNoteUnread, exchangesOf, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
+import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
 
 /** Every kind of box, for the guards that enumerate them (tests/web/thread-card-boxes.test.ts). */
 export const BOX_KINDS = ['answer', 'holding', 'waiting', 'update', 'opener', 'decision'] as const;
@@ -47,8 +47,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   at: string;
   /** When he asked (his first message's time); none on a node box. */
   asked?: string;
-  /** What its Acknowledge reads (ack_answers' item); null: no Acknowledge on this box. */
-  ack: { id: string; at: string } | null;
+  /** What its Acknowledge reads (ack_answers' item); null: no Acknowledge on this box. `apart`: the carried note is a box of its own, unread (thread-answer-ack.ts AckSeen.apart). */
+  ack: { id: string; at: string; apart?: true } | null;
   /** Holding words for him he has not read: marked seen once the box was on his screen. */
   seen?: { id: string; at: string; text: string };
   /** The tasks a reply handed his request to (its chips under the answer). */
@@ -78,10 +78,18 @@ export interface BoxesInput<M extends ViewMessage> {
   decisionText?: { text: string; at?: string } | null;
   /** A description he read that no exchange answered (an update of the node's), for Earlier. */
   readUpdate?: { text: string; at: string } | null;
-  /** The summaries newer ones replaced (the earlier note, an older summary he had not read), each behind Earlier after the exchanges: no Acknowledge, never unread. */
-  history?: ReadonlyArray<{ key: string; text: string; at?: string }>;
+  /**
+   * The node's earlier updates: summaries newer words replaced (the earlier note a write carried, an
+   * older summary under a newer answer). One he has not read (`ack`) is an open box of its own, with
+   * its own Acknowledge, before what replaced it (`before`: that box's key); one he read is history
+   * behind Earlier, after the folded exchanges, with no Acknowledge.
+   */
+  history?: ReadonlyArray<EarlierUpdate>;
   closed: boolean;
 }
+
+/** A summary newer words replaced (BoxesInput.history). */
+export interface EarlierUpdate { key: string; text: string; at?: string; ack?: { id: string; at: string } | null; before?: string }
 
 export interface CardBoxes<M extends ViewMessage = ViewMessage> {
   /** On a card waiting on his decision: its box, drawn first. */
@@ -176,11 +184,23 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     else if (ex.known || !ex.opener) earlier.push(plainBox(ex, shared));
   }
   if (x.readUpdate?.text.trim() && !x.decision) earlier.push({ key: 'description', ackId: 'description', kind: 'update', messages: [], text: x.readUpdate.text.trim(), at: x.readUpdate.at, ack: null });
-  // The node's earlier updates, after the folded exchanges, oldest first (one with no time last).
-  const history = [...(x.history ?? [])].filter((h) => h.text.trim() && h.text.trim() !== skip)
-    .sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : a.at ? -1 : b.at ? 1 : 0))
-    .map((h): CardBox<M> => ({ key: h.key, ackId: h.key, kind: 'update', history: true, messages: [], text: h.text.trim(), at: h.at ?? '', ack: null }));
-  return { decision, open: byTime(open), earlier: [...byTime(earlier), ...history] };
+  // The node's earlier updates: unread, an open box before what replaced it; read, history after the
+  // folded exchanges, oldest first (one with no time last).
+  const updates = [...(x.history ?? [])].filter((h) => h.text.trim() && h.text.trim() !== skip)
+    .sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : a.at ? -1 : b.at ? 1 : 0));
+  const box = (h: EarlierUpdate, ack: CardBox<M>['ack']): CardBox<M> => ({ key: h.key, ackId: ack?.id ?? h.key, kind: 'update', history: true, messages: [], text: h.text.trim(), at: h.at ?? '', ack });
+  let opened = byTime(open);
+  for (const h of updates.filter((u) => !!u.ack)) {
+    // Before what replaced it: the box it names, else by its time, else first.
+    const i = h.before ? opened.findIndex((b) => b.key === h.before) : -1;
+    const b = box(h, x.closed ? null : h.ack!);
+    if (i >= 0) opened = [...opened.slice(0, i), b, ...opened.slice(i)];
+    else opened = h.at ? byTime([...opened, b]) : [b, ...opened];
+  }
+  // The box that holds what replaced the carried note reads only itself: the note stays unread (AckSeen.apart).
+  const note = updates.find((u) => u.key === NOTE_KEY && !!u.ack && !x.closed);
+  if (note?.before) opened = opened.map((b) => (b.key === note.before && b.ack ? { ...b, ack: { ...b.ack, apart: true } } : b));
+  return { decision, open: opened, earlier: [...byTime(earlier), ...updates.filter((u) => !u.ack).map((h) => box(h, null))] };
 }
 
 /** A box's Split out: his messages in it, each named by its first words when there are several. Pure. */
@@ -240,22 +260,45 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   // On a decision card its question: the stored description, else the card's own words.
   const desc = stored ? { text: stored, ...(at ? { at } : {}) } : card.summary.whole ? { text: card.summary.text, ...(card.summary.at ? { at: card.summary.at } : {}) } : null;
   // The answer the description is, by the one rule (summaryHost): then it is that answer's box, never an update of its own.
-  const hosted = !!stored && !!summaryHost(t, exchanges, new Set(), true);
-  const readUpdate = stored && at && !hosted && !summaryUnread(t) ? { text: stored, at } : null;
-  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed });
+  const host = stored ? summaryHost(t, exchanges, new Set(), true) : undefined;
+  const readUpdate = stored && at && !host && !summaryUnread(t) ? { text: stored, at } : null;
+  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges, host), closed: !!t.closed });
+}
+
+/** The key of the carried earlier note's box (data-entry), and the id its Acknowledge sends. */
+export const NOTE_KEY = 'earlier-note';
+
+/**
+ * The node's earlier updates (BoxesInput.history), from the server's own reads (review round 1 of
+ * 2026-12-06, M1 and M2): an older summary he has not read under a newer answer (an entry's
+ * `previous`: its own Acknowledge reads the description), and the earlier note a write carried with
+ * the summary (thread-view.ts earlierNoteUnread: its own Acknowledge, `earlier`, at the summary's
+ * time), unless an answer or the summary there says those words already. Read, the note is history. Pure.
+ */
+export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described, card: CardView<M>, exchanges: readonly ThreadExchange<M>[], host?: ThreadExchange<M>): EarlierUpdate[] {
+  const out: EarlierUpdate[] = [];
+  for (const e of card.entries ?? []) {
+    if (e.previous?.text.trim()) out.push({ key: `previous:${e.key}`, text: e.previous.text.trim(), at: e.previous.at, ack: { id: 'description', at: e.previous.at }, before: e.key });
+  }
+  const note = carriedNoteText(t);
+  const said = [splitEarlier(descriptionOf(t) ?? '').head, t.opener?.text, ...exchanges.map((x) => x.answer?.text), ...out.map((h) => h.text)];
+  if (!note || said.some((s) => !!s && saysNote(s, note))) return out;
+  const unread = !!earlierNoteUnread(t);
+  const at = summaryAt(t);
+  // Before the box of what replaced it: the summary's own box (its answer's, or its update's).
+  const before = host ? keyOfExchange(host) : card.entries?.some((e) => e.kind === 'description') ? 'description' : undefined;
+  out.push({ key: NOTE_KEY, text: note, ...(unread && at ? { ack: { id: 'earlier', at }, ...(before ? { before } : {}) } : {}) });
+  return out;
 }
 
 /**
- * The summaries newer ones replaced, for Earlier: an older summary he had not read (an entry's
- * `previous`), and the earlier note a write carried with the summary (its own field in a client's
- * read, drawnSummary; else still in its end), unless an answer or the summary there says it already. Pure.
+ * Other words say the note already: the same words, or words that hold a note long enough to be the
+ * same thing (a short "Done." inside a longer answer is not it: review round 1 of 2026-12-06, F4). Pure.
  */
-export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described, card: CardView<M>, exchanges: readonly ThreadExchange<M>[]): Array<{ key: string; text: string; at?: string }> {
-  const out: Array<{ key: string; text: string; at?: string }> = [];
-  for (const e of card.entries ?? []) if (e.previous?.text.trim()) out.push({ key: `previous:${e.key}`, text: e.previous.text.trim(), ...(e.previous.at ? { at: e.previous.at } : {}) });
-  const note = (earlierNoteOf(t) ?? splitEarlier(t.reply ?? '').note)?.trim();
-  const said = [splitEarlier(descriptionOf(t) ?? '').head, t.opener?.text, ...exchanges.map((x) => x.answer?.text), ...out.map((h) => h.text)];
-  const key = note ? flat(note).replace(/\u2026$/, '').trimEnd() : '';
-  if (note && key && !said.some((s) => !!s && flat(s).includes(key))) out.push({ key: 'earlier-note', text: note });
-  return out;
+function saysNote(s: string, note: string): boolean {
+  const n = flat(note).replace(/\u2026$/, '').trimEnd();
+  return flat(s) === n || (n.length >= SAID_MIN && flat(s).includes(n));
 }
+/** A note this long or longer, inside other words, is said by them. */
+const SAID_MIN = 40;
+const keyOfExchange = (x: ThreadExchange): string => keyOf(x);

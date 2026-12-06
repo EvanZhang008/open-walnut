@@ -118,6 +118,11 @@ describe('the summary and the answer it is are one entry, for every client', () 
     const agent = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads`, { headers: { 'x-walnut-caller-sid': 'sid-not-a-session' } })).json()) as { threads?: Drawn[] }
     const stored = agent.threads?.find((t) => t.id === 'th-b00003')
     expect(stored?.reply).toContain(NOTE)
+    // An agent's call with no session (a trigger script, a plugin job) says so by its kind: the stored text too (review F2).
+    const job = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1`, { headers: { 'x-walnut-caller-kind': 'agent' } })).json()) as { threads?: Drawn[] }
+    expect(job.threads?.find((t) => t.id === 'th-b00003')?.reply).toContain(NOTE)
+    const jobOne = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-b00003`, { headers: { 'x-walnut-caller-kind': 'agent' } })).json()) as { thread: Drawn }
+    expect(jobOne.thread.reply).toContain(NOTE)
     await switches(false)
     expect((await list()).reply).toContain(NOTE)
   })

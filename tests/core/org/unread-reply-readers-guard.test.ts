@@ -92,7 +92,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-view.ts > newsSince': 'a snooze ends on news: holding words never end one (a card he snoozed stays snoozed)',
   'src/core/org/thread-hand-quote.ts > quoteSettleDecision': 'a quoted hand-off moves at the turn end unless a whole answer is under his quoted words: holding words never stop it',
   'src/core/org/thread-view.ts > threadOverdue': 'the reply clock of a held question runs as before',
-  'src/core/org/thread-view.ts > summaryUnread': 'a summary that is holding words is no news of its own; whether he has words to read under them is unreadReplyOf\'s, asked by hasUnreadReply',
+  'src/core/org/thread-view.ts > summaryUnreadNow': 'a summary that is holding words is no news of its own; whether he has words to read under them is unreadReplyOf\'s, asked by hasUnreadReply',
   'src/core/org/thread-view.ts > unreactedAnswers': 'the count of results waiting on his reaction, read by the prompt',
   'src/core/org/threads-model.ts > checkClose': 'a close may not take a held question with it',
   'src/core/org/threads-model.ts > updateThread': 'the writer: a summary fills a held answer',

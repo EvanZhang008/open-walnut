@@ -490,7 +490,7 @@ export interface OrgThread extends ReplyCardThreadFields {
    * thread-answer-ack.ts nodeEntriesOn): the time of the opener or the description he read; it reads
    * that entry while it is still the one of that time. An older version keeps it unread.
    */
-  entriesRead?: { opener?: string; description?: string };
+  entriesRead?: { opener?: string; description?: string; earlier?: string; earlierLeft?: string };
   /** Put aside until a time (thread-view.ts snoozedNow says whether it still is). */
   snoozed?: ThreadSnoozed;
   /** In his Watching group (thread-view.ts watchingOf). */
@@ -817,7 +817,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.reactedAt !== undefined && !(isStr(next.reactedAt) && Number.isFinite(Date.parse(next.reactedAt)))) delete next.reactedAt;
   if (next.entriesRead !== undefined) {
     const r = next.entriesRead as Record<string, unknown> | null;
-    const kept = r && typeof r === 'object' ? Object.fromEntries((['opener', 'description'] as const).filter((k) => isStr(r[k])).map((k) => [k, r[k] as string])) : {};
+    const kept = r && typeof r === 'object' ? Object.fromEntries((['opener', 'description', 'earlier', 'earlierLeft'] as const).filter((k) => isStr(r[k])).map((k) => [k, r[k] as string])) : {};
     if (Object.keys(kept).length) next.entriesRead = kept; else delete next.entriesRead;
   }
   if (next.needsAt !== undefined && !(isStr(next.needsAt) && Number.isFinite(Date.parse(next.needsAt)))) delete next.needsAt;

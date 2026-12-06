@@ -4,7 +4,8 @@
  * answer, its keys (its Acknowledge, its "...", the tasks it handed on to) and its time line, with a
  * quiet label on a box of the node's own words. Nothing else: the summary a newer one replaced was
  * drawn inside a box as "Earlier summary" beside the answer, a second copy of a reply on the card;
- * it is now the node's earlier update behind Earlier (thread-card-boxes-model.ts historyOf).
+ * it is now the node's earlier update, a box of its own: open with its own Acknowledge while unread,
+ * behind Earlier once read (thread-card-boxes-model.ts historyOf; review round 1 of 2026-12-06, M2).
  * Found from the source: every part CardBoxRow renders, and every field of a box. A new part fails
  * here until it is one of these.
  */
@@ -61,8 +62,9 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect([...body.matchAll(/^\s+(\w+)\??:/gm)].map((m) => m[1])).toEqual(FIELDS)
   })
 
-  it('the summary a newer one replaced is an entry behind Earlier, never a part of a box', () => {
-    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(earlier\), \.\.\.history\]/)
+  it('the summary a newer one replaced is a box of its own (open while unread, behind Earlier once read), never a part of a box', () => {
+    expect(MODEL).toMatch(/for \(const h of updates\.filter\(\(u\) => !!u\.ack\)\)/)
+    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(earlier\), \.\.\.updates\.filter\(\(u\) => !u\.ack\)\.map\(\(h\) => box\(h, null\)\)\]/)
     expect(VIEW).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
   })
 })

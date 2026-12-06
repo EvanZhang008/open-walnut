@@ -377,14 +377,26 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
 test('the menu with no chat beside (Threads only): Split out on his box, no menu on an update; Split out moves it', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const b = cardIn(view, T.b)
-  const update = boxesOf(b).filter({ has: page.getByTestId('org-thread-entry-head') }).first()
+  const update = b.locator('[data-testid="org-thread-entry"][data-entry="description"]')
   await expect(update).toHaveAttribute('data-kind', 'update')
   await expect(update.getByTestId('org-thread-entry-head')).toContainText("'s update")
-  // The summary it replaced is never in a box (one reply is one thing, point 7): it is the node's
-  // earlier update behind the card's Earlier, counted there, with no Acknowledge and no menu.
+  // The summary it replaced is never a part of a box (one reply is one thing, point 7). Unread, it is
+  // the node's earlier update in a box of its own before it, with its own Acknowledge and no menu
+  // (review round 1 of 2026-12-06, M2); read, it goes behind the card's Earlier.
   await expect(b.getByText('Earlier summary')).toHaveCount(0)
   await expect(b.getByTestId('org-thread-previous')).toHaveCount(0)
   await expect(update).not.toContainText(EARLIER_NOTE)
+  const note = b.locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')
+  // In time order, just before the update that replaced it.
+  await expect.poll(() => boxesOf(b).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b0b1', 'earlier-note', 'description'])
+  await expect(note.getByTestId('org-thread-entry-head')).toContainText("'s earlier update")
+  await expect(note).toContainText(EARLIER_NOTE)
+  await expect(note.getByTestId('org-thread-box-more')).toHaveCount(0)
+  await expect(b.getByTestId('org-thread-history')).toHaveCount(0)
+  // Its own Acknowledge: it alone goes behind Earlier; the update stays open with its Acknowledge.
+  await note.getByTestId('org-thread-entry-ack').click()
+  await expect(note).toHaveCount(0, { timeout: 15_000 })
+  await expect(update.getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(b.getByTestId('org-thread-history')).toHaveText('Earlier · 1')
   await b.getByTestId('org-thread-history').click()
   const history = b.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry')
