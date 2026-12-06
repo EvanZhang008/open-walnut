@@ -306,6 +306,21 @@ for (const [n, layout] of LAYOUTS.entries()) {
       expect(aged.detail, JSON.stringify(aged)).not.toBe('not_this_server')
       // MACS stays the Mac's: the replica is still refused.
       expect(await cmd(back, { cmd: 'stop', sid: MACS, reason: 'user', home: data })).toMatchObject({ stopped: false, reason: 'not_owned', detail: 'not_this_server' })
+      // dead: once the Mac's CLI is gone, nothing of the Mac's runs, so the replica's stop before its
+      // respawn is answered as done and its resume starts (2026-12-06: refused for good, every retry
+      // of a host-run session's wake failed with not_this_server).
+      const macs = await cmd(back, { cmd: 'status', sid: MACS })
+      expect(typeof macs.pid, JSON.stringify(macs)).toBe('number')
+      process.kill(macs.pid, 'SIGKILL')
+      await waitFor(() => !alive(macs.pid), 20_000, 'the Mac\'s CLI to end')
+      const deadStop = await cmd(back, { cmd: 'stop', sid: MACS, reason: 'maintenance', initiator: 'human', home: data })
+      expect(deadStop, JSON.stringify(deadStop)).toMatchObject({ ok: true, stopped: true, noop: true, reason: 'not_running' })
+      const respawn = await cmd(back, { cmd: 'start', sid: MACS, cwd, message: 'resume', args: [process.execPath, mock, MACS], origin: { home: data, task: 'mwtask-0001' } })
+      expect(respawn.ok, JSON.stringify(respawn)).toBe(true)
+      const respawned = await until(async () => { const st = await cmd(back, { cmd: 'status', sid: MACS }); return st.alive && st.pid !== macs.pid ? st : null }, 30_000, 'the replica\'s resume of the Mac\'s dead session')
+      if (typeof respawned.pid === 'number') pids.add(respawned.pid)
+      // ...and the session is the replica's now: its own stop goes through.
+      expect(await cmd(back, { cmd: 'stop', sid: MACS, reason: 'user', home: data })).toMatchObject({ ok: true, stopped: true })
       back.close()
 
       // durable: the spec removed and the daemon restarted again, A still stops the session as its own.

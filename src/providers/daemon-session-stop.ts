@@ -98,6 +98,23 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     // proof below.
     if (cmd.reason !== 'orphan') {
       const ownerRefusal = stopOwnerRefusal(sid, cmd)
+      // The replica's stop of a session another server of its Walnut spawned last here (the Mac's)
+      // guards that server's live process. When none runs (it died, or a restart adopted a stale
+      // record and reaped it), there is nothing of that server's to stop: the replica's stop before
+      // its respawn is answered as done, with no side effect, or its delivery was refused for good
+      // (2026-12-06: a host-run session's wake failed every few minutes with not_this_server).
+      // Judged inside the start gate, so a start of that server's queued there lands first and its
+      // process counts. Cron supervision on keeps the refusal: only that server's stop turns it off.
+      if (ownerRefusal?.detail === 'not_this_server' && stopOwnerRefusal(sid, cmd, { served: false }) === null) {
+        return sessionStartGate.run(sid, async () => {
+          if (!holdsLiveProcess(sid) && !cronRuntime()?.get(sid)?.enabled) {
+            logMsg('info', 'cmdStop: nothing runs for a session another server of this Walnut started; answered as stopped', { sid, reason: cmd.reason, initiator: cmd.initiator })
+            return sendOk(ws, id, { stopped: true, noop: true, reason: 'not_running' })
+          }
+          logMsg('info', 'cmdStop: stop refused for a session another Walnut started', { sid, initiator: cmd.initiator, ...ownerRefusal })
+          return sendOk(ws, id, { stopped: false, ...ownerRefusal })
+        })
+      }
       if (ownerRefusal) {
         logMsg('info', 'cmdStop: stop refused for a session another Walnut started', { sid, reason: cmd.reason, initiator: cmd.initiator, ...ownerRefusal as { reason?: string; detail?: string } })
         return sendOk(ws, id, { stopped: false, ...ownerRefusal })
@@ -140,6 +157,24 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
   }
 
   /**
+   * Whether anything may still run for `sid` here: a registry process or its group that answers a
+   * signal 0 (EPERM and other errors count as running: unknown is never "gone"), a cron-saved process
+   * of this boot that does, or an ACP worker this daemon holds. False only when every one is gone.
+   */
+  function holdsLiveProcess(sid: string): boolean {
+    const answers = (pid: number): boolean => {
+      if (!Number.isSafeInteger(pid) || pid <= 1) return false
+      try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH' }
+    }
+    if (acp.heldBy(sid)) return true
+    const saved = cronRuntime()?.get(sid)?.process
+    if (saved && saved.bootId === daemonBootId() && answers(saved.pid)) return true
+    const pid = sessions.get(sid)?.pid
+    if (!pid) return false
+    return answers(pid) || isProcessGroupAlive(pid)
+  }
+
+  /**
    * owner-home-v1: why this daemon will NOT carry out a stop the server decided
    * on (reason user, maintenance, idle or leader_switch), or null when it may.
    *
@@ -161,11 +196,11 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
    * keeps today's behaviour. stopSessionProcess still checks the registry and the
    * process start time before any signal.
    */
-  function stopOwnerRefusal(sid: string, cmd: Record<string, unknown>): { reason: string; detail?: string } | null {
+  function stopOwnerRefusal(sid: string, cmd: Record<string, unknown>, opts: { served?: boolean } = {}): { reason: string; detail?: string } | null {
     const home = cmd.home
     if (home === undefined) return null
     if (typeof home !== 'string' || !home) return { reason: 'bad_request', detail: 'home must name the asking Walnut' }
-    const served = servedStopRefusal(sid, home)
+    const served = opts.served === false ? null : servedStopRefusal(sid, home)
     if (served) return served
     const owner = journaledHome(sid)
     if (owner) return owner === walnutOfHome(home) ? null : { reason: 'not_owned', detail: 'other_walnut' }
