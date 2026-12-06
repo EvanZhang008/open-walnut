@@ -6,7 +6,8 @@
  * its title above it). The one place that draws it: leave-motion-run.ts fade() calls ackBox; its look
  * is thread-close-motion.css (.thread-leaving-fill, .thread-leaving-label). Only his own Acknowledge
  * gets the label: a card he snoozed, dropped or answered, or one that left by itself, is the box alone.
- * The copy it sits in is aria-hidden (markLeaving): the label is for the eye only, as the card was.
+ * The label is for the eye only: a card's copy is aria-hidden (markLeaving), and one answer's box is
+ * drawn in the live row a screen reader may be reading, so the label hides itself too (2026-12-05 review).
  */
 import { leftByHimAt } from './leave-motion-parts';
 
@@ -62,6 +63,7 @@ export function ackBox(doc: Document, label: string | null): HTMLElement {
   if (label) {
     const words = doc.createElement('span');
     words.className = ACK_LABEL_CLASS;
+    words.setAttribute('aria-hidden', 'true');
     words.textContent = label;
     box.appendChild(words);
   }

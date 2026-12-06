@@ -68,6 +68,8 @@ describe('what a close draws', () => {
     expect(copy.lastElementChild, 'last in the card: it paints over every child').toBe(layer)
     expect(copy.querySelectorAll(`.${ACK_BOX_CLASS}`)).toHaveLength(1)
     expect(layer!.querySelector(`.${ACK_LABEL_CLASS}`)?.textContent).toBe('Acknowledged · Pea trellis')
+    // For the eye only: a screen reader never reads it (one answer's box sits in the live row).
+    expect(layer!.querySelector(`.${ACK_LABEL_CLASS}`)?.getAttribute('aria-hidden')).toBe('true')
     stop()
   })
   it('his snooze, or a card that left by itself: the box alone', async () => {
