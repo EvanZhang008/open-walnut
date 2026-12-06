@@ -94,6 +94,9 @@ enum UITestLaunch {
             (pinsItsOwnServer ? [] : [serverURLArgument, blackholeURL]) + (keepsViews ? [] : freshViewsArguments)
             + (keepsLogins ? [] : freshSavedLoginsArguments) + generation + (pinsItsOwnServer ? appLog : [])
             + freshDraftArguments + keychainArguments + silentAudioArguments + arguments
+        // The app mirrors no log line onto stderr: XCTest's own lines for each query a test makes
+        // (22 MB in one 36 s test) went there on the app's main thread (UITestStdio).
+        app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
         return app
     }
 

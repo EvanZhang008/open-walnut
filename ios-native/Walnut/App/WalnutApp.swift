@@ -17,6 +17,11 @@ struct WalnutApp: App {
     @State private var filePreview: FilePreviewDock
 
     init() {
+        #if DEBUG
+        // First of all: a UI-test launch writes its stdout and stderr to a file, never the test
+        // runner's pipe, so no log line waits on that pipe (UITestStdio).
+        UITestStdio.redirectWhenUITest()
+        #endif
         // Arm the activation gate before anything else so every subsystem
         // below can ask "are we actually in front of the user?".
         _ = LaunchGate.shared
