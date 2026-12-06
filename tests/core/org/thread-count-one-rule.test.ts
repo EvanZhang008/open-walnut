@@ -155,6 +155,7 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'web/src/hooks/status-prediction.ts': { role: 'count', why: 'the row\'s predicted user_status.threads after a write' },
   'web/src/components/org/top-thread-model.ts': { role: 'count', why: 'the top of the chat steps through the counted threads, its N the header\'s' },
   'web/src/components/org/OrgThreads.tsx': { role: 'list', why: 'draws the list (classic) or the groups (brief_off); counts nothing' },
+  'web/src/components/org/useAckStay.tsx': { role: 'list', why: 'a card greyed after his Acknowledge (threads_ack_stays) is news again once his view lists it again after the Acknowledge was filed (listedForHim); counts nothing' },
   'web/src/components/org/thread-left.ts': { role: 'list', why: 'a card he took away himself stays away until a fresh read shows it out of his sight (listedForHim); counts nothing' },
   'src/core/org/thread-group-fields.ts': { role: 'list', why: 'the `group` and `atWork` each thread of the v1 threads reads carries while threads_working_by_task is on, and the word an unread reply keeps (`stands`) (threadGroupWhy); counts nothing' },
   'web/src/components/org/thread-badge.ts': { role: 'list', why: 'a card\'s word and dot are its group\'s, or its state\'s when an unread reply draws it for him (threadGroupWhy); counts nothing' },

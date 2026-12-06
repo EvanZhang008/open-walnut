@@ -1,0 +1,516 @@
+/**
+ * An acknowledged card stays in place, greyed, until its list's one timer runs out, then the greyed
+ * cards leave together (experiment threads_ack_stays: web/src/components/org/useAckStay.tsx,
+ * ack-stay.ts, ack-stay-release.ts), through the built page, on a node's Threads in their groups:
+ *  - two cards acknowledged 2 s apart, the list scrolled down and up: no card on screen moves more
+ *    than 1 px in the list until the timer ends; the second Acknowledge starts the one timer again;
+ *    the group's head counts them out at once and shows "2 acknowledged" with its ring; the greyed
+ *    cards keep their size, their words read at 4.5:1 or more on their grey ground, their controls
+ *    are gone and take no click; at the timer's end both leave in the same frame and the cards below
+ *    move once;
+ *  - a greyed card that gets news (reopened from elsewhere) is greyed no more, the other keeps the
+ *    same timer;
+ *  - with Reduce Motion they go at once, no copy drawn;
+ *  - with the switch off his Acknowledge plays today's close (a copy, no greyed card);
+ *  - with every group folding (threads_fold_by_state, on in production): a greyed card in To review,
+ *    counted out on its head; he folds the group: its head keeps the count and the ring, the cards
+ *    still leave at the timer's end, and the count is right when he opens it again; a folded group
+ *    whose cards are all greyed shows no unread dot (they are acknowledged on the server already);
+ *  - a greyed card stays text: its words can be selected; its controls take no focus and no click; it
+ *    says "Acknowledged" as a status;
+ *  - a watched card greys in Watching and in its group, and leaves both;
+ *  - stills: light and dark at 1440x900 and 800x600 (two greyed cards with the ring; the moment after
+ *    they left), a greyed card at phone width, and with every group folding at 1440 light and 800 dark.
+ * The timer is one timeout to the end each greyed card and head carries (data-ack-until); a spec ends
+ * it the way a page shown again after a sleep does: its clock moved to just past that end, then
+ * visibilitychange (useAckStay.tsx armDeadline). Invented garden data, written
+ * into each node's file before its first read.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { cssColorToRgba } from './css-color'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const BASE = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
+const ON = [...BASE, 'threads_ack_stays']
+// Every group folding, with the groups thread-group-folds-on.spec.ts draws (To review reads its own word).
+const FOLD = [...ON, 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group']
+const SHOTS = 'test-results/ackstay-shots'
+const RAIL = '[data-testid="org-rail"]'
+const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
+const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
+
+type Case = { name: string; width: number; height: number; theme: 'light' | 'dark'; motion?: 'full' | 'reduced'; flags?: string[]; topics?: number; watched?: boolean }
+const CASES: Case[] = [
+  { name: 'together', width: 1440, height: 900, theme: 'light' },
+  { name: 'news', width: 1440, height: 900, theme: 'light' },
+  { name: 'reduced', width: 1440, height: 900, theme: 'light', motion: 'reduced' },
+  { name: 'off', width: 1440, height: 900, theme: 'light', flags: BASE },
+  { name: 'text', width: 1440, height: 900, theme: 'light' },
+  { name: 'watch', width: 1440, height: 900, theme: 'light', watched: true },
+  { name: 'fold', width: 1440, height: 900, theme: 'light', flags: FOLD },
+  { name: 'fold-dot', width: 1440, height: 900, theme: 'light', flags: FOLD, topics: 2 },
+  { name: 'still-1440-light', width: 1440, height: 900, theme: 'light' },
+  { name: 'still-1440-dark', width: 1440, height: 900, theme: 'dark' },
+  { name: 'still-800-light', width: 800, height: 600, theme: 'light' },
+  { name: 'still-800-dark', width: 800, height: 600, theme: 'dark' },
+  { name: 'still-phone', width: 800, height: 844, theme: 'light' },
+  { name: 'still-fold-1440-light', width: 1440, height: 900, theme: 'light', flags: FOLD },
+  { name: 'still-fold-800-dark', width: 800, height: 600, theme: 'dark', flags: FOLD },
+]
+const caseOf = (name: string): Case => CASES.find((c) => c.name === name)!
+const TOPICS = ['tomato stakes', 'bean poles', 'compost heap', 'rain barrel', 'seed order', 'shed roof', 'garden gate', 'apple tree']
+const nodes = new Map<string, { project: string; lead: string; ids: string[] }>()
+const made: string[] = []
+
+test.describe.configure({ mode: 'default' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  const now = Date.now()
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  for (const [i, c] of CASES.entries()) {
+    const project = `Allotment ${c.name} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Plot work ${i} ${STAMP}`, project, source: 'local' })).task.id)
+    const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(lead)
+    const hex = (n: number) => `th-${`e${i}f${n}`.padStart(12, '0')}`
+    const tm = (n: number) => `tm-${`e${i}d${n}`.padStart(12, '0')}`
+    const threads = TOPICS.slice(0, c.topics ?? TOPICS.length).map((topic, n) => ({
+      id: hex(n), title: `The ${topic} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60 + n), updatedAt: at(2 + n),
+      ...(c.watched && n === 0 ? { watched: { at: at(50), by: 'human' } } : {}),
+      messages: [{
+        id: tm(n), at: at(30 + n), text: `How are the ${topic} doing?`, via: 'chat', readsNothing: true,
+        answer: { text: `The ${topic} are checked: all fine, nothing else is needed this week. They were looked at twice, on Monday and again on Thursday, after the rain.`, at: at(2 + n) },
+      }],
+    }))
+    fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+    fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
+    nodes.set(c.name, { project, lead, ids: threads.map((t) => t.id) })
+  }
+  fs.mkdirSync(SHOTS, { recursive: true })
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+})
+
+async function openLead(page: Page, c: Case): Promise<Locator> {
+  const n = nodes.get(c.name)!
+  await page.setViewportSize({ width: c.width, height: c.height })
+  await isolateUiPrefs(page)
+  await page.emulateMedia({ colorScheme: c.theme, reducedMotion: c.motion === 'reduced' ? 'reduce' : 'no-preference' })
+  await page.addInitScript(([theme, motion]) => { try { localStorage.setItem('walnut.motion', motion!); localStorage.setItem('open-walnut-theme', theme!) } catch { /* storage blocked */ } }, [c.theme, c.motion ?? 'full'])
+  await pinPageFlags(page, c.flags ?? ON)
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="${rowKey(n.project)}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  await expect(detail).toHaveAttribute('data-key', rowKey(n.project))
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  const rail = page.getByTestId('org-rail')
+  await expect(rail.getByTestId('org-thread-groups')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(cardSel(n.ids[0]!))).toBeVisible({ timeout: 30_000 })
+  await resting(page, rail)
+  return rail
+}
+
+/**
+ * The list once every card's box stayed the same for 2 s running: its Follow up rows take their
+ * final shape a few seconds after the cards come (the node's session starts when its Threads are
+ * viewed), which is no move of this feature's.
+ */
+async function resting(page: Page, rail: Locator): Promise<void> {
+  const boxes = () => rail.evaluate((el) => JSON.stringify(Array.from(el.querySelectorAll('[data-testid="org-thread"]')).map((c) => c.getBoundingClientRect().height)))
+  let was = await boxes()
+  let same = 0
+  for (let i = 0; i < 60 && same < 4; i++) {
+    await page.waitForTimeout(500)
+    const now = await boxes()
+    same = now === was ? same + 1 : 0
+    was = now
+  }
+}
+
+/** His Acknowledge on a card, its write answered. */
+async function acknowledge(page: Page, id: string): Promise<void> {
+  const card = page.locator(cardSel(id))
+  await card.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
+  await card.getByTestId('org-thread-ack').click()
+  await answered
+}
+
+/** The ends of the list's timers on the page: each greyed card and head carries its list's (data-ack-until). */
+async function untils(page: Page): Promise<number[]> {
+  return page.evaluate((rail) => [...new Set(Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-ack-until]`)).map((e) => Number(e.dataset.ackUntil)))], RAIL)
+}
+/**
+ * The timer runs out now: the page's clock (Date.now) moves to just past the latest end, and the page
+ * hears visibilitychange, as when it is shown again after a sleep; within LATE_MS of the end, so the
+ * cards leave in their motion. How many ends there were.
+ */
+async function endTimer(page: Page): Promise<number> {
+  return page.evaluate((rail) => {
+    const ends = [...new Set(Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-ack-until]`)).map((e) => Number(e.dataset.ackUntil)))]
+    if (!ends.length) return 0
+    const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
+    if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
+    w.__ackShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
+    document.dispatchEvent(new Event('visibilitychange'))
+    return ends.length
+  }, RAIL)
+}
+
+/**
+ * Page side, every frame: where each card on screen stands in its list's content (its top less the
+ * scroll box's, plus the scroll), how many greyed cards and copies there are. Stopped by stopRecord.
+ */
+async function record(page: Page): Promise<void> {
+  await page.evaluate((rail) => {
+    const rec = { frames: [] as Array<{ cards: Record<string, number>; greyed: string[]; copies: number }>, stop: false }
+    ;(window as unknown as { __stay: typeof rec }).__stay = rec
+    const boxOf = (el: Element): Element => { let s = el.parentElement; while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement; return s ?? document.documentElement }
+    const tick = () => {
+      if (rec.stop) return
+      const root = document.querySelector(rail)
+      const cards: Record<string, number> = {}
+      for (const c of Array.from(root?.querySelectorAll<HTMLElement>('[data-testid="org-thread"][data-thread-id]:not([data-copy])') ?? [])) {
+        const box = boxOf(c)
+        const br = box.getBoundingClientRect()
+        const r = c.getBoundingClientRect()
+        if (r.bottom <= br.top || r.top >= br.bottom) continue
+        cards[c.dataset.threadId!] = r.top - br.top + box.scrollTop
+      }
+      const greyed = Array.from(root?.querySelectorAll<HTMLElement>('[data-ack-stay][data-thread-id]') ?? []).map((c) => c.dataset.threadId!)
+      rec.frames.push({ cards, greyed, copies: root?.querySelectorAll('[data-testid="thread-leaving"]').length ?? 0 })
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, RAIL)
+}
+async function stopRecord(page: Page) {
+  return page.evaluate(() => { const r = (window as unknown as { __stay: { frames: Array<{ cards: Record<string, number>; greyed: string[]; copies: number }>; stop: boolean } }).__stay; r.stop = true; return r.frames })
+}
+/** How far each card on screen moved in its list across `frames` (px). */
+function moved(frames: Array<{ cards: Record<string, number> }>): Record<string, number> {
+  const span: Record<string, [number, number]> = {}
+  for (const f of frames) for (const [id, y] of Object.entries(f.cards)) { const s = span[id] ??= [y, y]; s[0] = Math.min(s[0], y); s[1] = Math.max(s[1], y) }
+  return Object.fromEntries(Object.entries(span).map(([id, [lo, hi]]) => [id, hi - lo]))
+}
+
+/** WCAG contrast of two computed colours (opaque), read by css-color.ts. */
+function contrast(a: string, b: string): number {
+  const lum = (c: string) => {
+    const [r, g, bl] = cssColorToRgba(c).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!
+  }
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
+  return (x! + 0.05) / (y! + 0.05)
+}
+
+/** The group a card is drawn in: its head's count and its "N acknowledged" with the ring. */
+async function headOf(card: Locator): Promise<{ count: string; stay: string | null; ring: boolean }> {
+  return card.evaluate((el) => {
+    const g = el.closest('[data-testid="org-thread-group"]')!
+    const head = g.querySelector('[data-testid="org-thread-group-head"]')!
+    const stay = head.querySelector('[data-testid="thread-ack-stay-head"]')
+    return { count: head.querySelector('[data-testid="org-thread-group-count"]')!.textContent ?? '', stay: stay?.textContent ?? null, ring: !!stay?.querySelector('svg circle') }
+  })
+}
+
+test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, under one timer, then leave together', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const c = CASES[0]!
+  const ids = nodes.get(c.name)!.ids
+  const rail = await openLead(page, c)
+  const [a, b, below] = [ids[1]!, ids[3]!, ids[4]!]
+  const before = await headOf(page.locator(cardSel(a)))
+  const heights = Object.fromEntries(await Promise.all([a, b].map(async (id) => [id, (await page.locator(cardSel(id)).boundingBox())!.height] as const)))
+  const liveTitle = await page.locator(cardSel(ids[0]!)).getByTestId('org-thread-title').evaluate((el) => getComputedStyle(el).color)
+  await rail.hover()
+  await record(page)
+  await acknowledge(page, a)
+  await expect(page.locator(`${cardSel(a)}[data-ack-stay]`)).toHaveCount(1)
+  const first = await untils(page)
+  expect(first, 'one timer for the list').toHaveLength(1)
+  await page.waitForTimeout(2_000)
+  await acknowledge(page, b)
+  await expect(page.locator(`${cardSel(b)}[data-ack-stay]`)).toHaveCount(1)
+  const second = await untils(page)
+  expect(second, 'still one timer for the list').toHaveLength(1)
+  expect(second[0]!, 'his second Acknowledge started it again').toBeGreaterThanOrEqual(first[0]! + 1_900)
+  // The head counts them out at once, with how many and the ring.
+  const head = await headOf(page.locator(cardSel(a)))
+  expect(Number(head.count)).toBe(Number(before.count) - 2)
+  expect(head.stay).toBe('\u00b7 2 acknowledged')
+  expect(head.ring).toBe(true)
+  // The greyed look: same size, words readable on the grey, controls gone, its label inside.
+  for (const id of [a, b]) {
+    const card = page.locator(cardSel(id))
+    const look = await card.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const title = el.querySelector('[data-testid="org-thread-title"]')!
+      const label = el.querySelector('[data-testid="thread-ack-stay-label"]')
+      const r = el.getBoundingClientRect(), lr = label?.getBoundingClientRect()
+      return {
+        ground: cs.backgroundColor, page: getComputedStyle(document.body).backgroundColor, title: getComputedStyle(title).color, inert: (el as HTMLElement).inert || !!el.closest('[inert]'),
+        actions: getComputedStyle(el.querySelector('.org-thread-actions')!).visibility,
+        label: label?.textContent ?? null, inside: !!lr && lr.left >= r.left && lr.right <= r.right && lr.top >= r.top && lr.bottom <= r.bottom,
+      }
+    })
+    console.log(`ackstay look ${id}`, JSON.stringify(look))
+    expect((await card.boundingBox())!.height, 'its height').toBeCloseTo(heights[id]!, 0)
+    expect(look.inert, 'its words stay text: never inert').toBe(false)
+    expect(look.actions).toBe('hidden')
+    expect(look.label).toBe('Acknowledged')
+    expect(look.inside).toBe(true)
+    expect(contrast(look.title, look.ground), `its words ${look.title} on ${look.ground}`).toBeGreaterThanOrEqual(4.5)
+    expect(look.title, 'its words read greyed').not.toBe(liveTitle)
+    expect(look.ground, 'its ground reads greyed').not.toBe(look.page)
+  }
+  // He scrolls down and up again; nothing leaves.
+  await page.mouse.wheel(0, 500)
+  await framesDrawn(page, 20)
+  await page.mouse.wheel(0, -500)
+  await framesDrawn(page, 20)
+  const held = await stopRecord(page)
+  expect(held.length).toBeGreaterThan(30)
+  const moves = moved(held)
+  console.log('ackstay moved before the timer', JSON.stringify(moves))
+  for (const [id, px] of Object.entries(moves)) expect(px, `card ${id} moved in its list before the timer ran out`).toBeLessThanOrEqual(1)
+  expect(held.every((f) => f.copies === 0), 'no copy plays before the timer').toBe(true)
+  // Nothing runs per frame while they wait: no animation on the page's root or in the list (the timer
+  // is one timeout, the ring moves in steps), and the ring starts as a countdown already under way.
+  const waiting = await page.evaluate((rail) => document.getAnimations().filter((x) => {
+    const t = (x.effect as KeyframeEffect | null)?.target
+    // A hover's short CSS transition is no wait's work.
+    return x.playState === 'running' && !(x instanceof CSSTransition) && (!t || t === document.documentElement || !!(t as Element).closest?.(rail))
+  }).length, RAIL)
+  expect(waiting, 'no animation runs while the cards wait').toBe(0)
+  const offset = await page.locator(`${RAIL} .thread-ack-stay-ring-left`).first().evaluate((el) => parseFloat(getComputedStyle(el).strokeDashoffset))
+  expect(offset, 'the ring shows time already gone').toBeGreaterThan(1)
+  // The timer runs out: both leave in the same frame, one motion.
+  await page.locator(cardSel(a)).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await framesDrawn(page, 4)
+  await record(page)
+  expect(await endTimer(page)).toBe(1)
+  await expect(page.locator(cardSel(a))).toHaveCount(0)
+  await expect(page.locator(cardSel(b))).toHaveCount(0)
+  await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
+  await framesDrawn(page, 6)
+  const out = await stopRecord(page)
+  const goneAt = (id: string) => out.findIndex((f) => !f.greyed.includes(id))
+  expect(goneAt(a), 'both leave in the same frame').toBe(goneAt(b))
+  expect(Math.max(...out.map((f) => f.copies)), 'both copies play the one close').toBe(2)
+  // The card below them moves once: up, never back.
+  const ys = out.map((f) => f.cards[below]).filter((y): y is number => y !== undefined)
+  for (let i = 1; i < ys.length; i++) expect(ys[i]!, `the card below, frame ${i}`).toBeLessThanOrEqual(ys[i - 1]! + 0.5)
+  const after = await headOf(page.locator(cardSel(ids[0]!)))
+  expect(after.count).toBe(head.count)
+  expect(after.stay).toBeNull()
+  expect(errors).toEqual([])
+})
+
+test('a greyed card that gets news is greyed no more; the other keeps the same timer', async ({ page, request }) => {
+  const c = CASES[1]!
+  const { ids, lead } = nodes.get(c.name)!
+  await openLead(page, c)
+  const [a, b] = [ids[1]!, ids[2]!]
+  await acknowledge(page, a)
+  await acknowledge(page, b)
+  await expect(page.locator(`${RAIL} [data-ack-stay]`)).toHaveCount(2)
+  const timer = await untils(page)
+  // He reopens it from elsewhere (another screen): news on that card.
+  await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${a}`, { reopen: true })
+  await expect(page.locator(`${RAIL} [data-thread-id="${a}"][data-ack-stay]`)).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.locator(`${cardSel(b)}[data-ack-stay]`)).toHaveCount(1)
+  const still = await untils(page)
+  expect(still).toEqual(timer)
+})
+
+test('with Reduce Motion the greyed cards go at once when the timer ends, no copy drawn', async ({ page }) => {
+  const c = CASES[2]!
+  const ids = nodes.get(c.name)!.ids
+  await openLead(page, c)
+  await acknowledge(page, ids[1]!)
+  await expect(page.locator(`${cardSel(ids[1]!)}[data-ack-stay]`)).toHaveCount(1)
+  await record(page)
+  expect(await endTimer(page)).toBe(1)
+  await expect(page.locator(cardSel(ids[1]!))).toHaveCount(0)
+  await framesDrawn(page, 4)
+  const frames = await stopRecord(page)
+  expect(frames.every((f) => f.copies === 0), 'no copy').toBe(true)
+})
+
+test('with the switch off his Acknowledge plays today\'s close: a copy, never a greyed card', async ({ page }) => {
+  const c = CASES[3]!
+  const ids = nodes.get(c.name)!.ids
+  await openLead(page, c)
+  await record(page)
+  await acknowledge(page, ids[1]!)
+  await expect(page.locator(`${RAIL} [data-testid="thread-leaving"]`)).toHaveCount(1)
+  await expect(page.locator(cardSel(ids[1]!))).toHaveCount(0)
+  const frames = await stopRecord(page)
+  expect(frames.every((f) => f.greyed.length === 0)).toBe(true)
+  expect(await untils(page)).toEqual([])
+})
+
+test('a greyed card stays text he can select; its controls take no focus and no click; it says Acknowledged once', async ({ page }) => {
+  const c = caseOf('text')
+  const ids = nodes.get(c.name)!.ids
+  await openLead(page, c)
+  const id = ids[6]!
+  await acknowledge(page, id)
+  const card = page.locator(`${cardSel(id)}[data-ack-stay]`)
+  await expect(card).toHaveCount(1)
+  // Its words: a triple click selects the answer's paragraph, as on any text.
+  await card.getByText('are checked: all fine', { exact: false }).click({ clickCount: 3 })
+  expect(await page.evaluate(() => getSelection()?.toString() ?? '')).toContain('are checked: all fine')
+  await page.evaluate(() => getSelection()?.removeAllRanges())
+  // Said once, as a status.
+  await expect(card.getByRole('status')).toHaveText('Acknowledged')
+  // No control in it is in the keyboard's way: Tab from the card above passes it by.
+  const reachable = await card.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')).filter((b) => b.tabIndex >= 0 && getComputedStyle(b).visibility !== 'hidden').length)
+  expect(reachable).toBe(0)
+  await page.locator(cardSel(ids[5]!)).getByTestId('org-thread-head').focus()
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate((sel) => !!document.activeElement?.closest(sel), `${cardSel(id)}`), `Tab ${i + 1} lands outside the greyed card`).toBe(false)
+  }
+  // A click on its head, a pointer's or one sent to the element (a screen reader's), opens nothing.
+  const head = card.getByTestId('org-thread-head')
+  const expanded = await head.getAttribute('aria-expanded')
+  const tall = (await card.boundingBox())!.height
+  await head.click({ force: true })
+  await head.dispatchEvent('click')
+  await framesDrawn(page, 4)
+  expect(await head.getAttribute('aria-expanded')).toBe(expanded)
+  expect((await card.boundingBox())!.height).toBeCloseTo(tall, 0)
+  await expect(card).toHaveCount(1)
+})
+
+test('a watched card greys in Watching and in its group, and leaves both', async ({ page }) => {
+  const c = caseOf('watch')
+  const ids = nodes.get(c.name)!.ids
+  const rail = await openLead(page, c)
+  const watching = rail.locator('section[data-testid="org-thread-group"][data-group="watching"]')
+  await expect(watching).toHaveCount(1)
+  if ((await watching.getAttribute('data-open')) !== 'true') await watching.getByTestId('org-thread-group-head').click()
+  const both = rail.locator(`[data-testid="org-thread"][data-thread-id="${ids[0]}"]`)
+  await expect(both).toHaveCount(2)
+  await acknowledge(page, ids[0]!)
+  await expect(rail.locator(`[data-testid="org-thread"][data-thread-id="${ids[0]}"][data-ack-stay]`)).toHaveCount(2)
+  await expect(watching.getByTestId('thread-ack-stay-head')).toHaveText('\u00b7 1 acknowledged')
+  expect(await endTimer(page)).toBe(1)
+  await expect(both).toHaveCount(0)
+  await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
+  await expect(rail.locator('[data-ack-stay]')).toHaveCount(0)
+})
+
+/** A group of the rail by its name (To review is "read"), and its folding head. */
+const groupOf = (rail: Locator, g: string) => rail.locator(`section[data-testid="org-thread-group"][data-group="${g}"]`)
+
+test('with every group folding: a greyed card in To review leaves at the timer while its group is folded, and the count is right on opening it', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const c = caseOf('fold')
+  const ids = nodes.get(c.name)!.ids
+  const rail = await openLead(page, c)
+  const review = groupOf(rail, 'read')
+  const head = review.getByTestId('org-thread-group-head')
+  const count = head.getByTestId('org-thread-group-count')
+  const stay = head.getByTestId('thread-ack-stay-head')
+  await expect(review).toHaveAttribute('data-open', 'true')
+  const [a, b] = [ids[1]!, ids[2]!]
+  const before = Number(await count.textContent())
+  await acknowledge(page, a)
+  await acknowledge(page, b)
+  for (const id of [a, b]) {
+    await expect(page.locator(`${cardSel(id)}[data-ack-stay]`)).toHaveCount(1)
+    expect(await page.locator(cardSel(id)).evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.getAttribute('data-group'))).toBe('read')
+  }
+  await expect(count).toHaveText(String(before - 2))
+  await expect(stay).toHaveText('\u00b7 2 acknowledged')
+  // He folds To review: its head keeps the count, the words and the ring.
+  await head.click()
+  await expect(review).toHaveAttribute('data-open', 'false')
+  await expect(page.locator(cardSel(a))).toHaveCount(0)
+  await expect(count).toHaveText(String(before - 2))
+  await expect(stay).toHaveText('\u00b7 2 acknowledged')
+  await expect(stay.locator('svg circle')).toHaveCount(2)
+  // The timer runs out while it is folded: they leave, the count stays right.
+  expect(await endTimer(page)).toBe(1)
+  await expect(stay).toHaveCount(0)
+  await expect(count).toHaveText(String(before - 2))
+  // He opens it again: the two are gone, the rest are there, none greyed.
+  await head.click()
+  await expect(review).toHaveAttribute('data-open', 'true')
+  await expect(page.locator(cardSel(a))).toHaveCount(0)
+  await expect(page.locator(cardSel(b))).toHaveCount(0)
+  await expect(review.locator('[data-testid="org-thread"]:not([data-copy])')).toHaveCount(before - 2)
+  await expect(rail.locator('[data-ack-stay]')).toHaveCount(0)
+  await expect(count).toHaveText(String(before - 2))
+  expect(errors).toEqual([])
+})
+
+test('with every group folding, a folded group whose cards are all greyed shows no unread dot', async ({ page }) => {
+  const c = caseOf('fold-dot')
+  const ids = nodes.get(c.name)!.ids
+  const rail = await openLead(page, c)
+  const review = groupOf(rail, 'read')
+  const head = review.getByTestId('org-thread-group-head')
+  // Folded with its two cards waiting for him: the dot, as the fold's rule says.
+  await head.click()
+  await expect(review).toHaveAttribute('data-open', 'false')
+  await expect(head.getByTestId('org-thread-group-unread')).toHaveCount(1)
+  await head.click()
+  await expect(review).toHaveAttribute('data-open', 'true')
+  for (const id of ids) await acknowledge(page, id)
+  await expect(rail.locator('[data-ack-stay]')).toHaveCount(2)
+  await head.click()
+  await expect(review).toHaveAttribute('data-open', 'false')
+  await expect(head.getByTestId('org-thread-group-count')).toHaveText('0')
+  await expect(head.getByTestId('thread-ack-stay-head')).toHaveText('\u00b7 2 acknowledged')
+  await expect(head.getByTestId('org-thread-group-unread')).toHaveCount(0)
+  // At the timer's end the group has nothing left to draw.
+  expect(await endTimer(page)).toBe(1)
+  await expect(review).toHaveCount(0)
+})
+
+for (const c of CASES.filter((x) => x.name.startsWith('still-'))) {
+  test(`stills: ${c.name}`, async ({ page }) => {
+    const ids = nodes.get(c.name)!.ids
+    const rail = await openLead(page, c)
+    const phone = c.name === 'still-phone'
+    await acknowledge(page, ids[0]!)
+    if (!phone) await acknowledge(page, ids[1]!)
+    // At phone width: the page opened wide (its sidebar leads to the node), then narrowed with the card greyed.
+    if (phone) { await page.setViewportSize({ width: 390, height: 844 }); await framesDrawn(page, 10) }
+    await page.locator(cardSel(ids[0]!)).evaluate((el) => el.closest('[data-testid="org-thread-group"]')!.scrollIntoView({ block: 'start' }))
+    await page.mouse.move(0, 0)
+    await framesDrawn(page, 6)
+    const rr = (await rail.boundingBox())!
+    const vh = phone ? 844 : c.height
+    const clip = { x: Math.max(0, rr.x), y: Math.max(0, rr.y), width: Math.min(1280, rr.width, phone ? 390 : 1440), height: vh - Math.max(0, rr.y) }
+    await page.screenshot({ path: `${SHOTS}/${c.name}-greyed.png`, clip })
+    if (phone) return
+    await endTimer(page)
+    await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
+    await expect(page.locator(`${RAIL} [data-ack-stay]`)).toHaveCount(0)
+    await framesDrawn(page, 6)
+    await page.screenshot({ path: `${SHOTS}/${c.name}-after.png`, clip })
+  })
+}

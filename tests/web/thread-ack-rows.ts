@@ -34,6 +34,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-groups': view('the list\'s root: drawn unless every group is empty'),
   },
   'web/src/components/org/OrgThreads.tsx': {
+    'ThreadLayersContext.Provider': view('the list\'s root, handed to the greyed set of its cards (useAckStay.tsx provide): drawn with the list, never by an acknowledge'),
     'org-thread-exchange': card('a row of the open conversation: the answer he read alone goes into Earlier, drawn here when it is open'),
     Exchange: card('a row of the open conversation, one per exchange: the answer he read alone joins it'),
     Answer: card('inside a row of the conversation, or of the folded unread answers'),

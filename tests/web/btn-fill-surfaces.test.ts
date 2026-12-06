@@ -215,6 +215,9 @@ const MIXED_INTO_PAGE: Record<string, number> = {
   // A leaving thread card's grey box (threads_close_motion): a solid box in place of the card's face
   // while it fades, on a see-through surface too; a tint would let what is under the card show through it.
   'web/src/styles/thread-close-motion.css': 1,
+  // A card his Acknowledge greyed in place (threads_ack_stays): its ground is solid, so its words are
+  // set against one known colour (4.5:1), on a see-through surface too.
+  'web/src/styles/thread-ack-stay.css': 1,
 }
 
 describe('no new fill mixes the text colour into the page colour', () => {

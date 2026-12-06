@@ -50,7 +50,7 @@
  *              the bottom, Reopen on each
  */
 import { countRender } from '@/utils/render-count';
-import { Children, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, use, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -111,6 +111,7 @@ import { useThreadListFolds } from './useThreadListFolds';
 import { groupHasNews, serverShows, type FoldMemory, type FoldName } from './thread-group-folds';
 import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
+import { AckStayContext, AckStayLabel, ackStayAttrs, useAckStay } from './useAckStay';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
@@ -330,7 +331,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
-    <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : t.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined}>
+    <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : t.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
+      <AckStayLabel m={use(AckStayContext)} threadId={t.id} />
       {copy && (
         // A handle, not a button of the family: dnd-kit gives it its role and keyboard focus.
         <span className="org-thread-grip" data-testid="org-thread-watch-grip" aria-label={`Drag "${t.title}" to reorder Watching`} title="Drag to reorder" {...copy.grip}>
@@ -519,8 +521,9 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   );
 }
 
-export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGiven, byState = false, pending, foldMemory }: Props) {
+export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, byState = false, pending, foldMemory }: Props) {
   countRender('OrgThreads');
+  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name);
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;
@@ -647,7 +650,8 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
-  const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => serverShows(t, listedIds.has(t.id)));
+  // A greyed card is acknowledged on the server already: it is no news (useAckStay.tsx).
+  const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => !greyed.stays.has(t.id) && serverShows(t, listedIds.has(t.id)));
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);
@@ -658,9 +662,9 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // both layouts (2026-12-03, the user: "should be after the need before inprogress"); with every
   // group folding (threads_fold_by_state), last, his unfiled messages inside its fold.
   const triageGroup = all !== null && (triage.length > 0 || !!pending)
-    ? <ThreadTriageGroup count={triage.length} pending={pending} open={folds.triage.open} onOpen={folds.triage.set} {...(folds.foldsOn ? { inside: { pending: Children.count(pending), news: newsOf('triage', triage) } } : {})}>{triage.map((t) => card(t))}</ThreadTriageGroup>
+    ? <ThreadTriageGroup count={triage.length} cards={triage} pending={pending} open={folds.triage.open} onOpen={folds.triage.set} {...(folds.foldsOn ? { inside: { pending: Children.count(pending), news: newsOf('triage', triage) } } : {})}>{triage.map((t) => card(t))}</ThreadTriageGroup>
     : null;
-  return (
+  return provide(
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
     <div ref={rootRef} className="org-threads" data-testid="org-threads" onClick={onEntityClick} {...hold.handlers}>

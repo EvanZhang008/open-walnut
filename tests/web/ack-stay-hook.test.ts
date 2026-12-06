@@ -1,0 +1,257 @@
+/**
+ * A list's hold of the cards he acknowledges (web/src/components/org/useAckStay.tsx, experiment
+ * threads_ack_stays), with real React on a DOM and the timer on fake clocks: the server hears the
+ * Acknowledge at once and the card is never taken away in his frame, the greyed card is drawn from
+ * its row at his click, one timer per list starts again at each Acknowledge and lets them all go
+ * together, news takes one card out without moving the others' timer, a refused write brings the card
+ * back (and the timer's end its press replaced), unmounting or another node drops every greyed card,
+ * a hidden tab or a sleep past the end lets them go at once with no motion when the page is shown,
+ * two lists on one page keep a timer each, and with the switch off the list's own state is passed on
+ * untouched. Invented garden data.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+let flagOn = true
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays' && flagOn, experimentalOn: () => false }))
+
+const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { ACK_STAY_MS } = await import('../../web/src/components/org/ack-stay')
+const { releasedAt } = await import('../../web/src/components/org/ack-stay-release')
+type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
+type Thread = import('../../web/src/api/org-threads').OrgThread
+
+const T0 = Date.parse('2026-12-06T09:00:00.000Z')
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
+function row(id: string, title: string): Thread {
+  return {
+    id, title, state: 'answered', createdAt: iso(-30), updatedAt: iso(-5),
+    messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: `How is the ${title}?`, via: 'chat', answer: { text: `The ${title} is fine.`, at: iso(-5) } }],
+  } as unknown as Thread
+}
+const acked = (t: Thread): Thread => ({ ...t, closed: { how: 'acked', at: iso(1), by: 'human' }, updatedAt: iso(1) })
+const ACK = { close: 'acked' as const }
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+let out: { state: State } | null = null
+let ok = true
+const update = vi.fn(async () => ok)
+
+function Harness({ given, node }: { given: State; node: string }) {
+  const list = useAckStay(given, node)
+  out = list
+  return list.provide(createElement('div', null)) as never
+}
+const stateOf = (threads: Thread[]): State => ({ threads, error: null, update, split: async () => true, heard: () => {} }) as unknown as State
+async function draw(threads: Thread[], node = 'node-garden'): Promise<State> {
+  const given = stateOf(threads)
+  await act(async () => { root!.render(createElement(Harness, { given, node })) })
+  return given
+}
+const drawn = (id: string) => out!.state.threads!.find((t) => t.id === id)!
+async function ackOn(id: string) { await act(async () => { await out!.state.update(id, ACK, 'card-1') }) }
+async function advance(ms: number) { await act(async () => { vi.advanceTimersByTime(ms) }) }
+
+const BEANS = row('th-beans0000001', 'bean poles')
+const SHED = row('th-shed00000001', 'shed roof')
+const GATE = row('th-gate00000001', 'garden gate')
+
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.IS_REACT_ACT_ENVIRONMENT = true
+})
+beforeEach(() => {
+  vi.useFakeTimers({ now: T0 })
+  flagOn = true
+  ok = true
+  update.mockClear()
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+/** The page hidden or shown, as a browser tells it (visibilityState, then visibilitychange). */
+async function pageShown(shown: boolean) {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (shown ? 'visible' : 'hidden') })
+  await act(async () => { document.dispatchEvent(new window.Event('visibilitychange')) })
+}
+
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+})
+
+describe('switch off', () => {
+  it('passes the list\'s own state on untouched, the card he acted on named as before', async () => {
+    flagOn = false
+    const given = await draw([BEANS, SHED])
+    expect(out!.state).toBe(given)
+    await ackOn(BEANS.id)
+    expect(update).toHaveBeenCalledWith(BEANS.id, ACK, 'card-1')
+  })
+})
+
+describe('switch on', () => {
+  it('hears the Acknowledge at once and draws the card from its row at his click, never taken away in his frame', async () => {
+    await draw([BEANS, SHED])
+    await ackOn(BEANS.id)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledWith(BEANS.id, ACK, undefined, undefined)
+    await draw([acked(BEANS), SHED])
+    expect(drawn(BEANS.id)).toBe(BEANS)
+  })
+  it('a Snooze is not held: it goes as before', async () => {
+    await draw([BEANS])
+    await act(async () => { await out!.state.update(BEANS.id, { snooze: iso(60) }, 'card-1') })
+    expect(update).toHaveBeenCalledWith(BEANS.id, { snooze: iso(60) }, 'card-1', undefined)
+  })
+  it('the timer lets the card go at its end, and not before, telling the close motion first', async () => {
+    await draw([GATE, SHED])
+    await ackOn(GATE.id)
+    await draw([acked(GATE), SHED])
+    await advance(ACK_STAY_MS - 1)
+    expect(drawn(GATE.id)).toBe(GATE)
+    expect(releasedAt([GATE.id])).toBeNull()
+    await advance(1)
+    expect(releasedAt([GATE.id])).not.toBeNull()
+    expect(drawn(GATE.id).closed).toBeTruthy()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+  it('each further Acknowledge starts it again, and both go together', async () => {
+    await draw([BEANS, SHED])
+    await ackOn(BEANS.id)
+    await advance(60_000)
+    await ackOn(SHED.id)
+    await draw([acked(BEANS), acked(SHED)])
+    await advance(ACK_STAY_MS - 60_000 + 1)
+    expect(drawn(BEANS.id)).toBe(BEANS)
+    await advance(60_000 - 2)
+    expect(drawn(SHED.id)).toBe(SHED)
+    await advance(1)
+    expect(drawn(BEANS.id).closed).toBeTruthy()
+    expect(drawn(SHED.id).closed).toBeTruthy()
+  })
+  it('news takes one card out, the other keeps its timer', async () => {
+    await draw([BEANS, SHED])
+    await ackOn(BEANS.id)
+    await ackOn(SHED.id)
+    await draw([acked(BEANS), acked(SHED)])
+    const news = { ...acked(BEANS), messages: [...BEANS.messages, { id: 'tm-beans0000002', at: iso(2), text: 'And the twine?', via: 'chat', answer: { text: 'Tied twice.', at: iso(2) } }] } as Thread
+    await draw([news, acked(SHED)])
+    expect(drawn(BEANS.id)).toBe(news)
+    expect(drawn(SHED.id)).toBe(SHED)
+    await advance(ACK_STAY_MS)
+    expect(drawn(SHED.id).closed).toBeTruthy()
+  })
+  it('a refused write brings the card back as the list holds it', async () => {
+    await draw([BEANS])
+    ok = false
+    await ackOn(BEANS.id)
+    await draw([acked(BEANS)])
+    expect(drawn(BEANS.id).closed).toBeTruthy()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+  it('unmounting drops every greyed card and its timer', async () => {
+    await draw([BEANS])
+    await ackOn(BEANS.id)
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    await act(async () => { root!.unmount() })
+    root = null
+    expect(vi.getTimerCount()).toBe(0)
+  })
+  it('another node shown in the list starts with none greyed', async () => {
+    await draw([BEANS])
+    await ackOn(BEANS.id)
+    await draw([acked(BEANS)], 'node-orchard')
+    expect(drawn(BEANS.id).closed).toBeTruthy()
+  })
+  it('a refused write on his last press puts back the end the press before it set', async () => {
+    await draw([BEANS, SHED])
+    await ackOn(BEANS.id)
+    await advance(60_000)
+    ok = false
+    await ackOn(SHED.id)
+    await draw([acked(BEANS), SHED])
+    expect(drawn(SHED.id)).toBe(SHED)
+    await advance(ACK_STAY_MS - 60_000 - 1)
+    expect(drawn(BEANS.id)).toBe(BEANS)
+    await advance(1)
+    expect(drawn(BEANS.id).closed, 'gone at the first press\'s end, not a minute later').toBeTruthy()
+  })
+})
+
+describe('a hidden tab or a sleep', () => {
+  // Their own rows: the close motion's note of a release is kept by thread id (ack-stay-release.ts).
+  const BED = row('th-bed000000001', 'seed bed')
+  const HOSE = row('th-hose00000001', 'hose reel')
+  const POT = row('th-pot000000001', 'pot shelf')
+  it('hidden past the end, then shown: the greyed cards go at once, with no motion', async () => {
+    await draw([BED, SHED])
+    await ackOn(BED.id)
+    await draw([acked(BED), SHED])
+    await pageShown(false)
+    // The clock moves past the end and its timeout never ran (a sleep, a throttled tab).
+    vi.setSystemTime(T0 + ACK_STAY_MS + 90_000)
+    expect(drawn(BED.id)).toBe(BED)
+    await pageShown(true)
+    expect(drawn(BED.id).closed).toBeTruthy()
+    expect(releasedAt([BED.id]), 'no motion half run: they are simply gone').toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+  it('its timeout firing while the page is hidden lets them go with no motion', async () => {
+    await draw([HOSE])
+    await ackOn(HOSE.id)
+    await draw([acked(HOSE)])
+    await pageShown(false)
+    await advance(ACK_STAY_MS)
+    expect(drawn(HOSE.id).closed).toBeTruthy()
+    expect(releasedAt([HOSE.id])).toBeNull()
+  })
+  it('shown again before the end: it waits for the rest only', async () => {
+    await draw([POT])
+    await ackOn(POT.id)
+    await draw([acked(POT)])
+    await pageShown(false)
+    vi.setSystemTime(T0 + ACK_STAY_MS - 30_000)
+    await pageShown(true)
+    expect(drawn(POT.id)).toBe(POT)
+    await advance(30_000 - 1)
+    expect(drawn(POT.id)).toBe(POT)
+    await advance(1)
+    expect(drawn(POT.id).closed).toBeTruthy()
+    expect(releasedAt([POT.id]), 'on time: they leave in the one motion').not.toBeNull()
+  })
+})
+
+describe('two lists on one page', () => {
+  const lists = new Map<string, { state: State }>()
+  function One({ given, node }: { given: State; node: string }) {
+    const list = useAckStay(given, node)
+    lists.set(node, list)
+    return list.provide(createElement('div', null)) as never
+  }
+  const rows = (node: string) => lists.get(node)!.state.threads!
+  it('keep a timer each: an Acknowledge in one starts neither the other\'s nor ends it', async () => {
+    const draw2 = async (a: Thread[], b: Thread[]) => {
+      await act(async () => { root!.render(createElement('div', null, createElement(One, { given: stateOf(a), node: 'node-beds' }), createElement(One, { given: stateOf(b), node: 'node-orchard' }))) })
+    }
+    await draw2([BEANS], [GATE])
+    await act(async () => { await lists.get('node-beds')!.state.update(BEANS.id, ACK, 'card-1') })
+    await advance(60_000)
+    await act(async () => { await lists.get('node-orchard')!.state.update(GATE.id, ACK, 'card-2') })
+    await draw2([acked(BEANS)], [acked(GATE)])
+    await advance(ACK_STAY_MS - 60_000)
+    expect(rows('node-beds')[0]!.closed, 'the first list goes at its own end').toBeTruthy()
+    expect(rows('node-orchard')[0], 'the other is still greyed').toBe(GATE)
+    await advance(60_000)
+    expect(rows('node-orchard')[0]!.closed).toBeTruthy()
+  })
+})
+

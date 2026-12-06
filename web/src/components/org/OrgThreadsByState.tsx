@@ -30,7 +30,7 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
 import { MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
-import { ThreadGroupHead } from './ThreadGroupHead';
+import { GroupCount, ThreadGroupHead } from './ThreadGroupHead';
 import { FOLD_ORDER } from './thread-group-folds';
 import { EmptyState } from '@/components/common/EmptyState';
 
@@ -194,7 +194,7 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
       >
         {folds
           ? (
-            <ThreadGroupHead open={open} count={list.length} news={foldsOn && !!newsOf?.(g, list)} onClick={(e) => {
+            <ThreadGroupHead open={open} count={list.length} cards={list} news={foldsOn && !!newsOf?.(g, list)} onClick={(e) => {
               onOpen(g, !open);
               // Opened below the fold of the pane, its cards would start off screen and the click look
               // like nothing (2026-11-21 review): the head goes to the top, its cards under it.
@@ -204,7 +204,7 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
               {label}
             </ThreadGroupHead>
           )
-          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}<span className="org-thread-group-count" data-testid="org-thread-group-count">{list.length}</span></h3>}
+          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}<GroupCount count={list.length} cards={list} /></h3>}
         {open && <ul className="org-thread-list" data-testid="org-thread-list" data-show={g}>{items}</ul>}
       </section>
     );

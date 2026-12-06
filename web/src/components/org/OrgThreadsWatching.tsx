@@ -80,7 +80,7 @@ export function OrgThreadsWatching({ threads, card, onReorder, fold, news = fals
   if (!threads.length) return null;
   return (
     <section className="org-thread-group org-thread-watching" data-testid="org-thread-group" data-group="watching" data-open={open ? 'true' : 'false'}>
-      <ThreadGroupHead open={open} count={threads.length} news={news} onClick={() => setOpen(!open)}>
+      <ThreadGroupHead open={open} count={threads.length} cards={threads} news={news} onClick={() => setOpen(!open)}>
         <span className="org-thread-group-label"><span className="org-thread-watching-eye" aria-hidden="true">{ICON_EYE_FILLED}</span>Watching</span>
       </ThreadGroupHead>
       {open && (

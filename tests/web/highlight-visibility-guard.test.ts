@@ -147,6 +147,8 @@ const SLOT = 'an empty slot or measuring box: it holds no painted words';
 const HEADER = 'a header or bar: no painter marks its words';
 /** Hides nothing a painter marks (thread marks, pins, comments, find), with why. */
 const NO_PAINTED_WORDS: Record<string, string> = {
+  // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
+  'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
   // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.
   'web/src/styles/globals.css :: .session-history[data-keep-tiled]::after': 'an empty 1 px line that only widens the layer: no words a painter marks',
   // The Settings pane's hidden 2049 px line, the same device (settings-nav.css).

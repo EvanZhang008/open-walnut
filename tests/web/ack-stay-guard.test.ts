@@ -1,0 +1,118 @@
+/**
+ * Guard: every surface that plays the close motion is classed by what it does under the experiment
+ * threads_ack_stays (web/src/components/org/useAckStay.tsx), read from the source of the web with its
+ * comments left out (tests/helpers/source-literals.ts):
+ *  - every file that runs the motion on a root it draws cards in (`useLeaveMotion(`) is in SURFACES:
+ *    a list keeps the cards he acknowledges in place, greyed (it calls useAckStay and draws its tree
+ *    through its provide), a surface of one card at a time keeps today's close (it calls neither);
+ *  - every file that draws a card's row (the card's test id, as a string of the source) is in
+ *    CARD_KINDS: one with a control that takes the card away (useLeaveCard) greys in place (its row
+ *    spreads ackStayAttrs and draws AckStayLabel), one with none never does;
+ *  - a group's count is drawn in one place, ThreadGroupHead.tsx GroupCount, which counts the greyed
+ *    cards out at once; every file that draws a head is in HEADS and passes the cards it counts.
+ * A new surface, card kind or head fails here until it is classed.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { blankComments, sourceLiterals } from '../helpers/source-literals'
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) walk(p, out)
+    else if (/\.tsx?$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p.split(path.sep).join('/'))
+  }
+  return out.sort()
+}
+const FILES = walk('web/src')
+const codeOf = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
+/** Every string of the source, as its value (JSX attributes included). */
+const stringsOf = (f: string): string[] => sourceLiterals(codeOf(f)).filter((l) => l.quote !== '/').map((l) => l.value)
+
+const SURFACES: Record<string, { kind: 'list' | 'one card'; why: string }> = {
+  'web/src/components/org/OrgThreads.tsx': { kind: 'list', why: 'the Threads lists (beside a chat, Threads only, the org rail): his Acknowledge greys the card in place, one timer per list' },
+  'web/src/components/org/TopThread.tsx': { kind: 'one card', why: 'the card above a chat shows one card at a time with its pager: the next card takes its place as before' },
+  'web/src/components/org/ThreadAskCard.tsx': { kind: 'one card', why: 'a task row\'s card shows that row\'s one held ask: the row\'s card leaves as before' },
+}
+const CARD_KINDS: Record<string, { greys: boolean; why: string }> = {
+  'web/src/components/org/OrgThreads.tsx': { greys: true, why: 'ThreadCard, the node\'s own card, with Acknowledge' },
+  'web/src/components/org/PoppedThreadCard.tsx': { greys: true, why: 'a thread of a task below, with Acknowledge on what it carries' },
+  'web/src/components/org/MergedThreadRow.tsx': { greys: false, why: 'a merged record: nothing to acknowledge' },
+  'web/src/components/org/thread-fold.tsx': { greys: false, why: 'a folded card\'s line: its card is opened before it is acknowledged' },
+}
+/** The one file that draws a group's count: ThreadGroupHead.tsx GroupCount, which counts the greyed cards out. */
+const COUNT_HOME = 'web/src/components/org/ThreadGroupHead.tsx'
+/** Every file that draws a group head, with what its head counts (each passes its cards). */
+const HEADS: Record<string, string> = {
+  'web/src/components/org/OrgThreadsByState.tsx': 'a state group, folding or a plain heading',
+  'web/src/components/org/OrgThreadsWatching.tsx': 'Watching: copies of cards, each greyed with its own card',
+  'web/src/components/org/ThreadTriageGroup.tsx': 'Pending triage: its thread cards; the messages waiting there have no Acknowledge',
+}
+
+/** The opening tag of each `<Name` in `code`, braces and arrows inside its attributes skipped. */
+function openingTags(code: string, name: string): string[] {
+  const out: string[] = []
+  const re = new RegExp(`<${name}\\b`, 'g')
+  for (let m = re.exec(code); m; m = re.exec(code)) {
+    let depth = 0
+    let i = m.index + 1
+    for (; i < code.length; i++) {
+      const c = code[i]
+      if (c === '{') depth++
+      else if (c === '}') depth--
+      else if (c === '>' && depth === 0) break
+    }
+    out.push(code.slice(m.index, i + 1))
+  }
+  return out
+}
+
+describe('what each surface of the close motion does when he acknowledges a card', () => {
+  const surfaces = FILES.filter((f) => /(?<!function )\buseLeaveMotion\(\s*\w/.test(codeOf(f)))
+  it('every one is classed', () => {
+    expect(surfaces.length).toBeGreaterThan(2)
+    for (const f of surfaces) expect(SURFACES[f], `${f} runs the close motion: class it in SURFACES`).toBeTruthy()
+    for (const f of Object.keys(SURFACES)) expect(surfaces, `${f} no longer runs the close motion`).toContain(f)
+  })
+  it('a list greys in place, a surface of one card keeps today\'s close', () => {
+    for (const [f, s] of Object.entries(SURFACES)) {
+      const calls = codeOf(f)
+      const greys = /\buseAckStay\(/.test(calls) && /\bprovide\(/.test(calls)
+      expect(greys, `${f}: ${s.why}`).toBe(s.kind === 'list')
+    }
+  })
+})
+
+describe('every kind of card in a list', () => {
+  const kinds = FILES.filter((f) => stringsOf(f).includes('org-thread') && /\bdata-thread-id=/.test(codeOf(f)))
+  it('is classed', () => {
+    for (const f of kinds) expect(CARD_KINDS[f], `${f} draws a card's row: class it in CARD_KINDS`).toBeTruthy()
+    for (const f of Object.keys(CARD_KINDS)) expect(kinds, `${f} no longer draws a card's row`).toContain(f)
+  })
+  it('greys in place when it has a control that takes it away, never otherwise', () => {
+    for (const [f, k] of Object.entries(CARD_KINDS)) {
+      const calls = codeOf(f)
+      expect(/\buseLeaveCard\(/.test(calls), `${f}: ${k.why}`).toBe(k.greys)
+      expect(/\.\.\.ackStayAttrs\(/.test(calls) && /<AckStayLabel\b/.test(calls), `${f}: ${k.why}`).toBe(k.greys)
+    }
+  })
+})
+
+describe('every group count', () => {
+  it('is drawn in one place, GroupCount, which counts the greyed cards out', () => {
+    const counts = FILES.filter((f) => stringsOf(f).includes('org-thread-group-count'))
+    expect(counts, 'a group\'s count is drawn only by ThreadGroupHead.tsx GroupCount').toEqual([COUNT_HOME])
+    const home = codeOf(COUNT_HOME)
+    expect(/\bstayedIn\(/.test(home) && /\bAckStayContext\b/.test(home), 'GroupCount leaves the greyed cards out').toBe(true)
+  })
+  it('every head is classed and passes the cards it counts', () => {
+    const heads = FILES.filter((f) => f !== COUNT_HOME && /<(ThreadGroupHead|GroupCount)\b/.test(codeOf(f)))
+    expect(heads.sort()).toEqual(Object.keys(HEADS).sort())
+    for (const f of heads) {
+      const tags = [...openingTags(codeOf(f), 'ThreadGroupHead'), ...openingTags(codeOf(f), 'GroupCount')]
+      expect(tags.length).toBeGreaterThan(0)
+      for (const t of tags) expect(/\scards=\{/.test(t), `${f}: ${HEADS[f]}; it passes cards= so a greyed card leaves its count at once: ${t.slice(0, 80)}`).toBe(true)
+    }
+  })
+})

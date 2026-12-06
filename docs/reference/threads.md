@@ -121,6 +121,23 @@ still hold, and a fade about to start while the page still reads or writes threa
 landed, at most 2 s more. Its plan: `web/src/components/org/close-motion.ts`; each play logs "card
 left with the close motion" with the phase of its longest gap between frames and its longest gap
 in the fade and glide alone.
+`threads_ack_stays` (2026-12-06, its own switch too): in a Threads list his Acknowledge no longer
+takes the card away. It stays where it is, greyed: its words readable at 4.5:1 or more and still
+text he can select, copy and find; its controls gone with their room kept, taking no click and no
+focus; "Acknowledged" where they were, read once as a status. Its group's head, folded or open,
+counts it out at once and shows "N acknowledged" with a ring that moves in steps
+(`ThreadGroupHead.tsx` GroupCount, the one count of every head; no ring with Reduce Motion; a folded
+head's unread dot does not count a greyed card). One timer per list, 3 minutes, starts again at every
+Acknowledge there: one timeout, read again when the page is shown (a sleep, a hidden tab). When it
+ends every greyed card of the list leaves together in one close (no grey box and no hold: they fade
+and the cards below glide once; at once with Reduce Motion, and at once with no motion when the end
+was passed while the page was hidden). The write goes to the server at his click as before; the
+greyed card is only the list's picture of it, so another node, a reload or news on that thread (a
+new answer, a message of his, a reopen) ends it, and a refused write ends it and takes back the time
+its press added. The card above a chat and a task row's card keep the close above. There is no Undo:
+no action puts an acknowledged card back with its answers unread (a Reopen keeps the read receipts).
+Model: `web/src/components/org/ack-stay.ts`; the list's hook: `useAckStay.tsx`; the one close:
+`ack-stay-release.ts`.
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
 read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
 "Known problems and their state").

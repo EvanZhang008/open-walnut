@@ -101,6 +101,19 @@ export function closePlan(distance: number, mode: MotionMode): ClosePlan | null 
   return { ...base, fadeMs: FADE_MS, coverMs: cover, glideMs: glide, totalMs: Math.max(FADE_MS, cover + glide) };
 }
 
+/**
+ * The plan for greyed cards whose list's timer ran out (experiment threads_ack_stays,
+ * ack-stay-release.ts): grey already, so no grey box and no hold; they fade over OUT_MS and, once
+ * COVER_OPACITY faint, the cards below glide as in a close. Null: they go at once (Reduce Motion,
+ * motion off). Pure.
+ */
+export function releasePlan(distance: number, mode: MotionMode): ClosePlan | null {
+  if (mode !== 'full') return null;
+  const cover = OUT_MS * (1 - COVER_OPACITY);
+  const glide = Math.abs(distance) >= 0.5 ? glideMs(distance) : 0;
+  return { grey: false, holdMs: 0, fadeAtMs: 0, fadeMs: OUT_MS, coverMs: cover, glideMs: glide, totalMs: Math.max(OUT_MS, cover + glide) };
+}
+
 /** The keyframes of one close: the card as a whole, and the grey box over it (ack-box.ts). Pure. */
 export function closeFrames(plan: ClosePlan): { box: Keyframe[]; grey: Keyframe[] } {
   const k = GREY_MS / plan.fadeMs;

@@ -1,0 +1,82 @@
+/* A card his Acknowledge greyed in place (experiment threads_ack_stays, components/org/ack-stay.ts):
+   it keeps its size and place, and its words stay readable on a grey ground. Ground and words are set
+   each on their own, never one see-through layer over the card, so the words keep 4.5:1 or more on
+   the ground in both themes (tests/e2e/browser/thread-ack-stays.spec.ts reads it) and still read as
+   greyed. Its own controls give their place to "Acknowledged" with their room kept: nothing moves. */
+.org-thread[data-ack-stay] {
+  --ack-stay-mix: 9%;
+  --ack-stay-ground: color-mix(in srgb, var(--fg) var(--ack-stay-mix), var(--bg));
+  --ack-stay-words: color-mix(in srgb, var(--fg) 68%, var(--ack-stay-ground));
+  --ack-stay-line: color-mix(in srgb, var(--fg) 7%, var(--ack-stay-ground));
+  position: relative;
+  background: var(--ack-stay-ground);
+  border-color: transparent;
+}
+:root[data-theme="dark"] .org-thread[data-ack-stay] { --ack-stay-mix: 15%; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .org-thread[data-ack-stay] { --ack-stay-mix: 15%; }
+}
+/* One grey for every word in it (a link, a chip, the state), and every box in it on the ground. */
+.org-thread[data-ack-stay],
+.org-thread[data-ack-stay] * {
+  color: var(--ack-stay-words) !important;
+}
+.org-thread[data-ack-stay] * {
+  background-color: transparent !important;
+  border-color: var(--ack-stay-line) !important;
+  box-shadow: none !important;
+}
+.org-thread[data-ack-stay] .org-thread-bubble { background-color: var(--ack-stay-line) !important; }
+.org-thread[data-ack-stay] :is(.org-thread-state i, .task-unread-dot) { background-color: var(--ack-stay-words) !important; }
+.org-thread[data-ack-stay] img { opacity: 0.55; }
+/* What he could do on it is gone, its room kept: no Follow up, no Acknowledge, no x. */
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close) {
+  visibility: hidden;
+}
+/* The card stays text he can select, copy and find; what is left to click in it takes no pointer
+   (useAckStay.tsx quietControls takes it out of the keyboard's way). */
+.org-thread[data-ack-stay] :is(a[href], button, summary, input, select, textarea, [role="button"]) {
+  pointer-events: none;
+  cursor: default;
+}
+
+/* "Acknowledged", where his buttons were: the small key's size and shape (buttons.css .btn-sm), on
+   the page's own colour, its words in the text colour. */
+.org-thread[data-ack-stay] > .thread-ack-stay-label {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg) !important;
+  color: var(--fg) !important;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.org-thread[data-ack-stay] > .thread-ack-stay-label * { color: inherit !important; }
+
+/* On the group's head: how many he acknowledged there, and the ring with the time left. */
+.thread-ack-stay-head {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  font-weight: 400;
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.thread-ack-stay-ring { width: 14px; height: 14px; flex: none; transform: rotate(-90deg); }
+/* A pie of the time left (ThreadGroupHead.tsx AckStayRing): the time gone is a wedge of the track. */
+.thread-ack-stay-ring-track { fill: none; stroke: color-mix(in srgb, var(--fg) 14%, transparent); stroke-width: 8; }
+.thread-ack-stay-ring-left { fill: none; stroke: var(--fg-secondary); stroke-width: 8; stroke-linecap: butt; }
+/* With less motion the count says it alone: no ring that moves. */
+:root[data-motion="reduced"] .thread-ack-stay-ring,
+:root[data-motion="off"] .thread-ack-stay-ring { display: none; }

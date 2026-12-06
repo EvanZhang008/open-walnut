@@ -22,7 +22,7 @@
  * threads_close_motion): its row is a card the list's run finds (CARD_ROWS), and his answer and
  * Acknowledge go through useLeaveCard (tests/web/thread-close-motion-guard.test.ts CARD_KINDS).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { draftKey } from '@/utils/drafts';
@@ -49,6 +49,7 @@ import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fo
 import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
+import { AckStayContext, AckStayLabel, ackStayAttrs } from './useAckStay';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept } from './thread-card-boxes-model';
@@ -133,10 +134,13 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).
   // A chat's thread link opens it only where cards start folded by their word (off: as before).
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace });
+  // Greyed in place after his Acknowledge, in a list (threads_ack_stays, useAckStay.tsx).
+  const stays = useContext(AckStayContext);
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
-    <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined}>
+    <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)}>
+      <AckStayLabel m={stays} threadId={t.id} />
       <AskCardFrame
         testId="org-thread-popped"
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}

@@ -32,7 +32,8 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }
 /** The path itself and the store under it. */
-const OWNERS = new Set(['web/src/components/org/useLeaveCard.ts', 'web/src/components/org/useOrgThreads.ts'])
+// useAckStay.tsx wraps the list's own update: it passes each patch on to the store, unchanged.
+const OWNERS = new Set(['web/src/components/org/useLeaveCard.ts', 'web/src/components/org/useOrgThreads.ts', 'web/src/components/org/useAckStay.tsx'])
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

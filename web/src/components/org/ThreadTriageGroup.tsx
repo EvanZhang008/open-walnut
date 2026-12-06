@@ -17,8 +17,10 @@ import type { ReactNode } from 'react';
 import { TRIAGE_LABEL } from './thread-triage';
 import { ThreadGroupHead } from './ThreadGroupHead';
 
-export function ThreadTriageGroup({ count, pending, open, onOpen, inside, children }: {
+export function ThreadTriageGroup({ count, cards, pending, open, onOpen, inside, children }: {
   count: number;
+  /** The thread cards it holds, so its head leaves the greyed ones out of its count (ThreadGroupHead GroupCount). */
+  cards?: readonly { id: string }[];
   pending?: ReactNode;
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -32,7 +34,7 @@ export function ThreadTriageGroup({ count, pending, open, onOpen, inside, childr
     <section className="org-thread-group" data-testid="org-thread-group" data-group="triage" data-open={open ? 'true' : 'false'}>
       {!inside && pendingList}
       {(inside ? total : count) > 0 && (
-        <ThreadGroupHead open={open} count={total} news={inside?.news ?? false} onClick={() => onOpen(!open)}>
+        <ThreadGroupHead open={open} count={total} cards={cards} news={inside?.news ?? false} onClick={() => onOpen(!open)}>
           <span className="org-thread-group-label">{TRIAGE_LABEL}</span>
         </ThreadGroupHead>
       )}

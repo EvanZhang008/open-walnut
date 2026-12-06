@@ -48,7 +48,8 @@
  * card (his own change of the view: a fold, a filter, the top's arrows). Motion off (automation)
  * or a hidden page: nothing plays here.
  */
-import { closePlan } from './close-motion';
+import { closePlan, releasePlan } from './close-motion';
+import { bottomUp, isRelease, releasedAt } from './ack-stay-release';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import {
@@ -110,6 +111,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   const surface = !!opts.surface;
   const early = !surface && (opts.order ?? 'early') === 'early';
   const ghosts = new Set<Ghost>();
+  const lets = new WeakSet<Ghost>(); // greyed cards their list's timer let go (ack-stay-release.ts): one close of them all
   const room = edgeRoom('paddingBottom');
   // Read at its first close, never at the mount (a task list mounts one run per row with an ask).
   let box: HTMLElement | null = null;
@@ -181,7 +183,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const marked = markLeaving(node, entry ? 'thread-entry-leaving' : undefined);
     const ids = entry ? [entry.threadId] : from?.ids.length ? from.ids : marked;
     const now = performance.now();
-    const his = entry ? entryLeftByHimAt(entry.threadId, entry.ackId) : leftByHimAt(ids) ?? answersLeftByHimAt(ids);
+    const freed = entry ? null : releasedAt(ids);
+    const his = entry ? entryLeftByHimAt(entry.threadId, entry.ackId) : leftByHimAt(ids) ?? answersLeftByHimAt(ids) ?? freed;
     const g: Ghost = {
       el: node, card, ids, acted: his !== null || !!focus, own: his !== null, focus, typing: !!focus && isTypingField(focus), swap, wrap: null, entry,
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
@@ -191,6 +194,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       extra: 0, pausedAt: null, stops: [], coverAt: null, kind: null, count: null, countAt: 0, cut: false, why: null,
     };
     ghosts.add(g);
+    if (freed !== null) lets.add(g);
     return g;
   }
 
@@ -221,9 +225,10 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (arrivals.size || others.length) for (const g of [...ghosts]) if (g.state !== 'new' && drawnAgain(g) && !ownLines(g)) cancel(g);
     // A card drawn beside one already holding (the next thread above a chat, a frame after his action) waits unseen too.
     holdBeside([...arrivals] as HTMLElement[], true);
-    // A hidden page plays nothing: its frames never come, so the card leaves as with the switch off.
-    if (!removed.length || motionMode() === 'off' || document.hidden) {
-      if (removed.length) skipped(removed, motionMode() === 'off' ? 'motion off' : 'page hidden');
+    const release = removed.length > 0 && isRelease(removed);
+    // A hidden page plays nothing: its frames never come, so the card leaves as with the switch off; nor greyed cards let go with Reduce Motion.
+    if (!removed.length || motionMode() === 'off' || document.hidden || (release && !releasePlan(1, motionMode()))) {
+      if (removed.length) skipped(removed, motionMode() === 'off' ? 'motion off' : document.hidden ? 'page hidden' : 'reduced motion');
       holdBeside(others);
       return;
     }
@@ -238,10 +243,10 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       const inside = [...ghosts].filter((g) => g.state !== 'done' && g.state !== 'out' && r.node !== g.el && r.node.contains(g.el));
       if (inside.length && adopt(r, inside, root)) back.push(...inside);
     }
-    const closes = removed.map((r) => ({ r, cards: r.node.isConnected ? [] : cardsIn(r.node) })).filter((x) => x.cards.length === 1);
+    const closes = removed.map((r) => ({ r, cards: r.node.isConnected ? [] : cardsIn(r.node) })).filter((x) => x.cards.length === 1 || (release && x.cards.length > 1));
     const entries = removed.filter((r) => !r.node.isConnected && !cardsIn(r.node).length).map((r) => ({ r, entry: ownEntry(r) })).filter((x) => x.entry);
     const count = closes.length + entries.length;
-    if (!count || count > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS) {
+    if (!count || (!release && (count > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS))) {
       skipped(removed, count > MAX_AT_ONCE ? 'several cards at once' : count ? 'his click changed the view' : 'no one card in what went');
       back.push(...keepTaken(ghosts, removed, root));
       holdBeside(others);
@@ -295,7 +300,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   function begin(g: Ghost): void {
     const mode = motionMode();
     const held = !surface && !g.acted && !g.swap && pointerBelow(g.el);
-    g.plan = closePlan(1, mode);
+    g.plan = lets.has(g) ? releasePlan(1, mode) : closePlan(1, mode);
     if (!g.plan) { g.why = `motion ${mode}`; finish(g); return; }
     // Nothing moves the copy from here to its end: a leave's release waits for it (SCROLL_STAY_ATTR).
     g.stay = stayBox(boxNow());
@@ -314,8 +319,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     boundHold(g, (d) => cancel(d));
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
-    g.timer.finished.then(() => collapse(g), () => {});
-    // It leaves the flow at the end of the still hold (leave-motion-run.ts armFlip).
+    g.timer.finished.then(() => (lets.has(g) ? letGo() : collapse(g)), () => {});
+    // Greyed cards let go leave the flow all at once (letGo); any other at the end of its still hold (leave-motion-run.ts armFlip).
+    if (lets.has(g)) return;
     if (early && mode === 'full') armFlip(g, (left) => collapse(g, left));
   }
 
@@ -328,6 +334,11 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (!g.count) { g.countAt = g.coverAt; g.count = countFrames(g.countAt); }
     closeUp(g, root, room, boxNow(), surface, delay);
     settle(g);
+  }
+
+  /** Every greyed card let go leaves the flow in this task, the lowest first: none is drawn where a copy above it left room. */
+  function letGo(): void {
+    for (const x of bottomUp([...ghosts].filter((g) => lets.has(g) && g.state === 'fade').map((g) => ({ el: g.wrap ?? g.el, g })))) collapse(x.g);
   }
 
   /** Done once its fade and every glide it started ended, never past the longest it can play (leave-motion-run.ts). */

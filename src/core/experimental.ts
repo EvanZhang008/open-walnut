@@ -499,6 +499,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_ack_stays',
+    name: 'An acknowledged card stays in place for three minutes',
+    description: 'When you acknowledge a card in a Threads list, it stays where it is, greyed, its words still readable and "Acknowledged" at its foot, so nothing you read moves. Its group\'s head counts it out at once and shows a small ring with how many you acknowledged. Every further Acknowledge in that list starts the three minutes again; when they run out, every greyed card of the list leaves together, in one motion (with "A thread card turns grey, then fades as it leaves" on; at once with Reduce Motion). Walnut saves each Acknowledge at once, as before, so your other screens and the agents see it straight away; leaving the list or reloading shows no greyed cards. A greyed card that gets news is drawn as a live card again. The card above a chat and a task row\'s card keep leaving as before. "Every experiment on" does not turn this on: it changes how every card leaves, so it keeps its own switch. Off: a card leaves the list as before.',
+    summary: 'An acknowledged card stays in place, greyed, for three minutes after your last Acknowledge; then they leave together.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',
