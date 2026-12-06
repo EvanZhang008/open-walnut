@@ -11,6 +11,12 @@
  *   twice dead        a row found dead on two sweeps in a row is written stopped
  *                     (`liveness_check_failed`, as the monitor writes it) through the own-row
  *                     writer; the channel carries the row to the leader
+ *   a restart's death before that write, the death goes to this host's restart recovery
+ *                     (`noteDeath`: sessions/restart-death.ts noteRestartDeath, found by 'boot'),
+ *                     which resumes the work a reboot or a restart of this service cut short, as the
+ *                     leader's startup reconciler does for its own sessions (2026-12-05: clouddev
+ *                     rebooted under three running host-judged sessions; this write was all they got,
+ *                     and each waited for a person to message it)
  *
  * One sweep at a time; a sweep that fails is logged and the next one runs.
  */
@@ -23,6 +29,8 @@ export interface HostStaleRepairDeps {
   /** Does this engine answer liveness by session id (claude CLI: yes; an ACP worker: no)? */
   probes(row: SessionRecord): boolean
   write(sid: string, patch: Partial<SessionRecord>): Promise<unknown>
+  /** Offer the death to restart recovery before it is written (the row as it stood); true when taken on. */
+  noteDeath?(row: SessionRecord): Promise<boolean>
   everyMs?: number
   quietMs?: number
   now?: () => number
@@ -45,6 +53,7 @@ export function createHostStaleRepair(d: HostStaleRepairDeps): { sweep(): Promis
     if (running) return []
     running = true
     const repaired: string[] = []
+    const recovered: string[] = []
     try {
       const dead = new Set<string>()
       for (const row of await d.ownRows()) {
@@ -54,6 +63,8 @@ export function createHostStaleRepair(d: HostStaleRepairDeps): { sweep(): Promis
         if (await d.alive(row).catch(() => true)) continue
         dead.add(row.claudeSessionId)
         if (!deadLast.has(row.claudeSessionId)) continue
+        // Taken on first, so recovery classifies the life the row still shows (restart-death.ts).
+        if (d.noteDeath && await d.noteDeath(row).catch(() => false)) recovered.push(row.claudeSessionId)
         await d.write(row.claudeSessionId, {
           process_status: 'stopped', last_status_change: new Date(now()).toISOString(),
           status_reason: 'liveness_check_failed', status_changed_by: 'system',
@@ -61,7 +72,7 @@ export function createHostStaleRepair(d: HostStaleRepairDeps): { sweep(): Promis
         repaired.push(row.claudeSessionId)
       }
       deadLast = new Set([...dead].filter((sid) => !repaired.includes(sid)))
-      if (repaired.length) d.log?.('warn', 'host sessions: own rows whose process is gone were written stopped', { sessionIds: repaired })
+      if (repaired.length) d.log?.('warn', 'host sessions: own rows whose process is gone were written stopped', { sessionIds: repaired, restartRecovery: recovered })
     } catch (err) {
       d.log?.('warn', 'host sessions: a stale-row sweep failed', { error: err instanceof Error ? err.message : String(err) })
     } finally {

@@ -86,6 +86,7 @@ export interface BootRow {
 
 const OFF_HOST_DATA = 'the Mac owns this; a host replica only reads copies'
 const OFF_HOST_DAEMON = 'a host replica never runs or reaches a session daemon of its own'
+const OWN_ROWS_ON_HOST = 'the leader\'s boot pass over every row; a host that runs its sessions recovers its own rows from its session side (session-channel/host-resend.ts)'
 
 export const BOOT_POLICY = [
   { job: 'foreign-db-guard', leader: true, replica: false, trial: true, why: 'copies have one writer, the apply connection; the instance lock still holds' },
@@ -117,8 +118,11 @@ export const BOOT_POLICY = [
   { job: 'git-auto-commit', leader: true, replica: false, trial: false, why: 'copies are not committed; what a box writes for the Mac goes through its journal (4d)' },
   { job: 'git-maintenance', leader: true, replica: false, trial: false, why: 'the bare hub the Mac backs up to lives behind /git/data, on the bridge door' },
   { job: 'git-compaction', leader: true, replica: false, trial: false, why: 'the Mac is the sole compactor' },
-  { job: 'session-auto-recover', leader: true, replica: false, trial: false, why: OFF_HOST_DAEMON },
-  { job: 'session-reconcile', leader: true, replica: false, trial: false, why: OFF_HOST_DAEMON },
+  // A host that runs and judges its sessions recovers its own rows from its session side, which starts
+  // only when the switch says so (session-channel/host-resend.ts: restart recovery, and the stale
+  // repair that offers it each restart's death); tests/core/session-channel/host-restart-recovery.test.ts.
+  { job: 'session-auto-recover', leader: true, replica: false, trial: false, why: OWN_ROWS_ON_HOST },
+  { job: 'session-reconcile', leader: true, replica: false, trial: false, why: OWN_ROWS_ON_HOST },
   { job: 'completed-task-session-migration', leader: true, replica: false, trial: true, companionUntil: '2c', why: 'the session copy is written by the apply connection only' },
   { job: 'one-session-per-task', leader: true, replica: false, trial: false, why: 'the session copy is written by the apply connection only' },
   { job: 'stream-file-cleanup', leader: true, replica: false, trial: false, why: 'a host replica keeps no session streams' },

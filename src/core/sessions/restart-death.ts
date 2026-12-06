@@ -32,7 +32,15 @@ const CLOCK_MARGIN_MS = 60_000
 /** Reasons a record carries only while its host was out of contact. */
 const REACHABILITY_REASONS: ReadonlySet<string> = new Set(['remote_unreachable'])
 
-export type RestartWitness = 'reconnect' | 'daemon_restarted' | 'connection_lost'
+export type RestartWitness = 'reconnect' | 'daemon_restarted' | 'connection_lost' | 'service_restarted'
+
+/**
+ * How the death was found: across a reconnect pull, in a daemon's report, or by a host's own repair
+ * of its rows (`boot`, session-channel/host-stale-repair.ts): a row this host runs and judges that
+ * still read live while its CLI was gone, last seen before this service started (a reboot or a
+ * restart of the service killed it; nothing here watched it die).
+ */
+export type DeathFoundBy = 'reconnect' | 'report' | 'boot'
 
 const isLive = (r: Pick<SessionRecord, 'process_status'>): boolean =>
   r.process_status === 'running' || r.process_status === 'idle'
@@ -44,7 +52,7 @@ const isLive = (r: Pick<SessionRecord, 'process_status'>): boolean =>
  */
 export function restartWitness(
   record: SessionRecord,
-  how: 'reconnect' | 'report',
+  how: DeathFoundBy,
   daemonStartedAt: number | null,
   now = Date.now(),
 ): RestartWitness | null {
@@ -58,6 +66,11 @@ export function restartWitness(
     // Seen alive within a day: a record stuck at running for longer is no work in flight.
     if (!Number.isFinite(seen) || now - seen > RESCUABLE_STOPPED_WINDOW_MS) return null
     if (how === 'reconnect') return 'reconnect'
+    // A host's own row (its runtime is in its service's process, so the service's start is its
+    // daemon's): seen last before this service started, so it died while nothing here watched it,
+    // the startup reconciler's rule on the leader. No freshness bound: the repair finds it minutes
+    // after the start, and how long the host took to boot says nothing about the work.
+    if (how === 'boot') return daemonStartedAt != null && seen < daemonStartedAt + CLOCK_MARGIN_MS ? 'service_restarted' : null
     // A daemon that started after the session was last seen, and lately (a
     // daemon swap leaves CLIs alive, so an old start says nothing about a death
     // now); a minute's margin for the host's clock.
@@ -83,7 +96,7 @@ export function restartWitness(
  */
 export async function noteRestartDeath(
   record: SessionRecord,
-  how: 'reconnect' | 'report',
+  how: DeathFoundBy,
   source: string,
   daemonStartedAt: number | null = null,
 ): Promise<boolean> {

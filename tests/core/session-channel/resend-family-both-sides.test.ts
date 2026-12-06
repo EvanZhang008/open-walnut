@@ -35,6 +35,9 @@ const FAMILY: Record<string, string> = {
   'src/core/session-auto-continue': 'startSessionAutoContinue',
   'src/core/sessions/endpoint-wait': 'startEndpointWait',
   'src/core/sessions/usage-limit-wait': 'startUsageLimitWait',
+  // 2026-12-05: clouddev rebooted under three running host-judged sessions; restart recovery ran on the
+  // leader only, which skips a host's rows, so none was resumed.
+  'src/core/session-auto-recover': 'startSessionAutoRecover',
 }
 
 /** Modules that ask judgedHere* and are not members: why each is right as it is. */
@@ -45,8 +48,8 @@ const NOT_MEMBERS: Record<string, string> = {
   'src/core/sessions/session-stop': 'the stop coordinator\'s pending stops, read where the stop is carried out: a host carries out its own sessions\' stops (sessions/session-lifecycle.ts terminateSession)',
   'src/core/sessions/held-notices-sweep': 'a read inside the quiet-turn check, not a job of its own',
   'src/core/session-health-monitor': 'the leader\'s monitor (boot policy: no replica runs it); a host repairs its own rows\' dead processes with session-channel/host-stale-repair.ts',
-  'src/core/sessions/auto-recover-env': 'restart recovery\'s inputs (boot policy: leader only); a host takes its own sessions again after a restart of its service by the boot attach and the told-line replay (host-judged-lines.ts)',
-  'src/providers/daemon-connection': 'the reconnect rescue pass of the leader\'s daemon links',
+  'src/core/sessions/auto-recover-env': 'restart recovery\'s inputs: the recovery itself (session-auto-recover) is the member; a CLI that survived a restart of the host\'s service is attached again by the boot attach and the told-line replay (host-judged-lines.ts)',
+  'src/providers/daemon-connection': 'the reconnect rescue pass of the leader\'s daemon links; a host\'s own rows have their restart recovery member on the host, offered each death by its stale repair',
   'src/core/session-tracker': 'the session command gate\'s filters (stale-row repair, capacity eviction, the orphan sweep): a host-judged row is its host\'s to repair, evict or sweep, so these leave it out; no job of the resend family',
   'src/providers/service-set-move-checks': 'a service set move\'s list of sessions to move: a host-judged one is its host service\'s already; no job of the resend family',
   'src/web/routes/delivery': 'the delivery ledger\'s read: a waiting trail is settled only against a queue this server holds (settleGone); read only, no job',

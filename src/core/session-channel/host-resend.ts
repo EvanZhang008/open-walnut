@@ -18,6 +18,10 @@
  *   endpoint wait          the continue once the model endpoint answers again
  *   usage-limit wait       the continue once the usage window resets
  *   delivery retry         a parked row of an own session's queue tried again by itself
+ *   restart recovery       the work a reboot or a restart of this service cut short, resumed once
+ *                          (session-auto-recover.ts): the stale repair below and every death site of
+ *                          the session classes offer it the death; its hand-back of work it does not
+ *                          resume goes to the leader as a retry-over fact (the task side is the leader's)
  *
  * The leader starts the same members for the sessions it judges itself, its own machine's among them
  * (web/server.ts); tests/core/session-channel/resend-family-both-sides.test.ts keeps the two lists one.
@@ -194,6 +198,23 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
     m.startDeliveryRetry({ ownOnly: true, keptFires: false })
     return m.stopDeliveryRetry
   })
+  // Restart recovery for this host's own rows (the leader's runs at its boot, web/server.ts). Its
+  // queue picks up a loss a restart of this service left queued (resumeUnfinished). One side only:
+  // its wouldAttempt takes only a session this server judges (sessions/judge-of.ts).
+  await step('restart-recovery', async () => {
+    const { getConfig } = await import('../config-manager.js')
+    if ((await getConfig().catch(() => null))?.hooks?.overrides?.['session-auto-recover']?.enabled === false) return
+    const { IS_EPHEMERAL } = await import('../../constants.js')
+    if (IS_EPHEMERAL) return
+    const { startSessionAutoRecover, resolveAutoRecoverConfig } = await import('../session-auto-recover.js')
+    const { sendRetryOver } = await import('../sessions/held-error.js')
+    const h = startSessionAutoRecover(resolveAutoRecoverConfig(), {
+      // The task side is the leader's: a death it does not resume hands back there (leader-retry-over.ts).
+      handBack: async (taskId, sessionId) => sendRetryOver(sessionId, taskId, { phase: { trigger: 'session:error', why: 'auto-recover:not-resumed' } }),
+    })
+    void h.instance.resumeUnfinished().catch((err) => say('warn', 'host sessions: restart recovery could not read its queue', { error: err instanceof Error ? err.message : String(err) }))
+    return h.stop
+  })
   // The health monitor's stale-process repair, for this host's own rows (the monitor runs on no replica).
   await step('stale-repair', async () => {
     const [{ createHostStaleRepair }, { listSessions, updateSessionRecord }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
@@ -205,6 +226,10 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
       alive: async (row) => !!(await runner.getOrAttachLiveSession(row.claudeSessionId)),
       probes: (row) => engineCaps(row.engine).sidLivenessProbe,
       write: (sid, patch) => updateSessionRecord(sid, patch),
+      // A row last seen before this service (its session runtime) started died while nothing here
+      // watched it: a restart's death, which recovery takes on before the row is written stopped.
+      noteDeath: async (row) => (await import('../sessions/restart-death.js'))
+        .noteRestartDeath(row, 'boot', 'host-stale-repair', Date.now() - process.uptime() * 1000),
       log: say,
     })
     repair.start()

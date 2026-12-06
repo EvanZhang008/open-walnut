@@ -52,6 +52,7 @@ import { bus, EventNames } from './event-bus.js'
 import type { BusEvent } from './event-bus.js'
 import type { RestartLossCause, SessionRecord, SessionRestartLoss, StatusReason } from './types.js'
 import { heldBySwitch } from './sessions/switch-hold.js'
+import { judgedHereRecords } from './sessions/judge-of.js'
 import type { SessionSnapshot } from '../providers/daemon-fold.js'
 import { isInfraSessionError } from './session-error-kind.js'
 import {
@@ -80,7 +81,7 @@ export { AUTO_RECOVER_SOURCE, resolveAutoRecoverConfig }
 export type { AutoRecoverConfig, AutoRecoverDeps, AutoRecoverTask } from './sessions/auto-recover-env.js'
 
 /** Why schedule() did not take a session on. */
-export type SkipReason = 'disabled' | 'already-tracked' | 'already-decided' | 'archived' | 'not-infra' | 'no-task' | 'not-interactive' | 'session-budget' | 'leader-switch'
+export type SkipReason = 'disabled' | 'already-tracked' | 'already-decided' | 'archived' | 'not-infra' | 'no-task' | 'not-interactive' | 'session-budget' | 'leader-switch' | 'judged-elsewhere'
 
 /** An unstamped record the startup reconciler just marked holds its phase this
  *  long, so its own hand-back cannot beat the classification that follows. */
@@ -200,6 +201,10 @@ export class SessionAutoRecover {
     if (!this.enabled) return { ok: false, reason: 'disabled' }
     if (this.tracked(record.claudeSessionId)) return { ok: false, reason: 'already-tracked' }
     if (record.archived) return { ok: false, reason: 'archived' }
+    // One side recovers each session, the one that judges it (sessions/judge-of.ts): on the leader every
+    // session but a host's, on a host that runs its sessions only its own rows. So a death both sides
+    // hear (a host's row the channel copies to the leader) is never resumed twice.
+    if (judgedHereRecords([record]).length === 0) return { ok: false, reason: 'judged-elsewhere' }
     // A leader switch stopped it in the data home: resumed once the switch settles (sessions/switch-hold.ts).
     if (heldBySwitch(record)) return { ok: false, reason: 'leader-switch' }
     // This death was decided already (a runtime site re-reports it every tick).
