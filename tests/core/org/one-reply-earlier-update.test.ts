@@ -1,25 +1,26 @@
 /**
- * One reply is one thing, review round 1 of 2026-12-06: nothing he never read turns read, or folds away.
+ * One reply is one thing, review rounds 1 and 2 of 2026-12-06: nothing he never read turns read, or folds away.
  *
  *  - M1: an update of the node's own words that no answer holds is read only by him (its own
  *    Acknowledge, a whole-card press or his reaction after it), never by reading a later answer; the
  *    store keeps it as the earlier note while it is unread (reply-earlier.ts).
- *  - M2: the earlier note a write carried into the summary is read on its own when a boxed card drew it
- *    apart (`apart`, entriesRead.earlierLeft), by its own Acknowledge (entriesRead.earlier) or the whole
- *    card; an older client that drew it inside the summary reads it with the summary.
+ *  - M2 (round 2): the earlier note a write carried into the summary has no read state of its own: it
+ *    is read exactly when that summary is, through every door (the pure ack, the store's writer, the
+ *    PATCH route in tests/e2e/thread-summary-one-thing.test.ts), and a write of the same words keeps
+ *    it and the summary's time (F7).
  *  - M3: holding words are history only by a result of the same request (thread-answer-facts.ts
- *    holdReplaced); a pending or needs line never replaces them.
+ *    holdReplaced, two minutes: a known trade, see F1 below); a pending or needs line never replaces them.
  *  - M4: a stale press never closes a card that holds a question of his with no answer.
  *  - M5: the summary is an answer only of an answer written within a minute of it (summaryHost).
  *  - F1: a label the node quoted in its own words is no note when the thread keeps another beside it.
  * Invented data only.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cardView, earlierNoteUnread, exchangesOf, hasThreadNews, heldOpen, holdReplaced, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
-import { drawnSummary, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
-import { ackAnswersOn, ackClosesCard, ackLeavesOwed, heldCardAck } from '../../../src/core/org/thread-answer-ack.js'
+import { cardView, exchangesOf, hasThreadNews, heldOpen, holdReplaced, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
+import { carriedNote, drawnSummary, flat, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
+import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ackSeenOf, parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
 import { replyEarlierOf } from '../../../src/core/org/reply-earlier.js'
-import { normalizeThreads } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread } from '../../../src/core/org/threads-model.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
@@ -77,53 +78,66 @@ describe('M1: an update of the node\'s own that no answer holds stays unread unt
   })
 })
 
-describe('M2: the earlier note a write carried is read on its own when his card drew it apart', () => {
-  const PAGE = 'The planting page is up on the shed door.'
-  const NOTE = 'The old plan had the beds in two rows along the fence.'
-  const carried = (over: Partial<T> = {}): T => ({
-    id: 'th-m2aaaaaaaaa', state: 'answered', updatedAt: '2026-12-05T10:05:00.000Z', replyIs: 'reply',
-    reply: `${PAGE}\n\n**Earlier on this card:** ${NOTE}`, replyAt: '2026-12-05T10:05:00.000Z', lineReplyAt: '2026-12-05T10:05:00.000Z',
-    messages: [{ id: 'tm-m2a', at: '2026-12-05T10:00:00.000Z', text: 'where is the planting page?', via: 'chat', answer: { text: PAGE, at: '2026-12-05T10:05:20.000Z', part: true } }],
-    ...over,
-  } as T)
-  it('a press drawn apart reads the answer and leaves the note unread and listed; its own Acknowledge reads it', () => {
-    const t = carried()
-    expect(earlierNoteUnread(t)).toBe(NOTE)
-    const a = ackAnswersOn(t, [{ id: 'tm-m2a', at: '2026-12-05T10:05:20.000Z', apart: true }], '2026-12-05T11:00:00.000Z')
-    expect(a.ok && a.last).toBe(false)
-    expect(ackClosesCard(t, a)).toBe(false)
-    const after = apply(t, a, '2026-12-05T11:00:00.000Z')
-    expect(summaryUnread(after)).toBe(false)
-    expect(earlierNoteUnread(after)).toBe(NOTE)
-    expect(hasThreadNews(after)).toBe(true)
-    expect(listed(after)).toBe(true)
-    const own = ackAnswersOn(after, [{ id: 'earlier', at: '2026-12-05T10:05:00.000Z' }], '2026-12-05T11:01:00.000Z')
-    expect(own.ok && own.last).toBe(true)
-    const done = apply(after, own, '2026-12-05T11:01:00.000Z')
-    expect(done.closed).toBeTruthy()
-    expect(earlierNoteUnread({ ...after, entriesRead: { ...after.entriesRead, earlier: '2026-12-05T10:05:00.000Z' } })).toBeUndefined()
-    // A stale earlier item (the summary changed since) is refused as changed.
-    expect(ackAnswersOn(after, [{ id: 'earlier', at: '2026-12-05T09:00:00.000Z' }], '2026-12-05T11:01:00.000Z')).toMatchObject({ ok: false, code: 'thread_changed' })
+describe('M2: the earlier note a write carried is read exactly when its summary is, through the store too', () => {
+  const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 5, h, m)).toISOString()
+  const BY = 'task:lead-1' as const
+  const FROST = 'Frost tonight: covered the seedlings and moved the pots in.'
+  const P2 = 'The fleece is on the beds now and pegged down along both edges.'
+  const th = (f: { threads: OrgThread[] }) => f.threads[0]! as unknown as T & OrgThread
+  const holds = (t: OrgThread, words: string) => flat(`${t.reply ?? ''} ${t.replyEarlier ?? ''}`).includes(flat(words))
+  // His question answered and read; the node's own update (a turn he did not start), unread; a part replaces it unread.
+  const start = () => {
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'how are the seedlings?', via: 'chat', at: at(9) }).file
+    const id = f.threads[0]!.id
+    f = setAnswers(f, new Map([[f.threads[0]!.messages[0]!.id, { text: 'The seedlings are up.', at: at(9, 1) }]])).file
+    f = updateThread(f, id, { title: 'Seedlings', state: 'answered', reply: 'The seedlings are up.' }, BY, at(9, 1)).file
+    f = updateThread(f, id, { known: 'all' }, 'human', at(9, 2)).file
+    f = updateThread(f, id, { state: 'answered', reply: FROST }, BY, at(10)).file
+    f = updateThread(f, id, { state: 'answered', reply: P2, reply_is: 'reply' }, BY, at(11), undefined, { line: true }).file
+    return { f, id }
+  }
+  it('the store keeps the replaced update as the note; the summary unread, the card listed for it as on main', () => {
+    const { f } = start()
+    const t = th(f)
+    expect(holds(t, FROST)).toBe(true)
+    expect(summaryUnread(t)).toBe(true)
+    expect(hasThreadNews(t)).toBe(true)
+    expect(cardView(t, new Set(), { reply: true }).entries?.map((e) => e.kind)).toEqual(['description'])
   })
-  it('an older client\'s press (no apart: it drew the note inside the summary) reads the note with the summary', () => {
-    const t = carried()
-    const a = ackAnswersOn(t, [{ id: 'tm-m2a', at: '2026-12-05T10:05:20.000Z' }], '2026-12-05T11:00:00.000Z')
+  it('his press on the summary\'s box, as the store takes it (the parser, ackSeenOf, the writer): both read, and the card with nothing else closes', () => {
+    const { f, id } = start()
+    const t = th(f)
+    const item = parseAckAnswers([{ id: 'description', at: t.replyAt }])!
+    const seen = ackSeenOf({ ack_answers: item })!
+    const a = ackAnswersOn(t, seen, at(11, 30))
     expect(ackClosesCard(t, a)).toBe(true)
-    expect(earlierNoteUnread(apply(t, a, '2026-12-05T11:00:00.000Z'))).toBeUndefined()
+    const after = th(updateThread(f, id, { ack_answers: item }, 'human', at(11, 30)).file)
+    expect(summaryUnread(after)).toBe(false)
+    expect(hasThreadNews(after)).toBe(false)
+    expect(listed(after)).toBe(false)
+    // The note has no item of its own: the parser refuses one.
+    expect(parseAckAnswers([{ id: 'earlier', at: t.replyAt }])).toBeNull()
+    // Any other key once written is dropped on the next read (an older build of this change).
+    const [back] = restart({ ...after, entriesRead: { description: t.replyAt, earlier: t.replyAt, earlierLeft: t.replyAt } })
+    expect(back!.entriesRead).toEqual({ description: t.replyAt })
   })
-  it('his Acknowledge of the whole card reads it: the human known mark after the summary, and the held card\'s press names it', () => {
-    const left = { ...carried(), entriesRead: { earlierLeft: '2026-12-05T10:05:00.000Z' }, messages: carried().messages.map((m) => ({ ...m, readAt: '2026-12-05T11:00:00.000Z' })) } as T
-    expect(earlierNoteUnread(left)).toBe(NOTE)
-    expect(earlierNoteUnread({ ...left, known: { by: 'human', at: '2026-12-05T11:10:00.000Z', through: 'tm-m2a' } } as T)).toBeUndefined()
-    // An agent's known mark never reads it.
-    expect(earlierNoteUnread({ ...left, known: { by: 'agent', at: '2026-12-05T11:10:00.000Z', through: 'tm-m2a' } } as T)).toBe(NOTE)
-    const held = { ...left, messages: [{ id: 'tm-m2h', at: '2026-12-05T10:30:00.000Z', text: 'and the seeds?', via: 'chat', answer: { text: 'Looking for the seeds, back soon.', at: '2026-12-05T10:31:00.000Z', part: true, interim: true } }, ...left.messages] } as T
-    expect(heldCardAck(held)).toContainEqual({ id: 'earlier', at: '2026-12-05T10:05:00.000Z' })
-  })
-  it('the read marks survive a restart (the store\'s normalizer keeps both keys)', () => {
-    const t = { ...carried(), title: 'Beds', status: 'open', createdAt: '2026-12-05T10:00:00.000Z', entriesRead: { earlierLeft: '2026-12-05T10:05:00.000Z', earlier: '2026-12-05T10:05:00.000Z', bogus: 'x' } }
-    const [back] = restart(t)
-    expect(back!.entriesRead).toEqual({ earlierLeft: '2026-12-05T10:05:00.000Z', earlier: '2026-12-05T10:05:00.000Z' })
+  it('F7: the same words written again by a thread_update over the summary that carries the note keep the note and the summary\'s time', () => {
+    const { f, id } = start()
+    const t = th(f)
+    const again = th(updateThread(f, id, { state: 'answered', reply: P2 }, BY, at(12)).file)
+    expect(holds(again, FROST)).toBe(true)
+    expect(again.replyAt).toBe(t.replyAt)
+    expect(again.reply).toBe(t.reply)
+    // He read it: the same words again leave it read, the card unlisted.
+    const read = updateThread(f, id, { ack_answers: [{ id: 'description', at: t.replyAt! }] }, 'human', at(11, 30)).file
+    const reopened = updateThread({ ...read, threads: read.threads.map((x) => ({ ...x, closed: undefined })) }, id, { state: 'answered', reply: P2 }, BY, at(12)).file
+    expect(summaryUnread(th(reopened))).toBe(false)
+    expect(th(reopened).replyAt).toBe(t.replyAt)
+    // A part with the same words too.
+    expect(th(updateThread(f, id, { state: 'answered', reply: P2, reply_is: 'reply' }, BY, at(12), undefined, { line: true }).file).replyAt).toBe(t.replyAt)
+    // New words do replace it.
+    expect(th(updateThread(f, id, { state: 'answered', reply: 'The fleece came off this morning.' }, BY, at(12)).file).replyAt).toBe(at(12))
+    expect(carriedNote(again).head).toBe(P2)
   })
 })
 
@@ -156,6 +170,12 @@ describe('M3: holding words are history only by a result of the same request, an
     expect(holdReplaced(t0('needs', '2026-12-05T09:01:30.000Z'), t.messages[0]!)).toBe(false)
     const unread = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: undefined })) } as T
     expect(holdReplaced(unread, t.messages[0]!)).toBe(false)
+  })
+  it('a known trade of the two minutes: two different asks 90 s apart read as one request (he types fast); 3 minutes apart, A stays held', () => {
+    // Kept on purpose (review round 2 of 2026-12-06, F1): on his data the only held messages with
+    // another message within two minutes are one request; a rule by meaning would replace this.
+    expect(heldOpen(t0('answered', '2026-12-05T09:01:30.000Z'), t0('answered', '2026-12-05T09:01:30.000Z').messages[0]!)).toBe(false)
+    expect(heldOpen(t0('answered', '2026-12-05T09:03:00.000Z'), t0('answered', '2026-12-05T09:03:00.000Z').messages[0]!)).toBe(true)
   })
   it('after a restart (a JSON round trip through the normalizer) the same', () => {
     for (const [X, bAt, want] of [['answered', '2026-12-05T09:30:00.000Z', true], ['answered', '2026-12-05T09:01:30.000Z', false], ['pending', '2026-12-05T09:01:30.000Z', true]] as const) {

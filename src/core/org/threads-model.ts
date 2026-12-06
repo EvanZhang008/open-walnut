@@ -100,7 +100,7 @@ import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
-import { asideStale, descriptionOf, replyKeyOf } from './thread-reply-view.js';
+import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 
 export { isPlainReaction };
@@ -490,7 +490,7 @@ export interface OrgThread extends ReplyCardThreadFields {
    * thread-answer-ack.ts nodeEntriesOn): the time of the opener or the description he read; it reads
    * that entry while it is still the one of that time. An older version keeps it unread.
    */
-  entriesRead?: { opener?: string; description?: string; earlier?: string; earlierLeft?: string };
+  entriesRead?: { opener?: string; description?: string };
   /** Put aside until a time (thread-view.ts snoozedNow says whether it still is). */
   snoozed?: ThreadSnoozed;
   /** In his Watching group (thread-view.ts watchingOf). */
@@ -817,7 +817,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.reactedAt !== undefined && !(isStr(next.reactedAt) && Number.isFinite(Date.parse(next.reactedAt)))) delete next.reactedAt;
   if (next.entriesRead !== undefined) {
     const r = next.entriesRead as Record<string, unknown> | null;
-    const kept = r && typeof r === 'object' ? Object.fromEntries((['opener', 'description', 'earlier', 'earlierLeft'] as const).filter((k) => isStr(r[k])).map((k) => [k, r[k] as string])) : {};
+    const kept = r && typeof r === 'object' ? Object.fromEntries((['opener', 'description'] as const).filter((k) => isStr(r[k])).map((k) => [k, r[k] as string])) : {};
     if (Object.keys(kept).length) next.entriesRead = kept; else delete next.entriesRead;
   }
   if (next.needsAt !== undefined && !(isStr(next.needsAt) && Number.isFinite(Date.parse(next.needsAt)))) delete next.needsAt;
@@ -1764,8 +1764,15 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // The result it replaces while he has not seen it stays beside it as one earlier note (reply-earlier.ts).
     const earlier = full && whole ? replyEarlierOf(cur, full, handing && by !== 'human' && cardCheckNow()) : undefined;
     const text = full && whole ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
-    // A part compares with the whole it would replace; any other write with `reply`, as before the experiment.
-    if (whole ? full !== descriptionOf(cur) : text !== cur.reply) {
+    // A part compares with the whole it would replace; any other write with `reply`, as before the
+    // experiment. Either way the summary's own words without the earlier note a write carried in are
+    // the same words: sent again they keep the note and the summary's time, so a summary he read stays
+    // read (review round 2 of 2026-12-06, F7).
+    const desc = descriptionOf(cur);
+    // The whole kept beside a part carries no note; else the summary less the note at its end (carriedNote).
+    const own = cur.reply ? (desc !== cur.reply ? desc?.trim() : carriedNote(cur).head) : undefined;
+    const same = !!full && full.trim() === own;
+    if (!same && (whole ? full !== desc : text !== cur.reply)) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
       if (text && whole) {

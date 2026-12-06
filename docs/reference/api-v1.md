@@ -1887,11 +1887,11 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   `reply` without the earlier note a write carried into its end ("**Earlier on this card:** ...")
   and that note in `replyEarlier`, with `replyKey` the digest of the `reply` sent
   (`src/core/org/thread-reply-view.ts` drawnSummary; a label the node quoted in its own words stays
-  in `reply`). Draw the note as the node's earlier update: a box of its own with its Acknowledge
-  (`ack_answers` item `{ "id": "earlier", "at": <the summary's time> }`) while he has not read it,
-  behind the card's Earlier once he has; never inside the summary nor compared with an answer. The
-  item that reads the summary on a card that draws the note apart carries `"apart": true`, so the
-  note stays unread (`entriesRead.earlierLeft`). What an older client loses: one that ignores
+  in `reply` when the thread keeps another note beside it). The note has no read state of its own: it is read exactly when that summary is, and
+  a card is listed for it exactly as before. Draw it as the node's earlier update, never inside an
+  answer nor compared with one: on a boxed card, while the summary is unread, a box of its own
+  directly before the summary's box with no Acknowledge of its own (that box's Acknowledge reads
+  both); once read, behind the card's Earlier. What an older client loses: one that ignores
   `replyEarlier` no longer shows the note at all (it showed it inside `reply`); one that reads
   `replyEarlier` beside `reply` by `replyKey` (the phone build of 2026-12) still shows it while the
   summary is unread. The stored text is unchanged: an agent's read and every read with the

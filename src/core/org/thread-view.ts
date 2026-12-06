@@ -114,11 +114,9 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   /**
    * A node entry of his card he acknowledged on its own (a boxed card's box, thread-answer-ack.ts):
    * the time of the opener or of the description he read. It reads that entry only while the entry
-   * is still the one of that time (threads-model.ts OrgThread.entriesRead). `earlier`: the summary's
-   * time when he read its carried earlier note on its own; `earlierLeft`: the summary's time when a
-   * boxed card had that note apart, unread, as he read the summary (earlierNoteUnread).
+   * is still the one of that time (threads-model.ts OrgThread.entriesRead).
    */
-  entriesRead?: { opener?: string; description?: string; earlier?: string; earlierLeft?: string };
+  entriesRead?: { opener?: string; description?: string };
   /** He put it aside until `until` (threads-model.ts ThreadSnoozed). */
   snoozed?: { until: string; at: string };
   /** He (or the node) watches it: it is in his Watching group too (threads-model.ts ThreadWatched). */
@@ -751,28 +749,17 @@ function summaryUnreadNow(t: ViewThread): boolean {
 
 /**
  * The earlier note a write carried with the summary (thread-reply-view.ts carriedNote: the result it
- * replaced while he had not seen it), while he has not read it: read with the summary, as every client
- * drew it inside the summary, unless a boxed card drew it apart when he read the summary
- * (`entriesRead.earlierLeft`, the summary's time: its box's Acknowledge said so); read on its own by
- * its own Acknowledge (`entriesRead.earlier`) or his Acknowledge of the whole card after the summary
- * (review round 1 of 2026-12-06, M2). Pure.
+ * replaced while he had not seen it), kept beside the summary or in its end. It has no read state of
+ * its own: it is read exactly when its summary is (summaryUnread), as every client draws it (review
+ * round 2 of 2026-12-06). Pure.
  */
-export function earlierNoteUnread(t: ViewThread): string | undefined {
-  const note = carriedNoteText(t);
-  const at = summaryAt(t);
-  if (!note || !at || t.entriesRead?.earlier === at) return undefined;
-  if (t.known?.by === 'human' && !!t.known.at && t.known.at >= at) return undefined;
-  return t.entriesRead?.earlierLeft === at || summaryUnread(t) ? note : undefined;
-}
-
-/** The carried note's words: kept beside the summary, else in its end (carriedNote). Pure. */
 export function carriedNoteText(t: ViewThread): string | undefined {
   return (earlierNoteOf(t) ?? carriedNote(t).note)?.trim() || undefined;
 }
 
 /** Real words after his reaction, not a state, title, task link or move, nor a line's words on what he acknowledged. */
 export function hasThreadNews(t: ViewThread, shared: ReadonlySet<string> = NONE): boolean {
-  if (summaryUnread(t) || earlierNoteUnread(t)) return true;
+  if (summaryUnread(t)) return true;
   return exchangesOf(t).some((x) => (x.answer || x.opener) && !x.known && !isInterim(x)
     && !x.messages.some((m) => shared.has(m.id)));
 }

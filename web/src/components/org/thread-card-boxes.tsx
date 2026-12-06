@@ -13,8 +13,10 @@
  * out). No number, no "You asked", no "Follow up" tag, no "Still waiting" row, nothing folded and
  * nothing scrolling inside. Under the boxes one "Earlier · N" row opens the boxes he acknowledged,
  * white, with their menu and no Acknowledge; opening it marks nothing read. A summary a newer one
- * replaced is one entry there too ("<name>'s earlier update"), never inside a box: a box draws his
- * messages, one answer, its keys and its time line only (tests/web/thread-card-box-parts-guard.test.ts).
+ * replaced ("<name>'s earlier update") is never inside a box: a box draws his messages, one answer,
+ * its keys and its time line only (tests/web/thread-card-box-parts-guard.test.ts). Unread, it is a
+ * box of its own (the carried note directly before its summary's box, "before <time>", leaving with
+ * it); read, one entry behind Earlier.
  *
  * Each box carries what the close motion reads (leave-motion-parts.ts ENTRY_ROWS: `data-entry` and
  * `data-ack-id`, the id its Acknowledge sends), so a box he acknowledges leaves as a card does.
@@ -98,7 +100,7 @@ function sourceOfBox(b: Box, t: OrgThread) {
 
 /** The quiet head of a box of the node's own words. */
 function labelOf(b: Box, t: OrgThread, name: string): string | null {
-  // A summary a newer one replaced, behind Earlier (thread-card-boxes-model.ts historyOf).
+  // A summary a newer one replaced (thread-card-boxes-model.ts historyOf).
   if (b.history) return `${name}'s earlier update`;
   if (b.kind === 'update') return `${name}'s update`;
   if (b.kind === 'opener' && t.opener) return `${name} opened this · ${fromLabel(t.opener)}`;
@@ -134,9 +136,10 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
     : [];
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   const noAnswer = !earlier && (b.kind === 'waiting' || b.kind === 'holding');
-  const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
+  // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
+  const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : b.before ? `before ${clock(b.before, now)}` : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : !earlier ? b.leavesWith : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
       {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
       {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={beside ? show : null} />)}
       {live ? (

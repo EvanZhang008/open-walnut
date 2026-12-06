@@ -44,7 +44,9 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
 }
 
 /** Every field of a box, and what it draws or carries. */
-const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack', 'seen', 'handedTo', 'history', 'shared', 'entry', 'exchange']
+const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack', 'seen', 'handedTo', 'history',
+  // The carried note's box: its time line ("before <the summary's time>") and its key (the close motion's data-ack-id).
+  'before', 'leavesWith', 'shared', 'entry', 'exchange']
 
 describe('a box draws his messages, one answer, its keys and its time line', () => {
   it('every part CardBoxRow renders is one of them', () => {
@@ -63,8 +65,12 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
   })
 
   it('the summary a newer one replaced is a box of its own (open while unread, behind Earlier once read), never a part of a box', () => {
-    expect(MODEL).toMatch(/for \(const h of updates\.filter\(\(u\) => !!u\.ack\)\)/)
-    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(earlier\), \.\.\.updates\.filter\(\(u\) => !u\.ack\)\.map\(\(h\) => box\(h, null\)\)\]/)
+    // Open only beside its summary's box (the carried note, leaving with it) or with its own Acknowledge; else history.
+    expect(MODEL).toMatch(/if \(!h\.ack && !h\.open\) \{ folded\.push\(h\); continue; \}/)
+    expect(MODEL).toMatch(/if \(!under\?\.ack\) \{ folded\.push\(h\); continue; \}/)
+    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(earlier\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
+    // The note's box leaves with its summary's box: the same id for the close motion, no Acknowledge of its own.
+    expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : !earlier \? b\.leavesWith : undefined\}/)
     expect(VIEW).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
   })
 })

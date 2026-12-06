@@ -148,7 +148,7 @@ describe('guard: the server records each writer from Walnut\'s own record only',
     // A reply's part is compared whole (descriptionOf: the reply, or its whole beside a bounded head
     // with threads_reply_is_card), any other write as the reply, as before the experiment (review round
     // 1, S4); setReply stays the one writer either way.
-    expect(bodyOf(model, 'updateThread')).toMatch(/if \((?:whole \? full !== descriptionOf\(cur\) : text !== cur\.reply|full !== descriptionOf\(cur\)|text !== cur\.reply)\) \{[\s\S]*?setReply\(next, text, by, source\)/)
+    expect(bodyOf(model, 'updateThread')).toMatch(/if \((?:!same && \(whole \? full !== desc : text !== cur\.reply\)|whole \? full !== descriptionOf\(cur\) : text !== cur\.reply|full !== descriptionOf\(cur\)|text !== cur\.reply)\) \{[\s\S]*?setReply\(next, text, by, source\)/)
     expect(bodyOf(model, 'openThread')).toMatch(/verifiedSource\(source\)/)
   })
 

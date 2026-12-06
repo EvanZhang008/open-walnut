@@ -20,7 +20,7 @@
  * listed again. Invented orchard data; the reported shape pinned with invented words.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cardView, changedForHimAt, earlierNoteUnread, summaryAt, exchangesOf, hasThreadNews, heldOpen, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
+import { cardView, changedForHimAt, exchangesOf, hasThreadNews, heldOpen, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, drawnSummary, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AckSeen } from '../../../src/core/org/thread-answer-ack.js'
 import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
@@ -245,9 +245,6 @@ function shape(r: () => number, n: number): T {
 function everything(t: T): AckSeen[] {
   const card = cardView(t, new Set(), { reply: true })
   const seen: AckSeen[] = (card.entries ?? []).flatMap((e): AckSeen[] => [e.kind === 'exchange' ? { id: e.ackId!, at: e.at } : { id: e.kind, at: e.at }, ...(e.previous ? [{ id: 'description', at: e.previous.at }] : [])])
-  // The carried earlier note, its own box on a boxed card (earlierNoteUnread), and the summary an answer replaced.
-  const at = summaryAt(t)
-  if (earlierNoteUnread(t) && at) seen.push({ id: 'earlier', at })
   for (const x of card.waiting) if (unreadReplyOf(x)) seen.push({ id: x.messages[x.messages.length - 1]!.id, at: x.answer!.at })
   return seen
 }

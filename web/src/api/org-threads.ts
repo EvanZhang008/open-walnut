@@ -169,11 +169,8 @@ export interface OrgThreadPatch {
   ack_answer?: string;
   /** With ack_answer: the answer's time as the card drew it, so an answer filed in its place since is refused (409 thread_changed), never read unseen. */
   ack_answer_at?: string;
-  /**
-   * "Acknowledge all": exactly the entries drawn, each his message (tm-...) or "opener"/"description"/"earlier"
-   * (the summary's carried earlier note) with its time as drawn; `apart`: the card drew that note as a box of its own, left unread.
-   */
-  ack_answers?: Array<{ id: string; at: string; apart?: true }>;
+  /** "Acknowledge all": exactly the entries drawn, each his message (tm-...) or "opener"/"description" with its time as drawn. */
+  ack_answers?: Array<{ id: string; at: string }>;
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;

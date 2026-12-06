@@ -380,32 +380,21 @@ test('the menu with no chat beside (Threads only): Split out on his box, no menu
   const update = b.locator('[data-testid="org-thread-entry"][data-entry="description"]')
   await expect(update).toHaveAttribute('data-kind', 'update')
   await expect(update.getByTestId('org-thread-entry-head')).toContainText("'s update")
-  // The summary it replaced is never a part of a box (one reply is one thing, point 7). Unread, it is
-  // the node's earlier update in a box of its own before it, with its own Acknowledge and no menu
-  // (review round 1 of 2026-12-06, M2); read, it goes behind the card's Earlier.
+  // The summary it replaced is never a part of a box (one reply is one thing, point 7). While the
+  // summary is unread, the note it carries is the node's earlier update in a box of its own directly
+  // before it, "before <the summary's time>", with no Acknowledge and no menu of its own (review round
+  // 2 of 2026-12-06); the summary's box reads both. Read, it goes behind the card's Earlier.
   await expect(b.getByText('Earlier summary')).toHaveCount(0)
   await expect(b.getByTestId('org-thread-previous')).toHaveCount(0)
   await expect(update).not.toContainText(EARLIER_NOTE)
   const note = b.locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')
-  // In time order, just before the update that replaced it.
   await expect.poll(() => boxesOf(b).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b0b1', 'earlier-note', 'description'])
   await expect(note.getByTestId('org-thread-entry-head')).toContainText("'s earlier update")
   await expect(note).toContainText(EARLIER_NOTE)
+  await expect(note.locator('.org-thread-entry-by')).toHaveText(/^before /)
+  await expect(note.getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await expect(note.getByTestId('org-thread-box-more')).toHaveCount(0)
   await expect(b.getByTestId('org-thread-history')).toHaveCount(0)
-  // Its own Acknowledge: it alone goes behind Earlier; the update stays open with its Acknowledge.
-  await note.getByTestId('org-thread-entry-ack').click()
-  await expect(note).toHaveCount(0, { timeout: 15_000 })
-  await expect(update.getByTestId('org-thread-entry-ack')).toBeVisible()
-  await expect(b.getByTestId('org-thread-history')).toHaveText('Earlier · 1')
-  await b.getByTestId('org-thread-history').click()
-  const history = b.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry')
-  await expect(history).toHaveCount(1)
-  await expect(history.getByTestId('org-thread-entry-head')).toContainText("'s earlier update")
-  await expect(history).toContainText(EARLIER_NOTE)
-  await expect(history.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(history.getByTestId('org-thread-box-more')).toHaveCount(0)
-  await b.getByTestId('org-thread-history').click()
   // No boxed card on the page says "Earlier summary".
   await expect(view.getByTestId('org-thread-boxes').getByText('Earlier summary')).toHaveCount(0)
   // No chat on screen here (review round 2, R2-3): an update box has nothing to offer, so no "...".
@@ -437,6 +426,38 @@ test('the menu with no chat beside (Threads only): Split out on his box, no menu
   await menu.getByRole('menuitem', { name: 'Split out' }).click()
   await expect(boxesOf(k)).toHaveCount(1, { timeout: 15_000 })
   await expect(k.locator('[data-entry="tm-00000000b0f2"]')).toHaveCount(0)
+})
+
+test('the earlier update leaves with the box of its summary in one motion, and the card with nothing else on it closes', async ({ page, request }) => {
+  const view = await openThreadsOnly(page, request, 1440)
+  const b = cardIn(view, T.b)
+  const live = (key: string) => b.locator(`[data-testid="org-thread-entry"][data-entry="${key}"]:not([data-leaving])`)
+  // His answer first: only its box goes; the note and its summary stay.
+  await live('tm-00000000b0b1').getByTestId('org-thread-entry-ack').click()
+  await expect(live('tm-00000000b0b1')).toHaveCount(0, { timeout: 15_000 })
+  await expect(live('earlier-note')).toHaveCount(1)
+  await expect(live('description')).toHaveCount(1)
+  // Every frame from the press on: the note's box is never on the card without its summary's box, nor the other way round.
+  await page.evaluate((id) => {
+    const w = window as unknown as { __pair: string[] }
+    w.__pair = []
+    const sample = () => {
+      const card = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      const has = (k: string) => !!card?.querySelector(`[data-testid="org-thread-entry"][data-entry="${k}"]:not([data-leaving])`)
+      w.__pair.push(`${has('earlier-note') ? 1 : 0}${has('description') ? 1 : 0}`)
+      if (w.__pair.length < 600) requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  }, T.b)
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.b))
+  await live('description').getByTestId('org-thread-entry-ack').click()
+  // The note has no item of its own: the summary's box sends its own, which reads both.
+  expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
+  // Nothing else on it: the card closes as his Acknowledge.
+  await expect(cardIn(view, T.b)).toHaveCount(0, { timeout: 15_000 })
+  const frames = await page.evaluate(() => (window as unknown as { __pair: string[] }).__pair)
+  expect(frames.length).toBeGreaterThan(0)
+  expect(frames.filter((f) => f === '10' || f === '01'), 'one of the two boxes left standing alone').toEqual([])
 })
 
 test('Earlier opens and closes, writes nothing, and its boxes have no Acknowledge', async ({ page, request }) => {
