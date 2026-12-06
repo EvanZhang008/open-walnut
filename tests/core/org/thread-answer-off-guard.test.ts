@@ -30,6 +30,7 @@ const WRITERS: Record<string, string> = {
 /** Lines that set `answer` but attach none: they keep, clip or encode the answer the message already holds. */
 const NOT_ATTACH: Record<string, string> = {
   'src/core/org/threads-model.ts:normalizeMessage': 'reads the stored answer back with its source checked',
+  'src/core/org/thread-handed-settle.ts:withSettles': 'a hand-off row already on the message gains the requests found for it and their settle time: the same answer, its words and marks kept',
   'src/core/org/thread-open-tags.ts:cleanMessage': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back: the same answer, its words only',
   'src/core/org/thread-answer-refs.ts:storedMessages': 'stores a duplicate answer as a reference to its first copy (expandAnswerRefs reads it back)',
   'src/core/org/thread-handed-on.ts:heldAfterHandOff': 'marks the reply a message already holds as words handed on (interim, handedTo), its text unchanged: a quoted hand-off that moves the thread',

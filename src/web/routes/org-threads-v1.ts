@@ -56,6 +56,7 @@ import { Router, type Request, type Response } from 'express'
 import { headOutOfMarkup } from '../../core/text-cut.js'
 import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
+import { withDeadline } from '../../lib/with-deadline.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, threadIdNow, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
@@ -63,7 +64,7 @@ import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
-import { cardMessages, cardView, exchangesOf, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
+import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
 import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
@@ -292,6 +293,8 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
   const working = workingTaskIds(tasks)
   const now = Date.now()
   const states: Record<string, { state: string; id: string; title: string }> = {}
+  // One deadline for the whole read, not one per node.
+  await settledFirst(ids)
   for (const id of ids) {
     const file = await readThreads(id).catch(() => null)
     if (!file?.threads.length) continue
@@ -311,6 +314,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   if (isFollower()) throw primaryOnly('get the threads from')
   // A task that keeps no Threads of its own: only the threads opened for its questions (org/ask-threads.ts).
   // A list read changes nothing of his replies on their way: it shows a line of each (ownerSees).
+  await settledFirst([task.id])
   const f = await readThreads(task.id)
   const file = askOnly ? { ...f, threads: askThreadsServed(task, f.threads, true) } : f
   // `awaits` on each thread he acknowledged (core/org/thread-ack.ts): what holds it, for its card.
@@ -444,8 +448,46 @@ async function layerParents(mine: readonly OrgThread[]) {
 
 function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread = t): OrgThread & { reply_of?: string } {
   const replyOf = replyOfFor(whole)
-  const marked = !t.messages.some((m) => shared.has(m.id)) ? t : { ...t, messages: t.messages.map((m) => (shared.has(m.id) ? { ...m, shared: true as const } : m)) }
+  const replaced = replacedHolds(whole)
+  const marks = (m: OrgThread['messages'][number]) => shared.has(m.id) || replaced.has(m.id)
+  const marked = !t.messages.some(marks) ? t : { ...t, messages: t.messages.map((m) => (marks(m) ? { ...m, ...(shared.has(m.id) ? { shared: true as const } : {}), ...(replaced.has(m.id) ? { hold_replaced: true as const } : {}) } : m)) }
   return replyOf ? { ...marked, reply_of: replyOf } : marked
+}
+
+/**
+ * `hold_replaced` (additive, 2026-12-06): his messages whose holding words (or hand-off row) a later
+ * result on the thread replaced (thread-answer-facts.ts holdReplaced), judged here on the whole thread:
+ * a client reads them as answered history, never as "No answer yet", with no rule of its own.
+ */
+function replacedHolds(t: OrgThread): ReadonlySet<string> {
+  const ids = t.messages.filter((m) => holdReplaced(t, m)).map((m) => m.id)
+  return ids.length ? new Set(ids) : NO_IDS
+}
+const NO_IDS: ReadonlySet<string> = new Set()
+
+/** How long a read waits, in all, for the hand-offs' settles to be written before it answers as it stands. */
+const SETTLE_READ_MS = 1500
+/** Nodes read against the request records at once. */
+const SETTLE_AT_ONCE = 4
+/** When each node's settle check last started (settledFirst): the longest ago go first. */
+const settleStartedAt = new Map<string, number>()
+
+/**
+ * A handed question whose requests were all settled, with a result since, is answered before it is
+ * read (core/org/thread-handed-settle.ts): once per version of each node's threads, the nodes a few
+ * at a time, all within ONE deadline for the read. Past it the read answers with what is stored, and
+ * no node not yet started is started: a later read picks the rest up, the nodes checked longest ago
+ * first, so on a busy server the end of a long list is not always the part left out.
+ */
+async function settledFirst(taskIds: readonly string[]): Promise<void> {
+  if (!taskIds.length) return
+  const { settleHandedHolds } = await import('../../core/org/thread-handed-settle.js')
+  const queue = [...taskIds].sort((a, b) => (settleStartedAt.get(a) ?? 0) - (settleStartedAt.get(b) ?? 0))
+  let late = false
+  const next = (): string => { const id = queue.shift()!; settleStartedAt.delete(id); settleStartedAt.set(id, Date.now()); if (settleStartedAt.size > 2000) settleStartedAt.delete(settleStartedAt.keys().next().value!); return id }
+  const worker = async (): Promise<void> => { while (!late && queue.length) await settleHandedHolds(next()) }
+  const all = Promise.all(Array.from({ length: Math.min(SETTLE_AT_ONCE, queue.length) }, worker)).then(() => true)
+  await withDeadline(all, SETTLE_READ_MS, () => { late = true; return false })
 }
 
 /** The exchange of `t` whose answer its summary is (thread-reply-view.ts summaryHost), over the messages its card shows. */
@@ -487,6 +529,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     return
   }
   const id = await threadNowOf(req, task.id)
+  await settledFirst([task.id])
   // A merged thread's id reads the thread it went into, with what happened to it (core/org/thread-merged-record.ts):
   // its record here, or the pointer a merge on another task of the tree left (thread-tree-merge.ts).
   const record = (await readThreads(task.id)).threads.find((t) => t.id === raw && mergedAway(t))

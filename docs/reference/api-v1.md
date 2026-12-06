@@ -1896,6 +1896,25 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   draw it once, in that answer's box, read when that answer is read. A read with `answer_max`
   never cuts that answer (holding words included), so a client that compares texts still finds it.
   An older client ignores the field.
+  Additive, 2026-12-06: a message of his whose holding words or hand-off row (an answer with
+  `handedTo`, interim or not) a later result on its thread replaced carries `hold_replaced: true`,
+  judged on the whole thread (`src/core/org/thread-answer-facts.ts` holdReplaced: the result of the
+  same request, or the result of the exact request the hand-off made, `handedResultIn`), in the list
+  read, its cut read and the single read. Draw it as answered history (behind the card's Earlier),
+  never as "No answer yet": the client needs no rule of its own. A hand-off row may carry
+  `answer.handedAsks`, the reply requests (`rq-...`) the hand-off made; a result carries
+  `answer.resultOfAsks`, the ones of those it is the result of: the task the request went to answered
+  it or completed within the turn that wrote the result, read from the request's own record. A
+  hand-off row may also carry `answer.handedAsksFound: true`: its `handedAsks` were found in the
+  request records for a row stored before that field, not recorded by the hand-off; and
+  `answer.handedSettledAt`: when every one of its requests was answered or completed by that task
+  (a recorded request whenever, a found one only at or after the row's own time); a result written
+  at or after it, and after the row, answers the question too. New holding words in the row's place
+  carry none of these fields: they restart the wait.
+  Nothing else (a progress note, a question back, a reply to another request, a result before the
+  settle, no request recorded) links a result to a hand-off. The result fills the holding words of the questions it answers where they are
+  in a row, so they share one answer and one box. An older client ignores these fields and draws the
+  held question waiting, as before.
   2026-12-06, the same experiment, a change of meaning (not only a new field): a client's read (no
   `x-walnut-caller-sid`, and no `x-walnut-caller-kind` other than `person`) of these routes sends
   `reply` without the earlier note a write carried into its end ("**Earlier on this card:** ...")

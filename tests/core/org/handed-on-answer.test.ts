@@ -223,12 +223,15 @@ describe('door 2: a reply\'s part at the turn\'s end (reply-part-answers.ts)', (
     expect(a.handedTo).toBeUndefined()
   })
 
-  it('S4: a reply\'s part above a later working line replaces the hand-off\'s words and keeps with whom it is', () => {
+  it('S4, changed 2026-12-06 (review round 2 of the hand-off box): a reply\'s part above a later working line replaces the hand-off\'s words and restarts the wait: it keeps nothing of the hand-off', () => {
     const { f, id, q } = asked('working')
     handOff(f, id, 2)
     const held = fileWhole(f, q, whole(HANDOFF, 3))
     const a = thread(fileParts(held, `The fence task is 60% done.\n<walnut-card thread="${id}" state="working"/>`, { after: at(10), upTo: at(12) }), id).messages[0].answer!
-    expect(a).toMatchObject({ part: true, interim: true, handedTo: [WORKER] })
+    expect(a).toMatchObject({ part: true, interim: true, text: 'The fence task is 60% done.' })
+    expect(a.handedTo).toBeUndefined()
+    expect(a.handedAsks).toBeUndefined()
+    expect(a.handedSettledAt).toBeUndefined()
   })
 })
 

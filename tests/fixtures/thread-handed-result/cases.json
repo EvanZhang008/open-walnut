@@ -1,0 +1,597 @@
+{
+  "now": "2026-12-06T16:00:00.000Z",
+  "cases": [
+    {
+      "name": "the reported card as stored: its hand-off row names no request, so it stays as it is, the question waiting",
+      "thread": {
+        "id": "th-0c0001",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "part": true,
+              "interim": true,
+              "handedTo": [
+                "task-oven"
+              ]
+            }
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          true,
+          false
+        ],
+        "known": [
+          false,
+          false
+        ],
+        "asks": [
+          "tm-oven1"
+        ]
+      }
+    },
+    {
+      "name": "the result of the request the hand-off made, under his later question: the server marks the held words replaced",
+      "thread": {
+        "id": "th-0c0002",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "part": true,
+              "interim": true,
+              "handedTo": [
+                "task-oven"
+              ],
+              "handedAsks": [
+                "rq-0000000a0001"
+              ]
+            },
+            "hold_replaced": true
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true,
+              "resultOfAsks": [
+                "rq-0000000a0001"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          false,
+          false
+        ],
+        "known": [
+          true,
+          false
+        ],
+        "asks": []
+      }
+    },
+    {
+      "name": "as filed now: one result under both questions, one exchange",
+      "thread": {
+        "id": "th-0c0003",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true,
+              "resultOfAsks": [
+                "rq-0000000a0001"
+              ]
+            }
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true,
+              "resultOfAsks": [
+                "rq-0000000a0001"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          false,
+          false
+        ],
+        "known": [
+          false
+        ],
+        "asks": []
+      }
+    },
+    {
+      "name": "handed to one task, the later result another request's: still waiting",
+      "thread": {
+        "id": "th-0c0004",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven",
+          "task-flour"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "part": true,
+              "interim": true,
+              "handedTo": [
+                "task-oven"
+              ],
+              "handedAsks": [
+                "rq-0000000a0001"
+              ]
+            }
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true,
+              "resultOfAsks": [
+                "rq-0000000b0001"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          true,
+          false
+        ],
+        "known": [
+          false,
+          false
+        ],
+        "asks": [
+          "tm-oven1"
+        ]
+      }
+    },
+    {
+      "name": "a direct answer with no request named: still waiting",
+      "thread": {
+        "id": "th-0c0005",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "part": true,
+              "interim": true,
+              "handedTo": [
+                "task-oven"
+              ],
+              "handedAsks": [
+                "rq-0000000a0001"
+              ]
+            }
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          true,
+          false
+        ],
+        "known": [
+          false,
+          false
+        ],
+        "asks": [
+          "tm-oven1"
+        ]
+      }
+    },
+    {
+      "name": "another answer between: the held words stay, replaced by the result of its request, behind Earlier; the answer between keeps its own box",
+      "thread": {
+        "id": "th-0c0006",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "part": true,
+              "interim": true,
+              "handedTo": [
+                "task-oven"
+              ],
+              "handedAsks": [
+                "rq-0000000a0001"
+              ]
+            },
+            "hold_replaced": true
+          },
+          {
+            "id": "tm-ovenx",
+            "at": "2026-12-05T20:05:00.000Z",
+            "text": "is the bread for today safe?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Yes, it was baked before the fault.",
+              "at": "2026-12-05T20:06:00.000Z",
+              "part": true
+            }
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true,
+              "resultOfAsks": [
+                "rq-0000000a0001"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          false,
+          false,
+          false
+        ],
+        "known": [
+          true,
+          false,
+          false
+        ],
+        "asks": []
+      }
+    },
+    {
+      "name": "a hand-off row that is no holding part, then the result of its request: marked replaced the same way",
+      "thread": {
+        "id": "th-0c0007",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "handedTo": [
+                "task-oven"
+              ],
+              "handedAsks": [
+                "rq-0000000a0001"
+              ]
+            },
+            "hold_replaced": true
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true,
+              "resultOfAsks": [
+                "rq-0000000a0001"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          false,
+          false
+        ],
+        "known": [
+          true,
+          false
+        ],
+        "asks": []
+      }
+    },
+    {
+      "name": "an old row its request records linked, settled hours before the result under his later question: marked replaced",
+      "thread": {
+        "id": "th-0c0008",
+        "title": "Oven",
+        "state": "answered",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-06T12:00:00.010Z",
+        "lineState": "2026-12-06T12:00:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "part": true,
+              "interim": true,
+              "handedTo": [
+                "task-oven"
+              ],
+              "handedAsks": [
+                "rq-0000000a0001"
+              ],
+              "handedSettledAt": "2026-12-05T20:30:00.000Z"
+            },
+            "hold_replaced": true
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-06T12:00:00.000Z",
+              "part": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          false,
+          false
+        ],
+        "known": [
+          true,
+          false
+        ],
+        "asks": []
+      }
+    },
+    {
+      "name": "every request settled, but no result written since the settle: still waiting, drawn as today",
+      "thread": {
+        "id": "th-0c0009",
+        "title": "Oven",
+        "state": "working",
+        "tasks": [
+          "task-oven"
+        ],
+        "replyIs": "reply",
+        "reply": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+        "replyAt": "2026-12-05T20:20:00.010Z",
+        "lineState": "2026-12-05T20:20:00.010Z",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-06T12:00:00.010Z",
+        "by": "task:node-bakery",
+        "messages": [
+          {
+            "id": "tm-oven1",
+            "at": "2026-12-05T20:00:00.000Z",
+            "text": "when will the oven work again?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Handed to the oven task, it is checking the thermostat.",
+              "at": "2026-12-05T20:01:00.000Z",
+              "part": true,
+              "interim": true,
+              "handedTo": [
+                "task-oven"
+              ],
+              "handedAsks": [
+                "rq-0000000a0001"
+              ],
+              "handedSettledAt": "2026-12-05T20:30:00.000Z"
+            }
+          },
+          {
+            "id": "tm-oven2",
+            "at": "2026-12-05T20:09:00.000Z",
+            "text": "and can it bake rye too?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "The thermostat was replaced; the oven holds 220 degrees and bakes rye as well.",
+              "at": "2026-12-05T20:20:00.000Z",
+              "part": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "heldOpen": [
+          true,
+          false
+        ],
+        "known": [
+          false,
+          false
+        ],
+        "asks": [
+          "tm-oven1"
+        ]
+      }
+    }
+  ]
+}

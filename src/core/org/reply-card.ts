@@ -398,7 +398,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said) : [];
   applied.push(...changed);
   // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
-  if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, own: x.own, ...(x.again ? { again: x.again } : {}) });
+  if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}) });
   // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
   refuse(...unwrittenRefusals(said.outcomes ?? []));
   x.unwritten.push(...unwrittenOf(said.outcomes ?? []));

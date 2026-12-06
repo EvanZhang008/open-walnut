@@ -361,7 +361,7 @@ export async function keepQuoted(taskId: string, threadId: string, kept: QuoteKe
  * A hand-off decided after his quoted messages' replies were filed (thread-handoff-run.ts holdForHandOff):
  * those replies are its holding words now (thread-handed-on.ts heldAfterHandOff). Answers whether any changed.
  */
-export async function holdHandedAnswers(taskId: string, threadId: string, ids: readonly string[], tasks: readonly string[]): Promise<boolean> {
+export async function holdHandedAnswers(taskId: string, threadId: string, ids: readonly string[], tasks: readonly string[], asks: readonly string[] = []): Promise<boolean> {
   if (isFollower() || !ids.length) return false;
   const { heldAfterHandOff } = await import('./thread-handed-on.js');
   const want = new Set(ids);
@@ -369,7 +369,7 @@ export async function holdHandedAnswers(taskId: string, threadId: string, ids: r
     let hit = false;
     const threads = cur.threads.map((t) => {
       if (t.id !== threadId || t.closed || t.movedTo) return t;
-      const next = heldAfterHandOff(t, want, tasks);
+      const next = heldAfterHandOff(t, want, tasks, asks);
       if (next !== t) hit = true;
       return next;
     });
@@ -1030,14 +1030,25 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
   emit({ taskId, kind: 'updated', ...(marks.size === 1 ? { threadId: [...marks.keys()][0] } : {}) });
 }
 
-/** Answers Walnut read from the node's chat (thread-answers.ts), each onto its message. Returns how many landed. `upTo`, `again`: setAnswers'. */
-export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn } = {}): Promise<number> {
+/**
+ * Answers Walnut read from the node's chat (thread-answers.ts), each onto its message. Returns how many
+ * landed. `upTo`, `again`: setAnswers'. `since`: when the session's turn before the one these answers
+ * are from ended: the hand-off requests held on the node's threads are read from their records then
+ * (thread-handed-result.ts handOffLinks), so a result of one fills the question it held. A hand-off
+ * whose requests were all settled before is read the same way (thread-handed-settle.ts readSettles).
+ */
+export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
   let joined: OneReplyMerge[] = [];
+  const before = await readThreads(taskId);
+  const links = opts.since && opts.upTo ? await (await import('./thread-handed-result.js')).handOffLinks(before, new Set(answers.keys())).catch(() => undefined) : undefined;
+  // The hand-off rows whose requests are all settled say so first, so a result written now fills them (thread-handed-settle.ts).
+  const settle = await import('./thread-handed-settle.js');
+  const settles = await settle.readSettles(before).catch(() => new Map<string, import('./thread-handed-settle.js').HoldSettle>());
   const changed = await mutateThreads(taskId, (cur) => {
     // Each answer written is stamped with this leader's time now (ThreadAnswer.filedAt): when it reached his card.
     const now = new Date().toISOString();
-    const r = setAnswers(cur, answers, { ...opts, filedAt: now });
+    const r = setAnswers(settle.withSettles(cur, settles), answers, { ...opts, filedAt: now, ...(links ? { links } : {}) });
     // Cards that now say one reply are one thread (thread-one-reply.ts).
     const one = mergeOneReply(r.file, now, cur);
     joined = one.merged;

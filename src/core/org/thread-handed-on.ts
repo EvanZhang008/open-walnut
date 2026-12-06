@@ -37,7 +37,7 @@
  */
 import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadPatch } from './threads-model.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { isInterim } from './thread-answer-facts.js';
+import { isInterim, waitsForAnswer } from './thread-answer-facts.js';
 
 /** Messages remembered, at most (the oldest go first). */
 const MESSAGES_MAX = 5000;
@@ -48,23 +48,29 @@ const KEEP_MS = 24 * 3600_000;
 /** The tasks an answer names, at most. */
 export const HANDED_TO_MAX = 6;
 
-interface HandOff { at: string; tasks: string[] }
+/** `asks`: the reply requests the hand-off made (rq-..., session-requests.ts), when it made one. */
+interface HandOff { at: string; tasks: string[]; asks?: string[] }
 /** His message's id -> the hand-offs made while it waited, oldest first. */
 const notes = new Map<string, HandOff[]>();
 
 /** The messages of his on `t` a hand-off now covers: each still waits for its answer (none, or holding words). Pure. */
 export function waitingMessageIds(t: Pick<OrgThread, 'messages'>): string[] {
-  return t.messages.filter((m) => m.via !== 'letter' && (!m.answer || isInterim(m))).map((m) => m.id);
+  return t.messages.filter((m) => m.via !== 'letter' && waitsForAnswer(t, m)).map((m) => m.id);
 }
 
-/** The node gave the work of thread `t` to `tasks` now (`at`, the server's clock): noted under each message of his waiting there. */
-export function noteHandedOn(t: Pick<OrgThread, 'messages'>, tasks: readonly string[], at: string = new Date().toISOString()): void {
+/**
+ * The node gave the work of thread `t` to `tasks` now (`at`, the server's clock): noted under each
+ * message of his waiting there, with the reply requests the hand-off made (`asks`), which the holding
+ * words keep (ThreadAnswer.handedAsks) so the result of those requests can be told later.
+ */
+export function noteHandedOn(t: Pick<OrgThread, 'messages'>, tasks: readonly string[], at: string = new Date().toISOString(), asks: readonly string[] = []): void {
   const ids = waitingMessageIds(t);
   if (!ids.length) return;
   const cut = new Date(Date.parse(at) - KEEP_MS).toISOString();
   const named = [...new Set(tasks.filter(Boolean))];
+  const asked = [...new Set(asks.filter(Boolean))];
   for (const id of ids) {
-    const list = [...(notes.get(id) ?? []).filter((n) => n.at >= cut), { at, tasks: named }].slice(-NOTES_MAX);
+    const list = [...(notes.get(id) ?? []).filter((n) => n.at >= cut), { at, tasks: named, ...(asked.length ? { asks: asked } : {}) }].slice(-NOTES_MAX);
     notes.delete(id);
     notes.set(id, list);
   }
@@ -103,6 +109,15 @@ export function handedThisTurn(his: readonly Pick<ThreadMessage, 'id'>[], turn: 
   return hits.length ? [...new Set(hits.flatMap((n) => n.tasks))].slice(0, HANDED_TO_MAX) : undefined;
 }
 
+/**
+ * The reply requests the hand-offs noted under `his` made, no later than `upTo` and after `after` when
+ * given (the same hand-offs handedOnFor and handedThisTurn read). Pure but for the record.
+ */
+export function handedAsksOf(his: readonly Pick<ThreadMessage, 'id'>[], upTo?: string, after?: string): string[] {
+  const hits = his.flatMap((m) => (notes.get(m.id) ?? []).filter((n) => (!upTo || n.at <= upTo) && (!after || n.at > after)));
+  return [...new Set(hits.flatMap((n) => n.asks ?? []))].slice(0, HANDED_TO_MAX);
+}
+
 /** Tests only. */
 export function resetHandedOn(): void {
   notes.clear();
@@ -134,8 +149,9 @@ export function handOffHold(t: Pick<OrgThread, 'state' | 'tasks' | 'lineState'>,
   const handed = handedOnFor(m.id, upTo);
   if (!holdsHandOff(t, m, a, handed)) return a;
   const to = [...new Set(handed!.length ? handed! : t.tasks ?? [])].slice(0, HANDED_TO_MAX);
+  const asks = handedAsksOf([m], upTo);
   // `handedTo` marks a hand-off's holding words, empty when no task is known (a thread the node set pending with none listed).
-  return { ...a, interim: true, handedTo: to };
+  return { ...a, interim: true, handedTo: to, ...(asks.length ? { handedAsks: asks } : {}) };
 }
 
 /**
@@ -147,15 +163,16 @@ export function handOffHold(t: Pick<OrgThread, 'state' | 'tasks' | 'lineState'>,
  * letter's answer or holding words already. Switch off (threads_reply_is_card): `t` as given. Pure but
  * for the switch.
  */
-export function heldAfterHandOff(t: OrgThread, ids: ReadonlySet<string>, tasks: readonly string[]): OrgThread {
+export function heldAfterHandOff(t: OrgThread, ids: ReadonlySet<string>, tasks: readonly string[], asks: readonly string[] = []): OrgThread {
   if (!replyIsCardNow() || !ids.size) return t;
   const to = [...new Set(tasks.filter(Boolean))].slice(0, HANDED_TO_MAX);
+  const asked = [...new Set(asks.filter(Boolean))].slice(0, HANDED_TO_MAX);
   let hit = false;
   const messages = t.messages.map((m) => {
     const a = m.answer;
     if (!ids.has(m.id) || !a || a.judged || isInterim(m) || !holdsHandOff(t, m, a, to)) return m;
     hit = true;
-    return { ...m, answer: { ...a, interim: true as const, handedTo: to } };
+    return { ...m, answer: { ...a, interim: true as const, handedTo: to, ...(asked.length ? { handedAsks: asked } : {}) } };
   });
   return hit ? { ...t, messages } : t;
 }

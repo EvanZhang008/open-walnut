@@ -29,6 +29,7 @@ const DOORS: Array<[string, string]> = [
   ['core/org/reply-card-decision.ts: patchThread({ state: \'answered\', reply: card.since ?? \'\' })', ASKED],
   ['core/org/thread-answered-check.ts: writeThreadsFor((cur) => ...)', 'files the chat reply he already read in the chat: he saw its ask there, and its session is told by the chat turn itself'],
   ['core/org/thread-answers.ts: setThreadAnswers(found)', 'files the chat reply he already read in the chat: he saw its ask there, and its session is told by the chat turn itself'],
+  ['core/org/thread-handed-settle.ts: setThreadAnswers(fills)', 'the answer already on the card, filed again under the handed question it answers: words he already has there, no new ask'],
   ['core/org/thread-supersede.ts: patchThread({ state: \'pending\', reply: line })', 'Walnut\'s own line on a held card, set pending: no session\'s words'],
   ['core/sessions/status-threads.ts: writeOwnThreads((cur) => ...)', ASKED],
   ['web/routes/org-threads-v1.ts: openNodeThread({ title: str(b, \'title\') ?? \'\', text: str(b, \'text\') ?? \'\', )', ASKED],

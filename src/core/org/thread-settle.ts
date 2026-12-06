@@ -36,7 +36,7 @@ import { awayAfterMs } from './away-after.js';
 import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, heldOpen, isInterim, readAfter, summaryAt, summaryReadText, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
+import { exchangesOf, heldOpen, readAfter, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
 import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
@@ -113,7 +113,8 @@ export const OPEN_WORD_MS = 60 * 60_000;
  */
 export function beforeHisOpenWord(file: ThreadsFile, now: number): string | undefined {
   // A message on holding words still waits for its answer too (threads_reply_is_card, heldOpen).
-  const first = hisChatMessages(file).find((m) => (!m.answer || isInterim(m)) && now - Date.parse(m.at) < OPEN_WORD_MS);
+  const waits = new Set(file.threads.flatMap((t) => t.messages.filter((m) => waitsForAnswer(t, m)).map((m) => m.id)));
+  const first = hisChatMessages(file).find((m) => waits.has(m.id) && now - Date.parse(m.at) < OPEN_WORD_MS);
   return first ? new Date(Date.parse(first.at) - 1).toISOString() : undefined;
 }
 

@@ -38,7 +38,7 @@ const q = (s: string) => JSON.stringify(s);
  * `quoted`: those threads as the check before the send found them (sameIdLineBeforeSend), so both
  * read one answer; absent, they are read here. Null when nothing was asked of a thread. Never throws.
  */
-export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[]; asks?: boolean; text?: string; quoted?: ReadonlyArray<{ thread: string; messages: string[] }> }): Promise<HandOffResult | null> {
+export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[]; asks?: boolean; requestId?: string; text?: string; quoted?: ReadonlyArray<{ thread: string; messages: string[] }> }): Promise<HandOffResult | null> {
   if (!input.threadId && !input.handsOn && !input.asks) return null;
   try {
     const refuse = (why: string): HandOffResult | null => (input.threadId ? { moved: [], linked: [], refused: why } : null);
@@ -65,7 +65,7 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     // reply of this turn filed under his message waiting there is holding words, not his answer
     // (handOne's holdForHandOff). Never the guessed link below (linkAwaiting), nor a quoted thread
     // before the turn end: each keeps its chip only.
-    for (const t of picked) await handOne({ from, target, p, to, writer, oneId, named: !!named, ...(told ? { told } : {}) }, t, out);
+    for (const t of picked) await handOne({ from, target, p, to, writer, oneId, named: !!named, ...(told ? { told } : {}), ...(input.requestId ? { asks: [input.requestId] } : {}) }, t, out);
     // threads_hand_quoted: none named, and the send or start hands work on with his words quoted.
     const quoted = !named && (input.asks || input.handsOn) ? await quotedHere(input, mine, open, target.id) : [];
     if (quoted.length) await listByQuote({ from, target, to, writer, sid: input.callerSid, out }, quoted);
@@ -96,6 +96,8 @@ export interface HandOneContext {
   tellFrom?: boolean;
   /** His messages a quoted hand-off quoted (thread-hand-quote-settle.ts): their replies were filed before it was decided. */
   quoted?: readonly string[];
+  /** The reply request the send or start made (rq-...): the holding words keep it (ThreadAnswer.handedAsks). */
+  asks?: readonly string[];
 }
 
 /**
@@ -107,10 +109,10 @@ export interface HandOneContext {
  * (thread-follow.ts moveThreadTo; guard: thread-handoff-paths-guard.test.ts). `fromId`: the node
  * handing `t` on, `to`: the tasks or node it goes to.
  */
-export async function holdForHandOff(h: { fromId: string; t: OrgThread; to: readonly string[]; quoted?: readonly string[] }): Promise<void> {
+export async function holdForHandOff(h: { fromId: string; t: OrgThread; to: readonly string[]; quoted?: readonly string[]; asks?: readonly string[] }): Promise<void> {
   const { noteHandedOn } = await import('./thread-handed-on.js');
-  noteHandedOn(h.t, h.to);
-  if (h.quoted?.length) await (await import('./threads-store.js')).holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to).catch(() => false);
+  noteHandedOn(h.t, h.to, undefined, h.asks ?? []);
+  if (h.quoted?.length) await (await import('./threads-store.js')).holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to, h.asks ?? []).catch(() => false);
 }
 
 /**
@@ -123,7 +125,7 @@ export async function handOne(c: HandOneContext, t: OrgThread, out: HandOffResul
   const { from, target, p, to, writer } = c;
   const store = await import('./threads-store.js');
   // Before any move: the copy the target gets carries the replies held as this hand-off's words.
-  await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted });
+  await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted, ...(c.asks?.length ? { asks: c.asks } : {}) });
   const why = `${orgDisplayTitle(from as Task)} handed it to ${q(target.title)}`;
   const tellFrom = c.tellFrom === true;
   // threads_one_id: a thread named for a task of the caller's own team that keeps Threads goes to that task, same id.

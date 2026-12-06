@@ -65,6 +65,7 @@ const DOORS = ['setThreadAnswers', 'setAnswers', 'fileAnswer'] as const
 const WRITERS: Record<string, string> = {
   'setThreadAnswers src/core/org/reply-part-answers.ts': 'filePartAnswers: each line\'s part, read by pairs when the turn opens cards (readCardTurn), never the whole reply',
   'setThreadAnswers src/core/org/thread-answers.ts': 'the transcript\'s answers: answersFromRows, through answerOfRow, which refuses a turn that opened cards',
+  'setThreadAnswers src/core/org/thread-handed-settle.ts': 'settleHandedHolds: the answer already standing under his later message on that card, filed again under the handed question it answers; never words read from a chat',
   'setAnswers src/core/org/thread-answered-check.ts': 'the answered check: its answer is answerOfRow\'s, and it writes nothing when that refuses',
   'setAnswers src/core/org/threads-store.ts': 'setThreadAnswers itself: writes what its callers above give it',
   'fileAnswer src/core/org/thread-answer-write.ts': 'setAnswers itself: one answer per message as given',

@@ -67,6 +67,13 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',
   'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer is still owed (whatever the state)',
   'src/core/sessions/status-thread-line.ts': 'answerInReply: a status answer does not mark answered a thread whose newest message of his that asks (asksAnswer) still waits',
+  'src/core/org/thread-done-kind.ts': 'doneKind and owesAnswer: a card with a question still owed never reads finished',
+  'src/core/org/thread-handed-on.ts': 'waitingMessageIds: a hand-off covers the messages of his still owed their answer',
+  'src/core/org/reply-part.ts': 'turnMessages: with no turn start known, his newest message counts only while it is still owed',
+  'src/core/org/reply-part-answers.ts': 'heldBackAnswers: a refused line\'s words go under a message of his still owed its answer',
+  'web/src/components/org/card-stream-model.ts': 'answeredByLive: the words being written go under his newest message still owed its answer',
+  'src/core/org/thread-handed-result.ts': 'heldAsks and withResultOf: only the requests of holding words still owed are read and linked',
+  'src/core/org/thread-recheck.ts': 'threadRecheckBody: the reminder quotes only the held questions still owed',
 }
 
 /** The readers of the verdict, each with the call that takes it from the rule. */

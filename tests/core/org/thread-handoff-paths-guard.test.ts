@@ -254,16 +254,17 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect([...new Set(kinds('src/core/org/thread-one-id-view.ts'))]).toEqual(['work'])
     expect(run.slice(0, run.indexOf('export async function handOne(')).match(/runMove\(/g) ?? []).toEqual([])
     // handOne holds first, before its first move, listing or link.
-    const hold = at(one, 'await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted });', 'handOne holds first')
+    const hold = at(one, 'await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted, ...(c.asks?.length ? { asks: c.asks } : {}) });', 'handOne holds first')
     for (const later of ['runMove(', 'patchThread(', 'link()']) expect(hold, later).toBeLessThan(at(one, later, later))
     // The callers of the named path: handOffThread (a named thread, hands_on) and the quoted settle, which hands its quoted messages on.
     expect(callersOf('handOne').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-handoff-run.ts'])
     const settle = code(read('src/core/org/thread-hand-quote-settle.ts'))
     expect(settle.slice(at(settle, 'await handOne(', 'the settle hands on')).split('\n')[0]).toMatch(/\bquoted\b/)
-    // The one place: it notes a reply still to be filed, and holds one filed already for the quoted messages.
+    // The one place: it notes a reply still to be filed, and holds one filed already for the quoted messages,
+    // each with the reply request the hand-off made (thread-handed-result.ts reads it back).
     const place = run.slice(at(run, 'export async function holdForHandOff(', 'holdForHandOff'), at(run, 'export async function handOne(', 'handOne'))
-    expect(place).toContain('noteHandedOn(h.t, h.to)')
-    expect(place).toContain('holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to)')
+    expect(place).toContain('noteHandedOn(h.t, h.to, undefined, h.asks ?? [])')
+    expect(place).toContain('holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to, h.asks ?? [])')
     expect(callersOf('holdHandedAnswers').sort()).toEqual(['src/core/org/thread-handoff-run.ts', 'src/core/org/threads-store.ts'])
     // Never over a judged answer, by handOffHold's own rule.
     const handed = code(read('src/core/org/thread-handed-on.ts'))

@@ -7,7 +7,11 @@
  *  - heldOpen: such an answer, whatever the thread's state: his question still waits for its answer,
  *    and the node owes it (review round 3, M3: on a card the node called answered or done a held
  *    question kept no waiting row and no reminder, and nobody owed it).
- *  - waitsForAnswer: no answer, or a held one: what every "is his word still owed" reader asks.
+ *  - holdReplaced / handedResultIn: held words a later result there replaced (the same request, or the
+ *    result of the reply requests their hand-off made: resultOfHandOff, ThreadAnswer.resultOfAsks, or
+ *    any result written once every one of them was settled, ThreadAnswer.handedSettledAt).
+ *  - waitsForAnswer: no answer, or a held one: what every "is his word still owed" reader asks, per
+ *    message (tests/core/org/handed-result-guard.test.ts finds every reader from the source).
  *  - mayFillHeld: the one rule for what may take a holding answer's place, read from the thread itself
  *    (review round 3, M1 and S1): never while a newer message of his there still waits for its own
  *    answer, except one held by the very same words (one part held them together, so one result fills
@@ -22,6 +26,7 @@
  *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
  */
 import { readsAsPlainReaction } from './plain-reaction.js';
+import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
 
 interface WithAnswer { answer?: { interim?: boolean; part?: boolean } }
 /** A message of his as the fill rule reads it. */
@@ -32,8 +37,10 @@ export function isInterim(x: WithAnswer): boolean {
   return x.answer?.interim === true;
 }
 
-/** A thread as the held rule reads it: its state, its messages and the mark of a state its node's line moved. */
-interface HoldThread { state?: string; lineState?: string; messages?: ReadonlyArray<{ at?: string; readAt?: string; answer?: { interim?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }> }
+/** An answer as the held rule reads it: `handedAsks`, `handedSettledAt`, `resultOfAsks` as ThreadAnswer keeps them. */
+interface HoldAnswer { interim?: boolean; part?: boolean; at?: string; text?: string; handedTo?: readonly string[]; handedAsks?: readonly string[]; handedAsksFound?: true; handedSettledAt?: string; resultOfAsks?: readonly string[] }
+/** A thread as the held rule reads it: its state, its summary, its messages and the mark of a state its node's line moved. */
+interface HoldThread { state?: string; lineState?: string; reply?: string; replyAt?: string; lineReplyAt?: string; wordsOver?: ThreadWordsOver; messages?: ReadonlyArray<{ at?: string; readAt?: string; answer?: HoldAnswer }> }
 
 /**
  * His messages sent this close together are one request typed in several messages (2026-12-04, the
@@ -58,12 +65,14 @@ export const SAME_REQUEST_MS = 2 * 60_000;
  *  - he read that result, and the node's own line said answered AFTER he read it (`lineState`: his
  *    Acknowledge had put the card back to work for the held question, and the node, told so, still
  *    answers that it is answered).
+ * Or a later result there is the result of the reply request their hand-off made (handedResultIn).
  * A message of his with no answer at all is never replaced. Pure.
  */
-export function holdReplaced(t: HoldThread, m: { answer?: { interim?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }): boolean {
+export function holdReplaced(t: HoldThread, m: { answer?: HoldAnswer }): boolean {
   const a = m.answer;
-  if (!a?.at || t.state !== 'answered' || !t.lineState) return false;
-  if (!isInterim(m) && a.handedTo === undefined) return false;
+  if (!a?.at || (!isInterim(m) && a.handedTo === undefined)) return false;
+  if (handedResultIn(t, a)) return true;
+  if (t.state !== 'answered' || !t.lineState) return false;
   const all = t.messages ?? [];
   const held = all.filter((o) => o.answer?.at === a.at && o.answer?.text === a.text && !!o.at).map((o) => Date.parse(o.at!));
   const sameRequest = (at?: string) => !!at && held.some((h) => Math.abs(Date.parse(at) - h) <= SAME_REQUEST_MS);
@@ -72,6 +81,57 @@ export function holdReplaced(t: HoldThread, m: { answer?: { interim?: boolean; a
   const resultAt = results.sort().pop()!;
   const readAt = all.map((o) => o.readAt ?? '').filter((r) => r >= resultAt).sort().pop();
   return !!readAt && t.lineState > readAt;
+}
+
+/**
+ * The requests of hand-off row `a` are the ones its own send or start recorded (`handedAsks` with no
+ * `handedAsksFound`), not ones found in the records for an older row (thread-handed-settle.ts). Pure.
+ */
+export function recordedAsks(a: { handedAsks?: readonly string[]; handedAsksFound?: true } | undefined): boolean {
+  return !!a?.handedAsks?.length && a.handedAsksFound !== true;
+}
+
+/**
+ * The row's settle ends its hold: a recorded request's settle counts whenever it came after the
+ * request was made (the task may answer inside the hand-off turn, before the row is written); for
+ * requests found for an older row, a settle before the row was another matter (2026-12-06, review
+ * rounds 2 and 3 of the hand-off box). Pure.
+ */
+function settleEnds(a: { at?: string; handedAsks?: readonly string[]; handedAsksFound?: true; handedSettledAt?: string }): boolean {
+  return !!a.handedSettledAt && !!a.at && (recordedAsks(a) || a.handedSettledAt >= a.at);
+}
+
+/**
+ * The result `r` answers the hand-off the holding words `held` came from (2026-12-06, the user, of a
+ * card whose first box said "No answer yet" while the box under it held the result of the task that
+ * question went to). `r` is a result (no holding words, no hand-off of its own) and either:
+ *  - names one of the reply requests that hand-off made (ThreadAnswer.resultOfAsks, written when that
+ *    request was settled within the turn that wrote `r`: thread-handed-result.ts withResultOf); or
+ *  - was written at or after the moment every one of those requests was settled by the task it went
+ *    to (ThreadAnswer.handedSettledAt, read from the request records: thread-handed-settle.ts; settleEnds),
+ *    and after the holding words. Whatever `r` says, it is the node's first word after the task's: the
+ *    question stays on its box, in his sight (docs/reference/threads.md).
+ * Pure.
+ */
+export function resultOfHandOff(held: { at?: string; handedAsks?: readonly string[]; handedAsksFound?: true; handedSettledAt?: string } | undefined, r: { at?: string; interim?: boolean; handedTo?: readonly string[]; resultOfAsks?: readonly string[] } | undefined): boolean {
+  if (!held || !r || r.interim === true || r.handedTo !== undefined) return false;
+  if (held.handedAsks?.length && r.resultOfAsks?.some((id) => held.handedAsks!.includes(id))) return true;
+  return !!held.handedSettledAt && !!r.at && !!held.at && settleEnds(held) && r.at >= held.handedSettledAt && r.at > held.at;
+}
+
+/**
+ * A later result on `t` answers the hand-off the holding words `a` came from (resultOfHandOff), or,
+ * once every request of that hand-off was settled, the node's summary written since on a thread it
+ * calls answered: his question has its answer, and no box of it says "No answer yet". Nothing else
+ * counts: no request known, one still open, a result written before the settle, holding words. Pure.
+ */
+export function handedResultIn(t: HoldThread, a: HoldAnswer): boolean {
+  if (!a.at || !(a.handedAsks?.length || a.handedSettledAt)) return false;
+  if ((t.messages ?? []).some((o) => !!o.answer?.at && o.answer !== a && o.answer.at > a.at! && resultOfHandOff(a, o.answer))) return true;
+  // A summary the node wrote itself (ownResult: never a status line's routine summary, which answers
+  // nothing; the sweep's own test, thread-ended.ts hisWordOpen), on a card it calls answered.
+  const own = ownResult(t)?.at;
+  return settleEnds(a) && t.state === 'answered' && !!own && own >= a.handedSettledAt! && own > a.at;
 }
 
 /**
@@ -84,18 +144,30 @@ export function heldOpen(t: HoldThread, m: WithAnswer): boolean {
 }
 
 /**
- * When he sent his newest message that has an answer of its own (holding words are none: heldOpen),
- * '' when none: a message of his sent after it with no answer still waits for its own. Read by his
- * messages' own times, never by their place in the store (a message filed later with a past time,
- * thread_file) nor by an answer's time (a question he sent while the turn ran, queued behind it, was
- * sent before that turn's answer to the one before it was filed; review of 2026-12-06). The ONE
- * reading of "answered up to where" for the card (thread-view.ts cardView, reply option) and the
- * sweep (thread-ended.ts hisWordOpen). Pure.
+ * When he sent his newest message whose own stored answer is a real one (hasOwnAnswer: no holding
+ * words, no hand-off row, even one a later result is read as replacing), '' when none: a message of
+ * his sent before or after it with no answer of its own is judged by this time. Read by his messages'
+ * own times, never by their place in the store (a message filed later with a past time, thread_file)
+ * nor by an answer's time (a question he sent while the turn ran, queued behind it, was sent before
+ * that turn's answer to the one before it was filed; review of 2026-12-06). A hand-off row read as
+ * answered only by the view (handedResultIn) moves nothing here: an older question that never had an
+ * answer is not answered by it (review round 3 of the hand-off box, N7b); once the result filled it,
+ * its answer is that result and it counts. The ONE reading of "answered up to where" for the card
+ * (thread-view.ts cardView, reply option) and the sweep (thread-ended.ts hisWordOpen). Pure.
  */
-export function answeredUpTo(t: HoldThread & { messages: ReadonlyArray<{ at: string; answer?: { interim?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }> }): string {
+export function answeredUpTo(t: { messages: ReadonlyArray<{ at: string; answer?: { interim?: boolean; handedTo?: readonly string[] } }> }): string {
   let upTo = '';
-  for (const m of t.messages) if (m.answer && !heldOpen(t, m) && m.at > upTo) upTo = m.at;
+  for (const m of t.messages) if (hasOwnAnswer(m) && m.at > upTo) upTo = m.at;
   return upTo;
+}
+
+/**
+ * His message carries a real answer of its own: filed, neither holding words nor a hand-off row.
+ * Stricter than `!waitsForAnswer` (a hand-off row whose hold a later result replaced no longer waits,
+ * yet is no answer of its own): the two never disagree on a message that has one. Pure.
+ */
+export function hasOwnAnswer(m: { answer?: { interim?: boolean; handedTo?: readonly string[] } }): boolean {
+  return !!m.answer && !isInterim(m) && m.answer.handedTo === undefined;
 }
 
 /**
@@ -103,7 +175,7 @@ export function answeredUpTo(t: HoldThread & { messages: ReadonlyArray<{ at: str
  * reading of "it has its answer" for every reader that decides whether something of his is still
  * owed (review round 2, M3). Pure.
  */
-export function waitsForAnswer(t: { state?: string }, m: WithAnswer): boolean {
+export function waitsForAnswer(t: HoldThread, m: WithAnswer): boolean {
   return !m.answer || heldOpen(t, m);
 }
 

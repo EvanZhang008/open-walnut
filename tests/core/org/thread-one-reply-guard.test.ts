@@ -64,6 +64,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-supersede.ts': { calls: 2, why: 'sets aside or closes a thread a newer ask replaced: pending or closed, never answered' },
   'src/core/org/thread-for-now.ts': { calls: 1, why: 'writeMarks: takes the filed-for-now mark off a thread and stores why it stays apart; it lands no answer and changes no state' },
   'src/core/org/thread-parents.ts': { calls: 2, why: 'names or renames a parent over threads (threads_layers): only their branchOf changes; it lands no answer and joins no cards' },
+  'src/core/org/thread-handed-settle.ts': { calls: 1, why: 'settleHandedHolds: puts the requests found and their settle time on hand-off rows; it lands no answer (a fill goes through setThreadAnswers, which merges) and changes no state' },
   'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'keepState: gives a card Walnut merged back the state it had, when every message on it has its answer; it lands no answer and joins no cards' },
 }
 

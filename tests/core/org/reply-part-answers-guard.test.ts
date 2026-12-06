@@ -54,6 +54,7 @@ const SET_ANSWERS: Record<string, string> = {
 const SET_THREAD_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answers.ts resolveOnce': 'the whole reply read from the node\'s chat',
   'src/core/org/reply-part-answers.ts filePartAnswers': 'a line\'s part at the turn\'s end (reply-card.ts writeCards), and a pair\'s words its thread read as still queued (heldBackAnswers)',
+  'src/core/org/thread-handed-settle.ts settleHandedHolds': 'the result already standing on the card, filed again under a handed question whose requests were all settled before it',
 }
 /** Who files one answer under one message: the rule itself (fileAnswer). */
 const FILE_ANSWER: Record<string, string> = {
@@ -68,6 +69,7 @@ const FILE_ANSWER: Record<string, string> = {
 const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule',
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
+  'src/core/org/thread-handed-settle.ts withSettles': 'a hand-off row gains the requests found for it and their settle time: its words and marks are kept as they are',
   'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',
   'src/core/org/thread-handed-on.ts heldAfterHandOff': 'a reply filed under his quoted message before a quoted hand-off settled, held as its words: handOffHold\'s rule and fields, never a judged answer',
   'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back with its source checked',
@@ -153,6 +155,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-answer-refs.ts storedMessages': 'reads a stored copy back whole: the answer it already held',
     'src/core/org/thread-answer-off.ts carryAnswer': 'keeps the answer one of two copies of the same message holds, never new words',
     'src/core/org/thread-handed-on.ts heldAfterHandOff': 'reshapes the answer being filed before the rule files it (handOffHold), never one stored',
+    'src/core/org/thread-handed-settle.ts withSettles': 'adds the requests found and their settle time to a stored hand-off row, its words kept',
     'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back, its source checked',
     'src/core/org/thread-open-tags.ts cleanMessage': 'takes a raw opening tag off the stored words as it reads them, never new words and nothing written back',
     'src/core/org/reflection/candidates.ts languageStep': 'quotes the answer in a signal, never stored',
@@ -214,8 +217,8 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const sameTurn = !!was\.part && !!a\.part && !!opts\.again && was\.at === opts\.again;/)
     // A part goes over a whole reply only of its own turn (earlierTurnAnswer; review M2 round 1, part 2).
     expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = sameTurn \|\| \(was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| \(!!a\.part && !earlierTurnAnswer\(was, opts\.own, opts\.again\)\)\);/)
-    // A summary that answers the thread goes under the holding answers only, through the rule.
-    expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(isInterim\(m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: mayFillHeld\(/)
+    // A summary that answers the thread goes under the holding answers still open only, through the rule.
+    expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(heldOpen\(cur, m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: \(mayFillHeld\(t0, m\) \|\| resultOfHandOff\(m\.answer, said\)\) && lineMayFill\(m\) \}\) : m\)\);/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.
     expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(heldOpen\(t, m\) && mayFillHeld\(t, m\)\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
     // The turn's end files a part under the messages a holding part answered too.

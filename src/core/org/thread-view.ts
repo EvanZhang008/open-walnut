@@ -26,7 +26,7 @@ import { answeredUpTo, asksAnswer, heldOpen, holdReplaced, isInterim, personsRep
 import { readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { BARE_HOLD_MAX, answerForHim, heldOpen, holdReplaced, isInterim, unreadReplyOf } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, answerForHim, handedResultIn, heldOpen, holdReplaced, isInterim, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { LIVE_SEND_MS, readsNothing, readsNothingOnItsThread, sentLive, setReadsNothingRead, typedOnItsCard } from './reads-nothing.js';
@@ -79,9 +79,11 @@ export interface ViewMessage {
    * one reply shared with another thread (sharedAnswers), even when two threads got the same words.
    * `interim`: a part from a line in state working or waiting, holding words until the thread's next
    * part or its answering summary replaces it (isInterim); also a reply whose turn handed the request
-   * on, with `handedTo`, the tasks that have it (thread-handed-on.ts).
+   * on, with `handedTo`, the tasks that have it (thread-handed-on.ts), and `handedAsks`, the reply
+   * requests it made, and `handedSettledAt`, when all of them were settled. `resultOfAsks`: on a
+   * result, the hand-off requests it is the result of (thread-answer-facts.ts handedResultIn).
    */
-  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean; handedTo?: string[]; filedAt?: string };
+  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean; handedTo?: string[]; handedAsks?: string[]; handedSettledAt?: string; resultOfAsks?: string[]; filedAt?: string };
   /** Answers through this time were visible when the user reacted; travels with the message. */
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */

@@ -21,7 +21,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
-import { REPLY_DUE_MS, hasUnseenAnswer, isInterim, sharedAnswers, threadDeadline, threadOverdue, type ThreadOverdue } from './thread-view.js';
+import { REPLY_DUE_MS, hasUnseenAnswer, heldOpen, sharedAnswers, threadDeadline, threadOverdue, type ThreadOverdue } from './thread-view.js';
 import { cutEnd } from '../text-cut.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
@@ -156,7 +156,7 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number): str
     // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
     // By its own words (review round 3, M3): on a card already answered it is not the result he read.
     if (o.holding) {
-      const held = t.messages.filter(isInterim).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
+      const held = t.messages.filter((m) => heldOpen(t, m)).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
       const asked = held.length > 1 ? `his questions ${held.slice(-HELD_LISTED).join(', ')} have` : `his question ${held[0] ?? q(t.title)} has`;
       return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). Give him the answer to it now: the reply with its line, answered with the result (waiting if a team has it).`;
     }

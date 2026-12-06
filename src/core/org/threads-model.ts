@@ -90,7 +90,7 @@ import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { isInterim, mayFillHeld, personsReply, waitsForAnswer } from './thread-answer-facts.js';
+import { heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
@@ -734,12 +734,24 @@ function withFiledAt(a: ThreadAnswer): ThreadAnswer {
   return rest;
 }
 
-/** A stored answer's `handedTo` as kept: a short list of ids, else none (a hand-edited file, another writer: the card maps it). */
+/**
+ * A stored answer's id lists (`handedTo`, `handedAsks`, `resultOfAsks`) as kept: a short list of ids each, else none
+ * (a hand-edited file, another writer: the card maps it).
+ */
 function withHandedTo(a: ThreadAnswer): ThreadAnswer {
-  if (a.handedTo === undefined) return a;
-  if (Array.isArray(a.handedTo) && a.handedTo.every((x) => isStr(x) && x.length > 0 && x.length <= 128)) return a.handedTo.length > HANDED_TO_MAX ? { ...a, handedTo: a.handedTo.slice(0, HANDED_TO_MAX) } : a;
-  const { handedTo: _bad, ...rest } = a;
-  return rest;
+  let out = a;
+  for (const k of ['handedTo', 'handedAsks', 'resultOfAsks'] as const) {
+    const v = out[k];
+    if (v === undefined) continue;
+    if (Array.isArray(v) && v.every((x) => isStr(x) && x.length > 0 && x.length <= 128)) { if (v.length > HANDED_TO_MAX) out = { ...out, [k]: v.slice(0, HANDED_TO_MAX) }; continue; }
+    const { [k]: _bad, ...rest } = out;
+    out = rest;
+  }
+  // When the hand-off's requests were all settled: an ISO time, else none.
+  if (out.handedSettledAt !== undefined && !(isStr(out.handedSettledAt) && Number.isFinite(Date.parse(out.handedSettledAt)))) { const { handedSettledAt: _bad, ...rest } = out; out = rest; }
+  // Found in the records for an older row: true beside its requests, else none.
+  if (out.handedAsksFound !== undefined && !(out.handedAsksFound === true && out.handedAsks?.length)) { const { handedAsksFound: _bad, ...rest } = out; out = rest; }
+  return out;
 }
 
 /**
@@ -1500,7 +1512,7 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   // then only words that ask for a close do (thread-seen-check.ts closeAsked), never a thanks for another answer.
   if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
   // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3).
-  const held = t.messages.find(isInterim);
+  const held = t.messages.find((m) => heldOpen(t, m));
   if (held) throw new ThreadError('no_answer', 409, `Thread ${t.id}: his question ${JSON.stringify(clip(held.text, 120))} has only your holding words so far: give him its answer (the reply with its line) before this closes, or close on his own words asking for it (user_words).`);
   const lastIdx = t.messages.length - 1;
   const last = t.messages[lastIdx];
@@ -1825,8 +1837,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
   // A summary that answers the thread (answered or needs, new words) goes under his messages whose holding
   // words it may fill (mayFillHeld: never when he has a newer message still waiting, which it answers
-  // instead); a line's part is filed by its own turn (reply-part-answers.ts).
-  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(isInterim)) {
+  // instead; or a hand-off it answers, resultOfHandOff: its requests all settled before it); a line's
+  // part is filed by its own turn (reply-part-answers.ts).
+  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some((m) => heldOpen(cur, m))) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
     const t0 = next;
     // A reply that handed his request on (handedTo) is filled only by the node's own word: a reply's
@@ -1834,7 +1847,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // line) leaves the row and its handedTo as they are, whatever its state (2026-12-03: a status
     // answer's line writes the state and the latest line only, never an answer under his message).
     const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo);
-    next.messages = next.messages.map((m) => (isInterim(m) ? fileAnswer(m, said, { replace: true, fillsHeld: mayFillHeld(t0, m) && lineMayFill(m) }) : m));
+    // Held open before this write: the summary it writes is what may answer them.
+    next.messages = next.messages.map((m) => (heldOpen(cur, m) ? fileAnswer(m, said, { replace: true, fillsHeld: (mayFillHeld(t0, m) || resultOfHandOff(m.answer, said)) && lineMayFill(m) }) : m));
   }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
   if (opts.line && patch.line_done === true) next.doneAt = at;

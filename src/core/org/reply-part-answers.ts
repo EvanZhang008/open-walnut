@@ -47,11 +47,11 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import { threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
-import { isInterim, mayFillHeld } from './thread-answer-facts.js';
+import { isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow, turnLinesNow } from './reply-card-decision.js';
-import { HANDED_TO_MAX, handedThisTurn } from './thread-handed-on.js';
+import { HANDED_TO_MAX, handedAsksOf, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { queueFateOf, queuedThreadIn, type QueuedLines } from './reply-queued.js';
 import { log } from '../../logging/index.js';
@@ -140,8 +140,11 @@ export function partAnswers(
       // whom (thread-handed-on.ts handedThisTurn), each part by its own line and its own messages: an
       // earlier message's real answer is never a hand-off's.
       const holds = HOLDING.has(s.state ?? '');
-      const handed = holds ? handedThisTurn(his.filter((m) => ids.includes(m.id)), turn) : undefined;
-      out.push({ thread: t.id, messages: ids, answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(handed ? { handedTo: handed.length ? handed : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX) } : {}), ...(kept.length < words.length ? { clipped: true } : {}) } });
+      const mine = his.filter((m) => ids.includes(m.id));
+      const handed = holds ? handedThisTurn(mine, turn) : undefined;
+      // The reply requests that hand-off made: the result of one fills this question later (thread-handed-result.ts).
+      const asks = handed ? handedAsksOf(mine, turn?.upTo, turn?.after) : [];
+      out.push({ thread: t.id, messages: ids, answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(handed ? { handedTo: handed.length ? handed : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX) } : {}), ...(asks.length ? { handedAsks: asks } : {}), ...(kept.length < words.length ? { clipped: true } : {}) } });
     }
   }
   return out;
@@ -176,7 +179,7 @@ export function heldBackAnswers(file: ThreadsFile, cards: readonly PartLine[], f
     const words = replyPartText(c.part);
     const t = file.threads.find((x) => x.id === c.thread);
     if (!words || !t || t.closed || t.movedTo) continue;
-    const open = t.messages.filter((m) => m.via !== 'letter' && (!m.answer || isInterim(m)) && m.at <= turn.upTo && (!turn.after || m.at > turn.after));
+    const open = t.messages.filter((m) => m.via !== 'letter' && waitsForAnswer(t, m) && m.at <= turn.upTo && (!turn.after || m.at > turn.after));
     const fates = (turn.after ? open : [...open].reverse()).map((m) => ({ m, fate: queueFateOf(t, m, queued) }));
     const pick = fates.find((f) => f.fate === 'taken') ?? fates.find((f) => f.fate === 'unsure');
     if (!pick) continue;
@@ -199,6 +202,8 @@ export async function filePartAnswers(x: {
   taskId: string; sessionId: string; file: ThreadsFile; cards: readonly CardTag[];
   saw: (t: OrgThread, m: ThreadMessage) => boolean; queued: QueuedLines;
   turn: { after?: string; upTo: string }; blocks: readonly (readonly CardTag[])[]; again?: string; own: TurnOwn;
+  /** When the session's turn before this one ended: a hand-off request settled since is this turn's (thread-handed-result.ts). */
+  since?: string;
 }): Promise<void> {
   const { taskId, sessionId, turn, again, own } = x;
   const parts = partAnswers(x.file, x.cards, x.saw, turn, turn.upTo, x.blocks, again, own);
@@ -207,6 +212,6 @@ export async function filePartAnswers(x: {
   const all = [...parts, ...held];
   if (!all.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
-  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(again ? { again } : {}) });
+  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}) });
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
 }

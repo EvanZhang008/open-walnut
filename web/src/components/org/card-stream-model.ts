@@ -7,7 +7,7 @@ import { cardStreamParts } from '../../../../src/lib/card-stream';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
-import { isInterim } from '@open-walnut/thread-view';
+import { isInterim, waitsForAnswer } from '@open-walnut/thread-view';
 
 /** One thread's words of the session's reply: `writing` while its end line has not come. */
 export interface LiveCard { thread: string; words: string; writing: boolean }
@@ -168,7 +168,7 @@ export function answeredByLive(t: Pick<OrgThread, 'messages' | 'queued'>, sid?: 
   for (let i = t.messages.length - 1; i >= 0; i--) {
     const m = t.messages[i];
     if (m.via === 'letter' || waiting.has(m.id)) continue;
-    if (!m.answer || isInterim(m)) return { m, n: i + 1 };
+    if (waitsForAnswer(t, m)) return { m, n: i + 1 };
     return null;
   }
   return null;

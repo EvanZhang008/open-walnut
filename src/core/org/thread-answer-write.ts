@@ -8,8 +8,10 @@
 import type { ThreadMessage, ThreadsFile } from './threads-model.js';
 import { hasThreadNews } from './thread-view.js';
 import { answerMayAttach } from './thread-answer-off.js';
-import { isInterim, mayFillHeld } from './thread-answer-facts.js';
+import { isInterim, mayFillHeld, resultOfHandOff } from './thread-answer-facts.js';
 import { handOffHold } from './thread-handed-on.js';
+import { handedFills, withResultOf } from './thread-handed-result.js';
+import type { HandOffLinks } from './thread-handed-result.js';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
@@ -53,6 +55,36 @@ export interface ThreadAnswer {
    * An older build keeps the field unread.
    */
   handedTo?: string[];
+  /**
+   * Beside `handedTo` only: the reply requests the hand-off made (`rq-...`, session-requests.ts),
+   * when it made one (a send or a start that expects a reply). Read back when a result is filed:
+   * the request answered by that task, or settled by its completion, links the result to it
+   * (thread-handed-result.ts). An older build keeps the field unread.
+   */
+  handedAsks?: string[];
+  /**
+   * Beside `handedAsks` only: those requests were found in the request records for a row written
+   * before that field (thread-handed-settle.ts requestsOfRow), not recorded by the hand-off itself.
+   * A settle of a found request before the row was written answers nothing; a recorded one counts
+   * whenever (thread-answer-facts.ts recordedAsks). An older build keeps the field unread.
+   */
+  handedAsksFound?: true;
+  /**
+   * Beside `handedTo` only: when every reply request of the hand-off (`handedAsks`, recorded by the
+   * hand-off or found for an older row: `handedAsksFound`) was settled by the task it went to,
+   * answered or completed: the latest of those settles, read from the request records
+   * (thread-handed-settle.ts settleHandedHolds). Never earlier than the row for found requests. A
+   * result written at or after it, and after the row, answers the question (thread-answer-facts.ts
+   * resultOfHandOff). An older build keeps the field unread.
+   */
+  handedSettledAt?: string;
+  /**
+   * On a result only: the hand-off requests it is the result of, each answered by its task (or
+   * settled by its completion) within the turn that wrote it (thread-handed-result.ts withResultOf).
+   * Held words that made one of them are answered by it (thread-answer-facts.ts handedResultIn).
+   * Absent on every other answer. An older build keeps the field unread.
+   */
+  resultOfAsks?: string[];
   /**
    * The session whose words these are: the transcript they were read from, or the letter turn's
    * recorded writer. Absent = not recorded (an answer kept before 2026-11-07, or a letter turn with
@@ -134,21 +166,27 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * `again`: those are the same turn's other words, and that turn's earlier read filed its parts then (fileAnswer).
  * `own`: the parts' turn, its own chat messages (earlierTurnAnswer: an earlier turn's answer stays).
  * `filedAt`: now on this leader's clock, stamped on each answer written (ThreadAnswer.filedAt).
+ * `links`, `since`: the hand-off requests as their records stand (thread-handed-result.ts handOffLinks) and
+ * when the turn the answers are from began reading (the session's turn before it ended): a result
+ * written in the turn that took the answer of a hand-off's request says so, and fills the question
+ * that hand-off held (thread-handed-result.ts). Without both, nothing is linked.
  */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; own?: TurnOwn; filedAt?: string } = {}): { file: ThreadsFile; changed: string[] } {
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; own?: TurnOwn; filedAt?: string; links?: HandOffLinks; since?: string } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
   const changed: string[] = [];
   const threads = file.threads.map((t) => {
-    let hit = false;
-    // A holding answer is filled only while no newer message of his there still waits (mayFillHeld, read from the thread).
+    // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts);
+    // a result on a thread holding a hand-off says whose result it is (thread-handed-result.ts).
+    const given = new Map(t.messages.flatMap((m) => { const a = answers.get(m.id); return a ? [[m.id, withResultOf(t, handOffHold(t, m, a, opts.upTo), opts)] as const] : []; }));
+    // The questions handed to the task whose result it is, in a row up to it: one exchange.
+    const runs = handedFills(t.messages, given);
+    // A holding answer is filled only while no newer message of his there still waits (mayFillHeld, read
+    // from the thread), or by the result of the task it was handed to (resultOfHandOff).
     const messages = t.messages.map((m) => {
-      const given = answers.get(m.id);
-      // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts).
-      const a = given ? handOffHold(t, m, given, opts.upTo) : undefined;
-      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m), ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) }) : m;
-      if (next !== m) hit = true;
-      return next;
+      const a = given.get(m.id) ?? runs.get(m.id);
+      return a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && (mayFillHeld(t, m) || resultOfHandOff(m.answer, a)), ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) }) : m;
     });
+    const hit = messages.some((m, i) => m !== t.messages[i]);
     if (!hit) return t;
     changed.push(t.id);
     const next = { ...t, messages };
@@ -229,10 +267,11 @@ export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: 
   if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
   if (!answerMayAttach(m, a)) return m;
-  // Holding words that take a hand-off's place keep with whom the request is (review round 1, S4).
-  const held = a.interim && !a.handedTo && was?.handedTo && replaces ? { ...a, handedTo: was.handedTo } : a;
+  // New holding words restart the wait (2026-12-06, review round 2 of the hand-off box): they never
+  // inherit the hand-off they replace (its tasks, its requests, its settle). Plain holding words wait
+  // on the node by the ordinary rule; a new hand-off row carries only its own requests.
   const filedAt = verdict ? was!.filedAt : opts.filedAt;
-  const put = filedAt ? { ...held, filedAt } : held;
+  const put = filedAt ? { ...a, filedAt } : a;
   const clipped = put.text.length > THREAD_ANSWER_MAX;
   const { answerOff: _ended, ...kept } = m;
   // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.

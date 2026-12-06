@@ -30,7 +30,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
 import { THREAD_ANSWER_MAX, type OrgThread, type ThreadMessage } from './threads-model.js';
-import { bareHold, isInterim } from './thread-answer-facts.js';
+import { bareHold, waitsForAnswer } from './thread-answer-facts.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
@@ -83,7 +83,7 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: {
   const his = t.messages.filter((m) => saw(m) && m.via !== 'letter' && m.at <= turn.upTo);
   if (turn.after) return his.filter((m) => m.at > turn.after!);
   const newest = his[his.length - 1];
-  if (!newest || (newest.answer && !isInterim(newest))) return [];
+  if (!newest || !waitsForAnswer(t, newest)) return [];
   let wrote = t.replyAt ?? '';
   for (const m of t.messages) if (m !== newest && m.answer && m.answer.at > wrote) wrote = m.answer.at;
   return newest.at > wrote ? [newest] : [];

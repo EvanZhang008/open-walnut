@@ -17,7 +17,7 @@
  * them in (setDoneKindRead): the server's switch sync, the web's experiment flags. Pure and web-safe.
  */
 import type { ViewThread } from './thread-view.js';
-import { isInterim } from './thread-answer-facts.js';
+import { heldOpen } from './thread-answer-facts.js';
 
 /** How long a done thread waits for him after its newest answer before it closes by itself. */
 export const DONE_DAY_MS = 24 * 3600_000;
@@ -39,7 +39,7 @@ export function doneKind(t: DoneShape): boolean {
   const at = t.doneAt;
   if (!at || t.closed || t.state !== 'answered') return false;
   // A question of his on holding words is still owed (threads_reply_is_card, heldOpen): never finished.
-  return !t.messages.some((m) => m.at > at || isInterim(m)) && !(t.replyAt && t.replyAt > at);
+  return !t.messages.some((m) => m.at > at || heldOpen(t, m)) && !(t.replyAt && t.replyAt > at);
 }
 
 /**
@@ -47,8 +47,8 @@ export function doneKind(t: DoneShape): boolean {
  * (threads_reply_is_card, which alone writes them). Such a card never reads finished: its Done word
  * is the to-review kind's (thread-badge.ts threadBadge). Pure.
  */
-export function owesAnswer(t: { messages: ReadonlyArray<{ answer?: { interim?: boolean } }> }): boolean {
-  return t.messages.some(isInterim);
+export function owesAnswer(t: Parameters<typeof heldOpen>[0] & { messages: ReadonlyArray<{ answer?: { interim?: boolean } }> }): boolean {
+  return t.messages.some((m) => heldOpen(t, m));
 }
 
 /** Its newest answer: an answer under his message, its summary, or the done line itself. Pure. */

@@ -69,8 +69,6 @@ const DECIDING = new Map(SOURCES.filter((f) => DECIDING_CODE.test(f) && f !== FA
 const NOT_SIGHT: Record<string, string> = {
   'src/core/org/card-face.ts > hisRowsOnCard': 'the card read: the rows of his the card draws (held rows too) are given to the check, which decides nothing of his sight',
   'src/core/org/reply-part-answers.ts > partAnswers': 'the writer: which messages a turn\'s part is filed under',
-  'src/core/org/reply-part-answers.ts > heldBackAnswers': 'the writer: which of his messages a refused line\'s words are filed under (one holding words is filled again)',
-  'src/core/org/reply-part.ts > turnMessages': 'the writer: the messages a turn answers',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
   'src/core/org/thread-answered-check.ts > answerOne': 'the answered check: which messages a found answer goes under',
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
@@ -80,10 +78,13 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-question.ts > isQuestionThread': 'whether a thread is his own question still owed its answer (a merge keeps it apart)',
   'src/core/org/thread-question.ts > ownQuestionRefusal': 'a merge may not take his own question while it is still owed its answer',
   'src/core/org/thread-handed-on.ts > heldAfterHandOff': 'the writer: which replies under his quoted messages a moving hand-off holds (one already holding is left as it is)',
-  'src/core/org/thread-handed-on.ts > waitingMessageIds': 'the messages of his a hand-off covers: each still owed its answer',
+  'src/core/org/thread-handed-result.ts > handedFills': 'the writer: which held questions the result of their request fills',
+  'src/core/org/thread-handed-settle.ts > settledFillsOf': 'the writer: which settled held questions a result standing there fills',
+  'src/core/org/thread-handed-settle.ts > versionOf': 'the version key of the threads with a hand-off row, read again only when it moved: never his sight',
+  'src/core/org/thread-handed-result.ts > heldAsks': 'the writer: which request records a result filed on the node is checked against',
+  'src/core/org/thread-handed-result.ts > withResultOf': 'the writer: which held requests a result filed in this turn is the result of',
   'src/core/org/thread-one-reply.ts > saysReply': 'the one-reply fold: only when every question has its result',
   'src/core/org/thread-recheck.ts > threadRecheckBody': 'the reminder quotes the held words to the node: its clock runs as before',
-  'src/core/org/thread-settle.ts > beforeHisOpenWord': 'a held question belongs to a turn still running: never settled',
   'src/core/org/thread-settle.ts > waitsOnHim': 'a held question is owed: the settle rule never closes the card, so its unread words stay',
   'src/core/org/thread-view.ts > cardView': 'the held rows (`waiting`): drawn with their own key, which asks unreadReplyOf',
   'src/core/org/thread-view.ts > hasThreadNews': 'a result after his reaction (reopens a card closed by reaction, places an acknowledged one): holding words are no result; his sight of them is shownToHim\'s hasUnreadReply',
@@ -98,7 +99,6 @@ const NOT_SIGHT: Record<string, string> = {
   'web/src/components/org/thread-exchange.tsx > Exchange': 'the conversation draws holding words as holding words',
   'web/src/components/org/OrgThreads.tsx > ThreadCard': 'hands the held rows to the entries, whose key asks unreadReplyOf',
   'web/src/components/org/card-stream-model.ts > answerSig': 'a signature of what the stored card answers with, read to tell when the turn\'s write replaced the live words: never what he sees or counts',
-  'web/src/components/org/card-stream-model.ts > answeredByLive': 'which of his messages a reply still being written is drawn under; once written, the stored card decides his sight',
 }
 
 /** The readers that decide his sight, the count, the group and the keys: each asks the predicate. */
