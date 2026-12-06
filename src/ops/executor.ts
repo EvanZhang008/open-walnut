@@ -16,6 +16,7 @@
  * call may reach is src/ops/origin-policy.ts.
  */
 
+import { ANSWER_MAX_HEADER } from '../lib/answer-max.js'
 import { z } from 'zod'
 import { AFTER_WAKE_SELF_CALL_GRACE_MS, awakeTimeoutSignal } from '../lib/awake-deadline.js'
 import { answerErrorCode, unconfirmedWrite } from '../lib/unconfirmed-write.js'
@@ -161,6 +162,8 @@ interface CallerProvenance {
   mcpTool?: string
   /** Who reads the answer (ExecuteOpOptions.answerReader), for the handler's caller. */
   reader?: AnswerReader
+  /** The cap an agent's answer is held to (answer.ts), told to a bound op's route (ANSWER_MAX_HEADER). */
+  answerMax?: number
   /** The op call's id (src/lib/op-call-id.ts): each write it makes carries an op id derived from it. */
   callId?: string
   /**
@@ -320,6 +323,7 @@ async function rawRequest(
         [ORIGIN_HEADER]: prov.origin,
         [OP_CALL_HEADER]: '1',
         ...(prov.mcpTool && prov.sid ? { [MCP_TOOL_HEADER]: prov.mcpTool } : {}),
+        ...(prov.answerMax ? { [ANSWER_MAX_HEADER]: String(prov.answerMax) } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       // Counted awake (lib/awake-deadline.ts): a self-call in flight when the machine slept is not lost at the wake.
@@ -966,7 +970,10 @@ async function runOp(
   }
   const refused = selfCallRefusal(op.name, op.bind!.method, materialized.path, prov.origin)
   if (refused) return localOnly(refused)
+  // The same provenance (the request notes what it learned on it): it carries the answer's cap for this one request.
+  if (fit) prov.answerMax = fit.max
   const r = await rawRequest(base, op.bind!.method, materialized.path, materialized.body, selfCallMs(), prov)
+  delete prov.answerMax
   if (!r.ok) return r
   try {
     const result = op.mapResult ? op.mapResult({ body: r.result, args, ...(fit ? { answer: fit } : {}), ...(agentSurface ? { surface: agentSurface } : {}) }) : r.result

@@ -15,7 +15,9 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { readLogLines } from '../../src/providers/host-exec-line.js'
 import { OUTPUT_MAX_BYTES } from '../../src/providers/host-exec-core.js'
-import { RUN_ANSWER_MAX_CHARS, shownRun } from '../../src/ops/host-exec-shown.js'
+import { RUN_ANSWER_MAX_CHARS, SHOWN_OUTPUT_CHARS, shownRun } from '../../src/ops/host-exec-shown.js'
+import { SHOWN_AFTER_BYTES } from '../../src/core/hosts/host-exec-jobs.js'
+import { redact } from '../../src/core/hosts/host-exec-redact.js'
 import { ANSWER_SURFACE_NAMES, ANSWER_SURFACES } from '../../src/ops/answer.js'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hx-goes-on-'))
@@ -36,12 +38,18 @@ const LOGS: Record<string, string> = {
 const CUT = /… \[Walnut cut: \d+ more characters\]$/
 
 /** Read `file` from `from` to its end the way an agent does; what it read, in order. */
-function readToEnd(file: string, from: number, surface: (typeof ANSWER_SURFACE_NAMES)[number], max: number, running = false): { reads: number; read: string } {
+/** How much the host reads: its own window, or the one a cut answer asks for (old daemon: maxBytes only; new: afterBytes too). */
+interface HostWindow { max: number; after?: number }
+const WHOLE: HostWindow = { max: OUTPUT_MAX_BYTES }
+
+function readToEnd(file: string, from: number, surface: (typeof ANSWER_SURFACE_NAMES)[number], max: number, running = false, host: HostWindow = WHOLE): { reads: number; read: string; sent: number } {
   const size = fs.statSync(file).size
   let off = from
   let read = ''
+  let sent = 0
   for (let reads = 1; reads <= 2_000; reads++) {
-    const r = readLogLines(file, off, OUTPUT_MAX_BYTES, running)
+    const r = readLogLines(file, off, host.max, running, host.after)
+    sent += Buffer.byteLength(r.output)
     const result = { host: 'H', jobId: 'hx-test', running, exitCode: running ? null : 0, ms: 1, outputBytes: size, logFile: file, ...r }
     const a = shownRun({ result, args: { offset: off }, surface, max }) as { nextOffset: number; offset: number; output?: string }
     // An answer that fits is the host's own (from the line's start); a cut one starts where it was asked.
@@ -50,9 +58,9 @@ function readToEnd(file: string, from: number, surface: (typeof ANSWER_SURFACE_N
     expect(a.nextOffset, `read ${reads} from ${off} of ${size}`).toBeGreaterThan(off)
     expect(a.nextOffset, 'never past the log').toBeLessThanOrEqual(size)
     off = a.nextOffset
-    if (off >= size) return { reads, read }
+    if (off >= size) return { reads, read, sent }
   }
-  return { reads: Infinity, read }
+  return { reads: Infinity, read, sent }
 }
 
 function write(log: string | Buffer): string {
@@ -74,6 +82,59 @@ describe('a read from the offset an answer gives always goes on, and leaves noth
       }
     }
   }
+
+  // 2026-12-06: the host sent its whole 256 KB window for an answer that shows 6,000 characters, and the
+  // Mac server parsed 418 MB of it in ten minutes for one script following a log. A cut answer's read asks
+  // for what it can show; following its offsets still reads every byte, in the same number of reads.
+  it('the window a cut answer asks for holds everything the answer shows', () => {
+    expect(SHOWN_AFTER_BYTES).toBeGreaterThanOrEqual(4 * SHOWN_OUTPUT_CHARS)
+  })
+  for (const [label, host] of [['a daemon that knows afterBytes', { max: OUTPUT_MAX_BYTES, after: SHOWN_AFTER_BYTES }]] as const) {
+    for (const [name, log] of Object.entries(LOGS)) {
+      for (const surface of ANSWER_SURFACE_NAMES) {
+        it(`${label}: ${name}, ${surface}`, () => {
+          const whole = readToEnd(write(log), 0, surface, ANSWER_SURFACES[surface].max)
+          const cut = readToEnd(write(log), 0, surface, ANSWER_SURFACES[surface].max, false, host)
+          expect(cut.read).toBe(log)
+          // The same reads, or one more where a line outruns the host's look-back (its window then starts at the offset).
+          expect(cut.reads).toBeLessThanOrEqual(whole.reads + 1)
+          expect(cut.sent).toBeLessThanOrEqual(whole.sent)
+        })
+      }
+    }
+  }
+
+  it('a daemon that knows afterBytes sends a short-line log about what the answers show', () => {
+    const log = `${short(20_000)}${END}`
+    const whole = readToEnd(write(log), 0, 'cli', ANSWER_SURFACES.cli.max)
+    const cut = readToEnd(write(log), 0, 'cli', ANSWER_SURFACES.cli.max, false, { max: OUTPUT_MAX_BYTES, after: SHOWN_AFTER_BYTES })
+    expect(cut.read).toBe(log)
+    expect(cut.sent).toBeLessThan(whole.sent / 5)
+    expect(cut.sent / cut.reads).toBeLessThanOrEqual(SHOWN_AFTER_BYTES)
+  })
+
+  // 2026-12-06 review: a window cut at offset + afterBytes inside a 150 KB line put `password=` in one
+  // read and its value in the next, so the value's tail was shown. A line that outruns the cut is sent whole.
+  it('a credential inside a line longer than the cut window is hidden whole, wherever it sits', async () => {
+    const body = 'QzQ1QzQ2QzQ3QzQ4QzQ5QzQ6QzQ7QzQ8QzQ9QA'
+    expect((await redact(`x password=${body.slice(0, 30)} y`)).redacted).toBeGreaterThan(0)
+    for (const pos of [20_000, 40_000, 70_000, 92_150, 98_280, 140_000]) {
+      const file = write(`head\n${'x'.repeat(pos)} password=${body.slice(0, 30)} ${'y'.repeat(150_000 - pos)}\ntail\n`)
+      const size = fs.statSync(file).size
+      let off = 0
+      let shown = ''
+      for (let reads = 0; off < size && reads < 500; reads++) {
+        const r = readLogLines(file, off, OUTPUT_MAX_BYTES, false, SHOWN_AFTER_BYTES)
+        const red = await redact(r.output)
+        const result = { host: 'H', jobId: 'j', running: false, exitCode: 0, ms: 1, outputBytes: size, logFile: file, ...r, output: red.text, ...(red.redacted ? { redactedLines: red.redacted } : {}) }
+        const a = shownRun({ result, args: { offset: off }, surface: 'mcp', max: ANSWER_SURFACES.mcp.max }) as { nextOffset: number; output?: string }
+        shown += a.output ?? ''
+        off = a.nextOffset
+      }
+      expect(off, `pos ${pos}`).toBeGreaterThanOrEqual(size)
+      for (let i = 0; i + 8 <= 30; i++) expect(shown, `pos ${pos}`).not.toContain(body.slice(i, i + 8))
+    }
+  })
 
   it('from an offset inside a long line', () => {
     const log = LOGS['a line longer than the host\'s whole window']!

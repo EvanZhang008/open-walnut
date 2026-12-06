@@ -29,6 +29,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { markHostRefusalRepeat, noteHostAnswered } from '../middleware/handled-failure.js'
 import { isFollower } from '../../core/server-role.js'
 import { isPersonAtThisMachine } from './expose.js'
+import { ANSWER_MAX_HEADER } from '../../lib/answer-max.js'
 
 export const hostExecV1Router = Router()
 
@@ -163,6 +164,8 @@ hostExecV1Router.get('/hosts/:host/exec/:jobId', (req: Request, res: Response, n
   void answer(req, res, next, async () => (await import('../../core/hosts/host-exec-jobs.js')).readHostJob({
     host: param(req.params.host), job_id: param(req.params.jobId), offset: num(req.query.offset), wait_ms: num(req.query.wait_ms),
     ...(req.query.wait_for !== undefined ? { wait_for: json(req.query.wait_for) } : {}),
+    // An agent's op call reads a cut answer: a read from an offset asks its host for no more than it shows.
+    ...answerMaxOf(req),
   }, callerSid(req)))
 })
 
@@ -334,3 +337,9 @@ hostExecV1Router.post('/hosts/:host/http', (req: Request, res: Response, next: N
     ...(num(b.timeout_ms) !== undefined ? { timeout_ms: num(b.timeout_ms) } : {}),
   }, callerSid(req)))
 })
+
+function answerMaxOf(req: Request): { answer_max?: number } {
+  const raw = req.headers[ANSWER_MAX_HEADER]
+  const n = Number(Array.isArray(raw) ? raw[0] : raw)
+  return Number.isFinite(n) && n > 0 ? { answer_max: n } : {}
+}

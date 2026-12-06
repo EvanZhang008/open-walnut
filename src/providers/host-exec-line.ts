@@ -139,12 +139,12 @@ export function isStrictMarkLine(text: string, jobId: string | undefined): boole
 
 /**
  * A read of a job's log as whole lines: from `offset` (null: the last `max` bytes), at most `max`
- * bytes; `running`: the job still writes. The answer's `offset` is where its output starts: an
+ * bytes (`after`: at most that many past `offset`); `running`: the job still writes. The answer's `offset` is where its output starts: an
  * offset inside a line (a partial match's, or the `scanned` of a wait that ended on one) starts
  * at that line's start, so the server hides a credential in it as one line, never as two halves
  * of two answers (2026-11-04 review).
  */
-export function readLogLines(logFile: string, offset: number | null, max: number, running: boolean): { output: string; offset: number; nextOffset: number } {
+export function readLogLines(logFile: string, offset: number | null, max: number, running: boolean, after?: number): { output: string; offset: number; nextOffset: number } {
   let size = 0
   try { size = fs.statSync(logFile).size } catch { /* gone */ }
   let from = offset !== null ? Math.min(offset, size) : Math.max(0, size - max)
@@ -153,15 +153,26 @@ export function readLogLines(logFile: string, offset: number | null, max: number
     let fd: number | null = null
     try { fd = fs.openSync(logFile, 'r'); from = lineStartBefore(fd, from) } catch { /* gone */ } finally { if (fd !== null) try { fs.closeSync(fd) } catch { /* closed */ } }
   }
-  const len = Math.min(max, size - from)
+  let len = Math.min(max, size - from)
   let output = ''
   let next = from + len
   if (len > 0) {
-    const buf = Buffer.alloc(len)
+    const whole = Buffer.alloc(len)
     let fd: number | null = null
     try {
       fd = fs.openSync(logFile, 'r')
-      fs.readSync(fd, buf, 0, len, from)
+      fs.readSync(fd, whole, 0, len, from)
+      // `after`: the reader shows at most this many bytes past its offset (an agent's cut answer,
+      // core/hosts/host-exec-jobs.ts), so the window ends there, counted from the offset. Only where
+      // a line ends inside that shorter window, past the offset: a line that outruns it is sent
+      // whole as before, so a credential in it is still hidden as one line (2026-12-06 review: a
+      // window cut inside a 150 KB line showed the tail of a password in the next read).
+      if (offset !== null && after !== undefined && after > 0) {
+        const into = Math.max(0, offset - from)
+        const cut = into + after
+        if (cut < len && whole.subarray(into, cut).includes(0x0a)) len = cut
+      }
+      const buf = len < whole.length ? whole.subarray(0, len) : whole
       // Whole lines only: a tail read starts at a line, and a window that stops before the
       // end, or while the job still writes, stops at one, so nextOffset is a line start
       // (an offset is the reader's own: it is never moved forward, which could skip output).

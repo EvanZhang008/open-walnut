@@ -461,7 +461,7 @@ export function createHostExec(deps: HostExecDeps) {
    * look included (the server's read gives up soon after). A match on a line still being written
    * (`partial`) comes back with that line in `output`.
    */
-  async function read(req: { jobId?: unknown; taskId?: unknown; offset?: unknown; maxBytes?: unknown; wait?: unknown; until?: unknown; scanFrom?: unknown; by?: unknown }): Promise<(JobView & { output: string; offset: number; nextOffset: number; waitedFor?: WaitedFor }) | ExecError> {
+  async function read(req: { jobId?: unknown; taskId?: unknown; offset?: unknown; maxBytes?: unknown; afterBytes?: unknown; wait?: unknown; until?: unknown; scanFrom?: unknown; by?: unknown }): Promise<(JobView & { output: string; offset: number; nextOffset: number; waitedFor?: WaitedFor }) | ExecError> {
     // A run of this id still starting (a same-id call refused job_exists reads it next): it, once recorded.
     // A detached run an earlier daemon left is adopted first, so it never reads as ended meanwhile.
     await adopter.adoptedFirst(req.jobId, typeof req.by === 'number' && Number.isFinite(req.by) ? req.by : undefined)
@@ -504,7 +504,8 @@ export function createHostExec(deps: HostExecDeps) {
     // A match on the line still being written: the output shows it (2026-11-04 usability review: a
     // partial match on `Password: ` answered output "hi\n", as if the line had never been seen).
     const partialHit = waitedFor?.matched === 'output' && waitedFor.unfinished === true
-    const lines = readLogLines(j.logFile, offset, max, j.endedAt === null && !partialHit)
+    const after = typeof req.afterBytes === 'number' && req.afterBytes > 0 ? req.afterBytes : undefined
+    const lines = readLogLines(j.logFile, offset, max, j.endedAt === null && !partialHit, after)
     return { ...view(j), ...lines, ...(waitedFor ? { waitedFor } : {}) }
   }
 
