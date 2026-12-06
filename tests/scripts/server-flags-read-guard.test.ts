@@ -72,6 +72,28 @@ describe('server experimental flags in browser specs', () => {
     expect([...HAND_WRITERS].filter((f) => !handWrites.includes(f)), 'this file no longer writes by hand: take it off HAND_WRITERS').toEqual([])
   })
 
+  // The ledger (serverFlags, setServerFlags) puts back what the flags were before ITS first write: with
+  // two workers, the one that set first puts them back while the other still runs (2026-12-06:
+  // card-stream.spec's afterAll in one worker turned threads_reply_tag and threads_card_stream off while
+  // the other's turn ended, so the server wrote no card for it and the page dropped its live words; one
+  // run in six). A spec run with two workers is a second worker of itself, so this holds within one file
+  // too. A switch the server acts on is held (holdServerFlags); one the page draws by is pinned
+  // (pinPageFlags). These files still take switches with the ledger: the list only shrinks.
+  it('no new spec takes server switches with the set-and-put-back ledger', () => {
+    const takers = (fs.readdirSync(DIR, { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.ts') && f !== 'server-flags.ts')
+      .filter((f) => LEDGER_TAKE.test(fs.readFileSync(path.join(DIR, f), 'utf8')))
+    expect(takers.filter((f) => !LEDGER_TAKERS.has(f)), 'hold what the server acts on with holdServerFlags (server-flags.ts); pin what the page draws with pinPageFlags (page-flags.ts)').toEqual([])
+    expect([...LEDGER_TAKERS].filter((f) => !takers.includes(f)), 'this file no longer takes switches with the ledger: take it off LEDGER_TAKERS').toEqual([])
+  })
+
+  it('reads each ledger take and leaves a hold alone', () => {
+    expect(LEDGER_TAKE.test(`restoreFlags = await setServerFlags(request, { threads_reply_tag: true })`)).toBe(true)
+    expect(LEDGER_TAKE.test(`const flagLedger = serverFlags()`)).toBe(true)
+    expect(LEDGER_TAKE.test(`release = await holdServerFlags(request, walnutHome, { threads_reply_tag: true })`)).toBe(false)
+    expect(LEDGER_TAKE.test(`import { holdServerFlags, type RestoreServerFlags } from './server-flags'`)).toBe(false)
+  })
+
   it('reads each hand write: request.put, a send helper, a whole-config map', () => {
     expect(HAND_WRITE.test(`await request.put('/api/config', { data: { experimental: { brief_off: false } } })`)).toBe(true)
     expect(HAND_WRITE.test(`await send(request, 'put', '/api/config', { experimental: { threads_layers_auto: false } })`)).toBe(true)
@@ -79,6 +101,27 @@ describe('server experimental flags in browser specs', () => {
     expect(HAND_WRITE.test(`await request.put('/api/config', { data: { ui: { show_priority: true } } })`)).toBe(false)
   })
 })
+
+/** A take of server switches with the ledger of server-flags.ts: a call of setServerFlags or serverFlags. */
+const LEDGER_TAKE = /\b(?:setServerFlags|serverFlags)\(/
+
+const LEDGER_TAKERS = new Set([
+  'action-needed-everywhere.spec.ts',
+  'ask-thread-row.spec.ts',
+  'change-status.spec.ts',
+  'org-leaders.spec.ts',
+  'resize-observer-loop.webkit.spec.ts',
+  'strip-fold.spec.ts',
+  'stt-compare.spec.ts',
+  'task-workspaces.spec.ts',
+  'thread-done-group.spec.ts',
+  'thread-dup-record.spec.ts',
+  'threads-hold-matrix.spec.ts',
+  'threads-turn-end-still.spec.ts',
+  'top-thread-one-ask.spec.ts',
+  'top-thread-room.spec.ts',
+  'topics.spec.ts',
+])
 
 /** A write of experiment switches to the server's config: PUT /api/config with an `experimental` body. */
 const HAND_WRITE = /\/api\/config[`'"]\s*,\s*\{\s*(?:data:\s*\{\s*)?experimental\b/

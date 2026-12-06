@@ -12,11 +12,16 @@
  * it. The stream ends with a working word, so the card leaves Pending triage for the list of those
  * at work. Then no room is left at the top of the box that scrolls the list: the rows start where
  * its own padding puts them (on the code before, 243 px of room stayed: the recording's hole).
- * In Threads only and in the pane beside the chat, at 1280 and 800 wide. Invented garden data.
+ * In Threads only and in the pane beside the chat, at 1280 and 800 wide. The switches the server acts
+ * on are held (holdServerFlags); the ones that only choose what the page draws are pinned on each page
+ * (pinPageFlags), so no other worker's put-back takes them mid-test (card-stream.spec.ts, 2026-12-06).
+ * Invented garden data.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mainComposer } from './threads-helpers'
-import { setServerFlags, type RestoreServerFlags } from './server-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { pinPageFlags } from './page-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
 import { gates as gateFiles, helperWithThreads, sayDirective } from './card-stream-helpers'
 import { threadsOf } from './thread-close-motion-helpers'
 
@@ -24,20 +29,23 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FIRST = `The carrot row ${STAMP} goes in once the soil thaws:`
 const SECOND = 'thirty centimetres apart, under a thin layer of soil.'
 const made: string[] = []
-let restoreFlags: RestoreServerFlags | null = null
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const SERVER_ON = { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true, threads_modes: true }
+const PAGE_FLAGS = { threads_close_motion: false, threads_fold_by_state: true }
+let releaseServer: RestoreServerFlags | null = null
 const gates = gateFiles(STAMP)
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
 
 test.beforeAll(async ({ request }) => {
-  if (Number(process.env.PW_TEST_PORT ?? 3457) === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
-  restoreFlags = await setServerFlags(request, { threads_close_motion: false, threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true, threads_fold_by_state: true, threads_modes: true })
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  releaseServer = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, SERVER_ON)
 })
 
 test.afterAll(async ({ request }) => {
   gates.clear()
-  await restoreFlags?.(request)
+  await releaseServer?.(request)
   for (const id of [...made].reverse()) {
     const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
     if (t?.session_id) await request.post(`/api/v1/sessions/${t.session_id}/terminate`, { data: { force: true } })
@@ -91,6 +99,7 @@ for (const where of [
     const pageErrors: string[] = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
     await page.setViewportSize({ width: where.width, height: 860 })
+    await pinPageFlags(page, PAGE_FLAGS)
     const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Garden rows ${STAMP} ${where.width}`)
     const only = where.surface === 'Threads only'
     const scope = only ? '[data-testid="threads-only-view"]' : '[data-testid="session-threads-pane"]'
