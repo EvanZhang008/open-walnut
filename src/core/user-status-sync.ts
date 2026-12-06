@@ -38,7 +38,7 @@ import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-
 import { ownerChain, resolveDecisionOwner } from './decision-owner.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
 import { noteNothingWakes } from './sessions/nothing-wakes.js';
-import { isProgramRunTask, type Task } from './types.js';
+import { isExternalImportTask, isProgramRunTask, type Task } from './types.js';
 import type { ThreadCounts } from './org/thread-view.js';
 import { holderThreadsOf, holdsOnThread, repliedOnThread, threadRelatives, type HolderThreads } from './org/thread-held-decision.js';
 import { replyTagNow } from './org/reply-card-switch.js';
@@ -669,8 +669,9 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
       // Only a live process carries work on: a stopped one's runner state is its last word.
       const live = rec.process_status === 'running' || rec.process_status === 'idle';
       const outliving = live && runner ? runner.outlivingWorkOf(rec.claudeSessionId) : [];
-      // A live session no runner object holds here (an ACP session after a restart, until its first
-      // use): what outlives its turn is unknown, never none.
+      // A live session whose outliving work this server cannot see (no runner object of it: an ACP
+      // session after a restart until its first use; an attach the daemon has not answered; an older
+      // daemon that names no detached work): unknown, never none.
       const outlivingUnknown = live && !!runner && !runner.seesOutlivingWorkOf(rec.claudeSessionId);
       const hostDown = rec.host && !rec.archived && linkDown(rec.host) ? await downHostName(rec.host) : undefined;
       // What Walnut continues its turn for, or stopped continuing it for (sessions/turn-run.ts).
@@ -1374,7 +1375,8 @@ export async function deriveUserStatuses(ids: ReadonlySet<string>, nowMs = Date.
  */
 function noteIfNothingWakes(task: Task, input: UserStatusInput, nowMs: number): void {
   const report = input.report;
-  if (!live || !report || !reportIsCurrent(input) || !claimsWorkNothingWakes(input, report, nowMs)) return;
+  // Not an imported task the importer still owns: a send to its session adopts it (adoptOnInput).
+  if (!live || !report || isExternalImportTask(task) || !reportIsCurrent(input) || !claimsWorkNothingWakes(input, report, nowMs)) return;
   const sid = (typeof report.session_id === 'string' && report.session_id.trim()) || task.session_id;
   if (sid) void noteNothingWakes(task.id, sid, report);
 }

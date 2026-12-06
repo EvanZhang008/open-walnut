@@ -181,6 +181,8 @@ export interface LiveState {
   controlChannelState?: string
   backgroundTasks?: unknown
   outliving?: unknown[]
+  /** False while the host's runner cannot see what outlives the turn (seesOutlivingWorkOf): `outliving` is no answer then. */
+  outlivingKnown?: boolean
   cronArmed?: boolean
   teamActive?: boolean
   timestamps?: { lastClaudeOutputAt: number; lastMessageDeliveryAt: number }

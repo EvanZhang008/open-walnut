@@ -44,6 +44,13 @@
 /** What a leader that speaks the session channel names in its config copy's `leader_capabilities`. */
 export const LEADER_CHANNEL_CAP = 'session-channel-v1'
 
+/**
+ * What a leader names beside it when it leaves a host's own rows that a restart killed to that host
+ * (sessions/restart-recovery-side.ts). A leader from before recovers them itself, so a host that does
+ * not hear it recovers none of its own (no double resume).
+ */
+export const LEADER_HOST_RECOVERY_CAP = 'host-restart-recovery-v1'
+
 /** The watch's word for this host's status report: judging, waiting on a channel its leader says it has, or stood down. */
 export type SessionSideState = 'judging' | 'waiting' | 'stood-down'
 

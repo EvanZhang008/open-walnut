@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { TaskState, SessionData, WsData, DaemonCronRuntime } from './daemon-session-types.js'
 import { findDeliveryMarkers, validMarkerIds } from './marker-find-core.js'
-import { foldLine, initialFoldState, assembleSnapshot, type FoldState, type SessionSnapshot } from './daemon-fold.js'
+import { foldLine, initialFoldState, assembleSnapshot, detachedBgIdsOf, type FoldState, type SessionSnapshot } from './daemon-fold.js'
 import type { createFoldCheckpoint } from './fold-checkpoint-core.js'
 import type { createStreamCompact } from './stream-compact-core.js'
 import type { createCronMetadataTracker } from './daemon-cron-metadata.js'
@@ -211,13 +211,6 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
     return sendOk(ws, id, { exists: true, alive: false, state: 'dead', taskState, snapshot, cronSupervision })
   }
 
-  /** The backgrounded tasks still in flight by a fold (assembleSessionSnapshot's detached rule), by id. */
-  function detachedIdsOf(fold: { bgTasks?: Record<string, { terminal: boolean; isBackgrounded: boolean; endedPerLevel?: boolean }> } | null | undefined): string[] {
-    const out: string[] = []
-    for (const [taskId, t] of Object.entries(fold?.bgTasks ?? {})) if (t.isBackgrounded && !t.terminal && !t.endedPerLevel) out.push(taskId)
-    return out
-  }
-
   function cmdGetState(ws: W, id: number, cmd: Record<string, unknown>) {
     const { sid } = cmd as { sid: string }
     if (!sid) return sendError(ws, id, 'getState: missing sid')
@@ -231,7 +224,7 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
         state: session.state,
         taskState: session.taskState,
         // The detached work its snapshot counts, by id: a server that attaches adopts these.
-        detachedIds: detachedIdsOf(session.foldState),
+        detachedIds: detachedBgIdsOf(session.foldState),
         cronSupervision,
         // The reaper's OWN keep-alive verdict, with its source — so what a
         // debugger sees here is exactly what the kill path will use.

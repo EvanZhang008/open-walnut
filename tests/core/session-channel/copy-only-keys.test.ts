@@ -61,10 +61,10 @@ describe('S2: the leader says it speaks the session channel in its copy (leader_
 
   it('while the switch is on for any host; never while it is off (an older replica, which refuses the row, sees nothing new)', () => {
     delete process.env.WALNUT_LEADER_SESSION_CHANNELS
-    expect(capsOf({ version: 1, hosts: { 'devbox-a': { hostname: 'devbox-a.example', runs_sessions: true } } })).toEqual(['session-channel-v1'])
-    expect(capsOf({ version: 1, experimental: { host_runs_sessions: true } })).toEqual(['session-channel-v1'])
+    expect(capsOf({ version: 1, hosts: { 'devbox-a': { hostname: 'devbox-a.example', runs_sessions: true } } })).toEqual(['session-channel-v1', 'host-restart-recovery-v1'])
+    expect(capsOf({ version: 1, experimental: { host_runs_sessions: true } })).toEqual(['session-channel-v1', 'host-restart-recovery-v1'])
     // On by default (the experiment's registry default): a leader with nothing stored says it.
-    expect(capsOf({ version: 1, hosts: { 'devbox-a': { hostname: 'devbox-a.example' } } })).toEqual(['session-channel-v1'])
+    expect(capsOf({ version: 1, hosts: { 'devbox-a': { hostname: 'devbox-a.example' } } })).toEqual(['session-channel-v1', 'host-restart-recovery-v1'])
     expect(capsOf({ version: 1, experimental: { host_runs_sessions: false }, hosts: { 'devbox-a': { hostname: 'devbox-a.example' } } })).toBeUndefined()
     // A value in config.yaml itself is never copied.
     expect(capsOf({ version: 1, experimental: { host_runs_sessions: false }, leader_capabilities: ['session-channel-v1'] })).toBeUndefined()

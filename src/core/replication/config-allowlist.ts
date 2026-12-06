@@ -22,7 +22,7 @@ import { isMaskedSecret, holdsEditedMask, isSecretKey } from '../config-secret-s
 import { SECRET_FIELDS } from '../config-redact.js'
 import { redactSensitiveText } from '../../logging/redact.js'
 import { hostRunsSessionsAny, hostsTurnedOn } from '../session-channel/switch.js'
-import { LEADER_CHANNEL_CAP } from '../session-channel/old-leader-watch.js'
+import { LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP } from '../session-channel/old-leader-watch.js'
 import type { Config } from '../types.js'
 import { dropCopyOnlyConfigKeys } from './copy-only-keys.js'
 import { ownPlatform } from '../own-machine.js'
@@ -434,7 +434,7 @@ function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliases
   // While the switch is on for any host (so an older replica, which refuses this row, sees nothing
   // new while it is off), and only from a leader that runs the session channel.
   const speaks = process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0' && hostRunsSessionsAny(config as Partial<Config>)
-  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP] } : withOn
+  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP] } : withOn
 }
 
 /**

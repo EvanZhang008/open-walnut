@@ -127,6 +127,24 @@ export const RESEND_TURN_END_SUBSCRIBERS: readonly string[] = [
   'model-restore', 'session-auto-continue', 'session-endpoint-wait', 'session-usage-limit-wait',
 ]
 
+/**
+ * Follow the leader's word in this host's config copy: does it leave this host's own rows a restart
+ * killed to this host (LEADER_HOST_RECOVERY_CAP in `leader_capabilities`)? Read now and on every round
+ * that changes the copy (a downgraded leader's copy drops it). Returns the removal.
+ */
+export async function followLeaderRecoveryWord(): Promise<() => void> {
+  const [{ readConfigCopy, onConfigCopyChanged }, { LEADER_HOST_RECOVERY_CAP }, { noteLeaderLeavesRecovery }] = await Promise.all([
+    import('../replication/kinds/config.js'), import('./old-leader-watch.js'), import('../sessions/restart-recovery-side.js'),
+  ])
+  const read = async () => {
+    const caps = (await readConfigCopy().catch(() => null))?.leader_capabilities
+    noteLeaderLeavesRecovery(Array.isArray(caps) && caps.includes(LEADER_HOST_RECOVERY_CAP))
+  }
+  await read()
+  const off = onConfigCopyChanged(() => { void read() })
+  return () => { off(); noteLeaderLeavesRecovery(false) }
+}
+
 export interface HostResendFamily {
   /** The bus subscribers the family registered (a replay goes to these only). */
   readonly names: readonly string[]
@@ -204,6 +222,9 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
   await step('restart-recovery', async () => {
     const { IS_EPHEMERAL } = await import('../../constants.js')
     if (IS_EPHEMERAL) return
+    // Only while the leader says it leaves this host's rows to it: an older leader recovers them itself
+    // (sessions/restart-recovery-side.ts), so this host's recovery refuses each (judged-elsewhere).
+    const stopFollow = await followLeaderRecoveryWord()
     const { getConfig } = await import('../config-manager.js')
     const off = (await getConfig().catch(() => null))?.hooks?.overrides?.['session-auto-recover']?.enabled === false
     const { startSessionAutoRecover, resolveAutoRecoverConfig, SessionAutoRecover, AUTO_RECOVER_SOURCE } = await import('../session-auto-recover.js')
@@ -215,11 +236,11 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
       // Off: rows a past recovery held or released still go to a Retry, as on the leader (recoverAfterBoot).
       await new SessionAutoRecover({ ...resolveAutoRecoverConfig(), enabled: false }, deps).resumeUnfinished()
         .catch((err) => say('warn', 'host sessions: restart recovery (off) could not settle its held rows', { error: err instanceof Error ? err.message : String(err) }))
-      return
+      return stopFollow
     }
     const h = startSessionAutoRecover(resolveAutoRecoverConfig(), deps)
     void h.instance.resumeUnfinished().catch((err) => say('warn', 'host sessions: restart recovery could not read its queue', { error: err instanceof Error ? err.message : String(err) }))
-    return h.stop
+    return () => { stopFollow(); h.stop() }
   })
   // The health monitor's stale-process repair, for this host's own rows (the monitor runs on no replica).
   await step('stale-repair', async () => {
@@ -234,8 +255,11 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
       write: (sid, patch) => updateSessionRecord(sid, patch),
       // A row last seen before this service (its session runtime) started died while nothing here
       // watched it: a restart's death, which recovery takes on before the row is written stopped.
-      noteDeath: async (row) => (await import('../sessions/restart-death.js'))
-        .noteRestartDeath(row, 'boot', 'host-stale-repair', Date.now() - process.uptime() * 1000),
+      // Not while an older leader recovers this host's rows itself (sessions/restart-recovery-side.ts).
+      noteDeath: async (row) => {
+        if (!(await import('../sessions/restart-recovery-side.js')).leaderLeavesRecoveryToHost()) return false
+        return (await import('../sessions/restart-death.js')).noteRestartDeath(row, 'boot', 'host-stale-repair', Date.now() - process.uptime() * 1000)
+      },
       log: say,
     })
     repair.start()

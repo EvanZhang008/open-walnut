@@ -916,8 +916,11 @@ function ownWork(input: UserStatusInput, report: StatusReport | null, w: ReturnT
   // 2026-12-05: a session ended its turn saying its simulator test was queued, with no Monitor,
   // trigger or background command; its task read Working until the idle reap ended it. Only an armed
   // watch or its WAITING clock brings it back (sessions/nothing-wakes.ts tells the session so).
-  // Its outliving work unknown here (outlivingUnknown): its live CLI is taken to carry it, as before.
-  const carriesOn = input.outlivingUnknown && input.processStatus === 'idle' ? 'process' : carrierOf(input, nowMs);
+  // Its outliving work unknown here (outlivingUnknown): its live CLI is taken to carry it, as before,
+  // unless its subtasks are at work: then what goes on is its team's work, not its own (2026-11-23,
+  // the user: "I don't even know if they are actually working or stopped"), read as waiting on them.
+  const teamWorks = (input.workersAtWork ?? []).some((t) => clean(t));
+  const carriesOn = input.outlivingUnknown && input.processStatus === 'idle' && !teamWorks ? 'process' : carrierOf(input, nowMs);
   if (!carriesOn) return null;
   const until = input.phase === 'WAITING' && input.waitUntil && Date.parse(input.waitUntil) > nowMs ? input.waitUntil : undefined;
   return strip<UserStatus>({ state: 'working', carriesOn, ...w, ...(until ? { until } : {}) });

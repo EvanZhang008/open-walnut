@@ -175,6 +175,8 @@ describe('wiring', () => {
     expect(same).toBeGreaterThan(note)
     const helper = src.slice(src.indexOf('function noteIfNothingWakes('), src.indexOf('async function derivePass('))
     expect(helper).toContain('!live')
+    // Never an imported task the importer still owns: the note's send would adopt it.
+    expect(helper).toContain('isExternalImportTask(task)')
     expect(helper).toContain('reportIsCurrent(input)')
     expect(helper).toContain('claimsWorkNothingWakes(input, report, nowMs)')
     expect(read('src/core/sessions/nothing-wakes.ts')).toContain('sendMessageToSession(sessionId, text, { source: NOTHING_WAKES_SOURCE, taskId })')

@@ -1944,6 +1944,9 @@ export class ClaudeCodeSession {
    * (adoptDaemonWorkAfterAttach); a fresh process clears it, since this server then sees all its lines.
    */
   private _adoptDaemonTasks = false
+  /** The daemon answered the attach but named no ids of its detached work (an older daemon): what
+   *  outlives the turn stays unknown until a fresh process, which this server sees whole. */
+  private _daemonNamedNoIds = false
   /** Task ids that have EVER appeared in a `background_tasks_changed` payload — proof of
    *  membership in the CLI's level universe. Only a task the CLI itself once listed may be
    *  absent-marked by a later level (see the background_tasks_changed handler); a task the
@@ -2427,11 +2430,13 @@ export class ClaudeCodeSession {
    *  we record that; if the daemon can't be reached (disconnected / old binary), getState returns
    *  null and we leave local state untouched (fall back to the derived count + process-death
    *  backstop). When this drains the last running task and the turn was withheld, we complete it. */
-  async reconcileFromDaemon(): Promise<void> {
+  async reconcileFromDaemon(known?: DaemonTaskState | null): Promise<void> {
     const getState = this._transport?.getState
     if (!getState) return // local non-daemon transport or no support — nothing to PULL
     let daemonState: DaemonTaskState | null
-    try { daemonState = await this._transport!.getState!() } catch { return }
+    // `known`: the daemon's answer read in this tick already (the attach's own read).
+    if (known !== undefined) daemonState = known
+    else try { daemonState = await this._transport!.getState!() } catch { return }
     if (!daemonState) return // no authoritative answer — keep current state
 
     let adopted = 0
@@ -2490,14 +2495,15 @@ export class ClaudeCodeSession {
    * asked again by the health monitor's tick (awaitsDaemonTasks); any reply ends the mark. An older
    * daemon names no ids and nothing is adopted.
    */
-  async adoptDaemonWorkAfterAttach(): Promise<void> {
+  async adoptDaemonWorkAfterAttach(): Promise<DaemonTaskState | null | undefined> {
     this._adoptDaemonTasks = true
     const transport = this._transport
-    if (!transport?.getAttachState) { this._adoptDaemonTasks = false; return }
+    if (!transport?.getAttachState) { this._adoptDaemonTasks = false; return undefined }
     let answer: AttachState
-    try { answer = await transport.getAttachState() } catch { return }
-    if (!answer.answered || transport !== this._transport || !this._adoptDaemonTasks) return
+    try { answer = await transport.getAttachState() } catch { return undefined }
+    if (!answer.answered || transport !== this._transport || !this._adoptDaemonTasks) return undefined
     this._adoptDaemonTasks = false
+    this._daemonNamedNoIds = answer.state !== null && answer.liveDetachedIds === undefined
     const ids = answer.liveDetachedIds ?? []
     const taken: string[] = []
     for (const id of ids) {
@@ -2510,11 +2516,23 @@ export class ClaudeCodeSession {
       })
       taken.push(id)
     }
-    if (!taken.length) return
-    log.session.info('attach: adopted background work started before this server watched the session', {
-      sessionId: this.claudeSessionId, taskId: this.taskId, bgTaskIds: taken,
-    })
-    if (this.claudeSessionId) this._emitBackgroundTasksUpdate(this.claudeSessionId)
+    if (taken.length) {
+      log.session.info('attach: adopted background work started before this server watched the session', {
+        sessionId: this.claudeSessionId, taskId: this.taskId, bgTaskIds: taken,
+      })
+      if (this.claudeSessionId) this._emitBackgroundTasksUpdate(this.claudeSessionId)
+    }
+    // The daemon's answer, for a reconcile in the same tick (reconcilePendingBackgroundTasks): one round trip.
+    return answer.state
+  }
+
+  /**
+   * Does this server know what of the session's work outlives its turn? Not while an attach still
+   * waits for the daemon's task state, nor after an older daemon answered without naming its detached
+   * work (sessionRunner.seesOutlivingWorkOf: unknown is never none).
+   */
+  get outlivingWorkKnown(): boolean {
+    return !this._adoptDaemonTasks && !this._daemonNamedNoIds
   }
 
   /** An attach still waits for the daemon's task state (adoptDaemonWorkAfterAttach). */
@@ -3583,6 +3601,7 @@ export class ClaudeCodeSession {
     // withheld at the idle handler ("Background tasks running" stuck state).
     this._bgTasks.clear()
     this._adoptDaemonTasks = false
+    this._daemonNamedNoIds = false
     this._bgSeenInLevel.clear()      // Fresh process — fresh level universe
     this._deferredOutcome = undefined // Fresh process — a dead process's withheld turn is gone
     this._resetWorkflowState()
@@ -14339,7 +14358,11 @@ export class SessionRunner {
    */
   seesOutlivingWorkOf(claudeSessionId: string): boolean {
     const own = this.findSessionByClaudeId(claudeSessionId) ?? this.acpSessions.get(claudeSessionId)
-    return !!own && (own as { liveUnknown?: boolean }).liveUnknown !== true
+    if (!own) return false
+    // A native session's attach that has not heard the daemon yet, or an older daemon that names no
+    // detached work (ClaudeCodeSession.outlivingWorkKnown); a host's proxy before its host's word.
+    const o = own as { liveUnknown?: boolean; outlivingWorkKnown?: boolean }
+    return o.liveUnknown !== true && o.outlivingWorkKnown !== false
   }
 
   /** Side questions and control requests the session's CLI has not answered yet; 0 when no runner holds it. */
@@ -14385,9 +14408,10 @@ export class SessionRunner {
     const session = this.findSessionByClaudeId(claudeSessionId)
     if (!session) return
     // An attach whose daemon did not answer yet asks again here, list empty or not.
-    if (session.awaitsDaemonTasks) await session.adoptDaemonWorkAfterAttach()
+    const known = session.awaitsDaemonTasks ? await session.adoptDaemonWorkAfterAttach() : undefined
     if (!session.hasPendingBackgroundTasks()) return
-    await session.reconcileFromDaemon()
+    // The attach's answer, when it just came, is this tick's daemon state: no second round trip.
+    await session.reconcileFromDaemon(known)
   }
 
   /** Check if a session has a pending permission request. Used by health monitor to skip idle timeout. */

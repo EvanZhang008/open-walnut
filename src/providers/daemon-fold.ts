@@ -536,6 +536,21 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
  * snapshot. Pure over its input — the daemon wiring (pendingCtrl interception,
  * process liveness, isTurnCompleteExit normalization) happens in the caller.
  */
+/** A background task of the fold still in flight: neither terminal nor ended by a level. */
+function bgInFlight(t: Pick<FoldState['bgTasks'][string], 'terminal' | 'endedPerLevel'>): boolean {
+  return !t.terminal && !t.endedPerLevel
+}
+
+/**
+ * The fold's detached work in flight, by id: the tasks the snapshot's detachedBgCount counts (one
+ * rule), and the ids a server that attaches adopts (daemon-session-state.ts getState detachedIds).
+ */
+export function detachedBgIdsOf(s: Pick<FoldState, 'bgTasks'> | null | undefined): string[] {
+  const out: string[] = []
+  for (const [id, t] of Object.entries(s?.bgTasks ?? {})) if (t.isBackgrounded && bgInFlight(t)) out.push(id)
+  return out
+}
+
 export function assembleSnapshot(input: {
   foldState: FoldState
   pendingCtrl: { requestId: string; toolName?: string; sinceTs?: number } | null
@@ -548,13 +563,8 @@ export function assembleSnapshot(input: {
 }): SessionSnapshot {
   const s = input.foldState
   let gating = 0
-  let detached = 0
-  for (const id of Object.keys(s.bgTasks)) {
-    const t = s.bgTasks[id]
-    if (t.terminal || t.endedPerLevel) continue
-    if (t.isBackgrounded) detached++
-    else gating++
-  }
+  for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]) && !s.bgTasks[id].isBackgrounded) gating++
+  const detached = detachedBgIdsOf(s).length
   const ctrl = input.pendingCtrl
   return {
     v: s.v,

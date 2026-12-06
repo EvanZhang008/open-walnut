@@ -44,6 +44,7 @@ export interface LiveRunnerLike {
   isTurnRunning?(sid: string): boolean
   isInTurn?(sid: string): boolean | null
   outlivingWorkOf?(sid: string): unknown[]
+  seesOutlivingWorkOf?(sid: string): boolean
   isCronArmed?(sid: string): boolean
   isTeamActive?(sid: string): boolean
   getSessionTimestamps?(sid: string): { lastClaudeOutputAt: number; lastMessageDeliveryAt: number } | undefined
@@ -101,6 +102,7 @@ export function liveStateOf(runner: LiveRunnerLike, sid: string, turnOf?: TurnOf
   put(out, 'inTurn', read(() => runner.isInTurn?.(sid)))
   put(out, 'turnRunning', read(() => runner.isTurnRunning?.(sid)))
   put(out, 'outliving', read(() => runner.outlivingWorkOf?.(sid)))
+  put(out, 'outlivingKnown', read(() => runner.seesOutlivingWorkOf?.(sid)))
   put(out, 'cronArmed', read(() => runner.isCronArmed?.(sid)))
   put(out, 'teamActive', read(() => runner.isTeamActive?.(sid)))
   put(out, 'timestamps', read(() => runner.getSessionTimestamps?.(sid)))

@@ -84,6 +84,20 @@ describe('the task\'s own work is Working, whatever its phase', () => {
     }
   })
 
+  // Its outliving work unknown here (an ACP session before its first use, an attach the daemon has
+  // not answered, an older daemon): its live CLI carries the claim as before, except when its
+  // subtasks are at work (2026-11-23: never Working on a process that does nothing).
+  it('unknown outliving work: an idle CLI carries the claim, never while its subtasks are at work', () => {
+    for (const phase of PHASES) {
+      for (const report of Object.values(OWN_REPORTS)) {
+        const base: UserStatusInput = { phase, hasSession: true, processStatus: 'idle', outliving: [], outlivingUnknown: true, phaseChangedAt: MOVED, report }
+        expect(deriveUserStatus(base, NOW), phase).toMatchObject({ state: 'working', carriesOn: 'process' })
+        const team = deriveUserStatus({ ...base, workersAtWork: ['Review: the diff'] }, NOW)
+        expect(team.state, phase).not.toBe('working')
+      }
+    }
+  })
+
   it('a claim of work with nothing to bring it back is no Working', () => {
     const s = deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'stopped', phaseChangedAt: MOVED, report: OWN_REPORTS.working }, NOW)
     expect(s.state).toBe('waiting')

@@ -25,6 +25,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import type { DaemonTaskState } from '../../src/providers/daemon-connection.js'
+import { assembleSnapshot, detachedBgIdsOf, initialFoldState } from '../../src/providers/daemon-fold.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
 const SID = 'attach-adopt-0001'
@@ -47,15 +48,16 @@ function daemonState(tasks: DaemonTaskState['tasks']): DaemonTaskState {
 }
 
 /** A session as attachToExisting leaves it: live CLI between turns, its turn's result not yet said here. */
-function attachedSession(answer: () => Answer): { s: ClaudeCodeSession; asks: () => number } {
+function attachedSession(answer: () => Answer): { s: ClaudeCodeSession; asks: () => number; stateAsks: () => number } {
   const s = new ClaudeCodeSession('task-attach-adopt', 'test-project')
   const i = s as unknown as Internals
   let asks = 0
+  let stateAsks = 0
   i._transport = {
     isRemote: true, hasPipe: true, processName: 'claude', pid: null, outputFile: null, host: null, fileSize: 0,
     imageCache: new Map(), lastEventAt: 0, tailOffset: 0,
     getAttachState: async () => { asks++; return answer() },
-    getState: async () => answer().state,
+    getState: async () => { stateAsks++; return answer().state },
   }
   i._active = true
   i._processStatus = 'idle'
@@ -64,7 +66,7 @@ function attachedSession(answer: () => Answer): { s: ClaudeCodeSession; asks: ()
   i.resultEmitted = false
   i._turnResultEmitted = false
   i.claudeSessionId = SID
-  return { s, asks: () => asks }
+  return { s, asks: () => asks, stateAsks: () => stateAsks }
 }
 
 const runnerSessions = () => (sessionRunner as unknown as { sessions: Map<string, ClaudeCodeSession> }).sessions
@@ -116,11 +118,23 @@ describe('an attach adopts the detached work the daemon still runs', () => {
     expect([...(s as unknown as Internals)._bgTasks.keys()]).toEqual(['live-run'])
   })
 
-  it('adopts nothing from a daemon that names no live ids (an older daemon, or a dead CLI)', async () => {
+  it('adopts nothing from a daemon that names no live ids (an older daemon), and its outliving work stays unknown, never none', async () => {
     const { s } = attachedSession(() => ({ answered: true, state: daemonState({ 'bash-1': { status: 'running', v: 10, t: 0, isBackgrounded: true } }) }))
+    runnerSessions().set('attach-adopt-key', s)
     await s.adoptDaemonWorkAfterAttach()
     expect(s.workOutlivesTurn).toBe(false)
     expect(s.awaitsDaemonTasks).toBe(false)
+    // The status and the nothing-wakes note read this as unknown (user-status-sync.ts outlivingUnknown).
+    expect(s.outlivingWorkKnown).toBe(false)
+    expect(sessionRunner.seesOutlivingWorkOf(SID)).toBe(false)
+  })
+
+  it('a daemon that names its ids, even none, makes the outliving work known', async () => {
+    const { s } = attachedSession(() => ({ answered: true, state: daemonState({}), liveDetachedIds: [] }))
+    runnerSessions().set('attach-adopt-key', s)
+    await s.adoptDaemonWorkAfterAttach()
+    expect(sessionRunner.seesOutlivingWorkOf(SID)).toBe(true)
+    expect(sessionRunner.outlivingWorkOf(SID)).toEqual([])
   })
 
   it('a daemon that could not be asked at attach is asked again by the health monitor\'s tick, and any reply ends that', async () => {
@@ -130,11 +144,14 @@ describe('an attach adopts the detached work the daemon still runs', () => {
     await s.adoptDaemonWorkAfterAttach()
     expect(s.awaitsDaemonTasks).toBe(true)
     expect(sessionRunner.hasWorkOutlivingTurn(SID)).toBe(false)
+    // Unknown while the daemon has not answered: the status never reads "nothing will wake it" then.
+    expect(sessionRunner.seesOutlivingWorkOf(SID)).toBe(false)
     // The list is empty, so only the attach's mark makes the tick ask.
     answer = { answered: true, state: daemonState({ 'bash-1': { status: 'running', v: 10, t: 0, isBackgrounded: true } }), liveDetachedIds: ['bash-1'] }
     await sessionRunner.reconcilePendingBackgroundTasks(SID)
     expect(sessionRunner.hasWorkOutlivingTurn(SID)).toBe(true)
     expect(s.awaitsDaemonTasks).toBe(false)
+    expect(sessionRunner.seesOutlivingWorkOf(SID)).toBe(true)
     expect(results).toEqual([])
     // Answered once: later ticks never ask the attach question again.
     const before = asks()
@@ -147,11 +164,58 @@ describe('an attach adopts the detached work the daemon still runs', () => {
     await s.adoptDaemonWorkAfterAttach()
     expect(s.awaitsDaemonTasks).toBe(false)
     expect(s.workOutlivesTurn).toBe(false)
+    expect(s.outlivingWorkKnown).toBe(true)
+  })
+
+  it('a tick that gets the attach\'s answer reconciles with it: one round trip to the daemon', async () => {
+    let answer: Answer = { answered: false, state: null }
+    const { s, asks, stateAsks } = attachedSession(() => answer)
+    runnerSessions().set('attach-adopt-key', s)
+    await s.adoptDaemonWorkAfterAttach()
+    // A turn-gating task the stream left running, which the daemon saw end.
+    ;(s as unknown as Internals)._bgTasks.set('fg-1', { status: 'running' })
+    answer = { answered: true, state: daemonState({ 'fg-1': { status: 'completed', v: 20, t: 0 } }), liveDetachedIds: [] }
+    const before = asks()
+    await sessionRunner.reconcilePendingBackgroundTasks(SID)
+    expect(asks()).toBe(before + 1)
+    expect(stateAsks()).toBe(0)
+    expect((s as unknown as Internals)._bgTasks.get('fg-1')?.status).toBe('completed')
   })
 
   it('a fresh process clears the mark: this server then sees every line of it', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/providers/claude-code-session.ts'), 'utf8')
-    expect(src).toMatch(/this\._bgTasks\.clear\(\)\n\s*this\._adoptDaemonTasks = false/)
+    expect(src).toMatch(/this\._bgTasks\.clear\(\)\n\s*this\._adoptDaemonTasks = false\n\s*this\._daemonNamedNoIds = false/)
+  })
+})
+
+describe('a host-run session: the leader hears whether its host sees the outliving work', () => {
+  it('the host\'s live state says it, and the leader\'s proxy reads it (an older host says nothing: known, as before)', async () => {
+    const { liveStateOf } = await import('../../src/core/session-channel/host-live.js')
+    const { RemoteJudgedSession } = await import('../../src/providers/remote-judged-session.js')
+    const runner = { findSessionByClaudeId: () => ({}), outlivingWorkOf: () => [], seesOutlivingWorkOf: () => false }
+    const live = liveStateOf(runner as never, 'host-sid')
+    expect(live).toMatchObject({ outliving: [], outlivingKnown: false })
+    const proxy = new RemoteJudgedSession('host-sid', 'devbox', 'native')
+    proxy.noteLive(live!)
+    expect(proxy.outlivingWorkKnown).toBe(false)
+    proxy.noteLive({ outliving: [] })
+    expect(proxy.outlivingWorkKnown).toBe(true)
+  })
+})
+
+describe('one rule for the detached work the daemon counts and the ids it names', () => {
+  it('the snapshot\'s detachedBgCount is the number of ids detachedBgIdsOf names', () => {
+    const fold = initialFoldState()
+    fold.bgTasks = {
+      a: { terminal: false, isBackgrounded: true },
+      b: { terminal: true, isBackgrounded: true },
+      c: { terminal: false, isBackgrounded: true, endedPerLevel: true },
+      d: { terminal: false, isBackgrounded: false },
+    }
+    const snap = assembleSnapshot({ foldState: fold, pendingCtrl: null, dead: false, pid: 1, exitCode: null })
+    expect(detachedBgIdsOf(fold)).toEqual(['a'])
+    expect(snap.detachedBgCount).toBe(1)
+    expect(snap.gatingBgCount).toBe(1)
   })
 })
 
@@ -168,8 +232,9 @@ describe('the attach and the getState client are wired to it', () => {
 
   it('the daemon names its live detached work by id with the fold\'s own rule, and the client reads it only for a live CLI', () => {
     const daemon = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-session-state.ts'), 'utf8')
-    expect(daemon).toContain('detachedIds: detachedIdsOf(session.foldState)')
-    expect(daemon).toMatch(/t\.isBackgrounded && !t\.terminal && !t\.endedPerLevel/)
+    expect(daemon).toContain('detachedIds: detachedBgIdsOf(session.foldState)')
+    const fold = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-fold.ts'), 'utf8')
+    expect(fold).toContain('const detached = detachedBgIdsOf(s).length')
     const client = fs.readFileSync(path.join(ROOT, 'src/providers/remote-session-manager.ts'), 'utf8')
     expect(client).toMatch(/result\.snapshot\.cliState !== 'dead' && Array\.isArray\(result\.detachedIds\)/)
   })

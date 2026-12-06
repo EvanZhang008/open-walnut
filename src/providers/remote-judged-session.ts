@@ -71,6 +71,8 @@ export class RemoteJudgedSession {
   get teamActive(): boolean { return this.state.teamActive === true }
   get cronArmed(): boolean { return this.state.cronArmed === true }
   get outlivingWork(): string[] { return (this.state.outliving ?? []).map(String) }
+  /** The host's runner sees what outlives the turn (absent from an older host: taken as known, as before). */
+  get outlivingWorkKnown(): boolean { return this.state.outlivingKnown !== false }
   /** The runner's rule (claude-code-session.ts): a /loop alone is no work that outlives the turn. */
   get workOutlivesTurn(): boolean { return this.outlivingWork.some((s) => s !== 'loop') }
   get promptCache(): unknown { return this.state.promptCache }

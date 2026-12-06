@@ -82,6 +82,13 @@ export const SESSION_TASK_ROWS_CAP = 'session-task-rows-v1'
  */
 export const SESSION_LINE_ROWS_CAP = 'session-line-rows-v1'
 
+/**
+ * Capability a host's service names when it resumes its own rows that a reboot or a service restart
+ * killed (session-channel/host-resend.ts 'restart-recovery'). The leader then leaves those rows to it
+ * (sessions/restart-recovery-side.ts); without it the leader recovers them itself, as before.
+ */
+export const SESSION_RESTART_RECOVERY_CAP = 'session-restart-recovery-v1'
+
 type SwitchConfig = Pick<Config, 'experimental' | 'hosts' | 'hosts_run_sessions'>
 
 function forced(): boolean | null {

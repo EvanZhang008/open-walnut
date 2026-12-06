@@ -52,7 +52,7 @@ import { bus, EventNames } from './event-bus.js'
 import type { BusEvent } from './event-bus.js'
 import type { RestartLossCause, SessionRecord, SessionRestartLoss, StatusReason } from './types.js'
 import { heldBySwitch } from './sessions/switch-hold.js'
-import { judgedHereRecords } from './sessions/judge-of.js'
+import { hostRecoveryOf, recoveryJudgedElsewhere, whenHostRecoveryKnown } from './sessions/restart-recovery-side.js'
 import { judgedByHost, thisHostKey } from './sessions/session-row-owner.js'
 import type { SessionSnapshot } from '../providers/daemon-fold.js'
 import { isInfraSessionError } from './session-error-kind.js'
@@ -131,6 +131,8 @@ export class SessionAutoRecover {
   private readonly classifying = new Set<string>()
   /** Deaths waiting to learn whether their host is shutting down (sessions/shutdown-death.ts). */
   private readonly shutdownChecks = new Set<string>()
+  /** Losses of a host's rows waiting for that host's word on whether it recovers them (awaitHostVerdict). */
+  private readonly hostVerdictWaits = new Set<string>()
   private readonly queue = new Map<string, QueueItem>()
   private readonly inFlight = new Map<string, Set<string>>()
   private readonly hostNextStart = new Map<string, number>()
@@ -208,7 +210,9 @@ export class SessionAutoRecover {
     // One side recovers each session, the one that judges it (sessions/judge-of.ts): on the leader every
     // session but a host's, on a host that runs its sessions only its own rows. So a death both sides
     // hear (a host's row the channel copies to the leader) is never resumed twice.
-    if (judgedHereRecords([record]).length === 0) return { ok: false, reason: 'judged-elsewhere' }
+    // Across releases too (sessions/restart-recovery-side.ts): an older host's rows stay the leader's,
+    // and a host whose leader is older leaves its own rows to that leader.
+    if (recoveryJudgedElsewhere(record)) return { ok: false, reason: 'judged-elsewhere' }
     // A leader switch stopped it in the data home: resumed once the switch settles (sessions/switch-hold.ts).
     if (heldBySwitch(record)) return { ok: false, reason: 'leader-switch' }
     // This death was decided already (a runtime site re-reports it every tick).
@@ -237,6 +241,7 @@ export class SessionAutoRecover {
   noteLoss(record: SessionRecord, cause: RestartLossCause, before?: SessionRecord, opts: { requireInfra?: boolean; fallbackInFlight?: boolean } = {}): boolean {
     const verdict = this.wouldAttempt(record, opts)
     if (!verdict.ok) {
+      if (verdict.reason === 'judged-elsewhere' && this.awaitHostVerdict(record, () => this.noteLoss(record, cause, before, opts))) return true
       log.session.debug('restart recovery: not taken on', { sessionId: record.claudeSessionId, reason: verdict.reason })
       return false
     }
@@ -390,12 +395,17 @@ export class SessionAutoRecover {
       if (verdict.reason !== 'judged-elsewhere' || !judgedByHost(record) || thisHostKey() !== '') return false
       this.shutdownChecks.add(sid)
       void this.awaitHostWord(record, witness, checkMs)
+        .then((recheck) => {
+          this.shutdownChecks.delete(sid)
+          // Its host turned out to be an older one, which recovers nothing of its own: this leader
+          // checks the death itself, as it did before hosts recovered their rows.
+          if (recheck && !this.holdForShutdownCheck(recheck, witness, checkMs)) void this.handBackIfOpen(recheck).catch(() => undefined)
+        })
         .catch(async (err) => {
           log.session.warn('restart recovery: waiting for the host\'s word failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
           this.shutdownChecks.delete(sid)
           await this.handBackIfOpen(record).catch(() => undefined)
         })
-        .finally(() => this.shutdownChecks.delete(sid))
       return true
     }
     this.shutdownChecks.add(sid)
@@ -413,6 +423,32 @@ export class SessionAutoRecover {
   }
 
   /**
+   * On the leader, a loss of a host's row before that host's first report says whether it recovers
+   * its own rows (sessions/restart-recovery-side.ts): held, and decided again once the word comes
+   * (an older host: this leader recovers it; a newer one: the host does). With no word within the
+   * host-wait window it is handed back. Returns true when held.
+   */
+  private awaitHostVerdict(record: SessionRecord, again: () => void): boolean {
+    const sid = record.claudeSessionId
+    if (thisHostKey() !== '' || !judgedByHost(record) || hostRecoveryOf(record.host) !== 'unknown') return false
+    if (this.hostVerdictWaits.has(sid)) return true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const drop = whenHostRecoveryKnown(record.host!, () => {
+      this.hostVerdictWaits.delete(sid)
+      if (timer) this.deps.clearTimer(timer)
+      if (!this.stopped) again()
+    })
+    this.hostVerdictWaits.add(sid)
+    timer = this.deps.setTimer(() => {
+      drop()
+      this.hostVerdictWaits.delete(sid)
+      log.session.info('restart recovery: no word of the host on whether it recovers its rows, handed back', { sessionId: sid, host: record.host ?? null })
+      void this.deps.getSession(sid).then((rec) => rec && !isLive(rec) ? this.handBackIfOpen(rec) : undefined).catch(() => undefined)
+    }, this.cfg.ownerWaitMs)
+    return true
+  }
+
+  /**
    * On the leader, a death edge of a session its host judges: the host's own recovery checks it (a
    * clean shutdown of the host kills its CLIs before its service goes, and the host stamps each death
    * as a restart loss). Held while that word can still come: past the check window, its loss on this
@@ -424,7 +460,7 @@ export class SessionAutoRecover {
     record: SessionRecord,
     witness: (r: SessionRecord) => Promise<string | null>,
     checkMs: number,
-  ): Promise<void> {
+  ): Promise<SessionRecord | void> {
     const sid = record.claudeSessionId
     const start = this.deps.now()
     const nap = (ms: number) => new Promise<void>((resolve) => { this.deps.setTimer(resolve, ms) })
@@ -435,7 +471,9 @@ export class SessionAutoRecover {
       const rec = await this.deps.getSession(sid)
       if (!rec || rec.archived || isLive(rec)) return
       const loss = rec.restartLoss
-      if (loss && UNSETTLED_LOSS.has(loss.state) && lossClock(loss) >= start - checkMs - HOST_WORD_SLACK_MS) {
+      // Any loss stamped inside the window is the host's word, settled ones too (a host-run Main's
+      // settled loss is exempt from the hand-back there, and must stay so here).
+      if (loss && lossClock(loss) >= start - checkMs - HOST_WORD_SLACK_MS) {
         log.session.info('restart recovery: the host took its session\'s death on', { sessionId: sid, state: loss.state })
         return
       }
@@ -447,8 +485,10 @@ export class SessionAutoRecover {
       }
       // Back from an outage: its rows come over the channel first.
       if (wasDown) { wasDown = false; await nap(HOST_WORD_SLACK_MS); continue }
-      log.session.info('restart recovery: no word of the host on its session\'s death, handed back', { sessionId: sid, host: rec.host ?? null })
+      // An older host (its report came meanwhile): its leader checks the death (holdForShutdownCheck's caller).
+      if (hostRecoveryOf(rec.host) === 'old') return rec
       this.shutdownChecks.delete(sid)
+      log.session.info('restart recovery: no word of the host on its session\'s death, handed back', { sessionId: sid, host: rec.host ?? null })
       await this.handBackIfOpen(rec)
       return
     }
