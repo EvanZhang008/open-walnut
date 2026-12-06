@@ -129,7 +129,8 @@ registerSampleNote('wireTop', () => wireTextTop(5).map((r) => `${r.wire}:${r.lab
 
 registerMemoryHolder({
   name: 'wire-text.buckets',
-  budgetBytes: 4 * 1048576,
+  // MAX_LABELS a bucket and eleven buckets: about 4,400 entries at most, well under it.
+  budgetBytes: 1048576,
   read: () => {
     let entries = 0;
     for (const b of buckets) entries += b.by.size;
