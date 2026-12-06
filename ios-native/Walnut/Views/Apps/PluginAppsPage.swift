@@ -14,7 +14,10 @@ import Foundation
 /// (`walnut.deviceTokenUntil = never`), so the page never trades the phone's pairing for a
 /// browser sign-in. The script writes only on the paired server's own origin, the web view's
 /// store is non-persistent (nothing stays on disk), and the page may navigate only inside that
-/// origin: a link elsewhere opens in Safari.
+/// origin: a link elsewhere opens in Safari. On Walnut Connect (a port of this phone's own
+/// 127.0.0.1) the page keeps no `walnut_device` cookie: a cookie ignores ports, so any image
+/// pointed at another local port would carry the token to whatever app listens there (as
+/// HTMLFilePreview, which sets none there either).
 ///
 /// Pure, so unit tests pin each rule (PluginAppsPageTests).
 enum PluginAppsPage {
@@ -51,24 +54,56 @@ enum PluginAppsPage {
         guard let target else { return .cancel }
         if target.scheme == "about" { return .allow }
         if isSameOrigin(target, as: page) { return .allow }
-        // A real tap on a link elsewhere is the person's own move: Safari takes it. A script's
-        // redirect or a form post elsewhere never carries the page (and its token) away.
-        if linkActivated, let scheme = target.scheme?.lowercased(), scheme == "https" || scheme == "http" || scheme == "mailto" {
+        // A real tap on a link elsewhere is the person's own move: Safari (or Mail, Phone,
+        // Messages) takes it. A script's redirect or a form post elsewhere never carries the page
+        // (and its token) away.
+        if linkActivated, let scheme = target.scheme?.lowercased(), outsideSchemes.contains(scheme) {
             return .openOutside(target)
         }
         return .cancel
     }
 
+    static let outsideSchemes: Set<String> = ["https", "http", "mailto", "tel", "sms"]
+
+    /// An http(s) address: what a new window may open (an empty `window.open('')` is not one).
+    static func isWebURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "https" || scheme == "http"
+    }
+
+    /// Where an App's export is kept for the share sheet: a folder of its own in the app's temp
+    /// directory, under the App's own file name with any path taken off.
+    static func downloadDestination(suggestedFilename: String, root: URL = FileManager.default.temporaryDirectory) -> URL {
+        let name = (suggestedFilename as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let folder = root.appendingPathComponent("plugin-app-exports", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(name.isEmpty || name == "." || name == ".." ? "export" : name)
+    }
+
     /// The user script that signs the page in, or nil when there is nothing to sign in with.
-    static func signInScript(token: String?, origin: String) -> String? {
+    static func signInScript(token: String?, origin: String, keepsNoCookie: Bool = false) -> String? {
         guard let token, !token.isEmpty, let tokenLiteral = jsonString(token), let originLiteral = jsonString(origin) else { return nil }
+        let noCookie = keepsNoCookie ? """
+
+          var jar = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+          if (jar && jar.get && jar.set) {
+            Object.defineProperty(document, 'cookie', {
+              configurable: true,
+              get: function () { return jar.get.call(document); },
+              set: function (line) { if (/^\\s*walnut_device=/.test(String(line))) return; jar.set.call(document, line); }
+            });
+          }
+        """ : ""
         return """
         (function () {
           if (window.location.origin !== \(originLiteral)) return;
           try {
             window.localStorage.setItem('walnut.deviceToken', \(tokenLiteral));
             window.localStorage.setItem('walnut.deviceTokenUntil', 'never');
-          } catch (e) {}
+          } catch (e) {}\(noCookie)
         })();
         """
     }

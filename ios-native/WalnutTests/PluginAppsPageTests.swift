@@ -51,6 +51,38 @@ final class PluginAppsPageTests: XCTestCase {
         XCTAssertNil(PluginAppsPage.signInScript(token: "", origin: "http://127.0.0.1:1"))
     }
 
+    func testOnWalnutConnectThePageKeepsNoDeviceCookie() throws {
+        // A cookie ignores ports: on this phone's own 127.0.0.1 it would reach any local port.
+        let connect = try XCTUnwrap(PluginAppsPage.signInScript(token: "t", origin: "http://127.0.0.1:52011", keepsNoCookie: true))
+        XCTAssertTrue(connect.contains("walnut_device="))
+        XCTAssertTrue(connect.contains("Object.defineProperty(document, 'cookie'"))
+        let lan = try XCTUnwrap(PluginAppsPage.signInScript(token: "t", origin: "http://192.168.1.20:3456"))
+        XCTAssertFalse(lan.contains("defineProperty"))
+    }
+
+    func testPhoneSchemesAndNewWindows() {
+        let page = URL(string: "http://192.168.1.20:3456/popout?view=phone-apps")!
+        let call = URL(string: "tel:+15550100")!
+        XCTAssertEqual(PluginAppsPage.navigation(to: call, from: page, linkActivated: true), .openOutside(call))
+        XCTAssertEqual(PluginAppsPage.navigation(to: URL(string: "blob:http://192.168.1.20:3456/abc"), from: page, linkActivated: true), .cancel)
+        // window.open('') is no page to open: it would only blank the App.
+        XCTAssertFalse(PluginAppsPage.isWebURL(URL(string: "about:blank")!))
+        XCTAssertTrue(PluginAppsPage.isWebURL(URL(string: "https://example.com/")!))
+    }
+
+    func testAnExportKeepsItsNameAndNoPath() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = PluginAppsPage.downloadDestination(suggestedFilename: "Drawing 2026-12-06.png", root: root)
+        XCTAssertEqual(a.lastPathComponent, "Drawing 2026-12-06.png")
+        XCTAssertTrue(a.path.hasPrefix(root.path))
+        let b = PluginAppsPage.downloadDestination(suggestedFilename: "../../etc/passwd", root: root)
+        XCTAssertEqual(b.lastPathComponent, "passwd")
+        XCTAssertTrue(b.standardizedFileURL.path.hasPrefix(root.path))
+        XCTAssertNotEqual(a.deletingLastPathComponent(), b.deletingLastPathComponent())
+        XCTAssertEqual(PluginAppsPage.downloadDestination(suggestedFilename: "  ", root: root).lastPathComponent, "export")
+    }
+
     func testBarTitleDropsTheConsoleSuffix() {
         XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Drawing · Walnut"), "Drawing")
         XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Apps · Walnut"), "Apps")

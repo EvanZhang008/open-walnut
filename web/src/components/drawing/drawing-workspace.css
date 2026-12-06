@@ -399,12 +399,19 @@
    `phone`); a full screen workspace is fixed, so it holds the drawer too. */
 .drawing-workspace[data-files-drawer="true"] { position: relative; }
 .drawing-workspace[data-files-drawer="true"][data-fullscreen="true"] { position: fixed; }
+/* A tap beside the open drawer shuts it, as a phone's drawers do. */
+.drawing-workspace-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-sheet);
+  background: var(--overlay-bg);
+}
 .drawing-workspace[data-files-drawer="true"] .drawing-workspace-files {
   position: absolute;
   inset: 0 auto 0 0;
-  z-index: 20;
+  z-index: var(--z-sheet);
   width: min(300px, 86%);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+  box-shadow: var(--shadow-md);
 }
 
 @media (max-width: 640px) {

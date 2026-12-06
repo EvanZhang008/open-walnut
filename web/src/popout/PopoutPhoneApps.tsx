@@ -15,6 +15,7 @@ import { useAppCatalog } from '@/apps/hooks';
 import { useWebPluginRuntime } from '@/plugins/runtime-store';
 import { AppGlyph } from '@/components/apps-page/app-bits';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { phoneAppRows } from './phone-apps-model';
 import './popout-phone-apps.css';
 
@@ -25,7 +26,6 @@ export function PopoutPhoneApps() {
   useEffect(() => { document.title = 'Apps · Walnut'; }, []);
 
   const rows = phoneAppRows(catalog.all);
-  const byKey = new Map(catalog.all.map((app) => [app.key, app]));
   const loading = !runtime.ready || runtime.loading || catalog.loadingWebviews;
 
   if (rows.length === 0) {
@@ -44,21 +44,20 @@ export function PopoutPhoneApps() {
     <main className="phone-apps" data-testid="phone-apps">
       <ul className="phone-apps-list" aria-label="Plugin apps">
         {rows.map((row) => {
-          const app = byKey.get(row.key);
           return (
             <li key={row.key}>
               <button
                 type="button"
-                className="phone-apps-row"
+                className="btn btn-block btn-ghost phone-apps-row"
                 data-testid={`phone-apps-row-${row.key}`}
                 onClick={() => navigate(row.to)}
               >
-                <span className="phone-apps-tile" aria-hidden="true">{app ? <AppGlyph app={app} size={20} /> : null}</span>
+                <span className="phone-apps-tile" aria-hidden="true"><AppGlyph app={row.app} size={20} /></span>
                 <span className="phone-apps-text">
                   <span className="phone-apps-title">{row.title}</span>
                   {row.pluginName ? <span className="phone-apps-plugin">{row.pluginName}</span> : null}
                 </span>
-                <svg className="phone-apps-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                <span className="phone-apps-chevron" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
               </button>
             </li>
           );

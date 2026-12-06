@@ -486,8 +486,9 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   };
 
   const openFile = async (path: string) => {
-    if (phone) setDrawerOpen(false);
-    if (snap?.path === path || !(await canLeave())) return;
+    if (snap?.path === path) { setDrawerOpen(false); return; }
+    if (!(await canLeave())) return;
+    setDrawerOpen(false);
     // The composer's Draw keeps its draft's controller: it switches the draft to that file.
     setSource(sketchKey ? { kind: 'sketch', key: sketchKey, open: path } : { kind: 'file', path });
   };
@@ -495,11 +496,11 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   /** A new sketch: its file is made in this place with its first content (no empty files). */
   const createNew = async () => {
     if (busy) return;
-    if (phone) setDrawerOpen(false);
     setBusy('new');
     setNotice(null);
     try {
       if (!(await canLeave()) || !mounted.current) return;
+      setDrawerOpen(false);
       setSource({ kind: 'sketch', key: newKey, fresh: Date.now() });
     } finally {
       if (mounted.current) setBusy(null);
@@ -709,6 +710,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
       data-fullscreen={fullScreen ? 'true' : 'false'} onKeyDownCapture={onKeyDownCapture} onKeyDown={onKeyDown}
       data-drawing-path={currentPath ?? undefined} data-drawing-revision={snap?.revision ?? undefined} data-save-state={state ?? 'none'}>
       {lost && <span hidden data-walnut-unsaved="A drawing that is not saved" />}
+      {phone && filesShown && <div className="drawing-workspace-drawer-scrim" aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       {filesShown && (
         <aside className="drawing-workspace-files" aria-label="Drawings">
           <div className="drawing-workspace-files-head">

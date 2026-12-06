@@ -60,7 +60,9 @@ test('a plugin App opens and works from the phone launcher', async ({ browser, r
   });
   await page.route(/esm\.sh|unpkg\.com|jsdelivr\.net/, (route) => route.abort());
 
-  // The phone loads the launcher's address, as the web view does: there is no page before it.
+  // The phone loads the launcher's address, as the web view does: there is no page before it, so
+  // no click can lead here. (These requests come from loopback, which the server trusts without a
+  // token; the real-server iOS UI test proves the phone's token on a network address.)
   await page.evaluate((url) => { location.href = url; }, `${fixture.base()}/popout?view=phone-apps`);
   const row = page.getByTestId('phone-apps-row-walnut-drawing:main');
   await expect(row).toBeVisible({ timeout: 90_000 });
@@ -117,6 +119,11 @@ test('a plugin App opens and works from the phone launcher', async ({ browser, r
   expect((await canvas.boundingBox())!.width).toBeGreaterThan(380);
   await shot(page, '3b-drawer');
   await drawer.locator('.drawing-workspace-file').first().tap();
+  await expect(drawer).toHaveCount(0);
+  // A tap beside the open drawer shuts it too.
+  await page.getByRole('button', { name: 'Show drawings list' }).tap();
+  await expect(drawer).toBeVisible();
+  await page.mouse.click(370, 400);
   await expect(drawer).toHaveCount(0);
 
   // Back (the phone's Back is the page's own history) returns to the list; the App opens again.
