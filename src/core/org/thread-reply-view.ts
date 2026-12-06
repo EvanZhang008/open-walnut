@@ -43,11 +43,11 @@ export function cardStreamIn(flags: ExperimentalFlags | undefined): boolean {
 export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
   /** The words, whole. */
   text: string;
-  /** Read from an answer under his message (no newer description is stored), and which exchange. */
+  /** Read from an answer under his message (no newer description is stored), or the node's words the stored one is: which exchange. */
   exchange?: ThreadExchange<M>;
   /** When its words were written: the answer's time, or the stored description's (summaryAt). */
   at?: string;
-  /** The words are the stored description (with `exchange`: the answer it is, summaryHost). */
+  /** The words are the stored description (with `exchange`: the answer or the first post it is, summaryHost). */
   stored?: true;
 }
 
@@ -95,15 +95,16 @@ export function replyKeyOf(reply: string | undefined): string {
 }
 
 /**
- * Some answer there was written with the summary (within HOST_MS of its time): only then can it have a
- * host (summaryHost), so a reader asks this before it builds the exchanges (review round 1 of
- * 2026-12-06, M6: the list read). Pure.
+ * Some words of the node there (an answer, or its first post) were written with the summary (within
+ * HOST_MS of its time): only then can it have a host (summaryHost), so a reader asks this before it
+ * builds the exchanges (review round 1 of 2026-12-06, M6: the list read). Pure.
  */
-export function mayHaveHost(t: Described & HostTimes & { messages: ReadonlyArray<{ answer?: { at: string } }> }): boolean {
+export function mayHaveHost(t: Described & HostTimes & { messages: ReadonlyArray<{ answer?: { at: string } }>; opener?: { at: string } }): boolean {
   const at = t.reply?.trim() ? summaryAt({ reply: t.reply, replyAt: t.replyAt, updatedAt: t.updatedAt ?? '', by: t.by }) : undefined;
   if (!at) return false;
   const when = Date.parse(at);
-  return t.messages.some((m) => !!m.answer && Math.abs(Date.parse(m.answer.at) - when) <= HOST_MS);
+  const near = (w: string) => Math.abs(Date.parse(w) - when) <= HOST_MS;
+  return (!!t.opener && near(t.opener.at)) || t.messages.some((m) => !!m.answer && near(m.answer.at));
 }
 
 /** The summary's own times, for whether an answer was written with it (summaryHost). */
@@ -180,28 +181,33 @@ export function replyWithNote(t: Described): string {
 }
 
 /**
- * The exchange whose answer the stored description is (answerIsDescription: the same words, or the
- * part of a reply the answer holds whole), the newest such, under ANY message of his (answers are not
- * filed in the order of his messages: 2026-12-05, a summary that was the answer of the second of three
- * exchanges was drawn and counted as an update of its own). One reply is one thing: every reader that
- * draws, counts or reads the summary beside the answers asks this, never its own compare
- * (tests/core/org/summary-host-readers-guard.test.ts). `shared`: answers of one reply shared with
- * another thread are left out (a part the description is still counts: `sharedToo`). Pure.
+ * The exchange whose words the stored description is, the newest such: an answer under ANY message of
+ * his (answerIsDescription: the same words, or the part of a reply the answer holds whole; answers are
+ * not filed in the order of his messages: 2026-12-05, a summary that was the answer of the second of
+ * three exchanges was drawn and counted as an update of its own), or the node's first post (the
+ * opener, the same words: 2026-12-06, a decision card drew its first post and its question, one text,
+ * as two boxes). One reply is one thing: every reader that draws, counts or reads the summary beside
+ * the node's words asks this, never its own compare (tests/core/org/summary-host-readers-guard.test.ts).
+ * `shared`: answers of one reply shared with another thread are left out (a part the description is
+ * still counts: `sharedToo`). Pure.
  */
 export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false): ThreadExchange<M> | undefined {
   const { head: stored } = splitEarlier(descriptionOf(t)?.trim() ?? '');
-  // Written at the same time as the answer it is (one reply filed twice: on his data within 0 s, every
-  // one); an older answer that says the same words is another reply (review round 1 of 2026-12-06, M5:
-  // a "Done." he read before never reads a newer "Done.").
+  // Written at the same time as the words it is (one reply filed twice, or a first post and its
+  // summary: on his data within 0 s, every one); older words that say the same are another reply
+  // (review round 1 of 2026-12-06, M5: a "Done." he read before never reads a newer "Done.").
   const at = summaryAt({ reply: t.reply, replyAt: t.replyAt, updatedAt: t.updatedAt ?? '', by: t.by });
   if (!stored || !at) return undefined;
   const when = Date.parse(at);
   const isReply = t.replyIs === 'reply';
   for (let i = exchanges.length - 1; i >= 0; i--) {
     const x = exchanges[i]!;
-    if (!x.answer?.text.trim() || (!sharedToo && x.messages.some((m) => shared.has(m.id)))) continue;
-    if (!(Math.abs(Date.parse(x.answer.at) - when) <= HOST_MS)) continue;
-    if (answerIsDescription(x.answer.text, stored, isReply)) return x;
+    // The node's words there: the answer, or the first post (no message of his, never shared).
+    const said = x.answer ?? x.opener;
+    if (!said?.text.trim() || (!sharedToo && x.messages.some((m) => shared.has(m.id)))) continue;
+    if (!(Math.abs(Date.parse(said.at) - when) <= HOST_MS)) continue;
+    // A first post is no reply's part: only its very words are the description.
+    if (answerIsDescription(said.text, stored, isReply && !x.opener)) return x;
   }
   return undefined;
 }
@@ -209,8 +215,8 @@ export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply
 /**
  * The description: the newest answer under a message of his (never one reply shared with another
  * thread, `shared`) when no stored description is newer than it, else the stored one; undefined
- * when neither holds words. A stored description that is an answer there (summaryHost, any exchange)
- * is that answer's: its exchange goes with it, so no reader draws it beside that answer. A stored
+ * when neither holds words. A stored description that is the node's words there (summaryHost: an
+ * answer, or the first post) is those words: its exchange goes with it, so no reader draws it beside them. A stored
  * part of a reply (`replyIs`) wins over the newer answer it is a part of, whatever the two times say:
  * of a reply in two parts where only one thread holds his message, that thread shows its own part,
  * not both. `storedAt`: when the stored one was written (thread-reply-standing.ts summaryAt). Pure.
@@ -225,7 +231,7 @@ export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, '
   }
   if (!stored) return undefined;
   const host = summaryHost(t, exchanges, shared);
-  return { text: stored, stored: true, ...(host ? { exchange: host } : {}), ...(storedAt ? { at: storedAt } : host ? { at: host.answer!.at } : {}) };
+  return { text: stored, stored: true, ...(host ? { exchange: host } : {}), ...(storedAt ? { at: storedAt } : host ? { at: (host.answer ?? host.opener)!.at } : {}) };
 }
 
 /**

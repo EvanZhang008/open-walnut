@@ -164,6 +164,8 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     }
     if (e.kind === 'opener') {
       drawn.add('opener');
+      // On a card waiting on his decision, a first post that is its question (the description, `described`) is the decision box.
+      if (x.decision && !decision && e.described) { decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: e.text, at: e.at, ack: null, entry: e }; continue; }
       open.push({ key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: e.text, at: e.at, entry: e, ...(e.exchange ? { exchange: e.exchange } : {}), ack: x.closed ? null : { id: 'opener', at: e.at } });
       continue;
     }

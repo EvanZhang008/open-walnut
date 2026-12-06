@@ -479,7 +479,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     // The result this part replaced, while he has not seen it: one earlier note under the reply (reply-earlier.ts).
     const note = earlierNoteOf(t);
     const earlier = note && summaryUnread(t) ? note : undefined;
-    // A stored description that is an answer there names that answer (summaryHost): one thing, drawn once.
+    // A stored description that is the node's words there (summaryHost: an answer, or the first post) names them: one thing, drawn once.
     summary = { text: described.text, by: 'node', whole: true, ...at, ...(described.exchange ? { exchange: described.exchange } : {}), ...(earlier ? { earlier } : {}), ...(summaryBehindHim(t) ? { stale: true } : {}) };
   }
   // Without the reply option the summary is drawn with its earlier note inside it, as stored (a client's read sends the note apart: drawnSummary).
@@ -502,7 +502,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   const describedAt = summaryAt(t);
   const entries = cardEntriesOf({
     exchanges, shared, description: descriptionOf(t)?.trim() ?? '', ...(describedAt ? { describedAt } : {}), host: summaryHost(t, exchanges, shared, true) ?? null,
-    isReply: t.replyIs === 'reply', descriptionUnread: unreadNow, ...(note ? { earlier: note } : {}),
+    descriptionUnread: unreadNow, ...(note ? { earlier: note } : {}),
   });
   const asks = waiting.filter((x) => !!x.answer || x.messages.some(asksAnswer));
   return { summary, unread, waiting, entries, asks };

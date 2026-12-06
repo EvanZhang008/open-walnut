@@ -16,7 +16,7 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { answerForHim, cardView, exchangesOf, isInterim, unreadReplyOf, type CardEntry, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, isInterim, summaryAt, unreadReplyOf, type CardEntry, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -105,7 +105,7 @@ export type NodeEntriesRead = NonNullable<ViewThread['entriesRead']>;
  * The node's own entries in `seen`, each read on its own (a boxed card's box Acknowledge names one
  * alone, threads_card_boxes): read as of its own time when the card draws it now at the time he saw,
  * else refused (`thread_changed` when it was rewritten since, `already_read` when it is not on the
- * card). Pure.
+ * card). "description" on a card whose summary is its first post reads that post. Pure.
  */
 export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared: ReadonlySet<string> = NONE): { read: NodeEntriesRead; refused: Array<{ id: string; code: AckRefusal; message: string }> } {
   const where = t.id ? ` in thread ${t.id}` : '';
@@ -117,6 +117,10 @@ export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: s
     const kind = s.id as 'opener' | 'description';
     // The description an answer drawn after it replaced (an entry's `previous`): his box of it reads it.
     const e = entries.find((x) => x.kind === kind) ?? (kind === 'description' ? previousEntryOf(entries, s.at) : undefined);
+    // The summary that IS the first post (summaryHost) has no box of its own; a client of before that
+    // rule drew one: its press on it, as of the summary's time, reads that post (and so the summary).
+    const post = !e && kind === 'description' && s.at !== undefined && s.at === summaryAt(t) ? entries.find((x) => x.kind === 'opener' && x.described) : undefined;
+    if (post) { read.opener = post.at; continue; }
     if (!e) { refused.push({ id: s.id, code: 'already_read', message: `The ${kind}${where} is not on his card now (read already, or gone): nothing is left to acknowledge on it.` }); continue; }
     if (s.at !== e.at) { refused.push({ id: s.id, code: 'thread_changed', message: `The ${kind}${where} changed after he saw it (${s.at ? `he saw the one of ${s.at}` : 'his click named no time'}, it is now the one of ${e.at}): it stays on his card for him to read.` }); continue; }
     read[kind] = e.kind === kind ? e.at : e.previous!.at;

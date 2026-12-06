@@ -1,0 +1,309 @@
+{
+  "about": "One card never draws the same words in two open boxes (tests/web/thread-same-words.test.ts). Invented bakery data. host: 'opener', the id of his first message of the exchange the summary is, or null. afterAck: the card after his Acknowledge of every open box (thread-answer-ack.ts ackAnswersOn). olderAck: presses a client of before the first-post rule sends (its own summary box). Server and web only: the phone draws the first post and the summary apart today (its own fixture until it reads the post as a host).",
+  "now": "2026-12-05T21:30:00.000Z",
+  "cases": [
+    {
+      "name": "a decision card whose first post is its question, written together: one box, the decision",
+      "thread": {
+        "id": "th-0000000d0001",
+        "title": "Oven order",
+        "state": "needs",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-05T20:00:00.030Z",
+        "by": "task:bakery",
+        "opener": {
+          "text": "Order the second oven now, or wait for the spring price list?",
+          "at": "2026-12-05T20:00:00.000Z"
+        },
+        "reply": "Order the second oven now, or wait for the spring price list?",
+        "replyAt": "2026-12-05T20:00:00.000Z",
+        "options": [
+          {
+            "label": "Order now"
+          },
+          {
+            "label": "Wait"
+          }
+        ],
+        "messages": []
+      },
+      "expected": {
+        "host": "opener",
+        "summaryUnread": true,
+        "entries": [
+          {
+            "kind": "opener",
+            "key": "opener",
+            "described": true
+          }
+        ],
+        "boxes": {
+          "decision": true,
+          "open": []
+        }
+      }
+    },
+    {
+      "name": "an answered card whose first post is its summary, unread: one box, its Acknowledge reads both",
+      "thread": {
+        "id": "th-0000000d0002",
+        "title": "Flour delivery",
+        "state": "answered",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-05T20:00:00.030Z",
+        "by": "task:bakery",
+        "opener": {
+          "text": "The flour comes on Tuesday mornings from now on.",
+          "at": "2026-12-05T20:00:00.000Z"
+        },
+        "reply": "The flour comes on Tuesday mornings from now on.",
+        "replyAt": "2026-12-05T20:00:00.020Z",
+        "messages": []
+      },
+      "expected": {
+        "host": "opener",
+        "summaryUnread": true,
+        "entries": [
+          {
+            "kind": "opener",
+            "key": "opener",
+            "described": true
+          }
+        ],
+        "boxes": {
+          "decision": false,
+          "open": [
+            "opener"
+          ]
+        }
+      },
+      "afterAck": {
+        "listed": false,
+        "summaryUnread": false,
+        "entries": [],
+        "open": []
+      },
+      "olderAck": [
+        {
+          "name": "an older client presses the summary box it draws apart: it reads the first post, the card leaves",
+          "seen": [
+            {
+              "id": "description",
+              "at": "2026-12-05T20:00:00.020Z"
+            }
+          ],
+          "ok": true,
+          "last": true,
+          "skipped": [],
+          "after": {
+            "listed": false,
+            "summaryUnread": false,
+            "entries": []
+          }
+        },
+        {
+          "name": "the same press with a time the summary never had: refused as before",
+          "seen": [
+            {
+              "id": "description",
+              "at": "2026-12-05T19:00:00.000Z"
+            }
+          ],
+          "ok": false,
+          "code": "already_read"
+        }
+      ]
+    },
+    {
+      "name": "the first post he read on its own box, its summary the same words written with it: nothing left",
+      "thread": {
+        "id": "th-0000000d0003",
+        "title": "Flour delivery",
+        "state": "answered",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-05T20:00:00.030Z",
+        "by": "task:bakery",
+        "opener": {
+          "text": "The flour comes on Tuesday mornings from now on.",
+          "at": "2026-12-05T20:00:00.000Z"
+        },
+        "reply": "The flour comes on Tuesday mornings from now on.",
+        "replyAt": "2026-12-05T20:00:00.020Z",
+        "entriesRead": {
+          "opener": "2026-12-05T20:00:00.000Z"
+        },
+        "messages": []
+      },
+      "expected": {
+        "host": "opener",
+        "summaryUnread": false,
+        "entries": [],
+        "boxes": {
+          "decision": false,
+          "open": []
+        }
+      }
+    },
+    {
+      "name": "a summary written hours after a first post he read, in the same words: news of its own, one box",
+      "thread": {
+        "id": "th-0000000d0004",
+        "title": "Flour delivery",
+        "state": "answered",
+        "createdAt": "2026-12-05T14:00:00.000Z",
+        "updatedAt": "2026-12-05T20:00:00.000Z",
+        "by": "task:bakery",
+        "opener": {
+          "text": "Done.",
+          "at": "2026-12-05T14:00:00.000Z"
+        },
+        "reply": "Done.",
+        "replyAt": "2026-12-05T20:00:00.000Z",
+        "entriesRead": {
+          "opener": "2026-12-05T14:00:00.000Z"
+        },
+        "messages": []
+      },
+      "expected": {
+        "host": null,
+        "summaryUnread": true,
+        "entries": [
+          {
+            "kind": "description",
+            "key": "description",
+            "described": true
+          }
+        ],
+        "boxes": {
+          "decision": false,
+          "open": [
+            "update"
+          ]
+        }
+      },
+      "afterAck": {
+        "listed": false,
+        "summaryUnread": false,
+        "entries": [],
+        "open": []
+      }
+    },
+    {
+      "name": "a first post and a summary of other words, written together: two boxes, each its own words",
+      "thread": {
+        "id": "th-0000000d0005",
+        "title": "Rye starter",
+        "state": "answered",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-05T20:00:00.030Z",
+        "by": "task:bakery",
+        "opener": {
+          "text": "The rye starter needs feeding twice a day this week.",
+          "at": "2026-12-05T20:00:00.000Z"
+        },
+        "reply": "Feeding is on the board by the proofing shelf.",
+        "replyAt": "2026-12-05T20:00:00.020Z",
+        "messages": []
+      },
+      "expected": {
+        "host": null,
+        "summaryUnread": true,
+        "entries": [
+          {
+            "kind": "opener",
+            "key": "opener"
+          },
+          {
+            "kind": "description",
+            "key": "description",
+            "described": true
+          }
+        ],
+        "boxes": {
+          "decision": false,
+          "open": [
+            "opener",
+            "update"
+          ]
+        }
+      },
+      "afterAck": {
+        "listed": false,
+        "summaryUnread": false,
+        "entries": [],
+        "open": []
+      },
+      "olderAck": [
+        {
+          "name": "a summary of its own words beside the first post: its press reads only it, as before",
+          "seen": [
+            {
+              "id": "description",
+              "at": "2026-12-05T20:00:00.020Z"
+            }
+          ],
+          "ok": true,
+          "last": false,
+          "skipped": [],
+          "after": {
+            "listed": true,
+            "summaryUnread": false,
+            "entries": [
+              "opener"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an answer under his message is the summary, written with it: one box, as before",
+      "thread": {
+        "id": "th-0000000d0006",
+        "title": "Bread tins",
+        "state": "answered",
+        "createdAt": "2026-12-05T20:00:00.000Z",
+        "updatedAt": "2026-12-05T20:05:00.030Z",
+        "by": "task:bakery",
+        "reply": "Twelve new tins are on the shelf.",
+        "replyAt": "2026-12-05T20:05:00.020Z",
+        "replyIs": "reply",
+        "messages": [
+          {
+            "id": "tm-0000000d0061",
+            "at": "2026-12-05T20:01:00.000Z",
+            "text": "did the tins arrive?",
+            "via": "chat",
+            "readsNothing": true,
+            "answer": {
+              "text": "Twelve new tins are on the shelf.",
+              "at": "2026-12-05T20:05:00.000Z",
+              "part": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "host": "tm-0000000d0061",
+        "summaryUnread": true,
+        "entries": [
+          {
+            "kind": "exchange",
+            "key": "tm-0000000d0061"
+          }
+        ],
+        "boxes": {
+          "decision": false,
+          "open": [
+            "answer"
+          ]
+        }
+      },
+      "afterAck": {
+        "listed": false,
+        "summaryUnread": false,
+        "entries": [],
+        "open": []
+      }
+    }
+  ]
+}

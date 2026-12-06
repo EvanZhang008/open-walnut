@@ -31,7 +31,7 @@ function files(dir: string): string[] {
 const COMPARES: Record<string, [number, string]> = {
   'src/core/org/thread-reply-view.ts': [2, 'summaryHost itself; replyDescription: whether the newest answer holds the stored part'],
   'src/core/org/thread-view.ts': [1, 'cardView: an unread answer in the description\'s words is the description, drawn once'],
-  'src/core/org/thread-card-entries.ts': [2, 'the host when no caller hands one in (cardView hands summaryHost\'s); the earlier note, which is no summary'],
+  'src/core/org/thread-card-entries.ts': [1, 'the earlier note, which is no summary (the host is always handed in: cardView\'s summaryHost)'],
   'web/src/components/org/thread-exchange.tsx': [1, 'the conversation marks the answer the description is, on the card without the reply option'],
 }
 

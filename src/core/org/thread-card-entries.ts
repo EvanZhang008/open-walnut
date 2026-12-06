@@ -10,8 +10,9 @@
  *    not reacted to. When the thread's stored description is that answer (the same words, or the
  *    part of a reply the answer holds whole: the reply as filed before parts were filed under his
  *    messages) the entry is that exchange, with the description's words: never a block of its own;
- *  - the node's first post (the opener), while unread;
- *  - the stored description, while unread, when it is no exchange's answer (a summary a
+ *  - the node's first post (the opener), while unread. When the description is that post (the same
+ *    words, written with it: summaryHost) the entry is the post, `described`: never a block of its own;
+ *  - the stored description, while unread, when it is none of the node's words there (a summary a
  *    thread_update wrote) and is newer than every answer drawn: a node entry at the time it was
  *    written, the node's news. One OLDER than the newest answer drawn is what the card said before
  *    that answer: it goes with the newest answer as its previous summary (`previous`), folded under
@@ -42,7 +43,7 @@ export interface CardEntry<M extends ViewMessage = ViewMessage> {
   text: string;
   /** When those words were written. */
   at: string;
-  /** The words are the stored description (written by the summary's writer), not the answer as filed. */
+  /** The words are the stored description (written by the summary's writer), not the answer as filed; on the opener, the post the description is. */
   described?: true;
   /** The result the description replaced while he had not seen it (thread-reply-view.ts earlierNoteOf), when no entry holds it. */
   earlier?: string;
@@ -60,14 +61,12 @@ export interface EntriesInput<M extends ViewMessage> {
   description: string;
   /** When it was written (thread-reply-standing.ts summaryAt). */
   describedAt?: string;
-  /** It is a reply's part (OrgThread.replyIs). */
-  isReply: boolean;
   /** He has not read it (thread-view.ts summaryUnread). */
   descriptionUnread: boolean;
   /** The earlier note the description keeps, while unread (cardView's summary.earlier). */
   earlier?: string;
-  /** The exchange whose answer the description is (thread-reply-view.ts summaryHost, the one rule); left out, found here the same way. */
-  host?: ThreadExchange<M> | null;
+  /** The exchange whose words the description is, an answer or the first post (thread-reply-view.ts summaryHost, the one rule); null when none. */
+  host: ThreadExchange<M> | null;
 }
 
 /**
@@ -81,15 +80,16 @@ export { heldOpen, isInterim } from './thread-answer-facts.js';
 
 /** The card's unread entries, oldest first. Pure. */
 export function cardEntriesOf<M extends ViewMessage>(x: EntriesInput<M>): CardEntry<M>[] {
-  const { exchanges, shared, isReply } = x;
+  const { exchanges, shared } = x;
   // A note the older writers left inside the description is its earlier note, never its words.
   const { head: description, note: inlineNote } = splitEarlier(x.description);
-  // The exchange whose answer the description is: the newest one, under any message of his (summaryHost).
-  const host = x.host !== undefined ? x.host ?? undefined : description ? [...exchanges].reverse().find((e) => !!e.answer && answerIsDescription(e.answer.text, description, isReply)) : undefined;
+  // The exchange whose words the description is, as the caller's summaryHost found it.
+  const host = x.host ?? undefined;
   const out: CardEntry<M>[] = [];
   for (const e of exchanges) {
     if (e.known || !(e.answer || e.opener) || isInterim(e)) continue;
-    if (e.opener) { out.push({ key: 'opener', kind: 'opener', exchange: e, text: e.opener.text, at: e.opener.at }); continue; }
+    // A first post the description is (summaryHost): its words are the description's, drawn once, here.
+    if (e.opener) { out.push({ key: 'opener', kind: 'opener', exchange: e, text: e.opener.text, at: e.opener.at, ...(e === host ? { described: true as const } : {}) }); continue; }
     const answer = e.answer!;
     const isHost = e === host;
     // A whole reply that spoke for another thread too: never this card's words, unless the description is its part.
