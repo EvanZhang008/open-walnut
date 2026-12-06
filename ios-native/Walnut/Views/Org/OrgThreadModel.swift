@@ -383,10 +383,11 @@ enum OrgThreadModel {
         return .working
     }
 
-    /// The groups his Threads always draw open, in order, each under its head with its count (the
-    /// web's FOR_HIM_GROUPS). Every other group folds under them to its name and count until he
-    /// taps it (`OrgThreadRevealModel.Fold`), with no row of tabs or chips (2026-11-21, the user:
-    /// "Needs you first, then Done, and the rest auto collapsed").
+    /// The groups his Threads draw first and open at first, in order, each under its head with its
+    /// count (the web's FOR_HIM_GROUPS). Every other group folds under them to its name and count
+    /// until he taps it (`OrgThreadRevealModel.Fold`), with no row of tabs or chips (2026-11-21, the
+    /// user: "Needs you first, then Done, and the rest auto collapsed"); since 2026-12-06 these two
+    /// fold too, on his tap (`OrgThreadGroupFolds`).
     static let openGroups: [Group] = [.needs, .read]
 
     /// The open cards drawn under `g`, keeping their own order: Needs you's, then the rest under

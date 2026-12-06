@@ -22,15 +22,15 @@ struct OrgThreadsView: View {
     var nodeShown: Int? = nil
     /// Where each card sits on screen, for the Threads only page's flights (`ThreadsOnlyPlaces`).
     var flightPlaces: ThreadsOnlyPlaces? = nil
-    /// Threads only: his messages Walnut has not filed yet, drawn first in Pending triage.
+    /// Threads only: his messages Walnut has not filed yet, drawn first in Pending triage (the page's last group).
     var pending: [ThreadsOnlySend] = []
-    /// Threads only: the folds he opens are kept under this key (one per task), closed at first
-    /// (2026-12-01, the user: "they should be independt, also the same status shoudl be remmebeded
-    /// next time I open same layout"). Nil: every fold folded again next time, as before.
+    /// Threads only: his taps on group heads are kept under this key (one per task) (2026-12-01, the
+    /// user: "they should be independt, also the same status shoudl be remmebeded next time I open
+    /// same layout"). Nil: kept per node (`keptKey`).
     var foldMemoryKey: String? = nil
     /// Cards lit for a moment where they are (his message landed in a thread he had), no scroll.
     var lit: Set<String> = []
-    /// Each new time brings the list's top into view (where Pending triage is).
+    /// Each new time (his send) opens Pending triage for the visit and brings it into view.
     var topAt: Date? = nil
 
     private var focusThreadId: String? { activeFocus?.threadId }
@@ -41,22 +41,33 @@ struct OrgThreadsView: View {
         [focus, ownFocus].compactMap { $0 }.max { $0.at < $1.at }
     }
 
-    /// The folds he opened while on this page, per node ("<node>/<fold>"). Plain view state, never
-    /// kept: coming back shows every fold folded again, Needs you and Done open above them, as the
-    /// web does (2026-11-21, the user: "the rest are auto collapsed", and folded again next time).
+    /// The groups opened for this visit only, per node ("<node>/<group>"): a card brought into view
+    /// (a push, an approval, a parent line, his send) opens its group without touching his choice.
     @State private var openFolds: Set<String> = []
-    /// The folds kept for `foldMemoryKey` (his own taps only; a reveal opens one for this visit).
-    @State private var keptFolds: Set<String> = []
+    /// His own taps on group heads, kept per node (`OrgThreadGroupFolds`; 2026-12-06, every group
+    /// folds, Needs you and To review open at first, and what he chose is kept).
+    @State private var keptFolds = OrgThreadGroupFolds.Kept()
     @State private var keptLoaded = false
-    /// His kept folds, read from the phone's store until this view took them in (no closed flash).
-    private var kept: Set<String> {
-        if keptLoaded { return keptFolds }
-        return Set(UserDefaults.standard.stringArray(forKey: keptKey) ?? [])
+    /// His kept choices, read from the phone's store until this view took them in (no flash).
+    private var kept: OrgThreadGroupFolds.Kept {
+        keptLoaded ? keptFolds : Self.readKept(keptKey)
     }
-    /// Where his taps on folds are kept: every fold, for the task, under `foldMemoryKey` (Threads
-    /// only); elsewhere only the finished kind's Done, under the web's `threads.showDone` key.
-    private var keptKey: String { foldMemoryKey ?? OrgThreadDoneKind.foldKey }
-    private func keeps(_ fold: Fold) -> Bool { foldMemoryKey != nil || fold == .finished }
+    /// Every group folds (`OrgThreadGroupFolds`, the web's switch `threads_fold_by_state`).
+    private var foldsOn: Bool { ServerClientSettings.shared.isOn(OrgThreadGroupFolds.experimentID) }
+    /// Where his taps are kept: under `foldMemoryKey` (Threads only, per task), else per node; with
+    /// the switch off, elsewhere only the finished kind's Done, under the web's `threads.showDone` key.
+    private var keptKey: String { foldMemoryKey ?? (foldsOn ? "org.threads.folds.\(store.taskId)" : OrgThreadDoneKind.foldKey) }
+    private func keeps(_ id: String) -> Bool { foldsOn || foldMemoryKey != nil || id == Fold.finished.rawValue }
+    private static func readKept(_ key: String) -> OrgThreadGroupFolds.Kept {
+        let d = UserDefaults.standard
+        var opened = Set(d.stringArray(forKey: key) ?? [])
+        // The finished kind's Done was kept page-wide under the web's `threads.showDone` key before.
+        if key.hasPrefix("org.threads.folds."), d.stringArray(forKey: key) == nil,
+           d.stringArray(forKey: OrgThreadDoneKind.foldKey)?.contains(Fold.finished.rawValue) == true {
+            opened.insert(Fold.finished.rawValue)
+        }
+        return OrgThreadGroupFolds.Kept(opened: opened, closed: Set(d.stringArray(forKey: key + ".closed") ?? []))
+    }
     /// When a merged record leaves Pending triage, the page draws again (`OrgThreadTriage.nextEnd`).
     @State private var triageNow: Date?
     /// The approvals ("<node>/<approval id>") whose thread's fold was opened for them already: a
@@ -102,7 +113,7 @@ struct OrgThreadsView: View {
 
     private typealias Fold = OrgThreadRevealModel.Fold
 
-    /// The groups whose cards leave as a grey box: Pending triage and the groups always open.
+    /// The groups whose cards leave as a grey box: Pending triage, Needs you and To review.
     private func leaveLists(_ sections: OrgThreadModel.Sections, now: Date) -> [String: [OrgThread]] {
         var out: [String: [OrgThread]] = ["triage": sections.triage]
         for g in OrgThreadModel.openGroups { out[g.rawValue] = OrgThreadModel.openCards(g, sections.open, now: now) }
@@ -140,34 +151,37 @@ struct OrgThreadsView: View {
         }
     }
 
-    /// A fold as his tap opens and closes it, kept where `keeps` says (`keptKey`). The finished
-    /// kind's Done keeps his tap everywhere, folded at first (the web's `threads.showDone`).
-    private func foldBinding(_ fold: Fold) -> Binding<Bool> {
-        let key = "\(store.taskId)/\(fold.rawValue)"
+    /// A group (its id: a `Fold`'s, or one of `OrgThreadGroupFolds`') as his tap opens and folds it, kept (`keptKey`).
+    private func foldBinding(_ id: String) -> Binding<Bool> {
+        let visit = "\(store.taskId)/\(id)"
         return Binding(
-            get: { openFolds.contains(key) || (keeps(fold) && kept.contains(fold.rawValue)) },
+            get: { OrgThreadGroupFolds.isOpen(id, kept: kept, visit: openFolds.contains(visit) ? [id] : [], on: foldsOn) },
             set: { on in
-                if on { openFolds.insert(key) } else { openFolds.remove(key) }
-                guard keeps(fold) else { return }
+                if on { openFolds.insert(visit) } else { openFolds.remove(visit) }
+                guard keeps(id) else { return }
                 if !keptLoaded { keptFolds = kept; keptLoaded = true }
-                if on { keptFolds.insert(fold.rawValue) } else { keptFolds.remove(fold.rawValue) }
-                UserDefaults.standard.set(keptFolds.sorted(), forKey: keptKey)
+                keptFolds = OrgThreadGroupFolds.set(id, open: on, kept: keptFolds)
+                UserDefaults.standard.set(keptFolds.opened.sorted(), forKey: keptKey)
+                UserDefaults.standard.set(keptFolds.closed.sorted(), forKey: keptKey + ".closed")
             }
         )
     }
+    private func foldBinding(_ fold: Fold) -> Binding<Bool> { foldBinding(fold.rawValue) }
 
-    /// A fold a card brought into view opens for this visit only, never in his kept choice.
-    private func revealFold(_ fold: Fold) {
-        openFolds.insert("\(store.taskId)/\(fold.rawValue)")
+    /// A group a card brought into view opens for this visit only, never in his kept choice.
+    private func revealFold(_ id: String) {
+        openFolds.insert("\(store.taskId)/\(id)")
     }
+    private func revealFold(_ fold: Fold) { revealFold(fold.rawValue) }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { ctx in
             let now = max(ctx.date, triageNow ?? .distantPast).addingTimeInterval(AppClock.demoOffset)
             content(now: now)
         }
-        .task(id: foldMemoryKey) {
-            keptFolds = Set(UserDefaults.standard.stringArray(forKey: keptKey) ?? []); keptLoaded = true
+        .task(id: keptKey) {
+            keptLoaded = false
+            keptFolds = Self.readKept(keptKey); keptLoaded = true
         }
     }
 
@@ -180,6 +194,9 @@ struct OrgThreadsView: View {
             threads: store.threads, sections: sections, serverCount: store.shownCount, nodeCount: nodeShown)
         let key = revealKey(sections, broughtNone: broughtNone)
         let folded = approvalFolds(sections, all: all)
+        let approvalGroups = OrgThreadApprovalsModel.groups(sections, all: all, approvals: ApprovalCenter.shared.pending, now: now) { id in
+            tasks.tasks.first { $0.id == id }?.parentTaskId
+        }
         let parents = layersOn ? OrgThreadLayers.parentLines(all, walnutOn: layersAutoOn) : [:]
         // A view opened for a thread keeps its cards out of sight until it can show that thread,
         // so it does not show other cards first and then jump (2026-11-06 gate). A read that
@@ -224,21 +241,26 @@ struct OrgThreadsView: View {
                     } else if sections.open.isEmpty, sections.triage.isEmpty, pending.isEmpty {
                         emptyText(sections, waiting: folded.count)
                     }
-                    // Pending triage first: his messages not filed yet, then the threads not placed yet.
-                    triageGroup(sections, shared: shared, now: now, parents: parents)
-                    // Watching first: the ones he watches, each also in its own group below
-                    // (2026-11-23, the user: a watch is its own category, like a task's).
-                    watchingGroup(sections, shared: shared, now: now)
-                    // Needs you, then Done: always open, each under its head with its count, as
+                    if !foldsOn {
+                        // The switch off: Pending triage first, Watching, Needs you and To review always open.
+                        triageGroup(sections, shared: shared, now: now, proxy: proxy, parents: parents)
+                        watchingGroup(sections, shared: shared, now: now, proxy: proxy)
+                    }
+                    // Needs you, then To review: open at first, each under its head with its count, as
                     // the web draws them (each in its own order). No row of tabs or chips.
                     ForEach(OrgThreadModel.openGroups, id: \.self) { g in
-                        openGroup(g, sections: sections, shared: shared, now: now, parents: parents)
+                        openGroup(g, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents)
                     }
-                    // The rest, each folded to its name and count until he taps its head, and
-                    // folded again next time (`openFolds`).
+                    // Watching: the ones he watches, each also in its own group (2026-11-23, the
+                    // user: a watch is its own category, like a task's).
+                    if foldsOn { watchingGroup(sections, shared: shared, now: now, proxy: proxy) }
+                    // The rest, each folded to its name and count until he taps its head.
                     ForEach(Fold.allCases, id: \.self) { f in
                         foldGroup(f, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents)
                     }
+                    // Pending triage last, folded at first (2026-12-06, the user: "在下面 ... default
+                    // collapse"): his messages not filed yet, then the threads not placed yet.
+                    if foldsOn { triageGroup(sections, shared: shared, now: now, proxy: proxy, parents: parents) }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -298,11 +320,21 @@ struct OrgThreadsView: View {
             }
             // Each request once: when it comes, and again as reads land until one has it.
             .onChange(of: key, initial: true) { _, key in
-                reveal(key, sections: sections, proxy: proxy)
+                reveal(key, sections: sections, now: now, proxy: proxy)
             }
             .onChange(of: topAt) { _, at in
                 guard at != nil else { return }
-                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
+                guard foldsOn else {
+                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
+                    return
+                }
+                // His send shows at once (2026-12-01, the user: "it shoud immediately show up"): its
+                // card is in Pending triage, opened for this visit and brought into view.
+                revealFold(OrgThreadGroupFolds.triage)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(OrgThreadGroupFolds.triage)", anchor: .top) }
+                }
             }
             // What it drew in Pending triage: a merged record keeps that place only for one that was there.
             .onChange(of: sections.triage.filter { $0.closed == nil }.map(\.id), initial: true) { _, ids in
@@ -321,6 +353,8 @@ struct OrgThreadsView: View {
             .onChange(of: leaveMotion ? leaveLists(sections, now: now) : [:], initial: true) { _, new in
                 let before = Set(leaves.leaves.keys)
                 leaves.note(new, on: leavesOn && !hides, label: leaveLabel)
+                // A card leaving a folded group has no grey box to stand as: its leave ends now.
+                for (id, l) in leaves.leaves where !foldBinding(l.list).wrappedValue { leaves.done(id) }
                 // His act named the leave it made: it names no later one.
                 for id in Set(leaves.leaves.keys).subtracting(before) { lastActs[id] = nil }
             }
@@ -329,6 +363,13 @@ struct OrgThreadsView: View {
                 for (id, f) in folded where !approvalsShown.contains("\(store.taskId)/\(id)") {
                     approvalsShown.insert("\(store.taskId)/\(id)")
                     revealFold(f)
+                }
+            }
+            // The same for a card in a group he folded (Needs you, To review, Pending triage).
+            .onChange(of: approvalGroups, initial: true) { _, groups in
+                for (id, g) in groups where !approvalsShown.contains("\(store.taskId)/\(id)") {
+                    approvalsShown.insert("\(store.taskId)/\(id)")
+                    revealFold(g)
                 }
             }
             .task {
@@ -475,7 +516,7 @@ struct OrgThreadsView: View {
 
     /// The requested thread: the fold it sits in opens first, then it scrolls to the top and is
     /// marked for a moment. A thread a fresh read no longer has gets one line saying so.
-    private func reveal(_ key: RevealKey, sections: OrgThreadModel.Sections, proxy: ScrollViewProxy) {
+    private func reveal(_ key: RevealKey, sections: OrgThreadModel.Sections, now: Date, proxy: ScrollViewProxy) {
         guard let focus = key.focus, let outcome = key.outcome,
               OrgThreadRevealModel.owes(focus, revealedAt: revealedAt.wrappedValue) else { return }
         switch outcome {
@@ -507,7 +548,7 @@ struct OrgThreadsView: View {
             revealedAt.wrappedValue = focus.at
             missingShown = false
             uncheckedShown = false
-            if let fold { revealFold(fold) }
+            if let fold { revealFold(fold) } else if let g = OrgThreadGroupFolds.openGroupOf(focus.threadId, sections: sections, now: now) { revealFold(g) }
             // Cards not in sight yet: the jump is instant and they show once it has landed.
             let instant = !cardsShown
             if instant { scrolling = true }
@@ -601,37 +642,24 @@ struct OrgThreadsView: View {
     }
 
     /// Watching: every thread he watches, oldest watch first, each a row that opens in place; Move up
-    /// and Move down (its context menu) place it, as the web's drag does.
+    /// and Move down (its context menu) place it, as the web's drag does. Folded at first.
     @ViewBuilder
-    private func watchingGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date) -> some View {
+    private func watchingGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date, proxy: ScrollViewProxy) -> some View {
         let gone = leavingIDs(sections, now: now)
         let list = sections.watching.filter { !gone.contains($0.id) }
+        let open = foldBinding(OrgThreadGroupFolds.watching)
         if !list.isEmpty {
-            HStack(spacing: 6) {
-                Image(systemName: "eye.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.tint)
-                Text("Watching")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text("\(list.count)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4)
-            .padding(.top, 4)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("org.threads.group.watching")
-            ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true)
-                    .contextMenu {
-                        if i > 0 { Button("Move up") { move(list, from: i, to: i - 1) } }
-                        if i < list.count - 1 { Button("Move down") { move(list, from: i, to: i + 1) } }
-                    }
-                    .id("watching-\(t.id)")
+            groupFoldHead(OrgThreadGroupFolds.watching, label: "Watching", count: list.count, dot: hasNews(list, shared), open: open, proxy: proxy,
+                          identifier: "org.threads.group.watching")
+            if open.wrappedValue {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                    card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true)
+                        .contextMenu {
+                            if i > 0 { Button("Move up") { move(list, from: i, to: i - 1) } }
+                            if i < list.count - 1 { Button("Move down") { move(list, from: i, to: i + 1) } }
+                        }
+                        .id("watching-\(t.id)")
+                }
             }
         }
     }
@@ -642,49 +670,50 @@ struct OrgThreadsView: View {
         Task { await store.edit(id, .watchAt(at)) }
     }
 
-    /// Pending triage (`OrgThreadTriage`), always open, first: his messages Walnut has not filed yet
-    /// (the moment he sends), then the threads not placed yet, and a merged record for its minute.
+    /// Pending triage (`OrgThreadTriage`), last and folded at first: his messages Walnut has not filed
+    /// yet (the moment he sends: his send opens it for the visit), then the threads not placed yet,
+    /// and a merged record for its minute.
     @ViewBuilder
-    private func triageGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
+    private func triageGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date, proxy: ScrollViewProxy,
                              parents: [String: OrgThreadLayers.Parent]) -> some View {
         let unfiled = pending.reversed()
         let drawn = leaveDrawn(sections, now: now)["triage"] ?? []
+        let open = foldBinding(OrgThreadGroupFolds.triage)
         if !drawn.isEmpty || !unfiled.isEmpty {
-            HStack(spacing: 6) {
-                Text(OrgThreadTriage.label)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text("\(sections.triage.count + unfiled.count)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4)
-            .padding(.top, 4)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("org.threads.group.triage")
-            ForEach(Array(unfiled)) { send in
-                ThreadsOnlyPendingCard(send: send, name: name)
-                    .modifier(ThreadsOnlyPlaceMark(places: flightPlaces, threadId: ThreadsOnlyPendingCard.placeKey(send.id)))
-            }
-            ForEach(drawn) { d in
-                leavingCard(d, shared: shared, now: now, parent: parents[d.row.id])
+            groupFoldHead(OrgThreadGroupFolds.triage, label: OrgThreadTriage.label, count: sections.triage.count + unfiled.count,
+                          dot: hasNews(sections.triage, shared), open: open, proxy: proxy, identifier: "org.threads.group.triage")
+            if open.wrappedValue {
+                ForEach(Array(unfiled)) { send in
+                    ThreadsOnlyPendingCard(send: send, name: name)
+                        .modifier(ThreadsOnlyPlaceMark(places: flightPlaces, threadId: ThreadsOnlyPendingCard.placeKey(send.id)))
+                }
+                ForEach(drawn) { d in
+                    leavingCard(d, shared: shared, now: now, parent: parents[d.row.id])
+                }
             }
         }
     }
 
-    /// A group always open (Needs you, Done): its head, then its cards; nothing when it has none.
+    /// Needs you or To review: open at first, its head, then its cards while open; nothing when it has none.
     @ViewBuilder
     private func openGroup(_ g: OrgThreadModel.Group, sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
-                           parents: [String: OrgThreadLayers.Parent]) -> some View {
+                           proxy: ScrollViewProxy, parents: [String: OrgThreadLayers.Parent]) -> some View {
         let list = OrgThreadModel.openCards(g, sections.open, now: now)
         let drawn = leaveDrawn(sections, now: now)[g.rawValue] ?? []
+        let open = foldBinding(g.rawValue)
         if !drawn.isEmpty {
-            groupHead(g, count: list.count)
-            ForEach(drawn) { d in leavingCard(d, shared: shared, now: now, parent: parents[d.row.id]) }
+            groupFoldHead(g.rawValue, label: g.label(doneKinds), count: list.count, dot: hasNews(list, shared), open: open, proxy: proxy,
+                          identifier: "org.threads.group.\(g.rawValue)")
+            if open.wrappedValue {
+                ForEach(drawn) { d in leavingCard(d, shared: shared, now: now, parent: parents[d.row.id]) }
+            }
         }
+    }
+
+    /// Some card of a group has news for him: its folded head carries the unread dot.
+    private func hasNews(_ list: [OrgThread], _ shared: Set<String>) -> Bool {
+        let card = OrgThreadEntries.inForce(ServerClientSettings.shared.isOn)
+        return list.contains { OrgThreadGroupFolds.hasNews($0, shared: shared, replyIsCard: card) }
     }
 
     /// A card of an open group, or its grey box while it leaves (`leaves`), keeping its identity.
@@ -724,7 +753,7 @@ struct OrgThreadsView: View {
         // Archived: the server's count of every closed one but Closed's; the fold lists the newest the read brought.
         let count = f == .archived ? archivedTotal(sections) : list.count
         let open = foldBinding(f)
-        fold(f, count: count, open: open, proxy: proxy)
+        fold(f, count: count, dot: hasNews(list, shared), open: open, proxy: proxy)
         if open.wrappedValue {
             ForEach(list) { t in
                 card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true,
@@ -740,10 +769,37 @@ struct OrgThreadsView: View {
         }
     }
 
-    /// The head of a group always open (Needs you, Done): its name and its count, never a button.
-    private func groupHead(_ g: OrgThreadModel.Group, count: Int) -> some View {
+    /// A fold's head (`groupFoldHead`). A group with no thread draws nothing.
+    @ViewBuilder
+    private func fold(_ f: Fold, count: Int, dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy) -> some View {
+        if count > 0 {
+            groupFoldHead(f.rawValue, label: f.group.label(doneKinds), count: count, dot: dot, open: open, proxy: proxy,
+                          identifier: "org.threads.fold.\(f.rawValue)")
+        }
+    }
+
+    /// A group's head: its name and count, a row he taps to open or fold it (2026-11-04 review: not
+    /// a caption; 2026-12-06: every group folds). Folded with news for him inside, the one unread dot
+    /// follows its name (no word, no number), its name for a screen reader says so.
+    @ViewBuilder
+    private func groupFoldHead(_ id: String, label: String, count: Int, dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy,
+                               identifier: String) -> some View {
+        if !foldsOn && OrgThreadGroupFolds.foldOnlyWhenOn.contains(id) {
+            staticHead(label, count: count, eye: id == OrgThreadGroupFolds.watching, identifier: identifier)
+        } else {
+            foldHead(id, label: label, count: count, dot: dot, open: open, proxy: proxy, identifier: identifier)
+        }
+    }
+
+    /// The head of a group always open (the switch off): its name and count, never a button.
+    private func staticHead(_ label: String, count: Int, eye: Bool, identifier: String) -> some View {
         HStack(spacing: 6) {
-            Text(g.label(doneKinds))
+            if eye {
+                Image(systemName: "eye.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.tint)
+            }
+            Text(label)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
             Text("\(count)")
@@ -756,50 +812,51 @@ struct OrgThreadsView: View {
         .padding(.top, 4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("org.threads.group.\(g.rawValue)")
+        .accessibilityIdentifier(identifier)
     }
 
-    /// A folded group's head: its name and count, a row he taps to open or close it (2026-11-04
-    /// review: not a caption). A group with no thread draws nothing.
-    @ViewBuilder
-    private func fold(_ f: Fold, count: Int, open: Binding<Bool>, proxy: ScrollViewProxy) -> some View {
-        if count > 0 {
-            Button {
-                endLanding()
-                let opening = !open.wrappedValue
-                withAnimation(.snappy) { open.wrappedValue.toggle() }
-                // Opened near the bottom, its cards would start under the tab bar and the tap look
-                // like nothing (the web's 2026-11-21 review): the head goes to the top, its cards
-                // under it, once they have laid out (scrolled at once, a short group stayed put).
-                guard opening else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(150))
-                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(f.rawValue)", anchor: .top) }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(f.group.label(doneKinds))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                    Text("\(count)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(Rectangle())
+    private func foldHead(_ id: String, label: String, count: Int, dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy,
+                          identifier: String) -> some View {
+        Button {
+            endLanding()
+            let opening = !open.wrappedValue
+            withAnimation(.snappy) { open.wrappedValue.toggle() }
+            // Folded: a card leaving it has no grey box to stand as any more.
+            if !opening { for (k, l) in leaves.leaves where l.list == id { leaves.done(k) } }
+            // Opened near the bottom, its cards would start under the tab bar and the tap look
+            // like nothing (the web's 2026-11-21 review): the head goes to the top, its cards
+            // under it, once they have laid out (scrolled at once, a short group stayed put).
+            guard opening else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(id)", anchor: .top) }
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(open.wrappedValue ? "Shown" : "Hidden")
-            .accessibilityIdentifier("org.threads.fold.\(f.rawValue)")
-            .id("fold.\(f.rawValue)")
+        } label: {
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if dot && !open.wrappedValue { OrgUnreadDot().accessibilityHidden(true) }
+                Spacer(minLength: 0)
+                Text("\(count)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label), \(count)\(dot && !open.wrappedValue ? ", unread" : "")")
+        .accessibilityValue(open.wrappedValue ? "Shown" : "Hidden")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier(identifier)
+        .id("fold.\(id)")
     }
 
     /// The node's own status counts threads for him that this read did not bring: never "No open

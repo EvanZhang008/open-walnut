@@ -44,6 +44,19 @@ enum OrgThreadApprovalsModel {
         return out
     }
 
+    /// Each waiting approval whose card is in Needs you, To review or Pending triage, to that group's
+    /// id (`OrgThreadGroupFolds`): since 2026-12-06 he can fold those too, and the group opens once
+    /// for it, as a fold does (the web's threadsToReveal covers every card). Pure.
+    static func groups(_ sections: OrgThreadModel.Sections, all: [OrgThread], approvals: [Approval], now: Date,
+                       parentOf: (String) -> String?) -> [String: String] {
+        var out: [String: String] = [:]
+        for (thread, list) in byThread(all, approvals: approvals, parentOf: parentOf) {
+            guard let g = OrgThreadGroupFolds.openGroupOf(thread, sections: sections, now: now) else { continue }
+            for a in list { out[a.id] = g }
+        }
+        return out
+    }
+
     /// "1 approval waits for you": the web's waitingWords (thread-approvals.ts).
     static func waitingWords(_ n: Int) -> String {
         n == 1 ? "1 approval waits for you" : "\(n) approvals wait for you"

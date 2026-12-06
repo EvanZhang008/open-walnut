@@ -86,8 +86,8 @@ enum OrgThreadRevealModel {
     /// The folds below his cards, in the order drawn (the server's FOLDED_GROUPS): Working,
     /// Waiting / Snoozed (the snoozed ones too), Acknowledged, Done (the finished kind, only with
     /// threads_done_group on: `OrgThreadDoneKind`), Closed, Archived. Each shows its
-    /// name and count until he taps its head; Needs you and Done above them are always open
-    /// (`OrgThreadModel.openGroups`). The raw value is the page's fold id.
+    /// name and count until he taps its head; Needs you and To review above them start open
+    /// (`OrgThreadModel.openGroups`, `OrgThreadGroupFolds`). The raw value is the page's fold id.
     enum Fold: String, CaseIterable, Equatable {
         case working, waiting, known, finished, closed, archived
 
