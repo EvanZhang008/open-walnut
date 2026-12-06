@@ -12,6 +12,11 @@
  * its own budget, capped by what is left of the steps' shared budget, then
  * shutdown moves on without it and says which step overran. The
  * bail's line names the step it caught, so the next hang reads from the trace.
+ * Between steps (the synchronous stops, a GC pause) it names the last step that
+ * ended and how long ago, and the HTTP close's grace shrinks to what the bail
+ * still leaves (shutdownGraceMs): 2026-12-06, a deploy's teardown spent the
+ * steps' budget, then about a second between steps (an 875 ms stall), and the
+ * HTTP close's fixed 1 s drain ran into the bail with no step named.
  * tests/web/shutdown-steps-ratchet.test.ts fails on an await in stopServer that
  * goes around this.
  */
@@ -30,12 +35,20 @@ export const SHUTDOWN_STEP_DEFAULT_MS = 1_500
 /** What a step after the HTTP close leaves before the bail, for the exit itself (ms). */
 export const SHUTDOWN_EXIT_MARGIN_MS = 300
 
+/**
+ * What the HTTP close leaves before the bail (ms): the steps after it (the last
+ * threads and held-notices writes, usually a few ms each) and the exit margin.
+ */
+export const SHUTDOWN_AFTER_CLOSE_KEEP_MS = 1_000
+
 let startedAt: number | null = null
 /** When the caller's bail fires; null when none waits. */
 let bailAt: number | null = null
 /** Time every step together may take; null when no bail waits (a test's in-process stop). */
 let stepsBudgetMs: number | null = null
 let current: { name: string; at: number } | null = null
+/** The step that ended last and when, for a bail that lands between steps. */
+let lastDone: { name: string; at: number } | null = null
 
 /**
  * Start the steps' clock; stopServer calls it first. With the caller's bail the
@@ -48,6 +61,17 @@ export function beginShutdownSteps(opts: { bailMs?: number; now?: number } = {})
   bailAt = opts.bailMs === undefined ? null : startedAt + opts.bailMs
   stepsBudgetMs = opts.bailMs === undefined ? null : Math.max(0, opts.bailMs - SHUTDOWN_STEPS_RESERVE_MS)
   current = null
+  lastDone = null
+}
+
+/**
+ * A wait's own grace, cut to what the bail leaves after `keepMs` (never below 0);
+ * `wantMs` itself when no bail waits. For a bounded wait that is no step's
+ * budget (the HTTP close's drain), so it ends before the bail, not in it.
+ */
+export function shutdownGraceMs(wantMs: number, keepMs = SHUTDOWN_AFTER_CLOSE_KEEP_MS, now = Date.now()): number {
+  if (bailAt === null) return wantMs
+  return Math.max(0, Math.min(wantMs, bailAt - now - keepMs))
 }
 
 /** The step running now and how long it has run, for the bail's line. */
@@ -55,10 +79,14 @@ export function shutdownStepNow(now = Date.now()): { name: string; ms: number } 
   return current ? { name: current.name, ms: now - current.at } : null
 }
 
-/** The bail line's tail: ` step=<name> (<ms>ms)`, or '' between steps. */
+/**
+ * The bail line's tail: ` step="<name>" (<ms>ms)` during a step, ` after="<name>" (<ms>ms)`
+ * between steps (how long since that step ended), '' before the first.
+ */
 export function shutdownStepSuffix(now = Date.now()): string {
   const s = shutdownStepNow(now)
-  return s ? ` step="${s.name}" (${s.ms}ms)` : ''
+  if (s) return ` step="${s.name}" (${s.ms}ms)`
+  return lastDone ? ` after="${lastDone.name}" (${now - lastDone.at}ms)` : ''
 }
 
 /**
@@ -100,5 +128,6 @@ export async function shutdownStep(
   } finally {
     if (timer) clearTimeout(timer)
     current = null
+    lastDone = { name, at: Date.now() }
   }
 }

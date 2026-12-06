@@ -6,8 +6,8 @@
  */
 
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../core/server-stopping.js'
-import { closeHttpServer } from './http-close.js'
-import { beginShutdownSteps, shutdownStep } from './shutdown-steps.js'
+import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from './http-close.js'
+import { beginShutdownSteps, shutdownGraceMs, shutdownStep } from './shutdown-steps.js'
 // The bail's line names the step it caught (commands/web.ts).
 export { shutdownStepSuffix } from './shutdown-steps.js'
 import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
@@ -8988,8 +8988,14 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
 
   try {
     if (httpServer) {
-      // Bounded: a long poll in flight held every deploy's shutdown into the bail (http-close.ts).
-      try { await closeHttpServer(httpServer, { dropConnections: opts.dropConnections }) } finally { httpServer = null }
+      // Bounded: a long poll in flight held every deploy's shutdown into the bail (http-close.ts). Its drain
+      // is what the bail still leaves after the steps below (shutdownGraceMs), and a step, so a bail names it.
+      const server = httpServer
+      try {
+        await shutdownStep('http close', () => closeHttpServer(server, {
+          dropConnections: opts.dropConnections, graceMs: shutdownGraceMs(HTTP_DRAIN_GRACE_MS),
+        }), { budgetMs: HTTP_DRAIN_GRACE_MS + 1_000, afterClose: true })
+      } finally { httpServer = null }
     }
     await shutdownStep('threads files, last', async () => (await import('../core/org/threads-sync.js')).flushThreadsExports(), { budgetMs: 800, afterClose: true })
     // Held notes and notices the requests the close drained wrote (core/sessions/held-notices-store.ts).

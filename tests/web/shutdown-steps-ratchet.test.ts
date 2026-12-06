@@ -5,8 +5,11 @@
  * The class: a teardown step that waits on outside work with no end of its own
  * holds the whole shutdown into the 7 s bail, and every step after it is never
  * run. Members found so far: the HTTP close waiting on long polls (2026-11-10),
- * the external session importer's stop waiting on an import pass (2026-11-12).
- * A new `await` added to stopServer fails here until it is a shutdownStep.
+ * the external session importer's stop waiting on an import pass (2026-11-12),
+ * the HTTP close's fixed drain grace running past what the bail had left
+ * (2026-12-06: no step named in the bail's line). A new `await` added to
+ * stopServer fails here until it is a shutdownStep, and a wait with a grace of
+ * its own takes it from shutdownGraceMs, so it ends before the bail.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -19,7 +22,6 @@ const ALLOWED: Array<{ re: RegExp; why: string }> = [
   { re: /^shutdownStep\(/, why: 'the bounded step itself' },
   { re: /^\(?import\(/, why: 'a module import: the server already loaded it, so it resolves at once' },
   { re: /^Promise\.all\(\[\s*import\([^)]*\),\s*import\([^)]*\),?\s*\]\)/, why: 'module imports only' },
-  { re: /^closeHttpServer\(/, why: 'bounded on its own: idle sockets at once, the rest after HTTP_DRAIN_GRACE_MS (http-close.ts)' },
   { re: /^settleWritersForSwitch\(/, why: 'a leader switch\'s stop only: each writer is waited for through withDeadline (its budget, at most a tenth of the commit window, plus 10 s), inside the bail that walnut web widens by the commit window for this stop' },
   { re: /^finalStop\.run\(/, why: 'a leader switch\'s final batch (final-stop.ts), last: bounded by its commit window, which walnut web adds to its bail for this stop only, and a signal aborts it (commands/web.ts)' },
 ]
@@ -79,6 +81,17 @@ describe('stopServer waits only through bounded steps', () => {
     expect(unboundedWaits(src)).toEqual([])
   })
 
+  it('closes the HTTP server only in a step, its drain cut to what the bail leaves', () => {
+    const body = functionBody(stripComments(src), 'stopServer')
+    const calls = [...body.matchAll(/closeHttpServer\(/g)]
+    expect(calls.length).toBeGreaterThan(0)
+    for (const c of calls) {
+      const args = body.slice(c.index!, c.index! + 200)
+      expect(args).toMatch(/graceMs:\s*shutdownGraceMs\(/)
+    }
+    expect(withoutStepBodies(body)).not.toMatch(/closeHttpServer\(/)
+  })
+
   it('starts the shared budget before its first wait', () => {
     const body = functionBody(stripComments(src), 'stopServer')
     expect(body.indexOf('beginShutdownSteps(')).toBeGreaterThanOrEqual(0)
@@ -96,7 +109,9 @@ describe('stopServer waits only through bounded steps', () => {
   try { await closeHttpServer(httpServer, {}) } finally { httpServer = null }
 }`
     const bad = unboundedWaits(before)
-    expect(bad).toHaveLength(1)
+    expect(bad).toHaveLength(2)
     expect(bad[0]).toMatch(/^externalSessionImporter\.stop\(\)/)
+    // The 2026-12-06 member: the HTTP close awaited outside a step, on its fixed grace.
+    expect(bad[1]).toMatch(/^closeHttpServer\(/)
   })
 })
