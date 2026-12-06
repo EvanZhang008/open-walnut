@@ -565,7 +565,13 @@ test('the page stopped waiting before the person came: the card says so, their A
   // Done hands the tab back, and the agent goes on.
   await press(page, chip(page))
   await expect(hand(page)).toContainText('You have this tab in your browser', { timeout: 20_000 })
-  const held = act(page, { action: 'request_sign_in', tab, wait_ms: 20_000 })
+  // The agent waits on the ask made as the tab went to them: told they have it, and no card is made.
+  const theirs = await act(page, { action: 'request_sign_in', tab })
+  expect(theirs.status, JSON.stringify(theirs.body)).toBe(202)
+  expect(theirs.body).toMatchObject({ code: 'sign_in_waiting', driving: true })
+  expect(await pending(page)).toHaveLength(0)
+  // Named by its request, the wait reads their Done whichever of the two reaches Walnut first.
+  const held = act(page, { action: 'request_sign_in', tab, request: theirs.body.request, wait_ms: 20_000 })
   await press(page, hand(page).getByRole('button', { name: 'Done' }))
   expect((await held).body).toMatchObject({ done: true, signIn: 'done' })
   await proof.caption('Done: the agent goes on, signed in')
