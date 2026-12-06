@@ -106,7 +106,11 @@ final class TurnShapeTests: XCTestCase {
         // The tag's first chunk alone on its line is held too; a `<` in prose is not.
         XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n<"), "Done.\n")
         XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<"), "Done.")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("a <"), "a <")
+        // A `<` that ends the text after words may be an inline card opening still being written
+        // (the server's openingStartsAt): held until the next character says what it is.
+        XCTAssertEqual(TimelineTurnMarker.stripLive("a <"), "a")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("a < b"), "a < b")
+        XCTAssertEqual(TimelineTurnMarker.strip("a <"), "a <")
         XCTAssertEqual(TimelineTurnMarker.strip("Done.\n<"), "Done.\n<")
         XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<b>bold</b>"), "Done.\n<b>bold</b>")
         // A finished line mid-stream, and a reply that is nothing yet but the line's start.

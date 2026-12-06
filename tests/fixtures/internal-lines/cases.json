@@ -864,5 +864,23 @@
     "label": "an inline opening indented four spaces is a code block line: the screen shows it as code",
     "text": "    <walnut-card open=\"th-0a1b2c3d4e5f\"/> The raised bed takes 40 cm of soil.",
     "shown": "    <walnut-card open=\"th-0a1b2c3d4e5f\"/> The raised bed takes 40 cm of soil."
+  },
+  {
+    "label": "streaming: a lone < after words may be an inline card opening still being written, so it is held",
+    "text": "a <",
+    "streaming": true,
+    "shown": "a"
+  },
+  {
+    "label": "streaming: a < with words after it is prose and shows",
+    "text": "a < b",
+    "streaming": true,
+    "shown": "a < b"
+  },
+  {
+    "label": "not streaming: a trailing < after words stays",
+    "text": "a <",
+    "streaming": false,
+    "shown": "a <"
   }
 ]
