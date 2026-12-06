@@ -42,7 +42,7 @@ import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../..
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut' | 'titled' | 'latest';
+export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'titled' | 'latest';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -104,6 +104,8 @@ export const refusal = {
   unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }, room?: number): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}), ...(room !== undefined ? { room } : {}) }),
   /** Written, but read alone the card leaves something unsaid (card-full.ts, after the turn's end): `note` is what it is told. */
   thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
+  /** Written as a result, yet its own words ask him something its work waits on (card-ask.ts, threads_ask_is_needs): its own ride, never the gap's. */
+  asks: (thread: string, note: string): LineRefusal => ({ kind: 'asks', thread, key: `asks:${thread}:${note}`, reason: note }),
   /** A second subject for a thread whose subject was taken already (threads_reply_is_card, thread-latest-write.ts): not written. */
   titled: (thread: string): LineRefusal => ({ kind: 'titled', thread, key: `titled:${thread}`, reason: `${thread}: ${TITLE_KEPT}` }),
   /** A line's latest="..." over the card's cap (threads_reply_is_card): written cut, never held; told once after the turn. */
@@ -202,6 +204,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'opening':
     case 'thin':
+    case 'asks':
     case 'cut':
     case 'titled':
     case 'latest': return r.reason;

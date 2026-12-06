@@ -12,6 +12,16 @@ export const cardFullOn = flag.on;
 /** The value last read (a store lock may not await). */
 export const cardFullNow = flag.now;
 
+const askFlag = experimentCache('threads_ask_is_needs');
+/**
+ * The experiment `threads_ask_is_needs`: an answered card the card read reads (card-full.ts readAnswered) gets one more
+ * read of its own (card-ask.ts), whether its own words ask him to decide or give something the work waits on. Only with
+ * threads_card_full on: with it off no card is read at all.
+ */
+export async function askIsNeedsOn(): Promise<boolean> {
+  return (await cardFullOn()) && (await askFlag.on());
+}
+
 /**
  * The op's "long, cut it" hint on a card's summary (ask-clarity.ts longTextHint): none while the switch
  * is on. The telling asks for the whole picture up to the store's cap (card-full.ts fullNote), and the

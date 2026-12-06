@@ -366,6 +366,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_ask_is_needs',
+    name: 'A card that asks you says so',
+    description: 'While "Every card you read says what each thing it names is" is on, a card that tells you a result gets one more read of its own, which finds a card whose own words ask you to decide, approve, choose, confirm or give something its work waits on, though it is not in your Needs you. Its agent is told before its turn ends: when the decision is one of yours (an outward step, spending, credentials, permissions, a cloud delete, a hard-to-reverse step, a fact only you have, your own matter), it puts it before you as a decision with its options; otherwise it decides itself and says what it chose. An offer you may take or leave, a pointer to a decision on another card and a question quoted from someone are never told. The model can be wrong: an agent is told of an ask on one card at most twice, apart from what the card leaves unsaid. "Every experiment on" does not turn this on: it changes what agents are asked to put before you, so it keeps its own switch. Off: cards are read as before.',
+    summary: 'A card that asks you something its work waits on, outside your Needs you: its agent is told to ask you or decide.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_reply_is_card',
     name: 'The reply is the card',
     description: 'An agent answers you once: the reply you read in its chat is also the card of the thread it answers, whole (a table, a list and links included), so the chat and the card never say two different things, in Threads on and Threads only alike. The hidden line at the reply marks which thread it is for; a reply for several threads puts each line under its own part. Each card gets two titles: its subject, which stays as it was first named (your own rename, a split or a merge still change it), and one short line under it with what is newest. Walnut\'s question after the turn only updates that short line, and a reply about something else never replaces a card. It works only while "A reply is its thread\'s reply" and "One matter, one card" are on too. "Every experiment on" does not turn this on: it changes what every agent writes and what every card shows, so it keeps its own switch. Off: a card shows a summary the agent writes apart, as before.',

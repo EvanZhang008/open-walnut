@@ -31,7 +31,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'matter' | 'file' | 'group';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'matter' | 'file' | 'group';
 type Seam = (input: string) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 

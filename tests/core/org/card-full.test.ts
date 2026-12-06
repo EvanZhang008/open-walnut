@@ -119,8 +119,9 @@ describe('the rules', () => {
     // the answered rules 3,927 once only the write's own words can have a gap (2026-12-04).
     // the ask rules 5,880 once a name places a person and a link a side fact there too (2026-12-04).
     // 5,969 and 4,307 once a work alias is a name and a set settled whole owes no list of its members (2026-12-04).
-    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_969)
-    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(4_307)
+    // 6,275 and 4,613 once a generic word beside an id says nothing of what it changes (2026-12-06, round 13).
+    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(6_275)
+    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(4_613)
   })
 
   it('round 3: a name the decision turns on, never explained, is a gap of a card that asks him only; the older note is never one', () => {

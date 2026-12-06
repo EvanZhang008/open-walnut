@@ -201,9 +201,12 @@ describe('one builder of the answered card\'s face for every door', () => {
   const sources = walk('src').map((f) => ({ f, s: read(f) }))
 
   it('answeredFace and the answered rules are used by card-full.ts alone, in one read', () => {
-    for (const { f, s } of sources.filter((x) => x.f !== 'src/core/org/card-full.ts')) {
+    for (const { f, s } of sources.filter((x) => x.f !== 'src/core/org/card-full.ts' && x.f !== 'src/core/org/card-full-rules.ts')) {
       expect(s, f).not.toMatch(/\bansweredFace\(|\bFULL_ANSWERED_RULES\b/)
     }
+    // The rules' own module (2026-12-06) defines them and reads no card.
+    const rules = read('src/core/org/card-full-rules.ts')
+    expect(rules).not.toMatch(/answeredFace|judgeCardWhole/)
     const full = read('src/core/org/card-full.ts')
     expect(full.match(/answeredFace\(/g)!.filter(Boolean).length).toBe(2) // its definition and its one call
     expect(full.match(/rules: FULL_ANSWERED_RULES/g)).toHaveLength(1)

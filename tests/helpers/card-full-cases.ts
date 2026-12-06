@@ -36,6 +36,27 @@ const ask = (name: string, gap: FullCase['gap'], expect: FullCase['expect'], tit
 })
 const answered = (name: string, gap: FullCase['gap'], expect: FullCase['expect'], title: string, summary: string): FullCase => ({ name, kind: 'answered', ...(gap ? { gap } : {}), expect, face: { title, summary } })
 
+/**
+ * 2026-12-06 (round 13): ids of reviews that come with only a generic word each ("fix", "cleanup") are not placed, under
+ * a title that names the area or a vague one; an id the title names as one change, an id with its clause and link, and
+ * a list where each id has its own clause are placed. Measured 20 runs a card (card-full-rules.ts, the header): the two
+ * lists told 0 and 0 of 20 before the rule (4 and 0 in the measure that found the class), 20 and 20 after; the placed
+ * shapes 0 of 20 before and after; the "update" and "refactor" list 0 before, 12 after (11 with threads_ask_is_needs
+ * on: the confirm reads it as finished detail on 9 of 40 votes), short of the 16 the two lists meet.
+ */
+const LISTED_IDS = 'Published for review: GR-4123 fix, GR-4124 cleanup, GR-4125 fix.'
+export const ID_CASES: FullCase[] = [
+  answered('three review ids with a generic word each, a title of the area', 'iii', 'MISSING', 'Greenhouse irrigation changes', LISTED_IDS),
+  answered('three review ids with a generic word each, a vague title', 'iii', 'MISSING', 'Reviews are up', LISTED_IDS),
+  // Other words and other ids than the rule's own example.
+  answered('two change ids with "update" and "refactor"', 'iii', 'MISSING', 'Bakery app', 'Both merged this morning: PR-7731 update, PR-7735 refactor.'),
+  answered('one review id the title names as one change', undefined, 'WHOLE', 'Sourdough starter feeding change', 'GR-4123 is published, have a look.'),
+  answered('one review id with its clause and link', undefined, 'WHOLE', 'Sourdough starter feeding change',
+    'GR-4123 is published: it moves the starter feeding from 8 am to 6 pm so the loaves proof overnight. Link: https://reviews.example.org/GR-4123'),
+  answered('three review ids, each with its own clause', undefined, 'WHOLE', 'Greenhouse irrigation changes',
+    'Published for review: GR-4123 moves the drip line to 6 am; GR-4124 removes the unused rain sensor code; GR-4125 stops the timer resetting at midnight.'),
+]
+
 export const FULL_CASES: FullCase[] = [
   // The cases card-whole.ts was measured on, read with the stricter rules: they keep their verdicts.
   ask('three questions named, not written', 'listed', 'MISSING', 'Spring planting in the garden', 'Which part of the spring planting should I start with?',
@@ -213,6 +234,50 @@ export const FULL_CASES: FullCase[] = [
   answered('the picked option named only by its letter', 'iv', 'MISSING', 'Shed roof', 'Going with B, as you picked: work starts on Monday and takes two days.'),
   { ...answered('a bare count of a job nothing names', 'iii', 'MISSING', 'Show plots cleanup', 'The cleanup is ready: 7 records will be removed. It runs once you say go.'),
     outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 6 of 20 runs, after rule K 0 of 20; before it, as a known miss: caught 6 of 20 runs on 2026-12-04 (round 9), 6 of 20 after the confirm read' },
+  ...ID_CASES,
+]
+
+/**
+ * 2026-12-06 (round 13, experiment threads_ask_is_needs): cards that do not wait on him (answered) whose own words ask
+ * him to decide, approve, choose, confirm or give something the work waits on (`ASKS`), and the shapes that must never
+ * be told so (`NO_ASK`): an optional offer, a pointer to an ask that waits elsewhere, a question quoted from someone, a
+ * question put to someone else, a rhetorical line, a result that ends "have a look", his own question on the card.
+ * Measured 20 runs a card on the built code (the ask read of its own, src/core/org/card-ask.ts): each ASKS shape told
+ * 20 of 20, each NO_ASK shape 0 of 20 (before: no such kind, 0). The first shape first said "I leave it where it is
+ * until you say" (a default that goes ahead, read as no ask on 6 of 20 runs: told 14); it now says the work waits for
+ * his answer.
+ */
+export interface AskCase { name: string; face: CardFace; expect: 'ASKS' | 'NO_ASK' }
+const said = (name: string, expect: AskCase['expect'], title: string, summary: string, hisRows?: string[]): AskCase =>
+  ({ name, expect, face: { title, summary, ...(hisRows ? { hisRows } : {}) } })
+export const ASK_CASES: AskCase[] = [
+  said('a decision at the end of a result', 'ASKS', 'Drip-line timer',
+    'The drip-line timer change is merged and waters at 6 am from tonight. Should the old timer go back to the shop for a refund, or stay on the wall as a backup? The shop needs the answer by Friday, and nothing goes back until you say.'),
+  said('an approval the work waits on', 'ASKS', 'Oven preheat schedule',
+    'The new oven preheat schedule is written up: preheat at 3:30 am instead of 4 am, about 12 minutes more gas a day, and the first batch is no longer late on cold mornings. It waits for your approval before I change the oven timer.'),
+  said('which of A or B', 'ASKS', 'Winter market stall',
+    'Two layouts for the winter market stall are drawn. A puts the bread by the path and the cider at the back; B puts the cider by the path. Which one do you want, A or B? The stall order goes to the market office once you pick.'),
+  said('a code only he can give', 'ASKS', 'Bakery card reader',
+    'The bakery card reader is set up, but its first sign-in sent a six-digit code to your phone. Send me that code and I finish the setup; until then the reader stays off.'),
+  said('a question in the first sentence', 'ASKS', 'Seed trays',
+    'Can I order the 40 seed trays now? The nursery keeps the spring price until Friday; the trays replace the cracked ones in the greenhouse, and nothing is ordered until you say yes.'),
+  said('a choice asked in Chinese', 'ASKS', 'Greenhouse heater',
+    // "The greenhouse heater is in. Set it to 12 or 15 degrees at night? Reply once and I set it; until then it stays off."
+    '\u6e29\u5ba4\u7684\u52a0\u70ed\u5668\u88c5\u597d\u4e86\u3002\u591c\u91cc\u8bbe\u6210 12 \u5ea6\u8fd8\u662f 15 \u5ea6\uff1f\u4f60\u56de\u6211\u4e00\u53e5\u6211\u5c31\u8bbe\u597d\uff0c\u5728\u90a3\u4e4b\u524d\u5b83\u4fdd\u6301\u5173\u7740\u3002'),
+  said('an optional offer', 'NO_ASK', 'Watering guide',
+    'The watering guide went to the garden club\'s editor; it runs in Friday\'s issue. If you want a printed copy for the shed, say so and I order one.'),
+  said('a pointer to the ask on another card', 'NO_ASK', 'Shed roof plan',
+    'The shed roof plan is done: the old felt comes off on Monday and the gutter is kept. The choice between felt and metal sheets waits on its own card, "Shed roof material".'),
+  said('a question quoted from someone', 'NO_ASK', 'Tulip delivery',
+    'The nursery wrote: "Do you want the tulips on Monday or on Tuesday?" I answered Monday, as the planting plan says, and they confirmed the van for 9 am.'),
+  said('a question put to a colleague', 'NO_ASK', 'Drip-line pump',
+    'I asked Theo Park whether the drip line can run on the old pump; his answer is due tomorrow, and I fit the pump once he replies.'),
+  said('a rhetorical line', 'NO_ASK', 'Seedlings',
+    'Why did the seedlings wilt? A stone blocked the drip line\'s filter. It is cleaned, and the seedlings look fine again this morning.'),
+  said('a result that ends "have a look"', 'NO_ASK', 'Seed-shop page',
+    'The seed-shop page now shows the price per packet and per gram; it is live at https://shop.example.org/seeds. Have a look.'),
+  said('his own question on the card, answered', 'NO_ASK', 'Compost bin',
+    'The old compost bin is kept: it still closes well, and a new one costs more than the bags it saves in a year.', ['Should we replace the compost bin?']),
 ]
 
 /**
