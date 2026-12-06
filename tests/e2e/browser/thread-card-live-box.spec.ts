@@ -9,8 +9,8 @@
  *
  * The built page, a real session on the stand-in CLI (tests/providers/mock-claude.mjs): the first
  * reply stops half way at a gate, his second question goes from the card's Follow up and waits in
- * the queue; every frame from his send on, the words are in the first question's box and never in
- * the second's. A second test runs a turn of two messages on the thread (its Stop hook sent it on):
+ * the queue; every frame from his send on, the words are in the first question's box or in none,
+ * never in the second's nor in a box of their own. A second test runs a turn of two messages on the thread (its Stop hook sent it on):
  * the box being answered shows both messages' words joined (lib/card-turn.ts joinTurnWords), the
  * queued question's box none of them. Invented garden data.
  */
@@ -77,7 +77,10 @@ async function openPane(page: Page, request: APIRequestContext, title: string, f
   return { task, sid, pane, panel }
 }
 
-/** From now on, every frame: the boxes of his messages whose live words hold `words`. */
+/** How many frames the watcher (watchBoxes) has recorded so far. */
+const framesSoFar = (page: Page) => () => page.evaluate(() => (window as unknown as { __in?: string[] }).__in?.length ?? 0)
+
+/** From now on, every frame: the boxes whose live words hold `words` (his message's id, `live` for a box of their own), `-` for none. */
 async function watchBoxes(pane: Locator, words: string): Promise<void> {
   await pane.evaluate((root, w) => {
     const win = window as unknown as { __in: string[] }
@@ -129,7 +132,7 @@ test('his second question waits in the queue: the words being written stay in th
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q2}"]`)).toBeVisible({ timeout: 30_000 })
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q2}"] [data-testid="org-thread-live"]`)).toHaveCount(0)
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q1}"] [data-testid="org-thread-live"]`)).toContainText(FIRST)
-    await page.waitForTimeout(1_500)
+    await expect.poll(framesSoFar(page), { timeout: 10_000 }).toBeGreaterThan(30)
     fs.mkdirSync(STILLS, { recursive: true })
     await own.screenshot({ path: `${STILLS}/Q-live-in-first-while-second-waits.png`, animations: 'disabled' })
 
@@ -141,7 +144,8 @@ test('his second question waits in the queue: the words being written stay in th
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q1}"]`)).toContainText(REST)
     const frames = await page.evaluate(() => (window as unknown as { __in: string[] }).__in)
     expect(frames.length).toBeGreaterThan(30)
-    expect(frames.filter((f) => f.split(',').includes(q2)), 'the words being written were never in the second question\'s box').toEqual([])
+    expect(frames, 'the words being written were in the first question\'s box').toContain(q1)
+    expect(frames.filter((f) => f !== q1 && f !== '-'), 'every frame: the words in the first question\'s box or in none; never the second\'s, never a box of their own').toEqual([])
     expect(errors).toEqual([])
   } finally {
     fs.rmSync(gate, { force: true })
@@ -190,7 +194,7 @@ test('a turn of two messages while his next question is queued: both messages\' 
     await expect(inSecond).not.toContainText(NEXT_MORE)
     await expect(inFirst).toContainText(NEXT_FIRST)
     await expect(inFirst).toContainText(NEXT_MORE)
-    await page.waitForTimeout(1_500)
+    await expect.poll(framesSoFar(page), { timeout: 10_000 }).toBeGreaterThan(30)
     fs.mkdirSync(STILLS, { recursive: true })
     await own.screenshot({ path: `${STILLS}/Q-two-messages-joined-while-second-waits.png`, animations: 'disabled' })
 
@@ -202,7 +206,8 @@ test('a turn of two messages while his next question is queued: both messages\' 
     await expect(inSecond).not.toContainText(NEXT_FIRST)
     const frames = await page.evaluate(() => (window as unknown as { __in: string[] }).__in)
     expect(frames.length).toBeGreaterThan(30)
-    expect(frames.filter((f) => f.split(',').includes(q2)), 'the turn\'s words were never in the queued question\'s box').toEqual([])
+    expect(frames, 'the turn\'s words were in the first question\'s box').toContain(q1)
+    expect(frames.filter((f) => f !== q1 && f !== '-'), 'every frame: the turn\'s words in the first question\'s box or in none; never the queued one\'s, never a box of their own').toEqual([])
     expect(errors).toEqual([])
   } finally {
     fs.rmSync(gate, { force: true })

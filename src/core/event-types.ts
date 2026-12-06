@@ -1518,13 +1518,23 @@ export interface VaultChangedEvent {
 export interface OrgThreadsChangedEvent {
   taskId: string;
   /** `cards-read`: a turn end of the node's session wrote its card lines (org/turn-cards-read.ts), whatever they changed. */
-  /** `queue`: a row of a session's queue was taken or left it, and a thread has his message still unanswered (org/turn-queued.ts). */
-  kind: 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read' | 'queue';
+  kind: 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read';
   threadId?: string;
   /** kind `below`: the task below whose thread changed, listed on this node (org/thread-reply.ts). */
   owner?: string;
   /** How many new threads this change opened (thread_create, his message filed as a new one, a status line's new subject). */
   opened?: number;
+}
+
+/**
+ * Which of his messages on an Org node's threads the running turn of a session does not answer
+ * changed (core/org/turn-queued.ts): the node's whole list, as the threads read gives each
+ * thread's `queued`, by thread then session (empty when none). For the web's live card only: no
+ * thread changed, so no reader of org-threads:changed, the phone's feed or the board hears it.
+ */
+export interface OrgThreadsQueuedEvent {
+  taskId: string;
+  queued: Record<string, Record<string, string[]>>;
 }
 
 /** A topic changed (core/topics/topics-store.ts): re-read it. */
@@ -1675,6 +1685,7 @@ export interface EventPayloadMap {
   'board:changed': BoardChangedEvent;
   'browser:tabs': BrowserTabsChangedEvent;
   'org-threads:changed': OrgThreadsChangedEvent;
+  'org-threads:queued': OrgThreadsQueuedEvent;
   'topic:updated': TopicUpdatedEvent;
   'vault:changed': VaultChangedEvent;
 

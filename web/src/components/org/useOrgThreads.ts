@@ -148,6 +148,9 @@ interface NodeThreads {
   failed: boolean;
   /** Surfaces showing the node now: a node nobody shows is not read for a listed task's change. */
   surfaces: number;
+  /** org-threads:queued (core/org/turn-queued.ts): the last list heard, and how many were heard; a read that started before the last one keeps it. */
+  queuedHeard?: Record<string, Record<string, string[]>>;
+  queuedSeq: number;
   /** The threads he just took out of his sight himself (thread-left.ts), until a read shows it. */
   left: Map<string, LeftMark>;
   /** His last action on a thread that failed (its card is back). */
@@ -166,9 +169,36 @@ const subscribeLeft = (fn: () => void) => { leftListeners.add(fn); return () => 
 const notifyLeft = () => { for (const fn of [...leftListeners]) fn(); };
 function nodeOf(taskId: string): NodeThreads {
   let n = nodes.get(taskId);
-  if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map() }; nodes.set(taskId, n); }
+  if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0 }; nodes.set(taskId, n); }
   return n;
 }
+/** `threads` with each one's `queued` as `heard` says (none when it names none). Pure. */
+function withQueued(threads: OrgThread[], heard: Record<string, Record<string, string[]>>): OrgThread[] {
+  return threads.map((t) => {
+    const q = heard[t.id];
+    if (q) return { ...t, queued: q };
+    if (!t.queued) return t;
+    const { queued: _gone, ...rest } = t;
+    return rest;
+  });
+}
+
+/**
+ * org-threads:queued: the node's list of his messages its sessions' running turns do not answer
+ * changed (core/org/turn-queued.ts). Laid over the threads drawn now, with no read: the live words
+ * move to the box of the message the turn took. Kept over a read that started before it.
+ */
+function heardQueued(taskId: string, queued: Record<string, Record<string, string[]>>): void {
+  const node = nodes.get(taskId);
+  // Every surface of the node hears the one event (one object): the first lays it over.
+  if (!node || node.queuedHeard === queued) return;
+  node.queuedSeq++;
+  node.queuedHeard = queued;
+  if (!node.read) return;
+  node.read = withQueued(node.read, queued);
+  redraw(taskId);
+}
+
 /** Recompute what a node's surfaces draw, and tell them. */
 function redraw(taskId: string): OrgThread[] | null {
   const n = nodeOf(taskId);
@@ -286,6 +316,7 @@ function readNode(taskId: string, why: string): Promise<boolean | 'stale'> {
 
 function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>): Promise<boolean | 'stale'> {
   const mine = ++node.seq;
+  const queuedAt = node.queuedSeq;
   // Out until its answer is drawn (threads-work.ts: a close's fade waits for it).
   const landed = threadsWorkBegin();
   const catchUp = [...whys].some((w) => CATCH_UP_READS.has(w));
@@ -294,7 +325,8 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     if (mine !== node.seq) return 'stale';
     // The marks this read overtook (his action filed, news after it, out of his sight anyway): the server's row now.
     for (const id of overtaken(node.left, next)) dropLeft(node, id);
-    node.read = next;
+    // A list heard while this read was on its way is newer than its `queued`.
+    node.read = node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next;
     node.failed = false;
     if (catchUp) node.catchUp++;
     redraw(taskId);
@@ -405,6 +437,12 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   useEvent('org-threads:changed', (data) => {
     if (!enabled || (data as { taskId?: string } | null)?.taskId !== taskId) return;
     void load('changed');
+  });
+  // threads_card_stream: which of his messages the running turn does not answer, with no read (core/org/turn-queued.ts).
+  useEvent('org-threads:queued', (data) => {
+    const d = data as { taskId?: string; queued?: Record<string, Record<string, string[]>> } | null;
+    if (!enabled || !taskId || d?.taskId !== taskId || !d.queued) return;
+    heardQueued(taskId, d.queued);
   });
   const ownerChanged = (data: unknown) => {
     if (!enabled) return;

@@ -187,6 +187,22 @@ describe('GET /api/v1/events', () => {
     }
   })
 
+  // review 1206 livebox r1, M1: the live card's queue list is no thread change: the phone gets no frame for it.
+  it('the live card\'s queue list (org-threads:queued) reaches no phone: no threads-changed frame', async () => {
+    const sse = await connectSse(apiUrl('/api/v1/events'))
+    try {
+      await sse.waitFor((e) => e.event === 'snapshot')
+      const before = sse.events.length
+      bus.emit(EventNames.ORG_THREADS_QUEUED, { taskId: 'node-2', queued: { 'th-0a1b2c3d4e5f': { 'sess-1': ['tm-1'] } } }, ['web-ui'], { source: 'org-turn-queued' })
+      // A frame the feed does send, after it: once it arrives, the queue list had its chance.
+      bus.emit('org-threads:changed', { taskId: 'node-3' }, ['*'], { source: 'org-threads' })
+      await sse.waitFor((e) => e.event === 'threads-changed' && e.data.task_id === 'node-3')
+      expect(sse.events.slice(before).filter((e) => e.event === 'threads-changed').map((e) => e.data)).toEqual([{ task_id: 'node-3' }])
+    } finally {
+      sse.close()
+    }
+  })
+
   it('task create / update / delete → task-upsert / task-delete', async () => {
     const sse = await connectSse(apiUrl('/api/v1/events'))
     try {

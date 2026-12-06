@@ -43,8 +43,12 @@ import { judgingHostOf } from '../sessions/judge-of.js';
  * A line of his still in a session's queue: the row's id, the session, his words (Walnut's hints
  * taken off), and when it was queued. `taken`: the CLI took it (the turn saw that message) and only
  * the row's removal is still to come (see queuedLines). `sentBy`: who sent the row, as the queue has it.
+ * `unsure`: read as waiting, though nothing says whether its CLI took it (a row a restart put back in
+ * line while its line may be in a CLI, `lineInDoubt`; a held row of a CLI that reports its queue with
+ * no word of the runner's): the fence counts it as waiting, the live card's list leaves it out
+ * (surelyQueued).
  */
-export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent' }
+export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent'; unsure?: true }
 /** His queued lines by the thread their `threads` hint names, oldest first. */
 export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
 
@@ -81,7 +85,8 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
       if (!id) continue;
       const lines = out.get(id) ?? [];
       const taken = row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
-      if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}) });
+      const unsure = !taken && (row.status === 'processing' ? !!row.lineTracked && !written.has(row.id) : !!row.lineInDoubt);
+      if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}), ...(unsure ? { unsure: true as const } : {}) });
       out.set(id, lines);
     }
   } catch { /* unread: nothing is known to wait */ }
@@ -197,6 +202,31 @@ export function queuedUnread(t: Pick<OrgThread, 'id' | 'messages'>, queued: Queu
   const place = placementIn(t, queued);
   // A message with an answer was read, whichever line names it (a card-reply row answered meanwhile).
   return !m.answer && (place.waiting.has(m.id) || lostMayBe(place, m));
+}
+
+/**
+ * Only the lines certainly waiting: a line read as waiting with nothing to say whether its CLI took
+ * it (`unsure`), and the fence over every thread a host cannot say (ALL_THREADS), left out. For a
+ * reader whose guess costs the person more than knowing nothing (turn-queued.ts: the live card,
+ * which then keeps its older rule); the fence of stored answers counts them as waiting. Pure.
+ */
+export function surelyQueued(queued: QueuedLines): QueuedLines {
+  const out = new Map<string, QueuedLine[]>();
+  for (const [thread, lines] of queued) {
+    if (thread === ALL_THREADS) continue;
+    const sure = lines.filter((l) => !l.unsure);
+    if (sure.length) out.set(thread, sure);
+  }
+  return out;
+}
+
+/**
+ * Does `m`, a message of `t` with no answer, wait on a line of `sure` (surelyQueued) placed on it,
+ * by its id or its words? Never a guess for a line placed on none. Pure but for the pass's own answer.
+ */
+export function surelyWaiting(t: Pick<OrgThread, 'id' | 'messages'>, sure: QueuedLines, m: ThreadMessage): boolean {
+  if (!sure.size || m.answer) return false;
+  return placementIn(t, sure).waiting.has(m.id);
 }
 
 export type QueueFate = 'taken' | 'waiting' | 'unsure';

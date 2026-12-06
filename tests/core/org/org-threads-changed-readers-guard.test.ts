@@ -1,0 +1,82 @@
+/**
+ * Every server reader of `org-threads:changed` says, for each kind of the event, whether it acts on
+ * it (review 1206 livebox r1, M1: a live card notice rode on the event as kind `queue`, and every
+ * reader treated a queue move as a thread change: a full follow pass, the status caches dropped, the
+ * reply index forgotten, a frame to every phone). The readers are found from the source; a new kind
+ * fails here until each reader below says whether it acts on it, a new reader until it is listed.
+ *
+ * And the live card's own notice, `org-threads:queued`, is heard by the web's threads store alone:
+ * no server subscriber, not the phone's feed, not the board.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+const files = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
+  const rel = `${dir}/${e.name}`
+  if (e.isDirectory()) return e.name === 'node_modules' ? [] : files(rel)
+  return /\.(ts|tsx)$/.test(e.name) && !/\.d\.ts$/.test(e.name) ? [rel] : []
+})
+/** Code lines only: a comment names the event, it hears nothing. */
+const code = (f: string) => read(f).split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n')
+
+/** Where a file hears an event: an `interest` list, a test of the event's name, a case, the feed's list. */
+const hears = (name: string, constant: string) => new RegExp(`interest:\\s*\\[[^\\]]*\\b${constant}\\b|name\\s*===\\s*EventNames\\.${constant}\\b|case EventNames\\.${constant}\\b|^\\s*'${name}',`, 'm')
+const CHANGED = hears('org-threads:changed', 'ORG_THREADS_CHANGED')
+const QUEUED = hears('org-threads:queued', 'ORG_THREADS_QUEUED')
+
+/** The kinds of the event, from its type (event-types.ts OrgThreadsChangedEvent). */
+const KINDS = (() => {
+  const src = read('src/core/event-types.ts')
+  const body = src.slice(src.indexOf('export interface OrgThreadsChangedEvent'))
+  const union = /\bkind:\s*([^;]+);/.exec(body)![1]!
+  return [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]!).sort()
+})()
+
+/** Each reader, the kinds it acts on and those it skips (space separated), and why. */
+const READERS: Record<string, { acts: string; skips: string; why: string }> = {
+  'src/core/org/thread-follow.ts': { acts: 'filed opened updated merged split swept cards-read', skips: 'moved answered below', why: 'a change that may move a thread to another team schedules a follow pass; its own moves and answers read from a chat move nothing' },
+  'src/core/org/thread-reply.ts': { acts: 'filed opened updated merged split answered swept moved cards-read', skips: 'below', why: 'the nodes above a task hear its change as their own (pop-up, one id); a change below is already theirs' },
+  'src/core/org/thread-audit.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the notes naming the node are reviewed; some kinds soon' },
+  'src/core/org/thread-layers-auto.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'only an event that opened threads (`opened`), whatever its kind' },
+  'src/core/org/reply-thread-index.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the node\'s kept rows are forgotten' },
+  'src/core/user-status-sync.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the node\'s status, its asks and the slow caches of letters and choices' },
+  'src/web/routes/events-v1.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'a threads-changed frame: the phone reads the list again' },
+  'src/core/org/turn-queued.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the live card\'s list of a node a queue fact named is read again; told only when it changed' },
+}
+
+const SERVER = files('src').filter((f) => !['src/core/event-bus.ts', 'src/core/event-types.ts'].includes(f))
+
+describe('the readers of org-threads:changed', () => {
+  it('are found from the source, and each is listed', () => {
+    const found = SERVER.filter((f) => CHANGED.test(code(f))).sort()
+    expect(found.length).toBeGreaterThan(5)
+    expect(found, 'a new reader of org-threads:changed: list it in READERS with the kinds it acts on').toEqual(Object.keys(READERS).sort())
+  })
+
+  it('each says, for every kind of the event, whether it acts on it', () => {
+    expect(KINDS.length).toBeGreaterThan(5)
+    for (const [f, r] of Object.entries(READERS)) {
+      const said = [...r.acts.split(' '), ...r.skips.split(' ')].filter(Boolean).sort()
+      expect(said, `${f}: a new kind of org-threads:changed: say whether this reader acts on it`).toEqual(KINDS)
+      // A kind it skips is named in its source (its test of the kind).
+      for (const k of r.skips.split(' ').filter(Boolean)) expect(code(f), `${f} skips ${k}`).toContain(`'${k}'`)
+    }
+  })
+})
+
+describe('the live card\'s notice (org-threads:queued)', () => {
+  it('no server reader hears it but its own emitter, and the phone\'s feed does not list it', () => {
+    expect(SERVER.filter((f) => QUEUED.test(code(f)))).toEqual([])
+    expect(code('src/web/routes/events-v1.ts')).not.toContain('org-threads:queued')
+    expect(code('src/core/org/turn-queued.ts')).toContain('EventNames.ORG_THREADS_QUEUED')
+  })
+
+  it('in the web, the threads store alone hears it, never the board', () => {
+    const web = files('web/src').filter((f) => /useEvent\(\s*'org-threads:queued'/.test(code(f)) || /onEvent\(\s*'org-threads:queued'/.test(code(f)))
+    expect(web).toEqual(['web/src/components/org/useOrgThreads.ts'])
+    expect(code('web/src/components/board/kanban/useTeamThreadStates.ts')).not.toContain('org-threads:queued')
+  })
+})

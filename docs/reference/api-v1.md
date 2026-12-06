@@ -1849,12 +1849,19 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   the web's live card keeps a thread's words after a turn until its stored answer changes or this
   count moves. A client that does not stream ignores it. A thread with a message of his still
   waiting in a session's queue also carries `queued` (additive, 2026-12-06): `{ <session id>:
-  [message id, ...] }`, the messages that session's running turn has not taken
-  (`src/core/org/turn-queued.ts`, the per-message fence of `src/core/org/reply-queued.ts`; unsure
-  counts as waiting). A live card puts the words being written under the newest unanswered message
-  NOT listed for its session, and under none when every one is listed; no field means nothing is
-  known to wait (an older server reads the same). A row queued, taken or gone announces
-  `org-threads:changed` kind `queue`, so the list is read again while the turn runs. `shown_count` counts the `counted` ones
+  [message id, ...] }`, the messages that session's running turn certainly does not answer: those
+  certainly waiting in its queue, and those whose queued row he took back (deleted, or handed back by
+  a Stop) since the server started (`src/core/org/turn-queued.ts`, read from the queue as
+  `src/core/org/reply-queued.ts` reads it, `surelyQueued`). A row whose state is unknown (one a
+  restart put back in line while its line may already be in a CLI) is not listed; the fence of
+  stored answers still counts it as waiting. A live card puts the words being written under the
+  newest unanswered message NOT listed for its session, and under none when every one is listed; no
+  field means nothing is known to wait (an older server reads the same). The web console hears a
+  change of that list on its own socket event, `org-threads:queued` `{ taskId, queued: { <thread id>:
+  { <session id>: [message id, ...] } } }` (the node's whole list, sent only when it changed), and
+  lays it over the threads it holds without reading them again. Nothing else hears that event: it
+  is no `org-threads:changed`, and the phone's `threads-changed` frame (below) is unchanged.
+  `shown_count` counts the `counted` ones
   (`user_status.threads.shown` counts the same), so a client that reads part of the list still
   draws the number its header shows. A listed thread that is not counted (pinned or overdue in the
   node's hands, a task's thread below while his reply travels to it) never lights a count up. A client reads the open ones
@@ -5141,7 +5148,7 @@ One long-lived SSE stream that pushes slim updates so the app can keep its task 
      once. Set it on the row by `task_id`; an older client ignores the frame.
    - `event: threads-changed` (added 2026-11-19) — `data: { "task_id" }`: that node's Threads
      changed (acted on, opened, closed). Read `GET /tasks/:id/threads` again; an older client
-     ignores the frame.
+     ignores the frame. A move in a session's queue alone (the list's `queued` field) sends none.
    - `event: inbox-changed` (added 2026-11-19) — `data: {}`: a letter arrived, was answered, read,
      pinned or archived. Read the inbox again; an older client ignores the frame.
    - `event: focus-changed` (added 2026-11-21) — `data: {}`: the person entered, changed or left a

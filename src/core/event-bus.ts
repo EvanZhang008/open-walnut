@@ -205,6 +205,9 @@ export const EventNames = {
   // An Org node's Threads (the user's own requests to it) changed (core/org/threads-store.ts).
   // Envelope only: clients re-read GET /api/v1/tasks/:id/threads.
   ORG_THREADS_CHANGED: 'org-threads:changed',
+  // The messages of his a session's running turn does not answer, per thread, changed
+  // (core/org/turn-queued.ts): carries the node's new list; for the web's live card only.
+  ORG_THREADS_QUEUED: 'org-threads:queued',
 
   // A topic (core/topics/: a group chat of tasks, org nodes and people) changed: a message, a
   // member, its close. Envelope only: clients re-read GET /api/topics/:id.

@@ -124,7 +124,13 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-card.ts > sawMessage': 'the one predicate every card-line pairing reads',
     'src/core/org/reply-queued.ts > fenceTurn': 'the turn\'s fence names the messages it says, inside the turn\'s window',
     'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message the session read, per message',
-    'src/core/org/turn-queued.ts > queuedOnThreads': 'which of a thread\'s messages still wait in the queue, per message, for the live card',
+  },
+  // The live card's own reading: only what certainly waits (review 1206 livebox r1, F2); the fence above keeps "unsure waits".
+  surelyQueued: {
+    'src/core/org/turn-queued.ts > queuedOnThreads': 'the session\'s lines certainly waiting, the unsure and the fence over every thread left out, for the live card',
+  },
+  surelyWaiting: {
+    'src/core/org/turn-queued.ts > queuedOnThreads': 'which of a thread\'s messages certainly wait in the queue, per message, for the live card',
   },
   // Whether the CLI took his message's row: the fence's own placement, never a second reading of the queue.
   queueFateOf: {
