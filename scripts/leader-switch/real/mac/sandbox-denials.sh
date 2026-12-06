@@ -21,7 +21,8 @@
 #       window: from <time>
 #       other sandboxed processes: <M> denial(s) of every other app's own sandbox in the window (not counted, not a finding)
 #       then up to 20 lines of the run's denials and up to 50 of the unattributed ones (each cut at 300 letters: a denial line holds an
-#       operation and a path or an address, never a file's content or a credential)
+#       operation and a path or an address, never a file's content or a credential), and every unattributed one grouped (up to 200
+#       groups: first seen, how many the log reported with its duplicates, the process with its pid, the operation, the target)
 #
 # The unified log's `Sandbox: <name>(<pid>) deny(<n>) <operation> <target>` lines. The first real run counted `--last 2h` of every
 # sandboxed app of the Mac (19085) and so could never be zero.
@@ -71,10 +72,25 @@ awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/dec
     sub(/ +$/, "", target)
     if (selfname(name) && (index(target, decoy) == 1 || target ~ (":" dport "$"))) { ns++; next }
     if (pid in run) { nr++; print $0 > (out ".run"); next }
-    if (shaped(name) && production(op, target)) { nu++; if (nu <= 50) print substr($0, 1, 300) > (out ".loose"); next }
+    if (shaped(name) && production(op, target)) {
+      nu++; if (nu <= 50) print substr($0, 1, 300) > (out ".loose")
+      # Every one of them, grouped (run 312589 kept 50 of 227, too few to say whose they were): the process, the operation and the
+      # target, its last part generalised when it holds a digit (the log of a job, a temp name), with how many the log reported.
+      g = target; c = 0; for (x = length(g); x > 0; x--) if (substr(g, x, 1) == "/") { c = x; break }
+      if (c && substr(g, c + 1) ~ /[0-9]/) g = substr(g, 1, c) "<n>"
+      key = name "(" pid ") " op " " g
+      # "N duplicate reports for ..." stands for N repeats the log left out, the first one being its own line.
+      d = 1; if (match($0, /[0-9]+ duplicate reports? for Sandbox: /)) d = substr($0, RSTART, RLENGTH) + 0
+      if (!(key in G)) { G[key] = 0; GT[key] = $1 " " $2; GO[++ng] = key }
+      G[key] += d
+      next
+    }
     no++
   }
-  END { printf "%d %d %d %d\n", nr, nu, ns, no > (out ".n") }
+  END {
+    printf "%d %d %d %d\n", nr, nu, ns, no > (out ".n")
+    for (i = 1; i <= ng && i <= 200; i++) printf "%s %d %s\n", substr(GT[GO[i]], 1, 23), G[GO[i]], substr(GO[i], 1, 300) > (out ".groups")
+  }
 ' "$P.all"
 read -r nr nu ns no < "$P.n"
 echo "run denials: $nr"
@@ -85,5 +101,6 @@ echo "window: from $from"
 echo "other sandboxed processes: $no denial(s) (not counted)"
 [ -f "$P.run" ] && { echo "--- the run's denials"; head -20 "$P.run"; }
 [ -f "$P.loose" ] && { echo "--- unattributed run-shaped denials"; head -50 "$P.loose"; }
-rm -f "$P.all" "$P.run" "$P.loose" "$P.n"
+[ -f "$P.groups" ] && { echo "--- unattributed run-shaped denials, grouped (first seen, how many, process, operation, target)"; cat "$P.groups"; }
+rm -f "$P.all" "$P.run" "$P.loose" "$P.groups" "$P.n"
 exit 0

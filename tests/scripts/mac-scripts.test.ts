@@ -187,9 +187,21 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
   it('lists at most 50 unattributed lines, each cut at 300 letters, and counts them all', () => {
     const { r } = run((h) => [...SELF, ...Array.from({ length: 60 }, (_, i) => L(10 + i, `git(${9000 + i})`, `file-read-data ${h}/.claude/${'z'.repeat(i === 0 ? 400 : 3)}${i}`))])
     expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(60)
-    const part = r.stdout.split('--- unattributed run-shaped denials\n')[1]!.trim().split('\n')
+    const part = r.stdout.split('--- unattributed run-shaped denials\n')[1]!.split(/^--- /m)[0]!.trim().split('\n')
     expect(part).toHaveLength(50)
     expect(part[0]!.length).toBe(300)
+  })
+  it('groups every unattributed denial (process, operation, target with a numbered last part generalised) with the duplicates the log reported', () => {
+    const job = (h: string, id: string) => `file-read-metadata ${h}/.local/state/open-walnut/tasks/t1/host-exec/hx-${id}.log`
+    const { r } = run((h) => [...SELF, L(10, 'lsof(37696)', job(h, '93fa0812')), L(11, 'lsof(37696)', job(h, '223c3657')),
+      `2026-12-05 20:56:12.1 Df kernel[0:1] (Sandbox) 3 duplicate reports for Sandbox: lsof(37696) deny(1) ${job(h, '223c3657')}`,
+      L(13, 'bun(37041)', 'file-read-metadata /private/tmp/open-walnut'), L(14, 'lsof(37696)', `file-read-metadata ${h}/.cache/walnut-cloud/queue/take.err`)], '4101\n')
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(5)
+    const part = r.stdout.split(/^--- unattributed run-shaped denials, grouped.*\n/m)[1]!.trim().split('\n')
+    expect(part).toHaveLength(3)
+    expect(part[0]).toMatch(/^2026-12-05 20:56:10\.1 5 lsof\(37696\) file-read-metadata \/.*\/host-exec\/<n>$/)
+    expect(part[1]).toMatch(/^2026-12-05 20:56:13\.1 1 bun\(37041\) file-read-metadata \/private\/tmp\/open-walnut$/)
+    expect(part[2]).toMatch(/ 1 lsof\(37696\) file-read-metadata \/.*\/queue\/take\.err$/)
   })
   it('a process of another name (an app\'s own sandbox) on the same paths, and a run-shaped one on a path that is not the production\'s, are not counted', () => {
     const { r } = run((h) => [...SELF, L(4, 'Code Helper(6001)', `file-read-data ${h}/.ssh/config`), L(5, 'sh(6002)', 'file-read-data /private/tmp/elsewhere'), L(6, 'sh(6003)', `file-read-data ${h}/.sshx/a`), L(7, 'bun(6004)', 'network-outbound 127.0.0.1:34560')])

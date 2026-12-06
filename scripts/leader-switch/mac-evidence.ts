@@ -106,7 +106,11 @@ export function judgeSandboxDenials(t: string): { ok: boolean; detail: string; u
 /** The unattributed denials' raw lines of sandbox-denials.txt (what judge-evidence.ts writes to unattributed.txt), at most 50, each cut at 300 letters. */
 export function unattributedLines(t: string): string[] {
   const m = /^--- unattributed run-shaped denials\n([\s\S]*?)(?=^--- |(?![\s\S]))/m.exec(t)
-  return m ? m[1]!.split('\n').filter((l) => l.trim() !== '').slice(0, 50).map((l) => l.slice(0, 300)) : []
+  const raw = m ? m[1]!.split('\n').filter((l) => l.trim() !== '').slice(0, 50).map((l) => l.slice(0, 300)) : []
+  // Every one, grouped by sandbox-denials.sh (its section header line kept, so a reader sees what the columns are).
+  const g = /^(--- unattributed run-shaped denials, grouped[^\n]*)\n([\s\S]*?)(?=^--- |(?![\s\S]))/m.exec(t)
+  const grouped = g ? [g[1]!, ...g[2]!.split('\n').filter((l) => l.trim() !== '').slice(0, 200).map((l) => l.slice(0, 320))] : []
+  return [...raw, ...grouped]
 }
 
 export interface EvidenceFiles { [name: string]: string | undefined }
