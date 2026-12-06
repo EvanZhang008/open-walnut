@@ -124,6 +124,7 @@ struct OrgThreadEntryRow: View {
                         .disabled(busy)
                         .accessibilityLabel("Acknowledge this answer")
                         .accessibilityIdentifier("org.thread.entry.ack")
+                        .modifier(OrgAckStayHidden())
                 }
             }
             if let p = entry.previous { OrgThreadEntryNote(title: "Previous summary", text: p.text, source: OrgThreadModel.summarySource(thread)) }
@@ -174,6 +175,7 @@ struct OrgThreadEntryNote: View {
 /// still waits, or who has it when the turn handed it on (`handedTo`). Holding words with words for
 /// him he has not read have their own Acknowledge, which reads them and leaves the question waiting.
 struct OrgThreadHoldingRow: View {
+    @Environment(\.orgAckStayed) private var stayed
     let thread: OrgThread
     let exchange: OrgThreadModel.Exchange
     let name: String
@@ -233,13 +235,15 @@ struct OrgThreadHoldingRow: View {
                             .disabled(busy)
                             .accessibilityLabel("Acknowledge this reply. The question stays open until its answer comes.")
                             .accessibilityIdentifier("org.thread.entry.holding.ack")
+                            .modifier(OrgAckStayHidden())
                     }
                 }
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tintSoft.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        // Greyed card (`OrgAckStay`): no tint, the card's grey ground shows through.
+        .background(Theme.tintSoft.opacity(stayed ? 0 : 0.4), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.entry.holding")
     }

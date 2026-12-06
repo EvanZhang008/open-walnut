@@ -9,6 +9,7 @@ import SwiftUI
 /// earlier note a newer summary replaced), the row carries the one unread dot after its count, and
 /// that entry its head line (2026-12-06: one thing is one box). Which boxes is `OrgThreadBoxes`.
 struct OrgThreadBoxStack: View {
+    @Environment(\.orgAckStayed) private var stayed
     let thread: OrgThread
     let boxes: OrgThreadBoxes.Boxes
     let name: String
@@ -88,7 +89,7 @@ struct OrgThreadBoxStack: View {
                                 taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
                                 live: d.leave == nil ? liveIn(d.row, slot) : nil)
                     .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
-                if d.row.kind == .decision, d.leave == nil, let choices { choices }
+                if d.row.kind == .decision, d.leave == nil, let choices { choices.modifier(OrgAckStayHidden()) }
             }
             // A box standing as its grey box above is not counted or drawn here until its box has gone:
             // the Earlier row never comes up under a grey box and moves what is below.
@@ -114,6 +115,7 @@ struct OrgThreadBoxStack: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.earlierName(earlierShown.count, unread: fresh))
                 .accessibilityIdentifier("org.thread.boxes.earlier")
+                .modifier(OrgAckStayHidden())
                 if earlierOpen {
                     ForEach(earlierShown) { b in
                         OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit)
@@ -123,8 +125,10 @@ struct OrgThreadBoxStack: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The light grey ground groups one thread's boxes (the design's one addition).
-        .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
+        // The light grey ground groups one thread's boxes (the design's one addition); on a card
+        // greyed after his Acknowledge (`OrgAckStay`) the card's own ground shows through.
+        .background(stayed ? Color.clear : Color(uiColor: .systemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
         // A box inside a card has its title above it already: its grey box says the word alone.
         .onChange(of: leaveMotion ? openList : [], initial: true) { _, new in
             let before = Set(book.leaves.keys)
@@ -155,6 +159,7 @@ func orgBoxClock(_ at: String?, now: Date) -> String {
 /// One box: a head on the node's own words, his bubbles, the answer whole, who has it, the summary
 /// it replaced, and its last line (time, its own Acknowledge).
 struct OrgThreadBoxRow: View {
+    @Environment(\.orgAckStayed) private var stayed
     let thread: OrgThread
     let box: OrgThreadBoxes.Box
     let name: String
@@ -255,6 +260,7 @@ struct OrgThreadBoxRow: View {
                             .disabled(busy)
                             .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
                             .accessibilityIdentifier("org.thread.box.ack")
+                            .modifier(OrgAckStayHidden())
                     }
                 }
                 .frame(minHeight: 28)
@@ -262,7 +268,9 @@ struct OrgThreadBoxRow: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        // Greyed card (`OrgAckStay`): the box transparent, only its faint line left.
+        .background(stayed ? Color.clear : Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
         // Holding words for him: seen once on his screen (half of it in the scroll view's sight, not
         // merely laid out) for as long as reading them takes, written when it leaves his sight.
@@ -311,7 +319,9 @@ struct OrgThreadBubble: View {
 /// the head line of that entry.
 struct OrgUnreadDot: View {
     static let size: CGFloat = 7
+    /// On a card greyed after his Acknowledge (`OrgAckStay`) the dot wears the words' grey.
+    @Environment(\.orgAckStayed) private var stayed
     var body: some View {
-        Circle().fill(Theme.danger).frame(width: Self.size, height: Self.size)
+        Circle().fill(stayed ? Color.primary.opacity(OrgAckStayLook.ink) : Theme.danger).frame(width: Self.size, height: Self.size)
     }
 }

@@ -183,6 +183,14 @@ struct OrgLeaveBook<Row: Identifiable & Equatable> where Row.ID == String {
     /// Every leave ends and nothing is remembered (a page that hides its cards).
     mutating func clear() { leaves = [:]; seen = [:] }
 
+    /// These rows go without a grey box: the lists last seen forget them, so the next draw that
+    /// lacks them makes no leave (greyed cards whose timer ran out, `OrgAckStay`, have stood already).
+    mutating func forget(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        for (list, rows) in seen { seen[list] = rows.filter { !ids.contains($0.id) } }
+        for id in ids { leaves[id] = nil }
+    }
+
     /// One row of a list as drawn: the row, and its leave while it is leaving (its grey box).
     struct Drawn: Identifiable {
         let row: Row
