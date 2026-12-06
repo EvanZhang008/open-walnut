@@ -103,6 +103,19 @@ describe.skipIf(process.platform !== 'linux')('the org faults watch for a new se
     } finally { await close(back) }
   }, 30_000)
 
+  it('keeps waiting for the row when the port cannot be looked at: not known is never gone', async () => {
+    const w = world()
+    const files = [path.join(w.dir, 'no-tcp'), path.join(w.dir, 'no-tcp6')] as const
+    const watch = FAULT_OPS.pauseAtNewSession({ db: w.db, taskId: 't1', known: ['old-sid'], pid: 999_999, under: w.dir, timeoutMs: 60_000, cancel: w.cancel, server: { port: 1, log: w.log, files } })
+    // Well past the 3 s a gone server would end the watch in: it is still waiting, and only the cancel ends it.
+    const early = await Promise.race([watch.then(() => 'ended'), sleep(4_500).then(() => 'waiting')])
+    expect(early).toBe('waiting')
+    fs.writeFileSync(w.cancel, '')
+    const r = await watch
+    expect(r.timedOut).toBe(true)
+    expect(r.why).toBe('the watch was ended before a new session appeared')
+  }, 30_000)
+
   it('says a port that cannot be looked at is not known, never that nothing listens on it', async () => {
     const w = world()
     const missing = [path.join(w.dir, 'no-tcp'), path.join(w.dir, 'no-tcp6')] as const

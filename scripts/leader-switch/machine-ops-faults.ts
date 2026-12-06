@@ -145,11 +145,11 @@ export const FAULT_OPS = {
    * With `server` (the server that writes that store), it also ends once nothing has listened on its port for 3 s
    * in a row: no new session can come then, and the why quotes what its log wrote since the watch began (2026-12-05:
    * a server that died of SIGBUS in SQLite read as a 900 s wait for a row, and the next scenarios as ECONNREFUSED).
-   * A port that cannot be looked at (no /proc) is not known, never gone: the watch then waits as before.
-   * `server.logFrom`: the log's size taken before the switch began, so a crash between the
+   * A port that cannot be looked at (no /proc) is not known, never gone: the watch then waits as before (`server.files`:
+   * the TCP lists to read, tests). `server.logFrom`: the log's size taken before the switch began, so a crash between the
    * server's lead and the start of this watch is quoted too (absent: its size when the watch starts).
    */
-  pauseAtNewSession: async (o: { db: string; taskId: string; known: string[]; pid: number; under: string; timeoutMs: number; cancel: string; server?: { port: number; log: string; logFrom?: number } }): Promise<{ sid?: string; at?: string; timedOut?: true; why?: string }> => {
+  pauseAtNewSession: async (o: { db: string; taskId: string; known: string[]; pid: number; under: string; timeoutMs: number; cancel: string; server?: { port: number; log: string; logFrom?: number; files?: readonly [string, string] } }): Promise<{ sid?: string; at?: string; timedOut?: true; why?: string }> => {
     const deadline = Date.now() + o.timeoutMs
     const known = new Set(o.known)
     let lookAt = 0
@@ -159,7 +159,7 @@ export const FAULT_OPS = {
       if (fs.existsSync(o.cancel)) return { timedOut: true, why: 'the watch was ended before a new session appeared' }
       if (o.server && Date.now() >= lookAt) {
         lookAt = Date.now() + 500
-        const listens = listensOn(o.server.port)
+        const listens = listensOn(o.server.port, o.server.files)
         goneSince = listens !== false ? null : goneSince ?? Date.now()
         if (goneSince !== null && Date.now() - goneSince >= 3_000) return { timedOut: true, why: `no new session of ${o.taskId} in ${o.db}: the server that writes it is gone (nothing listens on port ${o.server.port}); its log ${o.server.log} wrote since the watch began: ${logEnd(o.server.log, logFrom)}` }
       }
