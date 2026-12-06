@@ -14,9 +14,12 @@
  * nothing scrolling inside. Under the boxes one "Earlier · N" row opens the boxes he acknowledged,
  * white, with their menu and no Acknowledge; opening it marks nothing read. A summary a newer one
  * replaced ("<name>'s earlier update") is never inside a box: a box draws his messages, one answer,
- * its keys and its time line only (tests/web/thread-card-box-parts-guard.test.ts). Unread, it is a
- * box of its own (the carried note directly before its summary's box, "before <time>", leaving with
- * it); read, one entry behind Earlier.
+ * its keys and its time line only (tests/web/thread-card-box-parts-guard.test.ts). The earlier note
+ * a write carried is never a box of its own, read or not: it is one entry behind Earlier, "<name>'s
+ * earlier update" with the one unread dot while its summary is unread on an open card (the summary's
+ * box reads both), its time line "before <time>"; the folded Earlier row then carries that dot after
+ * its count, and the compact card's one line that opens the card whole carries it too (2026-12-06:
+ * a thread that holds one thing shows one box; a signal is one plain dot, one per thing).
  *
  * Each box carries what the close motion reads (leave-motion-parts.ts ENTRY_ROWS: `data-entry` and
  * `data-ack-id`, the id its Acknowledge sends), so a box he acknowledges leaves as a card does.
@@ -50,7 +53,7 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
-import { besideItsLead, boxesOfCard, liveSlotOf, openShown, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxesOfCard, compactLineOf, earlierName, earlierNew, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -101,7 +104,7 @@ function sourceOfBox(b: Box, t: OrgThread) {
 
 /** The quiet head of a box of the node's own words. */
 function labelOf(b: Box, t: OrgThread, name: string): string | null {
-  // A summary a newer one replaced (thread-card-boxes-model.ts historyOf).
+  // A summary a newer one replaced (thread-card-boxes-model.ts historyOf); its time line says when it was.
   if (b.history) return `${name}'s earlier update`;
   if (b.kind === 'update') return `${name}'s update`;
   if (b.kind === 'opener' && t.opener) return `${name} opened this · ${fromLabel(t.opener)}`;
@@ -112,11 +115,9 @@ function labelOf(b: Box, t: OrgThread, name: string): string | null {
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   earlier: boolean; chatSid: string | null; choices?: ReactNode; live?: BoxLive | null;
-  /** Drawn right beside the box it leaves with (besideItsLead): the two stand close as one group. */
-  lead?: 'before' | 'after' | null;
 }
 
-function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, choices, live, lead }: BoxProps) {
+function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, choices, live }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
@@ -142,8 +143,14 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : b.before ? `before ${clock(b.before, now)}` : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}${lead === 'before' ? ' is-with-next' : lead === 'after' ? ' is-with-prev' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : !earlier ? b.leavesWith : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
-      {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
+      {label && (
+        <div className="org-thread-box-label" data-testid="org-thread-entry-head">
+          {label}
+          {/* Not read yet (the carried note while its summary is unread): the one unread dot every list uses. */}
+          {b.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
+        </div>
+      )}
       {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={beside ? show : null} />)}
       {live ? (
         <div className="org-thread-box-live" data-testid="org-thread-live" {...(live.writing ? { 'data-writing': '' } : {})}>
@@ -203,7 +210,7 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   tasks?: readonly Task[];
   /** The decision's choices, drawn in its box (a card whose answer row draws them passes none). */
   choices?: ReactNode;
-  /** Drawn compact (the card above a chat): the newest box (with the box that leaves with it), and a line that opens the card whole. */
+  /** Drawn compact (the card above a chat): the newest box, and a line that opens the card whole (compactLineOf). */
   compact?: { onShowAll: () => void };
   live?: BoxLive | null;
   /** The session his messages went to, where Show in chat looks first. */
@@ -214,14 +221,18 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
-  // Compact: the newest box first, every box that leaves with it right below it (the carried note: openShown),
-  // so its window opens on the newest update; the card keeps its time order.
-  const { shown: open, hidden: others } = compact && boxes.open.length > 1 ? openShown(boxes.open, boxes.open.slice(-1), 'picked-first') : { shown: boxes.open, hidden: 0 };
-  const newestOnly = others > 0;
+  // Compact: the newest box alone, the others counted.
+  const newestOnly = !!compact && boxes.open.length > 1;
+  const open = newestOnly ? boxes.open.slice(-1) : boxes.open;
+  const others = boxes.open.length - open.length;
+  // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
+  const fresh = earlierNew(boxes);
   // In the box drawn for his message they answer; else a box of their own, with his message when no box on screen draws it.
   const slot = live ? liveSlotOf(open, [...(boxes.decision ? [boxes.decision] : []), ...open, ...(earlierOpen ? boxes.earlier : [])], live.his) : null;
   const liveBox = slot?.box ?? null;
   const earlierRow = boxes.earlier.length > 0 && !compact;
+  // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
+  const line = compact ? compactLineOf(others, boxes.earlier.length, fresh) : null;
   const row = (b: Box, earlier = false, extra: Partial<BoxProps> = {}) => (
     <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null} {...extra} />
   );
@@ -229,23 +240,25 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   if (!boxes.decision && !open.length && !boxes.earlier.length && !ownLive) return null;
   return (
     <div className="org-thread-boxes-ground" data-testid="org-thread-boxes">
-      {newestOnly && (
-        <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" onClick={compact!.onShowAll}>
-          {others} earlier {others === 1 ? 'answer' : 'answers'}
+      {line && (
+        <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" aria-label={line.label} onClick={compact!.onShowAll}>
+          {line.text}{line.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}
         </DisclosureButton>
       )}
       <ol className="org-thread-boxes">
         {boxes.decision && row(boxes.decision, false, { choices })}
         {/* A waiting box whose earlier message the words answer is drawn as its two boxes (liveSlotOf `split`). */}
-        {open.map((b, i) => (slot?.box && slot.split?.of === b ? [row(slot.box), row(slot.split.rest)] : row(b, false, { lead: besideItsLead(open, i) })))}
+        {open.map((b) => (slot?.box && slot.split?.of === b ? [row(slot.box), row(slot.split.rest)] : row(b)))}
         {ownLive && <CardBoxRow key={ownLive.key} b={ownLive} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={false} chatSid={chatSid} live={live} />}
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
       {earlierRow && (
         <div className="org-thread-boxes-earlier-row">
-          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} onClick={() => setEarlierOpen(!earlierOpen)}>
-            Earlier {'·'} <span key={boxes.earlier.length} data-testid="org-thread-count">{boxes.earlier.length}</span>
+          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(boxes.earlier.length, fresh)} onClick={() => setEarlierOpen(!earlierOpen)}>
+            {/* The count and its unread dot are one row per pair of numbers: his Acknowledge takes the old one away whole.
+                Open, the dot is the entry's alone (one signal per thing); the name says it either way. */}
+            Earlier {'·'} <span key={`${boxes.earlier.length}-${fresh}`}><span data-testid="org-thread-count">{boxes.earlier.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
           </DisclosureButton>
         </div>
       )}

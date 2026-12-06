@@ -73,34 +73,6 @@ export interface Ghost {
   cut: boolean;
   /** Why it played nothing, when it ends without its motion. */
   why: string | null;
-  /**
-   * The rows one Acknowledge reads, gone in one commit (his answer's box and the earlier update read
-   * with it: thread-card-boxes-model.ts openShown), are one close (pairUp): `lead`, the last of them in
-   * the page, keeps the clocks; `with`, the others, hold and fade on the same clock, leave the flow in
-   * its commit and go in the same frame. `settled`: its own fades and glides ended.
-   */
-  lead: Ghost | null;
-  with: Ghost[];
-  settled: boolean;
-}
-
-/** Links the answers of one card that one Acknowledge took away in one commit (Ghost.lead). */
-export function pairUp(gs: readonly Ghost[]): void {
-  const by = new Map<string, Ghost[]>();
-  for (const g of gs) if (g.entry) by.set(`${g.entry.threadId}\n${g.entry.ackId}`, [...(by.get(`${g.entry.threadId}\n${g.entry.ackId}`) ?? []), g]);
-  for (const group of by.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    const lead = group[group.length - 1]!;
-    for (const g of group) if (g !== lead) { g.lead = lead; lead.with.push(g); }
-  }
-}
-
-/** A row of a close settled: once every row of it has (itself, or its lead and the rows that go with it), they end in one frame. */
-export function endTogether(g: Ghost, end: (g: Ghost) => void): void {
-  g.settled = true;
-  const all = g.lead ? [g.lead, ...g.lead.with] : [g, ...g.with];
-  if (all.every((x) => x.settled || x.state === 'done')) for (const x of all) end(x);
 }
 
 type Room = ReturnType<typeof edgeRoom>;
@@ -325,15 +297,12 @@ function holdAbove(above: readonly HTMLElement[], coverMs: number): number | nul
  */
 export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, delayMs = 0): void {
   const out = g.wrap ?? g.el;
-  // The rows that go with it (pairUp) stand right above it: together they are the room that closes up.
-  const goes = g.with.filter((c) => c.state !== 'done' && c.el.isConnected);
-  const height = out.getBoundingClientRect().height + goes.reduce((n, c) => n + c.el.getBoundingClientRect().height + gapOf(c.el.parentElement), 0);
+  const height = out.getBoundingClientRect().height;
   const gap = height + gapOf(out.parentElement);
   const followers = followersOf(out, b ?? document.body, nearView(height));
   const reads = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);
   // What is seen coming down: what ends in the box's view once it moved by the gap.
-  // (The rows that go with it are no part of it: they leave the flow with it.)
-  const above = reads ? followersOf(out, b!, { top: b!.getBoundingClientRect().top - gap, bottom: window.innerHeight }, true).filter((x) => !goes.some((c) => c.el === x)) : [];
+  const above = reads ? followersOf(out, b!, { top: b!.getBoundingClientRect().top - gap, bottom: window.innerHeight }, true) : [];
   // A copy of another close in its hold among them: they stay where they are drawn until its cover (its
   // own close takes them on from there); where they cannot, the rows below glide up instead.
   const waitAbove = reads ? holdAbove(above, g.plan?.coverMs ?? 0) : null;
@@ -351,8 +320,6 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
   // stands in stays (nothing above moves), and his own scroll takes that back (trimRoom).
   if (b) { holdBox(b); g.box = b; room.set(root, was + pad); }
   place(g, -1, surface);
-  // Then they leave the flow, each drawn where it stood (it is out of the flow already: they never move).
-  for (const c of goes) { place(c, -1, surface); c.state = 'out'; c.coverAt = g.coverAt; }
   const shown = showAgain(g.hid);
   if (b) {
     // How far the rows below moved as it left the flow: the scroll takes that when he reads below.

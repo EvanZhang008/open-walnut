@@ -16,8 +16,8 @@
  *    is seen change as before (the copy then still leaves the flow early).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { COVER, FLIP_AT, cardWithAnswers, endAll, hidden, leaving, listInRoot, membersOf, nothingLeft, rowOf, toCover } from './leave-motion-own-rows-kit'
-import { dom, flush, frames, installPage, list, page, runTimers } from './leave-motion-dom'
+import { FLIP_AT, cardWithAnswers, endAll, hidden, leaving, listInRoot, membersOf, nothingLeft, rowOf, toCover } from './leave-motion-own-rows-kit'
+import { dom, flush, installPage, list, page, runTimers } from './leave-motion-dom'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
@@ -353,46 +353,5 @@ describe('every other ending shows what waited at once and keeps nothing', () =>
     expect([hidden(h.line), hidden(h.head), h.key.isConnected]).toEqual([true, true, true])
     h.root.remove()
     expect(document.getElementById('app')!.querySelectorAll('[data-leaving]').length, 'nothing of it left in the page').toBe(0)
-  })
-})
-
-describe('the rows one Acknowledge reads leave as one close (leave-motion-run.ts pairUp)', () => {
-  it('the earlier update and its summary\'s box, gone in one commit: back in their order, both grey, out of the flow in one commit and gone in one frame; the answer above stays', async () => {
-    const { ul, card, ol } = cardWithAnswers('pair-')
-    // The card's boxes: his answer (its own Acknowledge), the earlier update (no Acknowledge of its own, read with the summary) and the summary's box.
-    const answer = ol.children[0] as HTMLElement
-    answer.setAttribute('data-ack-id', 'm9')
-    const note = document.createElement('li') as unknown as HTMLElement
-    note.setAttribute('data-testid', 'org-thread-entry')
-    note.setAttribute('data-entry', 'earlier-note')
-    note.setAttribute('data-ack-id', 'm1')
-    ol.insertBefore(note, ol.children[1]!)
-    const summary = ol.children[2] as HTMLElement
-    const run = motion.attachLeaveMotion(ul)
-    parts.noteOwnEntryAcks('pair-0', ['m1'], true)
-    // One commit, in React's order: the earlier update goes, then the summary's box; the card draws its Earlier line.
-    note.remove()
-    summary.remove()
-    const line = rowOf('org-thread-history')
-    card.appendChild(line)
-    await flush()
-    expect(Array.from(ol.children).map((el) => el.getAttribute('data-entry')), 'back in their order').toEqual(['e0', 'earlier-note', 'e1'])
-    expect([note, summary].map((el) => el.hasAttribute('data-leaving')), 'both on their way out').toEqual([true, true])
-    expect([note, summary].map((el) => !!el.querySelector(':scope > .thread-leaving-fill')), 'both grey').toEqual([true, true])
-    expect([answer.hasAttribute('data-leaving'), hidden(line)], 'the answer stays; the line waits').toEqual([false, true])
-    await runTimers((ms) => ms === FLIP_AT)
-    expect(note.style.position, 'with its summary\'s box').toBe(summary.style.position)
-    await runTimers((ms) => ms === COVER)
-    expect([note.style.position, summary.style.position], 'out of the flow in one commit').toEqual(['absolute', 'absolute'])
-    expect(hidden(line)).toBe(false)
-    for (let i = 0; i < 6; i++) {
-      for (const a of page.played) if (!a.paused && !a.cancelled) a.done()
-      await frames()
-      expect(note.isConnected, 'gone in the same frame as its summary\'s box').toBe(summary.isConnected)
-    }
-    expect(note.isConnected).toBe(false)
-    expect(answer.isConnected && !answer.hasAttribute('data-leaving')).toBe(true)
-    nothingLeft()
-    run.stop()
   })
 })

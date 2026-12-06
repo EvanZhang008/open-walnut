@@ -21,9 +21,11 @@
  * messages that wait for nothing (a plain "ok, thanks", an old question the summary answered since):
  * nothing there is his to acknowledge. The summary a newer one replaced (`history`, the node's earlier
  * update) is never a part of a box: a box draws only his messages, one answer, its keys and its time
- * line (2026-12-05, one reply is one thing, point 7). Unread, it is a box of its own: the earlier
- * note a write carried directly before its summary's box, read and leaving with it; an older summary
- * under a newer answer with its own Acknowledge. Read, it is one entry behind Earlier. An answer he has not read (one reply shared with another thread)
+ * line (2026-12-05, one reply is one thing, point 7). The earlier note a write carried is never a box
+ * of its own, read or not (2026-12-06, one thing is one box): it is one entry behind Earlier, marked
+ * new while its summary is unread (that summary's Acknowledge reads both), and the Earlier row says
+ * how many such entries it holds. An older summary under a newer answer he has not read keeps its own
+ * box with its own Acknowledge (an update and an answer are two things). An answer he has not read (one reply shared with another thread)
  * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
@@ -56,14 +58,10 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   handedTo?: string[];
   /** The node's earlier update: a summary a newer one replaced (BoxesInput.history). */
   history?: true;
-  /** On the carried earlier note's box: the time of the summary it sits under (drawn "before <time>"). */
+  /** On the carried earlier note's entry: the time of the summary it sits under (drawn "before <time>"). */
   before?: string;
-  /**
-   * On the carried earlier note's open box (no Acknowledge of its own): the Acknowledge id of the box
-   * of its summary, which reads both, so the note's box leaves with that box in one motion
-   * (data-ack-id: leave-motion-parts.ts ENTRY_ROWS).
-   */
-  leavesWith?: string;
+  /** Behind Earlier, words he has not read (the carried earlier note while its summary is unread): drawn "new". */
+  unread?: true;
   /** One reply that spoke for this and another thread (an Earlier box only). */
   shared?: boolean;
   /** The entry it draws (the words' writer), when it is one. */
@@ -90,10 +88,9 @@ export interface BoxesInput<M extends ViewMessage> {
   /**
    * The node's earlier updates: summaries newer words replaced. An older summary under a newer
    * answer he has not read (`ack`: its own Acknowledge, the description's) is an open box before that
-   * answer's box. The earlier note a write carried, while its summary is unread (`open`), is an open
-   * box directly before the box of that summary (`before`: its key) with no Acknowledge of its own:
-   * the summary's box reads both (review round 2 of 2026-12-06). Read, each is history behind
-   * Earlier, after the folded exchanges, with no Acknowledge.
+   * answer's box. Every other one is history behind Earlier, after the folded exchanges, with no
+   * Acknowledge: the earlier note a write carried (`unread` while its summary is: that summary's
+   * box reads both).
    */
   history?: ReadonlyArray<EarlierUpdate>;
   closed: boolean;
@@ -104,8 +101,8 @@ export interface EarlierUpdate {
   key: string; text: string; at?: string; ack?: { id: string; at: string } | null;
   /** The key of the box it is drawn directly before while open. */
   before?: string;
-  /** The carried note while its summary is unread: open with no Acknowledge, before its summary's box. */
-  open?: true;
+  /** The carried note while its summary is unread: behind Earlier, drawn new. */
+  unread?: true;
   /** The time of the summary it sits under (the carried note: drawn "before <time>"). */
   under?: string;
 }
@@ -203,24 +200,17 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     else if (ex.known || !ex.opener) earlier.push(plainBox(ex, shared));
   }
   if (x.readUpdate?.text.trim() && !x.decision) earlier.push({ key: 'description', ackId: 'description', kind: 'update', messages: [], text: x.readUpdate.text.trim(), at: x.readUpdate.at, ack: null });
-  // The node's earlier updates: unread, an open box before what replaced it; read, history after the
-  // folded exchanges, oldest first (one with no time last).
+  // The node's earlier updates: one with its own Acknowledge, an open box before what replaced it; every
+  // other one history after the folded exchanges, oldest first (one with no time last).
   const updates = [...(x.history ?? [])].filter((h) => h.text.trim() && h.text.trim() !== skip)
     .sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : a.at ? -1 : b.at ? 1 : 0));
-  const box = (h: EarlierUpdate, ack: CardBox<M>['ack']): CardBox<M> => ({ key: h.key, ackId: ack?.id ?? h.key, kind: 'update', history: true, messages: [], text: h.text.trim(), at: h.at ?? '', ack, ...(h.under ? { before: h.under } : {}) });
+  const box = (h: EarlierUpdate, ack: CardBox<M>['ack']): CardBox<M> => ({ key: h.key, ackId: ack?.id ?? h.key, kind: 'update', history: true, messages: [], text: h.text.trim(), at: h.at ?? '', ack, ...(h.under ? { before: h.under } : {}), ...(h.unread ? { unread: true as const } : {}) });
   let opened = byTime(open);
   const folded: EarlierUpdate[] = [];
   for (const h of updates) {
-    if (!h.ack && !h.open) { folded.push(h); continue; }
-    // Before what replaced it: the box it names, else (one with its own Acknowledge) by its time, else first.
+    if (!h.ack) { folded.push(h); continue; }
+    // Before what replaced it: the box it names, else by its time, else first.
     const i = h.before ? opened.findIndex((b) => b.key === h.before) : -1;
-    if (h.open) {
-      // The carried note sits only directly before its summary's box, and leaves with it; with no such box open, it is history.
-      const under = i >= 0 ? opened[i]! : undefined;
-      if (!under?.ack) { folded.push(h); continue; }
-      opened = [...opened.slice(0, i), { ...box(h, null), leavesWith: under.ack.id }, ...opened.slice(i)];
-      continue;
-    }
     const b = box(h, x.closed ? null : h.ack!);
     if (i >= 0) opened = [...opened.slice(0, i), b, ...opened.slice(i)];
     else opened = h.at ? byTime([...opened, b]) : [b, ...opened];
@@ -243,36 +233,27 @@ export function hasBoxAck(b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
   return !!b.decision?.ack || b.open.some((x) => !!x.ack);
 }
 
-/**
- * The open boxes a view draws when it draws only some of them (`pick`, e.g. the compact card above a
- * chat draws the newest): each picked box with every box that leaves with it (`leavesWith` its ack
- * id: the carried earlier note, which that Acknowledge reads), and the box a picked one leaves with.
- * `order`, which the caller names: 'card', the card's own (time) order; 'picked-first', each box with
- * an Acknowledge first and the boxes that leave with it directly below it (the compact card: its
- * window opens on the newest update, the earlier one under it by the same scroll). `hidden`: the rest
- * that are boxes of their own (one that leaves with another is no answer of its own). Every view that
- * draws a subset of the open boxes asks this, so no Acknowledge ever reads a box he was not shown
- * (review round 3 of 2026-12-06, N4; tests/web/thread-card-box-parts-guard.test.ts). Pure.
- */
-export function openShown<M extends ViewMessage>(open: readonly CardBox<M>[], pick: readonly CardBox<M>[], order: 'card' | 'picked-first'): { shown: CardBox<M>[]; hidden: number } {
-  const acks = new Set(pick.flatMap((b) => (b.ack ? [b.ack.id] : [])));
-  const withs = new Set(pick.flatMap((b) => (b.leavesWith ? [b.leavesWith] : [])));
-  const inCard = open.filter((b) => pick.includes(b) || (!!b.leavesWith && acks.has(b.leavesWith)) || (!!b.ack && withs.has(b.ack.id)));
-  const hidden = open.filter((b) => !inCard.includes(b) && !b.leavesWith).length;
-  if (order === 'card') return { shown: inCard, hidden };
-  const goesWith = (b: CardBox<M>) => !!b.leavesWith && inCard.some((x) => x.ack?.id === b.leavesWith);
-  const shown = inCard.filter((b) => !goesWith(b)).flatMap((b) => [b, ...(b.ack ? inCard.filter((x) => goesWith(x) && x.leavesWith === b.ack!.id) : [])]);
-  return { shown, hidden };
+/** How many entries behind Earlier he has not read (the count behind the Earlier row's unread dot). Pure. */
+export function earlierNew(b: Pick<CardBoxes, 'earlier'>): number {
+  return b.earlier.filter((x) => x.unread).length;
 }
 
-/** A box drawn right beside the box it leaves with: 'before' it (the card's order), 'after' it (picked-first), or null. */
-export function besideItsLead<M extends ViewMessage>(shown: readonly CardBox<M>[], i: number): 'before' | 'after' | null {
-  const b = shown[i];
-  if (!b?.leavesWith) return null;
-  if (shown[i + 1]?.ack?.id === b.leavesWith) return 'before';
-  let j = i - 1;
-  while (j >= 0 && shown[j]!.leavesWith === b.leavesWith) j--;
-  return shown[j]?.ack?.id === b.leavesWith ? 'after' : null;
+/** The Earlier row's name for a screen reader: its count, and how many of them he has not read (the dot says it on screen). Pure. */
+export const earlierName = (n: number, unread: number): string => `Earlier, ${n} ${n === 1 ? 'entry' : 'entries'}${unread > 0 ? `, ${unread} unread` : ''}`;
+
+/**
+ * The one line of the compact card (above a chat) that opens the card whole, or none (review of
+ * 2026-12-06, M1): the compact card draws its newest open box alone and no Earlier row, so the line
+ * counts the other open boxes, and carries the one unread dot while Earlier holds what he has not
+ * read (its newest box's Acknowledge reads that too). Nothing else to count: "Earlier · N" with the
+ * dot while something there is unread, else no line (the card as it was). Both at once are one line:
+ * the answers' words, with the dot. `label`: its name for a screen reader when the dot says more
+ * than its words. Pure.
+ */
+export function compactLineOf(others: number, earlier: number, unread: number): { text: string; dot: boolean; label?: string } | null {
+  const answers = `${others} earlier ${others === 1 ? 'answer' : 'answers'}`;
+  if (others > 0) return unread > 0 ? { text: answers, dot: true, label: `${answers}; ${earlierName(earlier, unread)}` } : { text: answers, dot: false };
+  return unread > 0 ? { text: `Earlier · ${earlier}`, dot: true, label: earlierName(earlier, unread) } : null;
 }
 
 /**
@@ -280,8 +261,7 @@ export function besideItsLead<M extends ViewMessage>(shown: readonly CardBox<M>[
  * thread here: that key closes it on its task, as without boxes): no box carries one. Pure.
  */
 export function readByCard<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M> {
-  // No box reads another either: the card's Acknowledge reads them all.
-  const off = (x: CardBox<M>): CardBox<M> => { if (!x.ack && !x.leavesWith) return x; const { leavesWith: _w, ...rest } = x; return { ...rest, ack: null }; };
+  const off = (x: CardBox<M>): CardBox<M> => (x.ack ? { ...x, ack: null } : x);
   return { decision: b.decision && off(b.decision), open: b.open.map(off), earlier: b.earlier };
 }
 
@@ -334,10 +314,10 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   // The answer the description is, by the one rule (summaryHost): then it is that answer's box, never an update of its own.
   const host = stored ? summaryHost(t, exchanges, new Set(), true) : undefined;
   const readUpdate = stored && at && !host && !summaryUnread(t) ? { text: stored, at } : null;
-  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges, host), closed: !!t.closed });
+  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed });
 }
 
-/** The key of the carried earlier note's box (data-entry), and the id its Acknowledge sends. */
+/** The key of the carried earlier note's entry behind Earlier (data-entry). */
 export const NOTE_KEY = 'earlier-note';
 
 /**
@@ -345,11 +325,11 @@ export const NOTE_KEY = 'earlier-note';
  * 2026-12-06, M1 and M2; round 2): an older summary he has not read under a newer answer (an entry's
  * `previous`: its own Acknowledge reads the description), and the earlier note a write carried with
  * the summary (thread-view.ts carriedNoteText), unless an answer or the summary there says those words
- * already. The note has no read state of its own: while the summary is unread it is open, directly
- * before the box of that summary (the answer's box the summary is, else the update's), whose
- * Acknowledge reads both; once read it is history. Pure.
+ * already. The note has no read state of its own and is never an open box: it is history behind
+ * Earlier, `unread` while the summary is (the summary's box, whose Acknowledge reads both), never on a
+ * closed card (nothing there to acknowledge it with). Pure.
  */
-export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described, card: CardView<M>, exchanges: readonly ThreadExchange<M>[], host?: ThreadExchange<M>): EarlierUpdate[] {
+export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described & { closed?: unknown }, card: CardView<M>, exchanges: readonly ThreadExchange<M>[]): EarlierUpdate[] {
   const out: EarlierUpdate[] = [];
   for (const e of card.entries ?? []) {
     if (e.previous?.text.trim()) out.push({ key: `previous:${e.key}`, text: e.previous.text.trim(), at: e.previous.at, ack: { id: 'description', at: e.previous.at }, before: e.key });
@@ -358,11 +338,7 @@ export function historyOf<M extends ViewMessage>(t: ViewThread<M> & Described, c
   const said = [splitEarlier(descriptionOf(t) ?? '').head, t.opener?.text, ...exchanges.map((x) => x.answer?.text), ...out.map((h) => h.text)];
   if (!note || said.some((s) => !!s && saysNote(s, note))) return out;
   const at = summaryAt(t);
-  // The box of its summary: the answer's the summary is, the update's, or the older summary's box under a newer answer.
-  const entry = card.entries?.find((e) => e.kind === 'description');
-  const prev = card.entries?.find((e) => !!e.previous);
-  const before = host ? keyOfExchange(host) : entry ? 'description' : prev ? `previous:${prev.key}` : undefined;
-  out.push({ key: NOTE_KEY, text: note, ...(at ? { under: at } : {}), ...(summaryUnread(t) && before ? { open: true as const, before } : {}) });
+  out.push({ key: NOTE_KEY, text: note, ...(at ? { under: at } : {}), ...(summaryUnread(t) && !t.closed ? { unread: true as const } : {}) });
   return out;
 }
 
@@ -376,4 +352,3 @@ function saysNote(s: string, note: string): boolean {
 }
 /** A note this long or longer, inside other words, is said by them. */
 const SAID_MIN = 40;
-const keyOfExchange = (x: ThreadExchange): string => keyOf(x);

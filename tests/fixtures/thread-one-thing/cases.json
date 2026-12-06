@@ -107,6 +107,10 @@
     "drawn": {
      "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 3,
+     "earlierNew": 0
     }
    }
   },
@@ -208,6 +212,10 @@
     "drawn": {
      "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
     }
    }
   },
@@ -309,6 +317,10 @@
     "drawn": {
      "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
     }
    }
   },
@@ -357,6 +369,10 @@
     "drawn": {
      "reply": "Use the dark green for the gate.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
     }
    }
   },
@@ -400,6 +416,10 @@
     "drawn": {
      "reply": "Use the dark green for the gate.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
     }
    }
   },
@@ -455,6 +475,10 @@
     "drawn": {
      "reply": null,
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
     }
    }
   },
@@ -510,6 +534,10 @@
     "drawn": {
      "reply": null,
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
     }
    }
   },
@@ -565,6 +593,10 @@
     "drawn": {
      "reply": null,
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
     }
    }
   },
@@ -620,6 +652,10 @@
     "drawn": {
      "reply": null,
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
     }
    }
   },
@@ -668,6 +704,10 @@
     "drawn": {
      "reply": "A summary in words of its own.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 2,
+     "earlierNew": 0
     }
    }
   },
@@ -716,6 +756,10 @@
     "drawn": {
      "reply": "A summary in words of its own.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
     }
    }
   },
@@ -762,6 +806,10 @@
     "drawn": {
      "reply": "A summary in words of its own.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
     }
    }
   },
@@ -811,6 +859,10 @@
     "drawn": {
      "reply": "By the shed now.",
      "replyEarlier": "The first plan put the beds along the fence."
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 1
     }
    }
   },
@@ -855,6 +907,10 @@
     "drawn": {
      "reply": "By the shed now.",
      "replyEarlier": "The first plan put the beds along the fence."
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
     }
    }
   },
@@ -903,6 +959,10 @@
     "drawn": {
      "reply": "Use the dark green for the gate.",
      "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
     }
    }
   }

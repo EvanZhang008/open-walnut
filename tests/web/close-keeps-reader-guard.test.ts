@@ -81,8 +81,7 @@ describe('a close keeps what he reads where it is', () => {
     expect(body).toContain('wait: keep && i < above.length ? Math.max(delayMs, waitAbove!) : delayMs')
     expect(run).toMatch(/function holdAbove\([\s\S]*?if \(motionMode\(\) !== 'full'\) return null;[\s\S]*?if \(c\.hasAttribute\(PLACED_ATTR\) \|\| typeof clock !== 'number' \|\| clock >= coverMs\) return null;/)
     expect(body).toContain('const movers = keep ? [...above, ...followers] : followers;')
-    // The rows that leave the flow with it (pairUp: the earlier update read with its summary) are no row above it.
-    expect(body).toMatch(/const above = reads \? followersOf\(out, b!, \{ top: b!\.getBoundingClientRect\(\)\.top - gap, bottom: window\.innerHeight \}, true\)\.filter\(\(x\) => !goes\.some\(\(c\) => c\.el === x\)\) : \[\];/)
+    expect(body).toMatch(/const above = reads \? followersOf\(out, b!, \{ top: b!\.getBoundingClientRect\(\)\.top - gap, bottom: window\.innerHeight \}, true\) : \[\];/)
     expect(body).toMatch(/const before = spotsOf\(movers\);\s*for \(const f of movers\) stopSlide\(f\);/)
     expect(body).toContain('const to = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;')
     expect(body).toContain('writeScroll(b, to, st0);')

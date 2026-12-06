@@ -10,8 +10,10 @@
  * earlier summary, or a decision is not the first box.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { besideItsLead, boxesOfCard, cardBoxesOf, liveSlotOf, openShown, readByCard, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesOfCard, cardBoxesOf, compactLineOf, earlierNew, liveSlotOf, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { answeredByLive, liveCardsOf } from '../../web/src/components/org/card-stream-model'
 import { LiveStore } from '../../web/src/components/org/card-stream'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
@@ -96,28 +98,19 @@ describe('the boxes of a card', () => {
     expect(boxes(t).open[0].handedTo).toEqual(['task-shed-1'])
   })
 
-  it('an update of the node\'s own is a box with its own Acknowledge; the note it carries is the node\'s earlier update: its own box directly before it while unread, with no Acknowledge, leaving with it; behind Earlier once read', () => {
+  it('an update of the node\'s own is a box with its own Acknowledge; the note it carries is the node\'s earlier update, never a box of its own: behind Earlier, new while its summary is unread (2026-12-06, one thing is one box)', () => {
     const older = 'Looked at the gates; the order comes next.'
     const entries = [
       { key: 'description', kind: 'description' as const, text: 'The hinges are ordered for Thursday.', at: at(5), described: true as const, earlier: older },
     ]
-    const read = cardBoxesOf({ exchanges: [], entries, waiting: [], shared: new Set(), decision: false, closed: false, history: [{ key: 'earlier-note', text: older }] })
-    expect(read.open).toHaveLength(1)
-    expect(read.open[0]).toMatchObject({ kind: 'update', key: 'description', ackId: 'description', messages: [], ack: { id: 'description', at: at(5) } })
-    expect(read.open[0]).not.toHaveProperty('earlierSummary')
-    expect(read.earlier.map((x) => [x.key, x.kind, x.history, x.text, x.ack])).toEqual([['earlier-note', 'update', true, older, null]])
-    // Unread (review round 2 of 2026-12-06): its own box directly before its summary's box, no
-    // Acknowledge of its own; it leaves with that box (the same data-ack-id), "before <the summary's time>".
-    const unread = cardBoxesOf({ exchanges: [], entries, waiting: [], shared: new Set(), decision: false, closed: false, history: [{ key: 'earlier-note', text: older, open: true, before: 'description', under: at(5) }] })
-    expect(unread.open.map((x) => [x.key, x.kind, x.history ?? false, x.ack, x.leavesWith, x.before])).toEqual([
-      ['earlier-note', 'update', true, null, 'description', at(5)],
-      ['description', 'update', false, { id: 'description', at: at(5) }, undefined, undefined],
-    ])
-    expect(unread.earlier).toEqual([])
-    // With no box of its summary open, it never stands alone: history.
-    const alone = cardBoxesOf({ exchanges: [], entries: [], waiting: [], shared: new Set(), decision: false, closed: false, history: [{ key: 'earlier-note', text: older, open: true, before: 'description', under: at(5) }] })
-    expect(alone.open).toEqual([])
-    expect(alone.earlier.map((x) => x.key)).toEqual(['earlier-note'])
+    for (const unread of [false, true]) {
+      const b = cardBoxesOf({ exchanges: [], entries, waiting: [], shared: new Set(), decision: false, closed: false, history: [{ key: 'earlier-note', text: older, under: at(5), ...(unread ? { unread: true as const } : {}) }] })
+      expect(b.open.map((x) => x.key)).toEqual(['description'])
+      expect(b.open[0]).toMatchObject({ kind: 'update', key: 'description', ackId: 'description', messages: [], ack: { id: 'description', at: at(5) } })
+      expect(b.open[0]).not.toHaveProperty('earlierSummary')
+      expect(b.earlier.map((x) => [x.key, x.kind, x.history, x.text, x.ack, x.before, x.unread ?? false])).toEqual([['earlier-note', 'update', true, older, null, at(5), unread]])
+      expect(earlierNew(b)).toBe(unread ? 1 : 0)
+    }
   })
 
   it('a summary older than an answer (M1): its own open box before the answer, then its own box once the answer is read, behind Earlier only once it is read', () => {
@@ -139,7 +132,7 @@ describe('the boxes of a card', () => {
     expect(done.earlier.filter((x) => x.kind === 'update').map((x) => [x.text, x.at, x.ack])).toEqual([[older, at(30), null]])
   })
 
-  it('the earlier note a write carried with the summary: a box directly before its summary\'s box while unread, read with it; behind Earlier after the folded exchanges once read, from its own field or the summary\'s end', () => {
+  it('the earlier note a write carried with the summary: behind Earlier after the folded exchanges, new while its summary is unread and read with it, from its own field or the summary\'s end', () => {
     const NOTE = 'The first plan put the beds along the fence.'
     const read = msg('tm-0000000000e2', 40, 'Where do the beds go?', { text: 'By the shed now.', minAgo: 35 })
     const reply = `By the shed now.\n\n**Earlier on this card:** ${NOTE}`
@@ -150,19 +143,19 @@ describe('the boxes of a card', () => {
       expect(b.earlier.map((x) => [x.key, x.history ?? false])).toEqual([['tm-0000000000e2', false], ['earlier-note', true]])
       expect(b.earlier[1]).toMatchObject({ text: NOTE, ack: null, messages: [] })
     }
-    // Unread: the note's own box directly before the box of the answer the summary is, which reads both.
+    // Unread: the one box of the answer the summary is, whose Acknowledge reads both; the note behind Earlier, new.
     const unread: T = { state: 'answered', reply, replyAt: at(35), replyIs: 'reply', messages: [read] } as T
     for (const t of [unread, drawnSummary(unread)]) {
       const b = boxes(t)
-      expect(b.open.map((x) => [x.key, x.kind, x.history ?? false, x.ack, x.leavesWith ?? null, x.before ?? null])).toEqual([
-        ['earlier-note', 'update', true, null, 'tm-0000000000e2', at(35)],
-        ['tm-0000000000e2', 'answer', false, { id: 'tm-0000000000e2', at: at(35) }, null, null],
-      ])
-      expect(b.open[0]).toMatchObject({ text: NOTE })
-      // That answer read: both go, the note behind Earlier.
+      expect(b.open.map((x) => [x.key, x.kind, x.ack])).toEqual([['tm-0000000000e2', 'answer', { id: 'tm-0000000000e2', at: at(35) }]])
+      expect(b.earlier.map((x) => [x.key, x.unread ?? false, x.before ?? null])).toEqual([['earlier-note', true, at(35)]])
+      expect(b.earlier[0]).toMatchObject({ text: NOTE, ack: null })
+      expect(earlierNew(b)).toBe(1)
+      // That answer read: the note stays behind Earlier, no longer new.
       const done = boxes({ ...t, messages: [{ ...read, readAt: at(2) }] } as T)
       expect(done.open).toEqual([])
-      expect(done.earlier.map((x) => x.key)).toEqual(['tm-0000000000e2', 'earlier-note'])
+      expect(done.earlier.map((x) => [x.key, x.unread ?? false])).toEqual([['tm-0000000000e2', false], ['earlier-note', false]])
+      expect(earlierNew(done)).toBe(0)
     }
     // Said already by an answer there: no second copy.
     const said: T = { ...stored, messages: [{ ...read, readAt: at(2), answer: { ...read.answer!, text: `By the shed now. ${NOTE}` } }] } as T
@@ -172,37 +165,63 @@ describe('the boxes of a card', () => {
     expect(boxes(short).earlier.filter((x) => x.history).map((x) => x.text)).toEqual(['Done.'])
   })
 
-  it('a view that draws only some open boxes takes each one\'s companions with it: the compact card shows the note with the newest box, and counts only the others (review round 3 of 2026-12-06, N4)', () => {
+  it('a closed card marks nothing behind Earlier unread: it has no Acknowledge to read it with (review of 2026-12-06, N2)', () => {
+    const NOTE = 'The first plan put the beds along the fence.'
+    const t: T = { state: 'answered', reply: `By the shed now.\n\n**Earlier on this card:** ${NOTE}`, replyAt: at(35), replyIs: 'reply', messages: [msg('tm-0000000000e3', 40, 'Where do the beds go?', { text: 'By the shed now.', minAgo: 35 })] } as T
+    expect(earlierNew(boxes(t))).toBe(1)
+    const closed = boxes({ ...t, closed: true })
+    expect(closed.earlier.filter((x) => x.history).map((x) => [x.text, x.unread ?? false])).toEqual([[NOTE, false]])
+    expect(earlierNew(closed)).toBe(0)
+  })
+
+  it('the compact card above a chat: one line that opens the card whole, with the one dot while Earlier holds what he has not read, and no line with nothing to count (review of 2026-12-06, M1)', () => {
+    // Other open boxes, nothing unread behind Earlier: the line as it was.
+    expect(compactLineOf(1, 0, 0)).toEqual({ text: '1 earlier answer', dot: false })
+    expect(compactLineOf(2, 3, 0)).toEqual({ text: '2 earlier answers', dot: false })
+    // Both: one line, the answers' words, with the dot; its name says both.
+    expect(compactLineOf(1, 1, 1)).toEqual({ text: '1 earlier answer', dot: true, label: '1 earlier answer; Earlier, 1 entry, 1 unread' })
+    // Only Earlier holds something unread: "Earlier · N" with the dot.
+    expect(compactLineOf(0, 2, 1)).toEqual({ text: 'Earlier · 2', dot: true, label: 'Earlier, 2 entries, 1 unread' })
+    // Nothing to count and nothing unread: no line.
+    expect(compactLineOf(0, 0, 0)).toBeNull()
+    expect(compactLineOf(0, 4, 0)).toBeNull()
+    // Read off a real card: the answer the summary is, its note unread; and once read.
+    const NOTE = 'The first plan put the beds along the fence.'
+    const read = msg('tm-0000000000e4', 40, 'Where do the beds go?', { text: 'By the shed now.', minAgo: 35 })
+    const t: T = { state: 'answered', reply: `By the shed now.\n\n**Earlier on this card:** ${NOTE}`, replyAt: at(35), replyIs: 'reply', messages: [read] } as T
+    const b = boxes(t)
+    expect(b.open).toHaveLength(1)
+    expect(compactLineOf(b.open.length - 1, b.earlier.length, earlierNew(b))).toMatchObject({ text: 'Earlier · 1', dot: true })
+    const done = boxes({ ...t, messages: [{ ...read, readAt: at(2) }] } as T)
+    expect(compactLineOf(Math.max(0, done.open.length - 1), done.earlier.length, earlierNew(done))).toBeNull()
+  })
+
+  it('a card with an earlier note draws one box fewer, never none: the note is behind Earlier in the full card, the compact card and with the card\'s own Acknowledge (2026-12-06)', () => {
     const NOTE = 'The first plan put the beds along the fence.'
     const t: T = { state: 'answered', reply: `The beds are by the shed now.\n\n**Earlier on this card:** ${NOTE}`, replyAt: at(5), messages: [msg('tm-0000000000n1', 30, 'Is the hose mended?', { text: 'Mended with a new clip.', minAgo: 28 })] } as T
     for (const form of [t, drawnSummary(t)]) {
-      const open = boxes(form).open
-      expect(open.map((x) => x.key)).toEqual(['tm-0000000000n1', 'earlier-note', 'description'])
-      // The compact card's pick (the newest box), drawn first, the note right below it: its window opens on the newest update.
-      const newest = openShown(open, open.slice(-1), 'picked-first')
-      expect(newest.shown.map((x) => x.key)).toEqual(['description', 'earlier-note'])
-      expect(newest.hidden).toBe(1)
-      expect(newest.shown.map((_, i) => besideItsLead(newest.shown, i))).toEqual([null, 'after'])
-      // In the card's own order the note stands right before its box.
-      const inCard = openShown(open, open.slice(-1), 'card')
-      expect(inCard.shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
-      expect(inCard.shown.map((_, i) => besideItsLead(inCard.shown, i))).toEqual(['before', null])
-      expect(open.map((_, i) => besideItsLead(open, i))).toEqual([null, 'before', null])
-      // Picking the note brings its summary's box; picking the answer alone brings nothing.
-      expect(openShown(open, [open[1]!], 'card').shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
-      expect(openShown(open, [open[1]!], 'picked-first').shown.map((x) => x.key)).toEqual(['description', 'earlier-note'])
-      expect(openShown(open, [open[0]!], 'picked-first')).toEqual({ shown: [open[0]], hidden: 1 })
-      // The invariant over every pick: no box with an Acknowledge is drawn without a box that leaves with it, nor one without its box.
-      const picks: CardBox[][] = [[], [open[0]!], [open[1]!], [open[2]!], [open[0]!, open[2]!], open]
-      for (const pick of picks) for (const order of ['card', 'picked-first'] as const) {
-        const { shown } = openShown(open, pick, order)
-        for (const b of shown) {
-          if (b.ack) expect(open.filter((x) => x.leavesWith === b.ack!.id).every((x) => shown.includes(x)), b.key).toBe(true)
-          if (b.leavesWith) expect(shown.some((x) => x.ack?.id === b.leavesWith), b.key).toBe(true)
-        }
-      }
-      // The card's own Acknowledge reads them all: no box reads another then.
-      expect(readByCard(boxes(form)).open.every((x) => !x.ack && !x.leavesWith)).toBe(true)
+      const b = boxes(form)
+      expect(b.open.map((x) => x.key)).toEqual(['tm-0000000000n1', 'description'])
+      expect(b.open.every((x) => !x.history), 'no open box is an earlier update a newer summary replaced').toBe(true)
+      expect(b.earlier.map((x) => [x.key, x.unread ?? false])).toEqual([['earlier-note', true]])
+      // The card's own Acknowledge reads them all: no box reads another then, and Earlier stays as it is.
+      const byCard = readByCard(b)
+      expect(byCard.open.every((x) => !x.ack)).toBe(true)
+      expect(byCard.earlier).toEqual(b.earlier)
+    }
+  })
+
+  it('a card draws as many open boxes as it holds things for him (each unread entry, an older summary under it, each question still waiting), never a box for a replaced summary: the shared cases (2026-12-06)', () => {
+    const file = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/thread-one-thing/cases.json'), 'utf8')) as { now: string; cases: Array<{ name: string; thread: T; expected: { boxes: { open: number; earlierNew: number } } }> }
+    expect(file.cases.length).toBeGreaterThanOrEqual(15)
+    for (const c of file.cases) {
+      const card = cardView(c.thread, new Set(), { reply: true })
+      const b = boxesOfCard(c.thread, card, new Set(), false, Date.parse(file.now))
+      const entries = card.entries ?? []
+      const things = entries.length + entries.filter((e) => e.previous).length + (card.asks ?? card.waiting).length
+      expect({ open: b.open.length, earlierNew: earlierNew(b) }, c.name).toEqual(c.expected.boxes)
+      expect(b.open.length, `${c.name}: one box per thing`).toBe(things)
+      expect(b.open.filter((x) => x.history && !x.ack).map((x) => x.key), `${c.name}: a replaced summary is never a box with nothing to acknowledge`).toEqual([])
     }
   })
 

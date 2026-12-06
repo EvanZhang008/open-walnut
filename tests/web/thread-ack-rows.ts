@@ -137,9 +137,11 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
     CardBoxMenu: card('a box\'s "...": by the chat beside and what splits out, never by an acknowledge (its menu is a portal, not a row)'),
     'org-thread-boxes': card('the stack: none only with no box at all, which his acknowledge never makes (the box he acknowledges goes behind Earlier)'),
-    'org-thread-earlier-answers': card('"N earlier answers" above a chat: changes as the open boxes drop to one, in his answer\'s card'),
+    'org-thread-earlier-answers': card('the compact card\'s one line that opens it whole ("N earlier answers", or "Earlier · N" while Earlier holds an unread update; compactLineOf): changes or goes as the open boxes drop to one and his Acknowledge reads that update, in his answer\'s card'),
     CardBoxRow: card('a box: his own one leaves with its close (ENTRY_ROWS); one drawn or taken away meanwhile in its card waits'),
     'div.org-thread-boxes-earlier-row': card('"Earlier · N": drawn when his acknowledge puts the first box behind it; its count is a row per number, so a new count is a row drawn and the old one taken away, both held in his answer\'s card'),
+    'org-thread-earlier-unread': card('the unread dot after the folded Earlier row\'s count (or on the compact card\'s line) while the earlier update behind it is unread: inside the count\'s row (one row per pair of numbers), so his Acknowledge of its summary takes the old row away whole, held in his answer\'s card; opening the fold takes it away by his own click'),
+    'org-thread-entry-unread': card('the unread dot on the head line of that earlier update inside the opened Earlier: his Acknowledge of its summary takes it away, in his answer\'s card, held'),
     'org-thread-earlier-boxes': card('the boxes behind Earlier, opened by his click: the box he acknowledged joins them there, in his answer\'s card, held'),
   },
   'web/src/components/org/thread-fold.tsx': {

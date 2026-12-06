@@ -4,8 +4,10 @@
  * answer, its keys (its Acknowledge, its "...", the tasks it handed on to) and its time line, with a
  * quiet label on a box of the node's own words. Nothing else: the summary a newer one replaced was
  * drawn inside a box as "Earlier summary" beside the answer, a second copy of a reply on the card;
- * it is now the node's earlier update, a box of its own: open with its own Acknowledge while unread,
- * behind Earlier once read (thread-card-boxes-model.ts historyOf; review round 1 of 2026-12-06, M2).
+ * it is now the node's earlier update. An older summary under a newer answer he has not read is a box
+ * of its own with its own Acknowledge; every other one (the earlier note a write carried, read or
+ * not) is never an open box: it is behind Earlier, marked new while unread (thread-card-boxes-model.ts
+ * historyOf; 2026-12-06, a thread that holds one thing shows one box).
  * Found from the source: every part CardBoxRow renders, and every field of a box. A new part fails
  * here until it is one of these.
  */
@@ -15,8 +17,6 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
-/** Every source file of the web app, relative to the repo. */
-const walkWeb = (dir = 'web/src'): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkWeb(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
 const VIEW = read('web/src/components/org/thread-card-boxes.tsx')
 const MODEL = read('web/src/components/org/thread-card-boxes-model.ts')
 const row = VIEW.slice(VIEW.indexOf('function CardBoxRow'), VIEW.indexOf('\nconst NO_BOXES'))
@@ -41,14 +41,26 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   'session-working-label': 'its time line',
   'org-thread-box-label': 'its label',
   'org-thread-entry-head': 'its label',
+  // Not read yet (the earlier update behind Earlier while its summary is unread): the one unread dot.
+  'org-thread-entry-unread': 'its label',
+  'task-unread-dot org-thread-box-unread': 'its label',
   // The box itself (data-entry, data-ack-id: what the close motion reads).
   'org-thread-entry': 'its keys',
 }
 
 /** Every field of a box, and what it draws or carries. */
 const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack', 'seen', 'handedTo', 'history',
-  // The carried note's box: its time line ("before <the summary's time>") and its key (the close motion's data-ack-id).
-  'before', 'leavesWith', 'shared', 'entry', 'exchange']
+  // The carried note's entry behind Earlier: its time line ("before <the summary's time>") and its unread dot.
+  'before', 'unread', 'shared', 'entry', 'exchange']
+
+/**
+ * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as
+ * one: 'never' (it is no such box), or 'own Acknowledge only' (an open box only with an Acknowledge
+ * of its own: the older summary under a newer answer; the carried note never). A new kind must say.
+ */
+const REPLACED: Record<string, 'never' | 'own Acknowledge only'> = {
+  answer: 'never', holding: 'never', waiting: 'never', update: 'own Acknowledge only', opener: 'never', decision: 'never',
+}
 
 describe('a box draws his messages, one answer, its keys and its time line', () => {
   it('every part CardBoxRow renders is one of them', () => {
@@ -66,26 +78,37 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect([...body.matchAll(/^\s+(\w+)\??:/gm)].map((m) => m[1])).toEqual(FIELDS)
   })
 
-  it('the summary a newer one replaced is a box of its own (open while unread, behind Earlier once read), never a part of a box', () => {
-    // Open only beside its summary's box (the carried note, leaving with it) or with its own Acknowledge; else history.
-    expect(MODEL).toMatch(/if \(!h\.ack && !h\.open\) \{ folded\.push\(h\); continue; \}/)
-    expect(MODEL).toMatch(/if \(!under\?\.ack\) \{ folded\.push\(h\); continue; \}/)
+  it('no open box of a card is the earlier note, in any view: the full card, the compact card and the card without boxes (2026-12-06)', () => {
+    const kinds = [...MODEL.matchAll(/export const BOX_KINDS = \[([^\]]+)\]/g)][0]![1]!.match(/'(\w+)'/g)!.map((k) => k.slice(1, -1))
+    expect(Object.keys(REPLACED).sort(), 'every kind of box says whether a replaced summary may be one').toEqual([...kinds].sort())
+    // A replaced summary is an open box only with its own Acknowledge; every other one is history behind Earlier.
+    expect(MODEL).toMatch(/if \(!h\.ack\) \{ folded\.push\(h\); continue; \}/)
     expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(earlier\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
-    // The note's box leaves with its summary's box: the same id for the close motion, no Acknowledge of its own.
-    expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : !earlier \? b\.leavesWith : undefined\}/)
+    // The carried note never asks to be open: unread is a mark behind Earlier, nothing more.
+    expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed \? \{ unread: true as const \} : \{\}\) \}\);/)
+    expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)
+    // The compact card draws the newest open box alone, the others counted.
+    expect(VIEW).toMatch(/const open = newestOnly \? boxes\.open\.slice\(-1\) : boxes\.open;/)
+    // No box carries another's Acknowledge id: only its own (the close motion takes one box per press).
+    expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : undefined\}/)
+    // The card without boxes draws the server's entries; none of them is the note (it rides its summary's entry).
+    const plain = read('src/core/org/thread-card-entries.ts')
+    expect(plain).not.toMatch(/NOTE_KEY|'earlier-note'/)
+    expect(VIEW).toMatch(/b\.history\) return `\$\{name\}'s earlier update/)
   })
 
-  it('every view that draws only some of the open boxes takes their companions (openShown), so no Acknowledge reads a box he was not shown', () => {
-    const files = walkWeb().filter((f) => /thread-card-boxes-model/.test(read(f)) && !f.endsWith('thread-card-boxes-model.ts'))
-    const loose: string[] = []
-    for (const f of files) for (const [i, line] of read(f).split('\n').entries()) {
-      if (/\.open\.(?:slice|filter|splice|find|at)\(|\.open\[/.test(line) && !/openShown\(/.test(line)) loose.push(`${f}:${i + 1}`)
-    }
-    expect(loose, 'draw a subset of the open boxes through openShown (thread-card-boxes-model.ts)').toEqual([])
-    // The compact card names its order: the newest box first, what leaves with it right below (its window opens on the newest update).
-    expect(VIEW).toMatch(/openShown\(boxes\.open, boxes\.open\.slice\(-1\), 'picked-first'\)/)
-    // Every caller names an order.
-    for (const f of files) for (const m of read(f).matchAll(/openShown\(([^()]|\([^()]*\))*\)/g)) expect(m[0], f).toMatch(/, '(card|picked-first)'\)$/)
-    expect(VIEW).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
+  it('the Earlier row and an entry in it he has not read carry the one unread dot, one per thing, never a word or a number; the row says it in words to a screen reader', () => {
+    expect(MODEL).toMatch(/return b\.earlier\.filter\(\(x\) => x\.unread\)\.length;/)
+    // One row per pair of numbers (the count and its dot), so the close motion keeps the old row whole while his box holds;
+    // the row's dot only while the fold is closed (open, the entry's dot says it: one signal per thing).
+    expect(VIEW).toMatch(/<span key=\{`\$\{boxes\.earlier\.length\}-\$\{fresh\}`\}><span data-testid="org-thread-count">\{boxes\.earlier\.length\}<\/span>\{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" \/>\}<\/span>/)
+    expect(VIEW).toMatch(/aria-label=\{earlierName\(boxes\.earlier\.length, fresh\)\}/)
+    expect(VIEW).toMatch(/\{b\.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet"/)
+    // The compact card has no Earlier row: its one line that opens the card whole carries the same dot (review of 2026-12-06, M1).
+    expect(VIEW).toMatch(/const line = compact \? compactLineOf\(others, boxes\.earlier\.length, fresh\) : null;/)
+    expect(VIEW).toMatch(/\{line\.text\}\{line\.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" \/>\}/)
+    expect(VIEW).toMatch(/aria-label=\{line\.label\} onClick=\{compact!\.onShowAll\}/)
+    // No word for it: the dot is the signal (walnut-ui-requirements rule 17).
+    for (const src of [VIEW, MODEL]) expect(src).not.toMatch(/ new`|· new|\d+ new/)
   })
 })

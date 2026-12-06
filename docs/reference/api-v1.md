@@ -1903,13 +1903,14 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   (`src/core/org/thread-reply-view.ts` drawnSummary; a label the node quoted in its own words stays
   in `reply` when the thread keeps another note beside it). The note has no read state of its own: it is read exactly when that summary is, and
   a card is listed for it exactly as before. Draw it as the node's earlier update, never inside an
-  answer nor compared with one: on a boxed card, while the summary is unread, a box of its own
-  directly before the summary's box with no Acknowledge of its own (that box's Acknowledge reads
-  both); once read, behind the card's Earlier. A view that draws only some of the open boxes (the
-  compact card above a chat draws the newest one) draws that box with the note's box, and counts
-  its "earlier answers" without it (`web/src/components/org/thread-card-boxes-model.ts` openShown);
-  the compact card draws the summary's box first and the note's box right below it, so it opens on
-  the newest update (the full card keeps time order).
+  answer nor compared with one, and never as a box of its own, read or not: on a boxed card it is one
+  entry behind the card's Earlier ("<name>'s earlier update", its time line "before <time>"); while the
+  summary is unread on an open card (never a closed one), one unread dot marks it, no word or number:
+  after the folded Earlier row's count ("Earlier · N"), or, with Earlier open, at the end of the entry's
+  head line instead; the row's accessible name says it either way ("Earlier, N entries, 1 unread"). A
+  compact card (above a chat) has no Earlier row: its one line that opens the card whole carries the dot
+  ("N earlier answers" with the dot, or "Earlier · N" with it when no other box is hidden); the summary's own box (its
+  Acknowledge reads both) is the card's one box for that thing (2026-12-06, one thing is one box).
   What an older client loses: one that ignores
   `replyEarlier` no longer shows the note at all (it showed it inside `reply`); one that reads
   `replyEarlier` beside `reply` by `replyKey` (the phone build of 2026-12) still shows it while the

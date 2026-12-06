@@ -284,6 +284,7 @@ describe('thread card words', () => {
       if (file.endsWith('thread-card-boxes.tsx')) {
         expect(src).not.toMatch(/<PreviousSummary\b|<DisclosureButton[^>]*>\s*Previous summary/)
         expect(src).not.toMatch(/org-thread-previous|Earlier summary/)
+        // (Unread, the one unread dot follows that head line, never a word: 2026-12-06.)
         expect(src).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
         continue
       }

@@ -56,7 +56,7 @@ import {
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
 import { forgetDrift, healStay, stayBox } from './leave-scroll';
-import { adopt, armFlip, boundHold, closeUp, endTogether, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, pairUp, place, reportClose, settle as settleOf, stopCount, takeClock, type Ghost } from './leave-motion-run';
+import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { drawnByHisLeave, keepTaken, takeUnseen } from './leave-own-rows';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
@@ -188,7 +188,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       // (or on from where the close it takes over had come).
       // Never in the future: a fade started there would wait, a grey box left standing.
       at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, keeper: null, box: null, stay: null, kept: false, left: false, hid: [],
-      extra: 0, pausedAt: null, stops: [], coverAt: null, kind: null, count: null, countAt: 0, cut: false, why: null, lead: null, with: [], settled: false,
+      extra: 0, pausedAt: null, stops: [], coverAt: null, kind: null, count: null, countAt: 0, cut: false, why: null,
     };
     ghosts.add(g);
     return g;
@@ -249,11 +249,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       return;
     }
     for (const x of closes) { const g = putBack(x.r, x.cards[0]!, arrivals); if (g) { takeClock(g, since.get(x.r.node)); back.push(g); } }
-    // Last gone first, so rows that went side by side stand back in their order; one Acknowledge's rows are one close.
-    const own: Ghost[] = [];
-    for (const x of [...entries].reverse()) { const g = putBack(x.r, x.r.node, arrivals, x.entry); if (g) own.push(g); }
-    pairUp(own);
-    back.push(...own);
+    for (const x of entries) { const g = putBack(x.r, x.r.node, arrivals, x.entry); if (g) back.push(g); }
     back.push(...keepTaken(ghosts, removed, root));
     holdBeside(others);
     putBackTold(back);
@@ -306,7 +302,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.kind = g.acted ? 'his' : g.swap ? 'swap' : held ? 'held' : 'agent';
     // A held card counts its frames from its closing up: a hold for his pointer draws nothing that moves.
     if (held) g.why = 'held, let go before it closed up';
-    else if (!g.lead) { g.countAt = g.at; g.count = countFrames(g.at); }
+    else { g.countAt = g.at; g.count = countFrames(g.at); }
     if (g.focus && !g.typing) focusNear(g);
     // What it covers (the card that took its place, whatever React draws there meanwhile) takes no click under it: COVERS_ATTR.
     if (g.swap) { (g.wrap ?? g.el).setAttribute(COVERS_ATTR, ''); place(g, 1, surface); showAgain(g.hid); }
@@ -315,8 +311,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.swap) { g.state = 'out'; settle(g); return; }
     if (held) { hold(g); return; }
     g.state = 'fade';
-    // A row that goes with its lead (pairUp) has no clock of its own: it leaves the flow in its lead's commit.
-    if (g.lead) return;
     boundHold(g, (d) => cancel(d));
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
@@ -332,15 +326,12 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.state = 'out';
     g.coverAt = performance.now() + delay;
     if (!g.count) { g.countAt = g.coverAt; g.count = countFrames(g.countAt); }
-    // The rows that go with it leave the flow in its closing up (leave-motion-run.ts closeUp), what they held unseen shown with its own.
-    for (const c of g.with) g.hid.push(...c.hid.splice(0));
     closeUp(g, root, room, boxNow(), surface, delay);
-    for (const c of g.with) if (c.state === 'out') settle(c);
     settle(g);
   }
 
-  /** Done once its fade and every glide it started ended (those of every row of its close too: endTogether), never past the longest it can play (leave-motion-run.ts). */
-  function settle(g: Ghost): void { settleOf(g, (d) => endTogether(d, (x) => finish(x)), (d) => cancel(d)); }
+  /** Done once its fade and every glide it started ended, never past the longest it can play (leave-motion-run.ts). */
+  function settle(g: Ghost): void { settleOf(g, (d) => finish(d), (d) => cancel(d)); }
 
   /**
    * Closed above the card under his pointer: it keeps its room while he reads there, and no longer
@@ -387,8 +378,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.state = 'done';
     g.timer?.cancel();
     for (const s of g.stops.splice(0)) s();
-    // An answer that goes with its card says nothing: the card's close is the one row; so does a row that goes with its lead.
-    if (keep || g.lead) stopCount(g); else reportClose(g, surface);
+    // An answer that goes with its card says nothing: the card's close is the one row.
+    if (keep) stopCount(g); else reportClose(g, surface);
     showAgain(g.hid);
     if (!keep) {
       leftFlow(g);
@@ -398,8 +389,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     dropHolds(g);
     ghosts.delete(g);
     healStay(box);
-    // The rows that go with it end with it, the same way.
-    for (const c of g.with) finish(c, keep);
     if (surface && !ghosts.size) { stop(); opts.onIdle?.(); }
   }
 

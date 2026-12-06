@@ -21,6 +21,10 @@
  *  8. Acknowledge on one box: only it goes (behind Earlier), the others stay, also after a reload.
  *  9. A decision is the first box with its buttons (the recommended one primary); a click sends it.
  * 10. Follow up typed in the box below: his words come back as a new box.
+ * 11. The earlier update a newer summary replaced is never a box: behind Earlier, marked by the one unread dot
+ *     while the summary is unread, on the folded Earlier row (after "Earlier · N") or, open, on its entry alone;
+ *     the summary's one box reads both, with the close motion too; the compact card above a chat draws its newest
+ *     box alone, and its one line that opens the card whole carries the dot while Earlier holds that update.
  * Condition waits only.
  */
 import fs from 'node:fs'
@@ -41,7 +45,7 @@ const STILLS = process.env.CARDBOX_STILLS ?? 'test-results/cardbox-stills'
 const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off']
 const ON = [...BASE_ON, 'threads_card_boxes']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
-const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009', n: 'th-00000000b00a', p: 'th-00000000b00b', s: 'th-00000000b00c', u: 'th-00000000b00d' }
+const T = { v: 'th-00000000b00e', a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009', n: 'th-00000000b00a', p: 'th-00000000b00b', s: 'th-00000000b00c', u: 'th-00000000b00d' }
 const made: string[] = []
 const lead = { task: '', sid: '', chip: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -53,6 +57,8 @@ const UPDATE = '**The hinges came early.** They are in the barn by the door, wit
 const EARLIER_NOTE = 'Hinges ordered; the shop said Thursday.'
 // S (the card stays) and U (the compact card above the chat): his answer still unread, the node's update and the earlier note it carries.
 const NET = { q: 'Is the berry netting up?', a: 'Yes, over both rows, pegged at the ends.', update: '**The birds found a gap.** I closed it with two more pegs at the north end.', note: 'Netting ordered; it comes on Friday.' }
+/** A summary that is the one answer, plus the earlier note a write carried: one box, the note behind Earlier. */
+const BEAN = { q: 'Are the bean poles up?', a: 'Yes, eight poles along the south bed, tied at the top.', note: 'Poles cut from the hazel by the gate.' }
 const SEED = { q: 'Are the seed potatoes chitting?', a: 'Yes, on the windowsill in egg boxes.', update: '**They are ready to plant.** The shoots are a thumb long.', note: 'Potatoes laid out to chit in the shed.' }
 const LADDER = 'Yes, the long ladder hangs on the back wall of the shed, and its feet are sound.'
 const RUNG = '**The top rung is cracked, so not today by me.** The rest of the ladder is sound.\n\nI asked the repair task to fit a new rung; it has the timber and the glue.'
@@ -108,6 +114,9 @@ test.beforeAll(async ({ request }) => {
     ] },
     { ...base(T.u, 'Seed potatoes', 'answered', 1), reply: `${SEED.update}\n\n**Earlier on this card:** ${SEED.note}`, replyAt: at(1), messages: [
       m('tm-00000000b1d1', 30, SEED.q, { text: SEED.a, minAgo: 28 }),
+    ] },
+    { ...base(T.v, 'Bean poles', 'answered', 18), reply: `${BEAN.a}\n\n**Earlier on this card:** ${BEAN.note}`, replyAt: at(18), replyIs: 'reply', messages: [
+      m('tm-00000000b1e1', 20, BEAN.q, { text: BEAN.a, minAgo: 18 }),
     ] },
     { ...base(T.c, 'A ladder for the orchard', 'working', 10), tasks: [lead.chip], messages: [
       m('tm-00000000b0c1', 50, 'Is the long ladder still in the shed?', { text: LADDER, minAgo: 48 }),
@@ -223,6 +232,29 @@ async function cutsIn(card: Locator): Promise<string[]> {
 }
 
 /** The scroll offset of the list around `el`: its nearest ancestor that scrolls (-1: none). */
+/** The Earlier row: its words, its name for a screen reader, and the unread dot after its count exactly when something in it is unread. */
+async function expectEarlier(card: Locator, n: number, unread: number): Promise<void> {
+  const toggle = card.getByTestId('org-thread-history')
+  await expect(toggle).toHaveText(`Earlier · ${n}`)
+  await expect(toggle).toHaveAttribute('aria-label', `Earlier, ${n} ${n === 1 ? 'entry' : 'entries'}${unread ? `, ${unread} unread` : ''}`)
+  await expect(toggle.getByTestId('org-thread-earlier-unread')).toHaveCount(unread ? 1 : 0)
+  if (!unread) return
+  await expectDotOnLine(toggle, toggle.getByTestId('org-thread-count'))
+}
+/** The unread dot in `line` is drawn whole, on the line of `words`: centred on them. */
+async function expectDotOnLine(line: Locator, words: Locator): Promise<void> {
+  const dot = (await line.getByTestId('org-thread-earlier-unread').boundingBox())!
+  // Its words alone (the first text in it: not the chevron, not the dot).
+  const w = await words.evaluate((el) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) })
+    const r = document.createRange()
+    r.selectNodeContents(walk.nextNode() ?? el)
+    const b = r.getBoundingClientRect()
+    return { y: b.y, height: b.height }
+  })
+  expect(dot.width).toBeGreaterThan(5)
+  expect(Math.abs(dot.y + dot.height / 2 - (w.y + w.height / 2)), 'the dot is centred on the line\'s words').toBeLessThan(3)
+}
 const listTopOf = (el: Locator) => el.evaluate((node) => {
   for (let p = node.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p.scrollTop
   return -1
@@ -310,6 +342,17 @@ for (const width of [1440, 800]) {
       await expect(a.getByTestId('org-thread-earlier-boxes')).toBeVisible()
       await still(a, 'F')
       await a.getByTestId('org-thread-history').click()
+      // B: one box for its one thing; the earlier update it carries behind Earlier, marked new (2026-12-06).
+      const bCard = cardIn(view, T.b)
+      await expectEarlier(bCard, 1, 1)
+      await bCard.getByTestId('org-thread-history').click()
+      await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-head')).toHaveText(/'s earlier update$/)
+      await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-unread')).toBeVisible()
+      // Open, one signal per thing: the entry's dot alone; the row's name still says it is unread.
+      await expect(bCard.getByTestId('org-thread-history').getByTestId('org-thread-earlier-unread')).toHaveCount(0)
+      await expect(bCard.getByTestId('org-thread-history')).toHaveAttribute('aria-label', 'Earlier, 1 entry, 1 unread')
+      await still(bCard, 'B-earlier')
+      await bCard.getByTestId('org-thread-history').click()
       // K: every answer read, so no box has an Acknowledge; the footer row keeps the one plain Acknowledge.
       // A result he already read is in the folded Waiting group (thread-groups.ts), opened as he would.
       await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
@@ -389,21 +432,14 @@ test('the menu with no chat beside (Threads only): Split out on his box, no menu
   const update = b.locator('[data-testid="org-thread-entry"][data-entry="description"]')
   await expect(update).toHaveAttribute('data-kind', 'update')
   await expect(update.getByTestId('org-thread-entry-head')).toContainText("'s update")
-  // The summary it replaced is never a part of a box (one reply is one thing, point 7). While the
-  // summary is unread, the note it carries is the node's earlier update in a box of its own directly
-  // before it, "before <the summary's time>", with no Acknowledge and no menu of its own (review round
-  // 2 of 2026-12-06); the summary's box reads both. Read, it goes behind the card's Earlier.
+  // The summary it replaced is never a part of a box (one reply is one thing, point 7), and the note
+  // it carries is never a box of its own (2026-12-06, one thing is one box): it is the entry behind
+  // Earlier, marked new while the summary is unread.
   await expect(b.getByText('Earlier summary')).toHaveCount(0)
   await expect(b.getByTestId('org-thread-previous')).toHaveCount(0)
   await expect(update).not.toContainText(EARLIER_NOTE)
-  const note = b.locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')
-  await expect.poll(() => boxesOf(b).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b0b1', 'earlier-note', 'description'])
-  await expect(note.getByTestId('org-thread-entry-head')).toContainText("'s earlier update")
-  await expect(note).toContainText(EARLIER_NOTE)
-  await expect(note.locator('.org-thread-entry-by')).toHaveText(/^before /)
-  await expect(note.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(note.getByTestId('org-thread-box-more')).toHaveCount(0)
-  await expect(b.getByTestId('org-thread-history')).toHaveCount(0)
+  await expect.poll(() => boxesOf(b).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b0b1', 'description'])
+  await expectEarlier(b, 1, 1)
   // No boxed card on the page says "Earlier summary".
   await expect(view.getByTestId('org-thread-boxes').getByText('Earlier summary')).toHaveCount(0)
   // No chat on screen here (review round 2, R2-3): an update box has nothing to offer, so no "...".
@@ -437,58 +473,62 @@ test('the menu with no chat beside (Threads only): Split out on his box, no menu
   await expect(k.locator('[data-entry="tm-00000000b0f2"]')).toHaveCount(0)
 })
 
-test('the earlier update leaves with the box of its summary in one motion, and the card with nothing else on it closes', async ({ page, request }) => {
+test('the earlier update is behind Earlier, marked new; opening Earlier reads nothing; the summary\'s one box reads both, and the card with nothing else on it closes', async ({ page, request }) => {
+  const writes: string[] = []
+  page.on('request', (r) => { if (r.method() === 'PATCH' && /\/threads\//.test(r.url())) writes.push(r.postData() ?? '') })
   const view = await openThreadsOnly(page, request, 1440)
   const b = cardIn(view, T.b)
   const live = (key: string) => b.locator(`[data-testid="org-thread-entry"][data-entry="${key}"]:not([data-leaving])`)
-  // His answer first: only its box goes; the note and its summary stay.
+  const toggle = b.getByTestId('org-thread-history')
+  await expect.poll(() => boxesOf(b).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b0b1', 'description'])
+  await expectEarlier(b, 1, 1)
+  await toggle.click()
+  const note = b.getByTestId('org-thread-earlier-boxes').locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')
+  await expect(note.getByTestId('org-thread-entry-head')).toHaveText(/'s earlier update$/)
+  await expect(note.getByTestId('org-thread-entry-unread')).toBeVisible()
+  await expect(toggle.getByTestId('org-thread-earlier-unread'), 'open, the entry carries the dot alone').toHaveCount(0)
+  await expect(toggle).toHaveAttribute('aria-label', 'Earlier, 1 entry, 1 unread')
+  await expect(note).toContainText(EARLIER_NOTE)
+  await expect(note.locator('.org-thread-entry-by')).toHaveText(/^before /)
+  await expect(note.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await toggle.click()
+  expect(writes, 'opening Earlier reads nothing').toEqual([])
+  // His answer first: only its box goes; the summary's box stays, and the note is still new.
   await live('tm-00000000b0b1').getByTestId('org-thread-entry-ack').click()
   await expect(live('tm-00000000b0b1')).toHaveCount(0, { timeout: 15_000 })
-  await expect(live('earlier-note')).toHaveCount(1)
   await expect(live('description')).toHaveCount(1)
-  // Every frame from the press on: the note's box is never on the card without its summary's box, nor the other way round.
-  await page.evaluate((id) => {
-    const w = window as unknown as { __pair: string[] }
-    w.__pair = []
-    const sample = () => {
-      const card = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
-      const has = (k: string) => !!card?.querySelector(`[data-testid="org-thread-entry"][data-entry="${k}"]:not([data-leaving])`)
-      w.__pair.push(`${has('earlier-note') ? 1 : 0}${has('description') ? 1 : 0}`)
-      if (w.__pair.length < 600) requestAnimationFrame(sample)
-    }
-    requestAnimationFrame(sample)
-  }, T.b)
+  await expectEarlier(b, 2, 1)
   const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.b))
   await live('description').getByTestId('org-thread-entry-ack').click()
   // The note has no item of its own: the summary's box sends its own, which reads both.
   expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
   // Nothing else on it: the card closes as his Acknowledge.
   await expect(cardIn(view, T.b)).toHaveCount(0, { timeout: 15_000 })
-  const frames = await page.evaluate(() => (window as unknown as { __pair: string[] }).__pair)
-  expect(frames.length).toBeGreaterThan(0)
-  expect(frames.filter((f) => f === '10' || f === '01'), 'one of the two boxes left standing alone').toEqual([])
 })
 
-test('with the close motion, the earlier update and its summary turn grey together, hold and leave together while the card stays; his answer box does not move', async ({ page, request }) => {
+test('with the close motion, the summary\'s one box turns grey, holds and leaves while the card stays; the Earlier row\'s "new" goes with it; his answer box does not move', async ({ page, request }) => {
   // The motion plays under automation only when the page asks for it (web/src/utils/motion.ts).
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   const view = await openThreadsOnly(page, request, 1440, [...ON, 'threads_close_motion'])
   const s = cardIn(view, T.s)
   await s.scrollIntoViewIfNeeded()
   const live = (key: string) => s.locator(`[data-testid="org-thread-entry"][data-entry="${key}"]:not([data-leaving])`)
-  await expect.poll(() => boxesOf(s).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b1c1', 'earlier-note', 'description'])
-  // Every frame from the press on: each of the pair live, held grey (data-leaving) or gone, and the answer box's top.
+  await expect.poll(() => boxesOf(s).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b1c1', 'description'])
+  await expectEarlier(s, 1, 1)
+  // Every frame from the press on: the summary's box live ('S'), its grey copy ('L'; 'l' with no grey box) or gone ('-'), the Earlier row's words, and the answer box's top.
   await page.evaluate((id) => {
-    const w = window as unknown as { __f: Array<{ pair: string; order: string; top: number | null; t: number }> }
+    const w = window as unknown as { __f: Array<{ box: string; row: string; top: number | null; t: number }> }
     w.__f = []
     const t0 = performance.now()
     const sample = () => {
       const card = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
-      // Each box of the pair in the card: live ('S'), its copy on its way out under the close motion's grey box ('L'; 'l' with none), or gone ('-'); the pair's order.
-      const rows = Array.from(card?.querySelectorAll<HTMLElement>('li[data-entry="earlier-note"], li[data-entry="description"]') ?? [])
-      const of = (k: string) => { const e = rows.find((x) => x.dataset.entry === k); return !e ? '-' : !e.closest('[data-leaving]') ? 'S' : e.querySelector(':scope > .thread-leaving-fill') ? 'L' : 'l' }
+      const e = card?.querySelector<HTMLElement>('li[data-entry="description"]')
+      const box = !e ? '-' : !e.closest('[data-leaving]') ? 'S' : e.querySelector(':scope > .thread-leaving-fill') ? 'L' : 'l'
+      const rowEl = card?.querySelector<HTMLElement>('.org-thread-boxes-earlier-row')
+      // Its dot drawn (a kept row holds it; a row waiting unseen draws nothing).
+      const dot = Array.from(rowEl?.querySelectorAll<HTMLElement>('.org-thread-earlier-unread') ?? []).some((d) => d.getClientRects().length > 0)
       const a = card?.querySelector<HTMLElement>('[data-testid="org-thread-entry"][data-entry="tm-00000000b1c1"]')
-      w.__f.push({ pair: `${of('earlier-note')}${of('description')}`, order: rows.map((x) => x.dataset.entry).join(','), top: a ? Math.round(a.getBoundingClientRect().top) : null, t: Math.round(performance.now() - t0) })
+      w.__f.push({ box, row: `${(rowEl?.innerText ?? '').replace(/\s+/g, ' ').trim()}${dot ? ' +dot' : ''}`, top: a ? Math.round(a.getBoundingClientRect().top) : null, t: Math.round(performance.now() - t0) })
       if (performance.now() - t0 < 6000) requestAnimationFrame(sample)
     }
     requestAnimationFrame(sample)
@@ -496,32 +536,30 @@ test('with the close motion, the earlier update and its summary turn grey togeth
   const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.s))
   await live('description').getByTestId('org-thread-entry-ack').click()
   expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
-  await expect(s.locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')).toHaveCount(0, { timeout: 15_000 })
-  await expect(s.locator('[data-testid="org-thread-entry"][data-entry="description"]')).toHaveCount(0)
   await expect(live('tm-00000000b1c1')).toHaveCount(1)
   await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __f: Array<{ t: number }> }).__f; return f[f.length - 1]?.t ?? 0 }), { timeout: 10_000 }).toBeGreaterThan(5900)
-  const frames = await page.evaluate(() => (window as unknown as { __f: Array<{ pair: string; order: string; top: number | null; t: number }> }).__f)
+  const frames = await page.evaluate(() => (window as unknown as { __f: Array<{ box: string; row: string; top: number | null; t: number }> }).__f)
   fs.mkdirSync(STILLS, { recursive: true })
   fs.writeFileSync(`${STILLS}/stays-frames.json`, JSON.stringify(frames))
-  // Together in every frame: both live, both held grey, or both gone.
-  expect(frames.filter((f) => !['SS', 'LL', '--'].includes(f.pair)), 'one of the pair without the other').toEqual([])
-  // In their order all the way: the earlier update above its summary's box.
-  expect(frames.filter((f) => f.pair !== '--' && f.order !== 'earlier-note,description'), 'the pair swapped places').toEqual([])
-  // The grey hold: both held grey for a while (about 3 s), then gone together.
-  const grey = frames.filter((f) => f.pair === 'LL')
+  expect(frames.filter((f) => f.box === 'l'), 'a copy with no grey box').toEqual([])
+  // The grey hold: held grey for a while (about 3 s), then gone.
+  const grey = frames.filter((f) => f.box === 'L')
   expect(grey.length, 'no grey hold frame').toBeGreaterThan(10)
   expect(grey[grey.length - 1]!.t - grey[0]!.t).toBeGreaterThan(1500)
-  expect(frames.at(-1)!.pair, 'both gone once the hold is over').toBe('--')
-  // His answer box above stays where it was while they hold.
-  expect(new Set(frames.filter((f) => f.pair !== '--').map((f) => f.top)).size, 'the answer box moved while the pair held').toBe(1)
+  expect(frames.at(-1)!.box, 'gone once the hold is over').toBe('-')
+  // The row changes once, whole, as the grey copy leaves the flow (leave-own-rows.ts): never while it holds.
+  const rows = frames.map((f) => f.row).filter((r, i, all) => i === 0 || r !== all[i - 1])
+  expect(rows, 'the Earlier row, as it changed').toEqual(['Earlier · 1 +dot', 'Earlier · 2'])
+  const changed = frames.find((f) => f.row === 'Earlier · 2')!.t
+  expect(changed - grey[0]!.t, 'the row changed before the grey box had held').toBeGreaterThan(1500)
+  // His answer box above stays where it was while it holds.
+  expect(new Set(frames.filter((f) => f.box !== '-').map((f) => f.top)).size, 'the answer box moved while the box held').toBe(1)
 })
 
-test('the compact card above the chat opens on the newest update; the earlier one sits right below it by the same scroll; the count is of the others; its press reads both, grey and gone together', async ({ page, request }) => {
+test('the compact card above the chat draws the newest box alone; the count is of the others; its press reads the earlier update too', async ({ page, request }) => {
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
   await isolateUiPrefs(page)
-  // The close motion on (automation turns it off unless asked).
-  await page.addInitScript(() => localStorage.setItem('walnut.motion', 'full'))
-  await pinPageFlags(page, [...ON, 'top_thread', 'threads_close_motion'])
+  await pinPageFlags(page, [...ON, 'top_thread'])
   await seedColumns(page, [lead.sid])
   await loadHome(page)
   const panel = panelOf(page)
@@ -533,57 +571,40 @@ test('the compact card above the chat opens on the newest update; the earlier on
   for (let i = 0; i < 14 && (await top.getAttribute('data-thread-id')) !== T.u; i++) await top.getByTestId('top-thread-next').click()
   await expect(top).toHaveAttribute('data-thread-id', T.u)
   const card = top.getByTestId('org-thread')
-  // The newest box (the update) first, the note that leaves with it right below; his answer is the one other, counted.
-  await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['description', 'earlier-note'])
-  await expect(card.getByTestId('org-thread-earlier-answers')).toHaveText('1 earlier answer')
-  await expect(boxesOf(card).last()).toContainText(SEED.note)
-  await expect(boxesOf(card).last().getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  // At 1440x900, unscrolled: the summary's box is the first box in the card's window, its first line of words in view.
-  const view = await boxesOf(card).first().evaluate((first) => {
-    let w: HTMLElement | null = first.parentElement
-    while (w && !(/(auto|scroll)/.test(getComputedStyle(w).overflowY) && w.scrollHeight > w.clientHeight + 1)) w = w.parentElement
-    const win = (w ?? document.documentElement).getBoundingClientRect()
-    const line = first.querySelector('.org-thread-box-label + *') ?? first.querySelector('p') ?? first
-    const l = line.getBoundingClientRect()
-    const note = first.nextElementSibling as HTMLElement
-    return { scrolls: !!w, scrollTop: w?.scrollTop ?? 0, boxTop: first.getBoundingClientRect().top - win.top, lineIn: l.top >= win.top && l.top + 16 <= win.bottom, noteBelow: note.getBoundingClientRect().bottom > win.bottom }
-  })
-  expect(view.scrollTop, 'the window is not scrolled').toBe(0)
-  expect(view.boxTop, 'the summary\'s box is at the top of the window').toBeGreaterThanOrEqual(0)
-  expect(view.lineIn, 'its first line of words is in view').toBe(true)
+  // The newest box (the update) alone; his answer is the one other, counted; the note is in no box. The
+  // line that opens the card whole is one line for both: its words, with the one dot for the unread note.
+  await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['description'])
+  const line = card.getByTestId('org-thread-earlier-answers')
+  await expect(line).toHaveCount(1)
+  await expect(line).toHaveText('1 earlier answer')
+  await expect(line.getByTestId('org-thread-earlier-unread')).toBeVisible()
+  await expect(line).toHaveAttribute('aria-label', '1 earlier answer; Earlier, 1 entry, 1 unread')
+  await expectDotOnLine(line, line)
+  await expect(card).not.toContainText(SEED.note)
   fs.mkdirSync(STILLS, { recursive: true })
   await top.screenshot({ path: `${STILLS}/compact-note.png` })
-  // The note is reached by the same scroll of that window.
-  await boxesOf(card).last().scrollIntoViewIfNeeded()
-  await expect(boxesOf(card).last()).toBeInViewport()
-  await boxesOf(card).first().scrollIntoViewIfNeeded()
-  await page.evaluate((id) => {
-    const w = window as unknown as { __c: Array<{ pair: string; order: string; t: number }> }
-    w.__c = []
-    const t0 = performance.now()
-    const sample = () => {
-      const c = document.querySelector(`[data-testid="top-thread"][data-thread-id="${id}"] [data-testid="org-thread"]`) ?? document.querySelector('[data-testid="top-thread"]')
-      const rows = Array.from(c?.querySelectorAll<HTMLElement>('li[data-entry="earlier-note"], li[data-entry="description"]') ?? [])
-      const of = (k: string) => { const e = rows.find((x) => x.dataset.entry === k); return !e ? '-' : !e.closest('[data-leaving]') ? 'S' : e.querySelector(':scope > .thread-leaving-fill') ? 'L' : 'l' }
-      w.__c.push({ pair: `${of('description')}${of('earlier-note')}`, order: rows.map((x) => x.dataset.entry).join(','), t: Math.round(performance.now() - t0) })
-      if (performance.now() - t0 < 6000) requestAnimationFrame(sample)
-    }
-    requestAnimationFrame(sample)
-  }, T.u)
   const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.u))
   await boxesOf(card).first().getByTestId('org-thread-entry-ack').click()
   expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
-  // Both read: the card now draws only his answer, which stays open with its Acknowledge.
+  // Read: the card now draws only his answer, which stays open with its Acknowledge; nothing to count, nothing unread: no line.
   await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry'))), { timeout: 15_000 }).toEqual(['tm-00000000b1d1'])
-  await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __c: Array<{ t: number }> }).__c; return f[f.length - 1]?.t ?? 0 }), { timeout: 10_000 }).toBeGreaterThan(5900)
-  const frames = await page.evaluate(() => (window as unknown as { __c: Array<{ pair: string; order: string; t: number }> }).__c)
-  fs.writeFileSync(`${STILLS}/compact-frames.json`, JSON.stringify(frames))
-  expect(frames.filter((f) => !['SS', 'LL', '--'].includes(f.pair)), 'one of the pair without the other').toEqual([])
-  expect(frames.filter((f) => f.pair !== '--' && f.order !== 'description,earlier-note'), 'the pair swapped places').toEqual([])
-  const grey = frames.filter((f) => f.pair === 'LL')
-  expect(grey.length, 'no grey hold frame').toBeGreaterThan(10)
-  expect(grey[grey.length - 1]!.t - grey[0]!.t).toBeGreaterThan(1500)
-  expect(frames.at(-1)!.pair, 'both gone once the hold is over').toBe('--')
+  await expect(card.getByTestId('org-thread-earlier-answers')).toHaveCount(0)
+  // One box, its note unread behind Earlier: the line reads "Earlier · 1" with the dot, and opens the card whole.
+  for (let i = 0; i < 15 && (await top.getAttribute('data-thread-id')) !== T.v; i++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', T.v)
+  const bean = top.getByTestId('org-thread')
+  await expect.poll(() => boxesOf(bean).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b1e1'])
+  const only = bean.getByTestId('org-thread-earlier-answers')
+  await expect(only).toHaveText('Earlier · 1')
+  await expect(only.getByTestId('org-thread-earlier-unread')).toBeVisible()
+  await expect(only).toHaveAttribute('aria-label', 'Earlier, 1 entry, 1 unread')
+  await expectDotOnLine(only, only)
+  expect((await only.boundingBox())!.y, 'the line is above the box, in sight').toBeLessThan((await boxesOf(bean).first().boundingBox())!.y)
+  await top.screenshot({ path: `${STILLS}/compact-earlier.png` })
+  await only.click()
+  const whole = page.locator(`[data-testid="org-thread"][data-thread-id="${T.v}"]:not([data-copy])`).filter({ hasNot: page.getByTestId('org-thread-earlier-answers') })
+  await expect(whole.first()).toBeVisible({ timeout: 15_000 })
+  await expectEarlier(whole.first(), 1, 1)
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
 })
 

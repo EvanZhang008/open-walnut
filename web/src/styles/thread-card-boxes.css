@@ -6,10 +6,6 @@
 .org-thread.is-boxed { background: var(--bg-secondary); border-color: transparent; border-radius: var(--radius-lg); gap: 8px; padding: 10px 10px 8px; }
 .org-thread-boxes-ground { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .org-thread-boxes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-/* The carried earlier note sits close beside the box of its summary, whose Acknowledge reads both: one group (2px apart, not 8).
-   Above it in the card's time order; below it on the compact card, which opens on the newest update. */
-.org-thread-box.is-with-next { margin-bottom: -6px; }
-.org-thread-box.is-with-prev { margin-top: -6px; }
 .org-thread-box {
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
   padding: var(--ask-card-pad); border: 1px solid var(--border); border-radius: var(--ask-card-radius); background: var(--card-bg);
@@ -58,3 +54,7 @@
 
 /* The card above a chat keeps its one bounded room (top-thread.css): the stack gives way there, as its entries did. */
 .top-thread-list > .org-thread > .org-thread-boxes-ground { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
+
+/* The one unread dot (globals.css .task-unread-dot) after the Earlier row's count and after the head line
+   of an entry in it he has not read: centred on the line's text, a small gap before it. */
+.org-thread-earlier-unread, .org-thread-box-unread { margin-left: 6px; vertical-align: middle; position: relative; top: -1px; }
