@@ -29,14 +29,19 @@ export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: 
  *  - a later message's words for a thread whose earlier words were a result (a line in answered,
  *    done or needs) are ADDED below them, in the order written;
  *  - they REPLACE the earlier words when those were holding words (a line in working, waiting or
- *    pending: the interim message before the tool calls), or when they rewrite them (REWRITE_SHARE
- *    of the earlier words found again in the later ones: rewriteShare);
- *  - a later line with no words changes no words (review r5, F2); across turns nothing joins.
+ *    pending: the interim message before the tool calls), or an earlier piece they rewrite, in its
+ *    place, the others kept in order. A rewrite says everything of substance the earlier piece said:
+ *    each of its sentences and lines is found again in the later words (rewrites); one that is not
+ *    means an addition, and both stay (review 1206 r1, M2: a long head both messages shared, a quote,
+ *    a code block or a table, outweighed the one line that was the answer);
+ *  - a later line with no words changes no words (review r5, F2); across turns nothing joins;
+ *  - over the card's cap (`max`), the newest words stay whole and the oldest lose their end (F3).
  * The one rule for every reader of a turn's words for a card: the turn-end write (turnWordsOf, via
- * withTurnParts in core/org/reply-card.ts and reply-card-earlier.ts), with or without opening lines
- * (card-pairs.ts gives each message's pair its own words, as an end line gives a message's words),
- * and the live card (card-stream.ts), so the words a card shows while the later message is written
- * are the words it keeps. Guard: tests/lib/turn-words-readers-guard.test.ts.
+ * withTurnParts in core/org/reply-card.ts and reply-card-earlier.ts, over lines named as the threads
+ * are now: reply-card-decision.ts turnLinesNow), the per-question split after a merge
+ * (reply-part-answers.ts), with or without opening lines (card-pairs.ts gives each message's pair its
+ * own words), and the live card (card-stream.ts), so the words a card shows while the later message
+ * is written are the words it keeps. Guard: tests/lib/turn-words-readers-guard.test.ts.
  */
 export type TurnJoin = 'first' | 'added' | 'replaced_holding' | 'rewrite';
 /** One message's words for a thread: `held` when its line kept the work open (working, waiting, pending). */
@@ -45,19 +50,22 @@ export interface TurnPiece { words: string; held: boolean }
 /** A line in these states keeps the work open: its words are holding words, which later words replace. */
 export const HOLDING_STATES: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
 /**
- * The share of the earlier words found again in the later ones at or above which the later words
- * rewrite them (chosen on the 24 real turns, where the share ran 0 to 0.38, median 0.02, and on
- * built rewrites: a repeat with one sentence changed reads 0.8 and up). A wrong rewrite loses an
- * answer, a wrong addition says a thing twice: below it, an addition, as the chat shows both.
+ * A sentence or line of the earlier words is found again in the later ones when at least this share
+ * of its pieces is there (one changed number or word in a sentence still reads as the same sentence).
+ * A piece is 8 characters, or 2 in a sentence mostly of CJK characters (each one carries about what
+ * four letters do, so 8 of them span a clause and one changed word took most of them). Chosen on the
+ * review's cases, ten kinds of rewrite and the 24 real turns: see tests/lib/card-turn-join.test.ts.
  */
-export const REWRITE_SHARE = 0.7;
+export const UNIT_FOUND = 0.6;
 const GRAM = 8;
+const GRAM_CJK = 2;
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/gu;
 
-/** The pieces of 8 characters of `s`, its white space taken out (a CJK text reads the same). Pure. */
-function grams(s: string): Set<string> {
+/** The pieces of `n` characters of `s`, its white space taken out. Pure. */
+function grams(s: string, n = GRAM): Set<string> {
   const flat = s.replace(/\s+/gu, '');
   const out = new Set<string>();
-  for (let i = 0; i + GRAM <= flat.length; i++) out.add(flat.slice(i, i + GRAM));
+  for (let i = 0; i + n <= flat.length; i++) out.add(flat.slice(i, i + n));
   return out;
 }
 
@@ -71,8 +79,65 @@ export function rewriteShare(earlier: string, later: string): number {
   return n / a.size;
 }
 
-/** The words of one thread's pieces in a turn, oldest first, by the rule above, and how each piece after the first joined. Pure. */
-export function joinTurnWords(pieces: readonly TurnPiece[]): { words: string; joins: TurnJoin[] } {
+/** The sentences and lines of `text`: each line, cut after a sentence's end (. ! ? ; and their CJK forms). Pure. */
+export function unitsOf(text: string): string[] {
+  return text.split('\n').flatMap((l) => l.split(/(?<=[.!?;])\s+|(?<=[\u3002\uff01\uff1f\uff1b])/u)).map((u) => u.trim()).filter(Boolean);
+}
+
+/**
+ * The share (0 to 1) of `earlier`'s sentences and lines found again in `later` (UNIT_FOUND of each
+ * one's pieces, or the whole of one too short to have any); 1 for nothing to find. Pure.
+ */
+export function rewriteCover(earlier: string, later: string): number {
+  const units = unitsOf(earlier);
+  if (!units.length) return 1;
+  const flatLater = later.replace(/\s+/gu, '');
+  const inLater = new Map<number, Set<string>>();
+  let found = 0;
+  for (const u of units) {
+    const flat = u.replace(/\s+/gu, '');
+    const n = (flat.match(CJK)?.length ?? 0) * 2 > flat.length ? GRAM_CJK : GRAM;
+    const g = grams(flat, n);
+    if (!inLater.has(n)) inLater.set(n, grams(later, n));
+    const b = inLater.get(n)!;
+    if (g.size ? [...g].filter((x) => b.has(x)).length / g.size >= UNIT_FOUND : flatLater.includes(flat)) found++;
+  }
+  return found / units.length;
+}
+
+/** `later` rewrites `earlier`: every sentence and line of it is found again (rewriteCover 1). Pure. */
+export const rewrites = (earlier: string, later: string): boolean => rewriteCover(earlier, later) === 1;
+
+/** `text` cut to at most `n` characters, back to a space near the end when there is one. Pure. */
+function cutTo(text: string, n: number): string {
+  if (text.length <= n) return text;
+  const head = text.slice(0, Math.max(0, n));
+  const space = head.search(/\s\S*$/u);
+  return (space > n - 80 && space > 0 ? head.slice(0, space) : head).trimEnd();
+}
+
+/** The kept pieces within `max` characters, joined: the newest whole, the oldest losing their end first. Pure. */
+function within(kept: readonly string[], max: number | undefined): { words: string; total?: number } {
+  const words = kept.join('\n\n');
+  if (max === undefined || words.length <= max) return { words };
+  const out: string[] = [];
+  let room = max;
+  for (let i = kept.length - 1; i >= 0 && room > 0; i--) {
+    const sep = out.length ? 2 : 0;
+    const k = kept[i]!;
+    if (k.length + sep <= room) { out.unshift(k); room -= k.length + sep; continue; }
+    const cut = cutTo(k, room - sep);
+    if (cut) out.unshift(cut);
+    break;
+  }
+  return { words: out.join('\n\n'), total: words.length };
+}
+
+/**
+ * The words of one thread's pieces in a turn, oldest first, by the rule above, how each piece after
+ * the first joined, and, when they were over `max` and cut, how long they were whole (`total`). Pure.
+ */
+export function joinTurnWords(pieces: readonly TurnPiece[], opts: { max?: number } = {}): { words: string; joins: TurnJoin[]; total?: number } {
   const kept: TurnPiece[] = [];
   const joins: TurnJoin[] = [];
   for (const p of pieces) {
@@ -81,13 +146,19 @@ export function joinTurnWords(pieces: readonly TurnPiece[]): { words: string; jo
     const last = kept[kept.length - 1];
     if (!last) { kept.push({ words, held: p.held }); joins.push('first'); continue; }
     if (last.held) { kept.pop(); kept.push({ words, held: p.held }); joins.push('replaced_holding'); continue; }
-    const whole = kept.map((k) => k.words).join('\n\n');
-    if (rewriteShare(whole, words) >= REWRITE_SHARE) { kept.length = 0; kept.push({ words, held: p.held }); joins.push('rewrite'); continue; }
-    if (kept.length > 1 && rewriteShare(last.words, words) >= REWRITE_SHARE) { kept.pop(); kept.push({ words, held: p.held }); joins.push('rewrite'); continue; }
+    // The earlier pieces it rewrites: it takes the first one's place, the others it covers go, the rest stay in order.
+    const covered = kept.flatMap((k, i) => (rewrites(k.words, words) ? [i] : []));
+    if (covered.length) {
+      kept[covered[0]!] = { words, held: p.held };
+      for (const i of covered.slice(1).reverse()) kept.splice(i, 1);
+      joins.push('rewrite');
+      continue;
+    }
     kept.push({ words, held: p.held });
     joins.push('added');
   }
-  return { words: kept.map((k) => k.words).join('\n\n'), joins };
+  const fit = within(kept.map((k) => k.words), opts.max);
+  return { words: fit.words, joins, ...(fit.total !== undefined ? { total: fit.total } : {}) };
 }
 
 /** A line's piece: its words above it (its part) and whether its state keeps the work open. Pure. */
@@ -97,28 +168,32 @@ export const pieceOf = (c: Pick<CardTag, 'part' | 'state'>): TurnPiece => ({ wor
  * Each message's line for `thread` with words, oldest first (a merge line speaks for none). A merge
  * into the thread between them changes nothing here: the card shows what the turn said on it, and each
  * of his questions keeps the words of the messages that answered it (core/org/reply-part-answers.ts
- * partByMessage, which joins by this rule within each merge's window). Pure.
+ * partByMessage, which joins by this rule within each merge's window). The lines name threads as the
+ * caller gives them: the server names each as the thread is now first (reply-card-decision.ts
+ * turnLinesNow), so an id a merge put under another thread joins that one. Pure.
  */
 export function turnPiecesOf(reads: readonly Pick<CardRead, 'cards'>[], thread: string): TurnPiece[] {
   return reads.flatMap((r) => r.cards.filter((c) => c.thread === thread && !c.merge).map(pieceOf)).filter((p) => p.words);
 }
 
-/** `thread`'s words in the turn by the rule above ('' for none), and how they joined. Pure. */
-export function turnWordsOf(reads: readonly Pick<CardRead, 'cards'>[], thread: string): { words: string; joins: TurnJoin[] } {
-  return joinTurnWords(turnPiecesOf(reads, thread));
+/** `thread`'s words in the turn by the rule above ('' for none), how they joined, and `total` when cut to `max`. Pure. */
+export function turnWordsOf(reads: readonly Pick<CardRead, 'cards'>[], thread: string, opts: { max?: number } = {}): { words: string; joins: TurnJoin[]; total?: number } {
+  return joinTurnWords(turnPiecesOf(reads, thread), opts);
 }
 
 /**
- * `cards` (lines of the turn's messages, as read) with each part the turn's words for its thread
- * (turnWordsOf): a thread two messages speak for keeps both, a card with none of its own the
- * turn's. A merge line keeps its own (it speaks for no words). Pure.
+ * `cards` with each part the turn's words for its thread (turnWordsOf over `reads`, the turn's lines
+ * named as `cards` name them): a thread two messages speak for keeps both, a card with none of its own
+ * the turn's. Cut to `max`, a card says how long they were whole (`turnTotal`). A merge line keeps its
+ * own (it speaks for no words). Pure.
  */
-export function withTurnParts(cards: readonly CardTag[], reads: readonly Pick<CardRead, 'cards'>[]): CardTag[] {
+export function withTurnParts(cards: readonly CardTag[], reads: readonly Pick<CardRead, 'cards'>[], opts: { max?: number } = {}): CardTag[] {
   if (reads.length < 2) return [...cards];
   return cards.map((c) => {
     if (c.merge) return c;
-    const { words } = turnWordsOf(reads, c.thread);
-    return words && words !== (c.part ?? '').trim() ? { ...c, part: words } : c;
+    const { words, total } = turnWordsOf(reads, c.thread, opts);
+    if (!words || (words === (c.part ?? '').trim() && total === undefined)) return c;
+    return { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) };
   });
 }
 

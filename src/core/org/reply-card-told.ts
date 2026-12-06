@@ -113,9 +113,11 @@ export const refusal = {
   }),
   /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
   /** `inReply` (threads_reply_is_card): the words were a card line's, whose card is the reply; a part's words or a summary's say where they go then. */
-  cut: (name: string, length: number, max: number, thread?: string, inReply?: 'part' | 'summary'): LineRefusal => ({
+  cut: (name: string, length: number, max: number, thread?: string, inReply?: 'part' | 'summary' | 'turn'): LineRefusal => ({
     kind: 'cut', key: `cut:${thread ?? name}:${length}`, ...(thread ? { thread } : {}),
-    reason: `${name}: its ${inReply === 'part' ? 'part of the reply' : 'summary'} is ${length.toLocaleString('en-US')} characters and his card keeps the first ${max.toLocaleString('en-US')}; the rest was dropped. `
+    reason: inReply === 'turn'
+      ? `${name}: its words in this turn's messages are ${length.toLocaleString('en-US')} characters together and his card keeps ${max.toLocaleString('en-US')}: the newest are whole, the oldest lost their end. Say less in the reply, or point to a file by its path.`
+      : `${name}: its ${inReply === 'part' ? 'part of the reply' : 'summary'} is ${length.toLocaleString('en-US')} characters and his card keeps the first ${max.toLocaleString('en-US')}; the rest was dropped. `
       + (inReply === 'part' ? 'Say less in the reply, or point to a file by its path.'
         : inReply === 'summary' ? 'Put its words in the reply above its line instead, or point to a file by its path.'
           : 'Write it within that with thread_update {"id":"...","reply":"..."}, longer detail in a file by its path.'),

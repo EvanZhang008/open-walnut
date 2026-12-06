@@ -23,6 +23,8 @@ import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
 import { cliTakes, filedUnder, flow, resultEnds, say, setTag, startFlow, stopFlow, stopHookContinues, streamMessage } from '../helpers/reply-card-flow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { REPLY_PART_MAX } from '../../src/core/org/reply-part.js'
+import { clearRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000add06'
 const ANSWER = 'The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.'
@@ -95,4 +97,65 @@ describe('a turn of two messages for one thread, a Stop hook between them', () =
     await resultEnds(rows, [again, '', line(id, 'middle of May, fifteen apart')].join('\n'))
     await vi.waitFor(async () => { expect((await stored(id)).messages[0]?.answer?.text).toBe(again) }, { timeout: 15_000, interval: 200 })
   }, 60_000)
+
+  // review 1206 r1, M1: the turn-end write joined by the ids as written, so the first message's answer,
+  // under a merged thread's old id, was on no card; every reader now names the lines as the threads are now.
+  it('the first message names a thread by the id it had before a merge, the second by its id now: both stay', async () => {
+    await say('Separately again: how tall do the pea sticks need to be?')
+    const r1 = await cliTakes()
+    const now = filedUnder(r1[0]!)
+    const peas = 'Pea sticks of 1.5 m suit the tall varieties; the dwarf ones need only 60 cm of twiggy hazel.'
+    await streamMessage([peas, '', line(now, 'pea sticks 1.5 m')].join('\n'), r1)
+    await resultEnds(r1, [peas, '', line(now, 'pea sticks 1.5 m')].join('\n'))
+    await say('Where do I get hazel for the pea sticks?')
+    const r2 = await cliTakes()
+    const old = filedUnder(r2[0]!)
+    expect(old).not.toBe(now)
+    const hazel = 'Cut hazel from the hedge at the back in late winter, before the buds break.'
+    const merge = `<walnut-card thread="${old}" merge="${now}"/>`
+    await streamMessage([hazel, '', merge].join('\n'), r2)
+    await resultEnds(r2, [hazel, '', merge].join('\n'))
+    await vi.waitFor(async () => { expect((await stored(old)).mergedInto?.id).toBe(now) }, { timeout: 15_000, interval: 200 })
+    const ASK = 'And how far apart do the pea sticks go?'
+    await say(ASK, now)
+    const r3 = await cliTakes()
+    const apart = 'Push the sticks in 15 cm apart along both sides of the row, leaning in so they meet at the top.'
+    const more = 'One more thing: tie the tops together with garden twine so the wind does not part them.'
+    await streamMessage([apart, '', line(old, 'sticks 15 cm apart')].join('\n'), r3)
+    await stopHookContinues('Say how the tops are held.')
+    await streamMessage([more, '', line(now, 'tops tied with twine')].join('\n'))
+    await resultEnds(r3, [more, '', line(now, 'tops tied with twine')].join('\n'))
+    await vi.waitFor(async () => {
+      const m = (await stored(now)).messages.find((x) => x.text === ASK)
+      expect(m?.answer?.text).toBe(`${apart}\n\n${more}`)
+    }, { timeout: 15_000, interval: 200 })
+  }, 90_000)
+
+  // review 1206 r1, F3: over the card's cap the joined words lost their end, the newest first, and the
+  // session was told a length no single message of it had.
+  it('over the cap: the newest words stay whole, the oldest lose their end, and the session hears the turn\'s total', async () => {
+    clearRiding()
+    await say('List the soil for every bed, please.')
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0]!)
+    const long = Array.from({ length: 573 }, (_, i) => `Bed ${i} gets ${(i % 7) + 30} cm of soil.`).join(' ')
+    const fix = 'One correction: bed 12 is the shady one and takes leaf mould instead of compost.'
+    expect(long.length).toBeLessThan(REPLY_PART_MAX)
+    await streamMessage([long, '', line(id, 'soil per bed')].join('\n'), rows)
+    await stopHookContinues('Check the shady bed.')
+    await streamMessage([fix, '', line(id, 'bed 12 takes leaf mould')].join('\n'))
+    await resultEnds(rows, [fix, '', line(id, 'bed 12 takes leaf mould')].join('\n'))
+    const total = long.length + 2 + fix.length
+    await vi.waitFor(async () => {
+      const text = (await stored(id)).messages[0]?.answer?.text ?? ''
+      expect(text.endsWith(`\n\n${fix}`)).toBe(true)
+      expect(text.startsWith('Bed 0 gets 30 cm')).toBe(true)
+      expect(text.length).toBeLessThanOrEqual(REPLY_PART_MAX)
+    }, { timeout: 15_000, interval: 200 })
+    expect(ridingKeys(SID)).toContain(`card-line:${id}:cut`)
+    await say('Thanks.')
+    const next = await cliTakes()
+    expect(next[0]!.message).toContain(`${id}: its words in this turn's messages are ${total.toLocaleString('en-US')} characters together and his card keeps ${REPLY_PART_MAX.toLocaleString('en-US')}: the newest are whole`)
+    await resultEnds(next, 'Glad to help.')
+  }, 90_000)
 })

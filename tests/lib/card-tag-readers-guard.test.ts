@@ -119,6 +119,8 @@ const NOT_A_READER: Record<string, string> = {
   'card-turn.ts turnPairsRow': 'counts the turn\'s openings for the log row, ids and counts only',
   'card-turn.ts joinTurnWords': 'joins one thread\'s parts of a turn (lines already read, no tag in a part)',
   'card-turn.ts rewriteShare': 'gives a number',
+  'card-turn.ts rewriteCover': 'gives a number',
+  'card-turn.ts unitsOf': 'cuts words already read (a part, no tag in it) into sentences',
   'card-turn.ts turnPiecesOf': 'picks the parts of lines already read',
   'card-turn.ts turnWordsOf': 'joins the parts of lines already read (joinTurnWords)',
   'card-turn.ts withTurnParts': 'puts the joined parts on lines already read (joinTurnWords)',

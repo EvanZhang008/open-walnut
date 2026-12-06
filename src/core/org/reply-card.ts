@@ -32,7 +32,7 @@ import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readCardTurn, turnPairsRow, turnReplyTexts, turnTextOutsidePairs, withTurnParts } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
+import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, asksThreads, PROGRESS_MAX, staleAskTitle, wroteSinceAnswer,
@@ -143,6 +143,8 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     const progress = part ? part.progress ?? '' : c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : '';
     // threads_card_full: a summary over the store's cap is told what it lost (off: today's silent cut).
     if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? 'part' : 'summary'));
+    // The turn's words for it joined across its messages were over the cap: the newest whole, the oldest cut (lib/card-turn.ts withTurnParts).
+    else if (part?.part && c.turnTotal) refused.push(refusal.cut(t.id, c.turnTotal, REPLY_PART_MAX, t.id, 'turn'));
     else if (!part && max && c.summary && progress.length < c.summary.length) refused.push(refusal.cut(t.id, c.summary.length, max, t.id));
     // Its summary is the op's of this turn: the line takes no state and no words, and still speaks for it.
     // threads_reply_is_card, a line with the reply's part (review round 2, S5): the chat's words are the
@@ -225,15 +227,17 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // threads_reply_is_card: a thread two messages speak for has the turn's words for it, the later
     // added below a result, in place of holding words or of words they rewrite (lib/card-turn.ts
     // withTurnParts; 2026-12-06: the card kept only a second message's few added sentences).
-    const joined = (cs: readonly CardTag[]) => (replyIsCardNow() ? withTurnParts(cs, reads) : [...cs]);
-    const saidNow = cardsNowRead(nowFile, joined(read.cards));
-    const said = saidNow.cards;
+    // Every message's lines named as the threads are now first (turnLinesNow), then joined, the newest whole within the cap.
+    const readsNow = turnLinesNow(nowFile, reads);
+    const joined = (cs: readonly CardTag[]) => (replyIsCardNow() ? withTurnParts(cs, readsNow, { max: REPLY_PART_MAX }) : [...cs]);
+    const saidNow = cardsNowRead(nowFile, read.cards);
+    const said = joined(saidNow.cards);
     // A newer message's line gives the state and latest for a thread two name, the check's held lines lose to all (2026-12-03: a turn of two messages for one thread read the second only).
     const blocks = reads.slice(0, -1).map((r) => r.cards);
     // A pair that went wrong in the turn (lib/card-pairs.ts): its words are on no card, told once.
     refuse(...reads.flatMap((r) => r.faults ?? []).map((f) => refusal.opening(f.error, f.thread)));
     const last = new Set(said.map((c) => c.thread));
-    const earlier = earlierLines(nowFile, blocks.map(joined)).filter((c) => !last.has(c.thread));
+    const earlier = joined(earlierLines(nowFile, blocks)).filter((c) => !last.has(c.thread));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
     const spoken = new Set([...last, ...earlier.map((c) => c.thread)]);
     cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(c.thread)), ...earlier, ...said];

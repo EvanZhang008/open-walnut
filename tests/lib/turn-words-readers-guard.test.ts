@@ -3,48 +3,124 @@
  * joinTurnWords; 2026-12-06: the turn-end write let the later message win for a thread two messages
  * spoke for, and a card kept only a few added sentences while the answer was on no card).
  *
- * A reader is a source file that reads a turn's messages one by one for their card lines: it calls
- * readCardTurn, or takes each message's lines (`(readonly CardTag[])[]`). Each one must join a
- * thread's words through the rule (withTurnParts, turnWordsOf, turnPiecesOf or joinTurnWords), or be
- * listed below with why it needs none. A new reader that picks one message's words by itself fails here.
+ * Per function, as tests/lib/card-tag-readers-guard.test.ts is (review 1206 r1, F5: a per-file check
+ * let a new reader pass in a file that already named the rule). A reader is a function, in the server
+ * or the web client, that calls readCardTurn or takes a turn's lines by message (a parameter typed
+ * `CardRead[]`, `(readonly CardTag[])[]`, `CardTag[][]`, `Pick<CardRead, ...>[]` or `{ cards: CardTag[] }[]`).
+ * Each one calls the rule itself (withTurnParts, turnWordsOf, turnPiecesOf or joinTurnWords), or is
+ * listed below with why it needs none; one that only hands the lines on names the function it hands
+ * them to, which must be a reader that joins or hands on in turn. A new reader fails here.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const DIRS = ['src', 'web/src']
-const READS = [/\breadCardTurn\(/u, /\(readonly CardTag\[\]\)\[\]/u]
-const RULE = /\b(?:withTurnParts|turnWordsOf|turnPiecesOf|joinTurnWords)\b/u
+const RULE = new Set(['withTurnParts', 'turnWordsOf', 'turnPiecesOf', 'joinTurnWords'])
+const TURN_TYPE = /\bCardRead\s*\[\]|Array<\s*(?:CardRead\b|Pick<\s*CardRead\b|\{\s*cards:|(?:readonly\s+)?CardTag\[\])|\(\s*readonly\s+CardTag\[\]\s*\)\s*\[\]|CardTag\[\]\s*\[\]|Pick<\s*CardRead\b[^>]*>\s*\[\]|\{\s*cards:\s*(?:readonly\s+)?CardTag\[\]\s*\}\s*\[\]/u
 
-/** Readers that need no join, each with why. */
-const EXEMPT: Record<string, string> = {
-  'src/lib/card-turn.ts': 'it is the rule: readCardTurn reads the messages, joinTurnWords joins them',
+type Why = { why: string } | { handsTo: string; why: string }
+/** Readers that join no words themselves, each with why (`file:function`). */
+const LISTED: Record<string, Why> = {
+  'src/lib/card-turn.ts:turnPiecesOf': { why: 'the rule\'s own input: each message\'s piece for one thread, which joinTurnWords joins' },
+  'src/lib/card-turn.ts:turnOpensCards': { why: 'reads only whether an opening line came, no words' },
+  'src/lib/card-turn.ts:turnPairsRow': { why: 'the log row: thread ids and counts, no words' },
+  'src/lib/card-turn.ts:turnTextOutsidePairs': { why: 'the text outside every pair, the words of no thread\'s card' },
+  'src/core/org/reply-card-decision.ts:turnLinesNow': { why: 'names each message\'s lines as the threads are now, before every reader joins them' },
+  'src/core/org/reply-card.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (applyReplyCards: joined(earlierLines(...)))' },
+  'src/core/org/reply-card.ts:unpairedOf': { why: 'the text outside every pair (ReplyTurn.unpaired), the words of no thread\'s card' },
+  'src/core/org/reply-card.ts:writeCards': { handsTo: 'src/core/org/reply-part-answers.ts:filePartAnswers', why: 'hands the turn\'s lines to the per-question split; the cards it writes come joined (withTurnParts)' },
+  'src/core/org/reply-part-answers.ts:filePartAnswers': { handsTo: 'src/core/org/reply-part-answers.ts:partAnswers', why: 'files what partAnswers gives' },
+  'src/core/org/reply-part-answers.ts:partAnswers': { handsTo: 'src/core/org/reply-part-answers.ts:partByMessage', why: 'its lines come joined; after a merge each question\'s words come from partByMessage' },
 }
 
-function files(dir: string): string[] {
-  const out: string[] = []
-  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-    const rel = `${dir}/${e.name}`
-    if (e.isDirectory()) { if (e.name !== 'node_modules') out.push(...files(rel)) }
-    else if (/\.(ts|tsx)$/u.test(e.name) && !/\.d\.ts$/u.test(e.name)) out.push(rel)
+interface Reader { id: string; calls: Set<string> }
+
+/** The readers of a turn's lines in one source file, by function. */
+function readersIn(file: string, text: string): Reader[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const out: Reader[] = []
+  const visit = (n: ts.Node, owner: string) => {
+    let name = owner
+    if (ts.isFunctionDeclaration(n) && n.name) name = n.name.text
+    else if (ts.isMethodDeclaration(n) && ts.isIdentifier(n.name)) name = n.name.text
+    else if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer))) name = n.name.text
+    if (ts.isFunctionLike(n) && 'body' in n && n.body) {
+      const calls = new Set<string>()
+      // A call by name or through a module (`(await import(...)).filePartAnswers(...)`).
+      const walk = (m: ts.Node) => {
+        if (ts.isCallExpression(m)) {
+          if (ts.isIdentifier(m.expression)) calls.add(m.expression.text)
+          else if (ts.isPropertyAccessExpression(m.expression)) calls.add(m.expression.name.text)
+        }
+        ts.forEachChild(m, walk)
+      }
+      walk(n.body)
+      const typed = n.parameters.some((p) => p.type && TURN_TYPE.test(p.type.getText(sf)))
+      // An inner function is its outer one's: one reader per named function.
+      if ((calls.has('readCardTurn') || typed) && !out.some((r) => r.id === `${file}:${name}`)) out.push({ id: `${file}:${name}`, calls })
+      else if (calls.has('readCardTurn') || typed) for (const c of calls) out.find((r) => r.id === `${file}:${name}`)!.calls.add(c)
+    }
+    ts.forEachChild(n, (c) => visit(c, name))
   }
+  visit(sf, '<top>')
   return out
 }
 
-const readers = DIRS.flatMap(files).filter((f) => READS.some((r) => r.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))))
+function files(dir: string): string[] {
+  return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) return e.name === 'node_modules' || e.name === 'dist' ? [] : files(rel)
+    return /\.(ts|tsx)$/u.test(e.name) && !/\.d\.ts$|\.test\.|\.spec\./u.test(e.name) ? [rel] : []
+  })
+}
+
+const sources = new Map(DIRS.flatMap(files).map((f) => [f, fs.readFileSync(path.join(ROOT, f), 'utf8')] as const))
+const scan = (src: ReadonlyMap<string, string>): Reader[] => [...src].filter(([, t]) => /CardRead|CardTag\[\]|readCardTurn/u.test(t)).flatMap(([f, t]) => readersIn(f, t))
+
+/** Readers that neither join nor are listed, nor hand on to one that does. */
+function lost(readers: readonly Reader[]): string[] {
+  const byId = new Map(readers.map((r) => [r.id, r]))
+  return readers.filter((r) => {
+    if ([...r.calls].some((c) => RULE.has(c))) return false
+    const l = LISTED[r.id]
+    if (!l) return true
+    if (!('handsTo' in l)) return false
+    // It hands the lines on: it calls that function, which is a reader.
+    return !r.calls.has(l.handsTo.split(':')[1]!) || !byId.has(l.handsTo)
+  }).map((r) => r.id)
+}
+
+const readers = scan(sources)
 
 describe('the readers of a turn\'s words for a card', () => {
   it('are found where they are known to be (the scan works)', () => {
-    for (const known of ['src/lib/card-stream.ts', 'src/core/org/reply-card.ts', 'src/core/org/reply-card-earlier.ts', 'src/core/org/reply-part-answers.ts']) expect(readers).toContain(known)
+    const ids = readers.map((r) => r.id)
+    for (const known of ['src/lib/card-stream.ts:cardStreamParts', 'src/core/org/reply-card.ts:applyReplyCards', 'src/core/org/reply-card-earlier.ts:partsFromTurn', 'src/core/org/reply-part-answers.ts:partByMessage', 'src/lib/card-turn.ts:withTurnParts']) expect(ids).toContain(known)
   })
 
   it('each joins a thread\'s words by the turn\'s rule, or is listed with why not', () => {
-    const lost = readers.filter((f) => !EXEMPT[f] && !RULE.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
-    expect(lost, 'a reader that picks one message\'s words by itself: join them with lib/card-turn.ts withTurnParts or turnWordsOf').toEqual([])
+    expect(lost(readers), 'a reader that picks one message\'s words by itself: join them with lib/card-turn.ts withTurnParts or turnWordsOf, or list it with why').toEqual([])
   })
 
-  it('lists no file that is no reader any more', () => {
-    for (const f of Object.keys(EXEMPT)) expect(readers, f).toContain(f)
+  it('lists no function that is no reader any more', () => {
+    const ids = new Set(readers.map((r) => r.id))
+    for (const id of Object.keys(LISTED)) expect(ids.has(id), id).toBe(true)
+  })
+
+  // The reviewer's mutations: a new reader in a file that already joins (reply-card.ts), one typed by its parameter only.
+  it('fails for a new reader in a file that already calls the rule', () => {
+    const f = 'src/core/org/reply-card.ts'
+    const mutant = new Map(sources).set(f, `${sources.get(f)}\nfunction newestWords(messages: string[]) { return readCardTurn(messages, { reply: true }).at(-1)!.cards }\n`)
+    expect(lost(scan(mutant))).toEqual([`${f}:newestWords`])
+  })
+  it('fails for a reader that takes the lines by message without reading them itself', () => {
+    const f = 'src/core/org/reply-card-earlier.ts'
+    for (const param of ['reads: CardRead[]', 'blocks: CardTag[][]', 'reads: readonly Pick<CardRead, \'cards\'>[]', 'lines: Array<{ cards: CardTag[] }>', 'lines: { cards: CardTag[] }[]', 'blocks: ReadonlyArray<readonly CardTag[]>']) {
+      const mutant = new Map(sources).set(f, `${sources.get(f)}\nconst lastPart = (${param}) => ''\n`)
+      expect(lost(scan(mutant)), param).toEqual([`${f}:lastPart`])
+    }
   })
 })

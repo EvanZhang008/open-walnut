@@ -151,6 +151,11 @@ export interface CardTag {
    * line with no words above it.
    */
   part?: string;
+  /**
+   * Set by card-turn.ts withTurnParts only: the turn's words for this thread, joined across its
+   * messages, were this many characters and `part` holds them cut to the card's cap (the newest whole).
+   */
+  turnTotal?: number;
 }
 
 /** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */

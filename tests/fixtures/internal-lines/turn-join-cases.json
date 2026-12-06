@@ -111,7 +111,7 @@
     }
   },
   {
-    "label": "a rewrite (share 0.91): the later words only",
+    "label": "a rewrite (every sentence of the earlier words found again): the later words only",
     "messages": [
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
@@ -127,7 +127,7 @@
     }
   },
   {
-    "label": "a near rewrite just under the bar (share 0.64): added",
+    "label": "a near rewrite (its second sentence not found again): added",
     "messages": [
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well, then plant the beans on the next dry day.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
@@ -285,7 +285,7 @@
     }
   },
   {
-    "label": "Chinese words: a rewrite (share 0.81)",
+    "label": "Chinese words: a rewrite (one word changed)",
     "messages": [
       "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\uff0c\u4e24\u4efd\u8868\u571f\u914d\u4e00\u4efd\u5806\u80a5\uff0c\u5e95\u4e0b\u94fa\u4e00\u5c42\u7eb8\u677f\u3002\u586b\u597d\u4ee5\u540e\u6d47\u900f\u6c34\uff0c\u653e\u4e00\u4e2a\u661f\u671f\u518d\u79cd\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
       "\u82d7\u5e8a\u8981\u56db\u5341\u5398\u7c73\u7684\u571f\uff0c\u4e24\u4efd\u8868\u571f\u914d\u4e00\u4efd\u5806\u80a5\uff0c\u5e95\u4e0b\u94fa\u4e00\u5c42\u7eb8\u677f\u3002\u586b\u597d\u4ee5\u540e\u6d47\u900f\u6c34\uff0c\u653e\u5341\u5929\u518d\u79cd\u3002\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
@@ -328,6 +328,125 @@
     "joins": {
       "th-0a1b2c3d4e5f": [
         "first"
+      ]
+    }
+  },
+  {
+    "label": "a long quote both messages repeat, a short answer under it (review 1206 r1, M2): added",
+    "messages": [
+      "> You asked: how deep should the raised bed be, and what mix of soil and compost goes in it, and when do I plant?\n\n40 cm.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "> You asked: how deep should the raised bed be, and what mix of soil and compost goes in it, and when do I plant?\n\nAlso water it in well first.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "> You asked: how deep should the raised bed be, and what mix of soil and compost goes in it, and when do I plant?\n\n40 cm.\n\n> You asked: how deep should the raised bed be, and what mix of soil and compost goes in it, and when do I plant?\n\nAlso water it in well first."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a code block both messages repeat, a sentence under it (M2): added",
+    "messages": [
+      "```\nbun run test:focus tests/lib/garden-beds.test.ts\nbun run test:focus tests/lib/garden-water.test.ts\n```\nBoth pass.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "```\nbun run test:focus tests/lib/garden-beds.test.ts\nbun run test:focus tests/lib/garden-water.test.ts\n```\nThe second one took 40 s.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "```\nbun run test:focus tests/lib/garden-beds.test.ts\nbun run test:focus tests/lib/garden-water.test.ts\n```\nBoth pass.\n\n```\nbun run test:focus tests/lib/garden-beds.test.ts\nbun run test:focus tests/lib/garden-water.test.ts\n```\nThe second one took 40 s."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a table both messages repeat, a sentence under it (M2): added",
+    "messages": [
+      "| bed | depth | mix |\n|---|---|---|\n| north | 40 cm | 2:1 |\n| south | 30 cm | 3:1 |\nNorth is ready.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "| bed | depth | mix |\n|---|---|---|\n| north | 40 cm | 2:1 |\n| south | 30 cm | 3:1 |\nSouth needs another bag.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "| bed | depth | mix |\n|---|---|---|\n| north | 40 cm | 2:1 |\n| south | 30 cm | 3:1 |\nNorth is ready.\n\n| bed | depth | mix |\n|---|---|---|\n| north | 40 cm | 2:1 |\n| south | 30 cm | 3:1 |\nSouth needs another bag."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "a path list repeated with one more path (M2): added",
+    "messages": [
+      "- /srv/garden/beds/bed-0/plan.md\n- /srv/garden/beds/bed-1/plan.md\n- /srv/garden/beds/bed-2/plan.md\n- /srv/garden/beds/bed-3/plan.md\n- /srv/garden/beds/bed-4/plan.md\n- /srv/garden/beds/bed-5/plan.md\n- /srv/garden/beds/bed-6/plan.md\n- /srv/garden/beds/bed-7/plan.md\nAll eight plans are there.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "- /srv/garden/beds/bed-0/plan.md\n- /srv/garden/beds/bed-1/plan.md\n- /srv/garden/beds/bed-2/plan.md\n- /srv/garden/beds/bed-3/plan.md\n- /srv/garden/beds/bed-4/plan.md\n- /srv/garden/beds/bed-5/plan.md\n- /srv/garden/beds/bed-6/plan.md\n- /srv/garden/beds/bed-7/plan.md\n- /srv/garden/beds/bed-8/plan.md\nI missed bed 8 above.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "- /srv/garden/beds/bed-0/plan.md\n- /srv/garden/beds/bed-1/plan.md\n- /srv/garden/beds/bed-2/plan.md\n- /srv/garden/beds/bed-3/plan.md\n- /srv/garden/beds/bed-4/plan.md\n- /srv/garden/beds/bed-5/plan.md\n- /srv/garden/beds/bed-6/plan.md\n- /srv/garden/beds/bed-7/plan.md\nAll eight plans are there.\n\n- /srv/garden/beds/bed-0/plan.md\n- /srv/garden/beds/bed-1/plan.md\n- /srv/garden/beds/bed-2/plan.md\n- /srv/garden/beds/bed-3/plan.md\n- /srv/garden/beds/bed-4/plan.md\n- /srv/garden/beds/bed-5/plan.md\n- /srv/garden/beds/bed-6/plan.md\n- /srv/garden/beds/bed-7/plan.md\n- /srv/garden/beds/bed-8/plan.md\nI missed bed 8 above."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "an answer, an addition, then the answer again with one change (M2: A, B, A'): A' in A's place, B kept",
+    "messages": [
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "One correction to the above: the cardboard goes under the topsoil, not on top of the compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for ten days before planting.\n\nOne correction to the above: the cardboard goes under the topsoil, not on top of the compost."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added",
+        "rewrite"
+      ]
+    }
+  },
+  {
+    "label": "one of two paragraphs replaced: added (unsure, both stay)",
+    "messages": [
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nA 15 m hose reaches the bed from the tap by the shed, with a metre to spare.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>",
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nA hose reel by the tap keeps it off the path.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nA 15 m hose reaches the bed from the tap by the shed, with a metre to spare.\n\nThe raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nA hose reel by the tap keeps it off the path."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
+      ]
+    }
+  },
+  {
+    "label": "the first message names the thread by the id it had before a merge, the second by its id now (review 1206 r1, M1): both, as one thread",
+    "was": {
+      "th-0a1b2c3d4e5f": [
+        "th-1b2c3d4e5f60"
+      ]
+    },
+    "messages": [
+      "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"x\"/>",
+      "One correction to the above: the cardboard goes under the topsoil, not on top of the compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"x\"/>"
+    ],
+    "words": {
+      "th-0a1b2c3d4e5f": "The raised bed takes 40 cm of soil: two parts topsoil to one part compost, over a layer of cardboard. Water it in well after filling and let it settle for a week before planting.\n\nOne correction to the above: the cardboard goes under the topsoil, not on top of the compost."
+    },
+    "joins": {
+      "th-0a1b2c3d4e5f": [
+        "first",
+        "added"
       ]
     }
   }

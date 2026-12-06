@@ -15,7 +15,7 @@
  * the one send-back says everything the line needs.
  */
 import { cutEnd } from '../text-cut.js';
-import type { CardTag } from '../../lib/card-tag.js';
+import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { staleAskTitle } from '../sessions/status-threads.js';
 import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
@@ -49,6 +49,16 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
 
 export function cardsNow(file: ThreadsFile, cards: readonly CardTag[]): CardTag[] {
   return cardsNowRead(file, cards).cards;
+}
+
+/**
+ * A turn's lines, each message's named as the threads are now (cardsNow): the one naming every reader
+ * joins a thread's words over (lib/card-turn.ts withTurnParts), so a line naming an id a merge put
+ * under another thread joins that one, in every reader alike (review 1206 r1, M1: one reader joined by
+ * the ids as written and lost the earlier message's answer). Pure.
+ */
+export function turnLinesNow(file: ThreadsFile, reads: readonly Pick<CardRead, 'cards'>[]): Array<{ cards: CardTag[] }> {
+  return reads.map((r) => ({ cards: cardsNow(file, r.cards) }));
 }
 
 /** Why a line names no thread a line can write here, or null. Pure. */

@@ -50,7 +50,7 @@ import { threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, typ
 import { isInterim, mayFillHeld } from './thread-answer-facts.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
-import { cardsNow, closesNow } from './reply-card-decision.js';
+import { closesNow, turnLinesNow } from './reply-card-decision.js';
 import { HANDED_TO_MAX, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { queueFateOf, queuedThreadIn, type QueuedLines } from './reply-queued.js';
@@ -77,7 +77,7 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
   const merges = blocks.map((b) => new Set(b.filter((c) => c.merge && threadIdNow(file, c.merge) === t.id).map((c) => c.thread)));
   const at = merges.flatMap((m, i) => (m.size ? [i] : []));
   if (!at.length) return null;
-  const speaks = blocks.map((b) => cardsNow(file, b.filter((c) => !c.merge)).find((c) => c.thread === t.id && replyPartText(c.part)));
+  const speaks = turnLinesNow(file, blocks.map((b) => ({ cards: b.filter((c) => !c.merge) }))).map((b) => b.cards.find((c) => c.thread === t.id && replyPartText(c.part)));
   const out = new Map<string, PartLine>();
   // One line per window, so the messages of one window share one answer (partAnswers groups by line).
   const byWindow = new Map<string, PartLine>();
@@ -90,7 +90,7 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
     if (!newest) continue;
     // The window's words by the turn's one rule (lib/card-turn.ts joinTurnWords), the newest line's state.
     const key = `${opened}:${close}`;
-    const line = byWindow.get(key) ?? { ...newest, part: joinTurnWords(lines.map(pieceOf)).words };
+    const line = byWindow.get(key) ?? { ...newest, part: joinTurnWords(lines.map(pieceOf), { max: REPLY_PART_MAX }).words };
     byWindow.set(key, line);
     out.set(id, line);
   }
