@@ -219,7 +219,6 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       if (bad) { console.error(`--real-plan ${flag('--real-plan')}: ${bad}`); process.exit(2) }
       // The token and the gate are read as the real run reads them (the gate's verdict is the real run's: it is read again after F1).
       for (const f of ['--real-token-file', '--real-gate']) { try { if (!fs.readFileSync(flag(f)!, 'utf8').trim()) throw new Error('empty') } catch (err) { console.error(`${f} ${flag(f)}: ${(err as Error).message}`); process.exit(2) } }
-      if (s0) { const { parseGate } = await import('./leader-switch/mac-judge.js'); try { parseGate(fs.readFileSync(flag('--real-gate')!, 'utf8')) } catch (err) { console.error(`--real-gate ${flag('--real-gate')}: ${(err as Error).message}`); process.exit(2) } }
     }
     if (macDial) {
       const plan = realPlan!
