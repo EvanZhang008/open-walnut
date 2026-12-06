@@ -86,8 +86,10 @@ if (!given && !dialRun) {
 const flagArgs = given ? args.slice(1) : args
 const stamp = runStamp()
 const root = given ?? pickWorkRoot(stamp)
-// A work dir the driver picked that the run left with no file in it (a refusal before anything ran): gone at exit.
-if (!given) process.on('exit', () => { if (noFileIn(root)) fs.rmSync(root, { recursive: true, force: true }) })
+const work = path.resolve(root, stamp)
+// The run's own folders that hold no file at its end (a refusal or a failure before anything was written): gone at exit,
+// so KEPT (keptLine) names only what holds evidence.
+if (dialRun) process.on('exit', () => { for (const p of ownPlaces()) if (noFileIn(p)) fs.rmSync(p, { recursive: true, force: true }) })
 function noFileIn(dir: string): boolean {
   try { return fs.readdirSync(dir, { withFileTypes: true }).every((e) => e.isDirectory() && noFileIn(path.join(dir, e.name))) } catch { return true }
 }
@@ -122,7 +124,6 @@ const all = has('--all')
   const changed = git(['status', '--porcelain', '--untracked-files=no']).split('\n').filter((l) => l.trim())
   console.log(`REHEARSAL  commit ${git(['rev-parse', 'HEAD']).trim() || 'unknown'}, tree ${changed.length ? `with ${changed.length} changed file(s): ${changed.slice(0, 5).map((l) => l.slice(3)).join(', ')}` : 'clean'}; args ${flagArgs.join(' ')}; in_process_daemon ${process.env.WALNUT_IN_PROCESS_DAEMON === '1' || process.env.WALNUT_IN_PROCESS_DAEMON === '0' ? `forced ${process.env.WALNUT_IN_PROCESS_DAEMON === '1'} by WALNUT_IN_PROCESS_DAEMON` : 'as each rehearsal config says (default true)'}; ${new Date().toISOString()}`)
 }
-const work = path.resolve(root, stamp)
 fs.mkdirSync(work, { recursive: true })
 
 let failed = 0
@@ -535,7 +536,10 @@ function finish(): never {
 
 /** The folders this run made of its own: the picked work dir (S0's fake Mac inside it), or the run's folder and S0's fake Mac in a given one. */
 function ownPlaces(): string[] { return given ? [work, ...(s0 ? [s0FakeDir(root)] : [])] : [root] }
-function keptLine(): string { return `KEPT  ${ownPlaces().filter((p) => fs.existsSync(p)).join(' and ') || 'nothing'} (this run's own folders, kept as evidence; remove with rm -rf)` }
+function keptLine(): string {
+  const kept = ownPlaces().filter((p) => !noFileIn(p))
+  return kept.length ? `KEPT  ${kept.join(' and ')} (this run's own folders, kept as evidence; remove with rm -rf)` : 'KEPT  nothing (the run wrote no file in its own folders; they are removed)'
+}
 
 /**
  * `--browser`: a person's browser on A's console the whole time (console-browser.ts), recorded;
