@@ -136,6 +136,21 @@ greyed card is only the list's picture of it, so another node, a reload or news 
 new answer, a message of his, a reopen) ends it, and a refused write ends it and takes back the time
 its press added. The card above a chat and a task row's card keep the close above. There is no Undo:
 no action puts an acknowledged card back with its answers unread (a Reopen keeps the read receipts).
+A box of a card he acknowledges while the card stays for him (two unread answers, one pressed; the
+card without boxes: an entry or a holding row) stays the same way: the card is drawn live, with what
+he read since his first press on it undone, so that box stays greyed in it ("Acknowledged" in its
+foot, where its Acknowledge was) and the card keeps its height; the press restarts the list's one
+timer, and at its end the box leaves in the one close with every other greyed card and box. News on
+another part of the card (a new answer, a new title) is drawn at once and keeps the greyed boxes
+until the timer; news on a greyed box's own question (its answer, its opener, its summary changed)
+ends that box's grey only, and his reply on the card reads every answer on it, so it ends them all. A press that reads the card's last box greys the card whole, one grey,
+judged with the boxes still greyed there read too (a second press before the list shows the first).
+The label takes the hidden button's place in its row by layout (right-aligned in a box's foot, at the
+start of a card's control row), never by measured pixels. After a box press the keyboard goes to the
+card's next box Acknowledge, else to the next card. The head's "N acknowledged" counts cards greyed
+whole: a card with a greyed box still has something for him. Every file that names `ack_answers`
+is classed in `tests/web/ack-stay-guard.test.ts` (PARTS, with its count of names outside strings),
+and every row with its own Acknowledge greys in place.
 Model: `web/src/components/org/ack-stay.ts`; the list's hook: `useAckStay.tsx`; the one close:
 `ack-stay-release.ts`.
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,

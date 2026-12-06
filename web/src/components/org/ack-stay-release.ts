@@ -5,23 +5,53 @@
  * and the cards below glide up once, every copy leaving the flow in the same task, the lowest first,
  * so none is drawn where a copy above it left room (close-motion.ts releasePlan). Several at once, or
  * a whole group that went with its cards, is still that one close here. With Reduce Motion they go at
- * once.
+ * once. A greyed box of a card that stays (ack-stay.ts stayBoxes) is let go the same way: its box is
+ * one of the close's rows, as one answer he acknowledged alone is (leave-motion.ts ownEntry).
  */
-import { cardsIn, type Removed } from './leave-motion-parts';
+import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, cardsIn, entryLeftByHimAt, type Removed } from './leave-motion-parts';
 
 /** A release is told this long before React takes its cards out (ms). */
 const RELEASE_MS = 2_000;
 
 const released = new Map<string, number>();
+const boxKey = (threadId: string, ackId: string): string => `${threadId}\n${ackId}`;
 
 function prune(now: number): void {
   for (const [id, at] of released) if (now - at > RELEASE_MS) released.delete(id);
 }
 
-/** The list's timer ran out: these threads' cards leave in the next commit. */
-export function noteReleased(ids: readonly string[], now: number = performance.now()): void {
+/** The list's timer ran out: these threads' cards, and these boxes (`[thread id, ack id]`) of cards that stay, leave in the next commit. */
+export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]> = [], now: number = performance.now()): void {
   prune(now);
   for (const id of ids) released.set(id, now);
+  for (const [id, ack] of boxes) released.set(boxKey(id, ack), now);
+}
+
+/** When the timer let this box of a card go lately, else null. */
+export function releasedBoxAt(threadId: string, ackId: string): number | null {
+  prune(performance.now());
+  return released.get(boxKey(threadId, ackId)) ?? null;
+}
+
+/**
+ * An answer of a live card in `root` that leaves it while the card stays (leave-motion.ts plays it as
+ * one close): one he acknowledged alone, or a greyed box its list's timer let go. Its thread and the
+ * id its Acknowledge sent, else null.
+ */
+export function ownEntry(r: Removed, root: HTMLElement): { threadId: string; ackId: string } | null {
+  if (!r.node.matches(ENTRY_ROWS) || !(r.parent instanceof HTMLElement)) return null;
+  const card = r.parent.closest<HTMLElement>(CARD_ROWS);
+  const threadId = card && !card.closest(`[${LEAVING_ATTR}]`) && root.contains(card) ? card.dataset.threadId : undefined;
+  const ackId = r.node.dataset.ackId;
+  return threadId && ackId && (entryLeftByHimAt(threadId, ackId) ?? releasedBoxAt(threadId, ackId)) !== null ? { threadId, ackId } : null;
+}
+
+/** A box row React took out of a card that stays: its thread and its ack id, else null. */
+function boxOf(r: Removed): [string, string] | null {
+  if (!r.node.matches(ENTRY_ROWS) || !(r.parent instanceof Element)) return null;
+  const id = r.parent.closest<HTMLElement>(CARD_ROWS)?.dataset.threadId;
+  const ack = r.node.dataset.ackId;
+  return id && ack ? [id, ack] : null;
 }
 
 /** When the timer let one of `ids` go lately, else null. */
@@ -33,10 +63,14 @@ export function releasedAt(ids: readonly string[]): number | null {
   return at;
 }
 
-/** What went in this commit is a release: some card went, and every card that went was let go by its list's timer. */
+/**
+ * What went in this commit is a release: some card or box went, and every card and every box (a row
+ * with an Acknowledge of a card that stays) that went was let go by its list's timer.
+ */
 export function isRelease(removed: readonly Removed[]): boolean {
   const ids = removed.flatMap((r) => cardsIn(r.node).map((c) => c.dataset.threadId ?? ''));
-  return ids.length > 0 && ids.every((id) => !!id && releasedAt([id]) !== null);
+  const boxes = removed.filter((r) => !cardsIn(r.node).length).map(boxOf).filter((b): b is [string, string] => !!b);
+  return ids.length + boxes.length > 0 && ids.every((id) => !!id && releasedAt([id]) !== null) && boxes.every(([id, ack]) => releasedBoxAt(id, ack) !== null);
 }
 
 /** `els` from the last in the page to the first. */

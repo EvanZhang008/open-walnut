@@ -106,6 +106,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/turn-queued.ts > hasOpenAsk': 'whether a queue can hold one of the thread\'s messages back: one with any answer, holding words included, was taken by the CLI',
   'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
   'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
+  'web/src/components/org/ack-stay.ts > boxNews': 'compares a greyed box\'s stored answer at his press and now, for news on that box: holding words that changed are news on it too',
   'web/src/components/org/thread-card-boxes-model.ts > historyOf': 'whether an answer there already says the earlier note: holding words that say it say it too',
   'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',
 }

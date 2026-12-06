@@ -41,6 +41,7 @@
  * draws it already), the words in the same reply box, one quiet "Writing" mark while the thread's end
  * line has not come. When the stored card holds the words (storedHolds) it takes their place.
  */
+import type { LiHTMLAttributes, ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { unreadReplyOf, type CardEntry, type ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -54,6 +55,7 @@ import { Words, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { answeredByLive } from './card-stream-model';
 import { useLiveWords } from './card-stream';
+import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './useAckStay';
 import '@/styles/thread-reply-entries.css';
 
 /** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
@@ -152,7 +154,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           const holdAck = holdAckOf(h);
           const ackId = h.messages[h.messages.length - 1]?.id;
           return (
-            <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
+            <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
@@ -163,16 +165,17 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               </div>
               {holdAck && ackId && (
                 <div className="org-thread-entry-ackline">
+                  <BoxStaySlot />
                   {holdAck && ackId && <button type="button" className={holdPrimary ? 'btn btn-sm btn-primary org-thread-entry-ack' : 'btn btn-sm org-thread-entry-ack'} {...(holdPrimary ? { 'data-primary': '' } : {})} data-testid="org-thread-entry-ack" title="Mark this reply as read. The question stays open until its answer comes." onClick={() => void leave.patch({ ack_answers: [{ id: ackId, at: h.answer!.at }] })}>Acknowledge</button>}
                 </div>
               )}
-            </li>
+            </BoxStayRow>
           );
         }
         const e = row.entry;
         const entryAck = entryAckOf(e);
         return (
-          <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
+          <BoxStayRow key={e.key} threadId={t.id} ackId={ackSeenOfEntry(e).id} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
             {e.kind === 'exchange'
               ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
               : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision)}</div>}
@@ -181,14 +184,24 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               {e.at && <span className="org-thread-entry-by" title={fullTime(e.at)}>{when(e.at, now)}</span>}
               {/* An unread answer reads on its own whatever the card's state (U1): its Acknowledge reads it and changes nothing else. */}
               {entryAck && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ackSeenOfEntry(e)] })}>Acknowledge</button>}
+              <BoxStaySlot />
             </div>
             {/* What the card said before this answer: after its footer, folded (U3). */}
             <PreviousSummary main={e.text} {...(e.previous ? { previous: e.previous } : {})} {...(e.earlier ? { earlier: e.earlier } : {})} source={sourceOf(e, t)} now={now} />
-          </li>
+          </BoxStayRow>
         );
       })}
     </ol>
   </>);
+}
+
+/**
+ * An entry's row: acknowledged while the card stays for him (threads_ack_stays, useAckStay.tsx
+ * useBoxStay), it stands greyed in place until the list's timer, "Acknowledged" on its Acknowledge.
+ */
+function BoxStayRow({ threadId, ackId, children, ...rest }: { threadId: string; ackId: string | undefined; children: ReactNode } & LiHTMLAttributes<HTMLLIElement> & Record<`data-${string}`, string | undefined>) {
+  const stay = useBoxStay(threadId, ackId);
+  return <li {...rest} {...stay.attrs}><BoxStayLabelContext.Provider value={stay.label}>{children}</BoxStayLabelContext.Provider></li>;
 }
 
 /**

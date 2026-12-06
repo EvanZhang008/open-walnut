@@ -10,7 +10,11 @@
  *    spreads ackStayAttrs and draws AckStayLabel), one with none never does;
  *  - a group's count is drawn in one place, ThreadGroupHead.tsx GroupCount, which counts the greyed
  *    cards out at once; every file that draws a head is in HEADS and passes the cards it counts.
- * A new surface, card kind or head fails here until it is classed.
+ *  - every file whose code writes his read of answers (`ack_answers`) or draws a row with its own
+ *    Acknowledge inside a card (`data-ack-id=`) is in PARTS: a part that leaves a card he still reads
+ *    after his own press (a box, an entry, a holding row) greys in place (its row is a BoxStayRow or
+ *    spreads useBoxStay's attrs, and draws its label), anything else says why it moves nothing.
+ * A new surface, card kind, head or self-leaving part fails here until it is classed.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -116,3 +120,65 @@ describe('every group count', () => {
     }
   })
 })
+
+/**
+ * What leaves a card he still reads after his own press, enumerated from the source: each file that
+ * writes `ack_answers` or draws a row with its own Acknowledge (`data-ack-id=`), by what it is.
+ * 'greys': it draws such rows, and each greys in place (BoxStayRow, or useBoxStay's attrs and label).
+ * `uses`: how many times its code names `ack_answers` (or `ack_answer`), comments and strings left
+ * out: one more (a new write of his read) fails here until it is classed again.
+ */
+const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why: string }> = {
+  'web/src/components/org/thread-card-boxes.tsx': { kind: 'greys', uses: 2, why: 'a box\'s own Acknowledge (two unread answers on one card); its quiet seen write is no press of his and moves nothing (useAckStay update: quiet)' },
+  'web/src/components/org/thread-reply-entries.tsx': { kind: 'greys', uses: 2, why: 'the card without boxes: an entry\'s own Acknowledge, a holding row\'s Acknowledge' },
+  'web/src/components/org/OrgThreads.tsx': { kind: 'moves nothing', uses: 3, why: 'the card\'s own Acknowledge (one answer, or all of them): when it takes the card it greys whole; when the card stays (a question on holding words) its entries grey as rows of thread-reply-entries.tsx' },
+  'web/src/components/org/useAckStay.tsx': { kind: 'moves nothing', uses: 2, why: 'the stay itself: it reads the patch, and judges it with the boxes still greyed on the card (no write)' },
+  'web/src/components/org/thread-left.ts': { kind: 'moves nothing', uses: 2, why: 'which patch takes the card (patchLeaves), pure' },
+  'web/src/components/org/useOrgThreads.ts': { kind: 'moves nothing', uses: 5, why: 'the store\'s own prediction of the read, drawn under the stay' },
+  'web/src/components/org/useLeaveCard.ts': { kind: 'moves nothing', uses: 2, why: 'tells the close motion the press was his; the stay decides what stays' },
+  'web/src/components/org/leave-motion-parts.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays' },
+  'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 2, why: 'the patch\'s type and its write' },
+}
+
+/** `code` with its strings, templates and patterns blanked too: what is left is the code alone. */
+function codeAlone(code: string): string {
+  let out = code
+  for (const l of sourceLiterals(code)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
+  return out
+}
+
+/** The opening tag around each `data-ack-id=` in `code`. */
+function tagsWithAckId(code: string): string[] {
+  const out: string[] = []
+  for (let i = code.indexOf('data-ack-id='); i >= 0; i = code.indexOf('data-ack-id=', i + 1)) {
+    const start = code.lastIndexOf('<', i)
+    const name = /^<([A-Za-z]\w*)/.exec(code.slice(start))?.[1]
+    if (name) out.push(...openingTags(code.slice(start), name).slice(0, 1))
+  }
+  return out
+}
+
+describe('every part that leaves a card he still reads after his own press', () => {
+  const named = (f: string): number => (codeAlone(codeOf(f)).match(/\back_answers?\b/g) ?? []).length
+  const parts = FILES.filter((f) => named(f) > 0 || /data-ack-id=/.test(codeOf(f)))
+  it('is classed', () => {
+    for (const f of parts) expect(PARTS[f], `${f} writes his read of answers or draws a row with its own Acknowledge: class it in PARTS`).toBeTruthy()
+    for (const f of Object.keys(PARTS)) expect(parts, `${f} no longer does`).toContain(f)
+  })
+  it('names his read of answers only where it is counted: one more write is classed again', () => {
+    const seen = Object.fromEntries(Object.keys(PARTS).map((f) => [f, named(f)]))
+    expect(seen, 'a file names his read of answers more (or less) often than PARTS counts: class the new write').toEqual(Object.fromEntries(Object.entries(PARTS).map(([f, k]) => [f, k.uses])))
+  })
+  it('greys in place: every row with its own Acknowledge is a BoxStayRow or spreads useBoxStay\'s attrs', () => {
+    for (const [f, k] of Object.entries(PARTS)) {
+      if (k.kind !== 'greys') continue
+      const code = codeOf(f)
+      const tags = tagsWithAckId(code)
+      expect(tags.length, `${f} draws rows with their own Acknowledge`).toBeGreaterThan(0)
+      for (const t of tags) expect(/^<BoxStayRow\b/.test(t) || /\.\.\.stay\.attrs\b/.test(t), `${f}: ${t.slice(0, 90)}`).toBe(true)
+      expect(/\buseBoxStay\(/.test(code), `${f} reads the greyed boxes`).toBe(true)
+      expect(/\{stay\.label\}/.test(code), `${f} draws "Acknowledged" on a greyed row`).toBe(true)
+    }
+  })
+})
+

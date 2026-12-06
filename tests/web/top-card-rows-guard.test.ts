@@ -32,7 +32,6 @@ const CARD: Record<string, Kind> = {
   'org-thread-watch-grip': never('a Watching copy\'s grip: the top draws no copy'),
   'org-thread-close': never('the card\'s fold: the top draws it unfoldable (foldable false), and it sits out of the flow'),
   'org-thread-head': as('plain'),
-  AckStayLabel: never('a greyed card\'s "Acknowledged" (threads_ack_stays): only a Threads list greys a card (OrgThreads useAckStay provides AckStayContext), the top renders ThreadItem with none; and it sits out of the flow (position: absolute)'),
   ThreadIdMark: as('ids'),
   TopicThreadBadge: as('banner'),
   ThreadParentLine: as('banner'),

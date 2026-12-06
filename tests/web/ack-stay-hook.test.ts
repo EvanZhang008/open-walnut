@@ -19,7 +19,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ACK_STAY_MS } = await import('../../web/src/components/org/ack-stay')
-const { releasedAt } = await import('../../web/src/components/org/ack-stay-release')
+const { releasedAt, releasedBoxAt } = await import('../../web/src/components/org/ack-stay-release')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
 
@@ -64,6 +64,7 @@ beforeAll(() => {
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window
   g.document = dom.document
+  g.Node = dom.window.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
 })
 beforeEach(() => {
@@ -227,6 +228,95 @@ describe('a hidden tab or a sleep', () => {
     await advance(1)
     expect(drawn(POT.id).closed).toBeTruthy()
     expect(releasedAt([POT.id]), 'on time: they leave in the one motion').not.toBeNull()
+  })
+})
+
+describe('a box he acknowledges while its card stays', () => {
+  const PLOT = { ...row('th-plot00000001', 'herb plot'), messages: [
+    { id: 'tm-plot0000001', at: iso(-20), text: 'Is the basil up?', via: 'chat', answer: { text: 'It is up.', at: iso(-8) } },
+    { id: 'tm-plot0000002', at: iso(-12), text: 'And the thyme?', via: 'chat', answer: { text: 'Not yet.', at: iso(-4) } },
+  ] } as unknown as Thread
+  const BOX1 = { ack_answers: [{ id: 'tm-plot0000001', at: iso(-8) }] }
+  const BOX2 = { ack_answers: [{ id: 'tm-plot0000002', at: iso(-4) }] }
+  // The list as the server files box 1 read (core/org/thread-answer-ack.ts: readAt on its message).
+  const read1 = { ...PLOT, messages: PLOT.messages.map((m, i) => (i === 0 ? { ...m, readAt: iso(0) } : m)) } as Thread
+  it('hears it at once, the card drawn as it stood (its box greyed in it) until the timer, whose end lets the box go', async () => {
+    await draw([PLOT])
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    expect(update).toHaveBeenCalledWith(PLOT.id, BOX1, undefined, undefined)
+    await draw([read1])
+    expect(drawn(PLOT.id)).toEqual(PLOT)
+    await advance(ACK_STAY_MS - 1)
+    expect(drawn(PLOT.id)).toEqual(PLOT)
+    await advance(1)
+    expect(drawn(PLOT.id)).toBe(read1)
+    expect(releasedBoxAt(PLOT.id, 'tm-plot0000001'), 'the close motion is told the box goes').not.toBeNull()
+  })
+  it('its second box, pressed later, starts the timer again', async () => {
+    await draw([PLOT])
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    await draw([read1])
+    await advance(60_000)
+    await act(async () => { await out!.state.update(PLOT.id, BOX2, 'card-1') })
+    await advance(ACK_STAY_MS - 1)
+    expect(drawn(PLOT.id)).toEqual(PLOT)
+    await advance(1)
+    expect(drawn(PLOT.id)).not.toEqual(PLOT)
+  })
+  it('his press on the last box, the first read on the list already, greys the card whole', async () => {
+    await draw([PLOT])
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    await draw([read1])
+    await act(async () => { await out!.state.update(PLOT.id, BOX2, 'card-1') })
+    const greyed = (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
+    expect(greyed.stays.get(PLOT.id)?.whole, 'one greyed card').toBe(true)
+  })
+  it('his press on the last box before the list shows the first one read still greys the card whole', async () => {
+    await draw([PLOT])
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    await act(async () => { await out!.state.update(PLOT.id, BOX2, 'card-1') })
+    const greyed = (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
+    expect(greyed.stays.get(PLOT.id)?.whole, 'one greyed card, not two greyed boxes').toBe(true)
+  })
+  it('a refused box press brings the card back as the list holds it', async () => {
+    await draw([PLOT])
+    ok = false
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    await draw([read1])
+    expect(drawn(PLOT.id)).toBe(read1)
+  })
+  it('the keyboard goes on to the card\'s other box with an Acknowledge, then to the next card', async () => {
+    const list = document.createElement('ul')
+    list.setAttribute('data-testid', 'org-threads')
+    list.innerHTML = `<li data-testid="org-thread" data-thread-id="${PLOT.id}">`
+      + '<button data-testid="org-thread-head"></button>'
+      + '<ol><li data-entry="a" data-ack-id="tm-plot0000001"><button data-testid="org-thread-entry-ack"></button></li>'
+      + '<li data-entry="b" data-ack-id="tm-plot0000002"><button data-testid="org-thread-entry-ack"></button></li></ol></li>'
+      + `<li data-testid="org-thread" data-thread-id="${SHED.id}"><button data-testid="org-thread-head"></button></li>`
+    document.body.appendChild(list)
+    const [key1, key2] = Array.from(list.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry-ack"]'))
+    const nextHead = list.querySelector<HTMLElement>(`[data-thread-id="${SHED.id}"] [data-testid="org-thread-head"]`)!
+    const focused = vi.fn()
+    key2!.focus = () => focused('box 2')
+    nextHead.focus = () => focused('next card')
+    let active: Element = key1!
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active })
+    await draw([PLOT, SHED])
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    expect(focused).toHaveBeenLastCalledWith('box 2')
+    // Box 2 pressed with box 1 greyed: no live box is left, the next card's head takes the focus.
+    list.querySelector('[data-ack-id="tm-plot0000001"]')!.setAttribute('data-ack-stay-box', '')
+    active = key2!
+    await draw([read1, SHED])
+    await act(async () => { await out!.state.update(PLOT.id, BOX2, 'card-1') })
+    expect(focused).toHaveBeenLastCalledWith('next card')
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => document.body })
+  })
+  it('a quiet seen write is no press of his: nothing stays', async () => {
+    await draw([PLOT])
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, undefined, { quiet: true }) })
+    await draw([read1])
+    expect(drawn(PLOT.id)).toBe(read1)
   })
 })
 

@@ -49,13 +49,11 @@
  * or a hidden page: nothing plays here.
  */
 import { closePlan, releasePlan } from './close-motion';
-import { bottomUp, isRelease, releasedAt } from './ack-stay-release';
+import { bottomUp, isRelease, ownEntry, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
-import {
-  CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
-  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
-} from './leave-motion-parts';
+import { CARD_ROWS, COVERS_ATTR, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
+  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed } from './leave-motion-parts';
 import { forgetDrift, healStay, stayBox } from './leave-scroll';
 import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
@@ -160,15 +158,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     return track(node, card, focus, !!node.nextSibling && arrivals.has(node.nextSibling), undefined, entry);
   }
 
-  /** An answer of a live card he acknowledged alone (the card stays): its thread and the id its Acknowledge sent. */
-  function ownEntry(r: Removed): Ghost['entry'] {
-    if (!r.node.matches(ENTRY_ROWS) || !(r.parent instanceof HTMLElement)) return null;
-    const card = r.parent.closest<HTMLElement>(CARD_ROWS);
-    const threadId = card && !card.closest(`[${LEAVING_ATTR}]`) && root.contains(card) ? card.dataset.threadId : undefined;
-    const ackId = r.node.dataset.ackId;
-    return threadId && ackId && entryLeftByHimAt(threadId, ackId) !== null ? { threadId, ackId } : null;
-  }
-
   /**
    * Put back in its place, a row can still have moved the box: WebKit pulls it up as a row goes out
    * and in again (2026-12-02, macOS: 21px at a card answered near the end of the list). Its scroll
@@ -183,8 +172,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const marked = markLeaving(node, entry ? 'thread-entry-leaving' : undefined);
     const ids = entry ? [entry.threadId] : from?.ids.length ? from.ids : marked;
     const now = performance.now();
-    const freed = entry ? null : releasedAt(ids);
-    const his = entry ? entryLeftByHimAt(entry.threadId, entry.ackId) : leftByHimAt(ids) ?? answersLeftByHimAt(ids) ?? freed;
+    const freed = entry ? releasedBoxAt(entry.threadId, entry.ackId) : releasedAt(ids);
+    const his = entry ? entryLeftByHimAt(entry.threadId, entry.ackId) ?? freed : leftByHimAt(ids) ?? answersLeftByHimAt(ids) ?? freed;
     const g: Ghost = {
       el: node, card, ids, acted: his !== null || !!focus, own: his !== null, focus, typing: !!focus && isTypingField(focus), swap, wrap: null, entry,
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
@@ -244,7 +233,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       if (inside.length && adopt(r, inside, root)) back.push(...inside);
     }
     const closes = removed.map((r) => ({ r, cards: r.node.isConnected ? [] : cardsIn(r.node) })).filter((x) => x.cards.length === 1 || (release && x.cards.length > 1));
-    const entries = removed.filter((r) => !r.node.isConnected && !cardsIn(r.node).length).map((r) => ({ r, entry: ownEntry(r) })).filter((x) => x.entry);
+    const entries = removed.filter((r) => !r.node.isConnected && !cardsIn(r.node).length).map((r) => ({ r, entry: ownEntry(r, root) })).filter((x) => x.entry);
     const count = closes.length + entries.length;
     if (!count || (!release && (count > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS))) {
       skipped(removed, count > MAX_AT_ONCE ? 'several cards at once' : count ? 'his click changed the view' : 'no one card in what went');

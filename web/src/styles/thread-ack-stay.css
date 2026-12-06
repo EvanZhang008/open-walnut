@@ -2,8 +2,11 @@
    it keeps its size and place, and its words stay readable on a grey ground. Ground and words are set
    each on their own, never one see-through layer over the card, so the words keep 4.5:1 or more on
    the ground in both themes (tests/e2e/browser/thread-ack-stays.spec.ts reads it) and still read as
-   greyed. Its own controls give their place to "Acknowledged" with their room kept: nothing moves. */
-.org-thread[data-ack-stay] {
+   greyed. Its own controls give their place to "Acknowledged" with their room kept: nothing moves.
+   A box he acknowledged while its card stays for him ([data-ack-stay-box], useAckStay.tsx useBoxStay)
+   takes the same look inside its card. */
+.org-thread[data-ack-stay],
+[data-ack-stay-box] {
   --ack-stay-mix: 9%;
   --ack-stay-ground: color-mix(in srgb, var(--fg) var(--ack-stay-mix), var(--bg));
   --ack-stay-words: color-mix(in srgb, var(--fg) 68%, var(--ack-stay-ground));
@@ -12,40 +15,59 @@
   background: var(--ack-stay-ground);
   border-color: transparent;
 }
-:root[data-theme="dark"] .org-thread[data-ack-stay] { --ack-stay-mix: 15%; }
+:root[data-theme="dark"] :is(.org-thread[data-ack-stay], [data-ack-stay-box]) { --ack-stay-mix: 15%; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .org-thread[data-ack-stay] { --ack-stay-mix: 15%; }
+  :root:not([data-theme]) :is(.org-thread[data-ack-stay], [data-ack-stay-box]) { --ack-stay-mix: 15%; }
+}
+/* A greyed box keeps its own outline's room: its ground is the grey, its line the faint one. */
+[data-ack-stay-box] {
+  background-color: var(--ack-stay-ground) !important;
+  border-color: var(--ack-stay-line) !important;
+  box-shadow: none !important;
 }
 /* One grey for every word in it (a link, a chip, the state), and every box in it on the ground. */
 .org-thread[data-ack-stay],
-.org-thread[data-ack-stay] * {
+.org-thread[data-ack-stay] *,
+[data-ack-stay-box],
+[data-ack-stay-box] * {
   color: var(--ack-stay-words) !important;
 }
-.org-thread[data-ack-stay] * {
+.org-thread[data-ack-stay] *,
+[data-ack-stay-box] * {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
 }
-.org-thread[data-ack-stay] .org-thread-bubble { background-color: var(--ack-stay-line) !important; }
-.org-thread[data-ack-stay] :is(.org-thread-state i, .task-unread-dot) { background-color: var(--ack-stay-words) !important; }
-.org-thread[data-ack-stay] img { opacity: 0.55; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-bubble { background-color: var(--ack-stay-line) !important; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-state i, .task-unread-dot) { background-color: var(--ack-stay-words) !important; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) img { opacity: 0.55; }
 /* What he could do on it is gone, its room kept: no Follow up, no Acknowledge, no x. */
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close) {
   visibility: hidden;
 }
+/* A greyed box's own Acknowledge and its menu, their room kept. */
+[data-ack-stay-box] :is(.org-thread-box-end, .org-thread-entry-ack) {
+  visibility: hidden;
+}
 /* The card stays text he can select, copy and find; what is left to click in it takes no pointer
    (useAckStay.tsx quietControls takes it out of the keyboard's way). */
-.org-thread[data-ack-stay] :is(a[href], button, summary, input, select, textarea, [role="button"]) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button, summary, input, select, textarea, [role="button"]) {
   pointer-events: none;
   cursor: default;
 }
 
 /* "Acknowledged", where his buttons were: the small key's size and shape (buttons.css .btn-sm), on
-   the page's own colour, its words in the text colour. */
-.org-thread[data-ack-stay] > .thread-ack-stay-label {
+   the page's own colour, its words in the text colour. It is drawn in the row of the controls it
+   stands in for, which keeps its room hidden, and placed there by the layout: at the start of a
+   card's row, at the end of a box's foot over its hidden Acknowledge. It moves with the row. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
+  position: relative;
+}
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label {
   position: absolute;
-  right: 10px;
-  bottom: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  visibility: visible;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -61,7 +83,9 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.org-thread[data-ack-stay] > .thread-ack-stay-label * { color: inherit !important; }
+.thread-ack-stay-label.is-start { left: 0; top: 0; transform: none; }
+.thread-ack-stay-label.is-end { right: 0; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label * { color: inherit !important; }
 
 /* On the group's head: how many he acknowledged there, and the ring with the time left. */
 .thread-ack-stay-head {

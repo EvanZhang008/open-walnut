@@ -2,11 +2,12 @@
  * The model of an acknowledged card that stays in its list (web/src/components/org/ack-stay.ts,
  * experiment threads_ack_stays) and the plan of their leaving together (close-motion.ts releasePlan):
  * the first Acknowledge starts the list's one timer, each further one starts it again, its end lets
- * every greyed card go at once, a card with news leaves the set while the others keep their timer.
- * Invented garden data.
+ * every greyed card go at once, a card with news leaves the set while the others keep their timer;
+ * a box acknowledged while its card stays greys in the card, under the same timer, and a press on
+ * the card's last box greys the card whole, one grey. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, NO_STAYS, drawStays, dropStay, releaseIds, settleStays, stayAcked, stayedIn } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, drawStays, dropStay, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayedIn } from '../../web/src/components/org/ack-stay'
 import { COVER_OPACITY, OUT_MS, glideMs, releasePlan } from '../../web/src/components/org/close-motion'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -121,21 +122,21 @@ describe('news on a greyed card', () => {
   })
   it('a refused write on the last press puts back the timer\'s end that stood before it', () => {
     expect(two.deadline).toBe(T0 + 1_000 + ACK_STAY_MS)
-    const after = dropStay(two, SHED.id, true)
+    const after = refusePress(two, SHED.id)
     expect(releaseIds(after)).toEqual([BEANS.id])
     expect(after.deadline, 'the other card leaves when it would have without that press').toBe(T0 + ACK_STAY_MS)
   })
   it('a refused write on an earlier press keeps the end a later press set', () => {
-    const after = dropStay(two, BEANS.id, true)
+    const after = refusePress(two, BEANS.id)
     expect(releaseIds(after)).toEqual([SHED.id])
     expect(after.deadline).toBe(T0 + 1_000 + ACK_STAY_MS)
     // Three presses, the middle one refused, then the last: back to the first press's end.
     const three = stayAcked(two, GATE, T0 + 2_000)
-    const middle = dropStay(three, SHED.id, true)
+    const middle = refusePress(three, SHED.id)
     expect(middle.deadline).toBe(T0 + 2_000 + ACK_STAY_MS)
-    expect(dropStay(middle, GATE.id, true).deadline).toBe(T0 + ACK_STAY_MS)
+    expect(refusePress(middle, GATE.id).deadline).toBe(T0 + ACK_STAY_MS)
     // The only card refused: nothing greyed, no timer.
-    expect(dropStay(stayAcked(NO_STAYS, BEANS, T0), BEANS.id, true)).toBe(NO_STAYS)
+    expect(refusePress(stayAcked(NO_STAYS, BEANS, T0), BEANS.id)).toBe(NO_STAYS)
   })
 })
 
@@ -147,5 +148,84 @@ describe('their leaving together (releasePlan)', () => {
   it('goes at once with Reduce Motion and with motion off', () => {
     expect(releasePlan(237, 'reduced')).toBeNull()
     expect(releasePlan(237, 'off')).toBeNull()
+  })
+})
+
+describe('a box he acknowledges while its card stays', () => {
+  // Two unread answers on one card: each box has its own Acknowledge.
+  const TWO = { ...row('th-plot00000001', 'herb plot'), messages: [
+    { id: 'tm-plot0000001', at: iso(-20), text: 'Is the basil up?', via: 'chat', answer: { text: 'It is up.', at: iso(-8) } },
+    { id: 'tm-plot0000002', at: iso(-12), text: 'And the thyme?', via: 'chat', answer: { text: 'Not yet.', at: iso(-4) } },
+  ] } as unknown as OrgThread
+  it('greys that box in the card, drawn as it stood, and starts the one timer', () => {
+    const m = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
+    expect(boxGreyed(m, TWO.id, 'tm-plot0000001')).toBe(true)
+    expect(boxGreyed(m, TWO.id, 'tm-plot0000002')).toBe(false)
+    expect(cardGreyed(m, TWO.id)).toBe(false)
+    expect(m.deadline).toBe(T0 + ACK_STAY_MS)
+    // The list now holds box 1 read: the picture undoes that read, the card drawn as it stood.
+    const read = { ...TWO, messages: TWO.messages.map((x, i) => (i === 0 ? { ...x, readAt: iso(1) } : x)), updatedAt: iso(1) } as OrgThread
+    expect(drawStays([read], m)![0]).toEqual({ ...TWO, updatedAt: iso(1) })
+    expect(drawStays([TWO], m)![0], 'nothing read since: the row itself').toBe(TWO)
+  })
+  it('is still a card for him: the head counts it, and its box alone leaves at the timer', () => {
+    const m = stayBoxes(stayAcked(NO_STAYS, BEANS, T0), TWO, ['tm-plot0000001'], T0 + 1_000)
+    expect(stayedIn([BEANS, TWO], m)).toBe(1)
+    expect(releaseIds(m)).toEqual([BEANS.id])
+    expect(releaseBoxes(m)).toEqual([[TWO.id, 'tm-plot0000001']])
+    expect(m.deadline, 'a box press starts it again').toBe(T0 + 1_000 + ACK_STAY_MS)
+  })
+  it('a press on the card then greys it whole: one grey, its box no longer greyed on its own', () => {
+    const box = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
+    // His press greys the card as the list draws it then (box 1's read undone in the picture).
+    const read1 = { ...TWO, messages: TWO.messages.map((x, i) => (i === 0 ? { ...x, readAt: iso(1) } : x)) } as OrgThread
+    const whole = stayAcked(box, drawStays([read1], box)![0]!, T0 + 30_000)
+    expect(cardGreyed(whole, TWO.id)).toBe(true)
+    expect(boxGreyed(whole, TWO.id, 'tm-plot0000001')).toBe(false)
+    expect(drawStays([acked(TWO)], whole)![0], 'still drawn as he saw it at that press').toEqual(TWO)
+    expect(releaseIds(whole)).toEqual([TWO.id])
+    expect(releaseBoxes(whole)).toEqual([])
+    expect(whole.deadline).toBe(T0 + 30_000 + ACK_STAY_MS)
+  })
+  it('a refused box press brings that box back and takes back its time', () => {
+    const one = stayAcked(NO_STAYS, BEANS, T0)
+    const m = stayBoxes(one, TWO, ['tm-plot0000001'], T0 + 60_000)
+    const back = refusePress(m, TWO.id, ['tm-plot0000001'])
+    expect(boxGreyed(back, TWO.id, 'tm-plot0000001')).toBe(false)
+    expect(back.stays.has(TWO.id)).toBe(false)
+    expect(back.deadline).toBe(T0 + ACK_STAY_MS)
+  })
+  it('a refused card press after a box press keeps the box greyed', () => {
+    const box = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
+    const back = refusePress(stayAcked(box, TWO, T0 + 30_000), TWO.id)
+    expect(cardGreyed(back, TWO.id)).toBe(false)
+    expect(boxGreyed(back, TWO.id, 'tm-plot0000001')).toBe(true)
+    expect(back.deadline).toBe(T0 + ACK_STAY_MS)
+  })
+  it('news on another box: the rest of the card is live, the greyed box stays greyed as it stood', () => {
+    const m = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
+    const read = (t: OrgThread) => ({ ...t, messages: t.messages.map((x) => (x.id === 'tm-plot0000001' ? { ...x, readAt: iso(1) } : x)) }) as OrgThread
+    const news = read({ ...TWO, messages: [...TWO.messages, { id: 'tm-plot0000003', at: iso(2), text: 'And the sage?', via: 'chat', answer: { text: 'Planted.', at: iso(2) } }] } as unknown as OrgThread)
+    const after = settleStays(m, [news], listed([news]))
+    expect(boxGreyed(after, TWO.id, 'tm-plot0000001')).toBe(true)
+    const drawn = drawStays([news], after)![0]!
+    expect(drawn.messages.map((x) => x.id), 'the new answer is drawn').toEqual(['tm-plot0000001', 'tm-plot0000002', 'tm-plot0000003'])
+    expect(drawn.messages[0]!.readAt, 'the greyed box still drawn where it was').toBeUndefined()
+    // A new answer to the other box's question is news there too, not on the greyed one.
+    const other = read({ ...TWO, messages: TWO.messages.map((x, i) => (i === 1 ? { ...x, answer: { text: 'Up now.', at: iso(3) } } : x)) } as unknown as OrgThread)
+    expect(boxGreyed(settleStays(m, [other], listed([other])), TWO.id, 'tm-plot0000001')).toBe(true)
+    // His read of the box alone is no news.
+    expect(settleStays(m, [TWO], listed([TWO]))).toBe(m)
+  })
+  it('news on the greyed box\'s own question ends its grey; the others keep theirs', () => {
+    const both = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
+    const own = { ...TWO, messages: TWO.messages.map((x, i) => (i === 0 ? { ...x, answer: { text: 'It is up and flowering.', at: iso(2) } } : x)) } as unknown as OrgThread
+    expect(settleStays(both, [own], listed([own]))).toBe(NO_STAYS)
+    const three = { ...TWO, messages: [...TWO.messages, { id: 'tm-plot0000003', at: iso(-3), text: 'And the sage?', via: 'chat', answer: { text: 'Planted.', at: iso(-2) } }] } as unknown as OrgThread
+    const two = stayBoxes(stayBoxes(NO_STAYS, three, ['tm-plot0000001'], T0), three, ['tm-plot0000003'], T0 + 1)
+    const ownNews = { ...three, messages: three.messages.map((x, i) => (i === 0 ? { ...x, answer: { text: 'Flowering.', at: iso(2) } } : x)) } as unknown as OrgThread
+    const after = settleStays(two, [ownNews], listed([ownNews]))
+    expect(boxGreyed(after, TWO.id, 'tm-plot0000001')).toBe(false)
+    expect(boxGreyed(after, TWO.id, 'tm-plot0000003')).toBe(true)
   })
 })

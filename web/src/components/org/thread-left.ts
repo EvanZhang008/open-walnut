@@ -55,7 +55,7 @@ export function patchLeaves(patch: OrgThreadPatch, row?: OrgThread, rows?: reado
   return null;
 }
 
-type AckSeen = NonNullable<OrgThreadPatch['ack_answers']>[number];
+export type AckSeen = NonNullable<OrgThreadPatch['ack_answers']>[number];
 
 /**
  * `t` as the server files it once `seen` is read (core/org/thread-answer-ack.ts, threads-store.ts

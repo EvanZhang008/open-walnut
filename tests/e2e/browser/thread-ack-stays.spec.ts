@@ -19,6 +19,11 @@
  *  - a greyed card stays text: its words can be selected; its controls take no focus and no click; it
  *    says "Acknowledged" as a status;
  *  - a watched card greys in Watching and in its group, and leaves both;
+ *  - a card with two boxes, each with its own Acknowledge (threads_card_boxes, as on production): his
+ *    press on one greys that box in place, no card on screen moves and the card keeps its height
+ *    until the timer, which lets the box go in the one close; his press on the other later starts
+ *    the timer again and greys the card as one; a message of his on the card ends the box's grey;
+ *    a fresh load shows the card without that box, read on the server; stills of a greyed box;
  *  - stills: light and dark at 1440x900 and 800x600 (two greyed cards with the ring; the moment after
  *    they left), a greyed card at phone width, and with every group folding at 1440 light and 800 dark.
  * The timer is one timeout to the end each greyed card and head carries (data-ack-until); a spec ends
@@ -42,12 +47,14 @@ const BASE = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'
 const ON = [...BASE, 'threads_ack_stays']
 // Every group folding, with the groups thread-group-folds-on.spec.ts draws (To review reads its own word).
 const FOLD = [...ON, 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group']
+// Boxed cards, as on production.
+const BOXED = [...FOLD, 'threads_card_boxes']
 const SHOTS = 'test-results/ackstay-shots'
 const RAIL = '[data-testid="org-rail"]'
 const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
-type Case = { name: string; width: number; height: number; theme: 'light' | 'dark'; motion?: 'full' | 'reduced'; flags?: string[]; topics?: number; watched?: boolean }
+type Case = { name: string; width: number; height: number; theme: 'light' | 'dark'; motion?: 'full' | 'reduced'; flags?: string[]; topics?: number; watched?: boolean; twoBoxes?: boolean }
 const CASES: Case[] = [
   { name: 'together', width: 1440, height: 900, theme: 'light' },
   { name: 'news', width: 1440, height: 900, theme: 'light' },
@@ -64,6 +71,13 @@ const CASES: Case[] = [
   { name: 'still-phone', width: 800, height: 844, theme: 'light' },
   { name: 'still-fold-1440-light', width: 1440, height: 900, theme: 'light', flags: FOLD },
   { name: 'still-fold-800-dark', width: 800, height: 600, theme: 'dark', flags: FOLD },
+  { name: 'box-hold', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-both', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-news', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-load', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-resize', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-still-1440-light', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-still-800-dark', width: 800, height: 600, theme: 'dark', flags: BOXED, twoBoxes: true },
 ]
 const caseOf = (name: string): Case => CASES.find((c) => c.name === name)!
 const TOPICS = ['tomato stakes', 'bean poles', 'compost heap', 'rain barrel', 'seed order', 'shed roof', 'garden gate', 'apple tree']
@@ -89,10 +103,16 @@ test.beforeAll(async ({ request }) => {
     const threads = TOPICS.slice(0, c.topics ?? TOPICS.length).map((topic, n) => ({
       id: hex(n), title: `The ${topic} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60 + n), updatedAt: at(2 + n),
       ...(c.watched && n === 0 ? { watched: { at: at(50), by: 'human' } } : {}),
-      messages: [{
-        id: tm(n), at: at(30 + n), text: `How are the ${topic} doing?`, via: 'chat', readsNothing: true,
-        answer: { text: `The ${topic} are checked: all fine, nothing else is needed this week. They were looked at twice, on Monday and again on Thursday, after the rain.`, at: at(2 + n) },
-      }],
+      messages: c.twoBoxes && n === 0
+        // Two unread answers, one box each with its own Acknowledge (both asked before either answer).
+        ? [
+          { id: tm(n), at: at(40), text: `How deep do the ${topic} go?`, via: 'chat', readsNothing: true, answer: { text: `The ${topic} go about a spade deep; the soil is loose there.`, at: at(38) } },
+          { id: `${tm(n)}b`, at: at(39), text: 'And do they need feeding?', via: 'chat', readsNothing: true, answer: { text: 'Once in spring, with the compost from the heap.', at: at(1) } },
+        ]
+        : [{
+          id: tm(n), at: at(30 + n), text: `How are the ${topic} doing?`, via: 'chat', readsNothing: true,
+          answer: { text: `The ${topic} are checked: all fine, nothing else is needed this week. They were looked at twice, on Monday and again on Thursday, after the rain.`, at: at(2 + n) },
+        }],
     }))
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
@@ -489,6 +509,199 @@ test('with every group folding, a folded group whose cards are all greyed shows 
   expect(await endTimer(page)).toBe(1)
   await expect(review).toHaveCount(0)
 })
+
+/** A card's boxes that carry their own Acknowledge: their ack ids, top first. */
+async function boxIds(card: Locator): Promise<string[]> {
+  return card.locator('[data-testid="org-thread-entry"][data-ack-id]').evaluateAll((els) => els.filter((e) => !!e.querySelector('[data-testid="org-thread-entry-ack"]')).map((e) => (e as HTMLElement).dataset.ackId!))
+}
+/** His Acknowledge on one box of a card, its write answered. */
+async function acknowledgeBox(page: Page, id: string, ack: string): Promise<void> {
+  const box = page.locator(`${cardSel(id)} [data-testid="org-thread-entry"][data-ack-id="${ack}"]`)
+  await box.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
+  await box.getByTestId('org-thread-entry-ack').click()
+  await answered
+}
+/** The two-box card of `c`, shown with both its boxes. */
+async function twoBoxCard(page: Page, c: Case): Promise<{ rail: Locator; id: string; card: Locator; boxes: string[] }> {
+  const rail = await openLead(page, c)
+  const id = nodes.get(c.name)!.ids[0]!
+  const card = page.locator(cardSel(id))
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+  await resting(page, rail)
+  const boxes = await boxIds(card)
+  expect(boxes, 'two boxes, each with its own Acknowledge').toHaveLength(2)
+  return { rail, id, card, boxes }
+}
+
+test('a box he acknowledges stays greyed in place: nothing moves, the card keeps its height, until the timer lets the box go', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const c = caseOf('box-hold')
+  const { rail, id, card, boxes } = await twoBoxCard(page, c)
+  const before = (await card.boundingBox())!.height
+  const head = await headOf(card)
+  await rail.hover()
+  await record(page)
+  await acknowledgeBox(page, id, boxes[0]!)
+  const box = card.locator(`[data-ack-id="${boxes[0]}"]`)
+  await expect(box).toHaveAttribute('data-ack-stay-box', '')
+  await expect(box.getByRole('status')).toHaveText('Acknowledged')
+  await expect(card, 'the card is not greyed: one box is').not.toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator(`[data-ack-id="${boxes[1]}"] [data-testid="org-thread-entry-ack"]`), 'the other box keeps its Acknowledge').toBeVisible()
+  // Its words stay text, its controls take no click; the head still counts the card (it has a box for him).
+  await box.getByText('a spade deep', { exact: false }).click({ clickCount: 3 })
+  expect(await page.evaluate(() => getSelection()?.toString() ?? '')).toContain('a spade deep')
+  await page.evaluate(() => getSelection()?.removeAllRanges())
+  const now = await headOf(card)
+  expect(now.count).toBe(head.count)
+  expect(now.stay).toBeNull()
+  await page.mouse.wheel(0, 300)
+  await framesDrawn(page, 20)
+  await page.mouse.wheel(0, -300)
+  await framesDrawn(page, 30)
+  const held = await stopRecord(page)
+  const moves = moved(held)
+  console.log('ackstay box moved before the timer', JSON.stringify(moves))
+  for (const [cid, px] of Object.entries(moves)) expect(px, `card ${cid} moved before the timer`).toBeLessThanOrEqual(1)
+  expect(held.every((f) => f.copies === 0), 'no copy before the timer').toBe(true)
+  expect((await card.boundingBox())!.height, 'the card keeps its height').toBeCloseTo(before, 0)
+  // The timer runs out: the box leaves in the one close, the card stays with its other box.
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await framesDrawn(page, 4)
+  const copies = page.evaluate(() => new Promise<number>((done) => {
+    let most = 0
+    const end = performance.now() + 3_000
+    const tick = () => { most = Math.max(most, document.querySelectorAll('[data-testid="thread-entry-leaving"]').length); if (performance.now() < end) requestAnimationFrame(tick); else done(most) }
+    requestAnimationFrame(tick)
+  }))
+  expect(await endTimer(page)).toBe(1)
+  await expect(card.locator(`[data-testid="org-thread-boxes"] > ol [data-ack-id="${boxes[0]}"]`)).toHaveCount(0, { timeout: 10_000 })
+  expect(await copies, 'the box left in the close motion').toBeGreaterThan(0)
+  await expect(card).toHaveCount(1)
+  await expect(card.locator(`[data-ack-id="${boxes[1]}"] [data-testid="org-thread-entry-ack"]`)).toBeVisible()
+  await expect(rail.locator('[data-ack-stay-box]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('his press on the other box later starts the timer again and greys the card as one; at the timer it leaves in one close', async ({ page }) => {
+  const c = caseOf('box-both')
+  const { rail, id, card, boxes } = await twoBoxCard(page, c)
+  await acknowledgeBox(page, id, boxes[0]!)
+  const first = await untils(page)
+  await page.waitForTimeout(2_000)
+  await record(page)
+  await acknowledgeBox(page, id, boxes[1]!)
+  await expect(card).toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator('[data-ack-stay-box]'), 'one grey: no box greyed on its own in a greyed card').toHaveCount(0)
+  await expect(card.getByRole('status')).toHaveCount(1)
+  const second = await untils(page)
+  expect(second).toHaveLength(1)
+  expect(second[0]!).toBeGreaterThanOrEqual(first[0]! + 1_900)
+  await framesDrawn(page, 20)
+  const held = await stopRecord(page)
+  for (const [cid, px] of Object.entries(moved(held))) expect(px, `card ${cid} moved before the timer`).toBeLessThanOrEqual(1)
+  await record(page)
+  expect(await endTimer(page)).toBe(1)
+  await expect(card).toHaveCount(0)
+  await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
+  const out = await stopRecord(page)
+  expect(Math.max(...out.map((f) => f.copies)), 'the card left in one close').toBe(1)
+})
+
+test('news on another part of the card is drawn at once and keeps the greyed box; his reply on the card reads it all and ends the grey', async ({ page, request }) => {
+  const c = caseOf('box-news')
+  const { rail, id, card, boxes } = await twoBoxCard(page, c)
+  await acknowledgeBox(page, id, boxes[0]!)
+  await expect(card.locator('[data-ack-stay-box]')).toHaveCount(1)
+  // News on the card that is not the box's own question: drawn at once, the box stays greyed.
+  await send(request, 'patch', `/api/v1/tasks/${nodes.get(c.name)!.lead}/threads/${id}`, { title: `The tomato beds ${STAMP}` })
+  await expect(card.getByText(`The tomato beds ${STAMP}`).first(), 'the new title is drawn').toBeVisible({ timeout: 30_000 })
+  await expect(card.locator(`[data-ack-id="${boxes[0]}"]`), 'the box stays greyed').toHaveAttribute('data-ack-stay-box', '')
+  await expect(card.locator(`[data-ack-id="${boxes[1]}"] [data-testid="org-thread-entry-ack"]`), 'the other box is live').toBeVisible()
+  await send(request, 'post', `/api/v1/tasks/${nodes.get(c.name)!.lead}/threads`, { text: 'And the mulch, is it spread?', thread: id })
+  // Live: his question puts the card at work, so it moves to Working (folded there by its state).
+  const working = groupOf(rail, 'working')
+  await expect(working, 'the card is filed as the list now holds it').toHaveCount(1, { timeout: 30_000 })
+  if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
+  await expect(card).toHaveCount(1)
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  await expect(card.getByText('And the mulch, is it spread?', { exact: false }).first(), 'the news is drawn on the card').toBeVisible({ timeout: 30_000 })
+  // His reply read every answer on it: they are Earlier now, history with no Acknowledge, nothing greyed.
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByText('a spade deep', { exact: false }).first()).toBeVisible()
+  await expect(card.locator('[data-testid="org-thread-entry-ack"]')).toHaveCount(0)
+  await expect(card.locator('[data-ack-stay-box]')).toHaveCount(0)
+})
+
+test('a greyed box keeps its Acknowledged label inside its foot, clear of the time, when the window narrows', async ({ page }) => {
+  const c = caseOf('box-resize')
+  const { rail, id, card, boxes } = await twoBoxCard(page, c)
+  await acknowledgeBox(page, id, boxes[0]!)
+  const box = card.locator(`[data-ack-id="${boxes[0]}"]`)
+  await expect(box).toHaveAttribute('data-ack-stay-box', '')
+  const place = async () => {
+    await framesDrawn(page, 6)
+    const label = (await box.getByTestId('thread-ack-stay-label').boundingBox())!
+    const foot = (await box.locator('.org-thread-entry-meta').boundingBox())!
+    const time = (await box.locator('.org-thread-entry-by').boundingBox())!
+    expect(label.x, 'label inside the foot, left').toBeGreaterThanOrEqual(foot.x - 0.5)
+    expect(label.x + label.width, 'label inside the foot, right').toBeLessThanOrEqual(foot.x + foot.width + 0.5)
+    expect(label.y, 'label inside the foot, top').toBeGreaterThanOrEqual(foot.y - 0.5)
+    expect(label.y + label.height, 'label inside the foot, bottom').toBeLessThanOrEqual(foot.y + foot.height + 0.5)
+    const apart = label.x >= time.x + time.width || label.x + label.width <= time.x || label.y >= time.y + time.height || label.y + label.height <= time.y
+    expect(apart, 'label clear of the time').toBe(true)
+  }
+  const shoot = async (w: number, h: number) => {
+    await box.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await page.mouse.move(0, 0)
+    await framesDrawn(page, 6)
+    const rr = (await rail.boundingBox())!
+    const clip = { x: Math.max(0, rr.x), y: Math.max(0, rr.y), width: Math.min(1280, rr.width, w), height: Math.min(rr.height, h - Math.max(0, rr.y)) }
+    await page.screenshot({ path: `${SHOTS}/box-resize-${w}-greyed-box.png`, clip })
+  }
+  await place()
+  await shoot(1440, 900)
+  await page.setViewportSize({ width: 800, height: 600 })
+  await expect(box).toHaveAttribute('data-ack-stay-box', '')
+  await place()
+  await shoot(800, 600)
+})
+
+test('a fresh load shows the card without the box he acknowledged, read on the server', async ({ page, context, request }) => {
+  const c = caseOf('box-load')
+  const { id, boxes } = await twoBoxCard(page, c)
+  await acknowledgeBox(page, id, boxes[0]!)
+  await expect(page.locator(`${cardSel(id)} [data-ack-stay-box]`)).toHaveCount(1)
+  const again = await context.newPage()
+  await openLead(again, c)
+  const card = again.locator(cardSel(id))
+  await expect(card).toHaveCount(1)
+  await expect(card.locator('[data-ack-stay-box], [data-ack-stay]')).toHaveCount(0)
+  expect(await boxIds(card), 'only the box he did not acknowledge').toEqual([boxes[1]])
+  const res = await request.get(`/api/v1/tasks/${nodes.get(c.name)!.lead}/threads/${id}`)
+  expect(res.ok()).toBe(true)
+  const thread = ((await res.json()) as { thread: { messages: Array<{ id: string; readAt?: string; answer?: { readAt?: string } }> } }).thread
+  const m = thread.messages.find((x) => x.id === boxes[0])!
+  expect(!!(m.readAt || m.answer?.readAt), 'his Acknowledge reached the server at once').toBe(true)
+  await again.close()
+})
+
+for (const name of ['box-still-1440-light', 'box-still-800-dark']) {
+  test(`stills: ${name}`, async ({ page }) => {
+    const c = caseOf(name)
+    const { rail, id, card, boxes } = await twoBoxCard(page, c)
+    await acknowledgeBox(page, id, boxes[0]!)
+    // The greyed box from its top, the live one under it where the pane is tall enough.
+    await card.locator(`[data-ack-id="${boxes[0]}"]`).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await page.mouse.move(0, 0)
+    await framesDrawn(page, 6)
+    const rr = (await rail.boundingBox())!
+    const clip = { x: Math.max(0, rr.x), y: Math.max(0, rr.y), width: Math.min(1280, rr.width), height: c.height - Math.max(0, rr.y) }
+    await page.screenshot({ path: `${SHOTS}/${name}-greyed-box.png`, clip })
+  })
+}
 
 for (const c of CASES.filter((x) => x.name.startsWith('still-'))) {
   test(`stills: ${c.name}`, async ({ page }) => {

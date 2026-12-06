@@ -140,7 +140,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
     <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)}>
-      <AckStayLabel m={stays} threadId={t.id} />
       <AskCardFrame
         testId="org-thread-popped"
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
@@ -168,7 +167,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
-        answer={answersLetter(t) ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
+        answer={<><AckStayLabel m={stays} threadId={t.id} />{answersLetter(t) ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
@@ -184,7 +183,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             onSend={reply('reply')}
           />
           {boxed && cardAckKept(boxed, boxes) && t.carries && group === 'read' && !badge.stands && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
-        </>)}
+        </>)}</>}
         tools={<OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} />}
       />
     </li>

@@ -53,6 +53,7 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
+import { useBoxStay } from './useAckStay';
 import { boxesOfCard, compactLineOf, earlierName, earlierNew, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import '@/styles/thread-card-boxes.css';
@@ -122,6 +123,8 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
+  // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
+  const stay = useBoxStay(t.id, ack?.id);
   const toast = useThreadToast();
   const beside = useChatBeside();
   // Holding words for him: seen once in front of him for as long as reading them takes (thread-view.ts readMsFor).
@@ -144,7 +147,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : b.before ? `before ${clock(b.before, now)}` : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       {label && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
           {label}
@@ -167,6 +170,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
             {b.shared ? ' · one reply to this and another thread' : ''}
           </span>
           <span className="org-thread-box-end">
+            {stay.label}
             {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
             {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
           </span>
