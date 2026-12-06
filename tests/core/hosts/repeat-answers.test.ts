@@ -19,7 +19,7 @@ import { requestLogger } from '../../../src/web/middleware/request-logger.js'
 import { markRepeatAnswerIf, markHostRefusalRepeat, noteHostAnswered } from '../../../src/web/middleware/handled-failure.js'
 import { HOST_AWAY_CODES, SERVER_STOP_CODE } from '../../../src/web/middleware/host-unreachable-answer.js'
 import { log } from '../../../src/logging/index.js'
-import { lostRunLines } from '../../../src/providers/host-exec-run-id.js'
+import { lostRunLines, idempotentByRunId, RUN_ID_FIELDS, RUN_ID_IDEMPOTENT_OPS } from '../../../src/providers/host-exec-run-id.js'
 import { daemonRuntimeText } from '../../helpers/daemon-runtime-text.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -88,7 +88,7 @@ function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clo
   return out
 }
 
-describe('request log: a busy call asked again under its op id', () => {
+describe('request log: a busy call asked again under its op id or its own run id', () => {
   // 2026-11-23: eight host_exec calls the land link relay sent to clouddev waited for a slot, each
   // asked again by the gateway under its own op id about every 5 s: 92 warn lines in ten minutes.
 
@@ -100,7 +100,34 @@ describe('request log: a busy call asked again under its op id', () => {
     expect(fire(429, 'oc-a-0', '/api/v1/hosts/clouddev/http')).toEqual({ warn: 1, info: 0 })
   })
 
-  it('a busy call with no op id, and any other 429, stay a warn each: a slot may be free next time', () => {
+  it('a busy call under its own run id (no op id) is one warn line, each resend of it info', () => {
+    // 2026-12-06: since a host_exec under its caller's job_id goes with no op id (executor.ts
+    // ownRunId), two such calls the land link relay sent to clouddev logged 39 warn lines in three minutes.
+    const body = (job: string) => ({ command: 'true', background: true, job_id: job })
+    expect(fire(429, undefined, undefined, 'busy', body('hx-link-1'))).toEqual({ warn: 1, info: 0 })
+    for (let i = 0; i < 5; i++) expect(fire(429, undefined, undefined, 'busy', body('hx-link-1'))).toEqual({ warn: 0, info: 1 })
+    // Another run is its own signal.
+    expect(fire(429, undefined, undefined, 'busy', body('hx-link-2'))).toEqual({ warn: 1, info: 0 })
+  })
+
+  it('every op that goes with no op id names a run id the busy count keys on (the class guard)', () => {
+    // The executor drops the op id only for a call idempotentByRunId says yes to.
+    const exec = read('src/ops/executor.ts')
+    for (const m of exec.matchAll(/ownRunId: true/g)) {
+      const around = exec.slice(Math.max(0, m.index! - 120), m.index! + 20)
+      expect(around).toMatch(/idempotentByRunId\(/)
+    }
+    expect(RUN_ID_IDEMPOTENT_OPS.length).toBeGreaterThan(0)
+    for (const op of RUN_ID_IDEMPOTENT_OPS) {
+      const field = RUN_ID_FIELDS.find((f) => idempotentByRunId(op, { [f]: 'hx-guard' }))
+      expect(field, op).toBeTruthy()
+      const body = { command: 'true', [field!]: `hx-guard-${op}` }
+      expect(fire(429, undefined, undefined, 'busy', body)).toEqual({ warn: 1, info: 0 })
+      expect(fire(429, undefined, undefined, 'busy', body), op).toEqual({ warn: 0, info: 1 })
+    }
+  })
+
+  it('a busy call with neither an op id nor a run id, and any other 429, stay a warn each: a slot may be free next time', () => {
     expect(fire(429, undefined)).toEqual({ warn: 1, info: 0 })
     expect(fire(429, undefined)).toEqual({ warn: 1, info: 0 })
     // A 429 of another kind is no busy resend: a warn each.
