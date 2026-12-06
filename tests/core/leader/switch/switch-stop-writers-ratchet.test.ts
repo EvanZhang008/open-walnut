@@ -102,6 +102,7 @@ const STOPS: Record<string, [Kind, string]> = {
   closeAllBridges: ['none', 'daemon bridge sockets'],
   stopCloudBoxHost: ['none', 'the pairing probe: the network'],
   closeAllDaemonTunnels: ['none', 'tunnels'],
+  shutdownGraceMs: ['none', 'reads the clock: the HTTP close\'s drain cut to what the bail leaves, no write'],
   disposeRouterWake: ['none', 'in memory'],
   disposeCoreServices: ['none', 'in memory'],
   'historyReadyRefresher.stop': ['none', 'writes cache/history (rebuildable)'],
