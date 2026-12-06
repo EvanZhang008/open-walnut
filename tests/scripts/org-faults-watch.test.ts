@@ -44,7 +44,7 @@ describe.skipIf(process.platform !== 'linux')('the org faults watch for a new se
     const w = world()
     const server = await listen()
     const port = portOf(server)
-    const t0 = Date.now()
+    // The watch's own limit (60 s) outlasts this test (30 s): it can only end here because the server is gone.
     const watch = FAULT_OPS.pauseAtNewSession({ db: w.db, taskId: 't1', known: ['old-sid'], pid: 999_999, under: w.dir, timeoutMs: 60_000, cancel: w.cancel, server: { port, log: w.log } })
     await sleep(1_000)
     fs.appendFileSync(w.log, `04:20:22 INF [session] session record updated\n${NEW_CRASH}\n`)
@@ -55,7 +55,6 @@ describe.skipIf(process.platform !== 'linux')('the org faults watch for a new se
     expect(r.why).toContain(`nothing listens on port ${port}`)
     expect(r.why).toContain(NEW_CRASH)
     expect(r.why).not.toContain(OLD_CRASH)
-    expect(Date.now() - t0).toBeLessThan(20_000)
   }, 30_000)
 
   it('quotes a crash line written before the watch began when the log size from before the switch is given', async () => {
