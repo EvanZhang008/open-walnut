@@ -7,7 +7,11 @@
  * also when a deploy's pipeline started them.
  */
 import { describe, expect, it } from 'vitest'
-import { gateJobPids, judgeMacGate, parseDeployShape, parseGate, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { gateJobPids, heldByRunFreeze, judgeMacGate, parseDeployShape, parseGate, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { classifyProcs, compareSnapshots, parseSnapshot } from '../../scripts/leader-switch/production-watch.js'
 import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
@@ -258,10 +262,87 @@ describe('a deploy that waits in the Mac\'s deploy queue under this run\'s own f
   it('the driver\'s watcher: with the gate held, a queued deploy row in a later snapshot is logged only; a replaced server still is not', () => {
     const ctx = { home: '/Users/sam', uid: '501' }
     const b = snapOf(`${PROD}\n${DEPLOY_ROWS}`)
-    expect(productionVerdict(b, [snapOf(`${PROD}\n${DEPLOY_ROWS}${NEW_LAND}`)], null, ctx, false, { before: true, later: true }).kind).toBe('same')
+    expect(productionVerdict(b, [snapOf(`${PROD}\n${DEPLOY_ROWS}${NEW_LAND}`)], null, ctx, false, { before: true, later: [true] }).kind).toBe('same')
     expect(productionVerdict(b, [snapOf(`${PROD}\n${DEPLOY_ROWS}${NEW_LAND}`)], null, ctx, false).kind).toBe('abort')
     const noServer = PROD.replace(row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'), '')
-    expect(productionVerdict(b, [snapOf(`${noServer}\n${DEPLOY_ROWS}`)], null, ctx, false, { before: true, later: true }).kind).toBe('abort')
+    expect(productionVerdict(b, [snapOf(`${noServer}\n${DEPLOY_ROWS}`)], null, ctx, false, { before: true, later: [true] }).kind).toBe('abort')
+  })
+})
+
+describe('only a deploy whose whole tree waits, judged with each snapshot\'s own runner line (review mxb7dpcu-6847: P1, P2, P3)', () => {
+  // The real Mac at 00:24Z with a queued land: the tool's call (ppid 1), its deploy-committed.sh and tee, and a `sleep 3` (a new pid every 3 s).
+  const ctx = { home: '/Users/sam', uid: '501' }
+  const OURS = '2026-12-06T01:40:00Z deploys are frozen (leader-switch drill abc123): the deploy waits until 02:00Z'
+  const ROOT = '/private/tmp/wrb-abc123'
+  const QUEUED = [
+    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a trunk', 'Thu Dec  5 21:00:00 2026'),
+    row(781, 780, 'bash scripts/deploy-committed.sh 916452676a', 'Thu Dec  5 21:00:01 2026'),
+    row(782, 780, 'tee /Users/sam/.cache/walnut-cloud/tmp/wc.deploy.Ab12', 'Thu Dec  5 21:00:01 2026'),
+  ].join('\n')
+  /** The queue's runner (setsid, ppid 1) in its frozen loop. */
+  const RUNNER = row(770, 1, 'bash /Users/sam/src/q/scripts/deploy-committed.sh', 'Thu Dec  5 20:59:00 2026')
+  const sleep = (pid: number, ppid: number, sec: string) => row(pid, ppid, `sleep ${ppid === 770 ? 5 : 3}`, `Thu Dec  5 21:3${sec} 2026`)
+  const ps = (extra = '', s = '0:00') => `${PROD}\n${QUEUED}\n${RUNNER}\n${sleep(790, 781, s)}\n${sleep(791, 770, s)}${extra}`
+  const g = (body: string, self: number, runner: string) => gateText({ ps: `${body}\n${GATE_JOB(self - 1)}`, self, root: ROOT, runner })
+  it('the gate lists the whole tree of a deploy (its sleep, whatever its name) and says go for a waiting one under this run\'s freeze', () => {
+    expect(parseSnapshot(snapOf(ps())).map((p) => p.pid)).toEqual(expect.arrayContaining([770, 780, 781, 782, 790, 791]))
+    const v = judgeMacGate(parseGate(g(ps(), 801, OURS)))
+    expect(v).toMatchObject({ verdict: 'go', wait: [] })
+    expect(v.notes.filter((n) => /waits in the Mac's deploy queue/.test(n))).toHaveLength(6)
+  })
+  it('red P3: another deploy of the tool (not deploy-landed) beside a waiting one is a wait, freeze line or not', () => {
+    const v = judgeMacGate(parseGate(g(ps(`\n${row(785, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy 916452676a', 'Thu Dec  5 21:10:00 2026')}`), 801, OURS)))
+    expect(v.verdict).toBe('wait')
+    expect(v.wait.join('\n')).toMatch(/pid 785 /)
+    expect(v.wait.join('\n')).not.toMatch(/pid 780 /)
+  })
+  it('red: a deploy tree with any process outside the waiting shape is a wait at the gate (dev-prod.sh, bun, git under the runner)', () => {
+    for (const child of ['bash scripts/dev-prod.sh', 'bun /Users/sam/src/q/scripts/build-binary.ts --target darwin-arm64', 'git -C /Users/sam/src/q fetch', 'bash scripts/deploy-web.sh 916452676a']) {
+      const v = judgeMacGate(parseGate(g(ps(`\n${row(795, 770, child, 'Thu Dec  5 21:31:00 2026')}`), 801, OURS)))
+      expect(v.verdict, child).toBe('wait')
+      expect(v.wait.join('\n')).toMatch(/pid 770 /)
+    }
+  })
+  it('sleep churn: new sleep pids under the waiting deploy and runner between snapshots stay the same (watcher and final judge)', () => {
+    const b = snapOf(ps('', '0:00'))
+    const l = [snapOf(ps('', '1:00').replace(/^\s*790 /m, '  796 ').replace(/^\s*791 /m, '  797 '))]
+    expect(productionVerdict(b, l, null, ctx, false, { before: true, later: [true] }).kind).toBe('same')
+    const c = judgeMacEvidence(files(g(ps('', '0:00'), 801, OURS), g(ps('', '1:00').replace(/^\s*790 /m, '  796 '), 901, OURS)))
+    expect(c.find((x) => /production processes are the same/.test(x.name))).toMatchObject({ ok: true })
+  })
+  it('red P2: a deploy-web.sh (or any non-waiting process) appearing under the held deploy stops the watcher', () => {
+    const b = snapOf(ps())
+    for (const child of ['bash /Users/sam/workplace/open-walnut/scripts/deploy-web.sh 916452676a', 'bash scripts/deploy-web.sh 916452676a', 'tar -xzf x.tgz']) {
+      const l = [snapOf(ps(`\n${row(799, 781, child, 'Thu Dec  5 21:30:00 2026')}`))]
+      expect(productionVerdict(b, l, null, ctx, false, { before: true, later: [true] }).kind, child).toBe('abort')
+    }
+  })
+  it('red P1: a freeze that ended mid-run, then a web-only deploy (the server pid unchanged), is not the same at the final judge', () => {
+    const post = (runner: string) => g(`${PROD}`, 901, runner)
+    for (const line of ['2026-12-06T02:05:00Z runner 4242 done: nothing waits', '2026-12-06T02:01:00Z the freeze ended: the deploy goes on', '2026-12-06T02:02:00Z deploy of 916452676a failed', '2026-12-06T02:02:00Z the web app of 916452676a could not be swapped']) {
+      const c = judgeMacEvidence(files(g(ps(), 801, OURS), post(line))).find((x) => /production processes/.test(x.name))!
+      expect(c.ok, line).toBe(false)
+    }
+    // And the same queued deploy still waiting at post, but post's line not ours: not the same either.
+    expect(judgeMacEvidence(files(g(ps(), 801, OURS), g(ps(), 901, '2026-12-06T02:05:00Z the freeze ended: the deploy goes on'))).find((x) => /production processes/.test(x.name))!.ok).toBe(false)
+  })
+  it('guard: the two freeze lines heldByRunFreeze reads are what scripts/lib/deploy-queue.sh\'s own code prints', () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, '../../scripts/lib/deploy-queue.sh'), 'utf8')
+    const fn = (name: string) => { const m = new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$|^${name}\\(\\) \\{.*\\}$`, 'm').exec(src); expect(m, name).not.toBeNull(); return m![0] }
+    const frozenCall = /dq_log "deploys are frozen \(\$\{frozen#\* \}\): the deploy waits until [^\n]*?"(?=; \})/.exec(src)?.[0]
+    const builtCall = /dq_hold_set "for a freeze \(\$\{frozen#\* \}\) to end at [^\n]*"/.exec(src)?.[0]
+    expect(frozenCall).toBeTruthy()
+    expect(builtCall).toBeTruthy()
+    const q = fs.mkdtempSync(path.join(os.tmpdir(), 'dq-guard-'))
+    try {
+      const script = [fn('dq_log'), fn('dq_clock'), fn('dq_utc'), `dq_dir() { printf '%s' ${JSON.stringify(q)}; }`, fn('dq_hold_set'), 'frozen="1796500800 leader-switch drill abc123"', frozenCall, builtCall, `tail -1 ${JSON.stringify(q)}/runner.log`].join('\n')
+      const out = spawnSync('bash', ['-c', script], { encoding: 'utf8' }).stdout.trim().split('\n')
+      expect(out).toHaveLength(2)
+      for (const l of out) {
+        expect(heldByRunFreeze(l, 'abc123'), l).toBe(true)
+        expect(heldByRunFreeze(l, 'abc124'), l).toBe(false)
+      }
+    } finally { fs.rmSync(q, { recursive: true, force: true }) }
   })
 })
 

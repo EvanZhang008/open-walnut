@@ -12,7 +12,7 @@
  *                                 else that changed is an ABORT (cleanup, stop, report); neither is run again (Evan: once)
  *   judgeHostExecAnswer           what a host_exec answer means to the operator: only Allow is a person's, the rest stops
  */
-import { classifyProcs, compareSnapshots, LOG_ONLY, parseSnapshot, productionShapedWords, type ProcClass } from './production-watch.js'
+import { classifyProcs, compareSnapshots, isDeployRootCmd, LOG_ONLY, parseSnapshot, productionShapedWords, type ProcClass } from './production-watch.js'
 import { isUnder, parseLsofListen, parseLsofPaths, parsePs, type ProcRow } from './mac-proc.js'
 
 const GIB = 1024 ** 3
@@ -149,19 +149,22 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string
   for (const r of busy) wait.push(`another run is going: pid ${r.pid} ${r.cmd.slice(0, 80)}`)
   // A deploy of the Mac's production under way at the gate (the deploy tool's own processes, the same classifier the production verdict uses) is
   // not a state to start from: the production verdict would see it as a deploy during the run. The operator reads S1 again when it ends.
-  // A deploy that only waits in the queue under this run's own freeze (the runner's last line says so) cannot touch production: a note.
-  const queued = heldByRunFreeze(f.runner, o.run ?? runOfRoot(f.root))
-  for (const d of deployUnderWay(f)) if (queued) notes.push(`a deploy waits in the Mac's deploy queue under this run's freeze (runner: ${f.runner!.slice(0, 160)}): pid ${d.pid} ${d.cmd.slice(0, 100)}`)
+  // A deploy whose every process only waits in the queue (waitingDeployKeys), with the runner's last line one of this run's freeze lines,
+  // cannot touch production: a note. Any other process in its tree, or any other line, is the wait.
+  const snap = gateSnapshot(f)
+  const waiting = heldByRunFreeze(f.runner, o.run ?? runOfRoot(f.root)) ? waitingDeployKeys(snap) : new Set<string>()
+  for (const d of deployUnderWay(f)) if (waiting.has(`${d.pid} ${d.tick}`)) notes.push(`a deploy waits in the Mac's deploy queue under this run's freeze (runner: ${f.runner!.slice(0, 160)}): pid ${d.pid} ${d.cmd.slice(0, 100)}`)
   else wait.push(`a deploy of the Mac's production is under way: pid ${d.pid} ${d.cmd.slice(0, 100)}; read S1 again when it ends`)
   if (f.sshAgentKeys === 0) notes.push('no key in the ssh agent: the master relies on the config\'s own identity or a sign-in certificate of its own; BatchMode fails if neither works')
   return { verdict: refuse.length ? 'refuse' : wait.length ? 'wait' : 'go', refuse, wait, notes }
 }
 
 /** The deploy-class processes (classifyProcs `deploy`, the Mac's classes) in the gate's process list, less the gate's own job. */
-export function deployUnderWay(f: GateFacts): Array<{ pid: number; cmd: string }> {
-  const snap = snapshotFromRows(f.rows, { uid: f.uid, selfPid: -1, paths: f.paths, ownPids: gateJobPids(f) })
-  return deployLines(snap).map((l) => { const [pid, , ...cmd] = l.split(' '); return { pid: Number(pid), cmd: cmd.join(' ') } })
+export function deployUnderWay(f: GateFacts): Array<{ pid: number; tick: string; cmd: string }> {
+  return deployLines(gateSnapshot(f)).map((l) => { const [pid, tick, ...cmd] = l.split(' '); return { pid: Number(pid), tick: tick!, cmd: cmd.join(' ') } })
 }
+/** The production snapshot of a gate's process list, less the gate's own job. */
+export const gateSnapshot = (f: GateFacts): string => snapshotFromRows(f.rows, { uid: f.uid, selfPid: -1, paths: f.paths, ownPids: gateJobPids(f) })
 
 /**
  * The gate's own processes: its shell, every parent of it (the host_exec job that ran it, whose command line is the gate's
@@ -216,12 +219,15 @@ export function snapshotFromRows(rows: ProcRow[], o: { uid: number; selfPid: num
   const byPid = new Map(rows.map((r) => [r.pid, r]))
   const own = new Set(o.ownPids ?? [])
   const skipRoots = [o.root, ...(o.also ?? [])].filter((x): x is string => !!x).map((x) => x.replace(/\/+$/, ''))
+  // Every process of a deploy's tree is listed, whatever its name (its sleep, its build, its scripts): the waiting shape is judged on all of them.
+  const deployRoots = new Set(rows.filter((r) => r.uid === o.uid && isDeployRootCmd(r.cmd)).map((r) => r.pid))
+  const inDeploy = (r: ProcRow) => { for (let a: number | undefined = r.pid, n = 0; a !== undefined && a > 1 && n < 64; a = byPid.get(a)?.ppid, n++) if (deployRoots.has(a)) return true; return false }
   const lines: Array<{ pid: number; line: string }> = []
   for (const r of rows) {
     if (r.uid !== o.uid || r.pid === o.selfPid || r.ppid === o.selfPid || own.has(r.pid)) continue
     const e = o.paths?.get(r.pid)
     if (skipRoots.some((d) => isUnder(e?.cwd, d) || isUnder(e?.exe, d))) continue
-    const kind = kindOf(r.cmd.slice(0, 300))
+    const kind = kindOf(r.cmd.slice(0, 300)) ?? (inDeploy(r) ? 'service' : null)
     if (!kind) continue
     const chain: number[] = []
     for (let a = r.ppid; a > 1 && byPid.has(a) && !chain.includes(a); a = byPid.get(a)!.ppid) chain.push(a)
@@ -333,7 +339,7 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
 }
 
 /** Two Mac snapshots compared the way the production verdict does: without the session CLIs of the person's own work, with the Mac's classes. */
-const macDiff = (before: string, after: string) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true })
+const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true, ...(logOnly ? { logOnly } : {}) })
 /** The deploy tool's deploy processes (classifyProcs `deploy`) in a Mac snapshot, one line each. */
 export const deployLines = (snap: string): string[] => { const procs = parseSnapshot(snap); const c = classifyProcs(procs, { mac: true }); return procs.filter((p) => c.get(p.pid) === 'deploy').map((p) => `${p.pid} ${p.tick} ${p.cmd}`) }
 
@@ -345,28 +351,53 @@ export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: str
  * cleanup, stop, tell the lead). Without a shape every change is an abort. The difference is only what is reported.
  */
 /**
- * Which snapshots' deploy-class processes only wait in the deploy queue under this run's freeze (their gate's runner line says so:
- * heldByRunFreeze): `before` and `last` excuse the processes they hold (by pid and start, in every snapshot); `later` every one in a
- * later snapshot (the driver's watcher, whose snapshots carry no runner line: the post's line judges them at the end).
+ * The waiting shape: the only processes a deploy that waits in the Mac's deploy queue runs (a land's queued call, the queue's runner in
+ * its sleep loops: scripts/lib/deploy-queue.sh, scripts/deploy-committed.sh). Anything else in a deploy's tree (deploy-web.sh,
+ * dev-prod.sh, bun, node, git, a build, tar, launchctl, the server) is a deploy under way.
  */
-export interface FreezeHeld { before?: boolean; last?: boolean; later?: boolean }
+const WAITING_SHAPE: readonly RegExp[] = [
+  /^(?:\S*\/)?(?:ba)?sh \S*\/walnut-cloud deploy-landed [0-9a-f]{7,40}(?: [A-Za-z0-9._/-]+)?$/,
+  /^(?:\S*\/)?(?:ba)?sh (?:\S*\/)?scripts\/deploy-committed\.sh(?: [0-9a-f]{7,40})?$/,
+  /^(?:\S*\/)?tee (?:-a )?\S*\/\.cache\/walnut-cloud\/tmp\/[^\s/]+$/,
+  /^(?:\S*\/)?sleep \d+$/,
+]
+export const waitingShaped = (cmd: string): boolean => WAITING_SHAPE.some((re) => re.test(cmd.trim()))
+
+/** The deploy processes (`pid tick`) of a Mac snapshot whose whole deploy tree (from its root, the top deploy process) has the waiting shape. */
+export function waitingDeployKeys(snap: string): Set<string> {
+  const procs = parseSnapshot(snap)
+  const c = classifyProcs(procs, { mac: true })
+  const dep = procs.filter((p) => c.get(p.pid) === 'deploy')
+  const depPids = new Set(dep.map((p) => p.pid))
+  // The top deploy process above a process (any class: a server a deploy started is production-shaped, never `deploy`), or undefined.
+  const rootOf = (p: (typeof procs)[number]) => [p.pid, ...p.chain].filter((a) => depPids.has(a)).pop()
+  const bad = new Set(procs.filter((p) => rootOf(p) !== undefined && !waitingShaped(p.cmd)).map(rootOf))
+  return new Set(dep.filter((p) => !bad.has(rootOf(p))).map((p) => `${p.pid} ${p.tick}`))
+}
+
+/**
+ * Which snapshots were taken under this run's freeze (their runner line one of its two freeze lines: heldByRunFreeze): `before`, and
+ * one flag per `later` snapshot. Only when `before` and that snapshot both are, the deploys of waiting shape in them are logged only.
+ */
+export interface FreezeHeld { before?: boolean; later?: boolean[] }
 
 export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false, held: FreezeHeld = {}): ProductionVerdict {
   const last = later[later.length - 1] ?? before
-  const pidTick = (l: string) => l.split(' ').slice(0, 2).join(' ')
-  const queued = new Set([...(held.before ? deployLines(before) : []), ...(held.last ? deployLines(last) : []), ...(held.later ? later.flatMap(deployLines) : [])].map(pidTick))
-  // A diff line `<sign> <pid> <tick> [deploy, ABORT] ...` of a queued deploy process is logged only.
-  const isQueued = (l: string) => / \[deploy, ABORT\] /.test(l) && queued.has(l.split(' ').slice(1, 3).join(' '))
-  const asQueued = (l: string) => l.replace(' [deploy, ABORT] ', ' [deploy, logged only: it waits under this run\'s freeze] ')
-  const diff = (s: string) => { const x = macDiff(before, s); return { lines: x.lines.map((l) => (isQueued(l) ? asQueued(l) : l)), abort: x.abort.filter((l) => !isQueued(l)) } }
-  const d = diff(last)
+  const none = new Set<string>()
+  const waitB = held.before ? waitingDeployKeys(before) : none
+  const waitOf = (i: number) => (held.before && held.later?.[i] ? waitingDeployKeys(later[i]!) : none)
+  const why = "it waits in the deploy queue under this run's freeze"
+  // A gone waiting process of `before` is logged only when the snapshot it is gone from is held too (a freeze ended mid-run is not).
+  const diff = (i: number) => { const w = waitOf(i); return macDiff(before, later[i]!, { gone: w === none ? none : waitB, added: w, why }) }
+  const d = later.length ? diff(later.length - 1) : macDiff(before, last)
   // A change seen in any snapshot counts, even when the processes came back by the last one (a deploy that already ended).
-  const everChanged = later.some((s) => diff(s).abort.length > 0)
+  const everChanged = later.some((_, i) => diff(i).abort.length > 0)
   // A deploy of the Mac's production under way in any snapshot, the gate's included (one still building at the end changed
-  // nothing yet, but the freeze did not hold): never `same`, unless it only waits under this run's freeze.
-  const all = [...new Set([before, ...later].flatMap(deployLines))]
-  const deploying = all.filter((l) => !queued.has(pidTick(l)))
-  const waiting = all.filter((l) => queued.has(pidTick(l))).map((l) => `deploy waits under this run's freeze (logged only): ${l}`)
+  // nothing yet, but the freeze did not hold): never `same`, unless it only waits under this run's freeze in that snapshot.
+  const tagged = [{ s: before, w: later.every((_, i) => waitOf(i) !== none) ? waitB : none }, ...later.map((s, i) => ({ s, w: waitOf(i) }))]
+  const all = [...new Set(tagged.flatMap(({ s, w }) => deployLines(s).map((l) => `${w.has(l.split(' ').slice(0, 2).join(' ')) ? 'w' : 'd'} ${l}`)))]
+  const deploying = [...new Set(all.filter((l) => l.startsWith('d ')).map((l) => l.slice(2)))]
+  const waiting = [...new Set(all.filter((l) => l.startsWith('w ')).map((l) => l.slice(2)))].filter((l) => !deploying.includes(l)).map((l) => `deploy waits under this run's freeze (logged only): ${l}`)
   if (!d.abort.length && !everChanged && !deploying.length) return { kind: 'same', lines: [...d.lines, ...waiting], why: [] }
   const lines = [...d.lines, ...waiting, ...deploying.map((l) => `deploy under way: ${l}`)]
   if (!shape) return { kind: 'abort', lines, why: ['no production-deploy shape was given, so every change of a production process is an abort', ...(deploying.length ? ['the Mac\'s deploy tool ran a deploy during the run'] : [])] }

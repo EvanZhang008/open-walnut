@@ -485,9 +485,10 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         if (now.code !== 0 || stopped) return
         later.push(now.out)
         // A Mac: a deploy of its production has a known shape (VOID, rerun); the session CLIs of the person's own work are logged, never a change.
-        // A deploy process that only waits in the Mac's queue under this run's freeze (the gate's runner line said so) is logged only here;
-        // the production's own processes still count, and the post's runner line judges the queued deploys at the end (mac-evidence.ts).
-        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: true } : {}) : null
+        // A deploy whose whole tree has the waiting shape (mac-judge.ts waitingDeployKeys) is logged only here while the gate's runner line
+        // was this run's freeze line: the agent's snapshots carry no runner line (its sandbox denies the queue's folder), so any other
+        // process in a deploy's tree (its build, deploy-web.sh, dev-prod.sh) stops the run; post's runner line judges the rest at the end.
+        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: later.map(() => true) } : {}) : null
         const d = mac ? { lines: mac.lines, abort: mac.kind === 'same' ? [] : mac.lines } : compareSnapshots(before.out, now.out)
         if (d.lines.length) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${d.lines.join('\n')}\n`)
         if (d.abort.length) {

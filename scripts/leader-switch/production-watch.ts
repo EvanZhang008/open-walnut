@@ -31,7 +31,8 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   never touch the production (PIPELINE_VERBS: land, push, push-landed, deep, gate, live, serve, link-relay,
  *                   follow), and everything it runs (its git push, hooks, scans, `walnut tools call`): logged only. Not a
  *                   process of the production: its name holds "walnut", which is why the snapshot lists it as a service;
- *   deploy          the tool running a deploy verb (`deploy`, `deploy-landed`, any `deploy...`) and everything below it: a
+ *   deploy          the tool running a deploy verb (`deploy`, `deploy-landed`, any `deploy...`), or the deploy queue's own script
+ *                   (`bash .../scripts/deploy-committed.sh`: a land's call, or the queue's runner), and everything below it: a
  *                   deploy of the Mac's production under way, never logged only (the Mac judge makes it a VOID with a deploy
  *                   shape, an ABORT without one; a deploy still building when the run ends is a broken freeze, not nothing);
  *   helper          a short-lived helper by its program: git and its remote helpers (any push, the production's data
@@ -61,6 +62,15 @@ const PIPELINE_SCRIPT = /\/\.local\/(share\/walnut-clouddev|bin)\/walnut-cloud$/
 /** The tool's verbs that never touch the production (the rest of its verbs, and a deploy above all, are not logged only). */
 export const PIPELINE_VERBS: ReadonlySet<string> = new Set(['land', 'push', 'push-landed', 'deep', 'gate', 'live', 'serve', 'link-relay', 'follow'])
 const DEPLOY_VERB = /^deploy/
+/** The deploy queue's script, which a land runs (`bash scripts/deploy-committed.sh <sha>`) and the queue's runner is (`bash <repo>/scripts/deploy-committed.sh`). */
+const DEPLOY_SCRIPT = /(^|\/)scripts\/deploy-committed\.sh$/
+/** Whether a command line starts a deploy of the Mac's production: the tool with a deploy verb, or the deploy queue's script. */
+export function isDeployRootCmd(cmd: string): boolean {
+  const w = cmd.split(' ')
+  const i = w.findIndex((x, n) => n < 3 && PIPELINE_SCRIPT.test(x))
+  if (i >= 0) return DEPLOY_VERB.test(w[i + 1] ?? '')
+  return /(^|\/)(ba)?sh$/.test(w[0] ?? '') && DEPLOY_SCRIPT.test(w[1] ?? '')
+}
 /** The tool's verb of a process that runs it (`bash <script> <verb> ...`), '' when it runs no verb, null when it is not the tool. */
 function pipelineVerb(p: SnapProc): string | null {
   const w = p.cmd.split(' ')
@@ -75,7 +85,7 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
   const daemons = new Map(procs.filter((p) => /\/versions\/[^/]+\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `)).map((p) => [p.pid, path.dirname(p.program)]))
   // A Mac: the pipeline's own roots by their verb, and what runs under them (a snapshot lists a parent before the child's chain names it).
   const roots = o.mac ? procs.filter((p) => !isProductionShaped(p)).map((p) => ({ pid: p.pid, verb: pipelineVerb(p) })).filter((r) => r.verb !== null) : []
-  const deploys = new Set(roots.filter((r) => DEPLOY_VERB.test(r.verb!)).map((r) => r.pid))
+  const deploys = new Set([...roots.filter((r) => DEPLOY_VERB.test(r.verb!)).map((r) => r.pid), ...(o.mac ? procs.filter((p) => !isProductionShaped(p) && isDeployRootCmd(p.cmd)).map((p) => p.pid) : [])])
   const pipeline = new Set(roots.filter((r) => PIPELINE_VERBS.has(r.verb!)).map((r) => r.pid))
   const under = (p: SnapProc, set: ReadonlySet<number>) => set.has(p.pid) || p.chain.some((a) => set.has(a))
   const out = new Map<number, ProcClass>()
@@ -96,7 +106,7 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
  * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
  * each with its class; `abort` names the ones that end the run (every class but the log-only ones).
  */
-export function compareSnapshots(before: string, after: string, o: ClassifyOptions = {}): { lines: string[]; abort: string[] } {
+export function compareSnapshots(before: string, after: string, o: ClassifyOptions & { logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string } } = {}): { lines: string[]; abort: string[] } {
   const a = parseSnapshot(before)
   const b = parseSnapshot(after)
   const ca = classifyProcs(a, o)
@@ -108,8 +118,11 @@ export function compareSnapshots(before: string, after: string, o: ClassifyOptio
     ...a.filter((p) => !inB.has(key(p))).map((p) => ({ sign: '-', p, cls: ca.get(p.pid)! })),
     ...b.filter((p) => !inA.has(key(p))).map((p) => ({ sign: '+', p, cls: cb.get(p.pid)! })),
   ]
-  const line = (c: (typeof changes)[number]) => `${c.sign} ${c.p.pid} ${c.p.tick} [${c.cls}${LOG_ONLY.has(c.cls) ? ', logged only' : ', ABORT'}] ${c.p.cmd}`
-  return { lines: changes.map(line), abort: changes.filter((c) => !LOG_ONLY.has(c.cls)).map(line) }
+  // The caller's own logged-only processes (pid and start tick: the gone ones of `before`, the new ones of `after`), with its reason.
+  const excused = (c: (typeof changes)[number]) => (c.sign === '-' ? o.logOnly?.gone : o.logOnly?.added)?.has(key(c.p)) === true
+  const quiet = (c: (typeof changes)[number]) => LOG_ONLY.has(c.cls) || excused(c)
+  const line = (c: (typeof changes)[number]) => `${c.sign} ${c.p.pid} ${c.p.tick} [${c.cls}${excused(c) ? `, logged only: ${o.logOnly!.why}` : LOG_ONLY.has(c.cls) ? ', logged only' : ', ABORT'}] ${c.p.cmd}`
+  return { lines: changes.map(line), abort: changes.filter((c) => !quiet(c)).map(line) }
 }
 
 /**

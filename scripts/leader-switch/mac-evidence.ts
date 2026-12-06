@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
+import { dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, runOfRoot, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
 import { sortWritten } from './production-watch.js'
 import { judgeSelfTest } from './mac-sandbox.js'
 import { macPipelinePatterns, splitPipelineCounts } from './mac-written.js'
@@ -106,12 +106,12 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // Each gate's own host_exec job (its shell, its wrapper, its ps) is not a process of the production; the server that carried it stays in.
   const snapB = snapshotFromRows(before.rows, { uid: before.uid, selfPid: -1, paths: before.paths, ownPids: gateJobPids(before) })
   const snapA = snapshotFromRows(after.rows, { uid: before.uid, selfPid: -1, paths: after.paths, ownPids: gateJobPids(after) })
-  // A deploy process that only waits in the queue under this run's freeze (that gate's runner line says so) is logged only; a runner
-  // line in either gate that says a deploy is stopping or has replaced production keeps every deploy process a change.
+  // A deploy whose whole tree has the waiting shape is logged only when BOTH gates' runner lines are this run's freeze lines (a freeze
+  // that ended mid-run, then a deploy, leaves another line at post). The driver's during snapshots carry no line: post's stands for them.
   const run = runOfRoot(before.root) ?? runOfRoot(after.root)
-  const red = runnerDeploying(before.runner) || runnerDeploying(after.runner)
-  const held = red ? {} : { before: heldByRunFreeze(before.runner, run), last: heldByRunFreeze(after.runner, run) }
-  const v = productionVerdict(snapB, [...(o.during ?? []), snapA], o.deploy ?? null, ctx, true, held)
+  const later = [...(o.during ?? []), snapA]
+  const both = heldByRunFreeze(before.runner, run) && heldByRunFreeze(after.runner, run)
+  const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {})
   if (v.kind === 'same') add(`mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
   else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
   else add('mac: the production processes are the same before and after', false, `${v.why.slice(0, 3).join(' | ') || v.lines.slice(0, 3).join(' | ')}`)
