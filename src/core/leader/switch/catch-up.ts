@@ -116,7 +116,7 @@ export async function catchUpStandby(o: {
       ...(out.ok && out.commit.unchanged ? { unchanged: true } : {}),
       ...(!out.ok ? { reason: out.reason } : {}),
     }
-    // The carry that rode it counts too: the final batch sends the home's and then the records', within the same window.
+    // The carry that rode it counts too: the final batch sends the records' and then the home's, within the same window.
     const c = out.carry
     if (c) {
       const cs = (c.stats ?? {}) as Partial<{ totalMs: number; sentBytes: number }>

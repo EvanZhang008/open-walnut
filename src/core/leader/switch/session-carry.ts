@@ -18,7 +18,7 @@
  * The batches are the standby's own (src/core/standby, with this file's CopyPlace instead of the home's manifest) into
  * a second target beside the copy, `<standby dir>/carry` (carryTargetDir), never into the new machine's engine dir: until the commit the
  * new machine writes nothing outside its standby folder. A periodic batch of it rides each standby batch (its failure is
- * only logged); the final one runs after the home's final batch, until one finds nothing changed, and the final mark
+ * only logged); the final one runs before the home's final batch, until one finds nothing changed, and the final mark
  * names its batch (final-stop.ts), which the promotion checks. Only after the commit does the new leader move the
  * records from its standby folder into its engine's dir under the new folder name (placeCarriedRecords).
  */
