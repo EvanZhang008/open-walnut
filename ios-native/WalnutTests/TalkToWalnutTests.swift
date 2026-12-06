@@ -1503,22 +1503,16 @@ final class TalkSessionTests: XCTestCase {
 }
 
 private final class GatedSender: TalkSending, @unchecked Sendable {
-    private var continuation: CheckedContinuation<Void, Never>?
-    private var opened = false
-    private(set) var count = 0
+    private let gate = TestGate()
+    /// Every send that started, held or not.
+    var count: Int { gate.arrived }
 
     func send(text: String, messageId: String, beforeStart: @escaping @Sendable () async -> Void) async throws -> TalkDelivery {
-        count += 1
-        if opened { return .delivered }
-        await withCheckedContinuation { continuation = $0 }
+        await gate.wait()
         return .delivered
     }
 
-    func open() {
-        opened = true
-        continuation?.resume()
-        continuation = nil
-    }
+    func open() { gate.open() }
 }
 
 final class TalkPauseDetectorTests: XCTestCase {
