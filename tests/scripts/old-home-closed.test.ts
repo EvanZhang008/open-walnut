@@ -7,6 +7,8 @@ const seq = (...answers: Array<string[] | null | Error>) => {
   return async () => { const a = answers[Math.min(i++, answers.length - 1)]!; if (a instanceof Error) throw a; return a }
 }
 const fast = { everyMs: 1, sleep: async () => {} }
+/** Longer than any test's timeout: only the settle path can end a wait given this bound. */
+const BOUND_OUTLASTS_TEST = 30 * 60_000
 
 describe('waitOldHomeClosed', () => {
   it('waits while a database still has its -wal, -shm or journal file, and is done when none is left', async () => {
@@ -28,10 +30,10 @@ describe('waitOldHomeClosed', () => {
   })
 
   it('a plugin database that stays open (reopened by its own process) does not hold the read for the whole bound: once the files left have not changed for the settle time, the stores are closed', async () => {
-    const r = await waitOldHomeClosed(async () => ['usage.sqlite', 'plugin-data/mail/plugin.sqlite-wal', 'plugin-data/mail/plugin.sqlite-shm'], { boundMs: 5_000, everyMs: 2, settleMs: 30 })
+    const r = await waitOldHomeClosed(async () => ['usage.sqlite', 'plugin-data/mail/plugin.sqlite-wal', 'plugin-data/mail/plugin.sqlite-shm'], { boundMs: BOUND_OUTLASTS_TEST, everyMs: 2, settleMs: 30 })
+    // The bound outlasts the test's own timeout, so a wait that held for it fails the test by timing out.
     expect(r.closed).toBe(true)
     expect(r.open).toEqual(['plugin-data/mail/plugin.sqlite-shm', 'plugin-data/mail/plugin.sqlite-wal'])
-    expect(r.waitedMs).toBeLessThan(2_000)
   })
 
   it('does not call the stores closed while the files left are still changing (the closes are going on)', async () => {
