@@ -13,7 +13,7 @@ import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
 import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf } from './ack-box';
-import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
+import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -261,24 +261,39 @@ export function leftFlow(g: Ghost): void {
  * The faded card leaves the flow and what follows it glides up over its place: only what is in view
  * or near enough below to be seen gliding (nearView); the rest takes its place as it is. `b`: the box the list
  * scrolls in, held still meanwhile, with room enough at its bottom that its scroll never moves.
+ * When he reads below it (readsBelow), the scroll takes the gap instead, so what he reads keeps its
+ * place, and what stands above it comes down into its place, gliding the same way; where the scroll
+ * cannot take all of it (near the list's top), the rows below glide up as before.
  */
 export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, delayMs = 0): void {
   const out = g.wrap ?? g.el;
   const height = out.getBoundingClientRect().height;
+  const gap = height + gapOf(out.parentElement);
   const followers = followersOf(out, b ?? document.body, nearView(height));
-  for (const f of followers) stopSlide(f);
-  const before = spotsOf(followers);
+  const keep = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);
+  // What is seen coming down: what ends in the box's view once it moved by the gap.
+  const above = keep ? followersOf(out, b!, { top: b!.getBoundingClientRect().top - gap, bottom: window.innerHeight }, true) : [];
+  const movers = [...above, ...followers];
+  // Where each is drawn now, a glide still playing included: the next glide starts there, never a jump.
+  const before = spotsOf(movers);
+  for (const f of movers) stopSlide(f);
+  const restTop = followers[0]?.getBoundingClientRect().top ?? 0;
   const st0 = b?.scrollTop ?? 0;
   const was = room.px;
-  const pad = height + gapOf(out.parentElement) + 64;
+  const pad = gap + 64;
   // Room enough that nothing clamps the scroll as it leaves the flow; then only the room the scroll
   // stands in stays (nothing above moves), and his own scroll takes that back (trimRoom).
   if (b) { holdBox(b); g.box = b; room.set(root, was + pad); }
   place(g, -1, surface);
   const shown = showAgain(g.hid);
   if (b) {
-    room.set(root, Math.max(was, roomBelow(st0, b.scrollHeight - b.clientHeight - room.px)));
-    if (Math.abs(b.scrollTop - st0) >= 0.5) { markProgrammaticScroll(); b.scrollTop = st0; }
+    // How far the rows below moved as it left the flow: the scroll takes that when he reads below.
+    const shift = keep ? restTop - followers[0]!.getBoundingClientRect().top : 0;
+    const to = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;
+    // The copy stays where it is drawn, under what comes down over it.
+    if (to !== st0) out.style.top = `${parseFloat(out.style.top) - (st0 - to)}px`;
+    room.set(root, Math.max(was, roomBelow(to, b.scrollHeight - b.clientHeight - room.px)));
+    if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }
   }
   if (motionMode() !== 'full') return;
   // From now, never from when it was due: a close that runs late (a busy page) starts its glide where
@@ -289,7 +304,7 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
     g.slides.push(a);
     a.finished.then(() => { if (slides.get(f) === a) slides.delete(f); }, () => {});
   };
-  const moves = followers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!) }));
+  const moves = movers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!) }));
   // What showed now glides with the rows beside it, or waits unseen until every glide ended (leave-own-rows.ts).
   const rows = shownGlides(shown, moves);
   const all = [...moves, ...rows.glides];

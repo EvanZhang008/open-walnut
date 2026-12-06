@@ -18,7 +18,10 @@
  *    under the cards that close up over it; they are drawn where they were and glide to their
  *    places (transform only). The scroll keeper stands down meanwhile (SCROLL_HELD_ATTR), and when
  *    the list gets shorter than the scroll needs, that room stays at the list's bottom until his own
- *    scroll takes it back: the cards above and the scroll never move;
+ *    scroll takes it back: the cards above and the scroll never move. Unless he reads below it (the
+ *    row under his pointer or his focus, or no row while its top is above the view: readsBelow): then
+ *    the scroll takes the gap where it can, what he reads keeps its place, and the cards above come
+ *    down into its place the same way (leave-motion-run.ts closeUp);
  *  - a card another card takes the place of in the same batch (the one card above a chat stepping on
  *    to the next thread) holds and fades over the new one, which nothing moves and which takes no
  *    click while the grey box covers it;

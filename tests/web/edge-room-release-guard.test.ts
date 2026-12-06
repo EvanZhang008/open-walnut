@@ -30,7 +30,7 @@ const SITES: Record<string, Site> = {
   'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, 0);': { role: 'lets go', id: 'anchor-stop', why: 'the box let go (unmounted, another box): both rooms go' },
   // A Threads list's room under a card that left (web/src/components/org/leave-motion*.ts).
   'web/src/components/org/leave-motion-run.ts: if (b) { holdBox(b); g.box = b; room.set(root, was + pad); }': { role: 'adds', releasedBy: ['motion-same-frame', 'motion-trim', 'motion-stop'], why: 'room enough that no scroll clamps while the copy leaves the flow' },
-  'web/src/components/org/leave-motion-run.ts: room.set(root, Math.max(was, roomBelow(st0, b.scrollHeight - b.clientHeight - room.px)));': { role: 'lets go', id: 'motion-same-frame', why: 'in the same frame: only the room the scroll stands in stays (none at the very top)' },
+  'web/src/components/org/leave-motion-run.ts: room.set(root, Math.max(was, roomBelow(to, b.scrollHeight - b.clientHeight - room.px)));': { role: 'lets go', id: 'motion-same-frame', why: 'in the same frame: only the room the scroll stands in stays (none at the very top)' },
   'web/src/components/org/leave-motion.ts: room.set(root, Math.min(room.px, roomBelow(b.scrollTop, b.scrollHeight - b.clientHeight - room.px)));': { role: 'lets go', id: 'motion-trim', why: 'trimRoom: his own scroll takes it back' },
   'web/src/components/org/leave-motion.ts: room.set(root, 0);': { role: 'lets go', id: 'motion-stop', why: 'the list\'s motion stops (unmount)' },
   // A fold's room past the end (web/src/hooks/useFoldAnchor.ts).

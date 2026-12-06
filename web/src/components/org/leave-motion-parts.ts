@@ -5,6 +5,7 @@
  */
 import { inputPressedAt } from '@/utils/input-time';
 import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
+import { focusReads } from './useThreadsHold';
 
 /** A thread card on every surface: the node's own, a task below's, a merged record, a folded line. */
 export const CARD_ROWS = '[data-testid="org-thread"][data-thread-id]';
@@ -302,30 +303,61 @@ export const nearView = (closing = 0): Near => ({ top: 0, bottom: window.innerHe
 /**
  * Everything a card's leaving the flow moves that is seen moving: what follows it, at each level up
  * to `scope`, within `near`. Below it, so is all that follows in the flow: that takes its new place
- * as it is, with no glide (a close in a list of 200 cards glides the few on screen).
+ * as it is, with no glide (a close in a list of 200 cards glides the few on screen). `before`: what
+ * stands before it instead, when the scroll takes the gap and that comes down into its place
+ * (readsBelow); above the first one that ends past `near.top`, so does all before it.
  */
-export function followersOf(el: HTMLElement, scope: Element, near: Near): HTMLElement[] {
+export function followersOf(el: HTMLElement, scope: Element, near: Near, before = false): HTMLElement[] {
   const out: HTMLElement[] = [];
   let past = false;
   const add = (s: Element) => {
     if (past || !(s instanceof HTMLElement)) return;
     const cs = getComputedStyle(s);
     // A box drawn as its children (the chat's stack around its timeline): they are what moves.
-    if (cs.display === 'contents') { for (const c of Array.from(s.children)) add(c); return; }
+    if (cs.display === 'contents') { for (const c of before ? Array.from(s.children).reverse() : Array.from(s.children)) add(c); return; }
     if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'sticky') return;
     // Placed apart from the flow, it stays where it is, unless it is a box that scrolls by itself: its
     // content moves when the room it pads its top by goes (the chat's timeline under a floating top).
     const apart = cs.position === 'absolute';
     if (apart && cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return;
     const r = s.getBoundingClientRect();
-    if (r.top >= near.bottom) { if (!apart) past = true; return; }
-    if (r.bottom <= near.top) return;
+    if (before ? r.bottom <= near.top : r.top >= near.bottom) { if (!apart) past = true; return; }
+    if (before ? r.top >= near.bottom : r.bottom <= near.top) return;
     out.push(s);
   };
   for (let node: HTMLElement | null = el; node && !past && node !== scope && node !== document.body; node = node.parentElement) {
-    for (let s = node.nextElementSibling; s && !past; s = s.nextElementSibling) add(s);
+    if (before) for (let s = node.previousElementSibling; s && !past; s = s.previousElementSibling) add(s);
+    else for (let s = node.nextElementSibling; s && !past; s = s.nextElementSibling) add(s);
   }
   return out;
+}
+
+/**
+ * What he reads in `root` as a card leaves its flow: the element under his resting pointer (a mouse,
+ * the window his, the element hovered), else the one holding a focus he reads by (focusReads); null
+ * for neither.
+ */
+export function readAt(root: HTMLElement): Element | null {
+  const p = pointerNow();
+  if (p && !p.touch && windowHis()) {
+    const hit = document.elementFromPoint(p.x, p.y);
+    if (hit && root.contains(hit) && hovered(hit)) return hit;
+  }
+  const a = document.activeElement;
+  return a && a !== document.body && root.contains(a) && focusReads(a) ? a : null;
+}
+
+/**
+ * The scroll takes the gap `el` leaves, so what he reads keeps its place (2026-12-05, a recording:
+ * his Acknowledge of a card 880 px tall, its top 521 px above the view, glided the card under his
+ * pointer 885 px up and out of the view after the hold): he reads a row after it (readAt), or no row
+ * at all while its top is above the view of `box` (the next card would start out of view). A row he
+ * reads before it, or `el` whole in view with no row read: the rows below glide up into its place.
+ */
+export function readsBelow(el: HTMLElement, root: HTMLElement, box: HTMLElement): boolean {
+  const at = readAt(root);
+  if (at && !el.contains(at) && !at.contains(el)) return !!(el.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING);
+  return el.getBoundingClientRect().top < box.getBoundingClientRect().top - 0.5;
 }
 
 /** The copy reads as no card to anything that looks for one (a test, the scroll keeper, a focus); an answer's copy reads as `testid`. */
