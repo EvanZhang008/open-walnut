@@ -132,6 +132,14 @@ svc_save_version() {
   mkdir -p "$SVC_DIR/versions" && chmod 700 "$SVC_DIR/versions" || return 1
   rm -rf "$dest" 2>/dev/null || true
   clone_copy "$STAGE_DIR" "$dest" || return 1
+  # Its plugin dependencies link into the pool on the temp volume, which a reboot empties: they link
+  # into the pool's kept copy instead (dev-prod.sh, keep_plugin_deps), or are copied whole as before.
+  if [[ -f "$dest/plugin-source/.walnut-plugin-deps" ]]; then
+    if ! { declare -F keep_plugin_deps >/dev/null && keep_plugin_deps "$STAGE_DIR/plugin-source" "$dest/plugin-source"; }; then
+      rm -rf "$dest/plugin-source/node_modules" "$dest/plugin-source/.walnut-plugin-deps"
+      clone_deps "$STAGE_DIR/plugin-source/node_modules" "$dest/plugin-source/node_modules" "$STAGE_DIR/plugin-source/packages" || return 1
+    fi
+  fi
   rm -f "$dest/run"
   svc_run="$dest/run"
   svc_write_run "$svc_run" "$dest" "$STAGE_DIR"

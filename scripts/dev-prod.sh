@@ -893,7 +893,8 @@ stage_plugin_source() {
   done
   if [[ "$ok" == 1 ]] \
     && cp "$REPO_ROOT/package.json" "$dir/plugin-source/package.json" \
-    && clone_deps "$REPO_ROOT/node_modules" "$dir/plugin-source/node_modules" "$REPO_ROOT/packages" \
+    && { pool_plugin_deps "$REPO_ROOT/node_modules" "$REPO_ROOT/packages" "$dir/plugin-source" \
+      || clone_deps "$REPO_ROOT/node_modules" "$dir/plugin-source/node_modules" "$REPO_ROOT/packages"; } \
     && printf '%s\n' "$dir/plugin-source" > "$dir/.walnut-plugin-source"; then
     return 0
   fi
@@ -940,6 +941,197 @@ clone_dir() {
   rm -rf "$2"; cp -a "$1" "$2"
 }
 
+# ── Shared plugin dependencies ──────────────────────────────────────────────
+# Each deploy staged its own copy of the build's node_modules three times (the stage, the service
+# launcher's clone in versions/, the LKG): about 54,000 new files each, 160,000 a deploy, while the
+# install had not changed. On the Mac every burst of new files raised fseventsd's memory a step that
+# never came back while a program that subscribed to file events read none (2026-12-05: 32 MB to
+# 8.3 GB in twelve hours, about 230 MB more in each ten minutes that held a restart). Now one copy of
+# an install, a pool keyed by what it holds, serves every stage: a stage's node_modules is a dir of
+# links, one per package, into the pool, and its workspace packages still link to its own packages/
+# (the one copy src/ imports by path; an npm package that imports a workspace package would not find
+# it from the pool, and none does). The pool holds no workspace package and nothing else changes
+# it; the plugin-source dir names its pool in .walnut-plugin-deps, and a pool no stage, version or
+# LKG names, unused for two hours, goes (sweep_plugin_deps). Stages use the pool on the temp volume
+# (see STAGE_ROOT); the launcher's versions and the LKG, which outlive a reboot that empties it, use
+# a kept copy of the same pool beside the LKG. WALNUT_DEVPROD_PLUGIN_DEPS=0 copies per stage as before.
+PLUGIN_DEPS_TMP=""
+PLUGIN_DEPS_KEEP=""
+PLUGIN_DEPS_BUN="${BUN_VERSION:-unknown}"
+export PLUGIN_DEPS_BUN
+if [[ "${WALNUT_DEVPROD_PLUGIN_DEPS:-1}" != "0" ]]; then
+  PLUGIN_DEPS_TMP="${STAGE_ROOT%/}/open-walnut-plugin-deps"
+  PLUGIN_DEPS_KEEP="$(dirname "${LKG_DIR%/}")/open-walnut-plugin-deps"
+fi
+
+# The key of the install at node_modules $1 (workspace packages of $2 left out): every package's
+# name, real path and the times of its dir and package.json, and the repo's patches ($3).
+plugin_deps_key() {
+  /usr/bin/env perl -MCwd=abs_path -MDigest::SHA=sha256_hex -e '
+    my ($nm, $pkgs, $patches) = @ARGV;
+    my $ws = abs_path($pkgs) // "";
+    my @lines;
+    my $entry = sub {
+      my ($name, $p) = @_;
+      my $real = abs_path($p) // return;
+      return unless -d $real;
+      # A workspace package is not in the pool, but which ones the stage links to is part of the key.
+      if ($ws ne "" && index($real, "$ws/") == 0) { push @lines, join("\t", "workspace", $name, substr($real, length($ws) + 1)); return }
+      # A nested install (foo/node_modules/bar upgraded in place) moves the nested dir, not foo.
+      my @d = stat($real); my @j = stat("$real/package.json"); my @n = stat("$real/node_modules");
+      push @lines, join("\t", $name, $real, $d[9] // "", $j[9] // "", $n[9] // "");
+    };
+    opendir(my $dh, $nm) or exit 1;
+    for my $e (sort grep { $_ ne "." && $_ ne ".." } readdir($dh)) {
+      next if $e =~ /^\./ && $e ne ".bin";
+      if ($e =~ /^@/ && ! -l "$nm/$e") {
+        opendir(my $sh, "$nm/$e") or next;
+        $entry->("$e/$_", "$nm/$e/$_") for sort grep { $_ ne "." && $_ ne ".." } readdir($sh);
+      } else { $entry->($e, "$nm/$e") }
+    }
+    for my $lock (@ARGV[3 .. $#ARGV]) {
+      open(my $fh, "<", $lock) or next; local $/; push @lines, "lock\t$lock\t" . sha256_hex(<$fh> // "");
+    }
+    push @lines, "bun\t" . ($ENV{PLUGIN_DEPS_BUN} // "");
+    if (opendir(my $ph, $patches)) {
+      for my $f (sort grep { -f "$patches/$_" } readdir($ph)) {
+        open(my $fh, "<", "$patches/$f") or next; local $/; push @lines, "patch\t$f\t" . sha256_hex(<$fh> // "");
+      }
+    }
+    exit 1 unless @lines;
+    print substr(sha256_hex(join("\n", @lines)), 0, 16);
+  ' "$1" "$2" "${3:-}" "$(dirname "$1")/bun.lock"
+}
+
+# The dir of links $2 into the packages of node_modules $1: a package dir becomes a link to it (by
+# real path), a scope dir is made and filled the same way, and a link is copied as it reads, with a
+# target under $3 moved under $4 (a pool and its kept copy). A link left as it reads is a workspace
+# package's relative link (../packages/x), which lands in the packages/ beside $2.
+plugin_deps_tree() {
+  mkdir "$2" || return 1
+  /usr/bin/env perl -MCwd=abs_path -e '
+    my ($src, $dst, $from, $to) = @ARGV;
+    # Links are written by real path (/private/var/... where TMPDIR reads /var/...): so is the prefix.
+    if ($from ne "") { $from =~ s{/+$}{}; $from = (abs_path($from) // $from) . "/"; $to =~ s{/+$}{}; $to .= "/" }
+    sub walk {
+      my ($s, $d, $depth) = @_;
+      opendir(my $dh, $s) or die "cannot read $s\n";
+      for my $e (grep { $_ ne "." && $_ ne ".." } readdir($dh)) {
+        my ($sp, $dp) = ("$s/$e", "$d/$e");
+        if (-l $sp) {
+          my $t = readlink($sp);
+          $t = $to . substr($t, length($from)) if $from ne "" && index($t, $from) == 0;
+          symlink($t, $dp) or die "cannot link $dp\n";
+        } elsif (-d $sp && $depth == 0 && $e =~ /^@/) {
+          mkdir($dp) or die "cannot make $dp\n";
+          walk($sp, $dp, 1);
+        } elsif (-d $sp) {
+          symlink(abs_path($sp), $dp) or die "cannot link $dp\n";
+        }
+      }
+    }
+    walk($src, $dst, 0);
+  ' "$1" "$2" "${3:-}" "${4:-}"
+}
+
+# Put the finished copy $1 in place as pool $2, or drop it when another deploy put one there first.
+plugin_deps_place() {
+  if [[ -d "$2/node_modules" ]]; then rm -rf "$1"; return 0; fi
+  rm -rf "$2"
+  mv "$1" "$2" || { rm -rf "$1"; return 1; }
+  # A pool made in between: mv put ours inside it.
+  rm -rf "$2/${1##*/}"
+}
+
+# Stage the dependencies of plugin-source $3 from the build's node_modules $1 (workspace packages in
+# $2) through the pool on the temp volume, made once per install. Fails (the caller copies as before)
+# with the pool off or anything amiss, leaving no node_modules behind.
+pool_plugin_deps() {
+  [[ -n "${PLUGIN_DEPS_TMP:-}" ]] || return 1
+  local nm="$1" pkgs="$2" ps="$3" key root pool tmp
+  key="$(plugin_deps_key "$nm" "$pkgs" "$(dirname "$nm")/patches" 2>/dev/null)" && [[ "$key" =~ ^[0-9a-f]{16}$ ]] || return 1
+  mkdir -p "$PLUGIN_DEPS_TMP" || return 1
+  root="$(cd -P "$PLUGIN_DEPS_TMP" && pwd -P)" || return 1
+  # A pool on the temp volume serves one UTC day: the volume's cleaner takes files nothing read for
+  # days, and a pool many stages share would otherwise outlive what it holds.
+  pool="$root/$key.$(date -u +%Y%m%d)"
+  if [[ ! -d "$pool/node_modules" ]]; then
+    tmp="$root/.make.$key.$$"
+    rm -rf "$tmp"; mkdir -p "$tmp" || return 1
+    # The same copy a stage made for itself before; dropped when an install ran meanwhile.
+    if ! clone_deps "$nm" "$tmp/node_modules" "$pkgs" \
+      || [[ "$(plugin_deps_key "$nm" "$pkgs" "$(dirname "$nm")/patches" 2>/dev/null)" != "$key" ]]; then
+      rm -rf "$tmp"; return 1
+    fi
+    plugin_deps_place "$tmp" "$pool" || return 1
+  fi
+  touch "$pool"
+  rm -rf "$ps/node_modules"
+  if plugin_deps_tree "$pool/node_modules" "$ps/node_modules" && printf '%s\n' "$pool" > "$ps/.walnut-plugin-deps"; then
+    return 0
+  fi
+  rm -rf "$ps/node_modules" "$ps/.walnut-plugin-deps"
+  return 1
+}
+
+# The kept copy (beside the LKG) of pool $1, made from it when missing; prints its dir.
+plugin_deps_keep() {
+  [[ -n "${PLUGIN_DEPS_KEEP:-}" && -d "$1/node_modules" ]] || return 1
+  local key keep tmp root src
+  key="$(basename "$1")"; key="${key%%.*}"; [[ "$key" =~ ^[0-9a-f]{16}$ ]] || return 1
+  mkdir -p "$PLUGIN_DEPS_KEEP" || return 1
+  root="$(cd -P "$PLUGIN_DEPS_KEEP" && pwd -P)" || return 1
+  src="$(cd -P "$1" && pwd -P)" || return 1
+  keep="$root/$key"
+  if [[ "$src" != "$keep" && ! -d "$keep/node_modules" ]]; then
+    tmp="$root/.make.$key.$$"
+    rm -rf "$tmp"
+    clone_copy "$src" "$tmp" || { rm -rf "$tmp"; return 1; }
+    plugin_deps_place "$tmp" "$keep" || return 1
+  fi
+  touch "$keep"
+  printf '%s' "$keep"
+}
+
+# Point plugin-source $2 (a copy of $1's, its node_modules not yet carried) at the kept copy of $1's
+# pool. Fails, leaving $2 without node_modules, when $1 has no pool or the kept copy cannot be made.
+keep_plugin_deps() {
+  local pool keep
+  pool="$(cat "$1/.walnut-plugin-deps" 2>/dev/null)" && [[ -d "$pool/node_modules" ]] || return 1
+  pool="$(cd -P "$pool" && pwd -P)" || return 1
+  keep="$(plugin_deps_keep "$pool")" || return 1
+  rm -rf "$2/node_modules" "$2/.walnut-plugin-deps"
+  if plugin_deps_tree "$1/node_modules" "$2/node_modules" "$pool/" "$keep/" && printf '%s\n' "$keep" > "$2/.walnut-plugin-deps"; then
+    return 0
+  fi
+  rm -rf "$2/node_modules" "$2/.walnut-plugin-deps"
+  return 1
+}
+
+# Pools that no stage, version of the service launcher or LKG names any more, and that nothing used
+# for two hours (a deploy beside this one may be staging from one), go; so do copies cut short.
+sweep_plugin_deps() {
+  local root pool named="" m
+  for m in "$STAGE_ROOT"/open-walnut-stage.*/plugin-source/.walnut-plugin-deps \
+    "${SVC_DIR:-/nonexistent}"/versions/*/plugin-source/.walnut-plugin-deps \
+    "${LKG_DIR%/}"/plugin-source/.walnut-plugin-deps "${LKG_DIR%/}.tmp"/plugin-source/.walnut-plugin-deps; do
+    [[ -f "$m" ]] && named="$named
+$(cat "$m" 2>/dev/null)"
+  done
+  for root in "$PLUGIN_DEPS_TMP" "$PLUGIN_DEPS_KEEP"; do
+    [[ -n "$root" && -d "$root" ]] || continue
+    root="$(cd -P "$root" && pwd -P)" || continue
+    for pool in "$root"/* "$root"/.make.*; do
+      [[ -d "$pool" && ! -L "$pool" ]] || continue
+      case "${pool##*/}" in .make.*) ;; *) [[ "${pool##*/}" =~ ^[0-9a-f]{16}(\.[0-9]{8})?$ ]] || continue ;; esac
+      grep -qxF "$pool" <<<"$named" && continue
+      [[ -n "$(find "$pool" -maxdepth 0 -mmin +120 2>/dev/null)" ]] || continue
+      rm -rf "$pool" 2>/dev/null || true
+    done
+  done
+  return 0
+}
+
 # The staged plugin source of $1 (a stage or the LKG) carried into $2, renamed to $3 (or
 # $2). Its dependencies are copied again (clone_deps), so the copy outlives $1; with
 # $4 = borrow they are linked instead: a rollback stage, made while production is down,
@@ -959,7 +1151,10 @@ carry_plugin_source() {
   if [[ "$ok" == 1 ]]; then
     if [[ "${4:-}" == borrow ]]; then
       ln -s "$from/node_modules" "$to/node_modules" || ok=0
+    elif [[ -f "$from/.walnut-plugin-deps" ]] && keep_plugin_deps "$from" "$to"; then
+      :
     else
+      rm -f "$to/.walnut-plugin-deps"
       clone_deps "$from/node_modules" "$to/node_modules" "$from/packages" || ok=0
     fi
   fi
@@ -981,6 +1176,13 @@ unborrow_lkg_deps() {
     link="$s/plugin-source/node_modules"
     [[ -L "$link" && "$(cd -P "$link" 2>/dev/null && pwd -P)" == "$lkg_nm" ]] || continue
     stage_has_live_process "$s" >/dev/null || continue   # nothing runs: the reaper takes it
+    rm -rf "$link.new"
+    if [[ -f "$LKG_DIR/plugin-source/.walnut-plugin-deps" ]] && plugin_deps_tree "$link" "$link.new" \
+      && cp "$LKG_DIR/plugin-source/.walnut-plugin-deps" "$s/plugin-source/.walnut-plugin-deps" \
+      && rm "$link" && mv "$link.new" "$link"; then
+      continue
+    fi
+    rm -f "$s/plugin-source/.walnut-plugin-deps"
     rm -rf "$link.new"
     if clone_deps "$link" "$link.new" "$LKG_DIR/plugin-source/packages" && rm "$link" && mv "$link.new" "$link"; then
       continue
@@ -1755,6 +1957,8 @@ sweep_old_stages() {
     fi
     rm -rf "$old_stage" 2>/dev/null || true
   done
+  # Guarded: the stage tests run this function without the pool's.
+  if declare -F sweep_plugin_deps >/dev/null; then sweep_plugin_deps; fi
 }
 sweep_old_stages
 
