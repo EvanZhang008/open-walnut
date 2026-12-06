@@ -254,6 +254,7 @@ struct SessionConversationView: View {
                                      sessionId: session.id, turnOff: { await turnThreads(on: false, alertOnFailure: false) })
                         .presentationDetents([.large])
                         .presentationDragIndicator(.visible)
+                        .modifier(OrgCardStreamHost(live: store.cardStream, threads: OrgThreadsStore.forNode(taskId)))
                 }
             }
             .alert("Threads did not save", isPresented: $threadsFailed) {
@@ -675,6 +676,7 @@ struct SessionConversationView: View {
                     sessionId: session.id, sends: $onlySends, focus: onlyFocus,
                     // Taken once: a page rebuilt (Show Chat and back, a mode switch) does not replay it.
                     onFocusTaken: { onlyFocus = nil })
+                .modifier(OrgCardStreamHost(live: store.cardStream, threads: OrgThreadsStore.forNode(taskId)))
             }
         } else {
             messageList

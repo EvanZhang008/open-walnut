@@ -105,6 +105,8 @@ final class SessionConversationStore {
     @ObservationIgnored private var transcriptMessageIDs: Set<String> = []
     /// A tool call came after the live words: the next words start a new paragraph.
     @ObservationIgnored private var liveTextBreaksBeforeNext = false
+    /// The live turn read for the thread cards (threads_card_stream; with it off only where the turn stands is kept): OrgCardStreamLive.swift.
+    @ObservationIgnored let cardStream: OrgCardStreamLive
     /// When each file send's progress was last written to its kept copy.
     @ObservationIgnored private var heldSavedAt: [String: Date] = [:]
     private var isActive = true
@@ -377,6 +379,7 @@ final class SessionConversationStore {
         self.resumeIDs = resumeIDs ?? .shared
         self.hostLabel = session.isLocal ? "Mac" : session.host
         self.processStatus = session.processStatus
+        self.cardStream = OrgCardStreamLive(sessionId: session.id)
     }
 
     /// Paint a brand-new session's first message + Starting-session row.
@@ -2194,6 +2197,10 @@ final class SessionConversationStore {
             return
         }
         let data = Data(event.data.utf8)
+        // A tool call ends the words before it for the thread cards, a call a sent message's run
+        // claims too; a replayed one (inside the twin's window after a snapshot) is in the snapshot's
+        // blocks already.
+        if event.event == "tool", !replayTwinOpen { cardStream.feedTool() }
         // A call that was running when a message went out lives in that message's
         // run now; its later frames go there, not to the live region.
         if event.event == "tool" || event.event == "tool-result", !sentRuns.isEmpty,
@@ -2239,6 +2246,7 @@ final class SessionConversationStore {
             }
             awaitingFirstTurn = false // the real turn takes over the indicator
             setStreaming(true)
+            cardStream.feedTurnStart()
             markTurnStart()
             liveText = ""
             liveTextTruncated = false
@@ -2258,6 +2266,7 @@ final class SessionConversationStore {
             }
         case "turn-end":
             finalizeTurn()
+            cardStream.feedTurnEnd()
         case "cli-error":
             if let p = try? JSONDecoder().decode(ErrorPayload.self, from: data) {
                 showLiveCliError(p.message)
@@ -2265,6 +2274,7 @@ final class SessionConversationStore {
         case "error":
             let p = try? JSONDecoder().decode(ErrorPayload.self, from: data)
             awaitingFirstTurn = false
+            cardStream.feedError()
             if sentRuns.hasUnsettled { sentRuns.settle() }
             streaming = false
             clearStopRequest()
@@ -2306,6 +2316,8 @@ final class SessionConversationStore {
         let isStreaming: Bool
         let processStatus: String
         let hasBlocks: Bool
+        /// The live turn as the thread cards read it (threads_card_stream: OrgCardTurnFeed).
+        var cardSeed = OrgCardTurnFeed.Seed()
     }
 
     /// Digest a snapshot into a seed. Only the region after `completedLen` is
@@ -2336,13 +2348,15 @@ final class SessionConversationStore {
         let activityName = live.last(where: {
             $0.type == "tool_call" && $0.parentToolUseId == nil && $0.status == "calling"
         })?.name
+        let lastMain = live.last { $0.parentToolUseId == nil && ($0.type == "text" || $0.type == "tool_call") }
         return SnapshotSeed(
             liveText: joined,
             liveTextTruncated: trimmed || kept.count < texts.count,
             activityName: activityName,
             isStreaming: snap.isStreaming,
             processStatus: snap.processStatus,
-            hasBlocks: !snap.blocks.isEmpty
+            hasBlocks: !snap.blocks.isEmpty,
+            cardSeed: .of(texts, endsOnTool: lastMain?.type == "tool_call", from: snap.completedLen)
         )
     }
 
@@ -2440,6 +2454,7 @@ final class SessionConversationStore {
         seeding = true
         setStreaming(seed.isStreaming && SessionStatus(seed.processStatus).isAlive)
         seeding = false
+        cardStream.feedSeed(seed.cardSeed, streaming: seed.isStreaming && SessionStatus(seed.processStatus).isAlive)
         pendingDelta = "" // snapshot resets the live region wholesale
         // Reasoning is part of that live region, and the snapshot carries none
         // (the buffer keeps text and tool_call blocks only) — so a stale
@@ -2499,6 +2514,7 @@ final class SessionConversationStore {
         // reconcile, and processStatus feeds the nav-bar subtitle — redundant
         // writes invalidate that view for free.
         if processStatus != status { processStatus = status }
+        cardStream.feedStatus(status)
         if !SessionStatus(status).isAlive {
             // Terminal status ends the pre-spawn wait too: a failed spawn must
             // not leave "Starting session" shimmering forever. And since 201 =
@@ -2552,6 +2568,7 @@ final class SessionConversationStore {
     /// Buffer a streamed text delta and schedule a coalesced flush — SwiftUI
     /// sees `liveText` change at a bounded cadence regardless of delta rate.
     private func appendDelta(_ delta: String) {
+        cardStream.feedDelta(delta)
         if liveTextBreaksBeforeNext {
             liveTextBreaksBeforeNext = false
             if let last = (pendingDelta.isEmpty ? liveText : pendingDelta).last, !last.isNewline,
@@ -2584,6 +2601,13 @@ final class SessionConversationStore {
             endReplayTwin(release: false)
             for words in release { appendDelta(words) }
         }
+    }
+
+    /// The replay twin still stands: what `appendReplayAware` checks, its window run out with no
+    /// replayed words taken counting as over (it is ended lazily, at the next delta).
+    private var replayTwinOpen: Bool {
+        guard let twin = replayTwin else { return false }
+        return !(twin.untouched && clock.now() > twin.until)
     }
 
     /// The replay is not going to end where the snapshot does: what was kept back is new text.

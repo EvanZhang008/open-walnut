@@ -89,7 +89,7 @@ enum MessageAboutTag {
         // In UTF-16, as the server cuts: a Swift "\r\n" is one Character, which
         // `lastIndex(of: "\n")` would never find.
         let ns = text as NSString
-        let cut = ns.range(of: "\n", options: .backwards).location
+        let cut = ns.range(of: "\n", options: [.literal, .backwards]).location
         let tail = trimmed(cut == NSNotFound ? text : ns.substring(from: cut + 1))
         let head = "<\(name)"
         guard tail.utf16.count >= 2, head.hasPrefix(tail) || tail.hasPrefix(head) else { return text }

@@ -241,6 +241,8 @@ describe('the shared cases (tests/fixtures/internal-lines/cases.json)', () => {
     'must show: a tag of another name',
     'streaming: a card line coming in on a line indented four spaces shows, as code',
     'streaming: a card line coming in after a tab shows, as code',
+    // 2026-12-05 review: the phone finds the last line end literally.
+    'must show: a sentence starting with the tag name, then a line end and a combining mark, streaming (the phone finds the line end literally)',
   ]
   it('every must-show shape is still in the file, marked, and shown as written', () => {
     const marked = cases.filter((c) => c.mustShow)

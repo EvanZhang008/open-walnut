@@ -1,0 +1,150 @@
+/**
+ * The shared cases of the live card (experiment threads_card_stream): turn texts and what
+ * cardStreamParts (src/lib/card-stream.ts) reads from them. The phone's port
+ * (ios-native/Walnut/Timeline/CardStream.swift) runs the same file in
+ * ios-native/WalnutTests/CardStreamCasesTests.swift, and tests/lib/card-stream-cases.test.ts keeps
+ * the file current. Regenerate with `bun tests/fixtures/card-stream/gen-cases.ts`.
+ * Invented garden data; non-ASCII words are written as escapes.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { cardStreamParts, type CardStreamPart } from '../../../src/lib/card-stream.js'
+import { cardOpenLine, cardTagLine } from '../../../src/lib/card-tag.js'
+
+export interface CardStreamCase { label: string; texts: string[]; parts: CardStreamPart[] }
+
+const A = 'th-0a1b2c3d4e5f'
+const B = 'th-1b2c3d4e5f60'
+const C = 'th-2c3d4e5f6071'
+/** "OK, the raised bed takes 40 cm of soil." in Chinese. */
+const CJK = '\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002'
+/** A seedling and a droplet emoji, one with a variation selector. */
+const EMOJI = 'Water daily \u{1F331}\u{1F4A7} and mulch \u2764\ufe0f.'
+const WORDS = 'The raised bed takes 40 cm of soil.'
+const MORE = 'Two parts topsoil, one part compost.'
+const HOSE = 'A 15 m hose reaches the bed from the tap.'
+
+const lines = (...l: string[]) => l.join('\n')
+const end = (id: string, latest = 'Bed depth set') => `<walnut-card thread="${id}" state="answered" latest="${latest}"/>`
+
+/** Each prefix of a reply, one code point at a time, as it streams in. */
+function prefixes(label: string, reply: string): Array<{ label: string; texts: string[] }> {
+  const points = [...reply]
+  return points.map((_p, i) => ({ label: `${label}: first ${i + 1} of ${points.length} code points`, texts: [points.slice(0, i + 1).join('')] }))
+}
+
+/** Each prefix of a turn's last message, one code point at a time, after its earlier messages. */
+function laterPrefixes(label: string, earlier: string[], reply: string): Array<{ label: string; texts: string[] }> {
+  return prefixes(label, reply).map((c) => ({ label: c.label, texts: [...earlier, ...c.texts] }))
+}
+
+const inputs: Array<{ label: string; texts: string[] }> = [
+  { label: 'no tags at all', texts: [WORDS] },
+  { label: 'an end line with no opening streams no card', texts: [lines(WORDS, cardTagLine(A))] },
+  { label: 'no messages', texts: [] },
+  { label: 'an empty message', texts: [''] },
+  { label: 'one thread opened and closed', texts: [lines(cardOpenLine(A), WORDS, end(A))] },
+  { label: 'opened, not closed yet', texts: [lines(cardOpenLine(A), WORDS)] },
+  { label: 'opened, words mid-sentence', texts: [lines(cardOpenLine(A), 'The raised bed ta')] },
+  { label: 'opened, no words yet', texts: [lines('Hi.', cardOpenLine(A), '')] },
+  { label: 'the end line so far "<"', texts: [lines(cardOpenLine(A), WORDS, '<')] },
+  { label: 'the end line so far "<walnut-"', texts: [lines(cardOpenLine(A), WORDS, '<walnut-')] },
+  { label: 'the end line so far "<walnut-c"', texts: [lines(cardOpenLine(A), WORDS, '<walnut-c')] },
+  { label: 'the end line so far, its thread half written', texts: [lines(cardOpenLine(A), WORDS, '<walnut-card thread="th-0a1')] },
+  { label: 'the opening so far, no words', texts: [lines('Hi.', '<walnut-card open="th-0a')] },
+  { label: 'an end line running over lines, closed', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}"`, '  state="answered"', '  latest="Bed depth set"/>')] },
+  { label: 'an end line running over lines, still open', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}"`, '  state="answered"')] },
+  { label: 'an opening running over lines', texts: [lines('<walnut-card', `  open="${A}"/>`, WORDS, end(A))] },
+  { label: 'a summary holding a draft over lines', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="needs" ask="Approve?" summary="Line one.`, '', 'Line two."/>')] },
+  { label: 'two threads, each closed right below', texts: [lines(cardOpenLine(A), WORDS, end(A), 'Between the pairs.', cardOpenLine(B), HOSE, end(B))] },
+  { label: 'two threads, the second still streaming', texts: [lines(cardOpenLine(A), WORDS, end(A), cardOpenLine(B), 'A 15 m ho')] },
+  { label: 'two threads, end lines grouped at the end', texts: [lines(cardOpenLine(A), WORDS, cardOpenLine(B), HOSE, end(A), end(B))] },
+  { label: 'two threads opened, no end lines yet', texts: [lines(cardOpenLine(A), WORDS, cardOpenLine(B), HOSE)] },
+  { label: 'three threads, one never closed', texts: [lines(cardOpenLine(A), WORDS, end(A), cardOpenLine(B), HOSE, cardOpenLine(C), MORE, end(C))] },
+  { label: 'a pair across two messages', texts: [lines(cardOpenLine(A), 'Let me measure.'), lines(WORDS, end(A))] },
+  { label: 'a pair across two messages, the second still streaming', texts: [lines(cardOpenLine(A), 'Let me measure.'), 'The raised']},
+  { label: 'a pair across three messages, the line alone in the last', texts: [lines(cardOpenLine(A), 'Let me measure.'), WORDS, end(A)] },
+  { label: 'a message before the opening', texts: ['Checking the bed.', lines(cardOpenLine(A), WORDS)] },
+  { label: 'the same thread opened in two messages', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(cardOpenLine(A), 'Other words.', end(A))] },
+  { label: 'an inline opening, Latin words', texts: [`${cardOpenLine(A)}${WORDS}`] },
+  { label: 'an inline opening with a space, then the end line', texts: [lines(`${cardOpenLine(A)} ${WORDS}`, end(A))] },
+  { label: 'an inline opening, CJK words', texts: [lines(`${cardOpenLine(A)}${CJK}`, MORE)] },
+  { label: 'an inline opening mid-sentence', texts: [lines(`Here it is: ${cardOpenLine(A)} ${WORDS}`, end(A))] },
+  { label: 'an inline opening after a list mark', texts: [lines(`- ${cardOpenLine(A)} ${WORDS}`, end(A))] },
+  { label: 'an inline opening after a numbered mark', texts: [lines(`12. ${cardOpenLine(A)}${WORDS}`)] },
+  { label: 'two inline openings on one line', texts: [lines(`${cardOpenLine(A)}${WORDS} ${cardOpenLine(B)}${HOSE}`, end(A), end(B))] },
+  { label: 'an inline opening, then one alone', texts: [lines(`${cardOpenLine(A)}${WORDS}`, cardOpenLine(B), HOSE, end(B))] },
+  { label: 'an inline opening across two messages', texts: [`${cardOpenLine(A)}${CJK}`, lines(MORE, end(A))] },
+  { label: 'an inline opening in inline code stays text', texts: [`Write \`${cardOpenLine(A)}\` then words.`] },
+  { label: 'an inline opening indented as code stays code', texts: [`    ${cardOpenLine(A)} words`] },
+  { label: 'an inline opening with three spaces before it', texts: [`   ${cardOpenLine(A)}${WORDS}`] },
+  { label: 'an inline opening being written after words', texts: [`${WORDS} <walnut-card open="th-0a`] },
+  { label: 'an inline opening being written, just "<"', texts: [lines(cardOpenLine(A), `${WORDS} <`)] },
+  { label: 'an inline opening being written, "<walnut-card o"', texts: [lines(cardOpenLine(A), `${WORDS} <walnut-card o`)] },
+  { label: 'a second opening of the same thread', texts: [lines(cardOpenLine(A), 'First.', end(A), cardOpenLine(A), 'Second.', end(A))] },
+  { label: 'a second opening, its words still streaming', texts: [lines(cardOpenLine(A), 'First.', end(A), cardOpenLine(A), 'Seco')] },
+  { label: 'a second opening before the first closed', texts: [lines(cardOpenLine(A), 'First.', cardOpenLine(A), 'Second.', end(A))] },
+  { label: 'a malformed opening: no thread id', texts: [lines('<walnut-card open="bed"/>', WORDS, end(A))] },
+  { label: 'a malformed opening: other attributes', texts: [lines(`<walnut-card open="${A}" state="working"/>`, WORDS, end(A))] },
+  { label: 'a malformed opening, then a good one', texts: [lines('<walnut-card open="th-xyz"/>', 'Lost words.', cardOpenLine(B), HOSE, end(B))] },
+  { label: 'an end line of a thread never opened, inside a pair', texts: [lines(cardOpenLine(A), WORDS, end(B), MORE, end(A))] },
+  { label: 'a merge line and a close on his words', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${B}" merge="${A}"/>`, `<walnut-card thread="${C}" state="done" words="close it"/>`)] },
+  { label: 'a tag quoted in a code fence', texts: [lines(cardOpenLine(A), 'Write it so:', '```', cardOpenLine(B), end(B), '```', end(A))] },
+  { label: 'a tag quoted in a tilde fence, still open', texts: [lines(cardOpenLine(A), 'Write it so:', '~~~', end(A))] },
+  { label: 'a code fence still streaming, a start inside it', texts: [lines(cardOpenLine(A), 'Example:', '```', '<walnut-c')] },
+  { label: 'a tag quoted mid-sentence stays text', texts: [lines(cardOpenLine(A), `Its line looks like ${end(A)} at the end.`)] },
+  { label: 'CJK words in a pair', texts: [lines(cardOpenLine(A), CJK, end(A, '\u571f 40 \u5398\u7c73'))] },
+  { label: 'emoji words in a pair, still streaming', texts: [lines(cardOpenLine(A), EMOJI, 'More \u{1F33F}')] },
+  { label: 'CRLF line ends', texts: [[cardOpenLine(A), WORDS, MORE, end(A)].join('\r\n')] },
+  { label: 'CRLF line ends, still streaming', texts: [[cardOpenLine(A), WORDS, '<walnut-c'].join('\r\n')] },
+  { label: 'blank lines around the words', texts: [lines(cardOpenLine(A), '', '', WORDS, '', '', MORE, '', end(A))] },
+  { label: 'a sentence that starts with the tag name stays text', texts: [lines(cardOpenLine(A), '<walnut-card is the tag name.')] },
+  // 2026-12-05 review: a line end followed by a combining mark is still a line end (the phone searches "\n" literally).
+  { label: 'a combining mark right after a line end, still streaming', texts: [lines(cardOpenLine(A), '<walnut-card is the tag name.', '\u0301ok')] },
+  { label: 'a list mark before an inline opening, still streaming', texts: [lines(`- ${cardOpenLine(A)} ${WORDS}`, MORE)] },
+  { label: 'a code indent before an inline opening inside a pair, still streaming', texts: [lines(cardOpenLine(A), WORDS, `    ${cardOpenLine(B)} ${HOSE}`)] },
+  { label: 'an opening being written mid-line inside a pair', texts: [lines(cardOpenLine(A), WORDS, end(A), `${MORE} <walnut-card open="th-1b`)] },
+  // 2026-12-05: a later message of the turn that opens a thread again starts it over (card-pairs.ts),
+  // its earlier words kept until the first new ones come; twice in ONE message stays a fault.
+  { label: 'opened again in a later message: the new words are the card', texts: [lines(cardOpenLine(A), 'Let me measure.'), lines(cardOpenLine(A), WORDS, end(A))] },
+  { label: 'opened again in a later message, no new words yet: the earlier words stay', texts: [lines(cardOpenLine(A), 'Let me measure.'), lines(cardOpenLine(A), '')] },
+  { label: 'opened again in a later message, its new words streaming', texts: [lines(cardOpenLine(A), 'Let me measure.'), lines(cardOpenLine(A), 'The raised')] },
+  { label: 'closed, then opened again in a later message with no words yet: the closed words stay', texts: [lines(cardOpenLine(A), WORDS, end(A)), cardOpenLine(A)] },
+  { label: 'closed, then opened again in a later message, its end line half written', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(cardOpenLine(A), MORE, '<walnut-card thread="th-0a')] },
+  { label: 'opened again in each of three messages: the last words are the card', texts: [lines(cardOpenLine(A), 'First.'), lines(cardOpenLine(A), 'Second.'), lines(cardOpenLine(A), WORDS, end(A))] },
+  { label: 'opened again in a later message beside another thread', texts: [lines(cardOpenLine(A), 'Let me measure.', cardOpenLine(B), HOSE, end(B)), lines(cardOpenLine(A), WORDS, end(A))] },
+  { label: 'opened again inline in a later message', texts: [lines(cardOpenLine(A), 'Let me measure.'), lines(`${cardOpenLine(A)}${CJK}`, end(A))] },
+  { label: 'opened twice in one later message: the first start over holds', texts: [lines(cardOpenLine(A), 'First.', end(A)), lines(cardOpenLine(A), 'Second.', end(A), cardOpenLine(A), 'Third.', end(A))] },
+  { label: 'opened twice in one later message, both still open', texts: [lines(cardOpenLine(A), 'First.'), lines(cardOpenLine(A), 'Second.', cardOpenLine(A), 'Third.')] },
+  { label: 'a double opening left open in one message does not drop the next message\'s line', texts: [lines(cardOpenLine(A), 'First.', cardOpenLine(A), 'Dropped.'), lines(cardOpenLine(A), WORDS, end(A))] },
+  // A later message's line for a thread an earlier message's pair closed, with no opening there, starts it over too.
+  { label: 'a later message\'s line after a closed pair: the words above it are the card', texts: [lines(cardOpenLine(A), 'Let me measure.', end(A)), lines(WORDS, end(A))] },
+  { label: 'a later message\'s line after a closed pair, no words above it: the earlier words stay', texts: [lines(cardOpenLine(A), WORDS, end(A)), end(A)] },
+  { label: 'a later message\'s line after a closed pair takes its words back to the tag before them', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(cardOpenLine(B), HOSE, end(B), MORE, end(A))] },
+  { label: 'a later message\'s line inside another thread\'s pair starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(cardOpenLine(B), HOSE, end(A), end(B))] },
+  { label: 'a later message\'s second line for one thread starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, end(A), HOSE, end(A))] },
+  { label: 'a line for a pair closed in the same message starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, end(A))] },
+  { label: 'a later message\'s line after a malformed opening starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines('<walnut-card open="bed"/>', MORE, end(A))] },
+  { label: 'a later message\'s line after a closed pair, still streaming its words', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, '<walnut-card thread="th-0a')] },
+  ...laterPrefixes('streaming a thread opened again', [lines(cardOpenLine(A), 'Let me measure.')], lines(cardOpenLine(A), CJK, end(A, 'Set'))),
+  ...prefixes('streaming one pair with CJK', lines('Checking.', cardOpenLine(A), CJK, end(A, 'Set'))),
+  ...prefixes('streaming an inline opening with emoji', lines(`${cardOpenLine(B)}${EMOJI}`, `<walnut-card thread="${B}"`, ' state="answered"/>')),
+]
+
+/** Every case, its parts read now. Pure. */
+export function cardStreamCases(): CardStreamCase[] {
+  return inputs.map((c) => ({ ...c, parts: cardStreamParts(c.texts) }))
+}
+
+/** The file as written: every non-ASCII character as an escape, so it diffs and greps plainly. */
+export function casesJson(): string {
+  return JSON.stringify(cardStreamCases(), null, 2).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`) + '\n'
+}
+
+export const CASES_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cases.json')
+
+if (import.meta.main) {
+  fs.writeFileSync(CASES_FILE, casesJson())
+  console.log(`wrote ${cardStreamCases().length} cases to ${CASES_FILE}`)
+}

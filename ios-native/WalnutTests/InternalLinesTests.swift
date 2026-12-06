@@ -21,9 +21,9 @@ final class InternalLinesTests: XCTestCase {
         let mustShow: Bool?
     }
 
-    private func cases() throws -> [Case] {
+    private func cases(_ file: String = "cases.json") throws -> [Case] {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("tests/fixtures/internal-lines/cases.json")
+            .deletingLastPathComponent().appendingPathComponent("tests/fixtures/internal-lines/\(file)")
         return try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
     }
 
@@ -31,7 +31,27 @@ final class InternalLinesTests: XCTestCase {
         let all = try cases()
         XCTAssertGreaterThan(all.count, 20)
         for c in all {
-            XCTAssertEqual(InternalLines.strip(c.text, streaming: c.streaming ?? false), c.shown, c.label)
+            // Unit by unit, as the server compares: String == is canonical equivalence.
+            XCTAssertEqual(Array(InternalLines.strip(c.text, streaming: c.streaming ?? false).utf16), Array(c.shown.utf16), c.label)
+        }
+    }
+
+    /// An opening line written inline (experiment threads_card_stream) is hidden as the server hides
+    /// it: both run `tests/fixtures/internal-lines/inline-opening-cases.json`
+    /// (`tests/lib/card-open-inline.test.ts` there), the twin of `src/lib/card-open-inline.ts` here
+    /// being `CardOpenInline`.
+    func testTheSharedInlineOpeningCases() throws {
+        let all = try cases("inline-opening-cases.json")
+        XCTAssertGreaterThanOrEqual(all.count, 15)
+        XCTAssertGreaterThanOrEqual(all.filter { $0.streaming == true }.count, 5)
+        XCTAssertGreaterThanOrEqual(all.filter { $0.mustShow == true }.count, 3)
+        for c in all {
+            let streaming = c.streaming ?? false
+            XCTAssertEqual(Array(InternalLines.strip(c.text, streaming: streaming).utf16), Array(c.shown.utf16), c.label)
+            XCTAssertEqual(Array((streaming ? TimelineTurnMarker.stripLive(c.text) : TimelineTurnMarker.strip(c.text)).utf16), Array(c.shown.utf16), c.label)
+            // A tag indented as code stays text, as the server's test reads it.
+            if c.mustShow == true { XCTAssertEqual(c.shown, c.text, c.label) }
+            else if !c.label.contains("stays code") { XCTAssertFalse(c.shown.contains("<w"), c.label) }
         }
     }
 

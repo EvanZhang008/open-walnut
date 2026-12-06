@@ -1,0 +1,285 @@
+import Foundation
+
+/// A thread card as a stack of boxes, one per follow-up of his (experiment `threads_card_boxes`),
+/// the phone's side of the web's `thread-card-boxes-model.ts`. 2026-12-05, the user's pick of
+/// option 1: "every follow-up has a question I asked and its answer, that is all"; "two boxes,
+/// each with its own acknowledge"; "no To follow up, show everything, no scrolling". Pure: the
+/// drawing (`OrgThreadBoxStack`) reads only this.
+///
+///   answer    an unread answer to his messages: its own Acknowledge
+///   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet"
+///   waiting   his messages with no answer yet: "No answer yet", no Acknowledge
+///   update    the node's own news that answers no question of his, with its own Acknowledge
+///   opener    the node's first post on a thread it opened, with its own Acknowledge while unread
+///   decision  on a card waiting on his decision: the first box, its question
+///
+/// Open boxes are oldest first. Behind one "Earlier · N" row goes what he already read and his
+/// messages that wait for nothing (a plain "ok, thanks"): nothing there is his to acknowledge.
+enum OrgThreadBoxes {
+    static let experimentID = "threads_card_boxes"
+
+    /// In force as the web reads it: the switch and "the reply is the card" (web OrgThreads.tsx `boxed`).
+    static func inForce(_ isOn: (String) -> Bool) -> Bool {
+        isOn(experimentID) && OrgThreadEntries.inForce(isOn)
+    }
+
+    enum Kind: String, CaseIterable, Equatable { case answer, holding, waiting, update, opener, decision }
+
+    struct Box: Equatable, Identifiable {
+        /// Stable within the card: its first message's id, `opener`, `description` or `decision`.
+        let key: String
+        let kind: Kind
+        /// His words, each drawn as the chat's own bubble; none on a box of the node's own words.
+        let messages: [OrgThreadMessage]
+        /// The answer (or the node's words), whole; nil while no answer came.
+        var text: String?
+        /// When those words were written; his message's time on a box with no answer.
+        let at: String
+        /// When he asked (his first message's time); nil on a node box.
+        var asked: String?
+        /// What its Acknowledge reads (`ack_answers`' item); nil: no Acknowledge on this box.
+        var ack: OrgThreadAckSeen?
+        /// Holding words for him he has not read: marked seen once the box was on his screen.
+        var seen: OrgThreadAckSeen?
+        /// The tasks a reply handed his request to.
+        var handedTo: [String]?
+        /// The summary this box's words replaced, drawn in the box as "Earlier summary".
+        var earlierSummary: (text: String, at: String?)?
+        /// One reply that spoke for this and another thread (an Earlier box only).
+        var shared = false
+        /// The answer it draws, for where its links open.
+        var answer: OrgThreadMessage.Answer?
+        /// The words came cut by the list read (`clipped`): the card reads its thread whole.
+        var cut = false
+        var id: String { key }
+
+        static func == (a: Box, b: Box) -> Bool {
+            a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.at == b.at
+                && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
+                && a.earlierSummary?.text == b.earlierSummary?.text && a.earlierSummary?.at == b.earlierSummary?.at
+                && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut
+        }
+    }
+
+    struct Boxes: Equatable {
+        var decision: Box? = nil
+        var open: [Box] = []
+        var earlier: [Box] = []
+        /// The list read cut an answer of the card while an update is drawn: the two may be one reply
+        /// a cut head could not tell apart, so the card reads its thread whole to match them.
+        var clippedBesideUpdate = false
+        var isEmpty: Bool { decision == nil && open.isEmpty && earlier.isEmpty }
+        /// Some box carries its own Acknowledge (the card then draws no card-wide one).
+        var hasAck: Bool { decision?.ack != nil || open.contains { $0.ack != nil } }
+        /// A box's words came cut by the list read.
+        var anyCut: Bool { ([decision].compactMap { $0 } + open + earlier).contains { $0.cut } }
+    }
+
+    // MARK: - What still asks the node (server thread-view.ts cardView `asks`)
+
+    /// When a message reached the thread it is in (server reachedAt).
+    static func reachedAt(_ m: OrgThreadMessage) -> String {
+        if let a = m.arrivedAt, a > m.at { return a }
+        return m.at
+    }
+
+    /// The node's newest reply: an answer filed under a message, or its summary (server replyStanding `repliedAt`).
+    static func repliedAt(_ t: OrgThread) -> String {
+        let answered = t.messages.reduce("") { last, m in (m.answer.map { $0.at > last ? $0.at : last }) ?? last }
+        let words = (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty, let s = t.replyAt, t.reply_by != "human", s > answered { return s }
+        return answered
+    }
+
+    /// His messages still asking the node for an answer: on holding words, or after the node's newest
+    /// reply with none yet, of which one asks an answer (not a plain "ok, thanks", not a letter's).
+    static func asks(_ t: OrgThread, exchanges xs: [OrgThreadModel.Exchange]) -> [OrgThreadModel.Exchange] {
+        let lastSaid = xs.lastIndex { ($0.answer != nil && !OrgThreadEntries.isInterim($0)) || $0.opener != nil } ?? -1
+        let replied = repliedAt(t)
+        let after = xs.indices.filter { i in
+            i > lastSaid && xs[i].answer == nil && xs[i].opener == nil && xs[i].messages.contains { reachedAt($0) > replied }
+        }.map { xs[$0].id }
+        let waiting = xs.filter { OrgThreadEntries.isInterim($0) || after.contains($0.id) }
+        return waiting.filter { $0.answer != nil || $0.messages.contains(where: asksAnswer) }
+    }
+
+    /// His message asks an answer: not one of a letter, not a plain reaction (server asksAnswer).
+    static func asksAnswer(_ m: OrgThreadMessage) -> Bool {
+        m.via != "letter" && !OrgPlainReaction.reads(m.text)
+    }
+
+    // MARK: - The boxes
+
+    private static func keyOf(_ x: OrgThreadModel.Exchange) -> String {
+        x.messages.first?.id ?? (x.opener != nil ? "opener" : "n\(x.n)")
+    }
+
+    private static func cut(_ a: OrgThreadMessage.Answer?) -> Bool { a?.clipped == true }
+
+    /// The summary an entry's words replaced: the older description and the earlier note, in one.
+    private static func earlierSummaryOf(_ e: OrgThreadEntries.Entry, skip: String?) -> (text: String, at: String?)? {
+        let previous = e.previous.flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == skip ? nil : $0 }
+        let parts = [previous?.text, e.earlier].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        return (parts.joined(separator: "\n\n"), previous?.at)
+    }
+
+    /// An exchange of his messages as a box. `open`: among the open boxes of an open card: a real
+    /// answer he has not read gets its Acknowledge, holding words for him are marked seen once read.
+    private static func plainBox(_ x: OrgThreadModel.Exchange, shared: Bool, open: Bool) -> Box {
+        let asked = x.messages.first?.at ?? ""
+        if let o = x.opener {
+            return Box(key: "opener", kind: .opener, messages: [], text: o.text, at: o.at)
+        }
+        let ans = x.answer
+        let kind: Kind = ans == nil ? .waiting : OrgThreadEntries.isInterim(x) ? .holding : .answer
+        let id = x.messages.last?.id
+        var b = Box(key: keyOf(x), kind: kind, messages: x.messages, text: ans?.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                    at: ans?.at ?? asked, asked: asked)
+        if open, kind == .answer, let ans, let id { b.ack = OrgThreadAckSeen(id: id, at: ans.at) }
+        if open, kind == .holding, let ans, OrgThreadEntries.unreadReplyOf(x) { b.seen = OrgThreadAckSeen(id: id ?? keyOf(x), at: ans.at) }
+        if let h = ans?.handedTo, !h.isEmpty { b.handedTo = h }
+        b.shared = shared
+        b.answer = ans
+        b.cut = cut(ans)
+        return b
+    }
+
+    /// A cut answer that is the stored description reads the description whole.
+    private static func whole(_ b: Box, _ wholeOf: [String: String]) -> Box {
+        guard b.cut, let w = wholeOf[b.key] else { return b }
+        var out = b
+        out.text = w
+        out.cut = false
+        return out
+    }
+
+    /// Oldest first; a box with no time keeps its place.
+    private static func byTime(_ xs: [Box]) -> [Box] {
+        xs.enumerated().sorted { a, b in
+            if !a.element.at.isEmpty, !b.element.at.isEmpty, a.element.at != b.element.at { return a.element.at < b.element.at }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    struct Input {
+        var exchanges: [OrgThreadModel.Exchange]
+        var entries: [OrgThreadEntries.Entry]
+        var waiting: [OrgThreadModel.Exchange]
+        var shared: Set<String>
+        var decision: Bool
+        var decisionText: (text: String, at: String?)?
+        var readUpdate: (text: String, at: String)?
+        var closed: Bool
+        /// An answer the list read cut that is the stored description: its words whole, by box key,
+        /// so its one box reads the reply whole (2026-12-05: "one question, one box", never cut).
+        var wholeOf: [String: String] = [:]
+    }
+
+    /// The card's boxes (web cardBoxesOf). Pure.
+    static func boxes(_ x: Input) -> Boxes {
+        var open: [Box] = []
+        var drawn = Set<String>()
+        var decision: Box? = nil
+        let skip = x.decision ? x.decisionText?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        for e in x.entries {
+            if e.kind == .exchange, let ex = e.exchange {
+                drawn.insert(keyOf(ex))
+                // The node's reply that asks his decision: that box is the decision, answered by its choices.
+                let asks = x.decision && (e.described || (skip.map { OrgThreadEntries.flat(e.text) == OrgThreadEntries.flat($0) } ?? false))
+                var b = Box(key: e.key, kind: asks ? .decision : .answer, messages: ex.messages, text: e.text, at: e.at,
+                            asked: ex.messages.first?.at ?? e.at)
+                if !asks, !x.closed, let id = e.ackId { b.ack = OrgThreadAckSeen(id: id, at: e.at) }
+                if let h = ex.answer?.handedTo, !h.isEmpty { b.handedTo = h }
+                b.earlierSummary = earlierSummaryOf(e, skip: skip)
+                b.answer = ex.answer
+                b.cut = cut(ex.answer) && !e.described
+                if asks && decision == nil { decision = b } else { open.append(b) }
+                continue
+            }
+            if e.kind == .opener {
+                drawn.insert("opener")
+                var b = Box(key: "opener", kind: .opener, messages: [], text: e.text, at: e.at)
+                if !x.closed { b.ack = OrgThreadAckSeen(id: "opener", at: e.at) }
+                open.append(b)
+                continue
+            }
+            // The node's own news, no question of his: an update; on a decision card, the question.
+            if x.decision && decision == nil {
+                decision = Box(key: "decision", kind: .decision, messages: [], text: e.text, at: e.at)
+                continue
+            }
+            var b = Box(key: "description", kind: .update, messages: [], text: e.text, at: e.at)
+            if !x.closed { b.ack = OrgThreadAckSeen(id: "description", at: e.at) }
+            b.earlierSummary = earlierSummaryOf(e, skip: skip)
+            open.append(b)
+        }
+        for w in x.waiting {
+            let k = keyOf(w)
+            guard !drawn.contains(k) else { continue }
+            drawn.insert(k)
+            // A question still waiting has no Acknowledge; holding words for him are marked seen once read.
+            var b = plainBox(w, shared: false, open: !x.closed)
+            if b.kind == .answer { b.ack = nil }
+            open.append(whole(b, x.wholeOf))
+        }
+        if x.decision && decision == nil {
+            let d = x.decisionText
+            let words = d?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            decision = Box(key: "decision", kind: .decision, messages: [], text: words.isEmpty ? nil : words, at: d?.at ?? "")
+        }
+        var earlier: [Box] = []
+        for ex in x.exchanges {
+            guard !drawn.contains(keyOf(ex)) else { continue }
+            if ex.opener == nil && ex.messages.isEmpty { continue }
+            let shared = ex.messages.contains { x.shared.contains($0.id) }
+            // An answer he has not read stays a box of its own; what he read, and his messages that
+            // wait for nothing, go behind Earlier.
+            if !ex.known && ex.answer != nil { open.append(whole(plainBox(ex, shared: shared, open: !x.closed), x.wholeOf)) }
+            else if ex.known || ex.opener == nil { earlier.append(whole(plainBox(ex, shared: shared, open: false), x.wholeOf)) }
+        }
+        if let u = x.readUpdate, !u.text.isEmpty, !x.decision {
+            earlier.append(Box(key: "description", kind: .update, messages: [], text: u.text, at: u.at))
+        }
+        return Boxes(decision: decision, open: byTime(open), earlier: byTime(earlier))
+    }
+
+    /// The card's boxes from the thread as the phone holds it (web boxesOfCard). `decision`: it
+    /// waits on his decision. `bodyless`: a card whose body is its acknowledgement or the task that
+    /// asks it (known, asked in a task): nothing open, its words behind Earlier (web `boxCard`). Pure.
+    static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false) -> Boxes {
+        var shown = t
+        shown.messages = OrgThreadEntries.cardMessages(t, now: now)
+        let xs = OrgThreadEntries.exchanges(shown)
+        let entries = bodyless ? [] : OrgThreadEntries.entries(shown, exchanges: xs, shared: shared)
+        let stored = OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(shown)).head
+        let at = OrgThreadEntries.describedAt(shown)
+        let isReply = shown.replyIs == "reply"
+        let hosted = !stored.isEmpty && xs.contains { OrgThreadEntries.answerIsDescription($0, stored, isReply: isReply) }
+        let readUpdate: (text: String, at: String)? = !stored.isEmpty && !hosted && !OrgThreadEntries.descriptionUnread(shown)
+            ? at.map { (stored, $0) } : nil
+        // On a decision card its question: the stored description, else the node's newest answer whole
+        // (the card's own words, web card.summary.whole), so that answer is the decision box.
+        let newest = xs.last { $0.answer != nil && !OrgThreadEntries.isInterim($0) }?.answer
+        let decisionText: (text: String, at: String?)? = !stored.isEmpty ? (stored, at)
+            : newest.map { ($0.text.trimmingCharacters(in: .whitespacesAndNewlines), $0.at) }
+        // A cut answer whose head is the stored description: the box draws the description whole.
+        var wholeOf: [String: String] = [:]
+        if !stored.isEmpty {
+            for x in xs where cut(x.answer) && OrgThreadEntries.answerIsDescription(x, stored, isReply: isReply) {
+                wholeOf[keyOf(x)] = stored
+            }
+        }
+        var out = boxes(Input(exchanges: xs, entries: entries, waiting: bodyless ? [] : asks(shown, exchanges: xs), shared: shared,
+                              decision: decision && !bodyless, decisionText: decisionText, readUpdate: readUpdate, closed: t.closed != nil,
+                              wholeOf: wholeOf))
+        out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
+        return out
+    }
+
+    /// The edit a box's own Acknowledge sends (`ack_answers`, one item, as the box drew it).
+    static func ackEdit(_ b: Box) -> OrgThreadEdit? { b.ack.map { .ackAnswers([$0]) } }
+
+    /// The edit that marks holding words seen (their read mark only; the question still waits).
+    static func seenEdit(_ b: Box) -> OrgThreadEdit? { b.seen.map { .ackHeld(id: $0.id, at: $0.at) } }
+}

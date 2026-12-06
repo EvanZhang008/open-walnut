@@ -42,6 +42,8 @@ final class ChatPlaceFixtureServer {
     /// reconnects after 50 s of silence.
     private var held: [ObjectIdentifier: NWConnection] = [:]
     private var events: [ObjectIdentifier: NWConnection] = [:]
+    /// Open session streams (`/api/v1/sessions/:id/stream`), each with the session id it follows.
+    private var sessionStreams: [ObjectIdentifier: (session: String, connection: NWConnection)] = [:]
     private var ping: DispatchSourceTimer?
     private(set) var port: UInt16 = 0
     /// Extra projects, each named by one task, so a picker's list is longer than a screen
@@ -178,6 +180,7 @@ final class ChatPlaceFixtureServer {
             for connection in held.values { connection.cancel() }
             held.removeAll()
             events.removeAll()
+            sessionStreams.removeAll()
         }
         listener.cancel()
     }
@@ -204,13 +207,45 @@ final class ChatPlaceFixtureServer {
         }
     }
 
+    /// Pushes one frame (`event`, its JSON `data`) on every open events feed, as the server does
+    /// (`threads-changed` {task_id}, say); false when no feed is open. From the test, as `publishTask`.
+    func publishEvent(_ event: String, data: [String: Any]) -> Bool {
+        queue.sync {
+            guard !events.isEmpty else { return false }
+            send(event, data, to: Array(events.values))
+            return true
+        }
+    }
+
+    /// The session's stream is open: frames pushed now reach the app.
+    func sessionStreamConnected(_ session: String) -> Bool {
+        queue.sync { sessionStreams.values.contains { $0.session == session } }
+    }
+
+    /// Pushes one frame on the open streams of `session` (every session's when nil), with no id,
+    /// as a live frame the app has not seen: `turn-start`, `text-delta` {delta}, `turn-end`, `status`
+    /// {processStatus}, `snapshot`. False when no such stream is open. From the test, as `publishTask`.
+    func publishSessionFrame(_ event: String, data: [String: Any], session: String? = nil) -> Bool {
+        queue.sync {
+            let targets = sessionStreams.values.filter { session == nil || $0.session == session }.map(\.connection)
+            guard !targets.isEmpty else { return false }
+            send(event, data, to: targets)
+            return true
+        }
+    }
+
     /// On the server's queue.
     private func sendTaskUpsert(_ task: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: task) else { return }
-        var frame = Data("event: task-upsert\ndata: ".utf8)
+        send("task-upsert", task, to: Array(events.values))
+    }
+
+    /// One SSE frame to each connection. On the server's queue.
+    private func send(_ event: String, _ body: [String: Any], to connections: [NWConnection]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        var frame = Data("event: \(event)\ndata: ".utf8)
         frame.append(data)
         frame.append(Data("\n\n".utf8))
-        for connection in events.values {
+        for connection in connections {
             connection.send(content: frame, completion: .contentProcessed { _ in })
         }
     }
@@ -268,11 +303,16 @@ final class ChatPlaceFixtureServer {
             let key = ObjectIdentifier(connection)
             held[key] = connection
             if path == "/api/v1/events" { events[key] = connection }
+            if path.hasPrefix("/api/v1/sessions/") {
+                let id = String(path.dropFirst("/api/v1/sessions/".count).dropLast("/stream".count))
+                sessionStreams[key] = (id.removingPercentEncoding ?? id, connection)
+            }
             connection.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .failed, .cancelled:
                     self?.held[key] = nil
                     self?.events[key] = nil
+                    self?.sessionStreams[key] = nil
                 default: break
                 }
             }

@@ -96,6 +96,7 @@ enum OrgThreadEntries {
         if let o = t.opener {
             let read = ackedByHim
                 || (t.ackedAt.map { $0 >= o.at } ?? false)
+                || t.entriesRead?.opener == o.at
                 || readAfter(at: o.at, text: o.text, hisAt: reacted)
                 || m.contains { readsWhatCameBefore($0) && readAfter(at: o.at, text: o.text, hisAt: $0.at) }
             out.append(.init(n: 0, messages: [], answer: nil, opener: o, known: read))
@@ -210,10 +211,32 @@ enum OrgThreadEntries {
     }
 
     /// The answer is the description: the same words, or the reply the description is a part of.
-    static func answerIsDescription(_ answer: String?, _ description: String, isReply: Bool) -> Bool {
+    /// `clipped`: the list read cut the answer to its head (`answer_max`, ending in an ellipsis), so
+    /// it is the description when the description begins with that head. Without this the phone drew
+    /// one reply twice, the cut answer and the node's update in full (2026-12-05, the user: "the
+    /// same thing in two places").
+    static func answerIsDescription(_ answer: String?, _ description: String, isReply: Bool, clipped: Bool = false) -> Bool {
         guard let answer else { return false }
         let a = flat(answer), d = flat(description)
-        return !d.isEmpty && (a == d || (isReply && a.contains(d)))
+        guard !d.isEmpty else { return false }
+        if a == d || (isReply && a.contains(d)) { return true }
+        guard clipped else { return false }
+        let head = flat(String(a.hasSuffix("\u{2026}") ? a.dropLast() : Substring(a)))
+        // By code points, as the server cuts: a cut inside a grapheme (an accent, an emoji's join) still matches.
+        return head.unicodeScalars.count >= min(d.unicodeScalars.count, clippedHeadMin) && d.unicodeScalars.starts(with: head.unicodeScalars)
+    }
+
+    /// The shortest cut head that may name a description (a few words could begin many).
+    static let clippedHeadMin = 24
+
+    /// The exchange's answer matches the description, cut or whole. A cut head names the description
+    /// only for an answer he has not read or a reply's own part (holding words the reply's part
+    /// repeats): a read answer that a newer summary merely begins with is no host, so that summary
+    /// stays news on the card.
+    static func answerIsDescription(_ x: OrgThreadModel.Exchange, _ description: String, isReply: Bool) -> Bool {
+        guard let a = x.answer else { return false }
+        let cutHead = a.clipped == true && (!x.known || (isReply && a.part == true))
+        return answerIsDescription(a.text, description, isReply: isReply, clipped: cutHead)
     }
 
     /// When the node last wrote the description (server summaryAt: `replyAt`; an older one with no
@@ -242,6 +265,8 @@ enum OrgThreadEntries {
     static func descriptionUnread(_ t: OrgThread) -> Bool {
         let reply = (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty, let summary = describedAt(t) else { return false }
+        // He acknowledged this description on its own (its box): read while it is still the one of that time.
+        if t.entriesRead?.description == summary { return false }
         let reaction = reactionAt(t)
         let reacted = readAfter(at: summary, text: t.reply, hisAt: reaction) ? reaction : ""
         var read = reacted
@@ -301,7 +326,7 @@ enum OrgThreadEntries {
         let isReply = t.replyIs == "reply"
         let (description, inlineNote) = splitEarlier(descriptionOf(t))
         // The exchange whose answer the description is: the newest one.
-        let host = description.isEmpty ? nil : xs.last { $0.answer != nil && answerIsDescription($0.answer?.text, description, isReply: isReply) }
+        let host = description.isEmpty ? nil : xs.last { $0.answer != nil && answerIsDescription($0, description, isReply: isReply) }
         var out: [Entry] = []
         for e in xs {
             if e.known || (e.answer == nil && e.opener == nil) || isInterim(e) { continue }
@@ -424,6 +449,14 @@ enum OrgThreadEntries {
         }
         let nodeSeen = seen.filter { $0.id == Entry.Kind.opener.rawValue || $0.id == Entry.Kind.description.rawValue }
         guard marked || !nodeSeen.isEmpty else { return t }
+        // Named alone (a boxed card's box), each node entry is read on its own (server nodeEntriesAck).
+        if !marked, nodeSeen.count == seen.count {
+            var read = t.entriesRead ?? .init()
+            for s in nodeSeen {
+                if s.id == Entry.Kind.opener.rawValue { read.opener = s.at } else { read.description = s.at }
+            }
+            t.entriesRead = read
+        }
         var left = body(t, shared: [], now: WalnutTask.parseISO(now) ?? Date())
         left.entries.removeAll { e in e.kind != .exchange && nodeSeen.contains { $0.id == e.kind.rawValue && $0.at == e.at } }
         let nothingToRead = left.entries.isEmpty && !left.holding.contains(where: unreadReplyOf)

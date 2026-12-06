@@ -1,0 +1,289 @@
+import SwiftUI
+
+/// A thread card's body as a stack of boxes (experiment `threads_card_boxes`; the web's
+/// `thread-card-boxes.tsx`). On a light grey ground, oldest first, one box per follow-up of his:
+/// his words as the chat's own grey bubble on the right, the answer whole under it, its time, and
+/// at the bottom right its own Acknowledge. No number, no "You asked", no "Follow up" tag, nothing
+/// folded and nothing scrolling inside. Under the boxes one "Earlier · N" row opens what he already
+/// read, with no Acknowledge; opening it marks nothing read. Which boxes is `OrgThreadBoxes`.
+struct OrgThreadBoxStack: View {
+    let thread: OrgThread
+    let boxes: OrgThreadBoxes.Boxes
+    let name: String
+    let now: Date
+    let busy: Bool
+    /// The grey box stands in a box's place for a moment when it leaves (threads_close_motion).
+    var leaveMotion = false
+    /// The whole card stands as its grey box: a box's own grey box waits under it, so the card never
+    /// shrinks while its grey box stands.
+    var frozen = false
+    var taskOf: (String) -> (title: String, working: Bool)? = { _ in nil }
+    let onEdit: (OrgThreadEdit) -> Void
+    /// A box's words came cut by the list read: read the thread whole.
+    var onWhole: () async -> Void = {}
+    /// A decision's choices, drawn in its box.
+    var choices: AnyView? = nil
+    /// The words a session writes for this thread now (threads_card_stream): in the answer slot of
+    /// the box of his message they answer, else a box of their own at the end (`OrgCardStream.liveSlot`).
+    var live: OrgCardStreamLive.BoxLive? = nil
+
+    @State private var earlierOpen = false
+    @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
+    /// The boxes whose Acknowledge he pressed: their grey box says so (`OrgLeaveMotion.word`).
+    @State private var acked: Set<String> = []
+
+    private func label(_ b: OrgThreadBoxes.Box) -> String {
+        OrgLeaveMotion.word(after: acked.contains(b.key) ? .ackAnswers([]) : nil)
+    }
+
+    private var openList: [OrgThreadBoxes.Box] { [boxes.decision].compactMap { $0 } + boxes.open }
+    private var drawn: [OrgLeaveBook<OrgThreadBoxes.Box>.Drawn] { book.drawn([thread.id: openList], on: leaveMotion, label: label)[thread.id] ?? [] }
+    /// The rows drawn, and the live words' own box at the end when they have one. It is keyed by his
+    /// message they answer, as the stored answer's box will be, so the same row draws that answer
+    /// when it comes (the web's liveSlotOf): no row swapped, nothing jumps.
+    private func rows(_ slot: OrgCardStream.Slot?) -> [OrgLeaveBook<OrgThreadBoxes.Box>.Drawn] {
+        guard case .own(let key, let messages)? = slot else { return drawn }
+        return drawn + [.init(row: OrgThreadBoxes.Box(key: key, kind: .answer, messages: messages, text: nil, at: ""))]
+    }
+    private var leaving: Set<String> { OrgLeaveBook<OrgThreadBoxes.Box>.leaving([thread.id: drawn]) }
+    /// Words the list read cut are drawn (open, or behind an opened Earlier), or one sits beside an update.
+    private var wantsWhole: Bool {
+        boxes.open.contains(where: \.cut) || boxes.clippedBesideUpdate || (earlierOpen && boxes.earlier.contains(where: \.cut))
+    }
+
+    /// Where the live words go: every box on screen is `shown` (the decision, the open ones, Earlier when open).
+    private var liveSlot: OrgCardStream.Slot? {
+        guard let live else { return nil }
+        return OrgCardStream.liveSlot(open: boxes.open, shown: openList + (earlierOpen ? boxes.earlier : []), his: live.his)
+    }
+
+    /// The live words when `row` is the box they answer, or their own box.
+    private func liveIn(_ row: OrgThreadBoxes.Box, _ slot: OrgCardStream.Slot?) -> OrgCardStreamLive.BoxLive? {
+        switch slot {
+        case .box(let b)? where b.key == row.key: return live
+        // Its own box: no box on screen holds his message (liveSlot), so no other row has its key.
+        case .own(let key, _)? where key == row.key: return live
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        let slot = liveSlot
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(rows(slot)) { d in
+                let key = d.row.key
+                OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: false,
+                                taskOf: taskOf, onEdit: d.leave == nil ? { edit in acked.insert(key); onEdit(edit) } : { _ in },
+                                live: d.leave == nil ? liveIn(d.row, slot) : nil)
+                    .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
+                if d.row.kind == .decision, d.leave == nil, let choices { choices }
+            }
+            if !boxes.earlier.isEmpty {
+                Button {
+                    withAnimation(.snappy) { earlierOpen.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: earlierOpen ? "chevron.down" : "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                        Text("Earlier \u{00B7} \(boxes.earlier.count)")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Theme.tint)
+                    .frame(minHeight: 32)
+                    .walnutTouchTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("org.thread.boxes.earlier")
+                if earlierOpen {
+                    // A box standing as its grey box above is not drawn here a second time.
+                    ForEach(boxes.earlier.filter { !leaving.contains($0.id) }) { b in
+                        OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit)
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The light grey ground groups one thread's boxes (the design's one addition).
+        .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
+        // A box inside a card has its title above it already: its grey box says the word alone.
+        .onChange(of: leaveMotion ? openList : [], initial: true) { _, new in
+            let before = Set(book.leaves.keys)
+            book.note([thread.id: new], on: leaveMotion, label: label)
+            for k in Set(book.leaves.keys).subtracting(before) { acked.remove(k) }
+        }
+        // Words cut by the list read (an answer he reacted to, holding words): the thread whole, so
+        // every box shows every word and one reply is matched whole. Once more a moment later, for a
+        // read a newer list read superseded (the store drops a whole read older than a list read).
+        .task(id: "\(thread.id)-\(wantsWhole)-\(thread.updatedAt)") {
+            guard wantsWhole else { return }
+            await onWhole()
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { await onWhole() }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("org.thread.boxes")
+    }
+}
+
+/// The time of a box: the clock today, else the day and the clock.
+func orgBoxClock(_ at: String?, now: Date) -> String {
+    guard let at, let d = WalnutTask.parseISO(at) else { return "" }
+    let time = d.formatted(date: .omitted, time: .shortened)
+    return Calendar.current.isDate(d, inSameDayAs: now) ? time : "\(d.formatted(.dateTime.month(.abbreviated).day())), \(time)"
+}
+
+/// One box: a head on the node's own words, his bubbles, the answer whole, who has it, the summary
+/// it replaced, and its last line (time, its own Acknowledge).
+struct OrgThreadBoxRow: View {
+    let thread: OrgThread
+    let box: OrgThreadBoxes.Box
+    let name: String
+    let now: Date
+    let busy: Bool
+    /// Behind Earlier: white, no Acknowledge, no "No answer yet".
+    let earlier: Bool
+    let taskOf: (String) -> (title: String, working: Bool)?
+    let onEdit: (OrgThreadEdit) -> Void
+    /// The words being written in this box's answer slot (threads_card_stream), in place of its text.
+    var live: OrgCardStreamLive.BoxLive? = nil
+
+    @State private var shownAt: Date?
+    @State private var visible = false
+
+    private var label: String? {
+        switch box.kind {
+        case .update: return "\(name)\u{2019}s update"
+        case .opener: return "\(name) opened this\(thread.opener.map { " \u{00B7} \(OrgThreadModel.fromLabel($0))" } ?? "")"
+        case .decision where box.messages.isEmpty: return "\(name) asks"
+        default: return nil
+        }
+    }
+
+    private var source: LinkSource {
+        if box.kind == .opener, let o = thread.opener { return OrgThreadModel.openerSource(o) }
+        if let a = box.answer { return OrgThreadModel.answerSource(a) }
+        return OrgThreadModel.summarySource(thread)
+    }
+
+    /// The holding words were in his sight long enough to read: their read mark (their Acknowledge's write).
+    private func markSeen() {
+        guard let at = shownAt else { return }
+        shownAt = nil
+        guard let edit = OrgThreadBoxes.seenEdit(box), Date().timeIntervalSince(at) * 1000 >= OrgThreadEntries.readMs(box.text) else { return }
+        onEdit(edit)
+    }
+
+    private var noAnswer: Bool { !earlier && (box.kind == .waiting || box.kind == .holding) }
+    /// The box's last line: none on a decision, and none under live words no longer being written
+    /// (they wait a moment for the stored answer, which brings its own).
+    private var showsFoot: Bool { box.kind != .decision && (live?.writing ?? true) }
+
+    private var foot: String {
+        if let live { return live.writing ? "Writing\u{2026}" : "" }
+        if noAnswer { return "No answer yet \u{00B7} \(orgBoxClock(box.asked ?? box.at, now: now))" }
+        return orgBoxClock(box.at, now: now)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let label {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("org.thread.box.head")
+            }
+            ForEach(box.messages) { m in OrgThreadBubble(message: m) }
+            if let live {
+                OrgCardLiveWords(slot: live.slot, sid: live.sid)
+            } else if let text = box.text, !text.isEmpty {
+                LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text)))
+                    .linked(from: source)
+                    .markdownBodyFont(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("org.thread.box.text")
+            }
+            if let ids = box.handedTo, !ids.isEmpty {
+                Text(MarkdownParser.inline("Handed to \(ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", "))"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .handlingFilePathLinks()
+                    .accessibilityIdentifier("org.thread.box.handed")
+            }
+            if let e = box.earlierSummary {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Earlier summary\(e.at.map { " \u{00B7} \(orgBoxClock($0, now: now))" } ?? "")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    LetterMarkdownBody(markdown: e.text)
+                        .linked(from: OrgThreadModel.summarySource(thread))
+                        .markdownBodyFont(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.top, 6)
+                .overlay(alignment: .top) { Divider() }
+                .accessibilityIdentifier("org.thread.box.earlierSummary")
+            }
+            if showsFoot {
+                HStack(spacing: 8) {
+                    Text(foot + (box.shared ? " \u{00B7} one reply to this and another thread" : ""))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(live != nil ? "org.thread.box.writing" : noAnswer ? "org.thread.box.noAnswer" : "org.thread.box.time")
+                    Spacer(minLength: 0)
+                    if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
+                        Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
+                            .buttonStyle(.walnut(.secondary, size: .small))
+                            .disabled(busy)
+                            .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
+                            .accessibilityIdentifier("org.thread.box.ack")
+                    }
+                }
+                .frame(minHeight: 28)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+        // Holding words for him: seen once on his screen (half of it in the scroll view's sight, not
+        // merely laid out) for as long as reading them takes, written when it leaves his sight.
+        .onScrollVisibilityChange(threshold: 0.5) { on in
+            visible = on
+            if on { if !earlier, live == nil, box.seen != nil { shownAt = Date() } } else { markSeen() }
+        }
+        .onChange(of: box.seen) { _, seen in
+            // Holding words that came while the box was in sight count from now.
+            if visible, !earlier, live == nil, seen != nil, shownAt == nil { shownAt = Date() }
+        }
+        .onChange(of: live == nil) { _, none in
+            // Live words cover the holding words: their reading time stops, nothing written. When
+            // the words go and the holding words show again in sight, it counts from now.
+            if !none { shownAt = nil } else if visible, !earlier, box.seen != nil { shownAt = Date() }
+        }
+        .onDisappear { markSeen() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("org.thread.box.\(box.kind.rawValue)")
+    }
+}
+
+/// His words in a box: the chat's own grey bubble, at the right.
+struct OrgThreadBubble: View {
+    let message: OrgThreadMessage
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 40)
+            Text(message.text.isEmpty ? "A picture" : message.text)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Theme.Chat.userBubble, in: Theme.Radius.shape(Theme.Radius.chatBubble))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("org.thread.box.bubble")
+    }
+}

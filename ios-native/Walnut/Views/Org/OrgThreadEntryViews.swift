@@ -69,12 +69,8 @@ struct OrgThreadEntriesBlock: View {
     }
 }
 
-/// The time of an answer on a card: the clock today, else the day and the clock.
-private func entryClock(_ at: String, now: Date) -> String {
-    guard let d = WalnutTask.parseISO(at) else { return "" }
-    let time = d.formatted(date: .omitted, time: .shortened)
-    return Calendar.current.isDate(d, inSameDayAs: now) ? time : "\(d.formatted(.dateTime.month(.abbreviated).day())), \(time)"
-}
+/// The time of an answer on a card: the clock today, else the day and the clock (`orgBoxClock`).
+private func entryClock(_ at: String, now: Date) -> String { orgBoxClock(at, now: now) }
 
 /// One entry: his words it answers, the answer whole (folded when long), and a quiet line with its
 /// own Acknowledge.

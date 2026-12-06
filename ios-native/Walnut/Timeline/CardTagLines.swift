@@ -21,6 +21,10 @@ import Foundation
 /// a code fence to the first line where its quotes are even and the line ends with ">", within
 /// `spanMax` lines. A start that never closes is its start line alone; while a reply streams, one
 /// that may still close hides everything from its start line on.
+///
+/// An opening line written inline (`<walnut-card open="th-..."/>` then words on its line) goes on
+/// a line of its own first (`CardOpenInline.alone`), as on the server, so it is hidden too; one
+/// still being written after words on the last line shows none of its steps.
 enum CardTagLines {
     static let name = "walnut-card"
     private static let head = "<\(name)"
@@ -57,7 +61,7 @@ enum CardTagLines {
     /// The text as the screen shows it: never a card line. `streaming`: a last line that is
     /// so far the start of one stays out too.
     static func strip(_ text: String, streaming: Bool = false) -> String {
-        var text = text
+        var text = CardOpenInline.alone(text)
         // A tag that started and may still close as more comes: nothing from its start line on shows yet.
         if streaming, InternalLines.has(text, head) {
             let lines = InternalLines.lines(text)
@@ -69,15 +73,26 @@ enum CardTagLines {
         guard streaming else { return out }
         // In UTF-16, as the server cuts: a Swift "\r\n" is one Character.
         let ns = out as NSString
-        let cut = ns.range(of: "\n", options: .backwards).location
+        let cut = ns.range(of: "\n", options: [.literal, .backwards]).location
         let last = cut == NSNotFound ? out : ns.substring(from: cut + 1)
+        // An opening still being written after words on its line: the words show, never a step of the tag.
+        let mid = CardOpenInline.startsAt(last)
+        if mid > 0, lastLineOutsideFence(out) {
+            let before = cut == NSNotFound ? "" : ns.substring(to: cut + 1)
+            return CardOpenInline.withoutTrailingBlanks(before + (last as NSString).substring(to: mid))
+        }
         // A line indented further than a card line may be (four spaces, a tab) is code: it shows as it comes.
         guard InternalLines.test(cardLead, last) else { return out }
         let tail = InternalLines.trimmed(last)
         guard (tail.utf16.count >= ownStart.utf16.count && head.hasPrefix(tail)) || InternalLines.test(cardStart, tail) else { return out }
         // Inside a code block the line is code: it shows as it comes.
-        guard MessageAboutTag.outsideFence(InternalLines.lines(out).map(InternalLines.bare)).last == true else { return out }
+        guard lastLineOutsideFence(out) else { return out }
         return cut == NSNotFound ? "" : ns.substring(to: cut)
+    }
+
+    /// Whether the text's last line stands outside a code fence.
+    private static func lastLineOutsideFence(_ text: String) -> Bool {
+        MessageAboutTag.outsideFence(InternalLines.lines(text).map(InternalLines.bare)).last == true
     }
 
     /// The card tags of these lines, in order (the server's `cardSpans`): a tag starts at a line of
@@ -128,7 +143,9 @@ enum CardTagLines {
     /// The text without its card tags, every line of each, wherever they stand (one further up
     /// would flash up while the reply streams), or as it is when it holds none. One blank line
     /// stays where a tag left the middle of the text.
-    private static func withoutCardLines(_ src: String) -> String {
+    private static func withoutCardLines(_ text: String) -> String {
+        // The server's readCardTags moves inline openings first too.
+        let src = CardOpenInline.alone(text)
         guard InternalLines.has(src, head) else { return src }
         let lines = InternalLines.lines(src)
         let tags = spans(lines)

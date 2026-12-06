@@ -836,5 +836,33 @@
     "text": "Write `<walnut-card open=\"th-0a1b2c3d4e5f\"/>` before the words.",
     "shown": "Write `<walnut-card open=\"th-0a1b2c3d4e5f\"/>` before the words.",
     "mustShow": true
+  },
+  {
+    "label": "must show: a sentence starting with the tag name, then a line end and a combining mark, streaming (the phone finds the line end literally)",
+    "text": "<walnut-card is the tag name.\n\u0301ok",
+    "streaming": true,
+    "shown": "<walnut-card is the tag name.\n\u0301ok",
+    "mustShow": true
+  },
+  {
+    "label": "an inline opening followed by words, the reply done",
+    "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>The raised bed takes 40 cm of soil.",
+    "shown": "The raised bed takes 40 cm of soil."
+  },
+  {
+    "label": "streaming: an opening being written after words on its line",
+    "text": "The raised bed takes 40 cm. <walnut-card open=\"th-0a",
+    "streaming": true,
+    "shown": "The raised bed takes 40 cm."
+  },
+  {
+    "label": "a list mark before an inline opening keeps the mark with the words",
+    "text": "- <walnut-card open=\"th-0a1b2c3d4e5f\"/> The raised bed takes 40 cm of soil.",
+    "shown": "- The raised bed takes 40 cm of soil."
+  },
+  {
+    "label": "an inline opening indented four spaces is a code block line: the screen shows it as code",
+    "text": "    <walnut-card open=\"th-0a1b2c3d4e5f\"/> The raised bed takes 40 cm of soil.",
+    "shown": "    <walnut-card open=\"th-0a1b2c3d4e5f\"/> The raised bed takes 40 cm of soil."
   }
 ]

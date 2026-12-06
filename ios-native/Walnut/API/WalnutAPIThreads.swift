@@ -78,6 +78,9 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// A follow-up of his that is no receipt for the answers before it (additive, 2026-12-03,
     /// experiment threads_reply_is_card; server reads-nothing.ts).
     var readsNothing: Bool? = nil
+    /// When it reached the thread it is in, stamped by a merge that brought it under a summary
+    /// written before it came (server thread-reply-standing.ts reachedAt). Absent: when he wrote it.
+    var arrivedAt: String? = nil
 }
 
 struct OrgThread: Codable, Equatable, Identifiable {
@@ -213,6 +216,13 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var replyKey: String? = nil
     /// When a session's own title was taken (later titles from a session are not written).
     var titleTaken: String? = nil
+    /// The node's own entries he read on their own (a boxed card's box, threads_card_boxes): each
+    /// the time of the entry he read (server thread-view.ts ViewThread.entriesRead). Additive.
+    struct EntriesRead: Codable, Equatable { var opener: String? = nil; var description: String? = nil }
+    var entriesRead: EntriesRead? = nil
+    /// How many turn ends of each session of the node wrote their card lines (`{ <session id>: n }`,
+    /// additive, 2026-12-05): the live card's words give way once a count moves (`OrgCardStream`).
+    var cards_read: [String: Int]? = nil
 }
 
 /// A field read only for whether the server sent it (its shape is the server's own business).

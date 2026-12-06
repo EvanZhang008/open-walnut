@@ -205,8 +205,8 @@ describe('text stored with a raw opening tag reads back with none', () => {
 
 /**
  * The inline shapes as cases a twin can run (tests/fixtures/internal-lines/inline-opening-cases.json,
- * the shape of cases.json): the phone's strip (ios-native CardTagLines.swift) still reads card lines
- * whole, so these join its shared cases when its twin of card-open-inline.ts lands.
+ * the shape of cases.json): the phone's twin of card-open-inline.ts (ios-native CardOpenInline.swift)
+ * runs them too (InternalLinesTests.testTheSharedInlineOpeningCases).
  */
 describe('the inline cases a twin of the rule runs (inline-opening-cases.json)', () => {
   const cases: Array<{ label: string; text: string; streaming?: boolean; inline: string[]; shown: string; mustShow?: boolean }> =

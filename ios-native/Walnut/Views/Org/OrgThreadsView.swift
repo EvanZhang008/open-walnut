@@ -94,8 +94,43 @@ struct OrgThreadsView: View {
     /// The finished kind's switches (threads_close_settled, threads_done_group): its own folded Done, Done reading To review.
     private var doneKinds: OrgThreadDoneKind.Switches { OrgThreadDoneKind.Switches(ServerClientSettings.shared.isOn) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Cards leaving an open group: a grey box in their place for a moment (threads_close_motion).
+    @State private var leaves = OrgLeaveBook<OrgThread>()
+    /// His last act on each thread from this page, for the word on its grey box.
+    @State private var lastActs: [String: (edit: OrgThreadEdit?, at: Date)] = [:]
+    private var leaveMotion: Bool { OrgLeaveMotion.inForce(ServerClientSettings.shared.isOn) }
 
     private typealias Fold = OrgThreadRevealModel.Fold
+
+    /// The groups whose cards leave as a grey box: Pending triage and the groups always open.
+    private func leaveLists(_ sections: OrgThreadModel.Sections, now: Date) -> [String: [OrgThread]] {
+        var out: [String: [OrgThread]] = ["triage": sections.triage]
+        for g in OrgThreadModel.openGroups { out[g.rawValue] = OrgThreadModel.openCards(g, sections.open, now: now) }
+        return out
+    }
+
+    /// The word on a leaving card's grey box: his own act on it a moment ago (used once), else the agent's.
+    private func leaveLabel(_ t: OrgThread) -> String {
+        let act = lastActs[t.id].flatMap { Date().timeIntervalSince($0.at) < Self.actSeconds ? $0 : nil }
+        let word = act.map { $0.edit.map { OrgLeaveMotion.word(after: $0) } ?? "Sent" } ?? "Updated"
+        return OrgLeaveMotion.label(word, title: t.title)
+    }
+    /// How long his act names the card's next leave (a write's round trip and its read).
+    private static let actSeconds: TimeInterval = 10
+
+    /// Being on: the switch, and a page showing its cards.
+    private var leavesOn: Bool { leaveMotion && cardsShown }
+
+    /// The open groups as drawn now, each leaving card back in its place as its grey box.
+    private func leaveDrawn(_ sections: OrgThreadModel.Sections, now: Date) -> [String: [OrgLeaveBook<OrgThread>.Drawn]] {
+        leaves.drawn(leaveLists(sections, now: now), on: leavesOn, label: leaveLabel)
+    }
+
+    /// The cards standing as grey boxes now: never drawn a second time in a fold or Watching.
+    private func leavingIDs(_ sections: OrgThreadModel.Sections, now: Date) -> Set<String> {
+        guard leavesOn, !leaves.seen.isEmpty else { return [] }
+        return OrgLeaveBook<OrgThread>.leaving(leaveDrawn(sections, now: now))
+    }
 
     /// Each waiting approval whose thread a fold hides, to that fold: the fold opens once for it, so
     /// the approval on the card is in sight (the web's useRevealApprovalThreads).
@@ -280,6 +315,14 @@ struct OrgThreadsView: View {
             }
             .onChange(of: hides, initial: true) { _, hidden in
                 if !hidden { cardsShown = true }
+                if hidden { leaves.clear() }
+            }
+            // A card gone from an open group stands as a grey box for a moment (OrgLeaveGhost.swift).
+            .onChange(of: leaveMotion ? leaveLists(sections, now: now) : [:], initial: true) { _, new in
+                let before = Set(leaves.leaves.keys)
+                leaves.note(new, on: leavesOn && !hides, label: leaveLabel)
+                // His act named the leave it made: it names no later one.
+                for id in Set(leaves.leaves.keys).subtracting(before) { lastActs[id] = nil }
             }
             // A thread whose work waits on his approval: its fold opens, once per approval.
             .onChange(of: folded, initial: true) { _, folded in
@@ -303,7 +346,7 @@ struct OrgThreadsView: View {
     }
 
     private func card(_ t: OrgThread, shared: Set<String>, now: Date, snoozed: Bool, compact: Bool = false,
-                      parent: OrgThreadLayers.Parent? = nil) -> some View {
+                      parent: OrgThreadLayers.Parent? = nil, leaving: Bool = false) -> some View {
         let focused = t.id == focusThreadId
         return OrgThreadCard(
             thread: t, all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
@@ -317,15 +360,23 @@ struct OrgThreadsView: View {
             parent: parent,
             onOpenParent: parent.flatMap { p in p.linkable ? { openParent(p) } : nil },
             onTakeOut: parent.flatMap { p in p.walnut ? { move(t, under: nil) } : nil },
-            onEdit: { edit in Task { await store.edit(t.id, edit) } },
+            // A card standing as its grey box writes nothing (a box's seen mark as it goes, a late tap).
+            leaving: leaving,
+            onEdit: { edit in
+                guard !leaving else { return }
+                lastActs[t.id] = (edit, Date())
+                Task { await store.edit(t.id, edit) }
+            },
             onOpenTask: { cover.wrappedValue = .task($0) },
             onFollowUp: { text, images in
                 guard let sessionId else { return false }
+                lastActs[t.id] = (nil, Date())
                 return await store.followUp(t.id, sessionId: sessionId, text: text, images: images)
             },
             onPick: { label in
                 // A choice tapped is his answer in words, filed under the thread like a Follow up.
                 guard let sid = sessionId else { return }
+                lastActs[t.id] = (nil, Date())
                 Task { _ = await store.followUp(t.id, sessionId: sid, text: label, marksCard: true) }
             },
             onWhole: { await store.loadWhole(t.id) },
@@ -553,7 +604,8 @@ struct OrgThreadsView: View {
     /// and Move down (its context menu) place it, as the web's drag does.
     @ViewBuilder
     private func watchingGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date) -> some View {
-        let list = sections.watching
+        let gone = leavingIDs(sections, now: now)
+        let list = sections.watching.filter { !gone.contains($0.id) }
         if !list.isEmpty {
             HStack(spacing: 6) {
                 Image(systemName: "eye.fill")
@@ -596,7 +648,8 @@ struct OrgThreadsView: View {
     private func triageGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
                              parents: [String: OrgThreadLayers.Parent]) -> some View {
         let unfiled = pending.reversed()
-        if !sections.triage.isEmpty || !unfiled.isEmpty {
+        let drawn = leaveDrawn(sections, now: now)["triage"] ?? []
+        if !drawn.isEmpty || !unfiled.isEmpty {
             HStack(spacing: 6) {
                 Text(OrgThreadTriage.label)
                     .font(.subheadline.weight(.semibold))
@@ -616,8 +669,8 @@ struct OrgThreadsView: View {
                 ThreadsOnlyPendingCard(send: send, name: name)
                     .modifier(ThreadsOnlyPlaceMark(places: flightPlaces, threadId: ThreadsOnlyPendingCard.placeKey(send.id)))
             }
-            ForEach(sections.triage) { t in
-                card(t, shared: shared, now: now, snoozed: false, parent: parents[t.id]).id(t.id)
+            ForEach(drawn) { d in
+                leavingCard(d, shared: shared, now: now, parent: parents[d.row.id])
             }
         }
     }
@@ -627,10 +680,19 @@ struct OrgThreadsView: View {
     private func openGroup(_ g: OrgThreadModel.Group, sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
                            parents: [String: OrgThreadLayers.Parent]) -> some View {
         let list = OrgThreadModel.openCards(g, sections.open, now: now)
-        if !list.isEmpty {
+        let drawn = leaveDrawn(sections, now: now)[g.rawValue] ?? []
+        if !drawn.isEmpty {
             groupHead(g, count: list.count)
-            ForEach(list) { t in card(t, shared: shared, now: now, snoozed: false, parent: parents[t.id]).id(t.id) }
+            ForEach(drawn) { d in leavingCard(d, shared: shared, now: now, parent: parents[d.row.id]) }
         }
+    }
+
+    /// A card of an open group, or its grey box while it leaves (`leaves`), keeping its identity.
+    private func leavingCard(_ d: OrgLeaveBook<OrgThread>.Drawn, shared: Set<String>, now: Date,
+                             parent: OrgThreadLayers.Parent?) -> some View {
+        card(d.row, shared: shared, now: now, snoozed: false, parent: parent, leaving: d.leave != nil)
+            .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.notice, onDone: { leaves.done(d.row.id) }))
+            .id(d.row.id)
     }
 
     /// A card's parent line, tapped: the parent's own card comes into view (its fold opens for the
@@ -657,7 +719,8 @@ struct OrgThreadsView: View {
     @ViewBuilder
     private func foldGroup(_ f: Fold, sections: OrgThreadModel.Sections, shared: Set<String>, now: Date, proxy: ScrollViewProxy,
                            parents: [String: OrgThreadLayers.Parent] = [:]) -> some View {
-        let list = f.threads(in: sections)
+        let gone = leavingIDs(sections, now: now)
+        let list = f.threads(in: sections).filter { !gone.contains($0.id) }
         // Archived: the server's count of every closed one but Closed's; the fold lists the newest the read brought.
         let count = f == .archived ? archivedTotal(sections) : list.count
         let open = foldBinding(f)
@@ -811,6 +874,8 @@ struct OrgThreadCard: View {
     var onOpenParent: (() -> Void)? = nil
     /// Walnut put it under its parent by itself: " · put here by Walnut · Take out" on the line.
     var onTakeOut: (() -> Void)? = nil
+    /// It stands as its grey box (threads_close_motion): its own boxes' grey boxes wait under it.
+    var leaving = false
 
     /// A thread card's corners, which every card of the list wears (a parent's card, a message on
     /// its way to its thread), so they read as one family.
@@ -834,6 +899,8 @@ struct OrgThreadCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var conversation = false
     @Environment(\.orgThreadConversationOpened) private var conversationOpened
+    /// The session's live cards, where the surface holds its chat (threads_card_stream, OrgCardStreamLive.swift).
+    @Environment(\.orgCardStream) private var cardStream
     @State private var expanded = false
     @State private var pickedKey: String? = nil
 
@@ -854,6 +921,17 @@ struct OrgThreadCard: View {
         let b = OrgThreadEntries.body(t, shared: shared, now: now)
         return b.isEmpty ? nil : b
     }
+    /// A stack of boxes, one per follow-up of his (experiment threads_card_boxes, with the reply as the card).
+    private var boxed: Bool { replyIsCard && OrgThreadBoxes.inForce(ServerClientSettings.shared.isOn) }
+    /// With it on: the card's boxes; nil when the card draws none (acknowledged, asked in a task, nothing to draw).
+    /// A card whose body is its acknowledgement or the task that asks it keeps its words behind Earlier.
+    private var boxes: OrgThreadBoxes.Boxes? {
+        guard boxed else { return nil }
+        let b = OrgThreadBoxes.of(t, shared: shared, decision: waitsOnHim, now: now, bodyless: known || t.askedIn != nil)
+        return b.isEmpty ? nil : b
+    }
+    /// Boxed: the words its session writes for it now, until the stored card holds them (nil with threads_card_stream off).
+    private var live: OrgCardStreamLive.BoxLive? { boxed && !closed ? cardStream?.liveFor(t) : nil }
     /// One line under the title saying what is newest (the server's `latest`), with the switch on.
     private var latestLine: String? { replyIsCard ? OrgThreadEntries.latestLine(t) : nil }
     /// His view lists it (the server's `shown`): an answered one reads Done, else Waiting / Snoozed.
@@ -944,6 +1022,16 @@ struct OrgThreadCard: View {
             } else if known {
                 // Placed in Working or Waiting: what it waits on, in place of the summary.
                 OrgThreadKnownBlock(thread: t, name: name)
+            }
+            if let b = boxes ?? (live != nil ? OrgThreadBoxes.Boxes() : nil) {
+                // Its follow-ups as boxes, each answer whole with its own Acknowledge (OrgThreadBoxViews.swift);
+                // a decision's choices in its own box.
+                OrgThreadBoxStack(thread: t, boxes: b, name: name, now: now, busy: busy,
+                                  leaveMotion: OrgLeaveMotion.inForce(ServerClientSettings.shared.isOn), frozen: leaving,
+                                  taskOf: handedTask, onEdit: onEdit, onWhole: onWhole,
+                                  choices: b.decision != nil ? AnyView(optionButtons) : nil, live: live)
+            } else if known {
+                EmptyView()
             } else if !conversation, let parts = entries {
                 // The reply is the card: each answer whole under the title, never a short version over it.
                 OrgThreadEntriesBlock(thread: t, parts: parts, name: name, now: now, busy: busy, taskOf: handedTask, onEdit: onEdit)
@@ -953,7 +1041,7 @@ struct OrgThreadCard: View {
             chips
             // An approval its work waits on, answered here or in the sheet (OrgThreadApprovals.swift).
             OrgThreadApprovals(thread: t, all: all)
-            if !conversation, entries == nil {
+            if !conversation, entries == nil, boxes == nil {
                 let unread = OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard)
                 ForEach(unread) { x in OrgThreadAnswer(exchange: x, name: name, now: now, quote: x.opener == nil) }
             }
@@ -963,8 +1051,9 @@ struct OrgThreadCard: View {
                     .foregroundStyle(Theme.doneText)
                     .accessibilityIdentifier("org.thread.followUp.sent")
             }
-            conversationToggle()
-            if conversation {
+            // Boxed: every follow-up is on the card already, behind Earlier when read; no Conversation.
+            if boxes == nil { conversationToggle() }
+            if conversation, boxes == nil {
                 OrgThreadConversation(thread: t, shared: shared, name: name, now: now, replyIsCard: replyIsCard)
                 // A conversation that runs screens long closes from its end too.
                 if OrgThreadCardLayout.closesFromEnd(t) { conversationToggle(atEnd: true) }
@@ -972,7 +1061,7 @@ struct OrgThreadCard: View {
             // Its choices and keys first, the box under them (2026-11-20, the user: "butotn shoudl be
             // before inbox"), then Snooze and the watch eye at the right of the last line (2026-11-21, the
             // user's pick of ten whole-card designs: "2 is good"), all in the phone's one button family.
-            optionButtons
+            if boxes?.decision == nil { optionButtons }
             if refused {
                 Label(OrgThreadsStore.refusedWords, systemImage: "exclamationmark.circle")
                     .font(.footnote)
@@ -1012,7 +1101,8 @@ struct OrgThreadCard: View {
         .overlay(alignment: .topLeading) { if highlighted { DebugRevealMarker(threadId: t.id, visible: true, outlineOf: highlightFocus) } }
         #endif
         .opacity(closed ? 0.75 : 1)
-        .onAppear { if startsOpen, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true } }
+        // Boxed, every follow-up is on the card: nothing to open (and nothing to spring open later).
+        .onAppear { if startsOpen, !boxed, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true } }
         // Opened (its Conversation, or a folded row) with a cut answer in it: the whole thread.
         // Keyed by the cut too: a refresh that brings the cut copy back while it is open reads it whole again.
         .task(id: "\(conversation || expanded)-\(OrgThreadModel.hasCutAnswer(t))-\(replyIsCard && OrgThreadEntries.descriptionCut(t))") {
@@ -1022,7 +1112,7 @@ struct OrgThreadCard: View {
         }
         // Asked for while its card is already on the page (a push for the page that is up).
         .onChange(of: startsOpen) { _, open in
-            if open, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true }
+            if open, !boxed, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.\(t.id)")
@@ -1210,6 +1300,7 @@ struct OrgThreadCard: View {
     private var chips: some View {
         // A task a handed-on row names is named there, once (web OrgThreads.tsx).
         let named = OrgThreadModel.namedTasks(in: t.reply).union(entries?.holding.flatMap { $0.answer?.handedTo ?? [] } ?? [])
+            .union((boxes.map { $0.open + $0.earlier } ?? []).flatMap { $0.handedTo ?? [] })
         let ids = (t.tasks ?? []).filter { !named.contains($0) }
         if !ids.isEmpty {
             let titles = ids.map { id in
@@ -1324,13 +1415,13 @@ struct OrgThreadCard: View {
                     .disabled(busy)
                     .accessibilityIdentifier("org.thread.reopen")
             }
-        } else if !known && !waitsOnHim && OrgThreadTriage.showsAcknowledge(t),
+        } else if !known && !waitsOnHim && OrgThreadTriage.showsAcknowledge(t) && boxes?.hasAck != true,
                   let cardAck = OrgThreadEntries.cardAck(entries) {
             // Acknowledged already: the AI places it (server thread-known.ts), no second button; a card on
             // its way has Follow up alone. Several answers read at once ("Acknowledge all · N"), a held
-            // question keeps the card open; a done thread's key is the quiet one (web OrgThreads.tsx).
+            // question keeps the card open; a done thread's key is the quiet one (web OrgThreads.tsx); boxed, one plain key.
             let quiet = OrgThreadDoneKind.finished(t, doneKinds)
-            Button { onEdit(cardAck.edit) } label: { actionLabel(cardAck.label, fullWidth: wide) }
+            Button { onEdit(cardAck.edit) } label: { actionLabel(boxes != nil ? "Acknowledge" : cardAck.label, fullWidth: wide) }
                 .buttonStyle(.walnut(quiet ? .secondary : .primary, size: .small, fullWidth: wide))
                 .disabled(busy)
                 .accessibilityIdentifier("org.thread.ack")
