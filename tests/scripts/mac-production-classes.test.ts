@@ -196,6 +196,75 @@ describe('the gate waits while a deploy of the Mac\'s production is under way (r
   })
 })
 
+describe('a deploy that waits in the Mac\'s deploy queue under this run\'s own freeze is no wait and no change (12-06 gate never said go)', () => {
+  // Other tasks land on the Mac every ~20 minutes; each land leaves a `walnut-cloud deploy-landed` alive while it waits in the queue.
+  // Under the run's freeze (F1: deploy-freeze.sh start 45 "leader-switch drill <run>") the runner's last line says it waits: production untouched.
+  const DEPLOY_ROWS = row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a trunk', 'Thu Dec  5 21:00:00 2026')
+  const OURS = '2026-12-06T01:40:00Z deploys are frozen (leader-switch drill abc123): the deploy waits until 02:00Z'
+  const BUILT = '2026-12-06T01:41:00Z the deploy\'s build is ready; it waits for a freeze (leader-switch drill abc123) to end at 2026-12-06T02:00:00Z'
+  const ROOT = '/private/tmp/wrb-abc123'
+  const gateFor = (ps: string, self: number, runner?: string, root: string | null = ROOT) => gateText({ ps, self, ...(root === null ? {} : { root }), ...(runner === undefined ? {} : { runner }) })
+  const judge = (runner?: string, root?: string | null) => judgeMacGate(parseGate(gateFor(`${PROD}\n${DEPLOY_ROWS}\n${GATE_JOB(800)}`, 801, runner, root)))
+  it('the gate reads the run root and the runner line (null in a gate from before them)', () => {
+    const f = parseGate(gateFor(PROD, 801, OURS))
+    expect(f.runner).toBe(OURS)
+    expect(f.root).toBe(ROOT)
+    expect(parseGate(gateText()).runner).toBeNull()
+    expect(parseGate(gateText()).root).toBeNull()
+  })
+  it('a deploy-landed row with this run\'s freeze line (either of the two) is go, and the deploy is a note', () => {
+    for (const line of [OURS, BUILT, OURS.replace(/^\S+ /, '')]) {
+      const v = judge(line)
+      expect(v).toMatchObject({ verdict: 'go', wait: [] })
+      expect(v.notes.join('\n')).toMatch(/waits in the Mac's deploy queue under this run's freeze .*pid 780/)
+    }
+    // The run id may also come from the caller.
+    expect(judgeMacGate(parseGate(gateFor(`${PROD}\n${DEPLOY_ROWS}\n${GATE_JOB(800)}`, 801, OURS, '/private/tmp/wrb-none')), { run: 'abc123' }).verdict).toBe('go')
+  })
+  it('red: another run\'s freeze, a deploy under way, an ended freeze, no runner part, or no run root is still a wait', () => {
+    for (const line of [OURS.replace('abc123', 'ffff00'), BUILT.replace('abc123', 'abc1234'), '2026-12-06T01:42:00Z deploying 916452676a', '2026-12-06T01:43:00Z deployed 916452676a (production serves 916452676a)', '2026-12-06T01:44:00Z the freeze ended: production stops now', '', undefined]) {
+      expect(judge(line).verdict, String(line)).toBe('wait')
+      expect(judge(line).wait.join('\n')).toMatch(/a deploy of the Mac's production is under way: pid 780/)
+    }
+    expect(judge(OURS, '/private/tmp/wrb-none').verdict).toBe('wait')
+    expect(judge(OURS, null).verdict).toBe('wait')
+  })
+  it('a production-shaped change is untouched: the freeze line never hides a busy machine or another run', () => {
+    expect(judgeMacGate(parseGate(gateText({ ps: `${PROD}\n${DEPLOY_ROWS}\n${row(320, 1, 'bun run test:quick')}\n${GATE_JOB(800)}`, self: 801, root: ROOT, runner: OURS }))).verdict).toBe('wait')
+  })
+  const before = (runner?: string) => gateFor(`${PROD}\n${DEPLOY_ROWS}\n${GATE_JOB(800)}`, 801, runner)
+  const after = (runner?: string, extra = '') => gateFor(`${PROD}\n${DEPLOY_ROWS}${extra}\n${GATE_JOB(900)}`, 901, runner)
+  const NEW_LAND = `\n${row(785, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 0123456789 trunk', 'Thu Dec  5 21:20:00 2026')}`
+  it('evidence: a deploy-landed row in the re-read S1 and in post, both with this run\'s freeze line, passes the production check (logged only)', () => {
+    const c = judgeMacEvidence(files(before(OURS), after(BUILT)))
+    expect(c.find((x) => /production processes are the same/.test(x.name))).toMatchObject({ ok: true })
+    expect(c.find((x) => /gate of this run said go/.test(x.name))).toMatchObject({ ok: true })
+    // A land that came during the run and waits in the queue at post (post's line is our freeze's) is the same.
+    expect(production(before(OURS), after(OURS, NEW_LAND)).ok).toBe(true)
+  })
+  it('red: a "deploying" or "deployed" runner line in either snapshot, another run\'s freeze, or no runner line keeps it a change', () => {
+    expect(production(before(OURS), after('2026-12-06T01:50:00Z deploying 916452676a')).ok).toBe(false)
+    expect(production(before('2026-12-06T01:30:00Z deploying 916452676a'), after(OURS)).ok).toBe(false)
+    expect(production(before(OURS), after('2026-12-06T01:50:00Z deployed 916452676a (production serves 916452676a)')).ok).toBe(false)
+    expect(production(before(OURS.replace('abc123', 'ffff00')), after(OURS.replace('abc123', 'ffff00'))).ok).toBe(false)
+    expect(production(before(), after()).ok).toBe(false)
+    // A new land in post when only the before held: post's own line did not say it waits.
+    expect(production(before(OURS), after('2026-12-06T01:50:00Z runner 4242 done: nothing waits', NEW_LAND)).ok).toBe(false)
+  })
+  it('red: the production replaced while the deploy waited is still a change, freeze line or not', () => {
+    const replaced = PROD.replace(row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'), row(95, 1, '/var/folders/xx/T/stage2/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  5 21:01:00 2026'))
+    expect(production(before(OURS), gateFor(`${replaced}\n${DEPLOY_ROWS}\n${GATE_JOB(900)}`, 901, OURS)).ok).toBe(false)
+  })
+  it('the driver\'s watcher: with the gate held, a queued deploy row in a later snapshot is logged only; a replaced server still is not', () => {
+    const ctx = { home: '/Users/sam', uid: '501' }
+    const b = snapOf(`${PROD}\n${DEPLOY_ROWS}`)
+    expect(productionVerdict(b, [snapOf(`${PROD}\n${DEPLOY_ROWS}${NEW_LAND}`)], null, ctx, false, { before: true, later: true }).kind).toBe('same')
+    expect(productionVerdict(b, [snapOf(`${PROD}\n${DEPLOY_ROWS}${NEW_LAND}`)], null, ctx, false).kind).toBe('abort')
+    const noServer = PROD.replace(row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'), '')
+    expect(productionVerdict(b, [snapOf(`${noServer}\n${DEPLOY_ROWS}`)], null, ctx, false, { before: true, later: true }).kind).toBe('abort')
+  })
+})
+
 describe('the Mac\'s classes are the Mac judge\'s only: every other mode judges as before (review r1 finding 4)', () => {
   // real/snapshot.sh's lines on a Linux machine: `<pid> <tick> <parents> <program> <kind> <command>`, the production daemon 200 under its boot 100.
   const V = '/home/u/.open-walnut/daemon/versions/aaa'

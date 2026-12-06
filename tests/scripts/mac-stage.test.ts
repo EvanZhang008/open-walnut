@@ -5,10 +5,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
-import { judgeHostExecAnswer } from '../../scripts/leader-switch/mac-judge.js'
+import { judgeHostExecAnswer, parseGate } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
 const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [30000, 65535], fixed: [30000, 32767], decoyPort: 31000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut' }
@@ -60,7 +61,9 @@ describe('the sheet', () => {
     // a wait there follows the same 30 minutes as the runner's line, then F2 and no run.
     expect(sheet).toMatch(/with the freeze live and the runner's line one of the three, read S1 again \(always:/)
     expect(sheet).toMatch(/save it over \S+\/preflight\.txt/)
-    expect(sheet).toMatch(/Go on only if it says go\. A wait \(a deploy of the Mac's production under way, a busy machine\) is the same wait/)
+    expect(sheet).toMatch(/Go on only if it says go\. A deploy process that only waits in the queue under this run's freeze \(the gate's runner\s+line is one of the two freeze lines above\) is a note there, not a wait\. A wait \(a deploy of the Mac's production under way, a busy machine\) is the same wait/)
+    // The first S1 (no freeze yet) waits on every queued deploy; it may go to F1 when those are its only waits, never on any other wait.
+    expect(sheet).toMatch(/F1  only after S1 says go, or its only wait reasons are deploy processes \(every wait line starts "a deploy of the Mac's production\s+is under way: pid"; any other wait or a refuse stops here\)/)
     expect(sheet).toMatch(/the same 30 minutes from the first F1 start apply[^;]*; when it is still not go by then,\s+or says refuse, run F2, do not run this time, and report to\s+the lead/)
     // A deploy that never ends must not drag the run past Evan's window: the wait has a cap, then F2 and no run.
     expect(sheet).toMatch(/Wait 30 minutes at most: when the\s+line is still none of the three by then, run F2, do not run this time, and report to\s+the lead/)
@@ -120,6 +123,19 @@ describe('the shell files', () => {
     expect(t).not.toMatch(/(^|[\s'"`;&|()<>/=])security(?=$|[\s'"`;&|()<>])/)
     expect(t).not.toMatch(/osascript|administrator privileges|\b(say|afplay)\b/)
     expect(t).not.toMatch(/find ~|du -|grep -r|Desktop|Documents|Downloads|\/Volumes/)
+  })
+  it('gate.sh prints its run root and the deploy queue runner\'s last line, read only (nothing when the log is missing)', () => {
+    const lines = fs.readFileSync(path.join(MAC, 'gate.sh'), 'utf8').split('\n').filter((l) => /^sec (root|runner);/.test(l))
+    expect(lines).toHaveLength(2)
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-runner-'))
+    try {
+      const run = () => spawnSync('sh', ['-c', `sec() { printf '@@ %s\\n' "$1"; }\n${lines.join('\n')}`], { env: { PATH: process.env.PATH, HOME: home, ROOT: '/private/tmp/wrb-abc123' }, encoding: 'utf8' }).stdout
+      const parse = (out: string) => parseGate(out)
+      expect(parse(run())).toMatchObject({ root: '/private/tmp/wrb-abc123', runner: '' })
+      fs.mkdirSync(path.join(home, '.local/state/open-walnut/deploy-queue'), { recursive: true })
+      fs.writeFileSync(path.join(home, '.local/state/open-walnut/deploy-queue/runner.log'), '2026-12-06T01:39:00Z deploying 1\n2026-12-06T01:40:00Z deploys are frozen (leader-switch drill abc123): the deploy waits until 02:00Z\n')
+      expect(parse(run()).runner).toBe('2026-12-06T01:40:00Z deploys are frozen (leader-switch drill abc123): the deploy waits until 02:00Z')
+    } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
   it('written-since.sh walks no guarded folder and never the whole home', () => {
     const t = fs.readFileSync(path.join(MAC, 'written-since.sh'), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')

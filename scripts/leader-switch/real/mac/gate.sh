@@ -54,6 +54,10 @@ sec home; (cd "$HOME" && pwd -P)
 sec user; id -un
 sec uid; id -u
 sec root_exists; if [ -e "$ROOT" ]; then echo yes; else echo no; fi
+# The run root (its run id names this run's freeze) and the deploy queue runner's last line: a deploy that only waits under this
+# run's freeze (F1) is no wait (mac-judge.ts heldByRunFreeze). Read only; nothing printed when the file is missing.
+sec root; echo "$ROOT"
+sec runner; tail -1 "$HOME/.local/state/open-walnut/deploy-queue/runner.log" 2>/dev/null
 # The gate's own shell: the judge leaves it, its parents (the host_exec job) and its children (this ps) out of "another run".
 sec self; echo $$
 sec now_ms; perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'

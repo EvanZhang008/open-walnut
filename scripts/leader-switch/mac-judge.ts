@@ -48,6 +48,10 @@ export interface GateFacts {
   selfPid: number | null
   /** The Mac's ephemeral port range (`net.inet.ip.portrange.first` and `.last`), or null in an output from before it was read. */
   ephemeral: [number, number] | null
+  /** The run root the gate was given (`ROOT`, /private/tmp/wrb-<run>), or null in an output from before it was printed. */
+  root: string | null
+  /** The last line of the Mac's deploy-queue runner.log ('' when the file is missing or empty), or null in an output from before it was read. */
+  runner: string | null
 }
 
 const num = (s: string | undefined, d = NaN) => { const n = Number((s ?? '').trim()); return Number.isFinite(n) ? n : d }
@@ -77,6 +81,8 @@ export function parseGate(raw: string): GateFacts {
     pwLease: g('pwlease').split('\n').map((l) => l.trim()).filter(Boolean), simLock: g('simlock').trim(), ssh,
     psUnread: g('ps').split('\n').filter((l) => l.trim() && parsePsRows(l).length === 0),
     selfPid: Number.isInteger(num(g('self'))) && num(g('self')) > 1 ? num(g('self')) : null,
+    root: s.has('root') ? g('root').split('\n')[0]!.trim() : null,
+    runner: s.has('runner') ? (g('runner').split('\n').pop() ?? '').trim() : null,
     ephemeral: (() => { const [lo, hi] = g('ephemeral').split(/\s+/).map(Number); return Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo! && hi! <= 65535 ? [lo!, hi!] as [number, number] : null })(),
   }
 }
@@ -87,10 +93,32 @@ const parsePsRows = parsePs
 /** Processes that are somebody's own test run or build on a Mac (the iOS line runs on Evan's Mac every day): the rehearsal waits for them. */
 const BUSY_RE = /\b(xcodebuild|maestro|vitest|swift-build|swiftc|run-ui-tests|ios-fleet-test)\b|simctl (boot|install|launch|spawn)|playwright (test|install)|bun (run )?test|walnut-pw|--ephemeral/
 
+/** The run id of a run root (/private/tmp/wrb-<run>); null for the placeholder root of a first gate (wrb-none) or anything else. */
+export function runOfRoot(root: string | null): string | null {
+  const m = /^\/private\/tmp\/wrb-([A-Za-z0-9]+)$/.exec(root ?? '')
+  return m && m[1] !== 'none' ? m[1]! : null
+}
+
+/**
+ * Whether the runner's last line (scripts/lib/deploy-queue.sh's own dq_log lines, with their UTC stamp) says a deploy waits on THIS
+ * run's freeze (F1: deploy-freeze.sh start 45 "leader-switch drill <run>") before it touches production: one of exactly two lines,
+ *   deploys are frozen (leader-switch drill <run>): the deploy waits until ...
+ *   the deploy's build is ready; it waits for a freeze (leader-switch drill <run>) to end at ...
+ * Any other line (another run's freeze, "deploying", "deployed", "the freeze ended", none) is not.
+ */
+export function heldByRunFreeze(runner: string | null, run: string | null): boolean {
+  if (!runner || !run || !/^[A-Za-z0-9]+$/.test(run)) return false
+  const why = `\\(leader-switch drill ${run}\\)`
+  return new RegExp(`^(?:\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z )?(?:deploys are frozen ${why}: the deploy waits until |the deploy's build is ready; it waits for a freeze ${why} to end at )`).test(runner.trim())
+}
+
+/** A runner line that says a deploy is stopping or has replaced production ("deploying <sha>", "deployed <sha> ..."). */
+export const runnerDeploying = (runner: string | null): boolean => /^(?:\S+Z )?deploy(?:ing|ed) /.test((runner ?? '').trim())
+
 export interface GateVerdict { verdict: 'go' | 'wait' | 'refuse'; refuse: string[]; wait: string[]; notes: string[] }
 
 /** The limits of rehearsal (b) on a Mac: refused below them, WAIT while someone else's run or a busy machine is there. */
-export function judgeMacGate(f: GateFacts, o: { ownPids?: number[] } = {}): GateVerdict {
+export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string } = {}): GateVerdict {
   const refuse: string[] = []
   const wait: string[] = []
   const notes: string[] = []
@@ -121,7 +149,10 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[] } = {}): Gate
   for (const r of busy) wait.push(`another run is going: pid ${r.pid} ${r.cmd.slice(0, 80)}`)
   // A deploy of the Mac's production under way at the gate (the deploy tool's own processes, the same classifier the production verdict uses) is
   // not a state to start from: the production verdict would see it as a deploy during the run. The operator reads S1 again when it ends.
-  for (const d of deployUnderWay(f)) wait.push(`a deploy of the Mac's production is under way: pid ${d.pid} ${d.cmd.slice(0, 100)}; read S1 again when it ends`)
+  // A deploy that only waits in the queue under this run's own freeze (the runner's last line says so) cannot touch production: a note.
+  const queued = heldByRunFreeze(f.runner, o.run ?? runOfRoot(f.root))
+  for (const d of deployUnderWay(f)) if (queued) notes.push(`a deploy waits in the Mac's deploy queue under this run's freeze (runner: ${f.runner!.slice(0, 160)}): pid ${d.pid} ${d.cmd.slice(0, 100)}`)
+  else wait.push(`a deploy of the Mac's production is under way: pid ${d.pid} ${d.cmd.slice(0, 100)}; read S1 again when it ends`)
   if (f.sshAgentKeys === 0) notes.push('no key in the ssh agent: the master relies on the config\'s own identity or a sign-in certificate of its own; BatchMode fails if neither works')
   return { verdict: refuse.length ? 'refuse' : wait.length ? 'wait' : 'go', refuse, wait, notes }
 }
@@ -313,16 +344,31 @@ export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: str
  * Mac deploy's shape: cleanup first, stop, report; the run proves nothing and is not run again), or `abort` (anything else:
  * cleanup, stop, tell the lead). Without a shape every change is an abort. The difference is only what is reported.
  */
-export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false): ProductionVerdict {
+/**
+ * Which snapshots' deploy-class processes only wait in the deploy queue under this run's freeze (their gate's runner line says so:
+ * heldByRunFreeze): `before` and `last` excuse the processes they hold (by pid and start, in every snapshot); `later` every one in a
+ * later snapshot (the driver's watcher, whose snapshots carry no runner line: the post's line judges them at the end).
+ */
+export interface FreezeHeld { before?: boolean; last?: boolean; later?: boolean }
+
+export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false, held: FreezeHeld = {}): ProductionVerdict {
   const last = later[later.length - 1] ?? before
-  const d = macDiff(before, last)
+  const pidTick = (l: string) => l.split(' ').slice(0, 2).join(' ')
+  const queued = new Set([...(held.before ? deployLines(before) : []), ...(held.last ? deployLines(last) : []), ...(held.later ? later.flatMap(deployLines) : [])].map(pidTick))
+  // A diff line `<sign> <pid> <tick> [deploy, ABORT] ...` of a queued deploy process is logged only.
+  const isQueued = (l: string) => / \[deploy, ABORT\] /.test(l) && queued.has(l.split(' ').slice(1, 3).join(' '))
+  const asQueued = (l: string) => l.replace(' [deploy, ABORT] ', ' [deploy, logged only: it waits under this run\'s freeze] ')
+  const diff = (s: string) => { const x = macDiff(before, s); return { lines: x.lines.map((l) => (isQueued(l) ? asQueued(l) : l)), abort: x.abort.filter((l) => !isQueued(l)) } }
+  const d = diff(last)
   // A change seen in any snapshot counts, even when the processes came back by the last one (a deploy that already ended).
-  const everChanged = later.some((s) => macDiff(before, s).abort.length > 0)
+  const everChanged = later.some((s) => diff(s).abort.length > 0)
   // A deploy of the Mac's production under way in any snapshot, the gate's included (one still building at the end changed
-  // nothing yet, but the freeze did not hold): never `same`.
-  const deploying = [...new Set([before, ...later].flatMap(deployLines))]
-  if (!d.abort.length && !everChanged && !deploying.length) return { kind: 'same', lines: d.lines, why: [] }
-  const lines = [...d.lines, ...deploying.map((l) => `deploy under way: ${l}`)]
+  // nothing yet, but the freeze did not hold): never `same`, unless it only waits under this run's freeze.
+  const all = [...new Set([before, ...later].flatMap(deployLines))]
+  const deploying = all.filter((l) => !queued.has(pidTick(l)))
+  const waiting = all.filter((l) => queued.has(pidTick(l))).map((l) => `deploy waits under this run's freeze (logged only): ${l}`)
+  if (!d.abort.length && !everChanged && !deploying.length) return { kind: 'same', lines: [...d.lines, ...waiting], why: [] }
+  const lines = [...d.lines, ...waiting, ...deploying.map((l) => `deploy under way: ${l}`)]
   if (!shape) return { kind: 'abort', lines, why: ['no production-deploy shape was given, so every change of a production process is an abort', ...(deploying.length ? ['the Mac\'s deploy tool ran a deploy during the run'] : [])] }
   const j = judgeDeploy(before, later, shape, ctx, final)
   return j.shape ? { kind: 'void', lines, why: [] } : { kind: 'abort', lines, why: j.why }

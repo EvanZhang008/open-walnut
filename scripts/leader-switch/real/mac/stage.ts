@@ -69,7 +69,9 @@ The only things Evan does: says go, taps Allow once, and renews his own sign-in 
 S1  (its own step: read only, nothing is written on the Mac, one BatchMode ssh to ${i.cd} checks the way S3 goes; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
     then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt ...
-F1  only after S1 says go and the deploy freeze is live (the lead says so): hold the Mac's deploy queue for the run (inline):
+F1  only after S1 says go, or its only wait reasons are deploy processes (every wait line starts "a deploy of the Mac's production
+    is under way: pid"; any other wait or a refuse stops here), and the deploy freeze is live (the lead says so): hold the Mac's
+    deploy queue for the run (inline):
     cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ${i.run}" && bash scripts/deploy-freeze.sh status && { tail -1 ${shq(`${i.home}/.local/state/open-walnut/deploy-queue/runner.log`)} 2>/dev/null || echo "runner.log missing"; }
     The status must say "frozen until ... (leader-switch drill ${i.run})"; anything else stops here (nothing of the run is made yet).
     The runner's last line (deploy-queue.sh's own dq_log lines) goes on only when no deploy is under way, that is when it is one of:
@@ -82,7 +84,8 @@ F1  only after S1 says go and the deploy freeze is live (the lead says so): hold
     the lead (a new time is made with Evan).
     Then, with the freeze live and the runner's line one of the three, read S1 again (always: a deploy under way at the first S1 is a wait there,
     and production's "before" may have changed since): run the gate again and save it over ${i.evidence}/preflight.txt (the "before" the run is
-    judged against). Go on only if it says go. A wait (a deploy of the Mac's production under way, a busy machine) is the same wait: keep the
+    judged against). Go on only if it says go. A deploy process that only waits in the queue under this run's freeze (the gate's runner
+    line is one of the two freeze lines above) is a note there, not a wait. A wait (a deploy of the Mac's production under way, a busy machine) is the same wait: keep the
     freeze, read S1 again each minute, and the same 30 minutes from the first F1 start apply (not 30 more); when it is still not go by then,
     or says refuse, run F2, do not run this time, and report to the lead.
     No line ("runner.log missing", or nothing printed: the file is empty): stop, run F2, report to the lead.

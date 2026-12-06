@@ -16,6 +16,10 @@ export interface GateSpec {
   ephemeral?: string | null
   /** The gate's own shell pid (`$$`); absent leaves the part out (a gate from before it). */
   self?: number
+  /** The run root the gate was given (`ROOT`); absent leaves the part out (a gate from before it). */
+  root?: string
+  /** The last line of the Mac's deploy-queue runner.log; absent leaves the part out (a gate from before it). */
+  runner?: string
 }
 
 export const PS_PROD = [
@@ -49,6 +53,8 @@ export function gateText(g: GateSpec = {}): string {
     '@@ user', 'sam',
     '@@ uid', String(g.uid ?? 501),
     '@@ root_exists', g.rootExists ? 'yes' : 'no',
+    ...(g.root === undefined ? [] : ['@@ root', g.root]),
+    ...(g.runner === undefined ? [] : ['@@ runner', g.runner]),
     '@@ now_ms', '1796391230591',
     ...(g.self === undefined ? [] : ['@@ self', String(g.self)]),
     ...(g.ephemeral === null ? [] : ['@@ ephemeral', g.ephemeral ?? '49152\n65535']),

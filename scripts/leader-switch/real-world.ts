@@ -39,7 +39,7 @@ import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, pr
 import type { Readable } from 'node:stream'
 import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
-import { dialogShaped, gateJobPids, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
+import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
 const script = (name: string) => fs.readFileSync(path.join(REAL, name), 'utf8')
@@ -280,6 +280,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   }
 
   // 2. Its production processes before.
+  const gateHeld = gate !== null && !runnerDeploying(gate.runner) && heldByRunFreeze(gate.runner, runOfRoot(gate.root))
   const before = gate
     ? { code: 0, out: snapshotFromRows(gate.rows, { uid: gate.uid, selfPid: -1, paths: gate.paths, ownPids: gateJobPids(gate) }), err: '' }
     : await must(t.sh(scr('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }), 'snapshot there')
@@ -484,7 +485,9 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         if (now.code !== 0 || stopped) return
         later.push(now.out)
         // A Mac: a deploy of its production has a known shape (VOID, rerun); the session CLIs of the person's own work are logged, never a change.
-        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }) : null
+        // A deploy process that only waits in the Mac's queue under this run's freeze (the gate's runner line said so) is logged only here;
+        // the production's own processes still count, and the post's runner line judges the queued deploys at the end (mac-evidence.ts).
+        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: true } : {}) : null
         const d = mac ? { lines: mac.lines, abort: mac.kind === 'same' ? [] : mac.lines } : compareSnapshots(before.out, now.out)
         if (d.lines.length) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${d.lines.join('\n')}\n`)
         if (d.abort.length) {
