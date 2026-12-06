@@ -17,8 +17,12 @@ final class OrgThreadSameWordsTests: XCTestCase {
         let now = try XCTUnwrap(WalnutTask.parseISO(try XCTUnwrap(root["now"] as? String)))
         let list = try XCTUnwrap(root["cases"] as? [[String: Any]]).map { c -> (String, OrgThread, Expected) in
             var t = c["thread"] as! [String: Any]
-            // The invented first posts name no source; the phone's copy needs one.
+            // The invented first posts name no source and their choices no id (the server's always
+            // carry both, `AskOption` in src/core/user-status.ts); the phone's copy needs them.
             if var o = t["opener"] as? [String: Any], o["from"] == nil { o["from"] = "node"; t["opener"] = o }
+            if let opts = t["options"] as? [[String: Any]] {
+                t["options"] = opts.enumerated().map { i, o in o["id"] == nil ? o.merging(["id": "opt-\(i)"]) { a, _ in a } : o }
+            }
             let thread = try JSONDecoder().decode(OrgThread.self, from: JSONSerialization.data(withJSONObject: t))
             let expected = try JSONDecoder().decode(Expected.self, from: JSONSerialization.data(withJSONObject: c["expected"]!))
             return (c["name"] as! String, thread, expected)

@@ -242,6 +242,24 @@ final class ThreadCardBoxesUITests: XCTestCase {
         add(attachment)
     }
 
+    /// The app at one moment while a grey box stands: the tree, the card `id` and the grey box, all
+    /// from one snapshot (OneMoment.swift). The grey box is a box's, inside the card; with
+    /// `cardLabel`, the whole card's, found by its label anywhere. Fails with `gone` when it has left.
+    private func standing(_ app: XCUIApplication, _ id: String, cardLabel: String? = nil,
+                          _ gone: String = "the grey box left at once",
+                          file: StaticString = #filePath, line: UInt = #line)
+        throws -> (root: XCUIElementSnapshot, card: XCUIElementSnapshot?, ghost: XCUIElementSnapshot) {
+        let root = try app.snapshot()
+        let card = root.first(id: "org.thread.\(id)")
+        let ghost: XCUIElementSnapshot?
+        if let cardLabel {
+            ghost = root.allNodes.first { $0.identifier == "org.thread.leaving" && $0.label.hasPrefix(cardLabel) && !$0.frame.isEmpty }
+        } else {
+            ghost = card?.first(id: "org.thread.leaving")
+        }
+        return (root, card, try XCTUnwrap(ghost, gone, file: file, line: line))
+    }
+
     private func poll(_ seconds: TimeInterval, _ ok: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
@@ -301,12 +319,21 @@ final class ThreadCardBoxesUITests: XCTestCase {
         let ghost = inside(pair, "org.thread.leaving").firstMatch
         XCTAssertTrue(poll(1.5) { ghost.exists }, "no grey box where the answer was")
         let seen = Date()
-        XCTAssertEqual(ghost.label, "Acknowledged")
-        XCTAssertFalse(inside(pair, "org.thread.boxes.earlier").firstMatch.exists, "the Earlier row came up under the grey box")
-        XCTAssertEqual(pair.frame.height, cardBefore.height, accuracy: 1, "the card changed its height while the grey box stood")
+        // The grey box leaves on its own clock, so what must hold while it stands is read from ONE
+        // snapshot that holds it (`standing`): a frame read in a query of its own on a slow runner (each
+        // query half a second) came after the box had gone and the card had closed up (CI run
+        // 47677519449: the card below read 96 pt higher, the height of the box that had just left).
+        let now = try standing(app, Self.pairID)
+        XCTAssertEqual(now.ghost.label, "Acknowledged")
+        XCTAssertNil(now.card?.first(id: "org.thread.boxes.earlier"), "the Earlier row came up under the grey box")
+        XCTAssertEqual(now.card?.frame.height ?? -1, cardBefore.height, accuracy: 1, "the card changed its height while the grey box stood")
+        XCTAssertEqual(now.root.first(id: "org.thread.\(Self.updateID)")?.frame.minY ?? -1, below.minY, accuracy: 1,
+                       "a card below moved while the grey box stood")
         Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped)))
-        XCTAssertTrue(ghost.exists, "the grey box left before about three seconds")
-        XCTAssertEqual(upd.frame.minY, below.minY, accuracy: 1, "a card below moved while the grey box stood")
+        let later = try standing(app, Self.pairID, "the grey box left before about three seconds")
+        XCTAssertEqual(later.card?.frame.height ?? -1, cardBefore.height, accuracy: 1, "the card changed its height while the grey box stood")
+        XCTAssertEqual(later.root.first(id: "org.thread.\(Self.updateID)")?.frame.minY ?? -1, below.minY, accuracy: 1,
+                       "a card below moved while the grey box stood")
         XCTAssertTrue(poll(2.5) { !ghost.exists }, "the grey box stood much longer than about three seconds")
         print("[evidence] box grey box stood \(Int(Date().timeIntervalSince(seen) * 1000)) ms after it was first seen")
         shot(app, "4-box-grey-gone")
@@ -328,8 +355,11 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertTrue(poll(1.5) { cardGhost.exists }, "the card did not turn into the grey box")
         let seen2 = Date()
         Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped2)))
-        XCTAssertTrue(cardGhost.exists, "the card's grey box left before about three seconds")
-        XCTAssertEqual(upd.frame.minY, under.minY, accuracy: 1, "a card below moved while the card's grey box stood")
+        // As above: the card below, read in the one snapshot that still holds the card's grey box.
+        let held = try standing(app, Self.pairID, cardLabel: "Acknowledged \u{00B7} Rental plan",
+                                "the card's grey box left before about three seconds")
+        XCTAssertEqual(held.root.first(id: "org.thread.\(Self.updateID)")?.frame.minY ?? -1, under.minY, accuracy: 1,
+                       "a card below moved while the card's grey box stood")
         shot(app, "6-card-grey")
         XCTAssertTrue(poll(3) { !cardGhost.exists }, "the card's grey box stood much longer than about three seconds")
         XCTAssertTrue(poll(3) { !pair.exists }, "the acknowledged card is still on the list")

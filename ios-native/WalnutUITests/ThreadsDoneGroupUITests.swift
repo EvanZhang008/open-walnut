@@ -217,7 +217,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         XCTAssertEqual(items, zip(Self.pairQuestions, Self.pairAnswerAts).map { ["id": $0, "at": $1] })
     }
 
-    /// Every group folds under its head (2026-12-06, the user: "每一个都要可以 collapse"): To review
+    /// Every group folds under its head (2026-12-06, the user: every group must collapse): To review
     /// starts open; a tap folds it, its cards go and its head carries the one unread dot (its name
     /// says "unread") while a card inside has news for him; the choice is kept over a relaunch; a
     /// tap opens it again. The Done fold below starts folded.
