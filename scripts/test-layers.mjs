@@ -134,7 +134,13 @@ export function isScanTest(file, text) {
 // The repo paths a scan test names: its quoted path literals and the quoted pieces of one join().
 const TOP_DIR = /^(?:src|web|tests|scripts|ios-native|docs|\.github|\.husky|packages|desktop|plugins|examples|infra|site)(?:\/|$)/
 const tidy = (p) => p.replace(/^(?:\.\.?\/)+/, '').replace(/\/+$/, '')
+// `git ls-files` with flags only (an argv array or a command string): it lists the whole tree, so
+// the test reads every file whatever paths it names (2026-12-06: the wall-clock ratchet listed
+// every test with `['ls-files', '-z']` but named only its own path, so a land changing a test
+// elsewhere skipped it and main turned red).
+const WHOLE_TREE_LIST = /\[\s*['"]ls-files['"](?:\s*,\s*['"]-[^'"]*['"])*\s*\]|\bgit ls-files(?:\s+-{1,2}[\w=-]+)*\s*['"`]/
 export function scanPaths(text) {
+  if (WHOLE_TREE_LIST.test(text)) return []
   const out = new Set()
   for (const m of text.matchAll(/['"`]((?:\.\.?\/)*[\w.@-][\w.@/-]*)['"`]/g)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
   for (const m of text.matchAll(/join\(([^()]*)\)/g)) {

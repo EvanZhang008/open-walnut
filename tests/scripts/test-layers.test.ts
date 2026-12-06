@@ -3,6 +3,7 @@
  * the land layer reads (scripts/lib/import-graph.mjs).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -167,6 +168,27 @@ describe("the local layer's scan tests: the ones the change reaches", () => {
     const got = layers.scanPaths(text)
     for (const p of ['docs/a.md', 'src/core', 'web/src/components']) expect(got).toContain(p)
     expect(got).not.toContain('not/a/path')
+  })
+
+  it('a scan test that lists the whole tree with git ls-files names no path, whatever literals it holds, so it is broad', () => {
+    // 2026-12-06: tests/core/wall-clock-bound-ratchet.test.ts lists every test with ['ls-files', '-z']
+    // and names only its own path (its SELF); read as that one path, a land changing another test skipped it.
+    const ratchet = "const SELF = 'tests/core/wall-clock-bound-ratchet.test.ts'\nexecFileSync('git', ['ls-files', '-z'], { cwd: ROOT })"
+    expect(layers.scanPaths(ratchet)).toEqual([])
+    expect(layers.scanReach(['tests/scripts/org-faults-watch.test.ts'], layers.scanPaths(ratchet))).toBe('broad')
+    expect(layers.scanPaths("execSync(`git ls-files -z --cached`, { cwd: ROOT }); readFileSync('src/a.ts')")).toEqual([])
+    // A pathspec keeps the scope: the listed paths are what it reads.
+    expect(layers.scanPaths("execFileSync('git', ['ls-files', '-z', 'src/core'])")).toContain('src/core')
+    expect(layers.scanPaths("execSync('git ls-files src/core'); readFileSync('src/core/a.ts')")).toContain('src/core/a.ts')
+  })
+
+  it('every scan test of the tree that lists the whole tree with git ls-files is broad (class guard)', () => {
+    const REPO = path.resolve(__dirname, '../..')
+    const files = execFileSync('git', ['ls-files', '-z', '--', 'tests'], { cwd: REPO, encoding: 'utf8' }).split('\0').filter((f) => /\.(test|spec)\.[mc]?[jt]sx?$/.test(f))
+    const whole = files.filter((f) => { const t = fs.readFileSync(path.join(REPO, f), 'utf8'); return layers.isScanTest(f, t) && /\[\s*['"]ls-files['"]\s*,\s*['"]-z['"]\s*\]/.test(t) })
+    expect(whole).toContain('tests/core/wall-clock-bound-ratchet.test.ts')
+    const far = ['examples/nothing-reads-this.md']
+    expect(whole.filter((f) => layers.scanReach(far, layers.scanPaths(fs.readFileSync(path.join(REPO, f), 'utf8'))) !== 'broad')).toEqual([])
   })
 
   it('a test naming the file or a directory below the top is near; a whole top directory or no path is broad; elsewhere is none', () => {
