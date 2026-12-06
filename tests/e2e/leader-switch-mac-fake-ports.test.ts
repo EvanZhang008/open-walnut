@@ -20,6 +20,7 @@ import { describe, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
+import { standInKnownMissing, standInSkipTitle, standInSupport } from '../helpers/fake-mac-stand-in.js'
 import { longest, macRunSockets } from '../../scripts/leader-switch/socket-room.js'
 import { planSockets } from '../../scripts/leader-switch/mac-dial.js'
 
@@ -27,6 +28,13 @@ const REPO = path.resolve(import.meta.dirname, '../..')
 
 describe('the fake Mac run: every port handed to the Mac is the plan\'s', () => {
   it('opens each tunnel, A\'s and B\'s servers and every listener inside the plan\'s range', async ({ expect, skip }) => {
+    // The fake Mac runs its agent under the sandbox stand-in (fake-mac-sandbox.ts): where it cannot, the run itself fails at its S5
+    // with the reason; this says it first, and skips (named) only where that is known (tests/helpers/fake-mac-stand-in.ts).
+    const support = standInSupport()
+    if (!support.ok) {
+      if (standInKnownMissing()) { console.warn(standInSkipTitle(support.why)); skip(standInSkipTitle(support.why)) }
+      throw new Error(`the fake Mac needs its sandbox stand-in: ${support.why}`)
+    }
     // A short folder (6 letters under /tmp) for the fake Mac and the evidence; the work dir is the driver's own pick.
     const base = fs.mkdtempSync('/tmp/')
     let work: string | null = null

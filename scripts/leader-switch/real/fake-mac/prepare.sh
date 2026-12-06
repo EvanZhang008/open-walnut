@@ -15,6 +15,10 @@ case "$R" in /*/*) ;; *) echo "prepare: refusing root '$R'"; exit 2 ;; esac
 case "$K" in /*/*) ;; *) echo "prepare: refusing kernel dir '$K'"; exit 2 ;; esac
 case "$R$K" in *"'"*|*'"'*|*'\'*) echo "prepare: refusing a path with a quote or backslash"; exit 2 ;; esac
 [ -x "$R/bin/bun" ] || { echo "prepare: no $R/bin/bun (staging comes first)"; exit 2; }
+# The stand-in needs unprivileged user and mount namespaces, and python3 for its second one. A computer without them (a walnut-dev
+# run container: docker's seccomp refuses unshare) is named here, so the fake Mac fails with the reason, never runs unsandboxed.
+if ! why=$(unshare -r -m /bin/true 2>&1); then echo "prepare: FAIL this computer has no unprivileged user and mount namespaces (unshare -r -m: ${why:-refused}): the fake Mac's sandbox stand-in cannot run here; run the fake Mac where it can (the clouddev host), not in a walnut-dev run container"; exit 3; fi
+[ -x /usr/bin/python3 ] || { echo "prepare: FAIL no /usr/bin/python3 (the sandbox stand-in's second user namespace)"; exit 3; }
 DIR=$(cd "$(dirname "$0")" && pwd -P)
 fail=0
 ok() { echo "selftest: PASS $1"; }

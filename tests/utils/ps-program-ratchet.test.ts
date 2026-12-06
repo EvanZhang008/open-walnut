@@ -54,6 +54,23 @@ describe('no exec of a macOS setuid program by its absolute path outside src/uti
     }
     expect(found).toEqual([])
   })
+  it('runs no ps from a shell line with a PATH pinned to the system folders (`PATH=/bin:/usr/bin ps`)', () => {
+    const found: string[] = []
+    for (const f of all) {
+      fs.readFileSync(path.join(REPO, f), 'utf8').split('\n').forEach((l, i) => { if (/PATH=\/[^\s'"`]*\s+(?:exec\s+)?ps\s/.test(l)) found.push(`${f}:${i + 1}`) })
+    }
+    expect(found).toEqual([])
+  })
+  it('runs no bare ps in a file that pins a PATH to the system folders in an env of its own (a constant, a base env)', () => {
+    // Each file kept, with why its pinned PATH never reaches one of its bare `ps` runs in the rehearsal's daemon or server.
+    const KEPT: Record<string, string> = {}
+    const found: string[] = []
+    for (const f of all) {
+      const text = code(fs.readFileSync(path.join(REPO, f), 'utf8'))
+      if (/['"]ps['"]\s*,/.test(text) && /PATH:\s*['"`]\/[^'"`]*['"`]/.test(text) && !(f in KEPT)) found.push(f)
+    }
+    expect(found).toEqual([])
+  })
   it('runs no bare ps with a PATH pinned to the system folders (that PATH finds the setuid /bin/ps)', () => {
     const found: string[] = []
     for (const f of all) {

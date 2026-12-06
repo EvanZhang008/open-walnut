@@ -74,7 +74,19 @@ export interface ProcProvider {
    * processes alone: under the Mac's sandbox, an lsof over every process is refused the metadata of other processes' open files).
    */
   listeners(pids?: number[]): Array<{ pid: number; addr: string }>
+  /** One process's start key, read for that pid alone (`ps -o lstart= -p <pid>`); null when it is gone. */
+  start?(pid: number): number | null
 }
+
+/** The start second of an lstart text (`Thu Dec  4 13:33:50 2026`, LC_ALL=C), in this process's time zone; null when it is not one. */
+const lstartSecond = (t: string): number | null => { const ms = Date.parse(t.trim().replace(/\s+/g, ' ')); return Number.isFinite(ms) && t.trim() ? Math.floor(ms / 1000) : null }
+
+/**
+ * lsof by its path: macOS keeps it in /usr/sbin; a Linux standing in for the Mac (the fake Mac: Debian and Ubuntu put it in /usr/bin)
+ * has it in one of the system folders, else it is looked up on PATH.
+ */
+export const lsofProgram = (exists: (p: string) => boolean = fs.existsSync): string =>
+  process.platform === 'darwin' ? '/usr/sbin/lsof' : (['/usr/sbin/lsof', '/usr/bin/lsof', '/bin/lsof'].find((p) => exists(p)) ?? 'lsof')
 
 /** `okCodes`: the exit codes that still carry an answer (lsof exits 1 when a pid of -p is gone or nothing matched). */
 type Run = (file: string, args: string[], o?: { maxBuffer?: number; okCodes?: number[] }) => string
@@ -93,12 +105,14 @@ const realRun: Run = (file, args, o) => {
 
 /** The process list's program: psProgram (the rehearsal's root copy of ps on a Mac, WALNUT_PS_PROGRAM; else /bin/ps). */
 export function darwinProvider(run: Run = realRun): ProcProvider {
-  const lsof = (args: string[]) => run('/usr/sbin/lsof', args, { maxBuffer: 64 << 20, okCodes: [0, 1] })
+  const lsof = (args: string[]) => run(lsofProgram(), args, { maxBuffer: 64 << 20, okCodes: [0, 1] })
   return {
     name: 'darwin',
     list: () => parsePs(run(psProgram(), ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'uid=', '-o', 'tty=', '-o', 'command='], { maxBuffer: 64 << 20 })),
     paths: (pids) => (pids.length ? parseLsofPaths(lsof(['-a', '-p', pids.join(','), '-d', 'cwd,txt', '-Fpfn'])) : new Map()),
     listeners: (pids) => (pids && !pids.length ? [] : parseLsofListen(lsof([...(pids ? ['-a', '-p', pids.join(',')] : []), '-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn']))),
+    // ps exits 1 when the pid is gone (an answer: null); a ps that did not run is an error, as list()'s.
+    start: (pid) => lstartSecond(run(psProgram(), ['-o', 'lstart=', '-p', String(pid)], { okCodes: [0, 1] })),
   }
 }
 
@@ -167,6 +181,7 @@ export function startKeyOf(pid: number, p: ProcProvider = platformProvider()): n
   if (p.name === 'linux') {
     try { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); const t = Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[19]); return Number.isFinite(t) ? t : null } catch { return null }
   }
+  if (p.start) return p.start(pid)
   return p.list().find((r) => r.pid === pid)?.start ?? null
 }
 
@@ -180,12 +195,14 @@ export function underRoot(pid: number, root: string, p: ProcProvider = platformP
 }
 
 /**
- * The processes `listenersUnderRoot` asks lsof about: `self` (the agent) and every process below it, and any process whose command
- * line names the root (`roots`: as given and resolved). What it leaves out: a process the run started that has left the agent's tree
+ * The processes `listenersUnderRoot` asks lsof about: `self` (the agent) and every process below it, every pid the run recorded at its
+ * start (`recorded`: $WALNUT_REHEARSAL_PIDS, still running) and every process below those, and any process whose command line names
+ * the root (`roots`: as given and resolved). What it leaves out: a process the run never recorded, that has left every recorded tree
  * (its parent ended) and whose command line does not name the root; its cwd alone under the root no longer makes it seen.
  */
-export function runCandidates(rows: ProcRow[], self: number, roots: string[]): number[] {
-  const want = new Set<number>([self])
+export function runCandidates(rows: ProcRow[], self: number, roots: string[], recorded: number[] = []): number[] {
+  const live = new Set(rows.map((r) => r.pid))
+  const want = new Set<number>([self, ...recorded.filter((p) => live.has(p))])
   const named = (cmd: string) => roots.some((r) => r && cmd.includes(r))
   for (const r of rows) if (named(r.cmd)) want.add(r.pid)
   for (let grew = true; grew;) { grew = false; for (const r of rows) if (!want.has(r.pid) && want.has(r.ppid)) { want.add(r.pid); grew = true } }
@@ -193,9 +210,9 @@ export function runCandidates(rows: ProcRow[], self: number, roots: string[]): n
 }
 
 /** Every TCP listener of a process under `root` (cwd or program there): what the rehearsal's processes open. lsof reads only the run's candidates (runCandidates). */
-export function listenersUnderRoot(root: string, p: ProcProvider = platformProvider(), o: { self?: number; given?: string } = {}): Array<{ pid: number; addr: string; cmd: string }> {
+export function listenersUnderRoot(root: string, p: ProcProvider = platformProvider(), o: { self?: number; given?: string; recorded?: number[] } = {}): Array<{ pid: number; addr: string; cmd: string }> {
   const rows = p.list()
-  const all = p.listeners(runCandidates(rows, o.self ?? process.pid, [root, o.given ?? '']))
+  const all = p.listeners(runCandidates(rows, o.self ?? process.pid, [root, o.given ?? ''], o.recorded))
   const pids = [...new Set(all.map((l) => l.pid))]
   const paths = p.paths(pids)
   const cmds = new Map(rows.map((r) => [r.pid, r.cmd]))

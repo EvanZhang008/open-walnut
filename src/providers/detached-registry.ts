@@ -161,6 +161,10 @@ dir=$1
 [ -n "$dir" ] && [ -d "$dir" ] || { echo "usage: $0 <registry dir> [kind ...]" >&2; exit 2; }
 shift
 kinds=" $* "
+# The ps a start is read with: WALNUT_PS_PROGRAM when it names one (src/utils/ps-program.ts, the leader-switch rehearsal's plain
+# copy on a Mac, whose sandbox refuses the setuid /bin/ps), else ps on /bin:/usr/bin.
+ps_prog=ps
+case \${WALNUT_PS_PROGRAM:-} in /*) ps_prog=$WALNUT_PS_PROGRAM ;; esac
 for f in "$dir"/*.run; do
   [ -f "$f" ] || continue
   kind= id= pid= pgid= lstart= note_file= note= line_file= line=
@@ -184,7 +188,7 @@ for f in "$dir"/*.run; do
   # No start time yet (listed at the spawn, before ps named it): never signalled, and its entry stays
   # (a later daemon of the version that wrote it adopts the run from it).
   if [ -z "$lstart" ]; then echo "unchecked $kind $id"; continue; fi
-  now=$(LC_ALL=C TZ=UTC PATH=/bin:/usr/bin ps -ww -o lstart= -p "$pid" 2>/dev/null | sed 's/^ *//;s/ *$//')
+  now=$(LC_ALL=C TZ=UTC PATH=/bin:/usr/bin "$ps_prog" -ww -o lstart= -p "$pid" 2>/dev/null | sed 's/^ *//;s/ *$//')
   if [ -n "$now" ] && [ "$now" = "$lstart" ]; then
     kill -TERM -"$pgid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
     i=0

@@ -46,14 +46,35 @@ export function startTick(pid: number): number | null {
 /** Each process started here and its start tick: a pid is signalled only while it is still that process. */
 const startedHere = new Map<number, number | null>()
 
-/** Each process started here, as the cleanup reads it: one JSON line per start in $WALNUT_REHEARSAL_PIDS, when set. */
+/**
+ * Each process started here, as the cleanup reads it: one JSON line per start in $WALNUT_REHEARSAL_PIDS, when set. The process
+ * runs already, so it is recorded whatever happens: a start key that cannot be read (a Mac's ps that did not run) is recorded
+ * as null with `tickError`, and the pid is then never taken for this process by its key (stillOurs).
+ */
 function recordStart(what: string, pid: number | undefined, argv: string[]): void {
   if (!pid) return
-  const tick = startTick(pid)
+  let tick: number | null = null
+  let tickError: string | undefined
+  try { tick = startTick(pid) } catch (err) { tickError = err instanceof Error ? err.message : String(err) }
   startedHere.set(pid, tick)
+  if (tickError) tickUnread.set(pid, tickError)
   const file = process.env.WALNUT_REHEARSAL_PIDS
   if (!file) return
-  fs.appendFileSync(file, `${JSON.stringify({ pid, tick, what, argv, at: new Date().toISOString() })}\n`, { mode: 0o600 })
+  fs.appendFileSync(file, `${JSON.stringify({ pid, tick, ...(tickError ? { tickError } : {}), what, argv, at: new Date().toISOString() })}\n`, { mode: 0o600 })
+}
+/** The pids whose start key could not be read when they started, and why (recordStart). */
+const tickUnread = new Map<number, string>()
+
+/** Every pid this run recorded ($WALNUT_REHEARSAL_PIDS, and the ones started here): the processes of the run, as C0 reads them. */
+function recordedPids(): number[] {
+  const out = new Set<number>(startedHere.keys())
+  const file = process.env.WALNUT_REHEARSAL_PIDS
+  if (file) {
+    let text = ''
+    try { text = fs.readFileSync(file, 'utf8') } catch { /* none yet */ }
+    for (const l of text.split('\n')) { const m = /"pid":(\d+)/.exec(l); if (m) out.add(Number(m[1])) }
+  }
+  return [...out]
 }
 
 const alive = (pid: number): boolean => { if (!Number.isInteger(pid) || pid <= 1) return false; try { process.kill(pid, 0); return true } catch { return false } }
@@ -74,10 +95,18 @@ export function rehearsalListens(root: string, port: number): boolean {
 /** Still the process that was started here (the same start tick), and on the agent's machine under its root. */
 function stillOurs(pid: number): boolean {
   if (!alive(pid)) return false
-  const known = startedHere.get(pid)
-  if (known !== undefined && known !== null && startTick(pid) !== known) return false
-  return underAgentRoot(pid)
+  // Not knowing is not ours: a start key or a place that cannot be read now (a ps or an lsof that did not run) never lets a
+  // signal through, or a pid that ended and was reused would get it. Such a process is left to the cleanup, which reads it again.
+  try {
+    const known = startedHere.get(pid)
+    if (known !== undefined && known !== null && startTick(pid) !== known) return false
+    if (known === null && tickUnread.has(pid)) return false
+    return underAgentRoot(pid)
+  } catch { return false }
 }
+
+/** @internal The start records and the signal gate, for tests/scripts/machine-ops-start-record.test.ts. */
+export const startRecordForTest = { recordStart, stillOurs, recordedPids }
 
 /**
  * SIGTERM, then SIGKILL after `graceMs`: one pid, never a group, never pid 1 or below or this process, and each
@@ -319,7 +348,7 @@ export const OPS = {
     })()
     const ppid = Number(field('PPid'))
     const parent = Number.isInteger(ppid) && ppid > 0 ? (() => { try { const s = fs.readFileSync(`/proc/${ppid}/stat`, 'utf8'); return `${s.slice(s.indexOf('(') + 1, s.lastIndexOf(')'))} ${s.slice(s.lastIndexOf(')') + 2, s.lastIndexOf(')') + 3)}${ppid === process.pid ? ' (this process)' : ''}` } catch { return 'gone' } })() : '-'
-    return `pid ${pid}: state ${field('State')}, ppid ${field('PPid')} (${parent}), tgid ${field('Tgid')}, sigpnd ${field('SigPnd')}/${field('ShdPnd')}, ${threads}, start tick ${startTick(pid)}${known === undefined ? ' (not started here)' : ` (recorded ${known}: ${startTick(pid) === known ? 'the same process' : 'another process'})`}, cmd ${cmd || '(none)'}`
+    return `pid ${pid}: state ${field('State')}, ppid ${field('PPid')} (${parent}), tgid ${field('Tgid')}, sigpnd ${field('SigPnd')}/${field('ShdPnd')}, ${threads}, start tick ${(() => { try { return startTick(pid) } catch (err) { return `unread (${(err as Error).message})` } })()}${known === undefined ? ' (not started here)' : ` (recorded ${known}: ${startTick(pid) === known ? 'the same process' : 'another process'})`}, cmd ${cmd || '(none)'}`
   },
   /**
    * Which daemon shape the servers of one machine ran, from their own logs (every server and standby of a
@@ -386,7 +415,7 @@ export const OPS = {
    * rehearsal's processes open on this machine's network. Linux only (elsewhere none).
    */
   listenersUnder: (root: string): Array<{ pid: number; addr: string; cmd: string }> => {
-    if (usesDarwinProvider()) return listenersUnderRoot((() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })(), darwinProvider(), { given: root })
+    if (usesDarwinProvider()) return listenersUnderRoot((() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })(), darwinProvider(), { given: root, recorded: recordedPids() })
     if (process.platform !== 'linux') return []
     // The resolved root: /proc gives a process's cwd and program resolved.
     const r = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()

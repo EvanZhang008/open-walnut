@@ -10,10 +10,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { standInKnownMissing, standInSkipTitle, standInSupport } from '../helpers/fake-mac-stand-in.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const FAKE = path.join(REPO, 'scripts/leader-switch/real/fake-mac')
-const canUnshare = (() => { try { execFileSync('unshare', ['-r', '-m', 'true'], { stdio: 'ignore' }); return fs.existsSync('/usr/bin/python3') && fs.existsSync('/bin/ps') } catch { return false } })()
+const support = standInSupport()
+const canUnshare = support.ok
 
 let base = ''
 let R = ''
@@ -40,7 +42,13 @@ catch (e) { console.log(JSON.stringify({ error: String(e && e.message) })) }`
 }
 const sugidLines = () => fs.readFileSync(path.join(K, 'kernel.log'), 'utf8').split('\n').filter((l) => /Sandbox: bun\(\d+\) deny\(1\) forbidden-exec-sugid$/.test(l)).length
 
-describe.skipIf(!canUnshare)('mac-proc under the sandbox stand-in (a setuid ps is refused)', () => {
+describe('mac-proc under the sandbox stand-in (a setuid ps is refused)', () => {
+  // Never a silent skip (tests/helpers/fake-mac-stand-in.ts): a named skip where it is known not to run, else a failure with the reason.
+  if (!support.ok) {
+    if (standInKnownMissing()) { console.warn(standInSkipTitle(support.why)); it.skip(standInSkipTitle(support.why), () => {}) }
+    else it('this computer runs the sandbox stand-in', () => { throw new Error(support.why) })
+    return
+  }
   it('a refused /bin/ps is an error that names ps, never an empty list', () => {
     const before = sugidLines()
     const r = listUnderStandIn({ WALNUT_PS_PROGRAM: '' })

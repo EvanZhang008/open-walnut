@@ -50,6 +50,8 @@ export async function fakeMacPrepare(inner: Transport, R: string, evidence: (nam
   const r = await inner.sh(`sh ${shq(path.join(FAKE_MAC, 'prepare.sh'))} ${shq(R)} ${shq(fakeKernelDir(R))}`, { timeoutMs: 120_000 })
   evidence('selftest.txt', `${r.out}${r.err ? `\n[stderr] ${r.err}` : ''}\n[exit ${r.code}]\n`)
   const j = judgeFakeSelfTest(r.out)
+  const said = r.out.split('\n').find((l) => l.startsWith('prepare: FAIL'))
+  if (said) throw new Error(`the fake Mac's sandbox stand-in did not hold (selftest.txt): ${said.slice('prepare: FAIL '.length)}`)
   if (r.code !== 0 || !j.ok) throw new Error(`the fake Mac's sandbox stand-in did not hold (selftest.txt): failed ${j.failed.join(', ') || '-'}; missing ${j.missing.join(', ') || '-'}${r.err ? `; ${r.err.trim().slice(0, 300)}` : ''}`)
 }
 

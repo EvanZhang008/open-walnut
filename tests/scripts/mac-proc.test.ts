@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { darwinProvider, isUnder, linuxProvider, listenersUnderRoot, parseLsofListen, parseLsofPaths, parsePs, runCandidates, startKeyOf, underRoot, type ProcProvider } from '../../scripts/leader-switch/mac-proc.js'
+import { darwinProvider, isUnder, linuxProvider, listenersUnderRoot, lsofProgram, parseLsofListen, parseLsofPaths, parsePs, runCandidates, startKeyOf, underRoot, type ProcProvider } from '../../scripts/leader-switch/mac-proc.js'
 import { PS_PROD } from '../helpers/mac-fixtures.js'
 
 const kids: ChildProcess[] = []
@@ -52,7 +52,7 @@ describe('lsof -F parsers', () => {
     expect(p.listeners()).toEqual([{ pid: 110, addr: '127.0.0.1:3456' }])
     expect(p.paths([])).toEqual(new Map())
     expect(calls[0]).toBe('/bin/ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=')
-    expect(calls[1]).toBe('/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN -Fpn')
+    expect(calls[1]).toBe(`${lsofProgram()} -nP -iTCP -sTCP:LISTEN -Fpn`)
   })
   it('runs ps as psProgram names it (WALNUT_PS_PROGRAM: the rehearsal root\'s plain copy on a Mac)', () => {
     const calls: string[] = []
@@ -67,7 +67,25 @@ describe('lsof -F parsers', () => {
     expect(p.listeners([])).toEqual([])
     expect(calls).toEqual([])
     expect(p.listeners([7, 9])).toEqual([{ pid: 7, addr: '127.0.0.1:4000' }])
-    expect(calls).toEqual(['/usr/sbin/lsof -a -p 7,9 -nP -iTCP -sTCP:LISTEN -Fpn'])
+    expect(calls).toEqual([`${lsofProgram()} -a -p 7,9 -nP -iTCP -sTCP:LISTEN -Fpn`])
+  })
+  it('finds lsof where a Linux keeps it (Debian and Ubuntu: /usr/bin), else on PATH; a Mac\'s is /usr/sbin/lsof', () => {
+    if (process.platform === 'darwin') { expect(lsofProgram()).toBe('/usr/sbin/lsof'); return }
+    expect(lsofProgram((p) => p === '/usr/bin/lsof')).toBe('/usr/bin/lsof')
+    expect(lsofProgram((p) => p === '/usr/sbin/lsof' || p === '/usr/bin/lsof')).toBe('/usr/sbin/lsof')
+    expect(lsofProgram(() => false)).toBe('lsof')
+  })
+  it('reads one process\'s start key with ps -p alone: its lstart second, null when ps says it is gone (exit 1)', () => {
+    const calls: string[] = []
+    const p = darwinProvider((file, args, o) => {
+      calls.push(`${args.join(' ')}`)
+      if (args.includes('77')) return ' Thu Dec  4 13:33:50 2026\n'
+      if ((o?.okCodes ?? [0]).includes(1)) return ''
+      throw new Error('not asked')
+    })
+    expect(startKeyOf(77, p)).toBe(Math.floor(Date.parse('Thu Dec 4 13:33:50 2026') / 1000))
+    expect(startKeyOf(78, p)).toBeNull()
+    expect(calls).toEqual(['-o lstart= -p 77', '-o lstart= -p 78'])
   })
 })
 
@@ -77,6 +95,10 @@ describe('runCandidates: the processes lsof is asked about (the run\'s, not ever
     row(101, 100, 'daemon --start'), row(102, 101, '/bin/sh -c x'), row(200, 1, '/private/tmp/wrb-1/code/dist/daemon-binaries/daemon-darwin-arm64'), row(300, 1, '/tmp/wrb-1/bin/bun server')]
   it('holds the agent, everything below it and every process whose command names the root (as given or resolved), nothing else', () => {
     expect(runCandidates(rows, 100, ['/private/tmp/wrb-1', '/tmp/wrb-1'])).toEqual([100, 101, 102, 200, 300])
+  })
+  it('holds a process the run recorded that left the agent\'s tree and whose command does not name the root, with its children; a recorded pid gone is not asked', () => {
+    const more = [...rows, row(400, 1, 'node worker.js'), row(401, 400, 'sh -c y'), row(500, 1, 'unrelated')]
+    expect(runCandidates(more, 100, ['/private/tmp/wrb-1'], [400, 999])).toEqual([100, 101, 102, 200, 400, 401])
   })
   it('listenersUnderRoot hands lsof only those pids', () => {
     const asked: Array<number[] | undefined> = []
