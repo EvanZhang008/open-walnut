@@ -218,6 +218,34 @@ export async function serverHome(page: Page): Promise<string> {
   expect(typeof localHome).toBe('string')
   return localHome!
 }
+/**
+ * Pin an open folder picker to the server's own machine, the ONE way a spec does it.
+ *
+ * The host tabs render in the same commit as the path list (both come from GET
+ * /api/sessions/working-dirs), so this waits for a listed row first: a bare `isVisible()`
+ * before that answer read "no tabs" under load, the All tab stayed on, and the field then
+ * kept local paths absolute (All has no single home to fold as `~`) or the live listing
+ * fanned out to the fixture's dead SSH host (2026-12-05: session-path-selector.spec.ts got
+ * `/tmp/walnut-pw-.../ps-fixture/...` where it expected `~/ps-fixture/...`).
+ *
+ * `required`: the spec's fixture always shows host tabs (the shared fixture server seeds a
+ * history row on a host that is not added), so a missing tab fails instead of silently
+ * testing the All tab. Without it, a single-host page (no tabs) is left as it is.
+ * `press`: how the tab is pressed (a spec that drives only real input passes its own).
+ * tests/web/browser-spec-host-tab-pin-guard.test.ts keeps every spec on this helper.
+ */
+export async function pinLocalHostTab(
+  picker: Locator,
+  opts: { required?: boolean; press?: (tab: Locator) => Promise<void> } = {},
+): Promise<void> {
+  await expect(picker.locator('.sps-path-item').first()).toBeVisible({ timeout: 20_000 })
+  // The tab names the server's machine: "This Mac", or "This computer" on a server that is no Mac.
+  const localTab = picker.locator('.sps-host-tab', { hasText: /^This (Mac|computer)$/ })
+  if (!opts.required && !(await localTab.isVisible())) return
+  await expect(localTab, "the picker shows the server's own machine as a host tab").toBeVisible()
+  await (opts.press ? opts.press(localTab) : localTab.click())
+  await expect(localTab).toHaveAttribute('aria-pressed', 'true')
+}
 /** The folder pill's empty-state copy. */
 export const CHOOSE_FOLDER = 'Choose folder and host…'
 /** A New task with no folder picked starts in the home folder (draft-home-default.ts). */
@@ -525,19 +553,11 @@ export async function pickDraftFolder(
   const picker = page.locator('.session-path-selector')
   await expect(picker).toBeVisible({ timeout: 10_000 })
 
-  // Wait for the history fetch to land FIRST: the host tabs render in the same
-  // commit as the path list, so gating on a row makes the tab check below
-  // deterministic. A bare isVisible() raced the fetch under load — the Local
-  // pin was silently skipped, the All tab stayed active, and typing then fanned
-  // the live listing out to the dead fixture SSH host (400 → console.error →
-  // the codex audit fails the test).
-  await expect(picker.locator('.sps-path-item').first()).toBeVisible({ timeout: 20_000 })
-
-  // Multi-host fixtures render host tabs; pin to This Mac so a slow/dead SSH host
-  // can't leave path validity 'unknown'. Single-host mode renders no tabs. The tab names the
-  // server's machine: "This Mac", or "This computer" on a server that is no Mac.
-  const localTab = picker.locator('.sps-host-tab', { hasText: /^This (Mac|computer)$/ })
-  if (await localTab.isVisible()) await localTab.click()
+  // Multi-host fixtures render host tabs; pin to the server's machine so a slow/dead SSH host
+  // can't leave path validity 'unknown' (and typing never fans the live listing out to the dead
+  // fixture SSH host: 400 → console.error → the codex audit fails the test). Single-host mode
+  // renders no tabs.
+  await pinLocalHostTab(picker)
 
   // The picker picks a folder and a host, nothing else: the task fields live in
   // the draft's More menu and the engine on the composer's model pill.

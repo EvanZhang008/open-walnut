@@ -21,6 +21,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture, installBrowserAudit } from './codex-test-audit'
 import {
   REAL_PANEL, closeModelPicker, draftEngineButton, draftModelPicker, draftModelPill, openDraft, openDraftOnCwd,
+  pinLocalHostTab,
 } from './draft-helpers'
 
 const SCREENSHOT_DIR = '/tmp/codex-customer-matrix-ui-final'
@@ -330,8 +331,7 @@ test('live Claude Code session uses its engine name on Homepage', async ({ page 
   test.setTimeout(90_000)
   const audit = await installBrowserAudit(page, walnutHome)
   const { panel: draft, picker } = await openPicker(page)
-  const localTab = picker.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker)
 
   // Keep the default Claude engine selected. Driven by hand on the stubbed,
   // memory-free folder list (see openStubbedDraft) instead of openDraftOnCwd,

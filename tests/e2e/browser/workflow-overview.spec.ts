@@ -36,13 +36,19 @@ async function openWorkflow(page: Page, sessionId = SESSION_ID, taskId = TASK_ID
   return panel
 }
 
-/** A fullscreen sheet sits 2.5vh from the top and ends inside the window. */
+/** A fullscreen sheet is the tab's full screen (web/src/styles/fullscreen-tab.css): it keeps
+ *  the 12px gutter above and below, so it starts at the gutter and ends inside the window. */
+const FULLSCREEN_GUTTER = 12
 async function expectSheetInsideWindow(page: Page, sheet: ReturnType<Page['locator']>) {
   const vh = page.viewportSize()!.height
   await expect.poll(async () => {
     const box = (await sheet.boundingBox())!
-    return Math.abs(box.y - vh * 0.025) <= 2 && box.y + box.height <= vh + 0.5
-  }, { message: 'fullscreen sheet inside the window' }).toBe(true)
+    const top = box.y
+    const bottom = vh - (box.y + box.height)
+    return Math.abs(top - FULLSCREEN_GUTTER) <= 1 && Math.abs(bottom - FULLSCREEN_GUTTER) <= 1
+      ? 'inside the window'
+      : `top ${top} bottom ${bottom}, want ${FULLSCREEN_GUTTER} each`
+  }, { message: 'fullscreen sheet inside the window' }).toBe('inside the window')
 }
 
 /** Keep a handle on the app's /ws socket so a test can deliver a live ledger event. */

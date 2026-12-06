@@ -6,7 +6,7 @@ import { test, expect, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { TINY_SILENT_MP4_BASE64 } from './fixtures/tiny-video'
 import { dragAcrossWords, press as click } from './real-press'
-import { DRAFT_PANEL, closeModelPicker, serverHome, shownHomePath } from './draft-helpers'
+import { DRAFT_PANEL, closeModelPicker, pinLocalHostTab, serverHome, shownHomePath } from './draft-helpers'
 import { openSessionBoard as openBoardBy, showCustomBoard as showPageBy } from './board-view-helpers'
 import { FIXTURE_ASK } from './fixture-ask'
 
@@ -42,10 +42,7 @@ export async function openDraftOnCwd(page: Page, cwd: string, opts: { engine?: '
   // Portalled to <body>; only one picker is open at a time.
   const picker = page.locator('.session-path-selector')
   await expect(picker).toBeVisible({ timeout: 10_000 })
-  // The host tabs render with the history rows: wait for a row before looking for them.
-  await expect(picker.locator('.sps-path-item').first()).toBeVisible({ timeout: 20_000 })
-  const localTab = picker.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await click(page, localTab)
+  await pinLocalHostTab(picker, { press: (tab) => click(page, tab) })
   await expect(picker.locator('.pin-tier-options, .provider-rail-item')).toHaveCount(0)
   const search = picker.locator('.sps-search-input')
   await click(page, search)

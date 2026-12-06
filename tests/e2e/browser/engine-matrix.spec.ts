@@ -25,7 +25,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture, installBrowserAudit } from './codex-test-audit'
 import {
   REAL_PANEL, basenameOf, closeModelPicker, draftCwdPill, draftEngineButton, draftModelPill, openDraft,
-  serverHome, shownHomePath, showEnginesInPicker,
+  pinLocalHostTab, serverHome, shownHomePath, showEnginesInPicker,
 } from './draft-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -81,11 +81,7 @@ async function openDraftWithEngine(page: Page, cwd: string, id: string): Promise
   // PAGE-scoped: the picker portals to <body>, anchored to the pill.
   const picker = page.locator('.session-path-selector')
   await expect(picker).toBeVisible({ timeout: 10_000 })
-  // Gate on a listed row first so the host tabs have rendered (same reason as
-  // openDraftOnCwd: a bare isVisible() races the working-dirs fetch under load).
-  await expect(picker.locator('.sps-path-item').first()).toBeVisible({ timeout: 20_000 })
-  const localTab = picker.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker)
 
   const input = picker.locator('.sps-search-input')
   await input.fill(cwd)

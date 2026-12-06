@@ -28,7 +28,7 @@ import {
   LEGS_OK, basenameOf, bootDecisions, captureDraftRequests, chipLabel, dayWords, discoverFixtureRoot, draftComposer,
   draftCwdPill, draftDecisionChip, draftDecisionChips, draftModelPill, draftPanel, draftPanels,
   draftProjectPill, draftQuickChipFor, draftTaskMenu, isoDay, nthRequest,
-  openDraft, openDraftOnCwd, openDraftSettings, rememberModelFor, typeAndSettle, type ParseSource, draftSend,
+  openDraft, openDraftOnCwd, openDraftSettings, pinLocalHostTab, rememberModelFor, typeAndSettle, type ParseSource, draftSend,
   HOME_FOLDER,
 } from './draft-helpers'
 import { createTaskForLater } from './draft-outcome-helpers'
@@ -232,9 +232,7 @@ test('quick folders still apply their remembered model after AI writes and after
 async function openPicker(page: Page, panel: Locator): Promise<Locator> {
   await draftCwdPill(panel).click()
   const picker = page.locator('.session-path-selector')
-  await expect(picker.locator('.sps-path-item').first()).toBeVisible({ timeout: 20_000 })
-  const localTab = picker.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker)
   // No task fields in the picker any more: the tier lives in More.
   await expect(picker.locator('.pin-tier-options, .task-kebab-tier-btn')).toHaveCount(0)
   return picker

@@ -16,7 +16,7 @@
  * `openPicker` and the locator SCOPES moved.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { draftComposer, openDraft, shownHomePath } from './draft-helpers'
+import { draftComposer, openDraft, pinLocalHostTab, shownHomePath } from './draft-helpers'
 import { pixelContrast } from './pixel-contrast'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
@@ -70,6 +70,7 @@ async function openPicker(page: Page): Promise<void> {
 }
 
 const input = (page: Page) => page.locator('.sps-search-input')
+const picker = (page: Page) => page.locator('.session-path-selector')
 
 test('open → frecency list with section label; frequent dir ranks first', async ({ page }) => {
   await openPicker(page)
@@ -119,8 +120,7 @@ test('segment fuzzy: prefix hit beats substring hit; ghost text; ArrowRight acce
 
 test('exact leaf-prefix hit ranks first, above a high-frecency history subsequence match', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   // 'mcp' leaf-prefix-hits 'mcps'; it only subsequence-hits the high-frecency
   // history dir 'monorepo-context-proj' (m…c…p). Relevance must beat frecency:
@@ -137,8 +137,7 @@ test('exact leaf-prefix hit ranks first, above a high-frecency history subsequen
 
 test('exact typed segment + deep highlighted row: Tab descends ONE level, never the full path', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   // 'walnut' typed exactly — no ghost (nothing left to complete). The fixture's
   // deep history row (…/projects/walnut, whose subdir web/ exists) may be
@@ -155,8 +154,7 @@ test('exact typed segment + deep highlighted row: Tab descends ONE level, never 
 
 test('Tab case-corrects: lowercase typed segment completes to the REAL-cased dir', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   // Fixture has 'AcmeCapsDev/'. Type it all-lowercase; ghost shows the remainder;
   // Tab must produce the REAL casing (…/AcmeCapsDev/), never 'acmec' + suffix —
@@ -177,8 +175,7 @@ test('Tab case-corrects: lowercase typed segment completes to the REAL-cased dir
 
 test('Tab completes to the SAME candidate the ghost predicts (not the highlighted history row)', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   // 'wallet' prefix-extends only 'wallets' (a live sibling), NOT the high-frecency
   // history entry 'walnut' — yet unified ranking floats history to the top, so the
@@ -193,8 +190,7 @@ test('Tab completes to the SAME candidate the ghost predicts (not the highlighte
 
 test('Enter also drills into the ghost candidate, matching the prediction', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   await input(page).fill(`${fixtureRoot}/projects/wallet`)
   await expect(page.locator('.sps-ghost-text')).toHaveText('s')
@@ -205,8 +201,7 @@ test('Enter also drills into the ghost candidate, matching the prediction', asyn
 
 test('ArrowDown overrides the ghost highlight — explicit navigation wins for Tab', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   await input(page).fill(`${fixtureRoot}/projects/wal`)
   await expect(page.locator('.sps-ghost-text')).toHaveText('nut') // ghost = walnut (first row)
@@ -241,8 +236,7 @@ test('hidden dirs appear only when the typed segment starts with a dot', async (
 test('nonexistent leaf → create & start row; confirming sends createCwd:true', async ({ page }) => {
   await openPicker(page)
   // Single-host mode required for the create row — switch to Local tab if present
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   const newDir = `${fixtureRoot}/projects/brand-new-dir`
   await input(page).fill(newDir)
@@ -280,8 +274,7 @@ test('nonexistent leaf → create & start row; confirming sends createCwd:true',
 
 test('explicit empty state when the typed directory does not exist', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   await input(page).fill(`${fixtureRoot}/nope/deeper/`)
   // Explicit "does not exist" note — history must not impersonate live results
@@ -315,13 +308,8 @@ test('keyboard matrix: Enter drills into a live dir, Esc backs out, ⇧Enter con
 
 test('status button stays clickable while ghost text is visible', async ({ page }) => {
   await openPicker(page)
-  // In multi-host mode, pin to Local so a slow/dead SSH host cannot keep validity
-  // unknown. Single-host mode is already local and intentionally renders no tabs.
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) {
-    await localTab.click()
-    await expect(localTab).toHaveAttribute('aria-pressed', 'true')
-  }
+  // Pin to Local so a slow/dead SSH host cannot keep validity unknown.
+  await pinLocalHostTab(picker(page), { required: true })
 
   // 'wal' has sibling completions (walnut/wallets) so the ghost overlay renders,
   // which flips the input to has-ghost mode (transparent bg + z-index lift).
@@ -340,8 +328,7 @@ test('status button shows existence verdict: green ✓ for real dir, amber "+ fo
   await openPicker(page)
   // Local tab: 'missing' requires EVERY host to settle — on All, one slow/dead
   // SSH host pins validity at 'unknown' (↵) forever and the assertion flakes.
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   // Existing dir → valid (green ✓)
   await input(page).fill(`${fixtureRoot}/projects/walnut`)
@@ -360,8 +347,7 @@ test('status button shows existence verdict: green ✓ for real dir, amber "+ fo
 
 test('⇧Enter on a missing path routes to create & start (createCwd:true), not a plain start', async ({ page }) => {
   await openPicker(page)
-  const localTab = page.locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page), { required: true })
 
   const newDir = `${fixtureRoot}/projects/created-via-shift-enter`
   await input(page).fill(newDir)

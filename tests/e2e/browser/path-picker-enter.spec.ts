@@ -19,7 +19,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { draftComposer, draftCwdPill, openDraft } from './draft-helpers'
+import { draftComposer, draftCwdPill, openDraft, pinLocalHostTab } from './draft-helpers'
 
 // A first wave on a cold fixture (load + reload + history) can take most of 30s alone.
 test.describe.configure({ timeout: 60_000 })
@@ -51,10 +51,8 @@ async function openPicker(page: Page): Promise<Locator> {
   const panel = await openDraft(page)
   await draftCwdPill(panel).click()
   await expect(picker(page)).toBeVisible()
-  await expect(picker(page).locator('.sps-path-item').first()).toBeVisible({ timeout: 20_000 })
   // Pin Local so a dead fixture SSH host cannot hold the verdict at 'unknown'.
-  const localTab = picker(page).locator('.sps-host-tab', { hasText: 'This Mac' })
-  if (await localTab.isVisible()) await localTab.click()
+  await pinLocalHostTab(picker(page))
   if ((await input(page).inputValue()) !== '') {
     await input(page).press('Escape')
     await expect(input(page)).toHaveValue('')
