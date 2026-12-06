@@ -11,7 +11,9 @@
  * Wrapped: fs.readdirSync, fs.readdir and fs.promises.readdir (names, Dirents, `recursive`, the
  * callback and promisified forms), reached by `fs`, `node:fs`, `fs/promises` and
  * `node:fs/promises`, named, default or namespace imports. Not wrapped: a listing a CHILD process
- * takes (a real server or daemon a test starts, `ls`), fs.opendir, and a native glob (Bun.Glob).
+ * takes (a real server or daemon a test starts, `ls`), fs.opendir, fs.glob and fs.globSync, a native
+ * glob (Bun.Glob), and a Playwright spec (it runs outside vitest). A test that undoes its own mock of
+ * fs (vi.doUnmock) reads the host's order through named imports from then on.
  *
  * Product code that hands a user a listing in readdir order is a product bug the fixed order
  * shows: sort it where the list is built, never loosen the test. One debugging run opts out with
