@@ -20,7 +20,7 @@ import {
   scheduleNextRunAtMs,
 } from './jobs.js';
 import { ensureLoaded, persist, warnIfDisabled } from './store.js';
-import { armTimer, cronFireOpId, emit, executeJob, findDueJobs, locked, replayGuardOf, settleSentRuns, slotRegisters, stopTimer } from './timer.js';
+import { armTimer, cronFireOpId, emit, executeJob, findDueJobs, keptSection, locked, replayGuardOf, settleSentRuns, slotRegisters, stopTimer } from './timer.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { flushRoutineChecks } from './trigger-apply.js';
 import { leaderPermitActive, outwardDoorRefusal, outwardDoorsOpen, registersOps } from '../leader/switch/doors.js';
@@ -134,18 +134,15 @@ export async function status(state: CronServiceState): Promise<CronStatusSummary
 }
 
 export async function list(state: CronServiceState, opts?: { includeDisabled?: boolean; recompute?: boolean }) {
-  return await locked(state, async () => {
-    // forceReload: recomputeNextRuns below may persist — never from a stale snapshot.
-    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+  // The store as the files hold it (kept, or reloaded under the lock); a recompute that moved a
+  // next run is written under the lock, never from a stale snapshot (timer.ts keptSection).
+  return await keptSection(state, () => {
     // recompute:false reads as stored: a reader that compiles a push must not move
     // a slot that is due right now past the timer that is about to run it.
-    if (state.store && opts?.recompute !== false) {
-      const changed = recomputeNextRuns(state);
-      if (changed) await persist(state);
-    }
+    const changed = Boolean(state.store && opts?.recompute !== false && recomputeNextRuns(state));
     const includeDisabled = opts?.includeDisabled === true;
     const jobs = (state.store?.jobs ?? []).filter((j) => includeDisabled || j.enabled);
-    return [...jobs].sort((a, b) => (a.state.nextRunAtMs ?? 0) - (b.state.nextRunAtMs ?? 0));
+    return { value: [...jobs].sort((a, b) => (a.state.nextRunAtMs ?? 0) - (b.state.nextRunAtMs ?? 0)), write: changed };
   });
 }
 

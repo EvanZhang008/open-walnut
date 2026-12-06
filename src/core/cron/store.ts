@@ -7,9 +7,9 @@
  * dir) holds per-job RUNTIME state and is machine-local + gitignored, so a
  * git-sync echo of another box's stale nextRunAtMs can never re-fire a job
  * here. Both files are written only inside locked() (timer.ts), which holds
- * the cross-process file lock on storePath — no separate sidecar lock. One
- * section skips the file lock: a batch of quiet trigger checks whose store is
- * kept (keepsStore below), which reads only the two stamps.
+ * the cross-process file lock on storePath — no separate sidecar lock. Reads
+ * of a kept store (keepsStore below: quiet trigger checks, lists, clock
+ * placements) skip the file lock and read only the two stamps.
  *
  * Safety: persist() creates a .backup file before writing an empty store
  * to prevent accidental data loss (e.g., a rogue DELETE sweep from tests).

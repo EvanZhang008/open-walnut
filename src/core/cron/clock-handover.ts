@@ -35,7 +35,7 @@ import { CLOCK_ROUTINE_CAPABILITY } from '../../providers/trigger-clock-core.js'
 import type { CronJob, CronServiceState } from './types.js';
 import { isClockOwned, scheduleNextRunAtMs } from './jobs.js';
 import { ensureLoaded, persist } from './store.js';
-import { armTimer, emit, locked, replayGuardOf } from './timer.js';
+import { armTimer, emit, keptSection, locked, replayGuardOf } from './timer.js';
 
 export { CLOCK_ROUTINE_CAPABILITY };
 
@@ -59,7 +59,7 @@ export interface PlaceClocksOptions {
    * server. null: the config could not be read, so no host counts as removed.
    */
   knownHosts: ReadonlySet<string> | null;
-  /** Re-checked under the lock: the routine may have changed since `wanted` was computed. */
+  /** Re-checked on the store as the files hold it: the routine may have changed since `wanted` was computed. */
   eligible: (job: CronJob) => boolean;
 }
 
@@ -114,8 +114,9 @@ function takeBack(job: CronJob, host: string, nextRunAtMs: number | undefined, a
  * another host holds is left alone: it moves only after that host gives it back.
  */
 export async function placeClocks(state: CronServiceState, host: string, opts: PlaceClocksOptions): Promise<ClockPlacement> {
-  return await locked(state, async () => {
-    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+  // A placement that hands nothing over and takes nothing back writes nothing: no file lock while
+  // the store is kept (timer.ts keptSection).
+  return await keptSection(state, () => {
     const now = state.deps.nowMs();
     const out: ClockPlacement = { owned: [], handed: [], released: [] };
     let changed = false;
@@ -154,15 +155,17 @@ export async function placeClocks(state: CronServiceState, host: string, opts: P
       changed = true;
       state.deps.log.info('clock routine handed to its host', { jobId: job.id, host, fromMs });
     }
-    if (changed) {
-      await persist(state);
-      armTimer(state);
-      for (const id of [...out.handed, ...out.released]) {
-        const job = state.store?.jobs.find((j) => j.id === id);
-        emit(state, { jobId: id, action: 'updated', nextRunAtMs: job?.state.nextRunAtMs });
-      }
-    }
-    return { ...out, owned: out.owned.map((j) => structuredClone(j)) };
+    return {
+      value: { ...out, owned: out.owned.map((j) => structuredClone(j)) },
+      write: changed,
+      afterWrite: () => {
+        armTimer(state);
+        for (const id of [...out.handed, ...out.released]) {
+          const job = state.store?.jobs.find((j) => j.id === id);
+          emit(state, { jobId: id, action: 'updated', nextRunAtMs: job?.state.nextRunAtMs });
+        }
+      },
+    };
   });
 }
 

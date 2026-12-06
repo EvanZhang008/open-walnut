@@ -10,9 +10,9 @@
 
 import type { CronJob, CronServiceState, CronEvent, ExecutorRunContext, SentInfo, SentRun } from './types.js';
 import { cloudModeSkipsJob, computeJobNextRunAtMs, isClockOwned, nextWakeAtMs, recomputeNextRuns, scheduleNextRunAtMs } from './jobs.js';
-import { ensureLoaded, forgetDiskStamp, persist } from './store.js';
+import { diskStampOf, ensureLoaded, forgetDiskStamp, keepsStore, persist } from './store.js';
 import { withFileLock } from '../../utils/file-lock.js';
-import { copyCallerCounter } from '../observability/memory-ledger.js';
+import { copyCallerCounter, registerSampleNote } from '../observability/memory-ledger.js';
 import {
   appendFireRow, auditDelivery, injectedPreview, wakeAuditEntry, TRIGGER_FIRE_LOG_MAX,
 } from './trigger-audit.js';
@@ -94,8 +94,9 @@ function errorBackoffMs(consecutiveErrors: number): number {
  * shared cron-jobs.json with prod — each side blind-wrote its stale snapshot,
  * flapping jobs back to a due state and re-firing a daily job ~19× in a day.
  * All locked sections here are short (load + mutate + persist), so holding
- * the file lock for their duration is safe. The one section without the file
- * lock (lockedInProcess) writes nothing: quiet trigger checks on a kept store.
+ * the file lock for their duration is safe. Sections that read a kept store
+ * (lockedInProcess: quiet trigger checks; keptSection: lists, clock placements)
+ * skip the file lock and take it before any write.
  */
 export async function locked<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
   // Before the await: the frames above are the ops that asked.
@@ -118,6 +119,66 @@ const noteCronFileLock = copyCallerCounter('cronFileLocks', 4);
  */
 export async function lockedInProcess<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
   return await inProcessSection(state, fn);
+}
+
+/** What a `keptSection` step found: its answer, whether the store must be written, and what follows a write. */
+export interface KeptStep<T> {
+  value: T;
+  write: boolean;
+  /** Runs after the write (re-arm the timer, send events). */
+  afterWrite?: () => void;
+}
+
+const keptCounts = { lockless: 0, written: 0, reread: 0 };
+registerSampleNote('cronKept', () => `lockless=${keptCounts.lockless} written=${keptCounts.written} reread=${keptCounts.reread}`);
+
+/**
+ * A section that reads the store and writes only when it changed something (a list whose recompute
+ * moved a next run, a clock placement that handed one over). In this process's order, but with no
+ * file lock while both files still carry the stamps this process last saw: the store in memory is
+ * then what a locked reload would read. A step that must write takes the file lock; when another
+ * writer changed the files meanwhile, it runs again on what they hold, under the lock.
+ *
+ * 2026-12-06, the Mac: lists (each push of a host's triggers, the status pass, the stranded sweep)
+ * and clock placements took the lock about 40 times a minute, a dozen file events each, kept by
+ * macOS's file event daemon while one of its subscribers lagged (it grew past 10 GB).
+ * `step` must leave the store as it found it when it answers `write: false`.
+ */
+export async function keptSection<T>(state: CronServiceState, step: () => Promise<KeptStep<T>> | KeptStep<T>): Promise<T> {
+  return await inProcessSection(state, async () => {
+    if (keepsStore(state, await diskStampOf(state))) {
+      state.keptAt = Date.now();
+      const first = await step();
+      if (!first.write) {
+        keptCounts.lockless += 1;
+        return first.value;
+      }
+      return await withStoreFileLock(state, async () => {
+        if (state.disk && await diskStampOf(state) === state.disk.stamp) {
+          keptCounts.written += 1;
+          await persist(state);
+          first.afterWrite?.();
+          return first.value;
+        }
+        keptCounts.reread += 1;
+        // The store in memory carries the step's changes: never keep it (a stat that failed once
+        // and then matched would keep it, and the step would find nothing left to do).
+        forgetDiskStamp(state);
+        return await lockedStep(state, step);
+      });
+    }
+    return await withStoreFileLock(state, () => lockedStep(state, step));
+  });
+}
+
+async function lockedStep<T>(state: CronServiceState, step: () => Promise<KeptStep<T>> | KeptStep<T>): Promise<T> {
+  await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+  const r = await step();
+  if (r.write) {
+    await persist(state);
+    r.afterWrite?.();
+  }
+  return r.value;
 }
 
 /** The file half of `locked`, taken inside a `lockedInProcess` section that must write after all. */
