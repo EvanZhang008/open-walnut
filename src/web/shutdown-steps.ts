@@ -41,6 +41,9 @@ export const SHUTDOWN_EXIT_MARGIN_MS = 300
  */
 export const SHUTDOWN_AFTER_CLOSE_KEEP_MS = 1_000
 
+/** How long the HTTP close's step waits past its drain cut, for the close's own callback (ms). */
+export const HTTP_CLOSE_AFTER_CUT_MS = 300
+
 let startedAt: number | null = null
 /** When the caller's bail fires; null when none waits. */
 let bailAt: number | null = null

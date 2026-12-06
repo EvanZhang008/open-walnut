@@ -87,8 +87,11 @@ describe('stopServer waits only through bounded steps', () => {
     expect(calls.length).toBeGreaterThan(0)
     for (const c of calls) {
       const args = body.slice(c.index!, c.index! + 200)
-      expect(args).toMatch(/graceMs:\s*shutdownGraceMs\(/)
+      expect(args).toMatch(/graceMs\b/)
     }
+    expect(body).toMatch(/const graceMs = shutdownGraceMs\(HTTP_DRAIN_GRACE_MS\)/)
+    // The step's budget follows the cut drain, never a fixed one (a hung close would crowd out the steps after it).
+    expect(body).toMatch(/shutdownStep\('http close',[\s\S]*?budgetMs:\s*graceMs\s*\+/)
     expect(withoutStepBodies(body)).not.toMatch(/closeHttpServer\(/)
   })
 

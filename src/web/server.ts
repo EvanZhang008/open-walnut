@@ -7,7 +7,7 @@
 
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../core/server-stopping.js'
 import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from './http-close.js'
-import { beginShutdownSteps, shutdownGraceMs, shutdownStep } from './shutdown-steps.js'
+import { beginShutdownSteps, HTTP_CLOSE_AFTER_CUT_MS, shutdownGraceMs, shutdownStep } from './shutdown-steps.js'
 // The bail's line names the step it caught (commands/web.ts).
 export { shutdownStepSuffix } from './shutdown-steps.js'
 import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
@@ -8990,11 +8990,15 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     if (httpServer) {
       // Bounded: a long poll in flight held every deploy's shutdown into the bail (http-close.ts). Its drain
       // is what the bail still leaves after the steps below (shutdownGraceMs), and a step, so a bail names it.
+      // The step's own budget follows the drain, so a close that hangs past its cut leaves the steps below their turn.
       const server = httpServer
+      const graceMs = shutdownGraceMs(HTTP_DRAIN_GRACE_MS)
+      if (graceMs < HTTP_DRAIN_GRACE_MS) log.web.info('http close: drain grace cut to what the bail leaves', { graceMs, wantMs: HTTP_DRAIN_GRACE_MS })
       try {
-        await shutdownStep('http close', () => closeHttpServer(server, {
-          dropConnections: opts.dropConnections, graceMs: shutdownGraceMs(HTTP_DRAIN_GRACE_MS),
-        }), { budgetMs: HTTP_DRAIN_GRACE_MS + 1_000, afterClose: true })
+        await shutdownStep('http close', () => closeHttpServer(server, { dropConnections: opts.dropConnections, graceMs }).catch((err: unknown) => {
+          // A server that never listened (a boot stopped early) has nothing to close.
+          if ((err as { code?: string } | null)?.code !== 'ERR_SERVER_NOT_RUNNING') throw err
+        }), { budgetMs: graceMs + HTTP_CLOSE_AFTER_CUT_MS, afterClose: true })
       } finally { httpServer = null }
     }
     await shutdownStep('threads files, last', async () => (await import('../core/org/threads-sync.js')).flushThreadsExports(), { budgetMs: 800, afterClose: true })
