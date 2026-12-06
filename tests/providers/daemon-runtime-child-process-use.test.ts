@@ -48,8 +48,7 @@ describe('a module of the daemon runtime starts its children the way its caller 
   it('detached-registry processStart: ps through the given execFile', async () => {
     const { fn, calls } = fakeExecFile('Mon Oct 26 10:15:01 2026')
     expect(await processStart(4242, { execFile: fn })).toBe('Mon Oct 26 10:15:01 2026')
-    // psProgram (src/utils/ps-program.ts): /bin/ps, the program its PATH of /bin:/usr/bin found by name before.
-    expect(calls.map((c) => c.file)).toEqual(['/bin/ps'])
+    expect(calls.map((c) => c.file)).toEqual(['ps'])
   })
 
   it('daemon-cron-host: sysctl and ps with the given env under LANG=C', async () => {
