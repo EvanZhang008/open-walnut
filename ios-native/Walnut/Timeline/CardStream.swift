@@ -37,9 +37,17 @@ enum CardStream {
         }
         let carry = read(msg, carry)
         return carry.segs.enumerated().map { i, seg in
-            let words = i == carry.current ? soFar(CardPairs.segText(seg)) : CardPairs.segText(seg)
-            // A thread a later message started over keeps the words it had until the new ones come (CardPairs).
-            return Part(thread: seg.thread, words: words.isEmpty ? seg.before ?? "" : words, closed: seg.taken)
+            // Its words by the turn's rule (CardTurnJoin): every message's line for it so far, then,
+            // while its line has not come, the words being written, below a result or in place of
+            // holding words; an earlier message's words stay until new ones come.
+            var pieces = carry.pieces.filter { $0.thread == seg.thread }
+            if !seg.taken {
+                // A pair of it an earlier message left open: holding words, kept until new ones come (CardPairs `before`).
+                if let before = seg.before { pieces.append(.init(thread: seg.thread, words: before, held: true)) }
+                let words = i == carry.current ? soFar(CardPairs.segText(seg)) : CardPairs.segText(seg)
+                pieces.append(.init(thread: seg.thread, words: words, held: false))
+            }
+            return Part(thread: seg.thread, words: CardTurnJoin.join(pieces), closed: seg.taken)
         }
     }
 
@@ -52,9 +60,27 @@ enum CardStream {
         // A message with no tag still goes on the words a thread opened in an earlier one.
         if spans.isEmpty { return CardPairs.pairs(lines, [], [], carry) }
         let opening = spans.map { $0.closed ? CardPairs.openingOf(CardPairs.tagOf(lines, $0)) : nil }
-        // A turn is read by pairs once an opening came; a message with none and none before it adds no words.
-        guard opening.contains(where: { $0 != nil }) || !carry.segs.isEmpty else { return carry }
+        // A turn is read by pairs once an opening came; a message with none and none before it adds no
+        // pair's words, only its lines' parts, each the text above it (the server's `partsOf`).
+        guard opening.contains(where: { $0 != nil }) || !carry.segs.isEmpty else { return linesRead(lines, spans, carry) }
         return CardPairs.pairs(lines, spans, opening, carry)
+    }
+
+    /// A message read with no pairs: each closed line's part is the text between the tag before it
+    /// (or the start) and it, a line with only blank lines above it sharing the part above. Pure.
+    private static func linesRead(_ lines: [String], _ spans: [CardTagLines.Span], _ carry: CardPairs.Carry) -> CardPairs.Carry {
+        var c = carry
+        var read: [CardPairs.Read] = []
+        var from = 0
+        var last = ""
+        for s in spans {
+            let text = InternalLines.trimmed(lines[from..<s.start].map(InternalLines.bare).joined(separator: "\n"))
+            if !text.isEmpty { last = text }
+            from = s.end + 1
+            if s.closed, let line = CardPairs.cardLine(CardPairs.tagOf(lines, s)) { read.append(.init(line: line, words: last)) }
+        }
+        c.pieces += CardPairs.pieces(read, ends: spans.count)
+        return c
     }
 
     /// The words still being written (the server's `soFar`): no step of a tag, a line that so far

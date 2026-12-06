@@ -6,10 +6,10 @@
  * below; they replace only holding words or an earlier piece they repeat (every sentence and line
  * of it, whole, one of theirs: rewrites).
  *
- * The cases (tests/fixtures/internal-lines/turn-join-cases.json) are ASCII with escapes so a Swift
- * port can read the same bytes; no Swift file reads them yet. The phone's live card
- * (ios-native/Walnut/Timeline/CardStream.swift with CardPairs.swift) still shows only the newest
- * message's words for a thread, and must follow these cases when it takes this rule. Each case runs
+ * The cases (tests/fixtures/internal-lines/turn-join-cases.json) are ASCII with escapes so the Swift
+ * port reads the same bytes: the phone's live card (ios-native/Walnut/Timeline/CardTurnJoin.swift,
+ * with CardStream.swift and CardPairs.swift) runs them in ios-native/WalnutTests/CardTurnJoinTests.swift,
+ * so a change of the rule here fails there until the port follows. Each case runs
  * through the turn-end write's reading (readCardTurn, then turnWordsOf and withTurnParts) and, for a
  * turn with opening lines, through the live card (cardStreamParts), which must end on the same words.
  * Invented garden data.
