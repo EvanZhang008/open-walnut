@@ -18,6 +18,7 @@
  */
 import path from 'node:path'
 import { execFile } from 'node:child_process'
+import { psProgram } from '../utils/ps-program.js'
 
 /** A job's window of this long with less CPU than IDLE_CPU_MS is idle. */
 export const IDLE_WINDOW_MS = 20_000
@@ -211,7 +212,7 @@ function run(file: string, args: string[], exec: typeof execFile): Promise<strin
 export function macPromptProbe(now: () => number = Date.now, exec: typeof execFile = execFile): PromptProbe {
   return {
     snapshot: async (pgids) => {
-      const out = await run('/bin/ps', ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'etime=', '-o', 'time=', '-o', 'comm='], exec)
+      const out = await run(psProgram(), ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'etime=', '-o', 'time=', '-o', 'comm='], exec)
       return out === null ? { processes: null, securityAgentStartedAt: null } : readSnapshot(out, pgids, now())
     },
     tccPrompts: async (sinceMs) => {

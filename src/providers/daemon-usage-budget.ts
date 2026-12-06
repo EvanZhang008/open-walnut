@@ -19,6 +19,7 @@ import { readCronBootId } from './daemon-cron-host.js'
 import type { ChildProcessFns, ChildProcessUse } from './daemon-child-spawn.js'
 import type { SessionData, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonEnv, DaemonLog, DaemonReplies } from './daemon-module-deps.js'
+import { psProgram } from '../utils/ps-program.js'
 
 export interface DaemonUsageBudgetDeps<W extends object> extends DaemonReplies<W> {
   daemonEnv: DaemonEnv
@@ -93,7 +94,7 @@ export function createDaemonUsageBudget<W extends object>(deps: DaemonUsageBudge
   }
   async function budgetGroupMembers(pgid: number): Promise<Array<{ pid: number; startTime: string }>> {
     const text = await new Promise<string>((resolve, reject) => {
-      execFile('/bin/ps', ['-axo', 'pid=', '-o', 'pgid=', '-o', 'lstart='], { timeout: 5000, maxBuffer: 8 * 1024 * 1024, env: { ...daemonEnv, LANG: 'C', LC_ALL: 'C' } }, (error, stdout) => error ? reject(error) : resolve(String(stdout)))
+      execFile(psProgram(daemonEnv), ['-axo', 'pid=', '-o', 'pgid=', '-o', 'lstart='], { timeout: 5000, maxBuffer: 8 * 1024 * 1024, env: { ...daemonEnv, LANG: 'C', LC_ALL: 'C' } }, (error, stdout) => error ? reject(error) : resolve(String(stdout)))
     })
     const members: Array<{ pid: number; startTime: string }> = []
     for (const line of text.split('\n')) {

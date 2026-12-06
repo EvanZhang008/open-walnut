@@ -437,9 +437,16 @@ export async function dialDriver(addr: string, token: string, o: { waitMs?: numb
 }
 
 /** The environment of the agent on the other machine (the operator's start command and the driver's world both use it). */
-export function agentEnvFor(R: string, mac: boolean): Record<string, string> {
+/**
+ * `macShape` (the Mac, and the fake Mac that stands in for it): the run's processes run under a sandbox that refuses setuid programs,
+ * so `ps` is the root's plain copy in a folder of its own (`<root>/psbin/ps`, linked as `<root>/bin/ps`: real/mac/prepare.sh,
+ * real/fake-mac/prepare.sh; src/utils/ps-program.ts), and the server's stall
+ * recorder, whose memory sample runs the setuid `top` on a Mac, is off.
+ */
+export function agentEnvFor(R: string, mac: boolean, macShape = mac): Record<string, string> {
   const bDir = bMachineDir(R)
   return {
+    ...(macShape ? { WALNUT_PS_PROGRAM: `${R}/psbin/ps`, WALNUT_STALL_RECORDER: '0' } : {}),
     HOME: bDir, USERPROFILE: bDir, TMPDIR: `${R}/tmp`, LANG: mac ? 'en_US.UTF-8' : 'C.UTF-8',
     XDG_STATE_HOME: `${bDir}/.local/state`, XDG_DATA_HOME: `${bDir}/.local/share`, XDG_CONFIG_HOME: `${bDir}/.config`, XDG_CACHE_HOME: `${bDir}/.cache`,
     // A Mac: system tools and the run's own bun only (no Homebrew, no /usr/local: the account's own claude, walnut and ssh are not on it).

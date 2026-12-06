@@ -449,7 +449,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
 
     // 5. The agent: B's hands there, every place of its env inside the root.
     const bDir = bMachineDir(R)
-    const agentEnv = agentEnvFor(R, op)
+    const agentEnv = agentEnvFor(R, op, !!dialT)
     // The fake Mac: its S5 (the sandbox stand-in, proved), and the agent reads processes the Mac's way (ps, lsof) under it.
     if (dialT?.inner) { await fakeMacPrepare(dialT.inner, R, evidence); agentEnv.WALNUT_REHEARSAL_PROC = 'darwin' }
     const envWords = Object.entries(agentEnv).map(([k, v]) => shq(`${k}=${v}`)).join(' ')
@@ -559,7 +559,9 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       // Every server of B listens on its loopback only (a server's default is every interface: web/bind-address.ts).
       // A listens on its loopback too: nothing of a run listens on a non-loopback address (its door's reverse tunnel is a unix socket).
       envExtraA: { WALNUT_BIND_ADDRESS: '127.0.0.1' },
-      envExtra: { WALNUT_BIND_ADDRESS: '127.0.0.1', TMPDIR: agentEnv.TMPDIR!, XDG_STATE_HOME: agentEnv.XDG_STATE_HOME!, XDG_DATA_HOME: agentEnv.XDG_DATA_HOME!, XDG_CONFIG_HOME: agentEnv.XDG_CONFIG_HOME!, XDG_CACHE_HOME: agentEnv.XDG_CACHE_HOME! },
+      envExtra: { WALNUT_BIND_ADDRESS: '127.0.0.1', TMPDIR: agentEnv.TMPDIR!, XDG_STATE_HOME: agentEnv.XDG_STATE_HOME!, XDG_DATA_HOME: agentEnv.XDG_DATA_HOME!, XDG_CONFIG_HOME: agentEnv.XDG_CONFIG_HOME!, XDG_CACHE_HOME: agentEnv.XDG_CACHE_HOME!,
+        // The Mac shape: B's daemon and server run ps from the root too (agentEnvFor), whose env is made afresh, not the agent's.
+        ...Object.fromEntries(['WALNUT_PS_PROGRAM', 'WALNUT_STALL_RECORDER'].flatMap((k) => (agentEnv[k] ? [[k, agentEnv[k]!]] : []))) },
       certOnB: async (cert) => { const f = `${R}/tls/cert.pem`; await io.op('write', f, fs.readFileSync(cert.certFile, 'utf8')); return f },
       routeHomeOnB: (id) => `${bDir}/hosts/${id}`,
       routeHomeOfB: path.join(root, 'machines', 'hosts', b.id),

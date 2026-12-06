@@ -22,6 +22,7 @@
 import type fsType from 'node:fs'
 import type osType from 'node:os'
 import type httpType from 'node:http'
+import { psProgram } from '../utils/ps-program.js'
 
 export interface HostFactsDeps {
   fs: typeof fsType
@@ -301,7 +302,7 @@ export function createHostFacts(deps: HostFactsDeps) {
     var end = now() + OWN_MS
     function ps(args: string[]): Promise<ExecOut | null> {
       var left = end - now()
-      return left > 50 ? exec('/bin/ps', args, left, BIG) : Promise.resolve(null)
+      return left > 50 ? exec(psProgram(), args, left, BIG) : Promise.resolve(null)
     }
     var tree1 = await ps(['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'comm='])
     var s1 = tree1 ? await ps(['-axM']) : null

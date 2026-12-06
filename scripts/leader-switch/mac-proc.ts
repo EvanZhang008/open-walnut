@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { psProgram } from '../../src/utils/ps-program.js'
 
 export interface ProcRow {
   pid: number
@@ -68,22 +69,36 @@ export interface ProcProvider {
   list(): ProcRow[]
   /** Working directory and program of each pid (resolved paths); a pid it cannot read is left out. */
   paths(pids: number[]): Map<number, { cwd?: string; exe?: string }>
-  /** Every TCP listener of this machine with its pid (only the account's own are visible on macOS). */
-  listeners(): Array<{ pid: number; addr: string }>
+  /**
+   * Every TCP listener with its pid (only the account's own are visible on macOS); with `pids`, only theirs (lsof then reads those
+   * processes alone: under the Mac's sandbox, an lsof over every process is refused the metadata of other processes' open files).
+   */
+  listeners(pids?: number[]): Array<{ pid: number; addr: string }>
 }
 
-type Run = (file: string, args: string[], o?: { maxBuffer?: number }) => string
+/** `okCodes`: the exit codes that still carry an answer (lsof exits 1 when a pid of -p is gone or nothing matched). */
+type Run = (file: string, args: string[], o?: { maxBuffer?: number; okCodes?: number[] }) => string
 
+/**
+ * A program that did not run, or exited with a code that carries no answer, is an error, never an empty answer: under the Mac's
+ * sandbox the setuid /bin/ps is refused (EPERM), and an empty process list made every start key null (run 312589).
+ */
 const realRun: Run = (file, args, o) => {
-  try { return execFileSync(file, args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: o?.maxBuffer ?? 1 << 20, stdio: ['ignore', 'pipe', 'ignore'] }) } catch (err) { return String((err as { stdout?: string }).stdout ?? '') }
+  try { return execFileSync(file, args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: o?.maxBuffer ?? 1 << 20, stdio: ['ignore', 'pipe', 'ignore'] }) } catch (err) {
+    const e = err as { stdout?: string; status?: number | null; code?: string; signal?: string | null; message?: string }
+    if (typeof e.status === 'number' && (o?.okCodes ?? [0]).includes(e.status)) return String(e.stdout ?? '')
+    throw new Error(`${file} ${args.slice(0, 3).join(' ')} did not answer: ${e.code ?? (e.signal ? `signal ${e.signal}` : `exit ${e.status}`)}`)
+  }
 }
 
+/** The process list's program: psProgram (the rehearsal's root copy of ps on a Mac, WALNUT_PS_PROGRAM; else /bin/ps). */
 export function darwinProvider(run: Run = realRun): ProcProvider {
+  const lsof = (args: string[]) => run('/usr/sbin/lsof', args, { maxBuffer: 64 << 20, okCodes: [0, 1] })
   return {
     name: 'darwin',
-    list: () => parsePs(run('/bin/ps', ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'uid=', '-o', 'tty=', '-o', 'command='], { maxBuffer: 64 << 20 })),
-    paths: (pids) => (pids.length ? parseLsofPaths(run('/usr/sbin/lsof', ['-a', '-p', pids.join(','), '-d', 'cwd,txt', '-Fpfn'], { maxBuffer: 64 << 20 })) : new Map()),
-    listeners: () => parseLsofListen(run('/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn'], { maxBuffer: 64 << 20 })),
+    list: () => parsePs(run(psProgram(), ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'uid=', '-o', 'tty=', '-o', 'command='], { maxBuffer: 64 << 20 })),
+    paths: (pids) => (pids.length ? parseLsofPaths(lsof(['-a', '-p', pids.join(','), '-d', 'cwd,txt', '-Fpfn'])) : new Map()),
+    listeners: (pids) => (pids && !pids.length ? [] : parseLsofListen(lsof([...(pids ? ['-a', '-p', pids.join(',')] : []), '-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn']))),
   }
 }
 
@@ -108,7 +123,8 @@ export function linuxProvider(): ProcProvider {
       return out
     },
     paths: (pids) => new Map(pids.flatMap((pid): Array<[number, { cwd?: string; exe?: string }]> => { const cwd = linkOf(pid, 'cwd'); const exe = linkOf(pid, 'exe'); return cwd || exe ? [[pid, { cwd, exe }]] : [] })),
-    listeners: () => {
+    listeners: (pids) => {
+      const only = pids ? new Set(pids) : null
       const out: Array<{ pid: number; addr: string }> = []
       const byInode = new Map<string, string>()
       for (const [file, v6] of [['/proc/net/tcp', false], ['/proc/net/tcp6', true]] as const) {
@@ -125,7 +141,7 @@ export function linuxProvider(): ProcProvider {
         }
       }
       for (const e of fs.readdirSync('/proc')) {
-        if (!/^\d+$/.test(e)) continue
+        if (!/^\d+$/.test(e) || (only && !only.has(Number(e)))) continue
         let fds: string[] = []
         try { fds = fs.readdirSync(`/proc/${e}/fd`) } catch { continue }
         for (const fd of fds) {
@@ -163,11 +179,25 @@ export function underRoot(pid: number, root: string, p: ProcProvider = platformP
   return !!e && (isUnder(e.cwd, root) || isUnder(e.exe, root))
 }
 
-/** Every TCP listener of a process under `root` (cwd or program there): what the rehearsal's processes open. */
-export function listenersUnderRoot(root: string, p: ProcProvider = platformProvider()): Array<{ pid: number; addr: string; cmd: string }> {
-  const all = p.listeners()
+/**
+ * The processes `listenersUnderRoot` asks lsof about: `self` (the agent) and every process below it, and any process whose command
+ * line names the root (`roots`: as given and resolved). What it leaves out: a process the run started that has left the agent's tree
+ * (its parent ended) and whose command line does not name the root; its cwd alone under the root no longer makes it seen.
+ */
+export function runCandidates(rows: ProcRow[], self: number, roots: string[]): number[] {
+  const want = new Set<number>([self])
+  const named = (cmd: string) => roots.some((r) => r && cmd.includes(r))
+  for (const r of rows) if (named(r.cmd)) want.add(r.pid)
+  for (let grew = true; grew;) { grew = false; for (const r of rows) if (!want.has(r.pid) && want.has(r.ppid)) { want.add(r.pid); grew = true } }
+  return [...want].sort((a, b) => a - b)
+}
+
+/** Every TCP listener of a process under `root` (cwd or program there): what the rehearsal's processes open. lsof reads only the run's candidates (runCandidates). */
+export function listenersUnderRoot(root: string, p: ProcProvider = platformProvider(), o: { self?: number; given?: string } = {}): Array<{ pid: number; addr: string; cmd: string }> {
+  const rows = p.list()
+  const all = p.listeners(runCandidates(rows, o.self ?? process.pid, [root, o.given ?? '']))
   const pids = [...new Set(all.map((l) => l.pid))]
   const paths = p.paths(pids)
-  const cmds = new Map(p.list().map((r) => [r.pid, r.cmd]))
+  const cmds = new Map(rows.map((r) => [r.pid, r.cmd]))
   return all.filter((l) => { const e = paths.get(l.pid); return !!e && (isUnder(e.cwd, root) || isUnder(e.exe, root)) }).map((l) => ({ pid: l.pid, addr: l.addr, cmd: (cmds.get(l.pid) ?? '').slice(0, 160) }))
 }

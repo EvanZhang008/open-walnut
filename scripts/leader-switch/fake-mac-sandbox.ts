@@ -32,7 +32,7 @@ const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 export const fakeKernelDir = (R: string): string => path.join(path.dirname(R), 'fake-kernel')
 
 /** prepare.sh's self test (`selftest: PASS <name>`): each one must pass before the agent starts. */
-export const FAKE_SELFTEST_CHECKS = ['the stand-in runs the program as this account', '/bin/ps is denied under the sandbox', 'the stand-in log holds the decoy program\'s denial'] as const
+export const FAKE_SELFTEST_CHECKS = ['the stand-in runs the program as this account', '/bin/ps is denied under the sandbox', 'the stand-in log holds the decoy program\'s denial', 'the root\'s copy of ps lists this account\'s processes under the sandbox'] as const
 
 export function judgeFakeSelfTest(out: string): { ok: boolean; missing: string[]; failed: string[] } {
   const pass = new Set<string>()

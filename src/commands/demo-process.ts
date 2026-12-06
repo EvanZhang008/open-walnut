@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import { execFile } from 'node:child_process'
+import { psProgram } from '../utils/ps-program.js'
 
 export async function demoProcessStart(pid: number, format?: 'ps'): Promise<string | null> {
   if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error('Invalid Demo process identity')
@@ -15,7 +16,7 @@ export async function demoProcessStart(pid: number, format?: 'ps'): Promise<stri
     }
   }
   return new Promise((resolve, reject) => {
-    execFile('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => {
+    execFile(psProgram(), ['-o', 'lstart=', '-p', String(pid)], { timeout: 5000, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => {
       const start = stdout.trim().replace(/\s+/g, ' ')
       if (!error && start) { resolve(`ps:${start}`); return }
       try { process.kill(pid, 0) }

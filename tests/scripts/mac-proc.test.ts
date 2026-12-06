@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { darwinProvider, isUnder, linuxProvider, listenersUnderRoot, parseLsofListen, parseLsofPaths, parsePs, startKeyOf, underRoot } from '../../scripts/leader-switch/mac-proc.js'
+import { darwinProvider, isUnder, linuxProvider, listenersUnderRoot, parseLsofListen, parseLsofPaths, parsePs, runCandidates, startKeyOf, underRoot, type ProcProvider } from '../../scripts/leader-switch/mac-proc.js'
 import { PS_PROD } from '../helpers/mac-fixtures.js'
 
 const kids: ChildProcess[] = []
@@ -53,6 +53,36 @@ describe('lsof -F parsers', () => {
     expect(p.paths([])).toEqual(new Map())
     expect(calls[0]).toBe('/bin/ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=')
     expect(calls[1]).toBe('/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN -Fpn')
+  })
+  it('runs ps as psProgram names it (WALNUT_PS_PROGRAM: the rehearsal root\'s plain copy on a Mac)', () => {
+    const calls: string[] = []
+    const was = process.env.WALNUT_PS_PROGRAM
+    process.env.WALNUT_PS_PROGRAM = '/private/tmp/wrb-ab12cd/bin/ps'
+    try { darwinProvider((file) => { calls.push(file); return '' }).list() } finally { if (was === undefined) delete process.env.WALNUT_PS_PROGRAM; else process.env.WALNUT_PS_PROGRAM = was }
+    expect(calls).toEqual(['/private/tmp/wrb-ab12cd/bin/ps'])
+  })
+  it('asks lsof about the given pids only, and about none when the list is empty', () => {
+    const calls: string[] = []
+    const p = darwinProvider((file, args) => { calls.push(`${file} ${args.join(' ')}`); return 'p7\nn127.0.0.1:4000\n' })
+    expect(p.listeners([])).toEqual([])
+    expect(calls).toEqual([])
+    expect(p.listeners([7, 9])).toEqual([{ pid: 7, addr: '127.0.0.1:4000' }])
+    expect(calls).toEqual(['/usr/sbin/lsof -a -p 7,9 -nP -iTCP -sTCP:LISTEN -Fpn'])
+  })
+})
+
+describe('runCandidates: the processes lsof is asked about (the run\'s, not every process: run 312589\'s lsof was refused other processes\' files)', () => {
+  const row = (pid: number, ppid: number, cmd: string) => ({ pid, ppid, start: 1, uid: 501, tty: '', cmd })
+  const rows = [row(1, 0, 'launchd'), row(50, 1, '/Applications/Walnut.app/Contents/MacOS/Walnut'), row(100, 1, '/private/tmp/wrb-1/bin/bun machine-agent.ts'),
+    row(101, 100, 'daemon --start'), row(102, 101, '/bin/sh -c x'), row(200, 1, '/private/tmp/wrb-1/code/dist/daemon-binaries/daemon-darwin-arm64'), row(300, 1, '/tmp/wrb-1/bin/bun server')]
+  it('holds the agent, everything below it and every process whose command names the root (as given or resolved), nothing else', () => {
+    expect(runCandidates(rows, 100, ['/private/tmp/wrb-1', '/tmp/wrb-1'])).toEqual([100, 101, 102, 200, 300])
+  })
+  it('listenersUnderRoot hands lsof only those pids', () => {
+    const asked: Array<number[] | undefined> = []
+    const p: ProcProvider = { name: 'darwin', list: () => rows, paths: () => new Map([[101, { cwd: '/private/tmp/wrb-1/machine' }]]), listeners: (pids) => { asked.push(pids); return [{ pid: 101, addr: '127.0.0.1:5000' }] } }
+    expect(listenersUnderRoot('/private/tmp/wrb-1', p, { self: 100 })).toEqual([{ pid: 101, addr: '127.0.0.1:5000', cmd: 'daemon --start' }])
+    expect(asked).toEqual([[100, 101, 102, 200]])
   })
 })
 

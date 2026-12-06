@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import type { DemoPaths } from './demo-home.js'
 import { cwdInDemo, lstartMs, parseLaunchctlList, parseLsofCwd, parseLsofFiles, parsePs, psEnvVerdict, environVerdict,
   type LaunchdList, type OpenFiles, type PsRow, type Targets } from './demo-residual-parse.js'
+import { psProgram } from '../utils/ps-program.js'
 
 export { cwdInDemo, environVerdict, lstartMs, parseLaunchctlList, parseLsofCwd, parseLsofFiles, parsePs, psEnvVerdict } from './demo-residual-parse.js'
 export type { EnvVerdict, LaunchdList, OpenFiles, PsRow, Targets } from './demo-residual-parse.js'
@@ -168,7 +169,7 @@ const PS_COLUMNS = ['-o', 'pid=', '-o', 'ppid=', '-o', 'stat=', '-o', 'lstart=',
 async function darwinTables(deps: ResidualDeps, select: string[], left: () => number, needSelf: boolean) {
   const table = async (env: boolean) => {
     if (left() <= 0) return null
-    const r = await deps.run('/bin/ps', [...(env ? ['-E'] : []), '-ww', ...select, ...PS_COLUMNS], Math.min(RUN_TIMEOUT_MS, left()))
+    const r = await deps.run(psProgram(), [...(env ? ['-E'] : []), '-ww', ...select, ...PS_COLUMNS], Math.min(RUN_TIMEOUT_MS, left()))
     // A re-read by pid exits 1 when every pid is gone: an empty table, so each counts as raced (data kept), never a full look.
     const rows = r && (r.code === 0 || !needSelf && r.code === 1) ? parsePs(r.stdout) : null
     if (!rows || needSelf && !rows.has(deps.selfPid)) return null
@@ -284,7 +285,7 @@ async function darwinAttempt(targets: Targets, deps: ResidualDeps, uid: number, 
     // Only for rows nothing else decided: what they hold open, then the same pids again, so a reused pid lends nothing.
     const lsof = await deps.run('/usr/sbin/lsof', ['-w', '-p', still.join(','), '-F', 'pfn'], Math.min(RUN_TIMEOUT_MS, left()))
     const files = lsof && (lsof.code === 0 || lsof.code === 1) ? parseLsofFiles(lsof.stdout) : null
-    const ps = files && left() > 0 ? await deps.run('/bin/ps', ['-ww', '-p', still.join(','), ...PS_COLUMNS], Math.min(RUN_TIMEOUT_MS, left())) : null
+    const ps = files && left() > 0 ? await deps.run(psProgram(), ['-ww', '-p', still.join(','), ...PS_COLUMNS], Math.min(RUN_TIMEOUT_MS, left())) : null
     const rows = ps && (ps.code === 0 || ps.code === 1) ? parsePs(ps.stdout) : null
     if (files && rows) {
       const cleared = new Set(readable)

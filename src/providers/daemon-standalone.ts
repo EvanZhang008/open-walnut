@@ -215,6 +215,7 @@ import { createDemoDaemonQuiesce } from './demo-daemon-quiesce-core.js'
 import { prepareDaemonServiceHandover, consumeDaemonServiceHandover } from './daemon-service-handover.js'
 import { RESTART_MARK_NAME, restartMarkText } from './daemon-restart-mark.js'
 import { SELF_RESTART_NOTE, selfRestartNoteText } from './daemon-self-restart.js'
+import { psFolderFirst } from '../utils/ps-program.js'
 
 // ── Version ──
 // Baked in at compile time via `bun build --define` (see scripts/build-daemon.sh).
@@ -742,7 +743,9 @@ const hostRuntime = createHostRuntime({
 const bootPath = hostRuntime.computeDaemonPath()
 // A test server's isolated daemon installs Claude Code and dtach under its own HOME
 // (host-fix-core.ts): its sessions find them there. The CLI's daemon commands get the same PATH.
-daemonEnv.PATH = withInstallHomeBin(bootPath.path, daemonEnv)
+// WALNUT_PS_PROGRAM (the leader-switch rehearsal on a Mac, src/utils/ps-program.ts): its folder first, so this runtime's bare
+// `ps` runs that plain copy and not the setuid /bin/ps its sandbox refuses.
+daemonEnv.PATH = psFolderFirst(withInstallHomeBin(bootPath.path, daemonEnv), daemonEnv)
 const INSTALL_HOME_BIN = installHomeBin(daemonEnv)
 // 'hostfix-v1': the named, idempotent fixes host.fix runs (host-fix-core.ts).
 const hostFix = createHostFix({

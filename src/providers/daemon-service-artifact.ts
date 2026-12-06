@@ -3,6 +3,7 @@ import { constants as FS, type Stats } from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import path from 'node:path'
 import { readServiceMode, SERVICE_MODE_FILE, serviceRoleOf } from '../binary/service-mode.js'
+import { psProgram } from '../utils/ps-program.js'
 
 export const DAEMON_ARTIFACT_NAME = 'daemon'
 export const DAEMON_ARTIFACT_VERSIONS_DIR = 'versions'
@@ -296,7 +297,7 @@ export async function runningExecutables(platform: NodeJS.Platform, execFile?: E
   }
   if (platform !== 'darwin' || !execFile || uid === null) return null
   const text = await new Promise<string | null>((resolve) => {
-    execFile('/bin/ps', ['-axww', '-o', 'uid=', '-o', 'comm='], { timeout: 15_000, maxBuffer: 16 << 20 }, (err, stdout) => resolve(err ? null : String(stdout)))
+    execFile(psProgram(), ['-axww', '-o', 'uid=', '-o', 'comm='], { timeout: 15_000, maxBuffer: 16 << 20 }, (err, stdout) => resolve(err ? null : String(stdout)))
   })
   if (text === null) return null
   const out: string[] = []

@@ -66,11 +66,15 @@ done
 sort -u "$K/stubbed.all" > "$K/stubbed"; rm -f "$K/stubbed.all"
 echo "prepare: stubbed $(tr '\n' ' ' < "$K/stubbed")"
 
+# The root's own ps, as the Mac's prepare.sh makes it (a plain copy; there cp drops the setuid bit, here ps has none).
+mkdir -p "$R/psbin" && cp /bin/ps "$R/psbin/ps" && chmod 755 "$R/psbin/ps" && ln -sf ../psbin/ps "$R/bin/ps" || { echo "prepare: FAIL the root's copy of ps could not be made"; fail=1; }
+
 SBX() { sh "$DIR/sandbox.sh" "$K" "$@"; }
 sugid() { grep -c 'forbidden-exec-sugid' "$K/kernel.log"; }
 if [ "$(SBX /usr/bin/id -u 2>/dev/null)" = "$(id -u)" ]; then ok "the stand-in runs the program as this account"; else no "the stand-in runs the program as this account"; fi
 before=$(sugid)
 if [ -n "$(/bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ -z "$(SBX /bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ "$(sugid)" -gt "$before" ]; then ok "/bin/ps is denied under the sandbox"; else no "/bin/ps is denied under the sandbox"; fi
 if SBX "$R/bin/bun" -e "require('child_process').spawnSync('$R/decoy/bin/tool')" >/dev/null 2>&1 && grep -q "process-exec\\* $R/decoy/bin/tool" "$K/kernel.log"; then ok "the stand-in log holds the decoy program's denial"; else no "the stand-in log holds the decoy program's denial"; fi
+if SBX /usr/bin/env LC_ALL=C "$R/psbin/ps" -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command= 2>/dev/null | awk -v p=$$ -v u="$(id -u)" '$1 == p && $8 == u { f = 1 } END { exit !f }'; then ok "the root's copy of ps lists this account's processes under the sandbox"; else no "the root's copy of ps lists this account's processes under the sandbox"; fi
 [ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
 exit $fail

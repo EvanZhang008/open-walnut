@@ -254,7 +254,8 @@ const PATH_SITES: Array<{ file: string; has: string; side: 'own' | 'walnut' | 'd
   // The session preamble's fallback dirs: its gatewayFirst line (session-shell.ts) runs after it.
   { file: 'src/providers/daemon-standalone.ts', has: "$HOME/.npm-global/bin:'", side: 'own' },
   // The daemon's own PATH, and its boot proof, cron line and the host server it starts (Walnut itself).
-  { file: 'src/providers/daemon-standalone.ts', has: 'daemonEnv.PATH = withInstallHomeBin(', side: 'daemon' },
+  // psFolderFirst: WALNUT_PS_PROGRAM's folder (the leader-switch rehearsal's plain ps on a Mac) first; unset, the same PATH.
+  { file: 'src/providers/daemon-standalone.ts', has: 'daemonEnv.PATH = psFolderFirst(withInstallHomeBin(', side: 'daemon' },
   { file: 'src/providers/daemon-cli-path.ts', has: 'env.PATH = withInstallHomeBin(', side: 'daemon' },
   { file: 'src/providers/daemon-boot-proof.ts', has: 'PATH: o.path', side: 'walnut' },
   { file: 'src/providers/daemon-service-cron-host.ts', has: "'/usr/bin:/bin', SHELL: '/bin/sh'", side: 'daemon' },

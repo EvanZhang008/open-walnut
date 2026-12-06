@@ -386,7 +386,7 @@ export const OPS = {
    * rehearsal's processes open on this machine's network. Linux only (elsewhere none).
    */
   listenersUnder: (root: string): Array<{ pid: number; addr: string; cmd: string }> => {
-    if (usesDarwinProvider()) return listenersUnderRoot((() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })(), darwinProvider())
+    if (usesDarwinProvider()) return listenersUnderRoot((() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })(), darwinProvider(), { given: root })
     if (process.platform !== 'linux') return []
     // The resolved root: /proc gives a process's cwd and program resolved.
     const r = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()

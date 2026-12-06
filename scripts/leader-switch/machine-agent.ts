@@ -37,7 +37,9 @@ if (!path.isAbsolute(root) || path.resolve(root).split(path.sep).filter(Boolean)
   console.error(`machine-agent: refusing to run: WALNUT_REHEARSAL_ROOT ${JSON.stringify(root)} must be an absolute folder at least two levels deep, ${outside.join(', ') || 'every place'} inside it, OPEN_WALNUT_HOME unset`)
   process.exit(2)
 }
-const tick = startKeyOf(process.pid)
+// Its own start key, which the cleanup and C0 follow it by: a process list that cannot be read stops it here (on a Mac's sandbox,
+// a setuid ps is refused: run 312589's agent ran on with a null key, and C0 followed none of the run's pids).
+const tick = (() => { try { return startKeyOf(process.pid) } catch (err) { console.error(`machine-agent: refusing to run: ${(err as Error).message}`); process.exit(2) } })()
 fs.appendFileSync(process.env.WALNUT_REHEARSAL_PIDS!, `${JSON.stringify({ pid: process.pid, tick, what: 'agent', argv: process.argv, at: new Date().toISOString() })}\n`, { mode: 0o600 })
 
 const { runOp, OPS, placesOutside } = await import('./machine-ops.js')

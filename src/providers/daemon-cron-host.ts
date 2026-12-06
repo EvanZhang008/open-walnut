@@ -8,6 +8,7 @@ import type { CronRestoreConfig } from './daemon-cron-transcript.js'
 import type { CronProcessIdentity } from './daemon-cron-supervision.js'
 import type { CronProcessProbe } from './daemon-cron-observer.js'
 import { libprocStartTime } from './proc-start-time.js'
+import { psProgram } from '../utils/ps-program.js'
 
 export function cliEnvTrue(value: string | undefined): boolean {
   return ['1', 'true', 'yes', 'on'].includes(value?.trim().toLowerCase() ?? '')
@@ -80,7 +81,7 @@ export async function probeCronProcess(
     } else if (platform === 'darwin') {
       // libproc first: the same text ps prints, with no child process to spawn on the loop thread.
       const fast = libprocStartTime(pid, use.env)
-      startTime = fast !== undefined ? (fast ?? '') : await run('/bin/ps', ['-p', String(pid), '-o', 'lstart='], signal, use)
+      startTime = fast !== undefined ? (fast ?? '') : await run(psProgram(use.env), ['-p', String(pid), '-o', 'lstart='], signal, use)
       if (!startTime) return { status: 'dead' }
     } else return { status: 'unknown' }
     // When the PID was reused, do not claim it is dead; the new process may be the same SID just adopted by another entry point.

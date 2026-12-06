@@ -319,6 +319,7 @@ SOURCES=(
   src/providers/daemon-service-files.ts
   src/utils/file-lock.ts
   src/utils/write-gate.ts
+  src/utils/ps-program.ts
   src/providers/daemon-service-system.ts
   src/providers/daemon-service-handover.ts
   src/providers/service-launcher-script.ts

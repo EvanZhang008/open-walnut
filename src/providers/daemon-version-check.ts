@@ -428,6 +428,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/utils/file-lock.ts',
   // The write gate file-lock.ts passes through (off unless the standby copy runs).
   'src/utils/write-gate.ts',
+  // The ps the runtime runs by path, and its PATH's ps folder (WALNUT_PS_PROGRAM: the leader-switch rehearsal on a Mac).
+  'src/utils/ps-program.ts',
   'src/providers/daemon-service-system.ts',
   'src/providers/daemon-service-handover.ts',
   // The service launcher: its script, its control from walnut daemon, the service heartbeat.

@@ -69,7 +69,7 @@ export function renderSandboxProfile(o: SandboxOptions): string {
 }
 
 /** The self test's output lines (real/mac/prepare.sh prints `selftest: PASS|FAIL <name>`): every wanted check passed. */
-export const SELFTEST_CHECKS = ['control: the decoy data folder reads outside the sandbox', 'control: the decoy port accepts outside the sandbox', 'control: the decoy program runs outside the sandbox', 'read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment'] as const
+export const SELFTEST_CHECKS = ['control: the decoy data folder reads outside the sandbox', 'control: the decoy port accepts outside the sandbox', 'control: the decoy program runs outside the sandbox', 'read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment', '/bin/ps is denied under the sandbox', 'the root\'s copy of ps lists this account\'s processes under the sandbox'] as const
 export function judgeSelfTest(out: string): { ok: boolean; missing: string[]; failed: string[] } {
   const pass = new Set<string>()
   const failed: string[] = []

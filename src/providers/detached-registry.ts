@@ -31,6 +31,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
+import { psProgram } from '../utils/ps-program.js'
 
 export type DetachedKind = 'host-exec' | 'host-script' | 'acp'
 
@@ -62,7 +63,7 @@ export function processStart(pid: number, use: ChildProcessUse<'execFile'> = {})
   const run = use.execFile ?? execFile
   return new Promise((resolve) => {
     if (!Number.isInteger(pid) || pid <= 1) return resolve(null)
-    run('ps', ['-ww', '-o', 'lstart=', '-p', String(pid)], { timeout: 5_000, env: { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => {
+    run(psProgram(), ['-ww', '-o', 'lstart=', '-p', String(pid)], { timeout: 5_000, env: { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => {
       const out = String(stdout ?? '').trim()
       resolve(error || !out ? null : out)
     })
