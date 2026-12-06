@@ -41,8 +41,9 @@ function assertions(src: string): { line: number; text: string }[] {
 export function liveStandFrames(src: string): string[] {
   return assertions(src)
     .filter(({ text }) => /"[^"]*\bwhile\b[^"]*\b(stood|stands)\b[^"]*"/.test(text))
-    // A live read: an identifier straight before `.frame` (a snapshot's is after `?` or `)`).
-    .filter(({ text }) => /[A-Za-z0-9_]\.frame\b/.test(text))
+    // A live read: `.frame` straight after a name, a call (`element(app, id).frame`) or a subscript
+    // (`app.buttons["x"].frame`). A snapshot's `first(id:)` is optional, so its frame reads `?.frame`.
+    .filter(({ text }) => /[A-Za-z0-9_)\]]\.frame\b/.test(text))
     .map(({ line, text }) => `${line}: ${text}`)
 }
 
@@ -57,6 +58,8 @@ describe('phone UI tests read what holds while a grey box stands from one snapsh
     expect(liveStandFrames('XCTAssertEqual(upd.frame.minY, below.minY, accuracy: 1, "a card below moved while the grey box stood")')).toHaveLength(1)
     expect(liveStandFrames('XCTAssertEqual(pair.frame.height, h, accuracy: 1,\n    "the card changed its height while the grey box stood")')).toHaveLength(1)
     expect(liveStandFrames('XCTAssertEqual(now.root.first(id: "x")?.frame.minY ?? -1, below.minY, accuracy: 1,\n    "a card below moved while the grey box stood")')).toEqual([])
+    expect(liveStandFrames('XCTAssertEqual(element(app, "org.thread.x").frame.minY, y, accuracy: 1, "a card below moved while the grey box stood")')).toHaveLength(1)
+    expect(liveStandFrames('XCTAssertEqual(app.buttons["x"].frame.minY, y, accuracy: 1, "a card below moved while the grey box stood")')).toHaveLength(1)
     expect(liveStandFrames('XCTAssertEqual(now.card?.frame.height ?? -1, h, accuracy: 1, "the card changed its height while the grey box stood")')).toEqual([])
     expect(liveStandFrames('XCTAssertEqual(row.frame.minY, y, accuracy: 1, "the row moved while the sheet was open")')).toEqual([])
   })
