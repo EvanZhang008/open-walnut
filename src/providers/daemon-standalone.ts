@@ -6777,7 +6777,8 @@ async function commandLineOf(pid: number): Promise<string | null> {
   }
   const ps = await boundedExecFile(
     (f, a, options, callback) => execFile(f, a, options, (error, stdout) => callback(error, String(stdout ?? ''))),
-    'ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf-8' as const, timeout: 3000 },
+    // -ww: never cut to a terminal's width (COLUMNS in the daemon's env): an identity check reads the whole argv.
+    'ps', ['-ww', '-p', String(pid), '-o', 'command='], { encoding: 'utf-8' as const, timeout: 3000 },
   )
   // ps exits 1 when the pid is gone; any other failure (a timeout, no ps) tells nothing.
   if (ps.error) return (ps.error as { code?: unknown }).code === 1 ? '' : null

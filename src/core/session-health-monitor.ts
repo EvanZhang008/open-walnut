@@ -43,6 +43,7 @@ import {
   type EvictionCandidate, type LiveRunnerView,
 } from './sessions/live-sessions.js'
 import { cliHostOf, execHostOf } from './sessions/session-row-owner.js'
+import { IdleStopDeclined, idleStopRefusalLasts } from './sessions/idle-stop-declined.js'
 import { isHostProbeStalled, noteProbeAnswered, noteProbeTimeout } from './sessions/host-probe-stalls.js'
 
 /** Best effort: an unreadable task is not the main agent's. */
@@ -97,11 +98,11 @@ export const DAEMON_RPC_CONCURRENCY = 4
 export const SLOW_TICK_WARN_MS = slowTickWarnMs(HEALTH_CHECK_BUDGET_MS)
 /**
  * After the owner refuses an idle stop, the same process is not asked again for
- * this long (an unreachable host or a lost answer is asked again next tick). A refusal is the daemon's answer, not
- * a blip: 2026-10-28 one session whose start time the daemon never recorded was
- * asked every 30 s for over a day (1500+ refusals a day in its log).
+ * IDLE_REAP_RETRY_BACKOFF_MS, or IDLE_REAP_LASTING_BACKOFF_MS when the refusal stands while it lives
+ * (an unreachable host or a lost answer is asked again next tick), across server restarts:
+ * sessions/idle-stop-declined.ts.
  */
-export const IDLE_REAP_RETRY_BACKOFF_MS = 30 * 60_000
+export { IDLE_REAP_RETRY_BACKOFF_MS, IDLE_REAP_LASTING_BACKOFF_MS } from './sessions/idle-stop-declined.js'
 /** How long the live limit's announcement (`session:will-reap`) comes before its stop: one tick. */
 export const LIVE_LIMIT_WARN_MS = 25_000
 
@@ -287,8 +288,8 @@ export class SessionHealthMonitor {
   private willReapWarnedBase = new Map<string, number>()
   /** One warning per confirmed delivery, not one warning per 30-second tick. */
   private hungWarnedDelivery = new Map<string, number>()
-  /** Idle stops the owner refused: sid → the pid asked about and when (IDLE_REAP_RETRY_BACKOFF_MS). */
-  private idleReapDeclined = new Map<string, { pid: number; at: number }>()
+  /** Idle stops the owner refused, kept across restarts (sessions/idle-stop-declined.ts). */
+  private idleStopDeclined = new IdleStopDeclined()
   /** Sessions the live limit announced it will stop: sid → the quiet clock it was announced on, and when. */
   private liveLimitWarned = new Map<string, { base: number; at: number }>()
   /** Transcript activity of local sessions the server has heard nothing from
@@ -1109,6 +1110,7 @@ export class SessionHealthMonitor {
     if (configOverrideMs === 0) return killedIds
 
     const now = Date.now()
+    await this.idleStopDeclined.load(now)
 
     const { getRegisteredSessionManager } = await import('../providers/session-manager.js')
 
@@ -1338,9 +1340,7 @@ export class SessionHealthMonitor {
 
       // The owner declined this process's idle stop a moment ago: its answer stands
       // until the backoff ends or the session runs another process.
-      const declined = this.idleReapDeclined.get(session.claudeSessionId)
-      if (declined && typeof session.pid === 'number' && declined.pid === session.pid
-        && now - declined.at < IDLE_REAP_RETRY_BACKOFF_MS) continue
+      if (this.idleStopDeclined.holds(session.claudeSessionId, session.pid, now)) continue
 
       const idleMinutes = Math.round(idleDurationMs / 60_000)
       log.session.info('health monitor: idle timeout — killing session', {
@@ -1389,9 +1389,7 @@ export class SessionHealthMonitor {
         if (!liveIds.has(sid)) this.willReapWarnedBase.delete(sid)
       }
     }
-    for (const [sid, d] of this.idleReapDeclined) {
-      if (now - d.at >= IDLE_REAP_RETRY_BACKOFF_MS) this.idleReapDeclined.delete(sid)
-    }
+    this.idleStopDeclined.prune(now)
 
     return killedIds
   }
@@ -1433,6 +1431,7 @@ export class SessionHealthMonitor {
     } catch { /* no runner: nothing can be judged idle, nothing is stopped */ }
     if (!runner) return stopped
     const now = Date.now()
+    await this.idleStopDeclined.load(now)
     type Mgr = NonNullable<ReturnType<typeof getRegisteredSessionManager>>
     const byId = new Map<string, { session: SessionRecord; mgr: Mgr; base: number }>()
     const candidates: EvictionCandidate[] = []
@@ -1443,8 +1442,7 @@ export class SessionHealthMonitor {
       if (!mgr) continue
       if (mgr.cliState != null && mgr.cliState !== 'idle') continue
       if (mustStay(session, runner, false)) continue
-      const declined = this.idleReapDeclined.get(sid)
-      if (declined && declined.pid === session.pid && now - declined.at < IDLE_REAP_RETRY_BACKOFF_MS) continue
+      if (this.idleStopDeclined.holds(sid, session.pid, now)) continue
       const base = await this.quietSince(session, mgr, now)
       if (base == null) continue
       if (await userHereIn(session, hereMs, now)) continue
@@ -1529,7 +1527,7 @@ export class SessionHealthMonitor {
    */
   private async reapIdleSession(
     session: SessionRecord,
-    mgr: { stopForIdle?(): Promise<import('./sessions/owner-stop.js').OwnerStopOutcome>; kill(reason?: 'user' | 'maintenance' | 'idle'): void } | undefined,
+    mgr: { stopForIdle?(onRefusal?: (reply: Record<string, unknown>) => void): Promise<import('./sessions/owner-stop.js').OwnerStopOutcome>; kill(reason?: 'user' | 'maintenance' | 'idle'): void } | undefined,
     idleMinutes: number,
     updateSessionRecord: (id: string, update: Record<string, unknown>) => Promise<SessionRecord>,
     tools: IdleReapTools,
@@ -1551,24 +1549,31 @@ export class SessionHealthMonitor {
     // SIGKILL to whatever pid the record named, and a record's pid proves nothing
     // about who owns that process (core/sessions/owner-stop.ts).
     let outcome: import('./sessions/owner-stop.js').OwnerStopOutcome = 'unknown'
+    let refusal: Record<string, unknown> | undefined
+    const onRefusal = (reply: Record<string, unknown>) => { refusal = reply }
     try {
-      if (mgr?.stopForIdle) outcome = await mgr.stopForIdle()
+      if (mgr?.stopForIdle) outcome = await mgr.stopForIdle(onRefusal)
       else if (mgr) { mgr.kill('idle'); outcome = 'stopped' }
-      else outcome = await tools.stopThroughOwner(session, 'idle', 'idle_timeout')
+      else outcome = await tools.stopThroughOwner(session, 'idle', 'idle_timeout', { onRefusal })
     } finally { if (outcome !== 'stopped') undoTeardown?.() }
     if (outcome !== 'stopped') {
       // Only the owner's answer stands: an unreachable host or a lost reply is
       // asked again next tick, and a record without a pid has no process to key on.
       if (outcome === 'refused' && typeof session.pid === 'number') {
-        this.idleReapDeclined.set(session.claudeSessionId, { pid: session.pid, at: Date.now() })
-        log.session.info('health monitor: owner refused the idle stop, asking again later', {
+        const lasting = idleStopRefusalLasts(refusal)
+        const noted = await this.idleStopDeclined.note(session.claudeSessionId, session.pid, lasting)
+        const fields = {
           sessionId: session.claudeSessionId, taskId: session.taskId, pid: session.pid, host: session.host,
-          retryInMinutes: Math.round(IDLE_REAP_RETRY_BACKOFF_MS / 60_000),
-        })
+          retryInMinutes: Math.round(noted.retryInMs / 60_000),
+        }
+        if (!lasting) log.session.info('health monitor: owner refused the idle stop, asking again later', fields)
+        // Said once per process: the same answer comes back while it lives.
+        else if (noted.say) log.session.warn('health monitor: owner cannot prove this process is the session\'s, so it will not stop it; asking again much later', fields)
+        else log.session.debug('health monitor: owner still cannot prove the process is the session\'s', fields)
       }
       return null
     }
-    this.idleReapDeclined.delete(session.claudeSessionId)
+    await this.idleStopDeclined.clear(session.claudeSessionId)
 
     const updateNow = new Date().toISOString()
     const updated = await updateSessionRecord(session.claudeSessionId, {

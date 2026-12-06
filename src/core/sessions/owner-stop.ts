@@ -92,6 +92,8 @@ export interface OwnerConnection {
 export interface OwnerStopDeps {
   /** The POOLED, connected daemon connection for a host key. Never dials. */
   connection(hostKey: string): Promise<OwnerConnection | null>
+  /** The daemon's reply when it answered but did not stop (the idle reap reads why: idleStopRefusalLasts). */
+  onRefusal?(reply: Record<string, unknown>): void
 }
 
 type OwnedRow = Pick<SessionRecord, 'claudeSessionId' | 'host' | 'judge'>
@@ -211,6 +213,7 @@ export async function stopThroughOwner(
       ...(typeof reply.detail === 'string' ? { detail: reply.detail } : {}),
       ...(typeof reply.error === 'string' ? { error: reply.error } : {}),
     })
+    if (!stopped) deps.onRefusal?.(reply)
     return stopped ? 'stopped' : 'refused'
   } catch (err) {
     log.session.warn('owner stop: request failed, nothing signalled', {

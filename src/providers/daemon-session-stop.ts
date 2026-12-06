@@ -21,7 +21,8 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   SESSION_IDLE_WARNING_MS: () => number
   SESSION_IDLE_KILL_MS: () => number
   sessions: Map<string, SessionData<W>>
-  cliArgvFiles: Pick<ReturnType<typeof createCliArgvFiles>, 'namesIn'>
+  /** The one way a session's recorded args meet a live process: as the CLI runs them (spawnedForms). */
+  cliArgvFiles: Pick<ReturnType<typeof createCliArgvFiles>, 'spawnedForms'>
   /** The runtime's cron runtime, once Main made it. */
   cronRuntime: () => DaemonCronRuntime | null
   /** This boot's id, once known. */
@@ -291,7 +292,9 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
   /**
    * A session whose spawn could not read its process's start time (a `ps` that
    * timed out under load) gets one now, when the live process's own command line
-   * names this session (argvNamesSession). Without it the record stayed empty for
+   * names this session with the args the daemon spawned it with, as the CLI runs them
+   * (argvNamesSession over spawnedForms: its content values ride argv files, never the
+   * inline form the registry keeps). Without it the record stayed empty for
    * good, adopted that way again by every restart, and every stop of the process
    * was refused: 2026-10-28, one CLI, a refusal every 30 s for over a day. The
    * stop's own check then compares a second reading against this one.
@@ -304,7 +307,8 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     const argv = startTime ? await commandLineOf(pid) : null
     // Both reads waited: the record may have ended or been replaced meanwhile.
     if (sessions.get(sid) !== session || session.startTime) return false
-    if (!startTime || !argv || !argvNamesSession(argv, sid, session.args)) {
+    const spawned = Array.isArray(session.args) ? cliArgvFiles.spawnedForms(session.args.map(String)) : undefined
+    if (!startTime || !argv || !argvNamesSession(argv, sid, spawned)) {
       logMsg('warn', 'process identity: no start time recorded, and the process does not prove it runs this session', {
         sid, pid, startTimeRead: !!startTime, commandLineRead: argv !== null && argv !== '',
       })
@@ -337,7 +341,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     // Loose on purpose: a live CLI runs its argv as files (cli-argv-files-core.ts), so any mention
     // of the session or of one of its argv files means it may still be ours.
     if (argv.includes(sid)) return false
-    const files = Array.isArray(session.args) ? cliArgvFiles.namesIn(session.args.map(String)) : []
+    const files = Array.isArray(session.args) ? cliArgvFiles.spawnedForms(session.args.map(String)).files : []
     return !files.some((name: string) => argv.includes(name))
   }
 
@@ -421,7 +425,9 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
       logMsg('warn', 'cmdStop: process identity is unknown; refusing to signal', {
         sid, pid, wsId: wsId(ws), recordedStartTime: originalStartTime ?? null,
       })
-      return sendError(ws, id, 'stop: process identity is unknown; refusing to signal', extra)
+      // The code tells the asker this refusal stands while this process lives (the server's idle
+      // reap asks such a process again only hours later: core/sessions/idle-stop-declined.ts).
+      return sendError(ws, id, 'stop: process identity is unknown; refusing to signal', { ...extra, code: 'IDENTITY_UNKNOWN' })
     }
     logMsg('info', 'cmdStop: stopping session (process group kill)', { sid, pid })
 

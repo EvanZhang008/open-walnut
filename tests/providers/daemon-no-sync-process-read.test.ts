@@ -132,7 +132,7 @@ describe('a stop in the in-process daemon', () => {
     const asyncReads: number[] = []
     const noop = () => {}
     const stop = createDaemonSessionStop<object>({
-      SERVICE_MODE: false, sessions, cliArgvFiles: { namesIn: () => [] }, cronRuntime: () => null, daemonBootId: () => 'boot',
+      SERVICE_MODE: false, sessions, cliArgvFiles: { spawnedForms: () => ({ forms: [[]], files: [] }) }, cronRuntime: () => null, daemonBootId: () => 'boot',
       isProcessGroupAlive: () => groupAlive,
       killProcessGroup: () => { groupAlive = false; return true },
       readStartTimeAsync: async (pid: number) => { asyncReads.push(pid); return START },
@@ -168,7 +168,7 @@ describe('a stop in the in-process daemon', () => {
     process.kill = kill
     try {
       const stop = createDaemonSessionStop<object>({
-        SERVICE_MODE: false, sessions, cliArgvFiles: { namesIn: () => [] }, cronRuntime: () => null, daemonBootId: () => 'boot',
+        SERVICE_MODE: false, sessions, cliArgvFiles: { spawnedForms: () => ({ forms: [[]], files: [] }) }, cronRuntime: () => null, daemonBootId: () => 'boot',
         isProcessGroupAlive: () => false,
         killProcessGroup: (_pid: number, signal: string) => { signals.push(signal); return true },
         readStartTimeAsync: async () => { exited = true; return null },
@@ -204,7 +204,7 @@ describe('a stop in the in-process daemon', () => {
       const replies: Array<{ ok: boolean; error?: string }> = []
       const noop = () => {}
       const stop = createDaemonSessionStop<object>({
-        SERVICE_MODE: false, sessions, cliArgvFiles: { namesIn: () => [] }, cronRuntime: () => null, daemonBootId: () => 'boot',
+        SERVICE_MODE: false, sessions, cliArgvFiles: { spawnedForms: () => ({ forms: [[]], files: [] }) }, cronRuntime: () => null, daemonBootId: () => 'boot',
         isProcessGroupAlive: () => groupAlive,
         killProcessGroup: () => { groupAlive = false; return true },
         readStartTimeAsync,
@@ -231,7 +231,7 @@ describe('a stop in the in-process daemon', () => {
     const replies: Array<{ ok: boolean; error?: string }> = []
     const noop = () => {}
     const stop = createDaemonSessionStop<object>({
-      SERVICE_MODE: false, sessions, cliArgvFiles: { namesIn: () => [] }, cronRuntime: () => null, daemonBootId: () => 'boot',
+      SERVICE_MODE: false, sessions, cliArgvFiles: { spawnedForms: () => ({ forms: [[]], files: [] }) }, cronRuntime: () => null, daemonBootId: () => 'boot',
       isProcessGroupAlive: () => true,
       killProcessGroup: (_pid: number, signal: string) => { signals.push(signal); return true },
       readStartTimeAsync: async () => null, // ps did not answer

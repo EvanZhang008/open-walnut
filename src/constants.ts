@@ -184,6 +184,9 @@ export const HOST_LINK_LEDGER_FILE = path.join(WALNUT_HOME, 'cache', 'host-link-
 /** When this machine slept and when no server ran (NON-git, per box): read back at boot so a
  *  wait across a restart leaves both out. See lib/sleep-ledger.ts. */
 export const SLEEP_LEDGER_FILE = path.join(WALNUT_HOME, 'cache', 'sleep-ledger.json');
+/** Idle stops a session's owner refused (NON-git, per box): read back at boot so the idle reap
+ *  keeps its retry interval across restarts. See core/sessions/idle-stop-declined.ts. */
+export const IDLE_STOP_DECLINED_FILE = path.join(WALNUT_HOME, 'cache', 'idle-stop-declined.json');
 /** The running server's last alive stamp (NON-git, per box), rewritten every few seconds:
  *  the next server's start minus it is time no server ran. See lib/sleep-ledger.ts. */
 export const SERVER_ALIVE_FILE = path.join(WALNUT_HOME, 'cache', 'server-alive.json');

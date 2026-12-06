@@ -297,7 +297,7 @@ export interface SessionManager {
    */
   kill(reason?: 'user' | 'maintenance' | 'idle'): void
   /** The idle reaper's stop: 'refused' is the daemon's answer, 'unreachable'/'unknown' are not (owner-stop.ts OwnerStopOutcome). */
-  stopForIdle?(): Promise<import('../core/sessions/owner-stop.js').OwnerStopOutcome>
+  stopForIdle?(onRefusal?: (reply: Record<string, unknown>) => void): Promise<import('../core/sessions/owner-stop.js').OwnerStopOutcome>
 
   /**
    * Process-level stop: close pipe, gracefully stop, wait for flush.

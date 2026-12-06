@@ -16,6 +16,7 @@
 
 import { execSync as nodeExecSync } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
+import type { SpawnedArgv } from './cli-argv-files-core.js'
 import { dirname, join as pathJoin } from 'node:path'
 import { userLineContent } from './user-line-images-core.js'
 import { networkCausedAuthError } from './network-cause-core.js'
@@ -2929,14 +2930,16 @@ export function defaultReadStartTime(fs: typeof import('node:fs'), pid: number, 
  * for `sid`: print mode (`-p`/`--print`, which every CLI Walnut starts carries,
  * so a person's interactive `claude -r <sid>` in a terminal never passes), a
  * `--resume`/`-r`/`--session-id` of `sid` (a fork only by its own `--session-id`), and, when the daemon
- * holds the args it spawned with (`spawnArgs`, the program first), ending in
- * exactly those args (the program itself may differ: a resolved path, a node
- * shim). This is what proves a session's process when its start time was never
- * recorded: a spawn whose `ps` timed out under load stored none, and every stop
- * of that process was then refused for good (2026-10-28: one CLI, 1500+
- * refusals a day). Self-contained.
+ * holds the args it spawned with, ending in exactly one form of them as the CLI runs them
+ * (`spawned`, from cli-argv-files-core.ts spawnedForms: the content values as argv files, or
+ * inline; the program itself may differ: a resolved path, a node shim). This is what proves a
+ * session's process when its start time was never recorded: a spawn whose `ps` timed out under
+ * load stored none, and every stop of that process was then refused for good (2026-10-28: one
+ * CLI, 1500+ refusals a day). Until 2026-12-06 the tail was compared against the registry's
+ * inline args, which no CLI started with argv files runs, so none of them could prove itself.
+ * Anything else given as `spawned` (the raw args) proves nothing. Self-contained.
  */
-export function argvNamesSession(argv: string, sid: string, spawnArgs?: unknown): boolean {
+export function argvNamesSession(argv: string, sid: string, spawned?: SpawnedArgv): boolean {
   if (typeof argv !== 'string' || typeof sid !== 'string' || !sid || !argv.includes(sid)) return false
   const t = argv.split(/\s+/).filter(Boolean)
   if (!t.includes('-p') && !t.includes('--print')) return false
@@ -2948,13 +2951,17 @@ export function argvNamesSession(argv: string, sid: string, spawnArgs?: unknown)
     if ((!fork && t[i] === '--resume=' + sid) || t[i] === '--session-id=' + sid) names = true
   }
   if (!names) return false
-  if (Array.isArray(spawnArgs) && spawnArgs.length > 1) {
-    const expected = spawnArgs.slice(1).map(String).join(' ').split(/\s+/).filter(Boolean)
+  if (spawned === undefined) return true
+  const forms = spawned !== null && typeof spawned === 'object' && Array.isArray(spawned.forms) ? spawned.forms : null
+  if (!forms) return false
+  return forms.some((form) => {
+    if (!Array.isArray(form)) return false
+    const expected = form.map(String).join(' ').split(/\s+/).filter(Boolean)
     if (expected.length > t.length) return false
     const tail = t.slice(t.length - expected.length)
     for (let i = 0; i < expected.length; i++) if (tail[i] !== expected[i]) return false
-  }
-  return true
+    return true
+  })
 }
 
 /**

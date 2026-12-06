@@ -25,6 +25,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import nodeFs from 'node:fs'
 import nodeCrypto from 'node:crypto'
 import nodePath from 'node:path'
+import os from 'node:os'
 import ts from 'typescript'
 import { argvNamesSession } from '../../src/providers/daemon-core.js'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
@@ -60,6 +61,8 @@ interface World {
   liveStartTime: string | null
   /** What PID's command line reads now. */
   argv: string | null
+  /** The daemon's argv files (default ARGV_FILES). */
+  argvFiles?: ReturnType<typeof createCliArgvFiles>
 }
 
 function buildDaemon(world: World) {
@@ -88,7 +91,7 @@ function buildDaemon(world: World) {
     cancelTurnRetry: () => {},
     clearTurnRetryStreak: () => {},
     wsId: () => 7,
-    cliArgvFiles: ARGV_FILES,
+    cliArgvFiles: world.argvFiles ?? ARGV_FILES,
   }
   const src = daemonRuntimeText()
   const parts = [sliceTopLevelFn(src, 'stopSessionProcess')!]
@@ -265,11 +268,104 @@ describe('argvNamesSession', () => {
     expect(argvNamesSession(argv, SID)).toBe(expected)
   })
 
-  it('with the spawn args, the live argv must end in exactly them (any program in front)', () => {
-    expect(argvNamesSession(CLI_ARGV, SID, SPAWN_ARGS)).toBe(true)
-    expect(argvNamesSession(`node /opt/claude/cli.js ${SPAWN_ARGS.slice(1).join(' ')}`, SID, SPAWN_ARGS)).toBe(true)
-    expect(argvNamesSession(CLI_ARGV.replace('"A":"1"', '"A":"2"'), SID, SPAWN_ARGS)).toBe(false)
-    expect(argvNamesSession(`${CLI_ARGV} --extra`, SID, SPAWN_ARGS)).toBe(false)
-    expect(argvNamesSession(`claude -p --resume ${SID}`, SID, SPAWN_ARGS)).toBe(false)
+  it('with the spawn args, the live argv must end in exactly one form of them (any program in front)', () => {
+    const spawned = ARGV_FILES.spawnedForms(SPAWN_ARGS)
+    expect(argvNamesSession(CLI_ARGV, SID, spawned)).toBe(true)
+    expect(argvNamesSession(CLI_ARGV_FILES.replace('/home/u/.cache/open-walnut/streams/argv', '/nonexistent/walnut-argv'), SID, spawned)).toBe(true)
+    expect(argvNamesSession(`node /opt/claude/cli.js ${SPAWN_ARGS.slice(1).join(' ')}`, SID, spawned)).toBe(true)
+    expect(argvNamesSession(CLI_ARGV.replace('"A":"1"', '"A":"2"'), SID, spawned)).toBe(false)
+    expect(argvNamesSession(`${CLI_ARGV} --extra`, SID, spawned)).toBe(false)
+    expect(argvNamesSession(`claude -p --resume ${SID}`, SID, spawned)).toBe(false)
+  })
+
+  it('the raw recorded args prove nothing: only spawnedForms makes what it compares against', () => {
+    expect(argvNamesSession(CLI_ARGV, SID, SPAWN_ARGS as never)).toBe(false)
+    expect(argvNamesSession(CLI_ARGV, SID, null as never)).toBe(false)
+    expect(argvNamesSession(CLI_ARGV, SID, { forms: 'x' } as never)).toBe(false)
+  })
+})
+
+// 2026-12-06: a CLI idle for 8 days was never stopped. Its spawn had recorded no start time, and
+// the daemon's proof compared its live argv token by token against the registry's args, which
+// keep the content values inline; the CLI runs them as argv files (cli-argv-files-core.ts), so
+// no CLI started with argv files could ever prove itself, and every idle stop was refused. The
+// argv here is made by the spawn's own transform (toFiles, writing into a temp dir), the shape
+// of that CLI: a prompt, an MCP config and settings whose long hook command rides a file of its own.
+describe('stop of a CLI spawned with argv files and no recorded start time', () => {
+  let world: World
+  let killSpy: ReturnType<typeof vi.spyOn>
+  let dir: string
+  let files: ReturnType<typeof createCliArgvFiles>
+  const hook = `echo ${'checked '.repeat(80)}`
+  const settings = JSON.stringify({ permissions: { allow: ['Bash(walnut guide)'] }, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: hook }] }] } })
+  const args = (sid: string, s = settings) => ['claude', '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--permission-mode', 'bypassPermissions', '--model', 'some-model', '--resume', sid,
+    '--append-system-prompt', 'You are a coding session.\nWork in small steps and say what you did.',
+    '--mcp-config', '{"mcpServers":{"walnut":{"command":"/bin/sh","args":["-c","exec walnut mcp"]}}}',
+    '--settings', s, '--input-format', 'stream-json', '--permission-prompt-tool', 'stdio']
+  /** What ps prints for a CLI that `spawnArgs` started: the spawn's own transform, the program resolved. */
+  const live = (spawnArgs: string[]) => ['/usr/local/bin/claude', ...files.toFiles(spawnArgs).slice(1)].join(' ')
+
+  beforeEach(() => {
+    dir = nodeFs.mkdtempSync(nodePath.join(os.tmpdir(), 'walnut-argv-identity-'))
+    files = createCliArgvFiles({ fs: nodeFs, path: nodePath, crypto: nodeCrypto, dir: nodePath.join(dir, 'argv') } as never)
+    world = {
+      session: { pid: PID, state: 'running', exitCode: null, startTime: null, args: args(SID) },
+      liveStartTime: START,
+      argv: null,
+      argvFiles: files,
+    }
+    world.argv = live(args(SID))
+    killSpy = vi.spyOn(process, 'kill').mockImplementation(((pid: number, sig?: string | number) => {
+      if (sig === 0) return true
+      throw new Error(`the harness must never send a real signal (${String(sig)} to ${pid})`)
+    }) as typeof process.kill)
+  })
+
+  afterEach(() => {
+    for (const call of killSpy.mock.calls) expect(call[1]).toBe(0)
+    vi.restoreAllMocks()
+    nodeFs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('its argv runs files, not the recorded inline args (the shape of the bug)', () => {
+    const argv = world.argv!
+    expect(argv).toContain('--append-system-prompt-file')
+    expect(argv).not.toContain('You are a coding session.')
+    expect(argv).not.toContain('"mcpServers"')
+    expect(argv).not.toContain('Bash(walnut guide)')
+    expect(files.spawnedForms(args(SID)).files).toHaveLength(3)
+  })
+
+  it('proves its identity, records the start time and is stopped', async () => {
+    const daemon = buildDaemon(world)
+    await daemon.stop()
+    expect(daemon.replies).toEqual([{ id: 1, ok: true, data: { stopped: true } }])
+    expect(daemon.signals).toEqual(['SIGINT'])
+    expect(world.session.startTime).toBe(START)
+    expect(daemon.logs.some((l) => l.msg.startsWith('process identity: recorded the missing start time'))).toBe(true)
+  })
+
+  it('a CLI whose argv files could not be written (it runs inline) proves itself too', async () => {
+    world.argv = ['/usr/local/bin/claude', ...args(SID).slice(1)].join(' ')
+    const daemon = buildDaemon(world)
+    await daemon.stop()
+    expect(daemon.signals).toEqual(['SIGINT'])
+  })
+
+  const OTHER = '99999999-0000-4000-8000-000000000000'
+  it.each<[string, () => string]>([
+    ['a CLI of another session (its own argv files)', () => live(args(OTHER))],
+    ['a CLI of this session started with other settings (another settings file)', () => live(args(SID, settings.replace('walnut guide', 'walnut tools list')))],
+    ['a fork of this session', () => `${live(args(SID))} --fork-session`],
+    ['this session\'s argv with one more flag', () => `${live(args(SID))} --extra`],
+    ['this session\'s argv files without print mode', () => live(args(SID)).replace(' -p ', ' ')],
+  ])('still refuses %s', async (_label, argv) => {
+    world.argv = argv()
+    const daemon = buildDaemon(world)
+    await daemon.stop()
+    expect(daemon.replies).toEqual([{ id: 1, ok: false, error: 'stop: process identity is unknown; refusing to signal' }])
+    expect(daemon.signals).toEqual([])
+    expect(world.session.startTime).toBeNull()
   })
 })

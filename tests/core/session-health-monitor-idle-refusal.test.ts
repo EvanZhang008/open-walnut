@@ -33,6 +33,9 @@ interface FakeManager {
   lastEventAt: number; kill: ReturnType<typeof vi.fn>; isAlive: () => Promise<boolean>
   stopForIdle: ReturnType<typeof vi.fn>
 }
+
+/** The daemon's reply to a stop of a process it cannot prove is the session's (daemon-session-stop.ts). */
+const IDENTITY_REFUSAL = { ok: false, error: 'stop: process identity is unknown; refusing to signal', code: 'IDENTITY_UNKNOWN' }
 const managers = new Map<string, FakeManager>();
 
 /** Liveness verdict for every session (the reaper's last exemption). */
@@ -97,8 +100,10 @@ import {
   listSessions,
   updateSessionRecord,
 } from '../../src/core/session-tracker.js';
-import { SessionHealthMonitor, IDLE_REAP_RETRY_BACKOFF_MS } from '../../src/core/session-health-monitor.js';
-import { WALNUT_HOME } from '../../src/constants.js';
+import { SessionHealthMonitor, IDLE_REAP_RETRY_BACKOFF_MS, IDLE_REAP_LASTING_BACKOFF_MS } from '../../src/core/session-health-monitor.js';
+import { idleStopRefusalLasts } from '../../src/core/sessions/idle-stop-declined.js';
+import { WALNUT_HOME, IDLE_STOP_DECLINED_FILE } from '../../src/constants.js';
+import { log } from '../../src/logging/index.js';
 
 const MIN = 60_000;
 const DEAD_PID = 999999999;
@@ -106,12 +111,15 @@ let seeded: string[] = [];
 
 type Outcome = 'stopped' | 'refused' | 'unreachable' | 'unknown';
 
-async function seedIdleSession(sid: string, idleMs: number, outcome: Outcome, pid: number | null = DEAD_PID, host?: string): Promise<FakeManager> {
+async function seedIdleSession(sid: string, idleMs: number, outcome: Outcome, pid: number | null = DEAD_PID, host?: string, reply?: Record<string, unknown>): Promise<FakeManager> {
   const mgr: FakeManager = {
     lastEventAt: Date.now() - idleMs,
     kill: vi.fn(),
     isAlive: async () => true,
-    stopForIdle: vi.fn(async () => outcome),
+    stopForIdle: vi.fn(async (onRefusal?: (r: Record<string, unknown>) => void) => {
+      if (outcome === 'refused') onRefusal?.(reply ?? { ok: true, stopped: false, reason: 'protected', detail: 'turn-active' });
+      return outcome;
+    }),
   };
   managers.set(sid, mgr);
   seeded.push(sid);
@@ -195,5 +203,97 @@ describe('idle stop declined by the owner', () => {
     const mgr = await seedIdleSession('stopped-idle', 61 * MIN, 'stopped');
     await new SessionHealthMonitor().check();
     expect(mgr.stopForIdle).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Move the clock to `at` and keep the session `idleMs` idle there. */
+async function idleAt(sid: string, mgr: FakeManager, at: number, idleMs = 61 * MIN): Promise<void> {
+  vi.spyOn(Date, 'now').mockReturnValue(at);
+  mgr.lastEventAt = at - idleMs;
+  await updateSessionRecord(sid, { last_status_change: new Date(at - idleMs).toISOString() });
+}
+
+// 2026-12-06: the log said "asking again later, retryInMinutes 30", and the owner was asked again
+// 5 to 25 minutes later all day: the refusal lived only in the monitor, and the production server
+// restarts with each deploy. A new server (a new monitor) keeps the interval the old one stated.
+describe('a refused idle stop across a server restart', () => {
+  it('the next server does not ask before the stated interval, and asks after it', async () => {
+    const mgr = await seedIdleSession('declined-restart', 61 * MIN, 'refused');
+    const t0 = Date.now();
+    await new SessionHealthMonitor().check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(1);
+    const kept = JSON.parse(await fsp.readFile(IDLE_STOP_DECLINED_FILE, 'utf8'));
+    expect(kept.sessions['declined-restart']).toMatchObject({ pid: DEAD_PID, lasting: false });
+
+    // A restart 8 minutes later, and another at 29: neither asks.
+    await idleAt('declined-restart', mgr, t0 + 8 * MIN);
+    await new SessionHealthMonitor().check();
+    await idleAt('declined-restart', mgr, t0 + IDLE_REAP_RETRY_BACKOFF_MS - MIN);
+    await new SessionHealthMonitor().check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(1);
+
+    // Past the interval the owner is asked once more.
+    await idleAt('declined-restart', mgr, t0 + IDLE_REAP_RETRY_BACKOFF_MS + MIN);
+    await new SessionHealthMonitor().check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(2);
+  });
+
+  it('a stopped session leaves nothing held for the next server', async () => {
+    const mgr = await seedIdleSession('declined-then-stopped', 61 * MIN, 'refused');
+    const t0 = Date.now();
+    await new SessionHealthMonitor().check();
+    mgr.stopForIdle.mockImplementation(async () => 'stopped');
+    await idleAt('declined-then-stopped', mgr, t0 + IDLE_REAP_RETRY_BACKOFF_MS + MIN);
+    await new SessionHealthMonitor().check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(2);
+    const kept = JSON.parse(await fsp.readFile(IDLE_STOP_DECLINED_FILE, 'utf8'));
+    expect(kept.sessions['declined-then-stopped']).toBeUndefined();
+  });
+});
+
+// The daemon cannot prove the process is the session's CLI: that answer stands while the process
+// lives, so asking every 30 minutes only repeats it. It is asked again hours later (a daemon
+// update that can prove it gets its turn) and said once per process.
+describe('an idle stop refused because the process identity is unknown', () => {
+  it('is asked again only after the long interval, across restarts, and said once', async () => {
+    const warn = vi.spyOn(log.session, 'warn');
+    const mgr = await seedIdleSession('identity-unknown', 61 * MIN, 'refused', DEAD_PID, undefined, IDENTITY_REFUSAL);
+    const t0 = Date.now();
+    await new SessionHealthMonitor().check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(1);
+
+    await idleAt('identity-unknown', mgr, t0 + IDLE_REAP_RETRY_BACKOFF_MS + MIN);
+    await new SessionHealthMonitor().check();
+    await idleAt('identity-unknown', mgr, t0 + IDLE_REAP_LASTING_BACKOFF_MS - MIN);
+    await new SessionHealthMonitor().check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(1);
+
+    await idleAt('identity-unknown', mgr, t0 + IDLE_REAP_LASTING_BACKOFF_MS + MIN);
+    await new SessionHealthMonitor().check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(2);
+
+    const said = warn.mock.calls.filter(([msg]) => String(msg).startsWith('health monitor: owner cannot prove this process'));
+    expect(said).toHaveLength(1);
+    expect(said[0]![1]).toMatchObject({ sessionId: 'identity-unknown', pid: DEAD_PID, retryInMinutes: IDLE_REAP_LASTING_BACKOFF_MS / MIN });
+  });
+
+  it('a new process of the session is asked at once', async () => {
+    const mgr = await seedIdleSession('identity-unknown-respawn', 61 * MIN, 'refused', DEAD_PID, undefined, IDENTITY_REFUSAL);
+    const monitor = new SessionHealthMonitor();
+    await monitor.check();
+    await updateSessionRecord('identity-unknown-respawn', { pid: DEAD_PID - 1 });
+    await monitor.check();
+    expect(mgr.stopForIdle).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<[string, Record<string, unknown> | undefined, boolean]>([
+    ['the daemon\'s code', { ok: false, error: 'anything', code: 'IDENTITY_UNKNOWN' }, true],
+    ['an older daemon\'s words', { ok: false, error: 'stop: process identity is unknown; refusing to signal' }, true],
+    ['a turn in progress', { ok: true, stopped: false, reason: 'protected', detail: 'turn-active' }, false],
+    ['another Walnut\'s session', { ok: true, stopped: false, reason: 'not_owned', detail: 'other_walnut' }, false],
+    ['a liveness that cannot be told', { ok: false, error: 'stop: process liveness is unknown; refusing to signal' }, false],
+    ['no reply', undefined, false],
+  ])('%s: lasting %s', (_label, reply, lasting) => {
+    expect(idleStopRefusalLasts(reply)).toBe(lasting);
   });
 });

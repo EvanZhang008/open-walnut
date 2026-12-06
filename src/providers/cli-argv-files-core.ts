@@ -69,6 +69,16 @@ export interface CliArgvFilesDeps {
   log?: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
 }
 
+/**
+ * The argv a CLI started from a session's recorded args runs (createCliArgvFiles spawnedForms):
+ * each form without the program. Only spawnedForms makes one, so an identity check cannot be
+ * handed the registry's inline args by mistake (tests/providers/spawned-argv-identity-ratchet.test.ts).
+ */
+export interface SpawnedArgv {
+  readonly forms: ReadonlyArray<readonly string[]>
+  readonly files: readonly string[]
+}
+
 export function createCliArgvFiles(deps: CliArgvFilesDeps) {
   var fs = deps.fs
   var path = deps.path
@@ -236,6 +246,11 @@ export function createCliArgvFiles(deps: CliArgvFilesDeps) {
       if (deps.log) deps.log('warn', 'cli argv files: could not write; the CLI gets its arguments inline', { error: (err as Error).message, dir: deps.dir })
       return inline
     }
+    return withFiles(inline, items)
+  }
+
+  /** inline args with each planned content value's file in its place (no writes). */
+  function withFiles(inline: readonly string[], items: Item[]): string[] {
     var out = inline.slice()
     for (var j = 0; j < items.length; j++) {
       var it = items[j]
@@ -246,9 +261,28 @@ export function createCliArgvFiles(deps: CliArgvFilesDeps) {
     return out
   }
 
+  /**
+   * What a CLI started from these recorded args runs, by the same transform as toFiles and with
+   * no writes: `forms` are its argv after the program, with the content values as files and, when
+   * there are any, also inline (a write that failed, a CLI started before argv files); `files` are
+   * the names of those files. The registry keeps the inline form, which a CLI started with files
+   * never runs, so every check of a live process against a session's args compares against this
+   * (daemon-core.ts argvNamesSession): 2026-12-06, an idle CLI's start time had never been
+   * recorded, its argv was compared token by token against the inline args, and every stop of it
+   * was refused for 8 days.
+   */
+  function spawnedForms(args: readonly string[]): SpawnedArgv {
+    var inline = inlineArgs(args)
+    var items = plan(inline)
+    var forms: string[][] = [withFiles(inline, items).slice(1)]
+    if (items.length > 0) forms.push(inline.slice(1))
+    var files = items.filter(function (p) { return !p.hook }).map(function (p) { return p.file.slice(p.file.lastIndexOf('/') + 1) })
+    return { forms: forms, files: files }
+  }
+
   /** The file names args would use (no writes): what a live session keeps on its command line. */
   function namesIn(args: readonly string[]): string[] {
-    return plan(inlineArgs(args)).filter(function (p) { return !p.hook }).map(function (p) { return p.file.slice(p.file.lastIndexOf('/') + 1) })
+    return spawnedForms(args).files.slice()
   }
 
   /**
@@ -396,7 +430,7 @@ export function createCliArgvFiles(deps: CliArgvFilesDeps) {
     return /claude/i.test(base) || /claude/i.test(String(args[0] || ''))
   }
 
-  return { toFiles: toFiles, inlineArgs: inlineArgs, namesIn: namesIn, sweep: sweep, isClaude: isClaude, resolveRefs: resolveRefs, rememberRefs: rememberRefs, dir: deps.dir }
+  return { toFiles: toFiles, inlineArgs: inlineArgs, spawnedForms: spawnedForms, namesIn: namesIn, sweep: sweep, isClaude: isClaude, resolveRefs: resolveRefs, rememberRefs: rememberRefs, dir: deps.dir }
 }
 
 export type CliArgvFiles = ReturnType<typeof createCliArgvFiles>

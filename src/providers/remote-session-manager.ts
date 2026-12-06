@@ -1381,8 +1381,8 @@ export class RemoteSessionManager implements SessionManager {
     this._hasPipe = false
   }
 
-  /** Same outcomes as stopThroughOwner: a daemon's answer other than stopped is 'refused'. */
-  async stopForIdle(): Promise<import('../core/sessions/owner-stop.js').OwnerStopOutcome> {
+  /** Same outcomes as stopThroughOwner: a daemon's answer other than stopped is 'refused' (its reply to onRefusal). */
+  async stopForIdle(onRefusal?: (reply: Record<string, unknown>) => void): Promise<import('../core/sessions/owner-stop.js').OwnerStopOutcome> {
     if (!this.conn?.connected || !this._sid) return 'unreachable'
     const provenance = stopProvenance(this.conn, 'automatic')
     if (!provenance) return 'refused'
@@ -1392,6 +1392,7 @@ export class RemoteSessionManager implements SessionManager {
         log.session.info('RemoteSessionManager.stopForIdle: daemon declined', {
           host: this.hostKey, sid: this._sid, why: describeStopRefusal(result),
         })
+        onRefusal?.(result)
         return 'refused'
       }
       this._hasPipe = false

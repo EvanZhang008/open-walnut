@@ -295,7 +295,14 @@ spawn journal records for another Walnut (`session_other_walnut`), live or not. 
 session in the spawn journal (its line names the id at spawn) and in the stop's start-time check
 (`argvNamesSession`): until 2026-11-29 every fork was left out, so an idle one (Claude Code writes a fork's
 init only with its first line) was started twice by two daemons, and its own daemon refused an automatic
-stop of it (`not_journaled`), which a move's start in doubt needs. Ratchets:
+stop of it (`not_journaled`), which a move's start in doubt needs. That check compares the
+process's argv with the session's recorded args as the CLI runs them (`spawnedForms`,
+`cli-argv-files-core.ts`: the content values as argv files, or inline), never with the inline args
+the registry keeps: until 2026-12-06 no CLI started with argv files could prove itself, and an
+idle one with no recorded start time was refused every stop for 8 days
+(`tests/providers/spawned-argv-identity-ratchet.test.ts`). The server's idle reap keeps a refused
+stop across its restarts (`src/core/sessions/idle-stop-declined.ts`): asked again after 30 minutes,
+or after 6 hours, said once, when the daemon cannot prove the process is the session's. Ratchets:
 `tests/providers/cli-owner-core.test.ts`, `tests/providers/daemon-cli-owner-twins-e2e.test.ts`,
 `tests/providers/fork-own-id.test.ts` (fails on a new check that answers "no session" for every fork).
 
