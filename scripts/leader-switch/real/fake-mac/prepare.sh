@@ -19,6 +19,11 @@ case "$R$K" in *"'"*|*'"'*|*'\'*) echo "prepare: refusing a path with a quote or
 # run container: docker's seccomp refuses unshare) is named here, so the fake Mac fails with the reason, never runs unsandboxed.
 if ! why=$(unshare -r -m /bin/true 2>&1); then echo "prepare: FAIL this computer has no unprivileged user and mount namespaces (unshare -r -m: ${why:-refused}): the fake Mac's sandbox stand-in cannot run here; run the fake Mac where it can (the clouddev host), not in a walnut-dev run container"; exit 3; fi
 [ -x /usr/bin/python3 ] || { echo "prepare: FAIL no /usr/bin/python3 (the sandbox stand-in's second user namespace)"; exit 3; }
+# `unshare -r -m` starting is not enough (a GitHub ubuntu-24.04 runner's AppArmor leaves the new namespace without capabilities):
+# the stand-in's own step, a bind mount, of a temporary file over another.
+P=$(mktemp -d) && echo stand-in > "$P/stub" && echo real > "$P/target" || exit 1
+if ! why=$(unshare -r -m /bin/sh -c 'mount --bind "$1" "$2" && grep -qx stand-in "$2"' sh "$P/stub" "$P/target" 2>&1); then rm -rf "$P"; echo "prepare: FAIL unshare -r -m starts, but a bind mount inside it fails (${why:-refused}): the fake Mac's sandbox stand-in cannot run here; run the fake Mac on the clouddev host"; exit 3; fi
+rm -rf "$P"
 DIR=$(cd "$(dirname "$0")" && pwd -P)
 fail=0
 ok() { echo "selftest: PASS $1"; }
