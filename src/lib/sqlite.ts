@@ -382,6 +382,14 @@ function bindArgs(params: unknown[]): unknown[] {
 export interface SqliteCallObserver {
   begin(writes: boolean): unknown
   end(source: string, token: unknown, writes: boolean, file: string): void
+  /** The rows a read handed back (get: one row), for a meter of the text they hold. */
+  rows?(source: string, file: string, rows: readonly unknown[]): void
+}
+
+function noteRows(source: string, file: string, rows: readonly unknown[]): void {
+  const observer = callObserver
+  if (!observer?.rows || rows.length === 0) return
+  try { observer.rows(source, file, rows) } catch { /* a meter never changes the call's result */ }
 }
 let callObserver: SqliteCallObserver | null = null
 export function setSqliteCallObserver(next: SqliteCallObserver | null): void {
@@ -434,7 +442,9 @@ class SqliteStatement implements Statement {
   }
 
   get(...params: unknown[]): unknown {
-    return timed(this.source, this.writes, this.owner.name, () => this.getNow(params))
+    const row = timed(this.source, this.writes, this.owner.name, () => this.getNow(params))
+    if (row !== undefined && callObserver?.rows) noteRows(this.source, this.owner.name, [row])
+    return row
   }
 
   private getNow(params: unknown[]): unknown {
@@ -446,7 +456,9 @@ class SqliteStatement implements Statement {
   }
 
   all(...params: unknown[]): unknown[] {
-    return timed(this.source, this.writes, this.owner.name, () => this.allNow(params))
+    const rows = timed(this.source, this.writes, this.owner.name, () => this.allNow(params))
+    noteRows(this.source, this.owner.name, rows)
+    return rows
   }
 
   private allNow(params: unknown[]): unknown[] {

@@ -7,7 +7,8 @@
  * an hour. The other sources of big strings had no meter: frames its daemon links bring
  * (each one JSON.parse'd here), frames it sends them (each one a JSON.stringify), the
  * session channel's frames, and the bodies of its HTTP answers. Each is noted here at
- * the one place it is parsed or serialized, and the memory ledger's burst and sample
+ * the one place it is parsed or serialized, and so is the text of the rows each SQLite read
+ * hands back (`sqlite`: a statement's rows are strings built for this call), and the memory ledger's burst and sample
  * lines name the wires and labels that moved the most text.
  *
  * Units: the link wires count characters (a string's length), http-out counts bytes (its
@@ -23,7 +24,7 @@ export const WIRE_TEXT_WINDOW_MS = 10 * 60_000;
 const BUCKET_MS = 60_000;
 export const MAX_LABELS = 400;
 
-export type Wire = 'daemon-in' | 'daemon-out' | 'channel-in' | 'http-out';
+export type Wire = 'daemon-in' | 'daemon-out' | 'channel-in' | 'http-out' | 'sqlite';
 
 interface Tally { n: number; chars: number }
 interface Bucket { start: number; by: Map<string, Tally> }
@@ -80,7 +81,50 @@ export function wireTextTotals(now = Date.now()): Record<string, number> {
   return out;
 }
 
-registerBurstContext('wireText', () => ({ totals: wireTextTotals(), top: wireTextTop(12) }));
+/** Characters of the string (and bytes of the blob) columns of every `step`-th row, scaled up. */
+export function rowTextChars(rows: readonly unknown[], step = 8): number {
+  const one = (row: unknown): number => {
+    if (typeof row === 'string') return row.length;
+    if (row === null || typeof row !== 'object') return 0;
+    if (ArrayBuffer.isView(row)) return row.byteLength;
+    let n = 0;
+    const add = (v: unknown): void => {
+      if (typeof v === 'string') n += v.length;
+      else if (v !== null && typeof v === 'object' && ArrayBuffer.isView(v)) n += v.byteLength;
+    };
+    if (Array.isArray(row)) for (const v of row) add(v);
+    else for (const k in row as Record<string, unknown>) add((row as Record<string, unknown>)[k]);
+    return n;
+  };
+  if (rows.length <= step * 4) { let n = 0; for (const r of rows) n += one(r); return n; }
+  let n = 0;
+  let seen = 0;
+  for (let i = 0; i < rows.length; i += step) { n += one(rows[i]); seen++; }
+  return Math.round((n / seen) * rows.length);
+}
+
+// A statement's label: its database file and the head of its SQL, kept per source text.
+const sqlLabels = new Map<string, string>();
+const MAX_SQL_LABELS = 2_000;
+function sqlRowsLabel(source: string, file: string): string {
+  const key = `${file}\u0000${source}`;
+  let label = sqlLabels.get(key);
+  if (label === undefined) {
+    if (sqlLabels.size >= MAX_SQL_LABELS) sqlLabels.clear();
+    const base = file.split(/[\\/]/).pop() ?? file;
+    label = `${base} ${source.replace(/\s+/g, ' ').trim().slice(0, 80)}`;
+    sqlLabels.set(key, label);
+  }
+  return label;
+}
+
+/** The rows one SQLite read handed back (lib/sqlite.ts, through blocking-calls.ts). */
+export function noteSqliteRows(source: string, file: string, rows: readonly unknown[], now = Date.now()): void {
+  const chars = rowTextChars(rows);
+  if (chars > 0) noteWireText('sqlite', sqlRowsLabel(source, file), chars, now);
+}
+
+registerBurstContext('wireText', () => ({ totals: wireTextTotals(), top: wireTextTop(16) }));
 registerSampleNote('wireTop', () => wireTextTop(5).map((r) => `${r.wire}:${r.label}=${r.n}/${r.mb}MB`).join(' '));
 
 registerMemoryHolder({
@@ -95,4 +139,5 @@ registerMemoryHolder({
 
 export function _resetWireTextForTesting(): void {
   buckets.length = 0;
+  sqlLabels.clear();
 }

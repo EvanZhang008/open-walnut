@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MAX_LABELS, WIRE_TEXT_WINDOW_MS, _resetWireTextForTesting, noteWireText, wireTextTop, wireTextTotals } from '../../../src/core/observability/wire-text.js';
+import { MAX_LABELS, WIRE_TEXT_WINDOW_MS, _resetWireTextForTesting, noteSqliteRows, noteWireText, rowTextChars, wireTextTop, wireTextTotals } from '../../../src/core/observability/wire-text.js';
+import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../../src/core/blocking-calls.js';
+import Database from '../../../src/lib/sqlite.js';
+import os from 'node:os';
 
 const MB = 1048576;
 
@@ -33,6 +36,34 @@ describe('wire text meter', () => {
     const top = wireTextTop(MAX_LABELS + 10, t);
     expect(top).toHaveLength(MAX_LABELS + 1);
     expect(top.find((r) => r.label === 'other')?.n).toBe(50);
+  });
+
+  it('counts the string and blob columns of the rows a read hands back, sampled on big reads', () => {
+    expect(rowTextChars([{ a: 'xx', b: 3, c: null, d: new Uint8Array(5) }])).toBe(7);
+    const rows = Array.from({ length: 1000 }, () => ({ body: 'y'.repeat(100), n: 1 }));
+    expect(rowTextChars(rows)).toBe(100_000);
+    const t = 1_800_000_000_000;
+    noteSqliteRows('SELECT   body\n FROM t', '/x/y/sessions.sqlite', rows, t);
+    expect(wireTextTop(5, t)[0]).toMatchObject({ wire: 'sqlite', label: 'sessions.sqlite SELECT body FROM t', n: 1 });
+  });
+
+  it('a real SQLite read through lib/sqlite.ts reaches the meter', () => {
+    installBlockingCallTiming();
+    try {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-text-'));
+      const db = new Database(path.join(dir, 'm.sqlite'));
+      db.exec('CREATE TABLE t (body TEXT)');
+      const ins = db.prepare('INSERT INTO t (body) VALUES (?)');
+      for (let i = 0; i < 50; i++) ins.run('z'.repeat(200));
+      db.prepare('SELECT body FROM t').all();
+      db.prepare('SELECT body FROM t LIMIT 1').get();
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+      const top = wireTextTop(10).filter((r) => r.wire === 'sqlite');
+      expect(top.map((r) => r.label)).toEqual(['m.sqlite SELECT body FROM t', 'm.sqlite SELECT body FROM t LIMIT 1']);
+    } finally {
+      _resetBlockingCallsForTesting();
+    }
   });
 
   // Guard: every place this server parses a daemon or channel frame, or sends one, notes its text.

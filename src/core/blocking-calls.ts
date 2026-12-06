@@ -29,6 +29,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setSqliteCallObserver } from '../lib/sqlite.js';
 import { log } from '../logging/index.js';
+import { noteSqliteRows } from './observability/wire-text.js';
 
 /** Calls shorter than this are not kept (ms). */
 export const BLOCKING_MIN_MS = 20;
@@ -354,6 +355,7 @@ export function installBlockingCallTiming(): void {
       const t = token as Token;
       noteTimed('sqlite', () => sqlLabel(source), t.start, t.before);
     },
+    rows: (source, file, rows) => noteSqliteRows(source, file, rows),
   });
   const proto = (childProcess as unknown as { ChildProcess?: { prototype: Record<string, unknown> } }).ChildProcess?.prototype;
   const spawn = proto?.spawn;
