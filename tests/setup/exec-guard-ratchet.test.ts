@@ -106,11 +106,13 @@ const LITERAL_PATH_BUDGET: Record<string, number> = {
   'tests/scripts/dev-prod-launchd-domain.test.ts': 1,
   'tests/scripts/dev-prod-launchd-priority.test.ts': 3,
   'tests/scripts/install-sh.test.ts': 1,
+  'tests/scripts/mac-dial.test.ts': 1, // an expectation of agentEnvFor's value, never a child's environment
   'tests/scripts/release-archives.test.ts': 1,
   'tests/setup/live-tier-only.test.ts': 2,
   'tests/unit/ephemeral-snapshot.test.ts': 1,
   'tests/unit/mcp-cli-args.test.ts': 2,
   'tests/unit/peers/walnut-user-shim.test.ts': 1,
+  'tests/utils/ps-program.test.ts': 1, // the source text of host-exec-group's spawn line, matched as a string, never a child's environment
   'tests/web/demo-generation.test.ts': 1, // sign-in command text is compared, never executed
   'tests/web/demo-host-commands.test.ts': 1, // sign-in command text is compared, never executed
   'tests/web/demo-sign-in-copy.test.ts': 1, // sign-in command text is rendered, never executed

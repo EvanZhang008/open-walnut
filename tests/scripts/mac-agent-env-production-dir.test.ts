@@ -44,7 +44,7 @@ describe('the run\'s own environment keeps its processes off the production\'s r
       for (const d of ['machine', 'tmp', 'bin', 'run']) fs.mkdirSync(path.join(R, d), { recursive: true })
       fs.writeFileSync(path.join(R, 'spy.mjs'), SPY)
       const load = (env: Record<string, string>) => spawnSync(process.execPath, ['--preload', path.join(R, 'spy.mjs'), '-e', "await import('./scripts/leader-switch/mac-load-check.ts')"], { cwd: REPO, env, encoding: 'utf8', timeout: 120_000 })
-      const env = { ...agentEnvFor(R, false), PATH: `${R}/bin:/usr/bin:/bin` }
+      const env = { ...agentEnvFor(R, false), PATH: process.env.PATH ?? '' }
       const with_ = load(env)
       expect(with_.status, with_.stderr.slice(-1500)).toBe(0)
       expect(with_.stderr.split('\n').filter((l) => l.startsWith('PRODUCTION-DIR '))).toEqual([])
