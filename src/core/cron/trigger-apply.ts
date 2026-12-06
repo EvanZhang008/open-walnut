@@ -402,6 +402,8 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     action: 'updated',
     ...(event.outcome === 'error' ? { status: 'error' as const, error } : { job }),
     nextRunAtMs: job.state.nextRunAtMs,
+    // Stopped after its errors: no longer armed, which the status pass re-reads on (routinesChanged).
+    ...(disabled ? { edit: true as const } : {}),
   };
 
   const result: TriggerCheckedApplied = {
@@ -748,6 +750,7 @@ export async function applyTriggerFired(
     const clockRun = !!head.clock && !target.check;
     // Read after the delivery: the clock may have changed hands meanwhile.
     const tenure = clockTenureOf(target, identity, opts.fromHost);
+    const wasOn = target.enabled;
     const shouldDelete = clockRun
       ? applyClockRun(target, { status: result.status, error, startedAt, endedAt, retry, tenure, slotsMs: fresh.flatMap((e) => (e.clock ? [e.clock.slotMs] : [])), ...(result.summary ? { summary: result.summary } : {}) })
       : applyJobResult(state, target, {
@@ -877,6 +880,8 @@ export async function applyTriggerFired(
       runAtMs: startedAt,
       durationMs: target.state.lastDurationMs,
       nextRunAtMs: target.state.nextRunAtMs,
+      // A one-shot's run switched it off: no longer armed (user-status-sync.ts routinesChanged).
+      ...(wasOn && !target.enabled ? { edit: true as const } : {}),
     });
     if (shouldDelete) emit(state, { jobId: target.id, action: 'removed' });
     return {

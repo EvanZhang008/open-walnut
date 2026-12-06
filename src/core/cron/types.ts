@@ -625,8 +625,9 @@ export type CronEvent = {
   /** The job as stored right after this change, when the change says it (a quiet trigger check):
    *  serialized on the spot by the broadcast, never held. Owner and missed slots are not in it. */
   job?: CronJob;
-  /** An `updated` that wrote the routine's definition (an edit, a pause, a resume), never a run or
-   *  a check: what the status pass re-reads its routines on (user-status-sync.ts routinesChanged). */
+  /** The change wrote the routine's definition or whether it is armed (an edit, a pause, a resume,
+   *  a stop after its errors, a one-shot's run that switched it off), never a plain run or check:
+   *  what the status pass re-reads its routines on (user-status-sync.ts routinesChanged). */
   edit?: true;
 };
 

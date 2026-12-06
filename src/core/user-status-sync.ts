@@ -537,26 +537,35 @@ export function triggerSpent(
  * The task an enabled trigger delivers into: a routine with a check whose executor wakes the task its
  * config names (routine-wake-target.ts), on whatever host it checks, whatever it watches, however new.
  * The one admission of a trigger, both into the status facts (readRoutines) and into the note's read
- * of the triggers now (enabledTriggersNow); the status's own filters come after it. Pure.
+ * of the triggers now (triggerFactsNow); the status's own filters come after it (triggerInputOf). Pure.
  */
 export function triggerTaskOf(job: Pick<import('./cron/types.js').CronJob, 'enabled' | 'check' | 'executor'>): string | null {
   const target = (job.executor?.config as { target?: unknown } | undefined)?.target;
   return job.enabled && !!job.check && wakesTask(job) && typeof target === 'string' ? target : null;
 }
 
+/** An admitted trigger as the status facts hold it (TriggerFact), from the same reader for both. Pure. */
+function triggerFactOf(job: import('./cron/types.js').CronJob): TriggerFact {
+  const firedAtMs = lastFireAtMs(job);
+  return {
+    id: job.id, name: wakeWordsOf(job), fires: job.state?.fireCount ?? 0,
+    ...(firedAtMs !== undefined ? { firedAtMs } : {}),
+    ...(job.ownWork ? { ownWork: true as const } : {}), ...(job.ownWork && job.state?.lastCheck?.idle === true ? { lastCheck: { idle: true as const, atMs: job.state.lastCheck.atMs } } : {}),
+  };
+}
+
 /**
- * Every enabled trigger that delivers into the task, read now from the cron store (never the pass's
- * kept facts, which a trigger made since may postdate) and with none of the status's filters
- * (standingTriggers, ownWorkInFlight): what sessions/nothing-wakes.ts checks right before it tells a
- * session nothing wakes it. 2026-12-06: a session armed its deploy watch seconds before its turn
- * ended and was told three times that nothing would wake it. Null when the store cannot be read:
- * unknown is not none.
+ * The task's triggers read now from the cron store, never the pass's kept facts (which a trigger
+ * armed since may postdate), in the facts' own shape: what the note judges by right before it
+ * goes (nothingWakesNow). 2026-12-06: a session armed its deploy watch seconds before its turn ended
+ * and was told three times that nothing would wake it. Null when the store cannot be read: unknown
+ * is not none.
  */
-export async function enabledTriggersNow(taskId: string): Promise<string[] | null> {
+export async function triggerFactsNow(taskId: string): Promise<TriggerFact[] | null> {
   try {
     const { listRoutines } = await import('./routines/routines-core.js');
     const { jobs } = await listRoutines(true, { kept: true });
-    return (jobs as import('./cron/types.js').CronJob[]).filter((job) => triggerTaskOf(job) === taskId).map((job) => job.id);
+    return (jobs as import('./cron/types.js').CronJob[]).filter((job) => triggerTaskOf(job) === taskId).map(triggerFactOf);
   } catch (err) {
     rethrowFrozenWrite(err);
     log.task.debug('user-status: the triggers could not be read now', { taskId, error: errText(err) });
@@ -565,11 +574,54 @@ export async function enabledTriggersNow(taskId: string): Promise<string[] | nul
 }
 
 /**
- * A routine's definition changed (an add, an edit, a pause, a resume, a delete; never a run or a
- * check, about one a second on a busy server): the kept routine facts go and every task is derived
- * again. Called by the cron engine's one event hook (web/server.ts onEvent): its events reach the
- * WebSocket clients, never the bus, so a bus subscription never heard them, and a trigger made in a
- * turn counted only after the minute's sweep.
+ * A task's trigger fields of its status input, from its armed trigger facts: the outside watches
+ * that still stand, and the watches of its own work while that work is in flight. The one rule for
+ * the status (statusInputOf) and for the note's read now (nothingWakesNow). Pure.
+ */
+export function triggerInputOf(
+  task: Pick<Task, 'recheck_watch' | 'phase_changed_at' | 'status_report'>, list: readonly TriggerFact[],
+  s: { anyRunning: boolean; workEndedMs: number | undefined },
+): Pick<UserStatusInput, 'triggers' | 'ownWorkTriggers'> {
+  const liveTriggers = standingTriggers(task, list, s.anyRunning);
+  return {
+    // A trigger on the user's own ask or letter (trigger_create `watches`) is no outside watch:
+    // the task still needs the user (sessions/outside-wait.ts, 2026-10-30).
+    // Nor a trigger that already did its one job (triggerSpent) while no turn runs: the wait it
+    // carried is over, and the task reads stopped or stuck, so its lead hears (org/lead-waits.ts).
+    triggers: outsideTriggers(liveTriggers).map((t) => t.name),
+    // A watch of its own work (watches:"own") is that work going on: Working, never "A watch" to wait on.
+    // Only while the work is in flight: one whose latest check said nothing is (`"idle": true`) is
+    // in neither list, no work of its own and no wait outside (ownWorkInFlight).
+    // The idle mark counts only from a check after its sessions last worked (ownWorkInFlight).
+    ownWorkTriggers: liveTriggers.filter((t) => ownWorkInFlight(t, s.workEndedMs)).map((t) => t.name),
+  };
+}
+
+/**
+ * The rule the pass found (claimsWorkNothingWakes) still holds on the task's triggers read now,
+ * through the same filters as its status (triggerInputOf): a trigger armed in the turn that just
+ * ended, on any host, counts (it has not fired, and no check after the work ended said idle); a watch
+ * of its own work that said idle after it, a spent trigger or a watch of its own ask does not, as the
+ * status reads them. False when the store cannot be read. sessions/nothing-wakes.ts asks this right
+ * before the note goes.
+ */
+export async function nothingWakesNow(
+  task: Pick<Task, 'id' | 'recheck_watch' | 'phase_changed_at' | 'status_report'>, input: UserStatusInput,
+  workEndedMs: number | undefined, nowMs: number,
+): Promise<boolean> {
+  const list = await triggerFactsNow(task.id);
+  if (!list) return false;
+  const now = { ...input, ...triggerInputOf(task, list, { anyRunning: input.processStatus === 'running', workEndedMs }) };
+  return claimsWorkNothingWakes(now, now.report, nowMs);
+}
+
+/**
+ * A routine's definition, or whether it is armed, changed (an add, an edit, a pause, a resume, a
+ * delete, a stop after its errors, a one-shot's run; never a plain run or check, about one a second
+ * on a busy server): the kept routine facts go and every task is derived again. Called by the cron
+ * engine's one event hook (web/server.ts onEvent): its events reach the WebSocket clients, never the
+ * bus, so a bus subscription never heard them, and a trigger made in a turn counted only after the
+ * minute's sweep.
  */
 export function routinesChanged(evt: Pick<import('./cron/types.js').CronEvent, 'action' | 'edit'>): void {
   if (!movesRoutineFacts(evt)) return;
@@ -577,9 +629,9 @@ export function routinesChanged(evt: Pick<import('./cron/types.js').CronEvent, '
   if (live) markAll();
 }
 
-/** Whether a cron event wrote a routine's definition (routinesChanged). Pure. */
+/** Whether a cron event changed a routine's definition or whether it is armed (routinesChanged). Pure. */
 export function movesRoutineFacts(evt: Pick<import('./cron/types.js').CronEvent, 'action' | 'edit'>): boolean {
-  return evt.action === 'added' || evt.action === 'removed' || (evt.action === 'updated' && evt.edit === true);
+  return evt.action === 'added' || evt.action === 'removed' || evt.edit === true;
 }
 
 /** The routines that run in a task's session: armed triggers (a check), or plain scheduled runs;
@@ -611,8 +663,7 @@ async function readRoutines(kind: 'triggers' | 'schedules' | 'checks'): Promise<
         const next = job.state?.nextRunAtMs;
         list.push({ name: job.name, ...(typeof next === 'number' ? { nextAt: new Date(next).toISOString() } : {}) });
       } else if (!schedules && triggerTaskOf(job) === target) {
-        const firedAtMs = lastFireAtMs(job);
-        list.push({ id: job.id, name: wakeWordsOf(job), fires: job.state?.fireCount ?? 0, ...(firedAtMs !== undefined ? { firedAtMs } : {}), ...(job.ownWork ? { ownWork: true as const } : {}), ...(job.ownWork && job.state?.lastCheck?.idle === true ? { lastCheck: { idle: true as const, atMs: job.state.lastCheck.atMs } } : {}) });
+        list.push(triggerFactOf(job));
       } else continue;
       out.set(target, list);
     }
@@ -838,10 +889,20 @@ function heldStart(task: Task, sessionStarts: ReadonlyArray<string | undefined>)
   return Number.isFinite(at) && sessionStarts.some((s) => Date.parse(s ?? '') >= at) ? null : ask
 }
 
-export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()): UserStatusInput {
-  const own = (facts.sessionsOf.get(task.id) ?? [])
+/** A task's sessions in the facts that are not archived, with their facts. */
+function ownSessionsOf(task: Pick<Task, 'id'>, facts: StatusFacts) {
+  return (facts.sessionsOf.get(task.id) ?? [])
     .map((sid) => [sid, facts.sessions.get(sid)] as const)
     .filter((e): e is readonly [string, NonNullable<ReturnType<typeof facts.sessions.get>>] => !!e[1] && !e[1].archived);
+}
+
+/** When the task's sessions last did work, for an own-work watch's idle mark (ownWorkInFlight). */
+function workEndedOf(own: ReturnType<typeof ownSessionsOf>): number | undefined {
+  return allEndedAtMs(own.map(([, s]) => s.workEndedAt));
+}
+
+export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()): UserStatusInput {
+  const own = ownSessionsOf(task, facts);
   // The task's session: its slot first, else the newest live one linked to it.
   const slot = task.session_id ? facts.sessions.get(task.session_id) : undefined;
   const main = slot && !slot.archived ? slot
@@ -859,7 +920,6 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
   const waitingOnTasks = own.flatMap(([sid]) => facts.requestsFrom.get(sid) ?? [])
     .filter((id) => id !== task.id)
     .map((id) => facts.titles.get(id) ?? facts.boardTitles?.get(id) ?? 'another task');
-  const liveTriggers = standingTriggers(task, facts.triggers.get(task.id) ?? [], anyRunning);
   return {
     phase: task.phase,
     status: task.status,
@@ -888,16 +948,8 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     threads: facts.threads?.get(task.id) ?? null,
     ...choiceInput(task, facts),
     waitingOnTasks: [...new Set(waitingOnTasks)],
-    // A trigger on the user's own ask or letter (trigger_create `watches`) is no outside watch:
-    // the task still needs the user (sessions/outside-wait.ts, 2026-10-30).
-    // Nor a trigger that already did its one job (triggerSpent) while no turn runs: the wait it
-    // carried is over, and the task reads stopped or stuck, so its lead hears (org/lead-waits.ts).
-    triggers: outsideTriggers(liveTriggers).map((t) => t.name),
-    // A watch of its own work (watches:"own") is that work going on: Working, never "A watch" to wait on.
-    // Only while the work is in flight: one whose latest check said nothing is (`"idle": true`) is
-    // in neither list, no work of its own and no wait outside (ownWorkInFlight).
-    // The idle mark counts only from a check after its sessions last worked (ownWorkInFlight).
-    ownWorkTriggers: liveTriggers.filter((t) => ownWorkInFlight(t, allEndedAtMs(own.map(([, s]) => s.workEndedAt)))).map((t) => t.name),
+    // Its trigger fields, by the one rule the note's read now goes through too (triggerInputOf).
+    ...triggerInputOf(task, facts.triggers.get(task.id) ?? [], { anyRunning, workEndedMs: workEndedOf(own) }),
     schedules: facts.schedules.get(task.id) ?? [],
     waitUntil: task.wait_until ?? null,
     hasLeader: !!task.parent_task_id,
@@ -1419,17 +1471,19 @@ export async function deriveUserStatuses(ids: ReadonlySet<string>, nowMs = Date.
 
 /**
  * A fresh claim of its own work that nothing wakes (user-status.ts claimsWorkNothingWakes, on this
- * pass's own facts): Walnut tells the session (sessions/nothing-wakes.ts), which first reads the
- * task's triggers again now (enabledTriggersNow), since a pass's routine facts are kept between
- * passes. Only where the status is derived (`live`: the leader, boot-policy.ts 'user-status'), so a
+ * pass's own facts): Walnut tells the session (sessions/nothing-wakes.ts), once the rule still holds
+ * on the task's triggers read again now (nothingWakesNow), since a pass's routine facts are kept
+ * between passes. Only where the status is derived (`live`: the leader, boot-policy.ts 'user-status'), so a
  * host-run session is told once.
  */
-function noteIfNothingWakes(task: Task, input: UserStatusInput, nowMs: number): void {
+function noteIfNothingWakes(task: Task, input: UserStatusInput, facts: StatusFacts, nowMs: number): void {
   const report = input.report;
   // Not an imported task the importer still owns: a send to its session adopts it (adoptOnInput).
   if (!live || !report || isExternalImportTask(task) || !reportIsCurrent(input) || !claimsWorkNothingWakes(input, report, nowMs)) return;
   const sid = (typeof report.session_id === 'string' && report.session_id.trim()) || task.session_id;
-  if (sid) void noteNothingWakes(task.id, sid, report);
+  if (!sid) return;
+  const workEndedMs = workEndedOf(ownSessionsOf(task, facts));
+  void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, input, workEndedMs, Date.now()));
 }
 
 async function derivePass(
@@ -1456,7 +1510,7 @@ async function derivePass(
     const later = derivedBy.get(task.id) ?? 0;
     if (later > pass) { leftTo.add(later); continue; }
     derivedBy.set(task.id, pass);
-    noteIfNothingWakes(task, input, nowMs);
+    noteIfNothingWakes(task, input, facts, nowMs);
     if (sameStatus(task.user_status, next)) continue;
     if (settlesAt !== null) {
       if (!settleTimers.has(task.id)) log.task.info('user-status: hand-back held', { taskId: task.id, untilMs: settlesAt });

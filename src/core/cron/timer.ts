@@ -892,6 +892,7 @@ async function runAndRecord(
     const target = state.store?.jobs.find((j) => j.id === job.id) ?? job;
     // Settled from its sent mark while it ran (a marker cleared as stuck): recorded already.
     if (!target.state.sentRun && sent.recording() && (target.state.lastRunAtMs ?? -1) >= startedAt) return;
+    const wasOn = target.enabled;
     const shouldDelete = applyJobResult(state, target, {
       status: coreResult.status,
       error: coreResult.error,
@@ -918,6 +919,8 @@ async function runAndRecord(
       runAtMs: startedAt,
       durationMs: target.state.lastDurationMs,
       nextRunAtMs: target.state.nextRunAtMs,
+      // A one-shot's run switched it off: no longer armed (user-status-sync.ts routinesChanged).
+      ...(wasOn && !target.enabled ? { edit: true as const } : {}),
     });
 
     if (shouldDelete) removeJob(state, target.id);
@@ -997,6 +1000,7 @@ export function settleSentRuns(state: CronServiceState): boolean {
     // flight (a pause or the stuck-marker sweep may have cleared its marker): it records itself.
     if (typeof job.state.runningAtMs === 'number' || runsInFlightOf(state).get(job.id) === sent.startedAtMs) continue;
     const outcome = sentRunOutcome(sent);
+    const wasOn = job.enabled;
     const shouldDelete = applyJobResult(state, job, outcome);
     changed = true;
     state.deps.log.warn('routine run had sent before the server stopped: recorded, not run again', {
@@ -1005,6 +1009,7 @@ export function settleSentRuns(state: CronServiceState): boolean {
     emit(state, {
       jobId: job.id, action: 'finished', status: 'ok', summary: outcome.summary,
       runAtMs: outcome.startedAt, durationMs: job.state.lastDurationMs, nextRunAtMs: job.state.nextRunAtMs,
+      ...(wasOn && !job.enabled ? { edit: true as const } : {}),
     });
     if (shouldDelete) removeJob(state, job.id);
   }

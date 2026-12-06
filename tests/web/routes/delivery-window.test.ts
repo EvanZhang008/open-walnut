@@ -20,7 +20,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-delivery-
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { DELIVERY_KEEP_DAYS, DELIVERY_LEDGER_DIR, trailsOf, type DeliveryLine, type DeliveryState } from '../../../src/core/sessions/delivery-ledger.js'
-import { DELIVERY_WAITING_STATES, deliveryDaysToRead, deliveryRouter } from '../../../src/web/routes/delivery.js'
+import { DELIVERY_LONG_READ_STATES, DELIVERY_WAITING_STATES, deliveryDaysToRead, deliveryRouter } from '../../../src/web/routes/delivery.js'
 
 const DAY = 24 * 3600_000
 const dayFile = (msAgo: number) => path.join(DELIVERY_LEDGER_DIR(), `${new Date(Date.now() - msAgo).toISOString().slice(0, 10)}.ndjson`)
@@ -62,6 +62,9 @@ describe('a message still waiting is found however long ago it began', () => {
   it('the window rule: one message or a waiting state reads every kept day, else days (1 to 14, default 3)', () => {
     expect(deliveryDaysToRead({ id: 'qm-x' })).toBe(DELIVERY_KEEP_DAYS)
     for (const state of DELIVERY_WAITING_STATES) expect(deliveryDaysToRead({ state })).toBe(DELIVERY_KEEP_DAYS)
+    // A held message settles to removed once it leaves the hold: its first step is as old.
+    expect(DELIVERY_LONG_READ_STATES).toEqual(new Set([...DELIVERY_WAITING_STATES, 'removed']))
+    expect(deliveryDaysToRead({ state: 'removed' })).toBe(DELIVERY_KEEP_DAYS)
     expect(deliveryDaysToRead({ state: 'read' })).toBe(3)
     expect(deliveryDaysToRead({})).toBe(3)
     expect(deliveryDaysToRead({ days: '7' })).toBe(7)

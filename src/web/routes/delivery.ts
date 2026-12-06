@@ -3,7 +3,7 @@
  * (core/sessions/delivery-ledger.ts). Read only. `id` (a message id), `task` (every session of the
  * task; its id or a prefix task_get takes), `session`, `state` (read, written, queued, parked, held, carried, dropped, failed, cancelled,
  * sent), `days` (1 to 14, default 3), `limit` (default 200, newest first). A lookup by `id`, and one by a
- * waiting state (held, parked, queued), reads every kept day whatever `days` says: a message still waiting
+ * waiting state (held, parked, queued) or by `removed` (what a waiting one settles to), reads every kept day whatever `days` says: a message still waiting
  * began days ago, and a 3-day window hid one held 3.5 days (2026-12-06 audit). A message still waiting says
  * for how many minutes (`waitingMin`); one that reads as waiting but is no longer in this server's
  * queue or hold reads `removed` with `gone` (settleGone). The answer says how many
@@ -17,9 +17,13 @@ export const deliveryRouter = Router()
 /** The states of a message still on its way: its first step can be older than any short window. */
 export const DELIVERY_WAITING_STATES: ReadonlySet<string> = new Set(['held', 'parked', 'queued'])
 
-/** How many days of the ledger a query reads: all kept days for one message or a waiting state, else `days` (default 3). */
+/** The states a query reads every kept day for: a waiting one, and `removed`, which a waiting message
+ *  settles to once it leaves this server's queue or hold (settleGone), its first step as old. */
+export const DELIVERY_LONG_READ_STATES: ReadonlySet<string> = new Set([...DELIVERY_WAITING_STATES, 'removed'])
+
+/** How many days of the ledger a query reads: all kept days for one message or a DELIVERY_LONG_READ_STATES state, else `days` (default 3). */
 export function deliveryDaysToRead(q: { days?: unknown; id?: string; state?: string }): number {
-  if (q.id || (q.state && DELIVERY_WAITING_STATES.has(q.state))) return DELIVERY_KEEP_DAYS
+  if (q.id || (q.state && DELIVERY_LONG_READ_STATES.has(q.state))) return DELIVERY_KEEP_DAYS
   return Math.min(DELIVERY_KEEP_DAYS, Math.max(1, Number(q.days) || 3))
 }
 

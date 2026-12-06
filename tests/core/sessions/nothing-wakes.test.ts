@@ -130,6 +130,8 @@ describe('the status and the rule agree: a claim of own work reads Working only 
 })
 
 describe('the note: once per window, through the queue, small', () => {
+  // The rule still holds on the triggers read now (nothing-wakes-armed-now.test.ts covers that read).
+  const holds = async () => true
   beforeEach(() => _resetNothingWakesForTesting())
 
   it('tells the session when nothing wakes it, and not again within its window', async () => {
@@ -138,39 +140,38 @@ describe('the note: once per window, through the queue, small', () => {
     const deps = {
       now: () => now,
       send: async (sid: string, text: string, taskId: string) => { sent.push({ sid, text, taskId }) },
-      armed: async () => [],
     }
-    expect(await noteNothingWakes('task-1', 'sid-1', REPORTS.working, deps)).toBe(true)
+    expect(await noteNothingWakes('task-1', 'sid-1', REPORTS.working, holds, deps)).toBe(true)
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ sid: 'sid-1', taskId: 'task-1' })
     expect(sent[0].text).toContain(NOTHING_WAKES_BODY)
     expect(sent[0].text).toContain('walnut-trigger')
     // The turn the note started ends the same way: no loop.
     now += 60_000
-    expect(await noteNothingWakes('task-1', 'sid-1', REPORTS.working, deps)).toBe(false)
+    expect(await noteNothingWakes('task-1', 'sid-1', REPORTS.working, holds, deps)).toBe(false)
     expect(sent).toHaveLength(1)
     // A later stop, past the window, is told again.
     now += NOTHING_WAKES_REPEAT_MS
     const later = { ...REPORTS['waiting own'], at: new Date(now - 30_000).toISOString() } as StatusReport
-    expect(await noteNothingWakes('task-1', 'sid-1', later, deps)).toBe(true)
+    expect(await noteNothingWakes('task-1', 'sid-1', later, holds, deps)).toBe(true)
     expect(sent).toHaveLength(2)
   })
 
   it('says nothing of a report that claims no work of its own, or of an old one', async () => {
     const sent: string[] = []
-    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) }, armed: async () => [] }
-    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'needs', ask: 'x', at: AT } as StatusReport, deps)).toBe(false)
-    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'done', at: AT } as StatusReport, deps)).toBe(false)
+    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) } }
+    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'needs', ask: 'x', at: AT } as StatusReport, holds, deps)).toBe(false)
+    expect(await noteNothingWakes('task-2', 'sid-2', { state: 'done', at: AT } as StatusReport, holds, deps)).toBe(false)
     // A stop a restart finds hours later is not told at once with every other.
     const old = { ...REPORTS.working, at: new Date(NOW - NOTHING_WAKES_FRESH_MS - 1_000).toISOString() } as StatusReport
-    expect(await noteNothingWakes('task-2', 'sid-2', old, deps)).toBe(false)
+    expect(await noteNothingWakes('task-2', 'sid-2', old, holds, deps)).toBe(false)
     expect(sent).toEqual([])
   })
 
   it('passes that race tell it once', async () => {
     const sent: string[] = []
-    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) }, armed: async () => [] }
-    const both = await Promise.all([noteNothingWakes('task-4', 'sid-4', REPORTS.working, deps), noteNothingWakes('task-4', 'sid-4', REPORTS.working, deps)])
+    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) } }
+    const both = await Promise.all([noteNothingWakes('task-4', 'sid-4', REPORTS.working, holds, deps), noteNothingWakes('task-4', 'sid-4', REPORTS.working, holds, deps)])
     expect(both.filter(Boolean)).toHaveLength(1)
     expect(sent).toEqual(['sid-4'])
   })
@@ -183,9 +184,9 @@ describe('the note: once per window, through the queue, small', () => {
 
   it('a failed send never throws and is not retried in a loop', async () => {
     let tries = 0
-    const deps = { now: () => NOW, send: async () => { tries++; throw new Error('queue down') }, armed: async () => [] }
-    expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, deps)).toBe(false)
-    expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, deps)).toBe(false)
+    const deps = { now: () => NOW, send: async () => { tries++; throw new Error('queue down') } }
+    expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, holds, deps)).toBe(false)
+    expect(await noteNothingWakes('task-3', 'sid-3', REPORTS.working, holds, deps)).toBe(false)
     expect(tries).toBe(1)
   })
 
@@ -201,7 +202,7 @@ describe('wiring', () => {
     const src = read('src/core/user-status-sync.ts')
     const body = src.slice(src.indexOf('async function derivePass('))
     const claimed = body.indexOf('derivedBy.set(task.id, pass);')
-    const note = body.indexOf('noteIfNothingWakes(task, input, nowMs);')
+    const note = body.indexOf('noteIfNothingWakes(task, input, facts, nowMs);')
     const same = body.indexOf('if (sameStatus(task.user_status, next)) continue;')
     expect(claimed).toBeGreaterThan(0)
     expect(note).toBeGreaterThan(claimed)
