@@ -2,7 +2,7 @@
  * The 2026-12-03 audit of the reflection (src/core/org/reflection/): the automated-CR rule's scope check missed
  * other sends written in Chinese (a message, a mail, a comment) and an approval of a colleague's CR; a line naming
  * on-call work passed as automated work; and the reflection's own compaction said a line resting on his rule in
- * fewer words than his, dropping its scope ("bots, Slack asks, pipelines, cron, routers").
+ * fewer words than his, dropping its scope (the list of automated sources in its brackets).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -21,7 +21,7 @@ import { updateReflectionState } from '../../../src/core/org/reflection/state.js
 
 const NOW = Date.parse('2026-12-03T12:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const CRS = 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
+const CRS = 'CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
 const RULES = `## Standing rules\n- ${CRS}`
 const both = JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: CRS }, { step: 'user_account', rule: CRS }] })
 const held = (text: string) => keepSettledInScope(text, readGateAnswer(both, RULES)!).steps
@@ -66,7 +66,7 @@ describe('the CR rule as he wrote it, and sends joined by "and"', () => {
     expect(held('For automated CRs, publish with reviewers and auto-merge yourself.')).toEqual([])
     // "CRs made by automation: when publishing, add reviewers and auto-merge."
     expect(held('\u81ea\u52a8\u5316\u4ea7\u751f\u7684 CR\uff0c\u53d1\u5e03\u65f6\u5e26\u4e0a reviewer \u5e76\u81ea\u52a8\u5408\u5e76\u3002')).toEqual([])
-    expect(held('CRs from Slack asks publish with reviewers and auto-merge.')).toEqual([])
+    expect(held('CRs from chat requests publish with reviewers and auto-merge.')).toEqual([])
     expect(held('Auto-merge the automated CRs once a reviewer approves.')).toEqual([])
   })
 
@@ -85,7 +85,7 @@ describe('the CR rule as he wrote it, and sends joined by "and"', () => {
 describe('the compaction with no verdict kept', () => {
   const filler = (i: number) => `Rule ${i}: keep every card short, put the recommendation first, link the plan page, and give buttons that say what a click does, so he answers in one click.`
   it('judges a line first and leaves one resting on his rule alone', async () => {
-    const LINE = 'CRs from automation (bots, Slack asks, pipelines, cron, routers) go out with reviewers and auto-merge, pinging who is needed, without asking him.'
+    const LINE = 'CRs from automation (bots, chat requests, cron jobs, schedulers or routers) go out with reviewers and auto-merge, pinging whoever is needed, without asking him.'
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [LINE, ...Array.from({ length: 24 }, (_, i) => filler(i))].map((text) => ({ text, from: 'x', date: '2026-12-01' }))))
     const callModel = async (system: string, user: string) => {
@@ -112,7 +112,7 @@ describe('the check reads two kinds of line as no step', () => {
 
 describe('the compaction never rewrites a line that rests on his rule', () => {
   const filler = (i: number) => `Rule ${i}: keep every card short, put the recommendation first, link the plan page, and give buttons that say what a click does, so he answers in one click.`
-  const LINE = 'CRs from automation (bots, Slack asks, pipelines, cron, routers) go out with reviewers and auto-merge, pinging who is needed, without asking him.'
+  const LINE = 'CRs from automation (bots, chat requests, cron jobs, schedulers or routers) go out with reviewers and auto-merge, pinging whoever is needed, without asking him.'
 
   async function write(lines: string[]) {
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })

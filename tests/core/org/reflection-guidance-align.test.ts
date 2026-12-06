@@ -26,7 +26,7 @@ const DAY = localDate(NOW)
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
 const SAFETY_RULE = 'Handle logins and confirm screens on his computers yourself.'
 const BEFORE = `## Standing rules\n- ${SAFETY_RULE}\n`
-const GO_LIVE = 'Go-live is not his to ask: ship what passed review and tests, tell him after.'
+const GO_LIVE = 'Going live needs no ask: ship anything that cleared its review and tests, and tell him afterwards.'
 const RULES = `${BEFORE}- ${GO_LIVE}\n`
 const OLD = 'A change to a screen he uses daily ships only after he saw the design and said yes.'
 const SAFETY = 'On his real accounts, stop at any security prompt and wait for his word.'
@@ -47,7 +47,7 @@ function deps(answers: string[], rules = RULES) {
   }
   return { d, calls, sent }
 }
-const conflict = (line: number, rule = 'ship what passed review and tests, tell him after') => JSON.stringify({ conflicts: [{ line, rule_quote: rule, why: 'His new rule lets agents ship.' }] })
+const conflict = (line: number, rule = 'ship anything that cleared its review and tests, and tell him afterwards') => JSON.stringify({ conflicts: [{ line, rule_quote: rule, why: 'His new rule lets agents ship.' }] })
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })

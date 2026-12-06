@@ -191,8 +191,8 @@ export const SETTLE_RULE_MIN = 30;
 export const SIGN_IN_RE = /\b(?:log ?ins?|logins?|sign[- ]?ins?|passwords?|2fa|mfa|credentials?|browsers?|chrome|accounts?)\b|\u767b\u5f55|\u6d4f\u89c8\u5668|\u8d26\u53f7|\u5bc6\u7801/i;
 
 /**
- * The words a rule that settles each step names (2026-12-01 audit: his "Walnut go-live ... tell him after" and "CRs from
- * automation ... auto-merge, pinging who is needed" could settle nothing, so lines restating them were held): a sign-in
+ * The words a rule that settles each step names (2026-12-01 audit: his going-live rule and his rule on automated CRs
+ * could settle nothing, so lines restating them were held): a sign-in
  * rule for his browser and accounts, a going-live rule for a production write, a review or ping rule for a send.
  */
 const RULE_WORDS: Partial<Record<GatedStep, RegExp>> = {
@@ -248,8 +248,8 @@ const namesSubject = (text: string, subjects: readonly string[]) =>
 
 /**
  * The sentences of USER RULES a quoted passage is from, whole, when they settle `step`: they name it and what they
- * are about (a product, "CRs"). Null otherwise. A piece of a sentence that drops its subject ("publish with reviewers
- * + auto-merge") is read by the sentence it came from. A sentence of the passage that keeps a step with him is left
+ * are about (a product, "CRs"). Null otherwise. A piece of a sentence that drops its subject ("go out with reviewers
+ * and auto-merge") is read by the sentence it came from. A sentence of the passage that keeps a step with him is left
  * out (2026-12-05 audit: one rule sentence of his kept one kind of change with him and let agents publish another,
  * and the line restating it was held because the quote took both); the names it keeps with him come back as
  * `keeps`, and a text naming one is not settled (keepSettledInScope). Pure.
@@ -422,7 +422,7 @@ const ACCOUNT_OF_HIS_RE = /\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:[\w-]+\s+){
 /**
  * A rule naming automated work settles a text about automated work only (review of the v7 diff: "the CR your teammate
  * opened" passed by the word "CR"): the text names automation or one of the sources the rule lists in brackets
- * ("bots, Slack asks, pipelines, cron, routers"), and no source wider than them (on-call, a person's own work).
+ * (a list such as "bots, cron jobs, routers"), and no source wider than them (on-call, a person's own work).
  * English and Chinese (automated, bot, scheduled; on-call, a colleague's, someone else's, by hand, manual). Pure.
  */
 const inRuleScope = (rule: string, text: string): boolean => {
@@ -460,11 +460,11 @@ const SEND_STEM: Record<string, string> = { '\u53d1\u5e03': 'publish', '\u56de\u
  * own), leaving out an approval someone else gives ("once a reviewer approves"). Pure.
  */
 export function otherSendsOf(text: string, rule: string): string[] {
-  // The rule's own words outside its brackets: its list of sources ("Slack asks") names no send of its own.
+  // The rule's own words outside its brackets: its list of sources ("chat requests") names no send of its own.
   const r = rule.replace(/\([^()]*\)/g, ' ').toLowerCase();
   return [...text.matchAll(OTHER_SEND_RE)].flatMap((m) => {
     const w = m[0].toLowerCase();
-    // An @mention is a ping: the rule's own word when it says "pinging who is needed".
+    // An @mention is a ping: the rule's own word when it says "pinging whoever is needed".
     const stem = /^\s*@/.test(m[0]) ? 'ping' : SEND_STEM[m[0]] ?? w.replace(/(?:s|es|ed|ing|ies|ied)$/, '').slice(0, 6);
     if (/^[a-z]+$/.test(stem) && new RegExp(`\\b${stem}`).test(r)) return [];
     if (/^(?:approv|accept|sign|lgtm|\+1)/.test(w) && /(?:reviewers?|he|she|they|someone|it)\s+$/i.test(text.slice(Math.max(0, m.index! - 24), m.index))) return [];

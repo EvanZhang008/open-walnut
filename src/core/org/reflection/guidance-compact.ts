@@ -163,7 +163,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
     const written = new Set(state.written);
     // A line the step check let through only by his own rule keeps its words: said shorter, it lost the scope his rule
-    // gave it (2026-12-03 audit: a compaction dropped "bots, Slack asks, pipelines, cron, routers" from his CR rule).
+    // gave it (2026-12-03 audit: a compaction dropped the list of automated sources from his CR rule).
     // Judged now when no verdict is kept (a version reset empties them; review of the v8 diff): one that cannot be judged is no target.
     const verdicts = await Promise.all(lines.map((l) => (reflectionsOwn(l, written) ? checkCached(node.id, l.text, check, nowMs).catch(() => null) : null)));
     const targets = new Set(lines.flatMap((_, i) => (verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));

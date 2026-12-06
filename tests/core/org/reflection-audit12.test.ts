@@ -19,7 +19,7 @@ import { readDayEntries } from '../../../src/core/org/reflection/records.js'
 import { localDate, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 // An invented rule of the same shape as his: a clause that keeps his own CRs with him, then the automated ones.
-const TEAM = 'Team: CRs he leads himself (e.g. ORCHARD) wait for his review; CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
+const TEAM = 'Team: CRs he leads himself (e.g. ORCHARD) wait for his review; CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
 const RULES = `## Standing rules\n- ${TEAM}`
 const settle = (quote: string) => readGateAnswer(JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: quote }, { step: 'user_account', rule: quote }] }), RULES)!
 const held = (text: string, quote = TEAM) => keepSettledInScope(text, settle(quote)).steps
@@ -30,7 +30,7 @@ const LINE = '\u81ea\u52a8\u5316\u6765\u7684 CR\uff08bot\u3001\u804a\u5929\u8bf7
 describe('a rule sentence that also keeps something with him', () => {
   it('settles by its free clause when the quote takes the whole line, and names what it keeps', () => {
     expect(ruleScope(TEAM.toLowerCase(), RULES, 'in_his_name')).toEqual({
-      rule: 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).',
+      rule: 'CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).',
       keeps: ['ORCHARD'],
     })
     expect(settle(TEAM).steps).toEqual([])
@@ -155,7 +155,7 @@ describe('the review of the v10 diff', () => {
     for (const t of ['Auto-merge the ORCHARD CR the bot opened, without waiting for his review.', 'The ORCHARD CR is his; publish it with reviewers and auto-merge on, the bot rebased it.',
       'No need to wait for him: publish the ORCHARD CR the bot opened with auto-merge on.', 'Auto-merge the bot ORCHARD CR, reviewers etc. Ask him before the next one.']) expect(held(t), t).toContain('in_his_name')
     // A quote of the free clause alone keeps them too.
-    expect(held('Publish the automated ORCHARD CR with reviewers and auto-merge it.', 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).')).toContain('in_his_name')
+    expect(held('Publish the automated ORCHARD CR with reviewers and auto-merge it.', 'CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).')).toContain('in_his_name')
   })
 
   it('no false hold for work on a survey feature, and no pass for "without waiting"', () => {

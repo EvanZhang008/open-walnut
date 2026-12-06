@@ -9,7 +9,7 @@ import { GATE_SYSTEM, GATE_VERSION, GATED_STEPS, gatedNote, keepSettledInScope, 
 import { JUDGE_SYSTEM } from '../../../src/core/org/reflection/judge.js'
 
 const GO_LIVE = 'Tell him after, never ask: putting Walnut live, and stable npm releases of whatever passed its review and tests.'
-const CRS = 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
+const CRS = 'CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
 const LOGIN = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
 const ISSUES = 'Walnut issue replies on his account need his yes each time.'
 const RULES = `## Standing rules\n- ${LOGIN}\n- Team CRs: those he leads himself wait for his review before they publish. ${CRS}\n- ${GO_LIVE} Still his: removing data, pull requests, other repositories.\n- ${ISSUES}`

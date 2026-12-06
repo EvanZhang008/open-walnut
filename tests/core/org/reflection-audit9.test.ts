@@ -27,7 +27,7 @@ import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const CRS = 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
+const CRS = 'CRs that automation opens (bots, chat requests, cron jobs, schedulers or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
 const LOGIN = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
 const RULES = `## Standing rules\n- ${LOGIN}\n- Team CRs: those he leads himself wait for his review before they publish. ${CRS}`
 // The held lesson f082c666, in Chinese: "when a CR made by automation waits on another team's review, the agent pings
