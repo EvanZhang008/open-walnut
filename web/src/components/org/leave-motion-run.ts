@@ -13,7 +13,7 @@ import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
 import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf } from './ack-box';
-import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
+import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, unstayBox, stopSlide, type Removed } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -50,6 +50,8 @@ export interface Ghost {
   /** What keeps the part of a pixel of its height in the flow once it left it (place), so the cards below move by whole pixels. */
   keeper: HTMLElement | null;
   box: HTMLElement | null;
+  /** The box whose leave's release waits from its begin until it is done (stayBox). */
+  stay: HTMLElement | null;
   /** It told the page it left the flow (LEFT_FLOW_EVENT): once. */
   left: boolean;
   /** What React drew beside it, or his leave drew or took away, while it held its room: unseen, or kept as it stood (`display` null), until it leaves the flow (holdBeside, leave-own-rows.ts). */
@@ -144,10 +146,14 @@ export function adopt(r: Removed, inside: readonly Ghost[], root: HTMLElement): 
   return true;
 }
 
-/** What its leaving kept in the page goes: its keeper of a part of a pixel. */
+/** What its leaving kept in the page goes: its keeper of a part of a pixel, its holds of the box. */
 export function dropHolds(g: Ghost): void {
   g.keeper?.remove();
   g.keeper = null;
+  if (g.box) releaseBox(g.box);
+  g.box = null;
+  if (g.stay) unstayBox(g.stay);
+  g.stay = null;
 }
 
 /**
@@ -400,7 +406,6 @@ export function goWithRoot(g: Ghost): void {
   dropHolds(g);
   (g.wrap ?? g.el).removeAttribute(COVERS_ATTR);
   if (g.lifted) dropParent(g.lifted);
-  if (g.box) releaseBox(g.box);
 }
 
 /**

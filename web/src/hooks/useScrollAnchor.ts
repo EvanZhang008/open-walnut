@@ -20,7 +20,7 @@
  * happens when something above really moved.
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
@@ -234,9 +234,11 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // At the box or not, read at every pick: leaving lets the room at the top go and may go back to
   // the top, the rows gliding from where they stood (never a jump); the room at the bottom stays
   // while the view still stands in it (trimBelow).
+  // While a copy of a row that left holds in the box (SCROLL_STAY_ATTR), the release waits for it: going
+  // back to the top glided the copy with the rows (2026-12-06, thread-close-motion-folds: 126 px in its hold).
   const presence = (box: HTMLElement, at: boolean) => {
     if (at && !session.current) session.current = { fromTop: box.scrollTop <= 0 && room.top.px === 0, scrolled: false };
-    if (at || !session.current) return;
+    if (at || !session.current || box.hasAttribute(SCROLL_STAY_ATTR)) return;
     const to = releaseScrollTop(session.current, room.top.px, box.scrollTop);
     session.current = null;
     const was = rowsTop(box);

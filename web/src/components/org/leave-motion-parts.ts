@@ -4,7 +4,7 @@
  * closes can overlap on one box), the glide each row is on, and the small reads of the DOM.
  */
 import { inputPressedAt } from '@/utils/input-time';
-import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
+import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR } from '@/hooks/scroll-anchor';
 import { focusReads } from './useThreadsHold';
 
 /** A thread card on every surface: the node's own, a task below's, a merged record, a folded line. */
@@ -182,6 +182,24 @@ export function releaseBox(box: HTMLElement): void {
       box.dispatchEvent(new Event(SCROLL_RELEASED_EVENT));
     });
   });
+}
+
+/** A leave's release waits in a box while any copy holds in it (SCROLL_STAY_ATTR, counted): the box, or null. */
+const stays = new WeakMap<HTMLElement, number>();
+export function stayBox(box: HTMLElement | null): HTMLElement | null {
+  if (!box) return null;
+  const n = stays.get(box) ?? 0;
+  if (n === 0) box.setAttribute(SCROLL_STAY_ATTR, '');
+  stays.set(box, n + 1);
+  return box;
+}
+export function unstayBox(box: HTMLElement): void {
+  const n = stays.get(box) ?? 0;
+  if (n === 0) return;
+  if (n > 1) { stays.set(box, n - 1); return; }
+  stays.delete(box);
+  box.removeAttribute(SCROLL_STAY_ATTR);
+  box.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
 }
 
 /** A list a card left the flow of: the box its copy is placed in, and its own layer (counted). */

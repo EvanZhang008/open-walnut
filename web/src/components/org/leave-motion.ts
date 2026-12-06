@@ -53,7 +53,7 @@ import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import {
   CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
-  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
+  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, showAgain, stayBox, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
 import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
@@ -186,7 +186,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
       // (or on from where the close it takes over had come).
       // Never in the future: a fade started there would wait, a grey box left standing.
-      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, keeper: null, box: null, left: false, hid: [],
+      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, keeper: null, box: null, stay: null, left: false, hid: [],
       extra: 0, pausedAt: null, stops: [], coverAt: null, kind: null, count: null, countAt: 0, cut: false, why: null,
     };
     ghosts.add(g);
@@ -296,6 +296,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const held = !surface && !g.acted && !g.swap && pointerBelow(g.el);
     g.plan = closePlan(1, mode);
     if (!g.plan) { g.why = `motion ${mode}`; finish(g); return; }
+    // Nothing moves the copy from here to its end: a leave's release waits for it (SCROLL_STAY_ATTR).
+    g.stay = stayBox(boxNow());
     g.kind = g.acted ? 'his' : g.swap ? 'swap' : held ? 'held' : 'agent';
     // A held card counts its frames from its closing up: a hold for his pointer draws nothing that moves.
     if (held) g.why = 'held, let go before it closed up';
@@ -384,7 +386,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     }
     if (g.lifted) dropParent(g.lifted);
     dropHolds(g);
-    if (g.box) releaseBox(g.box);
     ghosts.delete(g);
     if (surface && !ghosts.size) { stop(); opts.onIdle?.(); }
   }

@@ -209,6 +209,13 @@ export const SCROLL_RELEASED_EVENT = 'walnut-scroll-released';
  * next change above is measured against the row being read.
  */
 export const SCROLL_REPICK_EVENT = 'walnut-scroll-repick';
+/**
+ * A box where a copy of a row that left holds its place (the close motion, components/org/leave-motion.ts)
+ * carries this attribute: `useScrollAnchor` keeps holding rows, but a leave's release (back to the top,
+ * the room at the top let go) waits until it is gone, so nothing moves the copy in its hold. Its setter
+ * dispatches `SCROLL_REPICK_EVENT` as it takes the attribute away: the release that waited runs then.
+ */
+export const SCROLL_STAY_ATTR = 'data-scroll-stay';
 
 /**
  * Dispatched on the box right after a row React removed was put back in its place (the close motion,
