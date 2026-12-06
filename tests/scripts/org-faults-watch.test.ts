@@ -1,19 +1,24 @@
 /**
  * The org-node faults rehearsal's watch for a new session's row (scripts/leader-switch/machine-ops-faults.ts
- * pauseAtNewSession): with the server that writes the store named, a server that is gone ends the watch at once,
- * saying so and quoting its crash line, instead of a wait to the timeout read as "no new session". A server that
- * still listens never ends it that way. Synthetic files and a loopback port only; no process is signalled.
+ * pauseAtNewSession): with the server that writes the store named, a server that is gone for 3 s in a row ends the
+ * watch at once, saying so and quoting the crash line its log wrote since the watch began (never an older one),
+ * instead of a wait to the timeout read as "no new session". A server that still listens, or that is back within
+ * 3 s, never ends it that way, and a port that cannot be looked at is not known, never gone. Synthetic files and a
+ * loopback port only; no process is signalled.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { FAULT_OPS } from '../../scripts/leader-switch/machine-ops-faults.js'
+import { FAULT_OPS, listensOn } from '../../scripts/leader-switch/machine-ops-faults.js'
 import Database from '../../src/lib/sqlite.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }) })
+
+const OLD_CRASH = 'panic(main thread): Segmentation fault at address 0x1 (an earlier run)'
+const NEW_CRASH = 'panic(main thread): Bus error at address 0x7F7F9C0662FE'
 
 function world(): { dir: string; db: string; log: string; cancel: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'org-watch-'))
@@ -24,28 +29,31 @@ function world(): { dir: string; db: string; log: string; cancel: string } {
   d.prepare('INSERT INTO sessions (claude_session_id, task_id) VALUES (?, ?)').run('old-sid', 't1')
   d.close()
   const log = path.join(dir, 'server-leader.log')
-  fs.writeFileSync(log, '04:20:22 INF [session] session record updated\npanic(main thread): Bus error at address 0x7F7F9C0662FE\noh no: Bun has crashed.\n')
+  fs.writeFileSync(log, `04:00:00 INF [web] an earlier server run\n${OLD_CRASH}\n`)
   return { dir, db, log, cancel: path.join(dir, 'cancel') }
 }
 
-const listen = () => new Promise<net.Server>((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => resolve(s)) })
+const listen = (port = 0) => new Promise<net.Server>((resolve, reject) => { const s = net.createServer(); s.once('error', reject); s.listen(port, '127.0.0.1', () => resolve(s)) })
 const portOf = (s: net.Server) => (s.address() as net.AddressInfo).port
 const close = (s: net.Server) => new Promise<void>((r) => s.close(() => r()))
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 describe.skipIf(process.platform !== 'linux')('the org faults watch for a new session row', () => {
-  it('ends once the server that writes the store is gone, naming its crash line, long before its timeout', async () => {
+  it('ends once the server that writes the store is gone, quoting only the crash line written since it began', async () => {
     const w = world()
     const server = await listen()
     const port = portOf(server)
     const t0 = Date.now()
     const watch = FAULT_OPS.pauseAtNewSession({ db: w.db, taskId: 't1', known: ['old-sid'], pid: 999_999, under: w.dir, timeoutMs: 60_000, cancel: w.cancel, server: { port, log: w.log } })
-    await new Promise((r) => setTimeout(r, 1_000))
+    await sleep(1_000)
+    fs.appendFileSync(w.log, `04:20:22 INF [session] session record updated\n${NEW_CRASH}\n`)
     await close(server)
     const r = await watch
     expect(r.sid).toBeUndefined()
     expect(r.timedOut).toBe(true)
     expect(r.why).toContain(`nothing listens on port ${port}`)
-    expect(r.why).toContain('Bus error')
+    expect(r.why).toContain(NEW_CRASH)
+    expect(r.why).not.toContain(OLD_CRASH)
     expect(Date.now() - t0).toBeLessThan(20_000)
   }, 30_000)
 
@@ -58,4 +66,31 @@ describe.skipIf(process.platform !== 'linux')('the org faults watch for a new se
       expect(r.why).toBe(`no new session of t1 in ${w.db} within 4500 ms`)
     } finally { await close(server) }
   }, 30_000)
+
+  it('waits on when the port is back within 3 s: a short gap starts the count over', async () => {
+    const w = world()
+    const first = await listen()
+    const port = portOf(first)
+    const watch = FAULT_OPS.pauseAtNewSession({ db: w.db, taskId: 't1', known: ['old-sid'], pid: 999_999, under: w.dir, timeoutMs: 7_000, cancel: w.cancel, server: { port, log: w.log } })
+    await sleep(700)
+    await close(first)
+    // Gone for about 2 s (the watch sees it gone), then back for the rest of the watch.
+    await sleep(2_000)
+    const back = await listen(port)
+    try {
+      const r = await watch
+      expect(r.timedOut).toBe(true)
+      expect(r.why).toBe(`no new session of t1 in ${w.db} within 7000 ms`)
+    } finally { await close(back) }
+  }, 30_000)
+
+  it('says a port that cannot be looked at is not known, never that nothing listens on it', async () => {
+    const w = world()
+    const missing = [path.join(w.dir, 'no-tcp'), path.join(w.dir, 'no-tcp6')] as const
+    expect(listensOn(1, missing)).toBeNull()
+    const server = await listen()
+    try {
+      expect(listensOn(portOf(server))).toBe(true)
+    } finally { await close(server) }
+  })
 })

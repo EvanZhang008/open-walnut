@@ -11,12 +11,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 
+/** Where Linux lists the TCP sockets: IPv4, then IPv6. */
+const PROC_NET_TCP = ['/proc/net/tcp', '/proc/net/tcp6'] as const
+
 /** The inodes of the TCP sockets that listen on this machine, with their address (Linux /proc; elsewhere none). */
 export function tcpListeners(): Map<string, string> {
+  return readTcpListeners() ?? new Map()
+}
+
+/** The same, or null when neither list can be read (not Linux, or no /proc): not known, never "none". */
+function readTcpListeners(files: readonly [string, string] = PROC_NET_TCP): Map<string, string> | null {
   const byInode = new Map<string, string>()
-  for (const [file, v6] of [['/proc/net/tcp', false], ['/proc/net/tcp6', true]] as const) {
+  let read = 0
+  for (const [file, v6] of [[files[0], false], [files[1], true]] as const) {
     let lines: string[] = []
-    try { lines = fs.readFileSync(file, 'utf8').split('\n').slice(1) } catch { continue }
+    try { lines = fs.readFileSync(file, 'utf8').split('\n').slice(1); read++ } catch { continue }
     for (const l of lines) {
       const f = l.trim().split(/\s+/)
       if (f.length < 10 || f[3] !== '0A') continue
@@ -27,7 +36,19 @@ export function tcpListeners(): Map<string, string> {
       byInode.set(f[9]!, `${host}:${parseInt(port, 16)}`)
     }
   }
-  return byInode
+  return read ? byInode : null
+}
+
+/** The inodes of the sockets that listen on TCP `port` here, or null when that cannot be read. */
+function listenerInodes(port: number, files?: readonly [string, string]): Set<string> | null {
+  const all = readTcpListeners(files)
+  return all ? new Set([...all].filter(([, addr]) => addr.endsWith(`:${port}`)).map(([inode]) => inode)) : null
+}
+
+/** Whether something listens on TCP `port` on this machine; null when that cannot be read (`files`: tests). */
+export function listensOn(port: number, files?: readonly [string, string]): boolean | null {
+  const inodes = listenerInodes(port, files)
+  return inodes ? inodes.size > 0 : null
 }
 
 const link = (pid: number, n: string) => { try { return fs.readlinkSync(`/proc/${pid}/${n}`) } catch { return null } }
@@ -44,12 +65,28 @@ function jsonLines(file: string): Array<Record<string, any>> {
   return text.split('\n').flatMap((l) => { try { return l.trim() ? [JSON.parse(l) as Record<string, any>] : [] } catch { return [] } })
 }
 
-/** A log's last words for a message: its crash lines (a panic, a signal) when it has them, else its last line. */
-function logEnd(file: string): string {
-  let lines: string[] = []
-  try { lines = fs.readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).slice(-200) } catch { return '(no log)' }
+/** A file's size now (0: none). */
+const sizeOf = (file: string) => { try { return fs.statSync(file).size } catch { return 0 } }
+
+/**
+ * What a log says from byte `from` on, for a message: its crash lines (a panic, a signal) when it has them, else its
+ * last line. Only from `from`: a crash line of an earlier server run in the same log is never quoted as this one.
+ */
+function logEnd(file: string, from: number): string {
+  let text = ''
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const size = fs.fstatSync(fd).size
+      const start = Math.max(from > size ? 0 : from, size - 256 * 1024)
+      const buf = Buffer.alloc(size - start)
+      fs.readSync(fd, buf, 0, buf.length, start)
+      text = buf.toString('utf8')
+    } finally { fs.closeSync(fd) }
+  } catch { return '(no log)' }
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
   const crash = lines.filter((l) => /panic|Bus error|Segmentation fault|SIGBUS|SIGSEGV|Bun has crashed/.test(l))
-  return (crash.length ? crash.slice(-3) : lines.slice(-1)).join(' | ').slice(0, 400) || '(empty)'
+  return (crash.length ? crash.slice(-3) : lines.slice(-1)).join(' | ').slice(0, 400) || '(nothing written since the watch began)'
 }
 
 /** A sessions store opened read only (the repo's sqlite wrapper, src/lib/sqlite.ts). */
@@ -80,8 +117,8 @@ export const FAULT_OPS = {
   mockRuns: (home: string) => jsonLines(path.join(home, 'mock-cli-runs.log')),
   /** The pid listening on TCP `port` on this machine (Linux /proc), or null. */
   listenerPid: (port: number): number | null => {
-    const inodes = new Set([...tcpListeners()].filter(([, addr]) => addr.endsWith(`:${port}`)).map(([inode]) => inode))
-    if (inodes.size === 0) return null
+    const inodes = listenerInodes(port)
+    if (!inodes?.size) return null
     for (const e of fs.readdirSync('/proc')) {
       const pid = Number(e)
       if (!Number.isInteger(pid)) continue
@@ -105,22 +142,24 @@ export const FAULT_OPS = {
    * Pause `pid` (SIGSTOP) the moment a session of task `taskId` other than `known` appears in the sessions store
    * `db` (a start writes its row before it asks its daemon to spawn the CLI: task-start.ts), read every 5 ms on this
    * machine. Its id and when, or `timedOut`; the watch ends without a pause once the file `cancel` exists.
-   * With `server` (the server that writes that store), it also ends once nothing has listened on its port for 3 s:
-   * no new session can come then, and the why names the end of its log (2026-12-05: a server that died of SIGBUS
-   * in SQLite read as a 900 s wait for a row, and the next scenarios as ECONNREFUSED).
+   * With `server` (the server that writes that store), it also ends once nothing has listened on its port for 3 s
+   * in a row: no new session can come then, and the why quotes what its log wrote since the watch began (2026-12-05:
+   * a server that died of SIGBUS in SQLite read as a 900 s wait for a row, and the next scenarios as ECONNREFUSED).
+   * A port that cannot be looked at (no /proc) is not known, never gone: the watch then waits as before.
    */
   pauseAtNewSession: async (o: { db: string; taskId: string; known: string[]; pid: number; under: string; timeoutMs: number; cancel: string; server?: { port: number; log: string } }): Promise<{ sid?: string; at?: string; timedOut?: true; why?: string }> => {
     const deadline = Date.now() + o.timeoutMs
     const known = new Set(o.known)
     let lookAt = 0
     let goneSince: number | null = null
+    const logFrom = o.server ? sizeOf(o.server.log) : 0
     while (Date.now() < deadline) {
       if (fs.existsSync(o.cancel)) return { timedOut: true, why: 'the watch was ended before a new session appeared' }
       if (o.server && Date.now() >= lookAt) {
         lookAt = Date.now() + 500
-        const listens = [...tcpListeners().values()].some((addr) => addr.endsWith(`:${o.server!.port}`))
-        goneSince = listens ? null : goneSince ?? Date.now()
-        if (goneSince !== null && Date.now() - goneSince >= 3_000) return { timedOut: true, why: `no new session of ${o.taskId} in ${o.db}: the server that writes it is gone (nothing listens on port ${o.server.port}); its log ${o.server.log} ends: ${logEnd(o.server.log)}` }
+        const listens = listensOn(o.server.port)
+        goneSince = listens !== false ? null : goneSince ?? Date.now()
+        if (goneSince !== null && Date.now() - goneSince >= 3_000) return { timedOut: true, why: `no new session of ${o.taskId} in ${o.db}: the server that writes it is gone (nothing listens on port ${o.server.port}); its log ${o.server.log} wrote since the watch began: ${logEnd(o.server.log, logFrom)}` }
       }
       let db: Awaited<ReturnType<typeof openReadOnly>> | null = null
       let fresh: string | undefined

@@ -1455,7 +1455,7 @@ function switchWhenCaughtUp(x: Ctx, label: string, seen: Extract<CaughtUp, { ok:
  * right after its switch, and its boot record #9 stayed on every witness through three more scenarios) is no proof
  * the leader runs.
  */
-export async function everyWitnessHoldsLeader(x: { c: Checks; w: RemoteWorld; roles: Roles }, scenario: string, walnutId: string): Promise<void> {
+export async function everyWitnessHoldsLeader(x: { c: Checks; w: Pick<RemoteWorld, 'witnessIds' | 'witnessRoot'>; roles: Roles }, scenario: string, walnutId: string, o: { withinMs?: number } = {}): Promise<void> {
   const { c, w, roles } = x
   const L = roles.leader
   const ids = w.witnessIds
@@ -1468,7 +1468,7 @@ export async function everyWitnessHoldsLeader(x: { c: Checks; w: RemoteWorld; ro
   // A witness back with a live record of another process of the leader (a restart, a failed trial) takes the grant only
   // once that record ran out there: up to its hold, then a renew round or two.
   const params = await readPermitParams(L)
-  const within = witnessHoldMs(params) + 2 * params.renewEveryMs + 10_000
+  const within = o.withinMs ?? witnessHoldMs(params) + 2 * params.renewEveryMs + 10_000
   const ok = await waitFor(`every witness to hold ${L.id}`, async () => same(await read()), within, 1_000).then(() => true).catch(() => false)
   const held = await read()
   c.add(`${scenario}: afterwards every witness holds ${L.id}'s own record, renewed after the scenario's end (one process, within ${(within / 1000).toFixed(0)} s)`, ok,
