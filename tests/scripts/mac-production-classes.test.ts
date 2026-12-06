@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { gateJobPids, heldByRunFreeze, judgeMacGate, parseDeployShape, parseGate, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import { gateJobPids, heldByRunFreeze, judgeMacGate, parseDeployShape, parseGate, productionVerdict, snapshotFromRows, waitingDeployKeys } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { classifyProcs, compareSnapshots, parseSnapshot } from '../../scripts/leader-switch/production-watch.js'
 import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
@@ -309,6 +309,23 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
     expect(productionVerdict(b, l, null, ctx, false, { before: true, later: [true] }).kind).toBe('same')
     const c = judgeMacEvidence(files(g(ps('', '0:00'), 801, OURS), g(ps('', '1:00').replace(/^\s*790 /m, '  796 '), 901, OURS)))
     expect(c.find((x) => /production processes are the same/.test(x.name))).toMatchObject({ ok: true })
+  })
+  it('the queue\'s short utilities and subshells under a waiting parent are waiting; git, bun or a utility under anything else is not', () => {
+    const b = snapOf(ps())
+    const v = (extra: string) => productionVerdict(b, [snapOf(ps(extra))], null, ctx, false, { before: true, later: [true] }).kind
+    const at = 'Thu Dec  5 21:30:00 2026'
+    for (const [ppid, cmd] of [[781, 'date +%s'], [781, 'mv -f /Users/sam/src/q/x.1 /Users/sam/src/q/x'], [770, 'stat -f %m /Users/sam/.local/state/q/freeze'], [770, 'kill -0 4242'], [780, 'cat /Users/sam/.cache/walnut-cloud/tmp/x'], [770, 'bash /Users/sam/src/q/scripts/deploy-committed.sh']] as const) {
+      expect(v(`\n${row(799, ppid, cmd, at)}`), cmd).toBe('same')
+    }
+    // A subshell's own child utility is waiting too (the subshell has its parent's command line).
+    expect(v(`\n${row(798, 770, 'bash /Users/sam/src/q/scripts/deploy-committed.sh', at)}\n${row(799, 798, 'date +%s', at)}`)).toBe('same')
+    for (const [ppid, cmd] of [[781, 'git -C /Users/sam/src/q rev-parse HEAD'], [781, 'bun /Users/sam/src/q/scripts/x.ts'], [770, 'kill -TERM 4242'], [782, 'date +%s'], [770, 'bash -c other']] as const) {
+      expect(v(`\n${row(799, ppid, cmd, at)}`), cmd).toBe('abort')
+    }
+    // A utility under deploy-web.sh: the tree holds deploy-web.sh, so it is no wait.
+    expect(v(`\n${row(798, 781, 'bash scripts/deploy-web.sh 916452676a', at)}\n${row(799, 798, 'date +%s', at)}`)).toBe('abort')
+    // A utility at a tree's root is never a deploy (no deploy verb, no queue script): not listed as one.
+    expect(waitingDeployKeys(snapOf(`${PROD}\n${row(799, 1, 'date +%s', at)}`)).size).toBe(0)
   })
   it('red P2: a deploy-web.sh (or any non-waiting process) appearing under the held deploy stops the watcher', () => {
     const b = snapOf(ps())

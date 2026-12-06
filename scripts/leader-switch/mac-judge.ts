@@ -362,6 +362,10 @@ const WAITING_SHAPE: readonly RegExp[] = [
   /^(?:\S*\/)?sleep \d+$/,
 ]
 export const waitingShaped = (cmd: string): boolean => WAITING_SHAPE.some((re) => re.test(cmd.trim()))
+/** The waiting processes that run the queue's own shell code (the tool's deploy-landed call, deploy-committed.sh, the runner): only their children may be a short utility. */
+const waitingParent = (cmd: string): boolean => WAITING_SHAPE.slice(0, 2).some((re) => re.test(cmd.trim()))
+/** The short-lived utilities the queue's shell code runs while it waits (a read, a file move, a liveness check: `kill -0` only). */
+const WAITING_UTILITY = /^(?:\S*\/)?(?:(?:date|cat|stat|ls|mv|rm|mkdir|printf|head|tail|awk|sed|grep|wc|tr|cut|basename|dirname|readlink|ps|pgrep)(?: .*)?|kill -0(?: \d+)+)$/
 
 /** The deploy processes (`pid tick`) of a Mac snapshot whose whole deploy tree (from its root, the top deploy process) has the waiting shape. */
 export function waitingDeployKeys(snap: string): Set<string> {
@@ -371,7 +375,14 @@ export function waitingDeployKeys(snap: string): Set<string> {
   const depPids = new Set(dep.map((p) => p.pid))
   // The top deploy process above a process (any class: a server a deploy started is production-shaped, never `deploy`), or undefined.
   const rootOf = (p: (typeof procs)[number]) => [p.pid, ...p.chain].filter((a) => depPids.has(a)).pop()
-  const bad = new Set(procs.filter((p) => rootOf(p) !== undefined && !waitingShaped(p.cmd)).map(rootOf))
+  const byPid = new Map(procs.map((p) => [p.pid, p]))
+  // A short utility, or a subshell (a `$(...)` fork shows its parent's command line), is waiting only as the child of a waiting parent.
+  const waits = (p: (typeof procs)[number]) => {
+    if (waitingShaped(p.cmd)) return true
+    const parent = p.chain[0] === undefined ? undefined : byPid.get(p.chain[0])
+    return parent !== undefined && waitingParent(parent.cmd) && (WAITING_UTILITY.test(p.cmd.trim()) || p.cmd.trim() === parent.cmd.trim())
+  }
+  const bad = new Set(procs.filter((p) => rootOf(p) !== undefined && !waits(p)).map(rootOf))
   return new Set(dep.filter((p) => !bad.has(rootOf(p))).map((p) => `${p.pid} ${p.tick}`))
 }
 
