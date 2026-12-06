@@ -20,6 +20,7 @@
 import { join } from 'node:path'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { log } from '../../logging/index.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { STOP } from './stop-words.js'
 import { dictationOf, type SentDictation } from './dictation-ids.js'
 
@@ -335,6 +336,8 @@ export async function startLearningFromSends(): Promise<void> {
   if (isFollower()) return
   started = true
   bus.subscribe('stt-learn-from-sends', (event) => {
+    // A leader switch's stop began (lib/leader-clocks.ts): nothing is learned, the corrections file is not written.
+    if (homeWritesStopped()) return
     const data = event.data as { message?: unknown; source?: unknown; sentBy?: unknown; messageId?: unknown; dictationIds?: unknown; dictationText?: unknown } | undefined
     if (typeof data?.message !== 'string') return
     const by = data.sentBy ?? queueSentBy(typeof data.source === 'string' ? data.source : undefined)

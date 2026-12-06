@@ -33,6 +33,7 @@ import type { StillNeededContext } from '../human-inbox/walnut-letters/kind.js'
 import type { HostExecSettleWhy } from '../human-inbox/walnut-letters/host-exec-ask.js'
 import { HostExecError } from './host-exec-target.js'
 import { enterWrite } from '../../utils/write-gate.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { keepAside, mergeStores, parseObject, storeOf, storeText, type Parsed, type Store } from './exec-grants-file.js'
 
 export interface ExecGrant {
@@ -547,7 +548,8 @@ function applyRuns(g: ExecGrant, p: PendingRun): void {
 
 function scheduleRunFlush(): void {
   if (runFlushTimer) return
-  runFlushTimer = setTimeout(() => { runFlushTimer = null; void flushRunNotes() }, RUN_NOTE_FLUSH_MS)
+  // A leader switch's stop began (lib/leader-clocks.ts): the counts stay in memory, the grants file is not written.
+  runFlushTimer = setTimeout(() => { runFlushTimer = null; if (homeWritesStopped()) return; void flushRunNotes() }, RUN_NOTE_FLUSH_MS)
   runFlushTimer.unref?.()
 }
 

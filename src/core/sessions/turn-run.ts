@@ -31,6 +31,7 @@
  * fails while a reader asks a retrier directly or a row sends without noting its attempt.
  */
 import { log } from '../../logging/index.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { bus, EventNames } from '../event-bus.js'
 import type { BusEvent } from '../event-bus.js'
 import type { SessionRecord, SessionEndpointWait, SessionUsageLimit, SessionTurn, TurnAttempt, TurnRetryReason } from '../types.js'
@@ -414,6 +415,9 @@ export function turnRetryEnded(sessionId: string, reason: TurnRetryReason): void
 }
 
 async function releaseHeldHandBack(sessionId: string, over: TurnRetryReason | undefined, only?: HeldHandBack): Promise<void> {
+  // A leader switch's stop began (lib/leader-clocks.ts): the replay writes the task's phase, so it stays held. The
+  // process ends with the switch; the next leader's own read of the session hands it back.
+  if (homeWritesStopped()) return
   const h = heldHandBacks.get(sessionId)
   if (!h || (only && h !== only)) return
   if (h.timer) clearTimeout(h.timer)

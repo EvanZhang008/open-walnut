@@ -92,3 +92,34 @@ export function rearmingFiles(root: string): Record<string, number> {
   }
   return out
 }
+
+/**
+ * Every module a server file starts with a `start*` function, as the import specifier it names, in each shape the
+ * source uses:
+ *  - `import('x').then((m) => m.startY())`, the body read up to the next `import(` or `.catch` (240 characters at
+ *    most). The match stops at `.then(`, so a starter on the very next line is found too (2026-12-06: the match once
+ *    took the 240 characters with it, and twelve starters that followed another one closely were never seen);
+ *  - `const { startY } = await import('x')`;
+ *  - `(await import('x')).startY(`;
+ *  - `const m = await import('x')` with `m.startY(` after it;
+ *  - `import { startY } from 'x'` at the top of the file.
+ */
+export function starterSpecs(server: string): string[] {
+  const specs = new Set<string>()
+  const starts = /\bstart[A-Z]\w*\(/
+  for (const m of server.matchAll(/import\(\s*'([^']+)'\s*\)\s*\.then\((?=([\s\S]{0,240}))/g)) {
+    if (starts.test(m[2]!.split('.catch')[0]!.split(/\bimport\(/)[0]!)) specs.add(m[1]!)
+  }
+  for (const m of server.matchAll(/const\s*\{([^}]*)\}\s*=\s*await\s+import\(\s*'([^']+)'\s*\)/g)) {
+    if (/\bstart[A-Z]\w*/.test(m[1]!)) specs.add(m[2]!)
+  }
+  for (const m of server.matchAll(/\(\s*await\s+import\(\s*'([^']+)'\s*\)\s*\)\s*\.\s*start[A-Z]\w*\(/g)) specs.add(m[1]!)
+  for (const m of server.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*await\s+import\(\s*'([^']+)'\s*\)/g)) {
+    const after = server.slice(m.index! + m[0].length, m.index! + m[0].length + 2000)
+    if (new RegExp(`(?<![\\w$.])${m[1]!.replace(/\$/g, '\\$')}\\s*\\.\\s*start[A-Z]\\w*\\(`).test(after)) specs.add(m[2]!)
+  }
+  for (const m of server.matchAll(/^import\s*\{([^}]*)\}\s*from\s*'([^']+)'/gm)) {
+    if (/\bstart[A-Z]\w*/.test(m[1]!)) specs.add(m[2]!)
+  }
+  return [...specs].sort()
+}

@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as grants from '../../../src/core/hosts/exec-grants.js'
+import { resumeLeaderClocks, stopLeaderClocks } from '../../../src/lib/leader-clocks.js'
 
 let dir: string
 let file: string
@@ -21,6 +22,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  resumeLeaderClocks()
   grants.setExecGrantsFileForTest(null)
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -62,6 +64,22 @@ describe('grant run notes', () => {
     await vi.advanceTimersByTimeAsync(grants.RUN_NOTE_FLUSH_MS)
     vi.useRealTimers()
     await vi.waitFor(() => expect(onDisk(g.id)).toMatchObject({ runs: 2, lastCommand: 'b' }))
+  })
+
+  it('once a leader switch\'s stop began the timer writes nothing; the runs stay for the next write', async () => {
+    const g = await grants.grant('t1', 'boxa', 'letter')
+    const before = fs.readFileSync(file, 'utf8')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await grants.noteRun(g.id, 'a')
+    stopLeaderClocks()
+    // The timer's callback returns at the gate before it starts any write: nothing is under way after it.
+    await vi.advanceTimersByTimeAsync(grants.RUN_NOTE_FLUSH_MS)
+    vi.useRealTimers()
+    expect(fs.readFileSync(file, 'utf8')).toBe(before)
+    expect(grants.listGrants().find((x) => x.id === g.id)).toMatchObject({ runs: 1, lastCommand: 'a' })
+    resumeLeaderClocks()
+    await grants.flushRunNotes()
+    expect(onDisk(g.id)).toMatchObject({ runs: 1, lastCommand: 'a' })
   })
 
   it('a revoked grant keeps its runs, and a run on a grant gone from the file is dropped', async () => {

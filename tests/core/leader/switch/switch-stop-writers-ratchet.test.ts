@@ -26,7 +26,7 @@ import { describe, it, expect } from 'vitest'
 import { blankComments, sourceLiterals } from '../../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { clockFiles, clocksIn, codeOf, rearmingFiles, rearmingIn, sourcesUnder } from './clock-scan.js'
+import { clockFiles, clocksIn, codeOf, rearmingFiles, rearmingIn, sourcesUnder, starterSpecs } from './clock-scan.js'
 import { CLOCKS, REARMING, STARTERS, type Clock } from './clock-table.js'
 import { gitArgvWrites } from '../../../../src/lib/leader-home-gate.js'
 
@@ -345,18 +345,10 @@ function stoppedBeforeFinalBatch(): string {
   return (stop.slice(0, stop.indexOf('finalStop.run(')) + functionBody(server, 'function stopWritersForSwitch(')).replace(/\?\./g, '.')
 }
 
-/** Every module web/server.ts starts with a start* function, as a path under src/. */
+/** Every module web/server.ts starts with a start* function (clock-scan.ts starterSpecs), as a path under src/. */
 function serverStarters(): string[] {
   // The raw text: codeOf would take a glob string's `/*` for a comment's start.
-  const server = read('src/web/server.ts')
-  const specs = new Set<string>()
-  for (const m of server.matchAll(/import\(\s*'([^']+)'\s*\)\s*\.then\(([\s\S]{0,240})/g)) {
-    if (/\bstart[A-Z]\w*\(/.test(m[2]!.split('.catch')[0]!)) specs.add(m[1]!)
-  }
-  for (const m of server.matchAll(/const\s*\{([^}]*)\}\s*=\s*await\s+import\(\s*'([^']+)'\s*\)/g)) {
-    if (/\bstart[A-Z]\w*/.test(m[1]!)) specs.add(m[2]!)
-  }
-  return [...specs].map((spec) => {
+  return starterSpecs(read('src/web/server.ts')).map((spec) => {
     const p = path.normalize(path.join('src/web', spec)).replace(/\.js$/, '.ts')
     return fs.existsSync(path.join(ROOT, p)) ? p : p.replace(/\.ts$/, '/index.ts')
   }).sort()
@@ -419,6 +411,19 @@ describe('the leader\'s clocks, from the source', () => {
     }
   })
 
+  it('finds a starter in every shape the server uses, one right after another too', () => {
+    // Two starters on neighbouring lines: the scan once took the 240 characters after the first with it and never saw the second.
+    const close = "void import('../a.js').then((m) => m.startA()).catch(() => {})\n  void import('../b.js').then((m) => m.startB()).catch(() => {})\n"
+    expect(starterSpecs(close)).toEqual(['../a.js', '../b.js'])
+    // A module that starts nothing is not charged with the next line's starter.
+    expect(starterSpecs("void import('../c.js').then((m) => m.readOnce(), () => {})\nvoid import('../d.js').then((m) => m.startD(), () => {})\n")).toEqual(['../d.js'])
+    expect(starterSpecs("const { startE, other } = await import('../e.js')\n")).toEqual(['../e.js'])
+    expect(starterSpecs("handle = (await import('../f.js')).startF({ on: true })\n")).toEqual(['../f.js'])
+    expect(starterSpecs("const g = await import('../g.js')\n  if (ready) g.startG()\n")).toEqual(['../g.js'])
+    expect(starterSpecs("const h = await import('../h.js')\n  h.read()\n")).toEqual([])
+    expect(starterSpecs("import { router, startI, stopI } from './routes/i.js'\n")).toEqual(['./routes/i.js'])
+  })
+
   it('every module the server starts is classified (a starter with no clock of its own: a re-arming timer, a bus handler, a helper)', () => {
     const starters = serverStarters()
     expect(starters.length).toBeGreaterThan(100)
@@ -473,6 +478,17 @@ describe('the leader\'s clocks, from the source', () => {
     // enumerated from the source, each asking the gate under its own name: tests/core/plugins/plugin-api-writes-guard.test.ts.
     const handover = functionBody(read('src/core/offline-handover.ts'), 'export function runOfflineHandover(')
     expect(handover.slice(handover.indexOf('{'))).toMatch(/^\{\s*if \(homeWritesStopped\(\)\) return Promise\.reject/)
+    // Two starters whose writer no scan finds (2026-12-06): a one-shot timer a host_exec run arms, and a bus handler.
+    const grants = codeOf(read('src/core/hosts/exec-grants.ts'))
+    expect(gatedAt(grants, grants.indexOf('runFlushTimer = setTimeout(')), 'the grants\' run flush timer').toBe(true)
+    const learn = codeOf(read('src/core/stt/learn-from-sends.ts'))
+    const heard = spanAt(learn, learn.indexOf("bus.subscribe('stt-learn-from-sends'"))
+    expect(heard.indexOf(`if (${GATE}) return`)).toBeGreaterThan(0)
+    expect(heard.indexOf(`if (${GATE}) return`)).toBeLessThan(heard.indexOf('noteSentWithDictations('))
+    expect(heard.indexOf(`if (${GATE}) return`)).toBeLessThan(heard.indexOf('learnFromSend('))
+    // A held hand-back's recheck (a timer armed again through the phase) and a retrier's end both go through one function.
+    const release = functionBody(read('src/core/sessions/turn-run.ts'), 'async function releaseHeldHandBack(')
+    expect(release.slice(release.indexOf('{'))).toMatch(/^\{\s*if \(homeWritesStopped\(\)\) return/)
     const asking = sourcesUnder(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f))
       .filter((f) => f !== path.join('src', 'lib', 'leader-clocks.ts') && codeOf(read(f)).includes(GATE))
     const listed = (f: string) => f in EVENT_GATES || STARTERS[f]?.[0] === 'gated' || (CLOCKS[f] && resolved(CLOCKS[f]!).some(([k]) => k === 'gated')) || (REARMING[f] && resolved(REARMING[f]!).some(([k]) => k === 'gated'))
