@@ -254,8 +254,11 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     const body = /private var card: some View \{[\s\S]*?\n {8}\}\n/.exec(card)?.[0] ?? '';
     const at = (s: string) => body.indexOf(s);
     expect(at('optionButtons')).toBeGreaterThan(-1);
-    expect(at('optionButtons')).toBeLessThan(at('\n            keys\n'));
-    expect(at('\n            keys\n')).toBeLessThan(at('followUpBox'));
+    // `keys` may wear a modifier on its line (the greyed card hides it: OrgAckStayHidden).
+    const keys = Math.max(body.indexOf('\n            keys\n'), body.indexOf('\n            keys.'));
+    expect(keys).toBeGreaterThan(-1);
+    expect(at('optionButtons')).toBeLessThan(keys);
+    expect(keys).toBeLessThan(at('followUpBox'));
     expect(at('followUpBox')).toBeLessThan(at('\n            tools\n'));
     // The watch eye is a tool on the last line, never in the header.
     const header = /private var headerButtons: some View \{[\s\S]*?\n {4}\}\n/.exec(card)?.[0] ?? '';

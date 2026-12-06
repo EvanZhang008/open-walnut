@@ -36,6 +36,8 @@ const k = (file: string, takes: string, why: string, count?: number): KnownHide 
 /** Timed take-aways that are not a passing thing a UI test must catch, by file and what they clear. */
 const KNOWN: KnownHide[] = [
   k('Views/Org/OrgThreadsView.swift', 'since $0.at', 'how long his own act names a leaving card\'s grey box; the box itself stands its own fixed hold, nothing goes by this clock'),
+  k('Views/Org/OrgThreadsView.swift', 'since end', 'whether the list\'s timer ran out while the app was away: decides only that the greyed cards go without a motion half run; their hold is 180 s (LONG), shortened in a UI test by -walnut.debugAckStaySeconds'),
+  k('Views/Org/OrgAckStay.swift', 'since s.pressed', 'how long a press waits for the list to show its write; a press that took no card is forgotten, nothing shown goes'),
   k('Views/Org/OrgCardStreamLive.swift', 'self.readTask = nil', 'a live card\'s read throttle forgets its own task; nothing on screen goes'),
   // Waits whose work takes something away.
   k('Stores/ChatStore.swift', 'self.fileRetryTasks[bubbleID] = nil', 'a retry backoff forgets its own task'),
