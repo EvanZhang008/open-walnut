@@ -174,7 +174,6 @@ describe('filtered session reads', () => {
       ['getAllAliveSessionsByHost', async () => Object.values(await getAllAliveSessionsByHost()).flat().length],
       ['getRecentSessions', async () => (await getRecentSessions(3)).length],
       ['querySessions', async () => (await querySessions({ query: 'alpha', limit: 1 })).sessions.length],
-      ['listSessionsForTasks', async () => (await listSessionsForTasks(new Set(TASKS_B), new Set(['run-local']))).length],
     ];
     for (const [name, call] of calls) {
       const m = await measure(call);
@@ -202,7 +201,6 @@ describe('filtered session reads', () => {
       ['getRecentSessions', () => getRecentSessions(10)],
       ['querySessions', async () => (await querySessions({})).sessions],
       ['checkSessionLimit', async () => (await checkSessionLimit('local', undefined, { max_idle: 0 })).runningSessions],
-      ['listSessionsForTasks', () => listSessionsForTasks(new Set([...TASKS_A, ...TASKS_B]))],
     ];
     for (const [name, read] of results) {
       const first = await read();
@@ -255,6 +253,26 @@ describe('filtered session reads', () => {
     expect(ids(rows)).toEqual(ids(expected));
     expect(rows).toEqual(expected);
     expect(await listSessionsForTasks(new Set())).toEqual([]);
+  });
+
+  it('listSessionsForTasks hands out the store\'s own rows: no copy per row, and a later write replaces a row it gave out', async () => {
+    // Its callers (the status passes, threads, org alerts, search sync) read fields and keep no row;
+    // a copy per row was 1.45M copies an hour on the Mac (2026-12-06). The Readonly type refuses a write.
+    const m = await measure(async () => (await listSessionsForTasks(new Set(TASKS_B), new Set(['run-local']))).length);
+    expect({ cloneReads: m.cloneReads, viewReads: m.viewReads, clonedRows: m.clonedRows })
+      .toEqual({ cloneReads: 0, viewReads: 1, clonedRows: 0 });
+    expect(m.value).toBeGreaterThan(0);
+
+    const first = await listSessionsForTasks(new Set(), new Set(['run-local']));
+    const again = await listSessionsForTasks(new Set(), new Set(['run-local']));
+    expect(again[0]).toBe(first[0]);
+    const before = first[0]!.title;
+    await updateSessionRecord('run-local', { title: 'renamed after the read' });
+    // The row handed out before the write is as it was read; the next read has the new one.
+    expect(first[0]!.title).toBe(before);
+    const after = await listSessionsForTasks(new Set(), new Set(['run-local']));
+    expect(after[0]).not.toBe(first[0]);
+    expect(after[0]!.title).toBe('renamed after the read');
   });
 
   it('a dead candidate is left out and repaired, as before', async () => {

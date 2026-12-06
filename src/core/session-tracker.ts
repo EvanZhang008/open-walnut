@@ -562,8 +562,9 @@ async function readStore(): Promise<{ sessions: SessionRecord[] }> {
 
 /**
  * The canonical cached rows themselves, for helpers that filter before they
- * return. Never hand a record or the array to a caller: clone what you return
- * (cloneSession) and never sort or mutate in place. Collect what you need before
+ * return. Never hand the array to a caller, and hand a record out only read only
+ * (sessionStoreView, listSessionsForTasks): any other helper clones what it returns
+ * (cloneSession). Never sort or mutate in place. Collect what you need before
  * any await: a write patches this array in place. Every filtered helper used to
  * pay readStore()'s clone of all ~5.6k rows to keep a few dozen.
  */
@@ -898,18 +899,24 @@ export async function sessionStoreView(): Promise<readonly SessionRecord[]> {
 }
 
 /**
- * Copies of the sessions linked to one of `taskIds` through their taskId, plus
- * any session named in `sessionIds`, in store order. This is everything a task
- * list's session enrichment reads, so it never pays for the rest of the store.
+ * The sessions linked to one of `taskIds` through their taskId, plus any session named in
+ * `sessionIds`, in store order: the store's own rows, read only, in an array of the caller's.
+ * A write replaces a row and never edits one (patchSessionCacheRows), so a row handed out here
+ * stays as it was read across the caller's awaits. Never edit one: what a caller changes is the
+ * next reader's row too (the Readonly type refuses such a write). Every caller reads fields and
+ * keeps none of the rows; a copy per row was most of the session store's garbage (2026-12-06 on
+ * the Mac: 1.45M session row copies an hour, about 1.15M of them from here, mostly through the
+ * status passes in user-status-sync.ts). Nested objects (activity, pendingPermission) were shared
+ * by the old shallow copy too: never edit those either.
  */
 export async function listSessionsForTasks(
   taskIds: ReadonlySet<string>,
   sessionIds: ReadonlySet<string> = new Set(),
-): Promise<SessionRecord[]> {
+): Promise<ReadonlyArray<Readonly<SessionRecord>>> {
   const view = await readStoreView();
   const linked: SessionRecord[] = [];
   for (const s of view) {
-    if ((s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId)) linked.push(cloneSession(s));
+    if ((s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId)) linked.push(s);
   }
   return extraInstalled() ? withAway(linked, (s) => (!!s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId)) : linked;
 }

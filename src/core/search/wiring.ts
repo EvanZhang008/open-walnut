@@ -619,7 +619,7 @@ async function syncTasks(taskIds: string[]): Promise<void> {
 
 async function syncSessions(sessionIds: string[]): Promise<void> {
   const index = getSearchV2Index();
-  // Copies of the named sessions only, and the store's own task rows (read only): this ran on
+  // The named sessions only and the store's own task rows, both read only: this ran on
   // every session write and copied both whole stores (2026-11-24 sessionCopiesBy).
   const sessions = await listSessionsForTasks(new Set(), new Set(sessionIds));
   const taskById = new Map((await taskStoreSnapshot()).map((t) => [t.id, t]));

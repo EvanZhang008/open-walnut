@@ -114,8 +114,8 @@ describe('the passes that run every few seconds', () => {
 /**
  * Whole-store copies left in the modules of those passes: counts only fall. A new
  * listTasks() / listSessions() / orgTasks() here is a new copy of every row per pass; read
- * taskStoreSnapshot, orgTaskView or sessionStoreView instead, or a filtered helper that copies
- * only what it returns (listSessionsForTasks).
+ * taskStoreSnapshot, orgTaskView or sessionStoreView instead, or a filtered helper that hands out
+ * only the rows it returns (listSessionsForTasks).
  */
 const LEFT: Record<string, number> = {
   'src/core/session-projection.ts': 0,

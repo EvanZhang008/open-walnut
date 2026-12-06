@@ -150,8 +150,8 @@ export async function enrichTasksWithSessionStatus(tasks: Task[]): Promise<Task[
 
   const taskIds = new Set(tasks.map((t) => t.id))
 
-  // Single read of the session store, copying only the sessions these tasks
-  // link or name (a superset of what the loops below keep).
+  // Single read of the session store: the store's own rows (read only) of the sessions these
+  // tasks link or name (a superset of what the loops below keep).
   // Graceful degradation: if session store is unreadable, return tasks without enrichment.
   let allSessions: Awaited<ReturnType<typeof listSessionsForTasks>>
   try {
@@ -169,7 +169,7 @@ export async function enrichTasksWithSessionStatus(tasks: Task[]): Promise<Task[
   // failed due to file lock contention or ambiguous prefix).
   // Excludes embedded subagent runs (triage, general agent) — these are high-volume
   // housekeeping sessions that should not appear in the session pill.
-  const sessionsByTaskId = new Map<string, typeof allSessions>()
+  const sessionsByTaskId = new Map<string, Array<(typeof allSessions)[number]>>()
   for (const rec of allSessions) {
     if (rec.taskId && taskIds.has(rec.taskId) && rec.provider !== 'embedded') {
       sessionIds.add(rec.claudeSessionId)
