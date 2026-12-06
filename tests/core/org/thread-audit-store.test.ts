@@ -109,6 +109,20 @@ describe('the day rows', () => {
   })
 })
 
+describe('the shared read', () => {
+  it('two reads of an unchanged file are one parse; a write is read at once', async () => {
+    await updateAudit((cur) => ({ ...cur, nodes: { ...cur.nodes, nA: emptyNode() } }))
+    // Past the racy window of the file's stamp (json-kept.ts RACY_MS): a file written this instant is read, never kept.
+    await new Promise((r) => setTimeout(r, 150))
+    const a = await readAudit()
+    const b = await readAudit()
+    expect(b).toBe(a)
+    expect(Object.keys(a.nodes)).toContain('nA')
+    await updateAudit((cur) => ({ ...cur, nodes: { ...cur.nodes, nB: emptyNode() } }))
+    expect(Object.keys((await readAudit()).nodes)).toContain('nB')
+  })
+})
+
 describe('the record across releases', () => {
   const card = (id: string) => ({ id, title: `Card ${id}`, state: 'answered', taskId: 'n1', taskTitle: 'Orchard VP' })
   const newer: JudgedPair = {

@@ -15,7 +15,8 @@
  */
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
-import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
+import { updateJsonFile } from '../../utils/fs.js';
+import { readJsonFileShaped } from '../../utils/json-kept.js';
 import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
 import type { MeaningProposal } from './thread-audit-meaning.js';
@@ -274,8 +275,14 @@ export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly
   return trimAudit({ ...file, days: { ...file.days, [day]: { ...file.days[day], [taskId]: next } } }, now);
 }
 
+/**
+ * The file as it is on disk, normalized, kept and shared while the file is unchanged
+ * (utils/json-kept.ts readJsonFileShaped). Read-only for its callers: every change goes through
+ * updateAudit, which reads the file itself. The 2.2 MB file was parsed about 32 times in 20
+ * minutes on the Mac (2026-12-05), half of them reads of a file nobody had written since.
+ */
 export async function readAudit(): Promise<AuditFile> {
-  return normalizeAudit(await readJsonFile<unknown>(auditFilePath(), null).catch(() => null));
+  return readJsonFileShaped(auditFilePath(), null, normalizeAudit).catch(() => normalizeAudit(null));
 }
 
 /** Locked read-modify-write of the file. */

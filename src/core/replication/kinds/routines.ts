@@ -22,7 +22,6 @@
 
 import path from 'node:path'
 import { CRON_FILE } from '../../../constants.js'
-import { readJsonFile } from '../../../utils/fs.js'
 import { readJsonFileKept } from '../../../utils/json-kept.js'
 import type { CronJob, CronJobState, CronStateFile, CronStoreFile } from '../../cron/types.js'
 import { sha12 } from '../kind.js'
@@ -84,7 +83,9 @@ export async function readRoutineRows(jobsPath = CRON_FILE, statePath = stateFil
   if (!store || !Array.isArray(store.jobs)) throw new Error('cron-jobs.json has no jobs list')
   let states: Record<string, CronJobState> = {}
   try {
-    const f = await readJsonFile<CronStateFile>(statePath, { version: 1, states: {} })
+    // Kept (frozen, shared) while the 1.1 MB file is unchanged: the 30 s rereads of the cron store and
+    // a repeat of the same write read it again as before, 40 parses in 20 minutes (2026-12-05).
+    const f = await readJsonFileKept<CronStateFile>(statePath, { version: 1, states: {} })
     if (f && typeof f.states === 'object' && f.states) states = f.states
   } catch { /* status is recomputable: none */ }
   const rows: RoutineRow[] = []
