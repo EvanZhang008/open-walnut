@@ -10,9 +10,10 @@
  *
  * Rule: in any function that reads a process's command line (commandLineOf, argvNamesSession,
  * `ps ... args=` / `command=`, /proc/<pid>/cmdline), every session record's `.args` (`session`,
- * `entry`, `rec`, `sessions.get(...)`, ...; a `ps` row's own `args` is its command line) is the argument of
+ * `entry`, `rec`, `row`, `data`, `sessions.get(...)`, ...; a `ps` row's own `args` is its command
+ * line, NOT_SPAWN_ARGS) is the argument of
  * spawnedForms(...) (or of the argv file sweep, which applies the same transform), or only tested
- * by Array.isArray(...). A function that hands the raw args
+ * by Array.isArray(...), and never destructured (`const { args } = session`). A function that hands the raw args
  * to such a check fails here; the fix is `cliArgvFiles.spawnedForms(<x>.args)`.
  */
 import { describe, it, expect } from 'vitest'
@@ -60,7 +61,15 @@ function insideAllowedCall(node: ts.Node): boolean {
 }
 
 /** What a session record is called where the daemon and the server hold one. */
-const SESSION_RECORD = /^(session|sess|s|entry|rec|record|spawn|native|latest|existing)$|\bsessions\.get\(/
+const SESSION_RECORD = /^(session|sess|s|entry|rec|record|row|data|spawn|native|latest|existing)$|\bsessions\.get\(/
+
+/**
+ * Functions whose `<record>.args` is no session's spawn args, with why. A `ps` row's `args` is the
+ * command line itself.
+ */
+const NOT_SPAWN_ARGS: Record<string, string> = {
+  'src/commands/ephemeral-owner.ts resolveEphemeralOwner': 'row is a parsed ps row: row.args is its command line',
+}
 
 /**
  * Each session record's `.args` read in a function that reads a command line (the innermost
@@ -72,12 +81,22 @@ export function rawArgsIdentityReads(file: string, text: string): string[] {
   const out: string[] = []
   const visit = (node: ts.Node, nearest: ts.FunctionLikeDeclaration | null) => {
     const fn = isFunctionLike(node) ? node : nearest
-    if (ts.isPropertyAccessExpression(node) && node.name.text === 'args' && fn && SESSION_RECORD.test(node.expression.getText(sf))
-      && READS_COMMAND_LINE.test(fn.getText(sf))) {
-      if (!insideAllowedCall(node)) {
-        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf))
-        out.push(`${path.relative(ROOT, file)}:${line + 1}: ${node.getText(sf)} in ${nameOf(fn, sf)}`)
-      }
+    const where = (n: ts.Node, what: string) => {
+      const name = fn ? nameOf(fn, sf) : '<module>'
+      if (NOT_SPAWN_ARGS[`${path.relative(ROOT, file)} ${name}`]) return
+      const { line } = sf.getLineAndCharacterOfPosition(n.getStart(sf))
+      out.push(`${path.relative(ROOT, file)}:${line + 1}: ${what} in ${name}`)
+    }
+    const readsCommandLine = !!fn && READS_COMMAND_LINE.test(fn.getText(sf))
+    if (readsCommandLine && ts.isPropertyAccessExpression(node) && node.name.text === 'args'
+      && SESSION_RECORD.test(node.expression.getText(sf)) && !insideAllowedCall(node)) {
+      where(node, node.getText(sf))
+    }
+    // `const { args } = session`: the raw args under another name, never through spawnedForms.
+    if (readsCommandLine && ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer
+      && SESSION_RECORD.test(node.initializer.getText(sf))
+      && node.name.elements.some((e) => (e.propertyName ?? e.name).getText(sf) === 'args')) {
+      where(node, `{ args } = ${node.initializer.getText(sf)}`)
     }
     ts.forEachChild(node, (child) => visit(child, fn))
   }
@@ -101,6 +120,13 @@ describe('identity checks read a session\'s args only as the CLI runs them', () 
       hits.push(...rawArgsIdentityReads(file, text))
     }
     expect(hits, 'compare against cliArgvFiles.spawnedForms(<x>.args), never the inline args').toEqual([])
+  })
+
+  it('each exception names a function that is still there', () => {
+    for (const key of Object.keys(NOT_SPAWN_ARGS)) {
+      const [rel, name] = key.split(' ')
+      expect(fs.readFileSync(path.join(ROOT, rel!), 'utf8'), key).toMatch(new RegExp(`function ${name}\\(`))
+    }
   })
 
   it('the two identity checks of the stop go through spawnedForms', () => {
@@ -128,6 +154,21 @@ describe('identity checks read a session\'s args only as the CLI runs them', () 
 }`
     expect(rawArgsIdentityReads(path.join(ROOT, 'src/bug.ts'), fileNames)).toEqual([
       'src/bug.ts:3: session.args in gone',
+    ])
+    const destructured = `async function proof(sid, row) {
+  const { args, pid } = row
+  const argv = await commandLineOf(pid)
+  return argvNamesSession(argv, sid, args)
+}`
+    expect(rawArgsIdentityReads(path.join(ROOT, 'src/bug.ts'), destructured)).toEqual([
+      'src/bug.ts:2: { args } = row in proof',
+    ])
+    const viaData = `async function proof(sid, data) {
+  const argv = await commandLineOf(data.pid)
+  return argvNamesSession(argv, sid, data.args)
+}`
+    expect(rawArgsIdentityReads(path.join(ROOT, 'src/bug.ts'), viaData)).toEqual([
+      'src/bug.ts:3: data.args in proof',
     ])
   })
 })

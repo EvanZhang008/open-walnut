@@ -288,7 +288,8 @@ describe('an idle stop refused because the process identity is unknown', () => {
 
   it.each<[string, Record<string, unknown> | undefined, boolean]>([
     ['the daemon\'s code', { ok: false, error: 'anything', code: 'IDENTITY_UNKNOWN' }, true],
-    ['an older daemon\'s words', { ok: false, error: 'stop: process identity is unknown; refusing to signal' }, true],
+    // Without the code: a read that failed, or an older daemon that may be updated minutes later.
+    ['the words without the code', { ok: false, error: 'stop: process identity is unknown; refusing to signal' }, false],
     ['a turn in progress', { ok: true, stopped: false, reason: 'protected', detail: 'turn-active' }, false],
     ['another Walnut\'s session', { ok: true, stopped: false, reason: 'not_owned', detail: 'other_walnut' }, false],
     ['a liveness that cannot be told', { ok: false, error: 'stop: process liveness is unknown; refusing to signal' }, false],

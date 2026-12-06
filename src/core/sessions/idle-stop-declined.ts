@@ -9,8 +9,9 @@
  * again later, retryInMinutes 30" and the next server asked 5 to 25 minutes later, all day.
  *
  * Two kinds of refusal:
- *  - passing (a turn, cron, recent output): asked again after 30 minutes, and said each time;
- *  - lasting (the daemon cannot prove the process is the session's CLI, idleStopRefusalLasts):
+ *  - passing (a turn, cron, recent output, a read that failed under load, an older daemon's
+ *    words without the code): asked again after 30 minutes, and said each time;
+ *  - lasting (what the daemon read disproves the process is the session's CLI, idleStopRefusalLasts):
  *    the same answer while that process lives, so it is asked again after
  *    IDLE_REAP_LASTING_BACKOFF_MS (a daemon update that can prove it gets its turn then), and said
  *    once per process, not on every ask.
@@ -40,6 +41,8 @@ interface Entry {
   at: number
   /** The refusal stands while that process lives. */
   lasting: boolean
+  /** A lasting refusal of this pid was said already (kept when a later passing one replaces it). */
+  said?: boolean
 }
 
 interface DeclinedFile { v: 1; sessions: Record<string, Entry> }
@@ -75,7 +78,7 @@ export class IdleStopDeclined {
       for (const [sid, e] of Object.entries(data?.sessions ?? {})) {
         // What this process saw already wins over the file.
         if (this.entries.has(sid) || !validEntry(e) || e.at > now) continue
-        this.entries.set(sid, { pid: e.pid, at: e.at, lasting: e.lasting })
+        this.entries.set(sid, { pid: e.pid, at: e.at, lasting: e.lasting, ...(e.said === true ? { said: true } : {}) })
       }
       // What no longer holds leaves the file too.
       if (this.prune(now) > 0) await this.save()
@@ -90,14 +93,22 @@ export class IdleStopDeclined {
     return now - e.at < backoffOf(e)
   }
 
-  /** The owner refused `pid`'s idle stop at `now`; kept on disk before this resolves. */
+  /**
+   * The owner refused `pid`'s idle stop at `now`; kept on disk before this resolves. A passing
+   * refusal of a pid still under a lasting hold (another path asked) keeps the hold, and what was
+   * said of a pid stays said.
+   */
   async note(sid: string, pid: number, lasting: boolean, now: number = Date.now()): Promise<NotedRefusal> {
     const before = this.entries.get(sid)
-    const saidBefore = lasting && before?.lasting === true && before.pid === pid
-    this.entries.set(sid, { pid, at: now, lasting })
+    const samePid = before !== undefined && before.pid === pid
+    const said = samePid && before.said === true
+    if (!lasting && samePid && before.lasting && now - before.at < IDLE_REAP_LASTING_BACKOFF_MS) {
+      return { say: true, retryInMs: IDLE_REAP_LASTING_BACKOFF_MS - (now - before.at) }
+    }
+    this.entries.set(sid, { pid, at: now, lasting, ...(said || lasting ? { said: true } : {}) })
     this.prune(now)
     await this.save()
-    return { say: !saidBefore, retryInMs: lasting ? IDLE_REAP_LASTING_BACKOFF_MS : IDLE_REAP_RETRY_BACKOFF_MS }
+    return { say: !(lasting && said), retryInMs: lasting ? IDLE_REAP_LASTING_BACKOFF_MS : IDLE_REAP_RETRY_BACKOFF_MS }
   }
 
   /** The session was stopped: nothing of it is held any more. */
@@ -106,11 +117,16 @@ export class IdleStopDeclined {
     await this.save()
   }
 
+  /** prune, and write the file when it dropped something (a tick's end). */
+  async tidy(now: number): Promise<void> {
+    if (this.prune(now) > 0) await this.save()
+  }
+
   /** Drop what no longer holds or need be remembered; at most MAX_ENTRIES, newest kept. How many went. */
   prune(now: number): number {
     const before = this.entries.size
     for (const [sid, e] of this.entries) {
-      if (now - e.at >= (e.lasting ? LASTING_KEEP_MS : IDLE_REAP_RETRY_BACKOFF_MS)) this.entries.delete(sid)
+      if (now - e.at >= (e.lasting || e.said ? LASTING_KEEP_MS : IDLE_REAP_RETRY_BACKOFF_MS)) this.entries.delete(sid)
     }
     if (this.entries.size > MAX_ENTRIES) {
       const oldest = [...this.entries].sort((a, b) => a[1].at - b[1].at).slice(0, this.entries.size - MAX_ENTRIES)
@@ -139,16 +155,15 @@ export class IdleStopDeclined {
 }
 
 /**
- * Whether a daemon's refusal stands for as long as that process lives: the daemon cannot prove
- * the process under the session's pid is the CLI it started (`code: 'IDENTITY_UNKNOWN'`; an
- * older daemon says it only in words). Asking again in minutes gets the same answer, so the idle
- * reap asks such a process again only hours later. Every other refusal
- * (a turn, cron, recent output) can change soon.
+ * Whether a daemon's refusal stands for as long as that process lives: the daemon read the
+ * process's start time and command line and they do not prove it is the CLI it started
+ * (`code: 'IDENTITY_UNKNOWN'`). Asking again in minutes gets the same answer, so the idle reap
+ * asks such a process again only hours later. Every other refusal can change soon: a turn, cron,
+ * recent output, a read that failed under load, and an older daemon's words without the code
+ * (it may be updated minutes later to one that proves the process).
  */
 export function idleStopRefusalLasts(reply: Record<string, unknown> | null | undefined): boolean {
-  if (!reply || typeof reply !== 'object') return false
-  if (reply.code === 'IDENTITY_UNKNOWN') return true
-  return typeof reply.error === 'string' && reply.error.startsWith('stop: process identity is unknown')
+  return !!reply && typeof reply === 'object' && reply.code === 'IDENTITY_UNKNOWN'
 }
 
 function backoffOf(e: Entry): number {
@@ -160,4 +175,5 @@ function validEntry(e: unknown): e is Entry {
   const r = e as Record<string, unknown>
   return typeof r.pid === 'number' && Number.isSafeInteger(r.pid) && r.pid > 1
     && typeof r.at === 'number' && Number.isFinite(r.at) && typeof r.lasting === 'boolean'
+    && (r.said === undefined || typeof r.said === 'boolean')
 }

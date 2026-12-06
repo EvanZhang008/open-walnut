@@ -67,6 +67,8 @@ interface World {
 
 function buildDaemon(world: World) {
   const replies: Reply[] = []
+  /** The code each error reply carried (null: none). */
+  const codes: Array<string | null> = []
   const signals: string[] = []
   const logs: Array<{ level: string; msg: string; data?: Record<string, unknown> }> = []
   let persisted = 0
@@ -80,7 +82,10 @@ function buildDaemon(world: World) {
     cronRuntime: null,
     logMsg: (level: string, msg: string, data?: Record<string, unknown>) => { logs.push({ level, msg, data }) },
     sendOk: (_ws: unknown, id: number, data: Record<string, unknown>) => { replies.push({ id, ok: true, data }) },
-    sendError: (_ws: unknown, id: number, error: string) => { replies.push({ id, ok: false, error }) },
+    sendError: (_ws: unknown, id: number, error: string, data?: Record<string, unknown>) => {
+      replies.push({ id, ok: false, error })
+      codes.push(typeof data?.code === 'string' ? data.code : null)
+    },
     readStartTimeAsync: async (pid: number) => (pid === PID ? world.liveStartTime : null),
     commandLineOf: async (pid: number) => (pid === PID ? world.argv : ''),
     persistRegistry: () => { persisted++ },
@@ -108,7 +113,7 @@ function buildDaemon(world: World) {
   const names = Object.keys(injected)
   const built = new Function(...names, js)(...names.map((n) => injected[n]))
   const stop = () => Promise.resolve(built.stopSessionProcess({}, 1, SID))
-  return { stop, replies, signals, logs, reaped, persisted: () => persisted }
+  return { stop, replies, codes, signals, logs, reaped, persisted: () => persisted }
 }
 
 describe('stop of a process with no recorded start time', () => {
@@ -367,5 +372,52 @@ describe('stop of a CLI spawned with argv files and no recorded start time', () 
     expect(daemon.replies).toEqual([{ id: 1, ok: false, error: 'stop: process identity is unknown; refusing to signal' }])
     expect(daemon.signals).toEqual([])
     expect(world.session.startTime).toBeNull()
+  })
+})
+
+// Review 2026-12-06: the refusal's IDENTITY_UNKNOWN code makes the server hold the process for
+// hours (core/sessions/idle-stop-declined.ts), so it is sent only when the daemon read the process
+// and what it read disproves it. A read that failed (a `ps` timed out under load) may prove it on
+// the next ask: that refusal carries no code.
+describe('the identity refusal says whether it lasts', () => {
+  let killSpy: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    killSpy = vi.spyOn(process, 'kill').mockImplementation(((pid: number, sig?: string | number) => {
+      if (sig === 0) return true
+      throw new Error(`the harness must never send a real signal (${String(sig)} to ${pid})`)
+    }) as typeof process.kill)
+  })
+  afterEach(() => {
+    for (const call of killSpy.mock.calls) expect(call[1]).toBe(0)
+    vi.restoreAllMocks()
+  })
+
+  it.each<[string, World, string | null]>([
+    ['no start time recorded; both read, the argv is another session\'s', {
+      session: { pid: PID, state: 'running', exitCode: null, startTime: null, args: SPAWN_ARGS },
+      liveStartTime: START, argv: CLI_ARGV.replace(SID, '99999999-0000-4000-8000-000000000000'),
+    }, 'IDENTITY_UNKNOWN'],
+    ['no start time recorded; its start time could not be read', {
+      session: { pid: PID, state: 'running', exitCode: null, startTime: null, args: SPAWN_ARGS },
+      liveStartTime: null, argv: CLI_ARGV,
+    }, null],
+    ['no start time recorded; its command line could not be read', {
+      session: { pid: PID, state: 'running', exitCode: null, startTime: null, args: SPAWN_ARGS },
+      liveStartTime: START, argv: null,
+    }, null],
+    ['a recorded start time; the pid now has another one', {
+      session: { pid: PID, state: 'running', exitCode: null, startTime: 'Mon Oct 26 09:00:00 2026', args: SPAWN_ARGS },
+      liveStartTime: START, argv: CLI_ARGV,
+    }, 'IDENTITY_UNKNOWN'],
+    ['a recorded start time; the read timed out', {
+      session: { pid: PID, state: 'running', exitCode: null, startTime: START, args: SPAWN_ARGS },
+      liveStartTime: null, argv: CLI_ARGV,
+    }, null],
+  ])('%s: code %s', async (_label, world, code) => {
+    const daemon = buildDaemon(world)
+    await daemon.stop()
+    expect(daemon.replies).toEqual([{ id: 1, ok: false, error: 'stop: process identity is unknown; refusing to signal' }])
+    expect(daemon.signals).toEqual([])
+    expect(daemon.codes).toEqual([code])
   })
 })

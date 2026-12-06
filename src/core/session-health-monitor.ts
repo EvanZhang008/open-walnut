@@ -1389,7 +1389,7 @@ export class SessionHealthMonitor {
         if (!liveIds.has(sid)) this.willReapWarnedBase.delete(sid)
       }
     }
-    this.idleStopDeclined.prune(now)
+    await this.idleStopDeclined.tidy(now)
 
     return killedIds
   }

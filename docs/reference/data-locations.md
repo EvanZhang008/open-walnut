@@ -187,6 +187,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/leader/` | machine | no | Who leads this box while the primary is away |
 | `~/.open-walnut/cache/host-link-ledger.json` | machine | no | When each host's link was down, as this box saw it |
 | `~/.open-walnut/cache/sleep-ledger.json` | machine | no | When this machine slept and when no server ran on it |
+| `~/.open-walnut/cache/idle-stop-declined.json` | machine | no | Idle stops a session's owner refused, so the idle reap keeps its retry interval across restarts |
 | `~/.open-walnut/cache/delivery-ledger/` | machine | no | Where each message to a session got to (sent, held, queued, written, read), one line per step, 14 days |
 | `~/.open-walnut/cache/loaded-tools.json` | machine | no | The Walnut MCP tools each session called, so that after a compaction it is told which to load again |
 | `~/.open-walnut/cache/server-alive.json` | machine | no | Last alive stamp of the server running on this machine |

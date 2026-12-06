@@ -302,7 +302,8 @@ the registry keeps: until 2026-12-06 no CLI started with argv files could prove 
 idle one with no recorded start time was refused every stop for 8 days
 (`tests/providers/spawned-argv-identity-ratchet.test.ts`). The server's idle reap keeps a refused
 stop across its restarts (`src/core/sessions/idle-stop-declined.ts`): asked again after 30 minutes,
-or after 6 hours, said once, when the daemon cannot prove the process is the session's. Ratchets:
+or after 6 hours, said once, when the daemon read the process and what it read disproves it
+(`code: 'IDENTITY_UNKNOWN'`; a read that failed under load carries no code). Ratchets:
 `tests/providers/cli-owner-core.test.ts`, `tests/providers/daemon-cli-owner-twins-e2e.test.ts`,
 `tests/providers/fork-own-id.test.ts` (fails on a new check that answers "no session" for every fork).
 

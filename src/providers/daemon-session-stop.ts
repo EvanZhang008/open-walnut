@@ -298,26 +298,28 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
    * good, adopted that way again by every restart, and every stop of the process
    * was refused: 2026-10-28, one CLI, a refusal every 30 s for over a day. The
    * stop's own check then compares a second reading against this one.
+   * 'unproven': both were read and do not prove it (the answer while this process lives);
+   * 'unread': a read failed (a `ps` timed out under load), so asking again later may prove it.
    */
-  async function recordMissingStartTime(sid: string, session: SessionData<W>): Promise<boolean> {
+  async function recordMissingStartTime(sid: string, session: SessionData<W>): Promise<'recorded' | 'unproven' | 'unread' | 'skipped'> {
     const pid = session.pid
-    if (session.startTime || typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1) return false
-    if (SERVICE_MODE && session.bootId !== daemonBootId()) return false
+    if (session.startTime || typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1) return 'skipped'
+    if (SERVICE_MODE && session.bootId !== daemonBootId()) return 'skipped'
     const startTime = await readStartTimeAsync(pid)
     const argv = startTime ? await commandLineOf(pid) : null
     // Both reads waited: the record may have ended or been replaced meanwhile.
-    if (sessions.get(sid) !== session || session.startTime) return false
+    if (sessions.get(sid) !== session || session.startTime) return 'skipped'
     const spawned = Array.isArray(session.args) ? cliArgvFiles.spawnedForms(session.args.map(String)) : undefined
     if (!startTime || !argv || !argvNamesSession(argv, sid, spawned)) {
       logMsg('warn', 'process identity: no start time recorded, and the process does not prove it runs this session', {
         sid, pid, startTimeRead: !!startTime, commandLineRead: argv !== null && argv !== '',
       })
-      return false
+      return startTime && argv ? 'unproven' : 'unread'
     }
     session.startTime = startTime
     persistRegistry()
     logMsg('info', 'process identity: recorded the missing start time (its command line names the session)', { sid, pid, startTime })
-    return true
+    return 'recorded'
   }
 
   /**
@@ -391,14 +393,17 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     }
     const gone = goneAnswer()
     if (gone !== null) return gone
-    if (!session.startTime) await recordMissingStartTime(sid, session)
+    const backfill = session.startTime ? 'skipped' : await recordMissingStartTime(sid, session)
     const originalStartTime = session.startTime
+    // The last start time sameProcess read (null: it could not read one).
+    let startTimeNow: string | null = null
     // The start time is read async (a `ps` on macOS takes seconds under load and ran on the server's
     // loop here, 2026-12-01): the record is checked again after the read, so one replaced or
     // reaped while it ran never counts as the same process.
     const sameProcess = async (): Promise<boolean> => {
       if (sessions.get(sid) !== session || pid <= 1 || (SERVICE_MODE && session.bootId !== daemonBootId()) || !originalStartTime) return false
       const now = await readStartTimeAsync(pid)
+      startTimeNow = now
       return now === originalStartTime && sessions.get(sid) === session
     }
     // One read decides both questions below (it was two `ps` calls when the check ran on the loop).
@@ -426,8 +431,11 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         sid, pid, wsId: wsId(ws), recordedStartTime: originalStartTime ?? null,
       })
       // The code tells the asker this refusal stands while this process lives (the server's idle
-      // reap asks such a process again only hours later: core/sessions/idle-stop-declined.ts).
-      return sendError(ws, id, 'stop: process identity is unknown; refusing to signal', { ...extra, code: 'IDENTITY_UNKNOWN' })
+      // reap asks such a process again only hours later: core/sessions/idle-stop-declined.ts), and only
+      // when what was read disproves it: a read that failed (a `ps` timed out under load) may prove it
+      // on the next ask, so that refusal carries no code.
+      const lasting = backfill === 'unproven' || (!!originalStartTime && startTimeNow !== null && startTimeNow !== originalStartTime)
+      return sendError(ws, id, 'stop: process identity is unknown; refusing to signal', lasting ? { ...extra, code: 'IDENTITY_UNKNOWN' } : extra)
     }
     logMsg('info', 'cmdStop: stopping session (process group kill)', { sid, pid })
 

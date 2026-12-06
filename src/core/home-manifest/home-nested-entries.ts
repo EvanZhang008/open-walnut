@@ -48,6 +48,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   mach('cache.leader', 'cache/leader', 'dir', 'Who leads this box while the primary is away'),
   mach('cache.host-link-ledger', 'cache/host-link-ledger.json', 'file', 'When each host\'s link was down, as this box saw it'),
   mach('cache.sleep-ledger', 'cache/sleep-ledger.json', 'file', 'When this machine slept and when no server ran on it'),
+  mach('cache.idle-stop-declined', 'cache/idle-stop-declined.json', 'file', 'Idle stops a session\'s owner refused, so the idle reap keeps its retry interval across restarts'),
   mach('cache.delivery-ledger', 'cache/delivery-ledger', 'dir', 'Where each message to a session got to (sent, held, queued, written, read), one line per step, 14 days'),
   mach('cache.loaded-tools', 'cache/loaded-tools.json', 'file', 'The Walnut MCP tools each session called, so that after a compaction it is told which to load again'),
   mach('cache.server-alive', 'cache/server-alive.json', 'file', 'Last alive stamp of the server running on this machine'),
