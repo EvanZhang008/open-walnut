@@ -28,8 +28,7 @@ import type { TriggerCheckedEvent } from '../../providers/trigger-check-core.js'
 import type { CronEvent, CronJob, CronServiceState } from './types.js';
 import type { TriggerCheckedApplied } from './trigger-apply.js';
 import { diskStampOf, ensureLoaded, keepsStore, persist } from './store.js';
-import { emit, lockedInProcess, replayGuardOf } from './timer.js';
-import { withFileLock } from '../../utils/file-lock.js';
+import { emit, lockedInProcess, replayGuardOf, withStoreFileLock } from './timer.js';
 
 /** What recording one check did in memory, and how soon the files must carry it. */
 export interface CheckRecord {
@@ -114,7 +113,7 @@ async function recordAll(state: CronServiceState, events: TriggerCheckedEvent[],
     // One of them must be written now: put them all back and record them under the file lock.
     pass.undo();
   }
-  return await withFileLock(state.deps.storePath, async () => {
+  return await withStoreFileLock(state, async () => {
     await ensureLoaded(state, { forceReload: true, skipRecompute: true });
     const pass = recordEach(state, events, deps);
     if (pass.now) await persist(state);

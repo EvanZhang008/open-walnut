@@ -109,6 +109,11 @@ export async function lockedInProcess<T>(state: CronServiceState, fn: () => Prom
   return await inProcessSection(state, fn);
 }
 
+/** The file half of `locked`, taken inside a `lockedInProcess` section that must write after all. */
+export async function withStoreFileLock<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
+  return await withFileLock(state.deps.storePath, fn);
+}
+
 async function inProcessSection<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
   const prev = state.op;
   state.lockSeq = (state.lockSeq ?? 0) + 1;
