@@ -202,16 +202,22 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
   // queue picks up a loss a restart of this service left queued (resumeUnfinished). One side only:
   // its wouldAttempt takes only a session this server judges (sessions/judge-of.ts).
   await step('restart-recovery', async () => {
-    const { getConfig } = await import('../config-manager.js')
-    if ((await getConfig().catch(() => null))?.hooks?.overrides?.['session-auto-recover']?.enabled === false) return
     const { IS_EPHEMERAL } = await import('../../constants.js')
     if (IS_EPHEMERAL) return
-    const { startSessionAutoRecover, resolveAutoRecoverConfig } = await import('../session-auto-recover.js')
+    const { getConfig } = await import('../config-manager.js')
+    const off = (await getConfig().catch(() => null))?.hooks?.overrides?.['session-auto-recover']?.enabled === false
+    const { startSessionAutoRecover, resolveAutoRecoverConfig, SessionAutoRecover, AUTO_RECOVER_SOURCE } = await import('../session-auto-recover.js')
     const { sendRetryOver } = await import('../sessions/held-error.js')
-    const h = startSessionAutoRecover(resolveAutoRecoverConfig(), {
-      // The task side is the leader's: a death it does not resume hands back there (leader-retry-over.ts).
-      handBack: async (taskId, sessionId) => sendRetryOver(sessionId, taskId, { phase: { trigger: 'session:error', why: 'auto-recover:not-resumed' } }),
-    })
+    // The task side is the leader's: a death it does not resume is handed back there, through the
+    // leader's own hand-back with its guards (leader-retry-over.ts, phase.ts handBackTaskOnSessionEnd).
+    const deps = { handBack: async (taskId: string, sessionId: string) => sendRetryOver(sessionId, taskId, { handBack: { source: AUTO_RECOVER_SOURCE } }) }
+    if (off) {
+      // Off: rows a past recovery held or released still go to a Retry, as on the leader (recoverAfterBoot).
+      await new SessionAutoRecover({ ...resolveAutoRecoverConfig(), enabled: false }, deps).resumeUnfinished()
+        .catch((err) => say('warn', 'host sessions: restart recovery (off) could not settle its held rows', { error: err instanceof Error ? err.message : String(err) }))
+      return
+    }
+    const h = startSessionAutoRecover(resolveAutoRecoverConfig(), deps)
     void h.instance.resumeUnfinished().catch((err) => say('warn', 'host sessions: restart recovery could not read its queue', { error: err instanceof Error ? err.message : String(err) }))
     return h.stop
   })

@@ -11,8 +11,13 @@
  *   one side     a copied row (the leader's, another host's) is never taken on here, and on the leader
  *                a host's row is never taken on (wouldAttempt 'judged-elsewhere'): no double resume
  *   a crash      a row that died while this service watched it is no restart's loss
- *   the ratchet  every boot-policy recovery row the leader runs alone names its host-side counterpart,
- *                and that module starts restart recovery
+ *   a shutdown   a host's clean shutdown kills its CLIs first: the host's own shutdown check stamps
+ *                each death, and the leader holds the hand-back for that word (longer while the
+ *                host's link is down), never classifying or resuming a host's row itself
+ *   its machine  recovery reads a host's own row as this machine's (onThisMachine, never isLocalHost)
+ *   the ratchet  every boot-policy session recovery row the leader runs alone names its host side,
+ *                which starts restart recovery; every site that reaches restart recovery is listed as
+ *                running on both sides or as leader-only with its host counterpart (discovered)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
@@ -23,15 +28,25 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-rest
 
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import { startSessionAutoRecover, type AutoRecoverConfig, type AutoRecoverDeps } from '../../../src/core/session-auto-recover.js'
-import { noteRestartDeath, restartWitness } from '../../../src/core/sessions/restart-death.js'
+import { BOOT_DEATH_WINDOW_MS, noteRestartDeath, restartWitness } from '../../../src/core/sessions/restart-death.js'
 import { createHostStaleRepair } from '../../../src/core/session-channel/host-stale-repair.js'
 import { BOOT_POLICY } from '../../../src/core/boot-policy.js'
 import type { SessionRecord, TaskPhase } from '../../../src/core/types.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
+const read = (f: string): string => fs.readFileSync(path.join(ROOT, f), 'utf8')
+/** The code of a file without its comment lines. */
+const code = (f: string): string => read(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
+function walk(dir: string): string[] {
+  return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = path.posix.join(dir, e.name)
+    return e.isDirectory() ? walk(rel) : e.name.endsWith('.ts') ? [rel] : []
+  })
+}
 const HOST = 'devbox'
-const SERVICE_START = Date.parse('2026-12-05T22:31:00Z')
-const T0 = SERVICE_START + 4 * 60_000
+// From the real clock: restart-death.ts bounds a death by windows of the wall clock (a day, the boot window).
+const T0 = Math.floor(Date.now() / 1000) * 1000
+const SERVICE_START = T0 - 4 * 60_000
 
 const CFG: AutoRecoverConfig = {
   enabled: true, delayMs: 5_000, staggerMs: 2_000, maxAttempts: 3, windowMs: 6 * 3_600_000, concurrency: 2,
@@ -137,7 +152,7 @@ function repairOf(w: World) {
     alive: async () => false,
     probes: () => true,
     write: async (sid, patch) => { const r = w.records.get(sid); if (r) w.records.set(sid, { ...r, ...patch, statusRevision: (r.statusRevision ?? 1) + 1 }) },
-    noteDeath: (row) => noteRestartDeath(row, 'boot', 'host-stale-repair', SERVICE_START),
+    noteDeath: (row) => noteRestartDeath(row, 'boot', 'host-stale-repair', SERVICE_START, w.t),
     now: () => w.t,
   })
 }
@@ -160,12 +175,14 @@ describe('a host recovers its own rows that a reboot killed', () => {
       expect(repaired.sort()).toEqual(['own-a', 'own-b', 'own-idle'])
       for (const sid of ['own-a', 'own-b', 'own-idle']) {
         expect(w.records.get(sid)).toMatchObject({ process_status: 'stopped', status_reason: 'liveness_check_failed' })
-        expect(w.records.get(sid)!.restartLoss).toMatchObject({ cause: 'host_restart' })
+        expect(w.records.get(sid)!.restartLoss).toBeTruthy()
       }
       // While the loss waits, every hand-back of its task holds (the leader asks the same of its copy).
       expect(h.instance.holdsHandBack(w.records.get('own-a')!)).toBe(true)
       await w.advance(60_000)
       expect(w.sends.map((s) => s.sessionId).sort()).toEqual(['own-a', 'own-b'])
+      // Its own machine: the reboot is named (onThisMachine), never a remote host's restart.
+      for (const sid of ['own-a', 'own-b', 'own-idle']) expect(w.records.get(sid)!.restartLoss).toMatchObject({ cause: 'machine_reboot' })
       expect(new Set(w.sends.map((s) => s.source))).toEqual(new Set(['auto-recover']))
       expect(w.records.get('copied')!.restartLoss).toBeUndefined()
       expect(w.records.get('own-idle')!.restartLoss).toMatchObject({ verdict: 'settled', state: 'skipped' })
@@ -184,6 +201,8 @@ describe('a host recovers its own rows that a reboot killed', () => {
     expect(restartWitness(before, 'boot', SERVICE_START, T0)).toBe('service_restarted')
     // A stop someone asked for is never resumed.
     expect(restartWitness({ ...before, status_changed_by: 'user' }, 'boot', SERVICE_START, T0)).toBeNull()
+    // A quiet row whose CLI outlived the start and died long after it is no restart's death.
+    expect(restartWitness(before, 'boot', SERVICE_START, SERVICE_START + BOOT_DEATH_WINDOW_MS + 1)).toBeNull()
   })
 
   it('on the leader a host\'s row is never taken on, so the two sides never both resume it', () => {
@@ -205,34 +224,139 @@ describe('a host recovers its own rows that a reboot killed', () => {
   })
 })
 
-describe('ratchet: a recovery the leader runs alone has its counterpart on a host that runs its sessions', () => {
-  const RECOVERY_ROWS = ['session-auto-recover', 'session-reconcile']
-  const hostResend = fs.readFileSync(path.join(ROOT, 'src/core/session-channel/host-resend.ts'), 'utf8')
+describe('a host\'s clean shutdown: its CLIs die first, and neither side hands the task back meanwhile', () => {
+  const dying = (w: World, sid: string): SessionRecord => {
+    const rec = w.row(sid, { process_status: 'stopped', status_reason: 'daemon_reported_exit', lastActiveAt: new Date(T0 - 5_000).toISOString() })
+    return rec
+  }
 
-  it('each recovery row off on replicas names the host side that recovers its own rows', () => {
-    for (const job of RECOVERY_ROWS) {
-      const row = BOOT_POLICY.find((r) => r.job === job)!
-      expect(row, job).toBeTruthy()
-      expect(row.replica).toBe(false)
-      expect(row.why, job).toContain('session-channel/host-resend.ts')
+  it('on the leader, a host\'s row death is held for the host\'s word, and the host\'s loss on the copy keeps it held', async () => {
+    asHost(null)
+    const w = new World()
+    const rec = dying(w, 'host-row')
+    const h = startSessionAutoRecover(CFG, w.deps())
+    try {
+      expect(h.instance.holdForShutdownCheck(rec, async () => null, 15_000)).toBe(true)
+      expect(h.instance.holdsHandBack(rec)).toBe(true)
+      // The host stamps its loss (its own shutdown check), carried to this copy by the channel.
+      await w.advance(5_000)
+      w.records.set('host-row', { ...w.records.get('host-row')!, restartLoss: { at: new Date(w.t).toISOString(), cause: 'server_restart', lost: [], state: 'pending' } } as SessionRecord)
+      await w.advance(60_000)
+      expect(w.handBacks).toEqual([])
+      expect(h.instance.holdsHandBack(w.records.get('host-row')!)).toBe(true)
+      // Never classified or resumed here: the host owns its recovery.
+      expect(w.sends).toEqual([])
+    } finally {
+      h.stop()
     }
   })
 
-  it('the host side starts restart recovery and hands the stale repair\'s deaths to it', () => {
-    expect(hostResend).toMatch(/startSessionAutoRecover\(/)
+  it('on the leader, with no word of the host after the window, the usual hand-back goes ahead', async () => {
+    asHost(null)
+    const w = new World()
+    const rec = dying(w, 'host-crash')
+    const h = startSessionAutoRecover(CFG, w.deps())
+    try {
+      expect(h.instance.holdForShutdownCheck(rec, async () => null, 15_000)).toBe(true)
+      await w.advance(60_000)
+      expect(w.handBacks).toEqual(['task-host-crash'])
+      expect(w.sends).toEqual([])
+    } finally {
+      h.stop()
+    }
+  })
+
+  it('on the leader, while the host\'s link went down with the death, the hold waits for the host to come back', async () => {
+    asHost(null)
+    const w = new World()
+    const rec = dying(w, 'host-down')
+    let down = true
+    const h = startSessionAutoRecover(CFG, w.deps())
+    try {
+      expect(h.instance.holdForShutdownCheck(rec, async () => (down ? 'host_link_down' : null), 15_000)).toBe(true)
+      await w.advance(30 * 60_000)
+      expect(w.handBacks).toEqual([])
+      // Back after its reboot, its rows (the loss its shutdown check stamped) come over the channel.
+      down = false
+      await w.advance(10_000)
+      w.records.set('host-down', { ...w.records.get('host-down')!, restartLoss: { at: new Date(T0 + 1_000).toISOString(), cause: 'server_restart', lost: [], state: 'pending' } } as SessionRecord)
+      await w.advance(3 * 60_000)
+      expect(w.handBacks).toEqual([])
+    } finally {
+      h.stop()
+    }
+  })
+
+  it('on the host, an own session\'s death edge goes to its own shutdown check (phase.ts), whose stamp is the leader\'s word', () => {
+    const phase = fs.readFileSync(path.join(ROOT, 'src/core/phase.ts'), 'utf8')
+    const branch = phase.slice(phase.indexOf('if (taskSideOnLeader(opts?.sessionId)) {'), phase.indexOf("log.session.debug('applySessionPhase: skip (the leader moves this session"))
+    expect(branch).toContain('turnRetryHoldsHandBack(opts!.sessionId!')
+    // An own row is this machine's: the host's own stop is the witness of its CLIs' deaths.
+    asHost(HOST)
+    const w = new World()
+    const own = w.row('own-dying', { process_status: 'stopped' })
+    const h = startSessionAutoRecover(CFG, w.deps())
+    try {
+      expect(h.instance.holdForShutdownCheck(own, async () => 'server_stopping', 1_000)).toBe(true)
+      expect(h.instance.holdsHandBack(own)).toBe(true)
+    } finally {
+      h.stop()
+    }
+  })
+})
+
+describe('recovery reads a host\'s own row as this machine\'s', () => {
+  it('no recovery path asks isLocalHost of a row\'s host (it reads a host\'s own rows as remote)', () => {
+    const files = walk('src').filter((f) => /from '\.{1,2}\/(?:sessions\/)?auto-recover-env\.js'|from '\.\/sessions\/auto-recover-env\.js'/.test(read(f)) || f.endsWith('auto-recover-env.ts'))
+    expect(files.length).toBeGreaterThan(3)
+    const offenders = files.flatMap((f) => read(f).split('\n').map((l, i) => ({ f, i: i + 1, l }))
+      .filter(({ l }) => /\bisLocalHost\(/.test(l) && !/export const isLocalHost/.test(l) && !/^\s*(\/\/|\*)/.test(l)))
+    expect(offenders.map(({ f, i }) => `${f}:${i}`), 'use onThisMachine(row) (auto-recover-env.ts)').toEqual([])
+  })
+})
+
+describe('ratchet: a recovery the leader runs alone has its counterpart on a host that runs its sessions', () => {
+  const hostResend = read('src/core/session-channel/host-resend.ts')
+
+  it('every boot row that recovers sessions on the leader alone names its host side, which starts restart recovery', () => {
+    // A session's recovery or reconcile (a title's reconciler is no session's recovery).
+    const rows = BOOT_POLICY.filter((r) => /^session-.*(?:recover|reconcil)/.test(r.job) && r.leader && !r.replica)
+    expect(rows.map((r) => r.job)).toEqual(expect.arrayContaining(['session-auto-recover', 'session-reconcile']))
+    for (const row of rows) {
+      const named = /session-channel\/[a-z-]+\.ts/.exec(row.why)?.[0]
+      expect(named, `${row.job}: name the host-side file that recovers a host's own rows in its why`).toBeTruthy()
+      expect(read(`src/core/${named}`), `${row.job}: ${named} starts restart recovery`).toMatch(/startSessionAutoRecover\(/)
+    }
     expect(hostResend).toMatch(/noteDeath: async \(row\) =>[\s\S]{0,200}noteRestartDeath\(row, 'boot'/)
     expect(hostResend).toMatch(/resumeUnfinished\(\)/)
   })
 
-  it('every leader-side path that skips a host\'s rows for recovery is listed with its host counterpart', () => {
-    // The Mac's recovery after a reconnect, its startup reconciler's liveness read and restart
-    // recovery's inputs: each skips a host-judged row, which the host's own member recovers.
-    const skips: Record<string, RegExp> = {
-      'src/providers/daemon-connection.ts': /judgedHereRecords\(/,
-      'src/core/sessions/auto-recover-env.ts': /judgedHereRecords\(/,
-    }
-    for (const [file, re] of Object.entries(skips)) expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).toMatch(re)
-    const family = fs.readFileSync(path.join(ROOT, 'tests/core/session-channel/resend-family-both-sides.test.ts'), 'utf8')
+  // Every file that reaches restart recovery (a death it offers, a boot pass, a hold) either runs where
+  // the session is judged, on both sides, or runs on the leader alone and names what does its job for a
+  // host's own rows. A new site fails until it is listed.
+  const BOTH_SIDES: Record<string, string> = {
+    'src/core/session-auto-recover.ts': 'the recovery itself; its wouldAttempt takes only a session this server judges',
+    'src/core/sessions/restart-death.ts': 'the witness rule both sides ask',
+    'src/core/session-snapshot-apply.ts': 'the session classes\' snapshot apply, run by whichever server judges the session',
+    'src/core/phase.ts': 'the death edge\'s hold: on a host its taskSideOnLeader branch asks the host\'s own recovery',
+    'src/core/sessions/task-start.ts': 'a start\'s death, asked of the recovery of the server that started it',
+    'src/core/session-channel/host-resend.ts': 'the host side',
+  }
+  const LEADER_ONLY: Record<string, string> = {
+    'src/web/server.ts': 'src/core/session-channel/host-resend.ts',
+    'src/core/session-health-monitor.ts': 'src/core/session-channel/host-stale-repair.ts',
+    'src/providers/daemon-connection.ts': 'src/core/session-channel/host-stale-repair.ts',
+    'src/core/leader/switch/home-session-runtime.ts': 'src/core/session-channel/host-resend.ts',
+  }
+
+  it('every site that reaches restart recovery is listed, and a leader-only one names its host counterpart', () => {
+    const sites = walk('src').filter((f) => /\b(?:noteRestartDeath|scheduleSessionAutoRecover|recoverAfterBoot|holdForShutdownCheck|startSessionAutoRecover|getSessionAutoRecover)\(/.test(code(f)))
+    const unlisted = sites.filter((f) => !(f in BOTH_SIDES) && !(f in LEADER_ONLY))
+    expect(unlisted, 'list the site in BOTH_SIDES (with why) or LEADER_ONLY (with the host-side file that recovers a host\'s own rows)').toEqual([])
+    expect([...Object.keys(BOTH_SIDES), ...Object.keys(LEADER_ONLY)].filter((f) => !sites.includes(f))).toEqual([])
+    for (const counterpart of new Set(Object.values(LEADER_ONLY))) expect(fs.existsSync(path.join(ROOT, counterpart)), counterpart).toBe(true)
+    expect(read('src/core/session-channel/host-stale-repair.ts')).toMatch(/noteDeath/)
+    const family = read('tests/core/session-channel/resend-family-both-sides.test.ts')
     expect(family).toContain("'src/core/session-auto-recover': 'startSessionAutoRecover'")
   })
 })

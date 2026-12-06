@@ -21,7 +21,7 @@
  */
 import type { SessionRecord } from '../types.js'
 import { classifySessionError } from '../session-error-kind.js'
-import { LOCAL_HOST, isLocalHost } from './auto-recover-env.js'
+import { LOCAL_HOST, onThisMachine } from './auto-recover-env.js'
 import { isServerStopping } from '../server-stopping.js'
 
 /** How long a death waits for its host's shutdown to show (a crash is handed back this much later). */
@@ -63,9 +63,9 @@ export function shutdownCheckApplies(record: SessionRecord, processDied = false)
 const LINK_LOST_SLACK_MS = 60_000
 
 /** The fact that says this host is going down now, or null. */
-export async function shutdownWitness(record: Pick<SessionRecord, 'host' | 'lastActiveAt'>): Promise<ShutdownWitness | null> {
-  // This server's own stop takes down only this computer's processes.
-  if (isLocalHost(record.host) && isServerStopping()) return 'server_stopping'
+export async function shutdownWitness(record: Pick<SessionRecord, 'host' | 'judge' | 'lastActiveAt'>): Promise<ShutdownWitness | null> {
+  // This server's own stop takes down only this computer's processes (a host replica's own rows among them).
+  if (onThisMachine(record) && isServerStopping()) return 'server_stopping'
   try {
     const { daemonLinkLostSince } = await import('../../providers/daemon-connection.js')
     // The host's daemon went away with its CLI: a host going down (or out of

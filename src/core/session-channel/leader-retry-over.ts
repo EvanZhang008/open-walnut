@@ -64,6 +64,14 @@ async function act(event: BusEvent): Promise<void> {
       log.session.warn('host-run session: the held error card was not raised', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
     })
   }
+  if (d.handBack && taskId) {
+    // Asked again after the card's await: a turn end said meanwhile moved the phase already.
+    if (outrun(sid, at)) return
+    const { handBackTaskOnSessionEnd } = await import('../phase.js')
+    await handBackTaskOnSessionEnd(taskId, sid, String(d.handBack.source || 'auto-recover')).catch((err: unknown) => {
+      log.session.warn('host-run session: the host recovery\'s hand-back was not applied', { sessionId: sid, taskId, error: err instanceof Error ? err.message : String(err) })
+    })
+  }
   if (d.phase && taskId && (d.phase.trigger === 'session:error' || d.phase.trigger === 'session:result')) {
     // Asked again after the awaits above: a turn end said meanwhile moved the phase already.
     if (outrun(sid, at)) return

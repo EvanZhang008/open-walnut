@@ -53,12 +53,13 @@ import type { BusEvent } from './event-bus.js'
 import type { RestartLossCause, SessionRecord, SessionRestartLoss, StatusReason } from './types.js'
 import { heldBySwitch } from './sessions/switch-hold.js'
 import { judgedHereRecords } from './sessions/judge-of.js'
+import { judgedByHost, thisHostKey } from './sessions/session-row-owner.js'
 import type { SessionSnapshot } from '../providers/daemon-fold.js'
 import { isInfraSessionError } from './session-error-kind.js'
 import {
   AUTO_RECOVER_SOURCE,
   defaultDeps,
-  isLocalHost,
+  onThisMachine,
   LOCAL_HOST,
   resolveAutoRecoverConfig,
   type AutoRecoverConfig,
@@ -104,16 +105,19 @@ function notStartedReason(why: string): string {
 const NO_FOLD_GRACE_MS = 5 * 60_000
 /** How often a resume parked on its host's daemon looks again. */
 const HOST_WAIT_RECHECK_MS = 60_000
+/** How long past a host's shutdown check its leader waits for the host's loss of the session to arrive. */
+const HOST_WORD_SLACK_MS = 30_000
 
 /** Where a loss's host-wait window starts: its observation (one clock, also while it waits on a delivery). */
 const lossClock = (loss: SessionRestartLoss): number => Date.parse(loss.at)
 
-const hostName = (host: string | null | undefined): string =>
-  isLocalHost(host) ? "this computer's session daemon" : `the session daemon on ${host}`
+const hostName = (row: Pick<SessionRecord, 'host' | 'judge'>): string =>
+  onThisMachine(row) ? "this computer's session daemon" : `the session daemon on ${row.host}`
 
 type LossBefore = NonNullable<SessionRestartLoss['before']>
 
-interface QueueItem { sid: string; hostKey: string; priority: number; notBefore: number; gatedSince?: number }
+/** `local`: the session's CLI is on this machine (onThisMachine), so this machine's load gates its resume. */
+interface QueueItem { sid: string; hostKey: string; local: boolean; priority: number; notBefore: number; gatedSince?: number }
 
 const isLive = (r: SessionRecord | null): boolean => r?.process_status === 'running' || r?.process_status === 'idle'
 
@@ -304,7 +308,7 @@ export class SessionAutoRecover {
     if (loss.state !== 'sent' || !this.enabled || rec.archived) return false
     if (this.attemptsSpent(rec) >= this.cfg.maxAttempts || this.deps.now() - lossClock(loss) > this.waitCap(loss)) return false
     void this.deps.patchLoss(sid, (cur) => cur && cur.state === 'sent' ? { ...cur, state: 'queued' } : cur).catch(() => undefined)
-    this.enqueue(sid, rec.host, resumePriority(loss, Date.parse(loss.before?.lastActiveAt ?? '')), this.deps.now() + this.cfg.retryDelayMs)
+    this.enqueue(sid, rec, resumePriority(loss, Date.parse(loss.before?.lastActiveAt ?? '')), this.deps.now() + this.cfg.retryDelayMs)
     log.session.info('start recovery: a hold after the settle window takes the start on again', { sessionId: sid })
     return true
   }
@@ -359,7 +363,7 @@ export class SessionAutoRecover {
   schedule(record: SessionRecord, cause?: StatusReason): boolean {
     const lossCause: RestartLossCause = cause === 'server_restart'
       ? 'server_restart'
-      : isLocalHost(record.host) ? 'server_restart' : 'host_restart'
+      : onThisMachine(record) ? 'server_restart' : 'host_restart'
     // The record here was already relabelled (stopped / error) and its
     // activity time moved; without the host's fold, the cause these sites
     // proved (a lost host or daemon) is taken to have cut work short, as before.
@@ -379,7 +383,21 @@ export class SessionAutoRecover {
   ): boolean {
     const sid = record.claudeSessionId
     if (this.shutdownChecks.has(sid)) return true
-    if (!this.wouldAttempt(record, { requireInfra: false }).ok) return false
+    const verdict = this.wouldAttempt(record, { requireInfra: false })
+    if (!verdict.ok) {
+      // A host's row on its leader: its host checks the death and recovers it (phase.ts asks the
+      // host's own recovery). The leader holds the hand-back until the host's word on it comes.
+      if (verdict.reason !== 'judged-elsewhere' || !judgedByHost(record) || thisHostKey() !== '') return false
+      this.shutdownChecks.add(sid)
+      void this.awaitHostWord(record, witness, checkMs)
+        .catch(async (err) => {
+          log.session.warn('restart recovery: waiting for the host\'s word failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
+          this.shutdownChecks.delete(sid)
+          await this.handBackIfOpen(record).catch(() => undefined)
+        })
+        .finally(() => this.shutdownChecks.delete(sid))
+      return true
+    }
     this.shutdownChecks.add(sid)
     void this.runShutdownCheck(record, witness, checkMs)
       .catch(async (err) => {
@@ -394,6 +412,48 @@ export class SessionAutoRecover {
     return true
   }
 
+  /**
+   * On the leader, a death edge of a session its host judges: the host's own recovery checks it (a
+   * clean shutdown of the host kills its CLIs before its service goes, and the host stamps each death
+   * as a restart loss). Held while that word can still come: past the check window, its loss on this
+   * copy holds the hand-back from then on (holdsHandBack); while the host's link is down with the
+   * death, until it is back and had a moment to send its rows, at most the host-wait window. With no
+   * loss of the host's by then, or a new life of the session, the usual hand-back goes ahead.
+   */
+  private async awaitHostWord(
+    record: SessionRecord,
+    witness: (r: SessionRecord) => Promise<string | null>,
+    checkMs: number,
+  ): Promise<void> {
+    const sid = record.claudeSessionId
+    const start = this.deps.now()
+    const nap = (ms: number) => new Promise<void>((resolve) => { this.deps.setTimer(resolve, ms) })
+    await nap(checkMs + HOST_WORD_SLACK_MS)
+    let wasDown = false
+    for (;;) {
+      if (this.stopped) return
+      const rec = await this.deps.getSession(sid)
+      if (!rec || rec.archived || isLive(rec)) return
+      const loss = rec.restartLoss
+      if (loss && UNSETTLED_LOSS.has(loss.state) && lossClock(loss) >= start - checkMs - HOST_WORD_SLACK_MS) {
+        log.session.info('restart recovery: the host took its session\'s death on', { sessionId: sid, state: loss.state })
+        return
+      }
+      const down = await witness(rec).catch(() => null)
+      if (down === 'host_link_down' && this.deps.now() - start < this.cfg.ownerWaitMs) {
+        wasDown = true
+        await nap(HOST_WAIT_RECHECK_MS)
+        continue
+      }
+      // Back from an outage: its rows come over the channel first.
+      if (wasDown) { wasDown = false; await nap(HOST_WORD_SLACK_MS); continue }
+      log.session.info('restart recovery: no word of the host on its session\'s death, handed back', { sessionId: sid, host: rec.host ?? null })
+      this.shutdownChecks.delete(sid)
+      await this.handBackIfOpen(rec)
+      return
+    }
+  }
+
   private async runShutdownCheck(
     record: SessionRecord,
     witness: (r: SessionRecord) => Promise<string | null>,
@@ -401,7 +461,7 @@ export class SessionAutoRecover {
   ): Promise<void> {
     const sid = record.claudeSessionId
     const start = this.deps.now()
-    const cause: RestartLossCause = isLocalHost(record.host) ? 'server_restart' : 'host_restart'
+    const cause: RestartLossCause = onThisMachine(record) ? 'server_restart' : 'host_restart'
     // On disk before anything waits, the host's answer included (a daemon going
     // down with the computer may never answer): a server that dies inside the
     // check leaves the death to the next boot's resumeUnfinished. With no fold
@@ -501,7 +561,7 @@ export class SessionAutoRecover {
     let finalCause = cause
     let bootAt: string | undefined
     // A leader switch's stop is its own cause: the machine the session resumes on did not reboot under it.
-    if (isLocalHost(record.host) && cause !== 'host_restart' && cause !== 'leader_switch') {
+    if (onThisMachine(record) && cause !== 'host_restart' && cause !== 'leader_switch') {
       const boot = this.deps.bootTimeMs()
       // The machine booted after this session last did anything: the reboot,
       // not a server restart, is what killed it.
@@ -558,7 +618,7 @@ export class SessionAutoRecover {
     this.classifying.delete(sid)
 
     if (verdict === 'resume') {
-      this.enqueue(sid, record.host, resumePriority(loss, beforeActive), this.deps.now() + this.cfg.delayMs)
+      this.enqueue(sid, record, resumePriority(loss, beforeActive), this.deps.now() + this.cfg.delayMs)
       this.deps.emitNote(sid, taskId, finalCause === 'start_died'
         ? 'Start recovery: this session\'s process ended before it read its first message (a loaded machine, or a host that could not be reached). Walnut sends that message again by itself.'
         : `Restart recovery: ${finalCause === 'machine_reboot' ? 'the computer rebooted' : finalCause === 'leader_switch' ? 'a leader switch' : 'a restart'} killed this session while its work was in flight (${lost.join(', ')}). It will resume automatically.`)
@@ -620,14 +680,14 @@ export class SessionAutoRecover {
         this.startClassify(rec, loss.cause, before, false)
       } else if (startOut) {
         await this.deps.patchLoss(sid, (cur) => cur && cur.state === 'sent' ? { ...cur, state: 'queued' } : cur)
-        this.enqueue(sid, rec.host, resumePriority(loss, Date.parse(before.lastActiveAt ?? '')), this.deps.now() + this.cfg.delayMs)
+        this.enqueue(sid, rec, resumePriority(loss, Date.parse(before.lastActiveAt ?? '')), this.deps.now() + this.cfg.delayMs)
       } else {
         // Queued on the way down (sessions/shutdown-death.ts): the machine then rebooted, which that server could not see.
         const boot = this.deps.bootTimeMs()
-        if (isLocalHost(rec.host) && loss.cause === 'server_restart' && Number.isFinite(boot) && boot > lossClock(loss)) {
+        if (onThisMachine(rec) && loss.cause === 'server_restart' && Number.isFinite(boot) && boot > lossClock(loss)) {
           await this.deps.patchLoss(sid, (cur) => cur && { ...cur, cause: 'machine_reboot', bootAt: new Date(boot).toISOString() })
         }
-        this.enqueue(sid, rec.host, resumePriority(loss, Date.parse(before.lastActiveAt ?? '')), this.deps.now() + this.cfg.delayMs)
+        this.enqueue(sid, rec, resumePriority(loss, Date.parse(before.lastActiveAt ?? '')), this.deps.now() + this.cfg.delayMs)
       }
     }
     await this.parkOrphanedHolds()
@@ -635,9 +695,10 @@ export class SessionAutoRecover {
     return picked
   }
 
-  private enqueue(sid: string, host: string | null | undefined, priority: number, notBefore: number): void {
+  private enqueue(sid: string, row: Pick<SessionRecord, 'host' | 'judge'>, priority: number, notBefore: number): void {
     if (this.stopped) return
-    this.queue.set(sid, { sid, hostKey: host ?? LOCAL_HOST, priority, notBefore })
+    const host = row.host
+    this.queue.set(sid, { sid, hostKey: host ?? LOCAL_HOST, local: onThisMachine(row), priority, notBefore })
     log.session.info('restart recovery: queued', { sessionId: sid, host: host ?? LOCAL_HOST, queueDepth: this.queue.size })
     this.pump()
   }
@@ -668,7 +729,7 @@ export class SessionAutoRecover {
       if (flying.size >= this.cfg.concurrency) continue
       const slot = this.hostNextStart.get(item.hostKey) ?? 0
       if (slot > now) { next = Math.min(next, slot); continue }
-      if (isLocalHost(item.hostKey)) {
+      if (item.local) {
         const load = this.deps.loadPerCpu(this.cfg.maxLoadPerCpu)
         if (load > this.cfg.maxLoadPerCpu) {
           item.gatedSince ??= now
@@ -780,7 +841,7 @@ export class SessionAutoRecover {
             // A resume that goes out after the hand-back would start work the user now owns.
             // (A start death's line is the user's own, never dropped: it stays queued for the host.)
             if (loss.waitingHost.messageId && loss.cause !== 'start_died') await this.deps.dropMessage(sid, loss.waitingHost.messageId)
-            await this.giveUp(rec, `${hostName(rec.host)} could not take the resume within ${Math.round(this.waitCap(loss) / 3_600_000)} h of the restart (last error: ${loss.waitingHost.error})`)
+            await this.giveUp(rec, `${hostName(rec)} could not take the resume within ${Math.round(this.waitCap(loss) / 3_600_000)} h of the restart (last error: ${loss.waitingHost.error})`)
             return
           }
           this.requeue(item, HOST_WAIT_RECHECK_MS)
@@ -917,7 +978,7 @@ export class SessionAutoRecover {
     await this.deps.noteAttempt(item.sid, Math.max(0, attempt - 1), rec.status_reason)
     const since = new Date(this.deps.now()).toISOString()
     await this.deps.patchLoss(item.sid, (cur) => cur && {
-      ...cur, state: 'queued', reason: `waiting for ${hostName(rec.host)}: ${error}`,
+      ...cur, state: 'queued', reason: `waiting for ${hostName(rec)}: ${error}`,
       waitingHost: {
         since: cur.waitingHost?.since ?? since, error: error.slice(0, 300),
         ...(messageId ?? cur.waitingHost?.messageId ? { messageId: messageId ?? cur.waitingHost?.messageId } : {}),

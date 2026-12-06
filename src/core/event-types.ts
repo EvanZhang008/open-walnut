@@ -858,6 +858,11 @@ export interface SessionRetryOverEvent {
   taskId?: string;
   card?: { words: string };
   phase?: { trigger: 'session:error' | 'session:result'; why: string };
+  /**
+   * The host's restart recovery did not resume the session: the leader hands its task back the way
+   * its own recovery does (phase.ts handBackTaskOnSessionEnd, with its guards), never a bare edge.
+   */
+  handBack?: { source: string };
 }
 
 /**

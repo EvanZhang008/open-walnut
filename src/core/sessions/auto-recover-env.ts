@@ -125,6 +125,14 @@ export interface AutoRecoverDeps {
 export const LOCAL_HOST = '__local__'
 export const isLocalHost = (host: string | null | undefined): boolean => !host || host === LOCAL_HOST
 
+/**
+ * Is the session's CLI on this machine? A row of this machine's own (no host, '__local__') and, on a
+ * host replica that runs its sessions, a row it owns, which names the host's own key (execHostOf).
+ * Restart recovery asks this, never isLocalHost of a row's host, which reads a host's own rows as
+ * remote there (tests/core/session-channel/host-restart-recovery.test.ts keeps it so).
+ */
+export const onThisMachine = (row: Pick<SessionRecord, 'host' | 'judge'>): boolean => execHostOf(row) === undefined
+
 /** session-tracker, loaded once in the background (a static import would make a cycle). */
 function syncSessionGetter(): (sessionId: string) => SessionRecord | null {
   let tracker: typeof import('../session-tracker.js') | null = null

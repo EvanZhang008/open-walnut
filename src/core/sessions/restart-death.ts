@@ -22,13 +22,15 @@
  */
 import type { SessionRecord } from '../types.js'
 import { RESCUABLE_STOPPED_WINDOW_MS, classifySessionError } from '../session-error-kind.js'
-import { isLocalHost } from './auto-recover-env.js'
+import { onThisMachine } from './auto-recover-env.js'
 import { log } from '../../logging/index.js'
 
 /** How recent a death the record already shows may still be taken for a restart's. */
 const FRESH_DEATH_MS = 10 * 60_000
 /** Slack for a remote host's clock against this one. */
 const CLOCK_MARGIN_MS = 60_000
+/** A host's repair of its own rows takes a death for its service's restart only this soon after that start. */
+export const BOOT_DEATH_WINDOW_MS = 30 * 60_000
 /** Reasons a record carries only while its host was out of contact. */
 const REACHABILITY_REASONS: ReadonlySet<string> = new Set(['remote_unreachable'])
 
@@ -68,9 +70,13 @@ export function restartWitness(
     if (how === 'reconnect') return 'reconnect'
     // A host's own row (its runtime is in its service's process, so the service's start is its
     // daemon's): seen last before this service started, so it died while nothing here watched it,
-    // the startup reconciler's rule on the leader. No freshness bound: the repair finds it minutes
-    // after the start, and how long the host took to boot says nothing about the work.
-    if (how === 'boot') return daemonStartedAt != null && seen < daemonStartedAt + CLOCK_MARGIN_MS ? 'service_restarted' : null
+    // the startup reconciler's rule on the leader. Only a death found soon after that start: the
+    // repair finds a restart's within minutes, and a quiet row whose CLI outlived the start and died
+    // hours later is no restart's (how long the host took to boot says nothing either way).
+    if (how === 'boot') {
+      return daemonStartedAt != null && seen < daemonStartedAt + CLOCK_MARGIN_MS
+        && now - daemonStartedAt < BOOT_DEATH_WINDOW_MS ? 'service_restarted' : null
+    }
     // A daemon that started after the session was last seen, and lately (a
     // daemon swap leaves CLIs alive, so an old start says nothing about a death
     // now); a minute's margin for the host's clock.
@@ -99,14 +105,15 @@ export async function noteRestartDeath(
   how: DeathFoundBy,
   source: string,
   daemonStartedAt: number | null = null,
+  now = Date.now(),
 ): Promise<boolean> {
   try {
-    const witness = restartWitness(record, how, daemonStartedAt)
+    const witness = restartWitness(record, how, daemonStartedAt, now)
     if (!witness) return false
     const { getSessionAutoRecover } = await import('../session-auto-recover.js')
     const recovery = getSessionAutoRecover()
     if (!recovery) return false
-    const cause = isLocalHost(record.host) ? 'server_restart' : 'host_restart'
+    const cause = onThisMachine(record) ? 'server_restart' : 'host_restart'
     // The witness is the infrastructure fact; `record` is the life before the death.
     const taken = recovery.noteLoss(record, cause, record, { requireInfra: false })
     if (taken) {

@@ -684,6 +684,14 @@ async function movePhase(
       const { sendRetryOver } = await import('./sessions/held-error.js')
       sendRetryOver(opts.sessionId!, taskId, { phase: { trigger, why: source } })
     }
+    // A death edge that may be this host's own shutdown: its restart recovery checks it here and
+    // stamps the loss on the row, which the leader's copy reads (its own hold waits for that word:
+    // session-auto-recover.ts awaitHostWord). The leader moves the task; this only takes the death on.
+    if (opts?.retryOver !== true && source !== AUTO_RECOVER_HANDBACK_SOURCE
+      && (trigger === 'session:error' || trigger === 'session:result' || trigger === 'reconciler')) {
+      const held = await turnRetryHoldsHandBack(opts!.sessionId!, opts?.processAlive === false)
+      if (held) log.session.info('applySessionPhase: an own session\'s death is checked here for a restart (the leader moves its task)', { taskId, trigger, sessionId: opts?.sessionId, reason: held })
+    }
     log.session.debug('applySessionPhase: skip (the leader moves this session\'s task)', { taskId, trigger, source, sessionId: opts?.sessionId })
     return { changed: false }
   }
