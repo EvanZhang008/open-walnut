@@ -21,6 +21,7 @@
  * a real click.
  */
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { putExactSection } from './config-section-helpers'
 
 test.describe.configure({ mode: 'serial' })
 // A cold SPA navigation under machine load has eaten 27s of the default budget.
@@ -68,6 +69,12 @@ async function reopenTriageSection(page: Page) {
   await expect(section).toBeVisible()
   return section
 }
+
+// The tests change the triage section on the shared fixture server: it goes back exactly as it
+// was for the spec files after this one.
+let triage: TriageConfig | undefined
+test.beforeAll(async ({ request }) => { triage = await serverTriage(request) })
+test.afterAll(async ({ request }) => { await putExactSection(request, 'triage', triage) })
 
 test.describe('Settings → Inbox Triage', () => {
   test('renders every field on its defaults and writes NOTHING on open', async ({ page, request }) => {

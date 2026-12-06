@@ -20,7 +20,7 @@ import { expect, test, type Locator, type Page, type Request, type Route } from 
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
-import { call, kanbanApi, pickCardsView, pollUntil, seedKanbanTeam, type KanbanApi, type KanbanTeam } from './board-kanban-fixture'
+import { call, kanbanApi, pickCardsView, pollUntil, cleanKanbanTeam, seedKanbanTeam, type KanbanApi, type KanbanTeam } from './board-kanban-fixture'
 import { keepCornerToBoard } from './board-kanban-corner'
 import { click, closeFile, expectNoMachineChoice, openSessionBoard, setReport } from './agent-text-entry-helpers'
 
@@ -90,10 +90,7 @@ test.beforeAll(async ({ request }, info) => {
 test.beforeEach(async ({ context }) => { await pickCardsView(context, team.leader); await keepCornerToBoard(context) })
 
 test.afterAll(async () => {
-  for (const id of [...litter].reverse()) {
-    await fetch(`${API}/api/v1/tasks/${id}/board`, { method: 'DELETE' }).catch(() => undefined)
-    await fetch(`${API}/api/tasks/${id}?force=true`, { method: 'DELETE' }).catch(() => undefined)
-  }
+  await cleanKanbanTeam(api, litter)
   if (dir) await fs.rm(dir, { recursive: true, force: true })
 })
 

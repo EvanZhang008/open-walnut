@@ -14,6 +14,8 @@ import path from 'node:path'
 import { vaultSession } from './vault-session-helper'
 import { API, boot, editorOf, lockMenu, nameIn, openNoteIn, putNotes, stamp, typeAtEnd } from './protected-notes-helper'
 import { holdVaultLock } from './vault-lock'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
 
 // The fixture's one vault: these tests unlock it for their own window only (vault-lock.ts).
 holdVaultLock('shared', 'test')
@@ -57,10 +59,14 @@ async function treeMenuRows(page: Page, p: string): Promise<string[]> {
 }
 
 test.setTimeout(180_000)
+// Held, not set: both locked- and hidden-note specs need it, perhaps at once, and the last to
+// let go puts the fixture's own value back for the spec files after them (server-flags.ts).
+let releaseFlags: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
-  const r = await request.put(`${API}/api/config`, { data: { experimental: { locked_notes: true } } })
-  expect(r.ok(), await r.text()).toBe(true)
+  const { walnutHome } = await discoverBrowserFixture(Number(new URL(API).port))
+  releaseFlags = await holdServerFlags(request, walnutHome, { locked_notes: true })
 })
+test.afterAll(async ({ request }) => { await releaseFlags?.(request) })
 
 test('hide a note from AI: covered until Show, no password, saves keep the mark, covered again after a switch or a reload, Unhide', async ({ page }, info) => {
   await seed(stamp(info))

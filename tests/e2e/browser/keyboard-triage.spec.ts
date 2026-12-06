@@ -794,6 +794,7 @@ test('with going on off, the caret moves to the neighbour column; two Undos, the
     expect(await phase(page, 'e')).toBe('IN_PROGRESS')
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
     await setGoingOn(page, true)
   }
 })
@@ -1044,6 +1045,7 @@ test('a refusal after the column went takes the advance back: the column returns
     expect(await phase(page, 'b')).toBe('NEED_ACTION')
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
   }
 })
 
@@ -1122,6 +1124,7 @@ test('a delete the server refuses gives the row and its column back', async ({ p
     await expect(listRow(page, 'b')).toBeVisible({ timeout: 15_000 })
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
   }
 })
 
@@ -1154,6 +1157,7 @@ test('a refusal that lands while the person types in the next task leaves that t
     await composer(page, 'c').fill('')
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
   }
 })
 
@@ -1413,6 +1417,7 @@ test('a completion refused at once gives what was typed after the key back to it
     expect(await phase(page, 'b')).toBe('NEED_ACTION')
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
   }
 })
 
@@ -1442,6 +1447,7 @@ test('a completion refused after its column went takes the caret back from the n
     await expect(composer(page, 'c')).toHaveValue('')
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
   }
 })
 
@@ -1495,6 +1501,7 @@ test('an Undo whose cancel failed, then a reload at once, still keeps the task',
   await first
   await page.reload()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await isolateUiPrefs(page)
   // Past the server's hold (the window plus the time a reload takes): still there.
   await page.waitForTimeout(40_000)
   expect((await page.request.get(`/api/tasks/${id}`)).ok()).toBe(true)
@@ -1713,5 +1720,6 @@ test('Cmd+Shift+D before the board has its list completes the column task, as it
   } finally {
     releaseList()
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
   }
 })

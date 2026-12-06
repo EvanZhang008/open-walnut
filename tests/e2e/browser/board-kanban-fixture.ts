@@ -19,6 +19,7 @@
  * Neutral invented names only.
  */
 import type { BrowserContext } from '@playwright/test'
+import { holdTicketLinkRule } from './board-kanban-ticket-link'
 import { OLD_DONE_FIRST_TICKET, STALE_TICKET, claimSeedSlot, kanbanSeedIds, summaryFor, ticketOf } from './board-kanban-seed'
 
 export {
@@ -26,7 +27,7 @@ export {
 } from './board-kanban-seed'
 
 export const KANBAN_LEADER_TITLE = 'Payments resolver group triage'
-export const KANBAN_TICKET_LINK = 'https://tickets.example.test/{value}'
+export { KANBAN_TICKET_LINK, cleanKanbanTeam } from './board-kanban-ticket-link'
 
 export interface KanbanApi {
   /** `http://localhost:<port>`. */
@@ -180,11 +181,6 @@ const waitStatus = (api: KanbanApi, sid: string, status: string, ms = 90_000) =>
 const waitPrompt = (api: KanbanApi, sid: string, tool: string, ms = 90_000) =>
   pollUntil(`session ${sid} prompt ${tool}`, async () => (await getSession(api, sid)).pendingPermission?.toolName ?? '', (t) => t === tool, ms)
 
-/** The tag link rule that makes a ticket chip a link (Settings, user rule). */
-export async function setTicketLinkRule(api: KanbanApi): Promise<void> {
-  await call(api, 'PUT', '/api/v1/tasks/meta/tag-display', { pattern: 'ticket:*', link: KANBAN_TICKET_LINK })
-}
-
 /** Card plan by ticket index (0..36). */
 type Role = 'perm' | 'question' | 'running' | 'stale' | 'handed' | 'idle' | 'waiting' | 'done' | 'old'
 function roleOf(n: number): Role {
@@ -212,7 +208,8 @@ export async function seedKanbanTeam(api: KanbanApi, opts: SeedKanbanOptions): P
   const stamp = opts.stamp ?? `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const project = `${engine}-kanban ${stamp}`
   const litter = opts.litter ?? []
-  await setTicketLinkRule(api)
+  // The tag link rule that makes a ticket chip a link, held until cleanKanbanTeam lets it go.
+  await holdTicketLinkRule(api)
   const { task: lead } = await call<{ task: { id: string } }>(api, 'POST', '/api/tasks', {
     title: `${KANBAN_LEADER_TITLE} ${engine} ${stamp}`, source: 'local', pinned: false, project,
   })

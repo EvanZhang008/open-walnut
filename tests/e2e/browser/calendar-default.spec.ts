@@ -191,4 +191,5 @@ test('quick-create picks nothing when the configured default is unusable, and sa
   await expect(popover.locator('.cal-event-form-create')).toBeEnabled()
   await page.keyboard.press('Escape')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await isolateUiPrefs(page)
 })

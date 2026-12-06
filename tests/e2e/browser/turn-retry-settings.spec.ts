@@ -9,6 +9,22 @@ import { test, expect } from '@playwright/test'
  * This drives the real UI: sidebar navigation, the hook card's toggle, and a
  * number input committed on blur.
  */
+// The test writes session settings on the shared fixture server (a seed, then the Hooks page),
+// and the seed is a page's write, which stores the section whole. After it, every key the section
+// had goes back, and the three keys the test writes go when it had none; a key another spec
+// file added meanwhile stays.
+let session: Record<string, unknown> | undefined
+test.beforeAll(async ({ request }) => {
+  const res = await request.get('/api/config')
+  expect(res.ok(), await res.text()).toBe(true)
+  session = ((await res.json()) as { config?: { session?: Record<string, unknown> } }).config?.session
+})
+test.afterAll(async ({ request }) => {
+  const back = { cron_policy: null, idle_timeout_minutes: null, turn_retry: null, ...session }
+  const res = await request.put('/api/config', { data: { session: back } })
+  expect(res.ok(), await res.text()).toBe(true)
+})
+
 test('turn-retry is configurable from the Hooks page via real UI clicks', async ({ page }) => {
   const errors: string[] = []
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })

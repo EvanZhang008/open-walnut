@@ -14,7 +14,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
-import { call, kanbanApi, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
+import { call, kanbanApi, cleanKanbanTeam, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
 import { keepCornerToBoard } from './board-kanban-corner'
 import { openSessionBoard } from './board-view-helpers'
 import { startSampler, stopSampler } from './board-kanban-sampler'
@@ -43,12 +43,7 @@ test.beforeAll(async ({}, info) => {
 // The Board opens on Status; these specs read Cards, the view a lead picked (board-kanban-fixture.ts).
 test.beforeEach(async ({ context }) => { await pickCardsView(context, team.leader); await keepCornerToBoard(context) })
 
-test.afterAll(async () => {
-  for (const id of [...litter].reverse()) {
-    await fetch(`${API}/api/v1/tasks/${id}/board`, { method: 'DELETE' }).catch(() => undefined)
-    await fetch(`${API}/api/tasks/${id}?force=true`, { method: 'DELETE' }).catch(() => undefined)
-  }
-})
+test.afterAll(() => cleanKanbanTeam(api, litter))
 
 /** Real navigation by link click (never page.goto), then the leader's row and its Board chip. */
 async function openHome(page: Page): Promise<Locator> {

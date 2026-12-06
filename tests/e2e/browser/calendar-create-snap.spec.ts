@@ -140,6 +140,7 @@ test('a load the server refuses says so in the panel, then loads by itself', asy
     expect(refused).toBe(2)
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
     await cleanupTitled(title)
   }
 })

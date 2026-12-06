@@ -24,9 +24,12 @@ function startsAskingSessions(text: string): boolean {
   return askingHelpers.some((h) => new RegExp(`from ['"]\\./${h}(?:\\.js)?['"]`).test(text))
 }
 
-/** A teardown hook, and a stop of a session or a forced delete of its task. */
+/** A helper a teardown calls that force-deletes the tasks it is given (checked below). */
+const CLEANERS = /\bcleanKanbanTeam\(/
+
+/** A teardown hook, and a stop of a session or a forced delete of its task (itself or through a cleaner). */
 function stopsWhatItStarted(text: string): boolean {
-  return /\btest\.after(?:All|Each)\(/.test(text) && /\/terminate\b|[?&]force=true/.test(text)
+  return /\btest\.after(?:All|Each)\(/.test(text) && (/\/terminate\b|[?&]force=true/.test(text) || CLEANERS.test(text))
 }
 
 describe('asking sessions on the shared fixture server', () => {
@@ -41,6 +44,14 @@ describe('asking sessions on the shared fixture server', () => {
     const offenders = files.filter((f) => f.endsWith('.spec.ts'))
       .filter((f) => { const t = textOf(f); return startsAskingSessions(t) && !stopsWhatItStarted(t) })
     expect(offenders, 'these specs leave a session asking on the shared fixture server: add a test.afterAll that terminates its sessions or deletes its tasks with ?force=true').toEqual([])
+  })
+
+  it('a cleaner it accepts force-deletes what it is given', () => {
+    // cleanKanbanTeam (board-kanban-ticket-link.ts) deletes the team's tasks with ?force=true.
+    const src = textOf('board-kanban-ticket-link.ts')
+    const body = src.slice(src.indexOf('export async function cleanKanbanTeam('))
+    expect(body).toMatch(/\/api\/tasks\/\$\{id\}\?force=true/)
+    expect(stopsWhatItStarted('test.afterAll(() => cleanKanbanTeam(api, litter))')).toBe(true)
   })
 
   it('reads a teardown only with a stop in it', () => {

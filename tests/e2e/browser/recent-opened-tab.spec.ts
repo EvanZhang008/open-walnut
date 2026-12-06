@@ -13,6 +13,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { restoreUiPrefs, snapshotUiPrefs, type UiPrefsSnapshot } from './ui-prefs-restore'
 import { withCssColor } from './css-color'
 import { chooseViewOption, openHome } from './home-navigation-helpers'
 import { closeDisplayMenu, displayMenu, openDisplayMenu } from './filter-bar-helpers'
@@ -28,9 +29,18 @@ test.use({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, video: 
 test.setTimeout(180_000)
 
 const made: string[] = []
+/** The server's prefs before a test took the stub off (ui-prefs-restore.ts), put back after it. */
+let realPrefs: UiPrefsSnapshot | undefined
 
 test.beforeEach(async ({ page }) => {
   await isolateUiPrefs(page)
+})
+
+test.afterEach(async ({ context }) => {
+  if (!realPrefs) return
+  const prefs = realPrefs
+  realPrefs = undefined
+  await restoreUiPrefs(context, prefs)
 })
 
 test.afterAll(async () => {
@@ -260,6 +270,8 @@ test('server human creation appears on web, and a read-only list plus agent crea
   const created = (await human.json()).task.id as string
   made.push(created)
   const agent = await createTask(`Recent automatic create ${STAMP}`)
+  // The real server's prefs from here on; what the page writes there goes back after the test.
+  realPrefs = await snapshotUiPrefs(API)
   await page.unroute(/\/api\/ui-prefs(\?|$)/)
   await openHome(page, baseURL!, 90_000)
   await chooseViewOption(page, 'recent')

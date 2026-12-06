@@ -25,7 +25,7 @@ import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { backToBoard, openSessionBoard } from './board-view-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import {
-  call, getSession, kanbanApi, pollUntil, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
+  call, getSession, kanbanApi, pollUntil, cleanKanbanTeam, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
 import { keepCornerToBoard } from './board-kanban-corner'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -53,12 +53,7 @@ test.beforeAll(async ({ browserName }, info) => {
 // The Board opens on Status; these specs read Cards, the view a lead picked (board-kanban-fixture.ts).
 test.beforeEach(async ({ context }) => { await pickCardsView(context, team.leader); await keepCornerToBoard(context) })
 
-test.afterAll(async () => {
-  for (const id of [...litter].reverse()) {
-    await fetch(`${BASE}/api/v1/tasks/${id}/board`, { method: 'DELETE' }).catch(() => undefined)
-    await fetch(`${BASE}/api/tasks/${id}?force=true`, { method: 'DELETE' }).catch(() => undefined)
-  }
-})
+test.afterAll(() => cleanKanbanTeam(api, litter))
 
 /**
  * The fixture hands its card back before the leader has a board file, and the

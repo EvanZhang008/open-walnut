@@ -273,6 +273,7 @@ test('a new event: Cancel is the plain key; Add event is off until it has a titl
     return createdId
   }, { timeout: 10_000 }).toBeTruthy()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await isolateUiPrefs(page)
   if (createdId) await fetch(`${API}/api/calendar/events/${encodeURIComponent(createdId)}`, { method: 'DELETE' })
 })
 

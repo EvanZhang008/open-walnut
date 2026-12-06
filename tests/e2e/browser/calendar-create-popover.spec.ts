@@ -400,6 +400,7 @@ test('Enter before the calendars are read still creates the event, once they arr
   }, { timeout: 10_000 }).toBe(true)
   await fetch(`${API}/api/calendar/events/${encodeURIComponent(id)}`, { method: 'DELETE' })
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await isolateUiPrefs(page)
 })
 
 /**

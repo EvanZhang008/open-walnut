@@ -11,6 +11,8 @@ import { test, expect, type APIRequestContext, type BrowserContext, type Page, t
 import { VAULT_MASTER, vaultSession } from './vault-session-helper'
 import { API, boot, editorOf, lockMenu, nameIn, openNoteIn, putNotes, stamp, typeAtEnd } from './protected-notes-helper'
 import { holdVaultLock } from './vault-lock'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
 
 // The fixture's one vault: these tests unlock it for their own window only (vault-lock.ts).
 holdVaultLock('shared', 'test')
@@ -73,10 +75,14 @@ async function holdRequests(page: Page, url: string) {
 
 test.setTimeout(180_000)
 // The Lock button is behind the experiment; the panel of a note already locked never is.
+// Held, not set: both locked- and hidden-note specs need it, perhaps at once, and the last to
+// let go puts the fixture's own value back for the spec files after them (server-flags.ts).
+let releaseFlags: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
-  const r = await request.put(`${API}/api/config`, { data: { experimental: { locked_notes: true } } })
-  expect(r.ok(), await r.text()).toBe(true)
+  const { walnutHome } = await discoverBrowserFixture(Number(new URL(API).port))
+  releaseFlags = await holdServerFlags(request, walnutHome, { locked_notes: true })
 })
+test.afterAll(async ({ request }) => { await releaseFlags?.(request) })
 
 test('lock a note, show it with the master password, write, hide, and remove the lock', async ({ page, request }, info) => {
   await seed(stamp(info))

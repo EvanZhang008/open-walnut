@@ -12,7 +12,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import {
-  NON_LATIN_WORDS, call, kanbanApi, pollUntil, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
+  NON_LATIN_WORDS, call, kanbanApi, pollUntil, cleanKanbanTeam, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -48,12 +48,7 @@ async function recordHandBack(): Promise<void> {
     (v) => !!v.cards[team.handedBack]?.handed_back_at, 20_000)
 }
 
-test.afterAll(async () => {
-  for (const id of [...litter].reverse()) {
-    await fetch(`${API}/api/v1/tasks/${id}/board`, { method: 'DELETE' }).catch(() => undefined)
-    await fetch(`${API}/api/tasks/${id}?force=true`, { method: 'DELETE' }).catch(() => undefined)
-  }
-})
+test.afterAll(() => cleanKanbanTeam(api, litter))
 
 /** Real navigation by link click (never page.goto), then the leader's session column from its row. */
 async function openLeaderPanel(page: Page, leader: string, sid: string, project: string): Promise<Locator> {

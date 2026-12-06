@@ -442,6 +442,7 @@ test('the flyout\'s Delete asks once, then removes the trigger; an outside click
     release()
     await expect(confirm).toBeEnabled()
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
     await confirm.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
     expect(await confirm.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(red)
     await confirm.click()

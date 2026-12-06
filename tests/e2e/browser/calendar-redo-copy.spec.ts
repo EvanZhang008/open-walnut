@@ -313,6 +313,7 @@ test('an undo pressed while the move is still being written waits for it, then t
   } finally {
     release()
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await isolateUiPrefs(page)
     await cleanupTitled(title)
   }
 })

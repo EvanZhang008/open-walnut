@@ -93,8 +93,6 @@ const HAND_WRITERS = new Set([
   'host-judged-session-parity.spec.ts',
   'lead-threads-helpers.ts',
   'letters-as-threads.spec.ts',
-  'notes-hidden.spec.ts',
-  'notes-locked.spec.ts',
   'one-card-helpers.ts',
   'org-thread-watching.spec.ts',
   'project-first-start-helpers.ts',

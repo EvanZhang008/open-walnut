@@ -208,5 +208,5 @@ test('resize confirmation works when native confirm cancels, with cancel, reject
     await dialog.getByRole('button', { name: 'OK', exact: true }).click();
     expect(writes).toBe(2);
     expect((await stored(id)).start).toBe(`${day()}T18:30:00`);
-  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await fetch(`${API}/api/calendar/events/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await isolateUiPrefs(page); await fetch(`${API}/api/calendar/events/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
 });

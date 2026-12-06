@@ -17,7 +17,7 @@ import { openSessionBoard } from './board-view-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
-import { call, kanbanApi, seedKanbanTeam, type KanbanApi, type KanbanTeam } from './board-kanban-fixture'
+import { call, kanbanApi, cleanKanbanTeam, seedKanbanTeam, type KanbanApi, type KanbanTeam } from './board-kanban-fixture'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -55,12 +55,7 @@ test.beforeAll(async ({}, info) => {
   }
 })
 
-test.afterAll(async () => {
-  for (const id of [...litter].reverse()) {
-    await fetch(`${API}/api/v1/tasks/${id}/board`, { method: 'DELETE' }).catch(() => undefined)
-    await fetch(`${API}/api/tasks/${id}?force=true`, { method: 'DELETE' }).catch(() => undefined)
-  }
-})
+test.afterAll(() => cleanKanbanTeam(api, litter))
 
 /** Real navigation (a link click), the leader's row, its Board chip. */
 async function openBoard(page: Page): Promise<Locator> {
