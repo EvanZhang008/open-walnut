@@ -11,7 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { boxesOfCard, cardBoxesOf, liveSlotOf, openShown, readByCard, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
+import { besideItsLead, boxesOfCard, cardBoxesOf, liveSlotOf, openShown, readByCard, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
 import { answeredByLive, liveCardsOf } from '../../web/src/components/org/card-stream-model'
 import { LiveStore } from '../../web/src/components/org/card-stream'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
@@ -178,17 +178,24 @@ describe('the boxes of a card', () => {
     for (const form of [t, drawnSummary(t)]) {
       const open = boxes(form).open
       expect(open.map((x) => x.key)).toEqual(['tm-0000000000n1', 'earlier-note', 'description'])
-      // The compact card's pick (the newest box).
-      const newest = openShown(open, open.slice(-1))
-      expect(newest.shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
+      // The compact card's pick (the newest box), drawn first, the note right below it: its window opens on the newest update.
+      const newest = openShown(open, open.slice(-1), 'picked-first')
+      expect(newest.shown.map((x) => x.key)).toEqual(['description', 'earlier-note'])
       expect(newest.hidden).toBe(1)
+      expect(newest.shown.map((_, i) => besideItsLead(newest.shown, i))).toEqual([null, 'after'])
+      // In the card's own order the note stands right before its box.
+      const inCard = openShown(open, open.slice(-1), 'card')
+      expect(inCard.shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
+      expect(inCard.shown.map((_, i) => besideItsLead(inCard.shown, i))).toEqual(['before', null])
+      expect(open.map((_, i) => besideItsLead(open, i))).toEqual([null, 'before', null])
       // Picking the note brings its summary's box; picking the answer alone brings nothing.
-      expect(openShown(open, [open[1]!]).shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
-      expect(openShown(open, [open[0]!])).toEqual({ shown: [open[0]], hidden: 1 })
+      expect(openShown(open, [open[1]!], 'card').shown.map((x) => x.key)).toEqual(['earlier-note', 'description'])
+      expect(openShown(open, [open[1]!], 'picked-first').shown.map((x) => x.key)).toEqual(['description', 'earlier-note'])
+      expect(openShown(open, [open[0]!], 'picked-first')).toEqual({ shown: [open[0]], hidden: 1 })
       // The invariant over every pick: no box with an Acknowledge is drawn without a box that leaves with it, nor one without its box.
       const picks: CardBox[][] = [[], [open[0]!], [open[1]!], [open[2]!], [open[0]!, open[2]!], open]
-      for (const pick of picks) {
-        const { shown } = openShown(open, pick)
+      for (const pick of picks) for (const order of ['card', 'picked-first'] as const) {
+        const { shown } = openShown(open, pick, order)
         for (const b of shown) {
           if (b.ack) expect(open.filter((x) => x.leavesWith === b.ack!.id).every((x) => shown.includes(x)), b.key).toBe(true)
           if (b.leavesWith) expect(shown.some((x) => x.ack?.id === b.leavesWith), b.key).toBe(true)

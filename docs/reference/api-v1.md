@@ -1893,7 +1893,9 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   directly before the summary's box with no Acknowledge of its own (that box's Acknowledge reads
   both); once read, behind the card's Earlier. A view that draws only some of the open boxes (the
   compact card above a chat draws the newest one) draws that box with the note's box, and counts
-  its "earlier answers" without it (`web/src/components/org/thread-card-boxes-model.ts` openShown).
+  its "earlier answers" without it (`web/src/components/org/thread-card-boxes-model.ts` openShown);
+  the compact card draws the summary's box first and the note's box right below it, so it opens on
+  the newest update (the full card keeps time order).
   What an older client loses: one that ignores
   `replyEarlier` no longer shows the note at all (it showed it inside `reply`); one that reads
   `replyEarlier` beside `reply` by `replyKey` (the phone build of 2026-12) still shows it while the

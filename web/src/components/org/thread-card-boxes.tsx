@@ -49,7 +49,7 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
-import { boxesOfCard, liveSlotOf, openShown, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { besideItsLead, boxesOfCard, liveSlotOf, openShown, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -111,9 +111,11 @@ function labelOf(b: Box, t: OrgThread, name: string): string | null {
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   earlier: boolean; chatSid: string | null; choices?: ReactNode; live?: BoxLive | null;
+  /** Drawn right beside the box it leaves with (besideItsLead): the two stand close as one group. */
+  lead?: 'before' | 'after' | null;
 }
 
-function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, choices, live }: BoxProps) {
+function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, choices, live, lead }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
@@ -139,7 +141,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : b.before ? `before ${clock(b.before, now)}` : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}${b.leavesWith && !earlier ? ' is-with-next' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : !earlier ? b.leavesWith : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}${lead === 'before' ? ' is-with-next' : lead === 'after' ? ' is-with-prev' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : !earlier ? b.leavesWith : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
       {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
       {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={beside ? show : null} />)}
       {live ? (
@@ -211,8 +213,9 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
-  // Compact: the newest box with every box that leaves with it (the carried note: openShown).
-  const { shown: open, hidden: others } = compact && boxes.open.length > 1 ? openShown(boxes.open, boxes.open.slice(-1)) : { shown: boxes.open, hidden: 0 };
+  // Compact: the newest box first, every box that leaves with it right below it (the carried note: openShown),
+  // so its window opens on the newest update; the card keeps its time order.
+  const { shown: open, hidden: others } = compact && boxes.open.length > 1 ? openShown(boxes.open, boxes.open.slice(-1), 'picked-first') : { shown: boxes.open, hidden: 0 };
   const newestOnly = others > 0;
   // In the box drawn for his message they answer; else a box of their own, with his message when no box on screen draws it.
   const slot = live ? liveSlotOf(open, [...(boxes.decision ? [boxes.decision] : []), ...open, ...(earlierOpen ? boxes.earlier : [])], live.his) : null;
@@ -232,7 +235,7 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
       )}
       <ol className="org-thread-boxes">
         {boxes.decision && row(boxes.decision, false, { choices })}
-        {open.map((b) => row(b))}
+        {open.map((b, i) => row(b, false, { lead: besideItsLead(open, i) }))}
         {ownLive && <CardBoxRow key={ownLive.key} b={ownLive} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={false} chatSid={chatSid} live={live} />}
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row

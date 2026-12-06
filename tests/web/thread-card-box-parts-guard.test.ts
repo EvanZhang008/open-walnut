@@ -82,7 +82,10 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
       if (/\.open\.(?:slice|filter|splice|find|at)\(|\.open\[/.test(line) && !/openShown\(/.test(line)) loose.push(`${f}:${i + 1}`)
     }
     expect(loose, 'draw a subset of the open boxes through openShown (thread-card-boxes-model.ts)').toEqual([])
-    expect(VIEW).toMatch(/openShown\(boxes\.open, boxes\.open\.slice\(-1\)\)/)
+    // The compact card names its order: the newest box first, what leaves with it right below (its window opens on the newest update).
+    expect(VIEW).toMatch(/openShown\(boxes\.open, boxes\.open\.slice\(-1\), 'picked-first'\)/)
+    // Every caller names an order.
+    for (const f of files) for (const m of read(f).matchAll(/openShown\(([^()]|\([^()]*\))*\)/g)) expect(m[0], f).toMatch(/, '(card|picked-first)'\)$/)
     expect(VIEW).toMatch(/b\.history\) return `\$\{name\}'s earlier update`/)
   })
 })

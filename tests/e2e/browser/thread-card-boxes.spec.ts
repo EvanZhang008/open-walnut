@@ -516,10 +516,12 @@ test('with the close motion, the earlier update and its summary turn grey togeth
   expect(new Set(frames.filter((f) => f.pair !== '--').map((f) => f.top)).size, 'the answer box moved while the pair held').toBe(1)
 })
 
-test('the compact card above the chat draws the earlier update with the newest box; the count is of the others; its press reads both', async ({ page, request }) => {
+test('the compact card above the chat opens on the newest update; the earlier one sits right below it by the same scroll; the count is of the others; its press reads both, grey and gone together', async ({ page, request }) => {
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, [...ON, 'top_thread'])
+  // The close motion on (automation turns it off unless asked).
+  await page.addInitScript(() => localStorage.setItem('walnut.motion', 'full'))
+  await pinPageFlags(page, [...ON, 'top_thread', 'threads_close_motion'])
   await seedColumns(page, [lead.sid])
   await loadHome(page)
   const panel = panelOf(page)
@@ -531,19 +533,57 @@ test('the compact card above the chat draws the earlier update with the newest b
   for (let i = 0; i < 14 && (await top.getAttribute('data-thread-id')) !== T.u; i++) await top.getByTestId('top-thread-next').click()
   await expect(top).toHaveAttribute('data-thread-id', T.u)
   const card = top.getByTestId('org-thread')
-  // The newest box (the update) and the note that leaves with it; his answer is the one other, counted.
-  await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['earlier-note', 'description'])
+  // The newest box (the update) first, the note that leaves with it right below; his answer is the one other, counted.
+  await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['description', 'earlier-note'])
   await expect(card.getByTestId('org-thread-earlier-answers')).toHaveText('1 earlier answer')
-  await expect(boxesOf(card).first()).toContainText(SEED.note)
-  await expect(boxesOf(card).first().getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await expect(boxesOf(card).last()).toContainText(SEED.note)
+  await expect(boxesOf(card).last().getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  // At 1440x900, unscrolled: the summary's box is the first box in the card's window, its first line of words in view.
+  const view = await boxesOf(card).first().evaluate((first) => {
+    let w: HTMLElement | null = first.parentElement
+    while (w && !(/(auto|scroll)/.test(getComputedStyle(w).overflowY) && w.scrollHeight > w.clientHeight + 1)) w = w.parentElement
+    const win = (w ?? document.documentElement).getBoundingClientRect()
+    const line = first.querySelector('.org-thread-box-label + *') ?? first.querySelector('p') ?? first
+    const l = line.getBoundingClientRect()
+    const note = first.nextElementSibling as HTMLElement
+    return { scrolls: !!w, scrollTop: w?.scrollTop ?? 0, boxTop: first.getBoundingClientRect().top - win.top, lineIn: l.top >= win.top && l.top + 16 <= win.bottom, noteBelow: note.getBoundingClientRect().bottom > win.bottom }
+  })
+  expect(view.scrollTop, 'the window is not scrolled').toBe(0)
+  expect(view.boxTop, 'the summary\'s box is at the top of the window').toBeGreaterThanOrEqual(0)
+  expect(view.lineIn, 'its first line of words is in view').toBe(true)
   fs.mkdirSync(STILLS, { recursive: true })
-  await card.scrollIntoViewIfNeeded()
-  await card.screenshot({ path: `${STILLS}/compact-note.png` })
+  await top.screenshot({ path: `${STILLS}/compact-note.png` })
+  // The note is reached by the same scroll of that window.
+  await boxesOf(card).last().scrollIntoViewIfNeeded()
+  await expect(boxesOf(card).last()).toBeInViewport()
+  await boxesOf(card).first().scrollIntoViewIfNeeded()
+  await page.evaluate((id) => {
+    const w = window as unknown as { __c: Array<{ pair: string; order: string; t: number }> }
+    w.__c = []
+    const t0 = performance.now()
+    const sample = () => {
+      const c = document.querySelector(`[data-testid="top-thread"][data-thread-id="${id}"] [data-testid="org-thread"]`) ?? document.querySelector('[data-testid="top-thread"]')
+      const rows = Array.from(c?.querySelectorAll<HTMLElement>('li[data-entry="earlier-note"], li[data-entry="description"]') ?? [])
+      const of = (k: string) => { const e = rows.find((x) => x.dataset.entry === k); return !e ? '-' : !e.closest('[data-leaving]') ? 'S' : e.querySelector(':scope > .thread-leaving-fill') ? 'L' : 'l' }
+      w.__c.push({ pair: `${of('description')}${of('earlier-note')}`, order: rows.map((x) => x.dataset.entry).join(','), t: Math.round(performance.now() - t0) })
+      if (performance.now() - t0 < 6000) requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  }, T.u)
   const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.u))
-  await boxesOf(card).last().getByTestId('org-thread-entry-ack').click()
+  await boxesOf(card).first().getByTestId('org-thread-entry-ack').click()
   expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
   // Both read: the card now draws only his answer, which stays open with its Acknowledge.
   await expect.poll(() => boxesOf(card).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry'))), { timeout: 15_000 }).toEqual(['tm-00000000b1d1'])
+  await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __c: Array<{ t: number }> }).__c; return f[f.length - 1]?.t ?? 0 }), { timeout: 10_000 }).toBeGreaterThan(5900)
+  const frames = await page.evaluate(() => (window as unknown as { __c: Array<{ pair: string; order: string; t: number }> }).__c)
+  fs.writeFileSync(`${STILLS}/compact-frames.json`, JSON.stringify(frames))
+  expect(frames.filter((f) => !['SS', 'LL', '--'].includes(f.pair)), 'one of the pair without the other').toEqual([])
+  expect(frames.filter((f) => f.pair !== '--' && f.order !== 'description,earlier-note'), 'the pair swapped places').toEqual([])
+  const grey = frames.filter((f) => f.pair === 'LL')
+  expect(grey.length, 'no grey hold frame').toBeGreaterThan(10)
+  expect(grey[grey.length - 1]!.t - grey[0]!.t).toBeGreaterThan(1500)
+  expect(frames.at(-1)!.pair, 'both gone once the hold is over').toBe('--')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
 })
 

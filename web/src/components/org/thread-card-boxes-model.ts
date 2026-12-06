@@ -246,17 +246,33 @@ export function hasBoxAck(b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
 /**
  * The open boxes a view draws when it draws only some of them (`pick`, e.g. the compact card above a
  * chat draws the newest): each picked box with every box that leaves with it (`leavesWith` its ack
- * id: the carried earlier note, which that Acknowledge reads), and the box a picked one leaves with,
- * in the card's order. `hidden`: the rest that are boxes of their own (one that leaves with another
- * is no answer of its own). Every view that draws a subset of the open boxes asks this, so no
- * Acknowledge ever reads a box he was not shown (review round 3 of 2026-12-06, N4;
- * tests/web/thread-card-box-parts-guard.test.ts). Pure.
+ * id: the carried earlier note, which that Acknowledge reads), and the box a picked one leaves with.
+ * `order`, which the caller names: 'card', the card's own (time) order; 'picked-first', each box with
+ * an Acknowledge first and the boxes that leave with it directly below it (the compact card: its
+ * window opens on the newest update, the earlier one under it by the same scroll). `hidden`: the rest
+ * that are boxes of their own (one that leaves with another is no answer of its own). Every view that
+ * draws a subset of the open boxes asks this, so no Acknowledge ever reads a box he was not shown
+ * (review round 3 of 2026-12-06, N4; tests/web/thread-card-box-parts-guard.test.ts). Pure.
  */
-export function openShown<M extends ViewMessage>(open: readonly CardBox<M>[], pick: readonly CardBox<M>[]): { shown: CardBox<M>[]; hidden: number } {
+export function openShown<M extends ViewMessage>(open: readonly CardBox<M>[], pick: readonly CardBox<M>[], order: 'card' | 'picked-first'): { shown: CardBox<M>[]; hidden: number } {
   const acks = new Set(pick.flatMap((b) => (b.ack ? [b.ack.id] : [])));
   const withs = new Set(pick.flatMap((b) => (b.leavesWith ? [b.leavesWith] : [])));
-  const shown = open.filter((b) => pick.includes(b) || (!!b.leavesWith && acks.has(b.leavesWith)) || (!!b.ack && withs.has(b.ack.id)));
-  return { shown, hidden: open.filter((b) => !shown.includes(b) && !b.leavesWith).length };
+  const inCard = open.filter((b) => pick.includes(b) || (!!b.leavesWith && acks.has(b.leavesWith)) || (!!b.ack && withs.has(b.ack.id)));
+  const hidden = open.filter((b) => !inCard.includes(b) && !b.leavesWith).length;
+  if (order === 'card') return { shown: inCard, hidden };
+  const goesWith = (b: CardBox<M>) => !!b.leavesWith && inCard.some((x) => x.ack?.id === b.leavesWith);
+  const shown = inCard.filter((b) => !goesWith(b)).flatMap((b) => [b, ...(b.ack ? inCard.filter((x) => goesWith(x) && x.leavesWith === b.ack!.id) : [])]);
+  return { shown, hidden };
+}
+
+/** A box drawn right beside the box it leaves with: 'before' it (the card's order), 'after' it (picked-first), or null. */
+export function besideItsLead<M extends ViewMessage>(shown: readonly CardBox<M>[], i: number): 'before' | 'after' | null {
+  const b = shown[i];
+  if (!b?.leavesWith) return null;
+  if (shown[i + 1]?.ack?.id === b.leavesWith) return 'before';
+  let j = i - 1;
+  while (j >= 0 && shown[j]!.leavesWith === b.leavesWith) j--;
+  return shown[j]?.ack?.id === b.leavesWith ? 'after' : null;
 }
 
 /**
