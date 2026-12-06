@@ -47,5 +47,9 @@ final class OrgThreadGroupFoldsTests: XCTestCase {
         XCTAssertFalse(G.hasNews(read, shared: [], replyIsCard: true))
         // One reply shared with another thread reads only in the whole conversation: no news here.
         XCTAssertFalse(G.hasNews(unread, shared: ["tm-1"], replyIsCard: true))
+        // A card the server does not show him is no news, its unread answer too.
+        var hidden = unread
+        hidden.shown = false
+        XCTAssertFalse(G.hasNews(hidden, shared: [], replyIsCard: true))
     }
 }

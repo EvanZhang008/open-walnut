@@ -234,6 +234,8 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         let fold = element(app, "org.threads.fold.finished")
         XCTAssertTrue(bringIntoSight(app, fold), "the Done fold is not in sight")
         XCTAssertEqual(fold.value as? String, "Hidden", "the Done fold is not folded at first")
+        // Its card is one the server does not show him (shown false): no dot, its unread answer too.
+        XCTAssertFalse(fold.label.contains("unread"), "the Done fold says unread for a card that is not his: \(fold.label)")
         shot(app, "g1-open-at-first")
 
         XCTAssertTrue(bringIntoSight(app, head), "the To review head is not in sight")

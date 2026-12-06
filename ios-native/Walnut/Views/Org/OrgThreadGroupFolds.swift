@@ -44,8 +44,12 @@ enum OrgThreadGroupFolds {
     }
 
     /// A card has news for him: an answer or first post he has not read, or (the reply is the card)
-    /// a summary he has not read on an open card. His own message waiting to be filed is none. Pure.
+    /// a summary he has not read on an open card. His own message waiting to be filed is none, and a
+    /// card the server does not show him (`shown` false: nothing there for him, a finished kind's
+    /// Done) is none whatever it holds (2026-12-06, the lead: the dot means "here is something for
+    /// you"). Pure.
     static func hasNews(_ t: OrgThread, shared: Set<String>, replyIsCard: Bool) -> Bool {
+        if t.shown == false { return false }
         if !OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { return true }
         return replyIsCard && t.closed == nil && OrgThreadEntries.descriptionUnread(t)
     }
