@@ -3,6 +3,12 @@
    toggle away. One 4px grid, three text sizes (11, 12, 13), three text roles; the accent marks
    only the answers he has not reacted to yet (the rule beside them). */
 .org-threads { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 16px; }
+/* threads_feed_stable (components/org/FeedDots.tsx): the dots where new cards wait, and the one at the
+   top edge, sit against the list's root, out of the layout: no row, no gap of their own. Each is the
+   quiet icon key (.btn-icon.btn-sm) holding the one unread dot, in the middle of the list's width. */
+.org-threads.is-feed-stable { position: relative; }
+.thread-feed-layer { position: absolute; top: 0; left: 0; right: 0; height: 0; }
+.thread-feed-dot { position: absolute; left: 50%; transform: translateX(-50%); width: 24px; height: 24px; margin: 0; padding: 0; list-style: none; z-index: 1; }
 /* Nothing at all (ThreadsEmpty): the empty line on its row (layout only). */
 .org-threads-empty-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .org-thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -172,6 +178,9 @@
    edge, and in Watching a grip at its left to drag it into his order. */
 .org-thread.is-watched { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .org-thread-watch { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
+/* Centred on the meta line, not set on its eye's baseline (the eye's foot sat on the words' baseline and
+   made the line 2px taller): the card keeps its height when it is watched. */
+.org-thread-meta .org-thread-watch { align-self: center; }
 .org-thread-watch svg { flex: none; width: 12px; height: 12px; }
 .org-thread-watch-btn.is-watched { color: var(--accent); }
 .org-thread[data-copy="watching"] { position: relative; padding-left: 24px; }

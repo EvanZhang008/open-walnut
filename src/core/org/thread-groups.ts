@@ -14,6 +14,7 @@ import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
+import type { ThreadEntered } from './thread-entered.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
@@ -76,8 +77,8 @@ export function archivedNow(t: { closed?: { at?: string } }, now: number): boole
   return Number.isFinite(at) && now - at >= ARCHIVE_AFTER_MS;
 }
 
-/** A thread as the groups read it. */
-export type GroupedThread = ViewThread & { state: string; closed?: { at?: string }; tasks?: readonly string[] };
+/** A thread as the groups read it. `entered`: when it entered its group (thread-entered.ts). */
+export type GroupedThread = ViewThread & { state: string; closed?: { at?: string }; tasks?: readonly string[]; entered?: ThreadEntered };
 
 /**
  * Why a thread is in Waiting: every way into the group goes through `waits`, which names one of
@@ -191,22 +192,78 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
 export const threadGroupOf = (t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string): ThreadGroup =>
   threadGroupWhy(t, listed, now, working, node).group;
 
-/** Every thread in its group, each group in his Threads' order (newest change first). A watched thread is in its group as well as in Watching (thread-view.ts watchingOf). Pure. */
-export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string): Record<ThreadGroup, T[]> {
+/**
+ * Every thread in its group, each group in his Threads' order: newest change first, or with
+ * `entry` (experiment threads_feed_stable) in the order they entered it (inEntryOrder). A watched
+ * thread is in its group as well as in Watching (thread-view.ts watchingOf). Pure.
+ */
+export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string, entry = false): Record<ThreadGroup, T[]> {
   const listed = new Set(listedForHim(threads, now));
   const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] };
   for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now, working, node)].push(t);
+  if (entry) for (const g of THREAD_GROUPS) out[g] = inEntryOrder(out[g], [g]);
   return out;
 }
 
 /**
  * The groups as his Threads draw them: the finished ones in a group of their own with
  * threads_done_group on, else inside Done in its order (the list looks as it did; they still count
- * for nothing). Pure but for the switch.
+ * for nothing); with `entry`, each by when it entered its own group. Pure but for the switch.
  */
-export function drawnGroups<T extends { state: string; updatedAt: string }>(groups: Record<ThreadGroup, T[]>): Record<ThreadGroup, T[]> {
+export function drawnGroups<T extends GroupedThread & { id: string; updatedAt: string }>(groups: Record<ThreadGroup, T[]>, entry = false): Record<ThreadGroup, T[]> {
   if (doneGroupShown() || !groups.finished.length) return groups;
-  return { ...groups, read: orderedForHim([...groups.read, ...groups.finished]), finished: [] };
+  const read = [...groups.read, ...groups.finished];
+  return { ...groups, read: entry ? inEntryOrder(read, ['read', 'finished']) : orderedForHim(read), finished: [] };
+}
+
+/**
+ * The time a thread written before `entered` existed reads as having entered its group: one that
+ * keeps today's order (newest change first) among such threads and comes before every stamped
+ * entry, so they keep their places and every later entry goes after them. A pure function of the
+ * thread (never its rank in a list), so the store's first stamp of it (stampEntered) writes the
+ * very time each reader already ordered it by. Pure.
+ */
+export function legacyEnteredAt(t: Parameters<typeof changedForHimAt>[0]): string {
+  const at = Date.parse(changedForHimAt(t));
+  const ms = Number.isFinite(at) ? Math.max(0, Math.min(LEGACY_LAST_MS, LEGACY_MIRROR_MS - at)) : 0;
+  return new Date(ms).toISOString();
+}
+/** 2000-01-01 + 2030-01-01: a change in the 2020s reads as a time in the 2000s, the newer the earlier. */
+const LEGACY_MIRROR_MS = Date.UTC(2000, 0, 1) + Date.UTC(2030, 0, 1);
+/** No legacy time reaches a real stamp (every one is from 2026 on). */
+const LEGACY_LAST_MS = Date.UTC(2020, 0, 1);
+
+/**
+ * How long a thread his chat opened waits in Pending triage by its `forNow` mark before the web draws
+ * it in its group anyway (a mark no turn end cleared): web thread-triage.ts and hidden-card-lines-model.ts.
+ */
+export const TRIAGE_MAX_MS = 30 * 60_000;
+
+/**
+ * Waiting in Pending triage by its mark, the clock aside (the web's thread-triage.ts awaitsTriage): a
+ * thread his chat opened whose turn has not placed it yet. The write that places it (the mark
+ * cleared, the agent's card or first answer since) is its entry into its group. Pure.
+ */
+export function awaitsPlacing(t: { forNow?: string; closed?: unknown; state: string; replyAt?: string; messages?: ReadonlyArray<{ answer?: { at: string } }> }): boolean {
+  if (!t.forNow || t.closed || t.state === 'needs') return false;
+  if (t.replyAt && t.replyAt >= t.forNow) return false;
+  return !(t.messages ?? []).some((m) => m.answer && m.answer.at >= t.forNow!);
+}
+
+/** The key of a thread with no entry for its list, or one the page moved itself since the read: after every served entry. */
+const ENTERED_LAST = '\uffff';
+
+/**
+ * `list` oldest entry first, by the entry the read served (`entered`, never worked out again here):
+ * the one rule every list of his Threads orders by with threads_feed_stable on, its groups and its
+ * plain lists alike. `groups`: the groups `list` is drawn as (one, or Done's two with the finished
+ * kind in it); a thread whose served entry names another group moved since the read (the page saw it
+ * first: a task's state, the clock) and goes last, as an entry does. null: a plain list, each thread
+ * by its own entry. Ties (two entries in one millisecond) by thread id, on every client. Pure.
+ */
+export function inEntryOrder<T extends { id: string; entered?: ThreadEntered }>(list: readonly T[], groups: readonly ThreadGroup[] | null): T[] {
+  const key = (t: T) => (t.entered && (!groups || groups.includes(t.entered.group)) ? t.entered.at : ENTERED_LAST);
+  return list.map((t) => ({ t, k: key(t) })).sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : a.t.id < b.t.id ? -1 : a.t.id > b.t.id ? 1 : 0)).map((x) => x.t);
 }
 
 /**

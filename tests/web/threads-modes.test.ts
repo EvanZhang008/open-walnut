@@ -171,7 +171,9 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
   it('the Threads view keeps the threads of Pending triage out of every other group', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     expect(src).toMatch(/<ThreadTriageGroup\b/)
-    expect(src).toMatch(/hidden: orderedForHim\([^\n]*!inTriage\.has\(t\)/)
+    // The lists are made by useThreadLists.ts: the ones in progress leave Pending triage's out.
+    const lists = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadLists.ts`, 'utf8')
+    expect(lists).toMatch(/hidden: order\([^\n]*!inTriage\.has\(t\)/)
     expect(src).toMatch(/groupThreads\(\(all \?\? \[\]\)\.filter\(\(t\) => !triageIds\.has\(t\.id\)\)/)
     // A card brought into view opens its fold for this visit only, never his kept choice (the folds' hook).
     const folds = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadListFolds.ts`, 'utf8')

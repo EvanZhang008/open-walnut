@@ -26,6 +26,15 @@ export function scrollBoxOf(el: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/**
+ * How much of the top of a scrolling box a header drawn over it covers: its `scroll-padding-top`
+ * (a see-through header the box scrolls under says so there, threads-only.css), else 0.
+ */
+export function coveredTop(box: HTMLElement): number {
+  const px = parseFloat(getComputedStyle(box).scrollPaddingTop);
+  return Number.isFinite(px) && px > 0 ? px : 0;
+}
+
 /** A box that scrolls by itself (its own overflow), whether or not it has more than it shows yet. */
 const ownsScroll = (el: HTMLElement): boolean => {
   const y = getComputedStyle(el).overflowY;

@@ -10,12 +10,15 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = process.cwd()
-// Each rule function and how many arguments a caller gives it with the node (the last one).
+// Each rule function and how many arguments a caller gives it with the node (the last one, but for
+// groupThreads' `entry` order after it: threads_feed_stable).
 const ARITY: Record<string, number> = { groupThreads: 4, threadStateOf: 4, workingThreads: 4, threadGroupOf: 5, threadGroupWhy: 5, threadBadge: 5 }
 // Files that call a rule function, and why each passes what it passes.
 const CALLERS: Record<string, string> = {
   'src/core/org/thread-groups.ts': 'the rule: groupThreads and threadStateOf hand their own node on',
   'src/core/org/thread-group-fields.ts': 'the v1 reads: backingNode(task)',
+  'src/core/org/thread-entered.ts': 'the store\'s stamp of when a thread entered its group: the read\'s own inputs (thread-group-fields.ts entryInputsFor, backingNode of the node)',
+  'src/core/org/thread-entry-read.ts': 'the list read\'s entries: the same inputs as the stamp (entryInputsFor)',
   'src/web/routes/org-threads-v1.ts': 'GET /thread-states: backingNode of the task whose threads are read',
   'web/src/components/org/thread-badge.ts': 'the badge hands its `node` to the rule; each component passes backingNode',
   'web/src/components/org/top-thread-model.ts': 'workingThreads hands its `node` on; the chat top passes backingNode(task)',
@@ -81,7 +84,7 @@ describe('every caller of the thread groups passes the node', () => {
     for (const [file, list] of found) {
       for (const { name, args } of list) {
         if (NO_NODE[`${file}: ${name}(${args.join(', ')})`]) continue
-        expect(args.length, `${file}: ${name}(${args.join(', ')}) passes no node`).toBe(ARITY[name])
+        expect(args.length, `${file}: ${name}(${args.join(', ')}) passes no node`).toBeGreaterThanOrEqual(ARITY[name])
         expect(args[ARITY[name] - 1], `${file}: ${name} passes undefined for its node`).not.toBe('undefined')
       }
     }

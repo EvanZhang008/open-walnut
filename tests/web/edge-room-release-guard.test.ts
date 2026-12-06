@@ -106,6 +106,6 @@ describe('room at an edge of a box', () => {
     expect(hook.match(/glideRows\(|glideOn\(/g), 'the keeper starts glides only through glideOn').toEqual(['glideOn('])
     // A Threads list makes room only with something of its rows where he is (somethingUnder).
     const read = fs.readFileSync(path.join(SRC, 'components/org/useThreadsHold.ts'), 'utf8')
-    expect(read).toContain('threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current));')
+    expect(read).toContain('threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable);')
   })
 })

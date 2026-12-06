@@ -69,6 +69,10 @@ import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../co
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
+import { lineSinceOf } from '../../core/org/line-threads.js'
+import { readEntries } from '../../core/org/thread-entry-read.js'
+import type { ThreadEntered } from '../../core/org/thread-entered.js'
+import { feedStableOn } from '../../core/org/thread-feed-switch.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
 import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
@@ -77,7 +81,7 @@ import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
-import { carriedRows, elsewhereThread, poppedOne, poppedThreadsFor, threadsPopUpOn } from '../../core/org/thread-popup.js'
+import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn } from '../../core/org/thread-popup.js'
 import { oneIdOn } from '../../core/org/thread-one-id.js'
 import { handedRows } from '../../core/org/thread-one-id-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
@@ -141,11 +145,21 @@ function drawnBody(body: unknown): unknown {
 
 /** A task's lines as threads, only under the experiment task_threads and for a task that is no Org node (an Org node's lines stay its chat's). */
 /** The task's own lines as threads, but the ask a stored thread already holds (org/thread-report-ask.ts): never twice. */
-function ownLineThreads(task: Task, stored: readonly { closed?: unknown; heldAsk?: { id: string } }[] = []) {
+function ownLineThreads(task: Task, stored: readonly { closed?: unknown; heldAsk?: { id: string } }[] = [], feed = false) {
   if (task.org_role || !threadsForEveryTask()) return []
   const held = new Set(stored.filter((t) => !t.closed && t.heldAsk).map((t) => t.heldAsk!.id))
-  return lineThreads(task.user_status, task.user_status?.checkedAt ?? task.updated_at ?? new Date().toISOString())
+  // threads_feed_stable: each line by the time stored with it (core/task-lines.ts withLineSince), never the status's shared check time.
+  return lineThreads(task.user_status, task.user_status?.checkedAt ?? task.updated_at ?? new Date().toISOString(), feed ? lineSinceOf : undefined)
     .filter((t) => !t.line.item || !held.has(t.line.item))
+}
+
+/** threads_feed_stable: one thread's `entered` field, as the list serves it (core/org/thread-entry-read.ts); with the switch off, none and nothing worked out. */
+async function enteredOne(taskId: string, t: OrgThread, listed: () => boolean, now = Date.now(), isBelow = false): Promise<{ entered?: ThreadEntered; enteredOn?: undefined }> {
+  // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
+  const kept = 'enteredOn' in t ? { enteredOn: undefined } : {}
+  if (!(await feedStableOn())) return 'entered' in t ? { ...kept, entered: undefined } : kept
+  const entries = await readEntries(taskId, now)
+  return { ...kept, entered: isBelow ? entries.other(t, listed()) : entries.own(t.id) ?? entries.other(t, listed()) }
 }
 
 export async function nodeTask(req: Request): Promise<Task> {
@@ -342,7 +356,9 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const answerMax = positive(req.query.answer_max)
   const replyIsCard = answerMax !== undefined && await (await import('../../core/org/reply-is-card-switch.js')).replyIsCardOn()
   const popUp = !closedOnly && !askOnly && await threadsPopUpOn()
-  const popped = popUp ? await poppedThreadsFor(task.id, { answerable: true }) : []
+  // Every node below this one reads (`owners`), for the feed's records of its threads on this list.
+  const poppedRead = popUp ? await poppedIndex({ onlyViewer: task.id, answerable: true }) : null
+  const popped = poppedRead?.byViewer.get(task.id) ?? []
   const listed = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
   const below = handed.length ? [...listed.filter((t) => !handedIds.has(t.id)), ...handed] : listed
   // Judged over ALL the node's threads and the ones below (an answer shared with a closed thread
@@ -354,8 +370,20 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const forHim = new Set<unknown>(inViewMemo(vm, () => threadsForHim([...mine, ...below], now)))
   // threads_working_by_task: each thread says its group and whether a task of it works (thread-group-fields.ts); absent with the switch off.
   const groupOf = await threadGroupFields(task, now)
-  const listedSet = groupOf ? new Set<unknown>(inViewMemo(vm, () => listedForHim([...mine, ...below], now))) : null
-  const fieldsOf = (t: OrgThread) => (groupOf ? groupOf(t, listedSet!.has(t)) : {})
+  // threads_feed_stable: `entered`, the group this read draws each thread in and when it entered it (core/org/thread-entry-read.ts); off, none is sent.
+  const feed = await feedStableOn()
+  const listedSet = groupOf || feed ? new Set<unknown>(inViewMemo(vm, () => listedForHim([...mine, ...below], now))) : null
+  // A thread of a task below is held on this list by its record for it, kept in its own node's file;
+  // a read that draws no threads below (closed only, ask only) leaves those records alone.
+  const belowRead = poppedRead ? { rows: below, listed: (t: unknown) => listedSet!.has(t), owners: [...poppedRead.owners, ...(handedRead?.holders ?? [])] } : undefined
+  const entries = feed ? await readEntries(task.id, now, { below: belowRead }) : null
+  const fieldsOf = (t: OrgThread, isBelow = false) => {
+    const fields = groupOf ? groupOf(t, listedSet!.has(t)) : {}
+    // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
+    const kept = 'enteredOn' in t ? { enteredOn: undefined } : {}
+    if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }
+    return { ...fields, ...kept, entered: isBelow ? entries.other(t, listedSet!.has(t)) : entries.own(t.id) ?? entries.other(t, listedSet!.has(t)) }
+  }
   const parents = await layerParents(mine)
   // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
   const cardsRead = cardStreamNow() ? turnCardsRead(task.id) : undefined
@@ -381,8 +409,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t) })),
-    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
+    ...below.map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true) })),
+    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
@@ -545,7 +573,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
       const groupOne = await threadGroupFields(task, Date.now())
-      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedForHim([one]).includes(one)) : {}) } })
+      const listedOne = () => listedForHim([one]).includes(one)
+      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}), ...(await enteredOne(task.id, one, listedOne, Date.now(), true)) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
@@ -557,7 +586,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   const parent = (await layerParents(all))?.get(thread.id)
   const now = Date.now()
   const groupOf = await threadGroupFields(task, now)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedForHim(all, now).includes(thread)) : {}) } })
+  const listedOne = () => listedForHim(all, now).includes(thread)
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne()) : {}), ...(await enteredOne(task.id, thread, listedOne, now)) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {

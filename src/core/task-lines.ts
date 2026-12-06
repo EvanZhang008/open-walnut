@@ -46,6 +46,27 @@ export interface TaskLine {
   until?: string;
   /** The Action needed item it is (kind ask): answered and snoozed there. */
   item?: string;
+  /**
+   * When the line came in its state (threads_feed_stable: its line thread's place in a list,
+   * org/line-threads.ts): carried from the status before while the line keeps its id and state,
+   * else the ask's own time, else the pass that first derived it (withLineSince). Stored with the
+   * status, so every host reads the same time.
+   */
+  since?: string;
+}
+
+/**
+ * `lines` with each one's `since`: the stored line's (`prev`, the task's status before) while it
+ * keeps its id and state, else its Action needed item's time (`askedAt`), else `nowMs`. Pure.
+ */
+export function withLineSince(lines: readonly TaskLine[], prev: readonly TaskLine[] | undefined, askedAt: (item: string) => string | undefined, nowMs: number): TaskLine[] {
+  const was = new Map((prev ?? []).map((l) => [l.id, l] as const));
+  const at = new Date(nowMs).toISOString();
+  return lines.map((l) => {
+    const p = was.get(l.id);
+    const since = p?.since && p.state === l.state ? p.since : (l.item ? askedAt(l.item) : undefined) ?? at;
+    return { ...l, since };
+  });
 }
 
 const clean = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();

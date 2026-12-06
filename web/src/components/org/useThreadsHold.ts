@@ -18,14 +18,49 @@
  *    engines: WebKit has no CSS scroll anchoring, org-threads.css turns Chromium's own off there.
  *
  * Both lists of OrgThreads use it: the plain list and the groups (OrgThreadsByState).
+ *
+ * With threads_feed_stable on (`stable`) ONE way keeps the list still instead, the same for the groups
+ * and the plain list: the order is the data's (each list by when its cards entered it: core/org/
+ * thread-groups.ts inEntryOrder), and within one visit a card that stays in its list keeps the place
+ * it was drawn at (kept-order.ts); the scroll keeper holds the card he reads, else
+ * the card at the top of the view, at the very top too and wherever the pointer is (useScrollAnchor
+ * `still`); and a card that would land among the cards in view waits at its place behind a dot
+ * (useFeedHold.ts, FeedDots.tsx).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { SCROLL_REPICK_EVENT } from '@/hooks/scroll-anchor';
 import { usePointerHold } from './hold-order';
+import { useFeedHold, type FeedHold, type FeedSections } from './useFeedHold';
+import { useKeptOrder } from './kept-order';
+import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
+
+/** The plain list's sections that fold, each with its fold line (OrgThreadsFlat.tsx). */
+const FLAT_FOLDS = { snoozed: 'org-threads-snoozed', hidden: 'org-threads-hidden', closed: 'org-threads-closed' } as const;
+const NO_FOR_HIM = () => false;
+
+/** What the plain list draws below his open cards (OrgThreadsFlat.tsx), for the feed's sections. */
+export interface FlatRest { hidden: readonly OrgThread[]; snoozed: readonly OrgThread[]; closed: readonly OrgThread[]; folds: Pick<ThreadListFolds, 'hidden' | 'snoozed' | 'closed'> }
+
+/** What feedSections reads of the plain list's rest: its three lists and whether each fold is open (a FlatRest is one). */
+export type FlatSections = Pick<FlatRest, 'hidden' | 'snoozed' | 'closed'> & { folds: Record<keyof typeof FLAT_FOLDS, { open: boolean }> };
+
+/**
+ * The sections a list draws, for the feed (useFeedHold.ts): each group, or the plain list's open
+ * cards, snoozed, in progress and closed, in the order they are drawn. Pure.
+ */
+export function feedSections(open: readonly OrgThread[], groups: Readonly<Record<string, readonly OrgThread[]>> | null, shown: ReadonlySet<string>, flat: FlatSections | null): FeedSections {
+  if (groups) return { lists: groups, open: shown, startOf: (root, key) => root.querySelector(`[data-testid="org-thread-group"][data-group="${CSS.escape(key)}"]`) };
+  const keys = Object.keys(FLAT_FOLDS) as Array<keyof typeof FLAT_FOLDS>;
+  return {
+    lists: { open, snoozed: flat?.snoozed ?? [], hidden: flat?.hidden ?? [], closed: flat?.closed ?? [] },
+    open: new Set(['open', ...keys.filter((k) => flat?.folds[k].open)]),
+    startOf: (root, key) => root.querySelector(key === 'open' ? '[data-testid="org-thread-list"][data-show="open"]' : `[data-testid="${FLAT_FOLDS[key as keyof typeof FLAT_FOLDS]}"]`),
+  };
+}
 
 /** The cards a person reads by: the anchor is the first one in view. */
 export const THREAD_CARD_ROWS = '[data-testid="org-thread"]';
@@ -121,22 +156,37 @@ export interface ThreadsHoldHandlers {
   onBlur: (e: FocusEvent<HTMLElement>) => void;
 }
 
-export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null): {
+export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean } | null): {
   open: readonly OrgThread[];
   groups: Record<G, OrgThread[]> | null;
+  /** The plain list's lists below its open cards, in the order they are drawn (with threads_feed_stable, kept-order.ts). */
+  rest: FlatRest | null;
+  /** With threads_feed_stable (`feedOf`): the cards waiting at their places and the dots (useFeedHold.ts), and the sections they are in. */
+  feed: FeedHold | null;
+  sections: FeedSections | null;
   handlers: ThreadsHoldHandlers;
   /** He is at the list: its order is held (the lifted cards hold with it: card-stream.ts useLiftedLive). */
   reading: boolean;
 } {
-  const rows = useMemo(() => (groups ? (Object.values(groups) as OrgThread[][]).flat() : [...open]).map((t) => ({ key: t.id })), [open, groups]);
+  const stable = !!feedOf;
+  const rows = useMemo(() => (stable ? [] : groups ? (Object.values(groups) as OrgThread[][]).flat() : [...open]).map((t) => ({ key: t.id })), [open, groups, stable]);
   const hold = usePointerHold(rows);
+  const { shown, flat: given } = feedOf ?? {};
+  // Within one visit, each list in the order it was drawn; a card entering it by its entry (kept-order.ts).
+  const lists = useMemo((): Readonly<Record<string, readonly OrgThread[]>> => groups ?? { open, hidden: given?.hidden ?? [], snoozed: given?.snoozed ?? [], closed: given?.closed ?? [] }, [groups, open, given?.hidden, given?.snoozed, given?.closed]);
+  const kept = useKeptOrder(stable, lists);
+  const keptOpen = groups ? open : kept.open!;
+  const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);
+  const sections = useMemo(() => (shown && flat ? feedSections(keptOpen, groups ? kept : null, shown, { hidden: flat.hidden, snoozed: flat.snoozed, closed: flat.closed, folds: { hidden: { open: flat.folds.hidden.open }, snoozed: { open: flat.folds.snoozed.open }, closed: { open: flat.folds.closed.open } } }) : null), [keptOpen, groups, kept, shown, flat?.hidden, flat?.snoozed, flat?.closed, flat?.folds.hidden.open, flat?.folds.snoozed.open, flat?.folds.closed.open]);
+  const feed = useFeedHold(stable, rootRef, sections, feedOf?.forHim ?? NO_FOR_HIM);
   const held = useMemo(() => {
+    if (stable) return { open: keptOpen, groups: (groups ? kept : null) as Record<G, OrgThread[]> | null };
     const at = new Map(hold.shown.map((r, i) => [r.key, i]));
     return {
       open: inHeldOrder(open, at),
       groups: groups ? Object.fromEntries(Object.entries(groups).map(([g, list]) => [g, inHeldOrder(list as readonly OrgThread[], at)])) as Record<G, OrgThread[]> : null,
     };
-  }, [hold.shown, open, groups]);
+  }, [hold.shown, open, groups, stable, keptOpen, kept]);
   // The box is found from the list's own root each commit, before the anchor reads it (effects run in order).
   const boxRef = useRef<HTMLElement | null>(null);
   const rootSeen = useRef<HTMLElement | null>(null);
@@ -161,7 +211,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     return () => { for (const t of DROP_ON) window.removeEventListener(t, drop, true); };
   }, []);
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current));
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable);
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {
     const active = document.activeElement;
@@ -179,5 +229,5 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     onFocus: (e) => { if (!focusReads(e.target instanceof Element ? e.target : null)) return; hold.onFocus(); repick(); },
     onBlur: (e) => { hold.onBlur(e); if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) repick(); },
   };
-  return { ...held, handlers, reading: hold.holding };
+  return { ...held, rest: flat ?? null, feed: stable ? feed : null, sections, handlers, reading: hold.holding };
 }

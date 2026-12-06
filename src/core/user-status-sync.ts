@@ -58,7 +58,8 @@ import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { oneIdNow, setThreadsOneId } from './org/thread-one-id.js';
 import { isChoiceThread } from './boards/choice-threads.js';
 import { applyActions, ownItemOf, type ActionItem } from './action-needed.js';
-import { taskLines } from './task-lines.js';
+import { taskLines, withLineSince } from './task-lines.js';
+import { feedStableNow } from './org/thread-feed-switch.js';
 import { approvalItemsByTask, letterItem, promptItem } from './action-needed-facts.js';
 
 const SUBSCRIBER = 'user-status-sync';
@@ -1276,7 +1277,9 @@ function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: 
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.
   if (task.org_role) return out;
-  const lines = taskLines(input, out, nowMs);
+  // threads_feed_stable: each line keeps the time it came in its state, stored with the status (task-lines.ts withLineSince).
+  const derived = taskLines(input, out, nowMs);
+  const lines = feedStableNow() ? withLineSince(derived, task.user_status?.lines, (item) => out.actions?.find((a) => a.id === item)?.at, nowMs) : derived;
   return lines.length > (threadsForEveryTask() && keepsThreads(task) ? 0 : 1) ? { ...out, lines } : out;
 }
 
@@ -1748,6 +1751,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-settle-run.js')).noteSettleSwitch(experimentalEnabled(flags, 'threads_close_settled'));
   // A thread whose task is working is drawn in Working (org/thread-at-work.ts): read by the thread-states route.
   (await import('./org/thread-at-work-switch.js')).setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'));
+  // Threads lists that keep still (org/thread-entered.ts): read by the store's stamp on every write.
+  (await import('./org/thread-feed-switch.js')).setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.
   const asThreads = experimentalEnabled(flags, 'letters_as_threads');
   const lettersMoved = lettersAsThreadsSeen !== undefined && lettersAsThreadsSeen !== asThreads;

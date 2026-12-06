@@ -1,0 +1,302 @@
+/**
+ * Where a new card lands in a Threads list that keeps still (experiment threads_feed_stable,
+ * web/src/components/org/useFeedHold.ts, FeedDots.tsx), one case per rule, on small lists of
+ * invented garden data (the feed probe, thread-feed-stable.spec.ts, is the matrix):
+ *
+ *  - R1, the review's list: a task's Threads pane with three answered cards and "2 in progress" open;
+ *    a new answered thread arrives and waits behind ONE dot at its place, the in-progress cards do
+ *    not move, the dot adds no layout; a click lands it there, and Enter on the next one does too;
+ *  - R2: nothing below its place: it lands at once, no dot;
+ *  - R3: at the very top of a grouped list, the first Needs you card arrives: nothing he sees moves
+ *    (the keeper holds the very top too), the top dot shows, its click scrolls to the card, it goes;
+ *  - R5: his return to the window lands what waits;
+ *  - two cards waiting in two sections: two dots;
+ *  - a waiting card closed from another screen before it lands: its dot goes, nothing moves;
+ *  - a jump to a waiting card (a card's "Part of" link to it): it lands and comes into view.
+ * STILLS_OUT=<dir>: stills of R1 and R3 (the dot at its place, the dot at the top edge). Never production.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { STAMP, call, nodeThread, sel, type Node } from './threads-hold-changes'
+import { keepSocket, settled } from './threads-hold-page'
+import { HELD_DOT, TOP_DOT } from './thread-feed-stable-changes'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { loadHome, seedColumns } from './draft-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STILLS = process.env.STILLS_OUT
+const DARK = process.env.STILLS_DARK === '1'
+const PROJECT = `Orchard rules ${STAMP}`
+const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full', 'threads_close_motion', 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group', 'threads_card_stream',
+  'threads_layers', 'threads_one_matter', 'threads_modes', 'task_threads', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'ack_means_known', 'threads_one_card', 'brief_off',
+  'org_leaders', 'quiet_rail', 'topics', 'threads_feed_stable']
+// threads_feed_stable on the server too: it stamps when each thread entered its group and serves it (core/org/thread-entry-read.ts).
+const SERVER_FLAGS = ['threads_layers', 'task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', 'threads_feed_stable']
+const TOLERANCE = 2
+let releaseServer: RestoreServerFlags | null = null
+const made: string[] = []
+let cwd = ''
+let lead: Node = { task: '', sid: '' }
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(10 * 60_000)
+test.use({ viewport: DARK ? { width: 800, height: 900 } : { width: 1440, height: 900 }, colorScheme: DARK ? 'dark' : 'light' })
+
+async function taskNode(request: APIRequestContext, title: string): Promise<Node> {
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `${title} ${STAMP}`, project: PROJECT, source: 'local' })
+  made.push(task.id)
+  await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
+  await call(request, 'post', '/api/sessions/quick-start', { cwd, message: 'snapshot-clean-turn:Started.', taskId: task.id })
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  return { task: task.id, sid }
+}
+const pending = async (request: APIRequestContext, node: Node) => { const id = await nodeThread(request, node); await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { state: 'pending' }, node.sid); return id }
+const ackHim = (request: APIRequestContext, node: Node, id: string) => call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { close: 'acked' })
+
+async function prepare(page: Page): Promise<void> {
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, FLAGS)
+  await keepSocket(page)
+}
+/** A task's Threads pane beside its chat, its in-progress list opened when it has one. */
+async function openPane(page: Page, node: Node, opts: { inProgress?: boolean } = {}): Promise<string> {
+  await prepare(page)
+  await seedColumns(page, [node.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${node.sid}"]`)
+  const chip = panel.getByTestId('session-threads-chip')
+  await expect(chip).toBeVisible({ timeout: 30_000 })
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+  const box = `.main-page-session-column .session-panel[data-session-id="${node.sid}"] .session-threads-body`
+  await expect(page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).first()).toBeVisible({ timeout: 30_000 })
+  if (opts.inProgress) {
+    const fold = page.locator(`${box} [data-testid="org-threads-hidden"]`)
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+    await expect(page.locator(`${box} [data-testid="org-thread-list-hidden"]`)).toBeVisible()
+  }
+  await settled(page, box)
+  return box
+}
+/** The lead's Threads only view (its groups). */
+async function openOnly(page: Page, request: APIRequestContext): Promise<string> {
+  await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+  await prepare(page)
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const box = '[data-testid="threads-only-view"]'
+  await expect(page.locator(box)).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).first()).toBeVisible({ timeout: 30_000 })
+  await settled(page, box)
+  return box
+}
+const topsOf = (page: Page, box: string, ids: string[]) => page.evaluate(({ box, ids }) => ids.map((id) => document.querySelector(`${box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)?.getBoundingClientRect().top ?? NaN), { box, ids })
+const cardIds = (page: Page, sel: string) => page.locator(sel).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.threadId!))
+/** The worst move of `ids` over `ms`, read every frame. */
+async function worstMove(page: Page, box: string, ids: string[], ms: number): Promise<number> {
+  return page.evaluate(({ box, ids, ms }) => new Promise<number>((done) => {
+    const at = (id: string) => document.querySelector(`${box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)?.getBoundingClientRect().top ?? NaN
+    const y0 = ids.map(at)
+    let worst = 0
+    const end = performance.now() + ms
+    const tick = () => { ids.forEach((id, k) => { const d = Math.abs(at(id) - y0[k]!); if (Number.isFinite(d)) worst = Math.max(worst, d) }); if (performance.now() < end) requestAnimationFrame(tick); else done(worst) }
+    tick()
+  }), { box, ids, ms })
+}
+/** The end of his open cards at 40% of the view (the list scrolled there when it can), the in-progress list below it. */
+async function toOpenEnd(page: Page, box: string): Promise<void> {
+  await page.locator(box).evaluate((el) => {
+    const last = [...el.querySelectorAll<HTMLElement>('[data-show="open"] > [data-testid="org-thread"]')].at(-1)
+    if (last) el.scrollTop += last.getBoundingClientRect().bottom - (el.getBoundingClientRect().top + el.clientHeight * 0.4)
+  })
+  await page.waitForTimeout(300)
+}
+async function still(page: Page, box: string, name: string): Promise<void> {
+  if (!STILLS) return
+  fs.mkdirSync(STILLS, { recursive: true })
+  const b = (await page.locator(box).boundingBox())!
+  await page.screenshot({ path: `${STILLS}/${name}${DARK ? '-dark-800' : '-light-1440'}.png`, clip: { x: b.x, y: Math.max(0, b.y), width: Math.min(b.width, 1280), height: Math.min(b.height, 900 - Math.max(0, b.y)) } })
+}
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(600_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])))
+  cwd = `${fixtureRoot}/projects/walnut`
+  made.push((await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  const leadId = (await call<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(leadId)
+  await call(request, 'post', '/api/sessions/quick-start', { cwd, message: 'snapshot-clean-turn:Started.', taskId: leadId })
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${leadId}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  lead = { task: leadId, sid }
+})
+
+test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
+  for (const id of [...made].reverse()) {
+    const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
+    if (t?.session_id) await request.post(`/api/v1/sessions/${t.session_id}/terminate`, { data: { force: true } })
+    await request.delete(`/api/tasks/${id}?force=true`)
+  }
+})
+
+test('R1, the review\'s list: a new card waits behind one dot at its place, the in-progress cards stay, a click and Enter land it', async ({ page, request }) => {
+  const node = await taskNode(request, 'Beds')
+  for (let i = 0; i < 3; i++) await nodeThread(request, node, 'answered')
+  for (let i = 0; i < 2; i++) await pending(request, node)
+  const box = await openPane(page, node, { inProgress: true })
+  await page.mouse.move(5, 5)
+  const open = await cardIds(page, `${box} [data-show="open"] > [data-testid="org-thread"]`)
+  const inProgress = await cardIds(page, `${box} [data-show="hidden"] > [data-testid="org-thread"]`)
+  expect(open).toHaveLength(3)
+  expect(inProgress).toHaveLength(2)
+  const before = await topsOf(page, box, [...open, ...inProgress])
+  const moved = worstMove(page, box, [...open, ...inProgress], 4_000)
+  const fresh = await nodeThread(request, node, 'answered')
+  const dot = page.locator(`${box} ${HELD_DOT}[data-ids*="${fresh}"]`)
+  await expect(dot).toHaveCount(1, { timeout: 15_000 })
+  expect(await moved).toBeLessThanOrEqual(TOLERANCE)
+  expect(await page.locator(sel(box, fresh)).count()).toBe(0)
+  // The dot adds no layout, and sits in the middle of the gap between the last open card and what
+  // follows it (the in-progress fold line), in the middle of the list's width.
+  const after = await topsOf(page, box, [...open, ...inProgress])
+  after.forEach((y, k) => expect(Math.abs(y - before[k]!)).toBeLessThanOrEqual(TOLERANCE))
+  const at = await dot.evaluate((el, { last, box }) => {
+    const r = el.getBoundingClientRect()
+    const l = document.querySelector(`[data-thread-id="${last}"]:not([data-copy])`)!.getBoundingClientRect()
+    const list = document.querySelector(`${box} [data-testid="org-thread-list"][data-show="open"]`)!.getBoundingClientRect()
+    const next = document.querySelector(`${box} [data-testid="org-threads-hidden"]`)!.getBoundingClientRect()
+    return { mid: (r.top + r.bottom) / 2, gap: (l.bottom + next.top) / 2, x: (r.left + r.right) / 2, listX: (list.left + list.right) / 2 }
+  }, { last: open.at(-1)!, box })
+  expect(Math.abs(at.mid - at.gap)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(at.x - at.listX)).toBeLessThanOrEqual(1.5)
+  await expect(dot).toHaveAttribute('aria-label', 'Show new card')
+  // The app's hover tip, the same words, on hover and on keyboard focus.
+  await dot.hover()
+  await expect(page.locator('.wn-tip')).toBeVisible()
+  await expect(page.locator('.wn-tip')).toHaveText('Show new card')
+  await page.mouse.move(5, 5)
+  await expect(page.locator('.wn-tip')).toBeHidden()
+  await still(page, box, 'r1-dot-at-place')
+  // His click lands it there: last of his open cards.
+  await dot.click()
+  await expect(page.locator(sel(box, fresh))).toHaveCount(1)
+  expect(await cardIds(page, `${box} [data-show="open"] > [data-testid="org-thread"]`)).toEqual([...open, fresh])
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+  // The next one by the keyboard: focus on the dot, Enter.
+  const next = await nodeThread(request, node, 'answered')
+  const dot2 = page.locator(`${box} ${HELD_DOT}[data-ids*="${next}"]`)
+  await expect(dot2).toHaveCount(1, { timeout: 15_000 })
+  // A key pressed first makes the focus a keyboard one (:focus-visible), as Tab to it would.
+  await page.keyboard.press('Tab')
+  await dot2.focus()
+  await expect(dot2).toBeFocused()
+  await expect(page.locator('.wn-tip')).toHaveText('Show new card')
+  await page.keyboard.press('Enter')
+  await expect(page.locator(sel(box, next))).toHaveCount(1)
+})
+
+test('R2: a new card with nothing below its place lands at once, no dot', async ({ page, request }) => {
+  const node = await taskNode(request, 'Herbs')
+  for (let i = 0; i < 3; i++) await nodeThread(request, node, 'answered')
+  const box = await openPane(page, node)
+  await page.mouse.move(5, 5)
+  const fresh = await nodeThread(request, node, 'answered')
+  await expect(page.locator(sel(box, fresh))).toHaveCount(1, { timeout: 15_000 })
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+})
+
+test('R5, two sections, a close elsewhere, a jump: what waits lands on his return; two dots; a closed one goes; a jump lands it in view', async ({ page, request }) => {
+  const node = await taskNode(request, 'Orchard rows')
+  // One open card (tall) above the in-progress lines: both places in view.
+  await nodeThread(request, node, 'answered')
+  for (let i = 0; i < 2; i++) await pending(request, node)
+  // Something below the in-progress list (the week's closed), so a card landing there pushes it.
+  const done = await nodeThread(request, node, 'answered')
+  await ackHim(request, node, done)
+  const box = await openPane(page, node, { inProgress: true })
+  await page.mouse.move(5, 5)
+  // Two sections: a new answered card (his open cards) and a new one in progress.
+  const a = await nodeThread(request, node, 'answered')
+  const b = await pending(request, node)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(2, { timeout: 15_000 })
+  await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${a}"]`)).toHaveCount(1)
+  await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${b}"]`)).toHaveCount(1)
+  // R5: his return (the window focused again) lands both.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator(sel(box, a))).toHaveCount(1)
+  await expect(page.locator(sel(box, b))).toHaveCount(1)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+  // The page shown again lands one too.
+  await toOpenEnd(page, box)
+  const c = await nodeThread(request, node, 'answered')
+  await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${c}"]`)).toHaveCount(1, { timeout: 15_000 })
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.locator(sel(box, c))).toHaveCount(1)
+  // Closed from another screen before it lands: its dot goes, it is never drawn, nothing moves.
+  await toOpenEnd(page, box)
+  const d = await nodeThread(request, node, 'answered')
+  await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${d}"]`)).toHaveCount(1, { timeout: 15_000 })
+  const shown = await cardIds(page, `${box} [data-testid="org-thread"]:not([data-copy])`)
+  const moved = worstMove(page, box, shown, 3_000)
+  await ackHim(request, node, d)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0, { timeout: 15_000 })
+  expect(await moved).toBeLessThanOrEqual(TOLERANCE)
+  expect(await page.locator(sel(box, d)).count()).toBe(0)
+  // A jump to a waiting card: his card in view (the one landed above) becomes part of it (the node files it under the new one), and his
+  // click on its "Part of" link asks the list for the waiting card: it lands and comes into view.
+  await toOpenEnd(page, box)
+  const e = await nodeThread(request, node, 'answered')
+  await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${e}"]`)).toHaveCount(1, { timeout: 15_000 })
+  await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${c}`, { branch_of: e }, node.sid)
+  const link = page.locator(`${sel(box, c)} [data-testid="org-thread-parent-link"]`)
+  await expect(link).toBeVisible({ timeout: 15_000 })
+  await link.click()
+  await expect(page.locator(sel(box, e))).toHaveCount(1)
+  await expect.poll(() => page.locator(sel(box, e)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return r.top >= v.top - 1 && r.top < v.bottom }, box)).toBe(true)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+})
+
+test('R3: at the very top, the first Needs you card arrives: nothing he sees moves, the top dot shows, its click goes to the card, the dot goes', async ({ page, request }) => {
+  for (let i = 0; i < 9; i++) await nodeThread(request, lead, 'answered')
+  const box = await openOnly(page, request)
+  await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+  await page.mouse.move(5, 5)
+  const shown = (await page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).evaluateAll((els, b) => {
+    const v = document.querySelector(b)!.getBoundingClientRect()
+    return els.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > v.top && r.top < Math.min(v.bottom, window.innerHeight) }).map((e) => (e as HTMLElement).dataset.threadId!)
+  }, box))
+  expect(shown.length).toBeGreaterThan(1)
+  const moved = worstMove(page, box, shown, 5_000)
+  const fresh = await nodeThread(request, lead, 'needs')
+  const dot = page.locator(`${box} ${TOP_DOT}`)
+  await expect(dot).toHaveCount(1, { timeout: 15_000 })
+  expect(await moved).toBeLessThanOrEqual(TOLERANCE)
+  await expect(dot).toHaveAttribute('data-ids', fresh)
+  await expect(dot).toHaveAttribute('aria-label', 'Go to new card')
+  // At the view's top edge (what the panel's header covers above it is no view), in the middle of the list's width:
+  // the dot is what shows at its own middle, and just above its top the list is covered or ends.
+  const at = await dot.evaluate((el, b) => {
+    const r = el.getBoundingClientRect()
+    const list = document.querySelector(`${b} [data-testid="org-threads"]`)!
+    const l = list.getBoundingClientRect()
+    const mid = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+    const above = document.elementFromPoint((r.left + r.right) / 2, r.top - 2)
+    return { shows: !!mid && el.contains(mid), aboveInList: !!above && list.contains(above), x: (r.left + r.right) / 2 - (l.left + l.right) / 2 }
+  }, box)
+  expect(at.shows).toBe(true)
+  expect(at.aboveInList).toBe(false)
+  expect(Math.abs(at.x)).toBeLessThanOrEqual(1.5)
+  await still(page, box, 'r3-dot-at-top')
+  await dot.hover()
+  await expect(page.locator('.wn-tip')).toHaveText('Go to new card')
+  await dot.click()
+  await expect.poll(() => page.locator(sel(box, fresh)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom }, box)).toBe(true)
+  await expect(dot).toHaveCount(0)
+  await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
+})

@@ -17,6 +17,7 @@
  */
 import { cardSpans, readCardTags } from '@open-walnut/card-tag';
 import { sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
+import { TRIAGE_MAX_MS } from '@open-walnut/thread-groups';
 
 /**
  * One of the chat's threads as its host read it (reply-thread-line.tsx HostThread is this): `was` the
@@ -144,7 +145,7 @@ export interface FiledRow { how: FiledHow; thread: ReplyThread; title: string; t
  * (a daemon that died with no turn end, a switch turned off with the mark still on) no longer hides
  * the line, nor does a just-filed thread the list does not hold yet once the message is this old.
  */
-export const FOR_NOW_MAX_MS = 30 * 60_000;
+export const FOR_NOW_MAX_MS = TRIAGE_MAX_MS;
 
 const within = (at: string | undefined, now: number): boolean => {
   const t = Date.parse(at ?? '');

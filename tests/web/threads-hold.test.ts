@@ -31,14 +31,15 @@ describe('the held order of a Threads list', () => {
 
   it('every list OrgThreads draws of open threads goes through the hold', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
-    expect(src).toContain('const hold = useThreadsHold(rootRef, open, groups)')
+    // With threads_feed_stable the same hold keeps the list still its one way (useThreadsHold's `feedOf`).
+    expect(src).toContain('const hold = useThreadsHold(rootRef, open, groups, stable ? {')
     // The pointer and the focus both reach the hold: the root spreads every handler.
     expect(src).toContain('onClick={onEntityClick} {...hold.handlers}>')
     expect(src).toMatch(/groups=\{hold\.groups\}/)
     // The open list is drawn from the held order: the flat layout (OrgThreadsFlat.tsx) is handed it.
     expect(src).toMatch(/<OrgThreadsFlat [^\n]*open=\{hold\.open\}/)
     const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsFlat.tsx`, 'utf8')
-    expect(flat).toMatch(/\{open\.map\(\(t\) => card\(t\)\)\}/)
+    expect(flat).toMatch(/\{feedItems\(open, feed, \(t\) => card\(t\)\)\}/)
     // The open list and the groups are never drawn from the unheld arrays.
     expect(src).not.toMatch(/\{open\.map\(\(t\) => card\(t\)\)\}/)
     expect(src).not.toMatch(/open=\{open\}/)
@@ -363,7 +364,7 @@ describe('the hold-still matrix covers everything that can stand above a card', 
 
   it('the Threads list tells the anchor which card he reads, and that a card drawn again under its thread id is the same card', () => {
     const src = fs.readFileSync(`${root}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current))")
+    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable)")
     // Both forms of a card (open, and folded to its line by its ×) carry the key.
     const fold = fs.readFileSync(`${root}/web/src/components/org/thread-fold.tsx`, 'utf8')
     expect(fold).toContain('data-thread-id={t.id}')

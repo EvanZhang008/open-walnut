@@ -16,6 +16,7 @@
 import type { TaskLine, LineState } from '../task-lines.js';
 import type { UserStatus } from '../user-status.js';
 import type { OrgThread, ThreadState } from './threads-model.js';
+import type { ThreadGroup } from './thread-groups.js';
 
 /** The thread id a line reads under: never a stored thread's id (those are th-...). */
 export const LINE_THREAD_PREFIX = 'line:';
@@ -26,7 +27,22 @@ const STATE_OF: Record<LineState, ThreadState> = { needs: 'needs', working: 'wor
 /** A line as a thread, with the line itself beside it (`line`) for the client to answer through. */
 export type LineThread = OrgThread & { line: TaskLine };
 
-export function lineThreads(status: UserStatus | undefined, at: string): LineThread[] {
+/** The group each line state's thread is drawn in (thread-groups.ts: his own listed thread of that state). */
+const GROUP_OF: Record<LineState, ThreadGroup> = { needs: 'needs', working: 'working', read: 'read', waiting: 'waiting' };
+
+/**
+ * When a line came in its state, its line thread's `entered` time (threads_feed_stable): the time
+ * stored with it (task-lines.ts withLineSince); a line stored before that has none and reads as
+ * the oldest (a fixed time, the same on every read and host) until its status is derived again.
+ */
+export const LINE_SINCE_UNKNOWN = '2000-01-01T00:00:00.000Z';
+export const lineSinceOf = (line: TaskLine): string => line.since ?? LINE_SINCE_UNKNOWN;
+
+/**
+ * `since`: when a line came (lineSinceOf), its thread's `entered` (threads_feed_stable: each line by
+ * its own time, never the status's shared check time); left out, none is given.
+ */
+export function lineThreads(status: UserStatus | undefined, at: string, since?: (line: TaskLine) => string): LineThread[] {
   // A status that is its own stored thread's (source thread: "Answer the thread X") is that thread,
   // already in the same list: its fallback line is no second one.
   const lines = (status?.lines ?? []).filter((l) => !(status?.source === 'thread' && l.id.startsWith('status:')));
@@ -40,6 +56,7 @@ export function lineThreads(status: UserStatus | undefined, at: string): LineThr
     opener: { text: line.what, at, from: 'node', ...(line.item ? { ref: line.item } : {}), by: 'agent' },
     createdAt: at,
     updatedAt: at,
+    ...(since ? { entered: { group: GROUP_OF[line.state], at: since(line) } } : {}),
     line,
   }));
 }

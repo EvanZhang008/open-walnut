@@ -24,6 +24,7 @@ import { oneMatterNow, setCardCheck, setOneMatter } from '../org/thread-one-matt
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
 import { setSettle, settleNow } from '../org/thread-settle.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
+import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
@@ -50,6 +51,7 @@ async function readSwitches(): Promise<void> {
     // and every replica told sessions the Threads rules had changed, and back, 21 times in a night).
     setSettle(experimentalEnabled(flags, 'threads_close_settled'))
     setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'))
+    setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'))
     // Threads under a parent: its one sentence (thread-rules.ts THREADS_BRANCH_RULE).
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }

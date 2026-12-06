@@ -11,6 +11,9 @@
  */
 import type { TurnOwn } from './thread-answer-write.js';
 import { latestFollowsState } from './thread-latest-write.js';
+import { stampEntered, type EntryInputs } from './thread-entered.js';
+import { entryInputsFor } from './thread-group-fields.js';
+import { feedStableNow } from './thread-feed-switch.js';
 import { oneCardOn } from './one-card.js';
 import { updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, readJsonFileShaped } from '../../utils/json-kept.js';
@@ -219,6 +222,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   pointerThreads.delete(taskId);
   let out: R | undefined;
   let entered: OrgThread[] = [];
+  // threads_feed_stable: the read's group inputs, so the stamp and every read agree (thread-entered.ts).
+  // Read once before the write's step: the step may run again, with the same inputs.
+  const feed = feedStableNow();
+  const entryInputs = feed ? await entryInputsFor(taskId) : {};
   // threads_join_later: a refused join kept, and the joins whose decision this write ended made in it,
   // each run of `step` (the database may run it again) saying what it did in `later`. Off: `mutate` as given.
   const later: JoinsLater = { due: null, refused: null };
@@ -250,7 +257,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts).
     const file = replyTagNow() ? keepThreadDecisions(cur, res.file) : res.file;
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
-    return back(threadsPopUpNow() ? stampAskIds(cur, file) : file);
+    // Each thread this write moved to another group says since when (thread-entered.ts: his lists' order).
+    // Off: no stamp (the write costs what it did before the experiment); a stamp left from a time it
+    // was on is read against the group then (thread-entered.ts entryAt: a move with no write).
+    const asked = threadsPopUpNow() ? stampAskIds(cur, file) : file;
+    return back(feed ? enteredStamped(cur, asked, entryInputs) : asked);
   };
   const file = threadsFile(taskId);
   // false: the experiment went off before the database write began, so the file takes it.
@@ -283,6 +294,16 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   }
   if (later.refused) throw new ThreadError(later.refused.err.code, later.refused.err.status, later.refused.words);
   return out as R;
+}
+
+/** stampEntered, never failing the write it rides on: on a throw the file goes as it is, its order read as before. */
+function enteredStamped(cur: ThreadsFile, file: ThreadsFile, inputs: EntryInputs): ThreadsFile {
+  try {
+    return stampEntered(cur, file, Date.now(), inputs);
+  } catch (err) {
+    log.task.warn('thread entry times not stamped', { taskId: file.taskId, error: err instanceof Error ? err.message : String(err) });
+    return file;
+  }
 }
 
 /** One info row per join made and per join given up, and the change event of each join, once the write is down. */

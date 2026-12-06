@@ -1,0 +1,221 @@
+/**
+ * Where a card coming into a Threads list lands, so nothing he sees moves (experiment
+ * threads_feed_stable). One rule for every list, the groups and the plain list beside a task's chat:
+ * each list is a section (a group, or the plain list's open cards, in progress, snoozed, closed) and a
+ * card enters a section last (core/org/thread-groups.ts inEntryOrder), at a place: after the card
+ * drawn before it, before the one drawn after it, or where its section starts.
+ *
+ *  - R1, the place is in the view with something he sees below it: the card waits, and ONE plain red
+ *    dot sits at that place (FeedDots.tsx: a button, out of the layout); his click or Enter on it, or
+ *    the place leaving the view, lands it there.
+ *  - R2, in the view with nothing below it: it lands at once (it pushes nothing).
+ *  - R3, above the view, or before every row he sees: it lands at once and the scroll keeper holds the
+ *    screen (useScrollAnchor, at the very top too); a card for him (serverShows) not seen since gets
+ *    ONE dot at the top edge of the list, whose click scrolls to it; once the card was in view it goes.
+ *  - R4, below the view: it lands at once, no mark.
+ *  - R5, the page shown again or the window focused again: every waiting card lands (he was away).
+ * Nothing waits on the first draw, in a section he just opened, or in a folded one.
+ *
+ * Measured each render for the cards new to their section (the page as the last commit laid it out)
+ * and, while one waits or a top dot shows, on his scroll and resizes once a frame, each waiting card at
+ * its own place; the list draws again only when the set of waiting cards changes.
+ *
+ * `waitingIn` below is the one place where the list decides what of the server's rows it draws now. A
+ * later hold of a card's own growth (its new box waiting behind the card's dot until he clicks) is
+ * decided there too, per card.
+ */
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import type { OrgThread } from '@/api/org-threads';
+import { coveredTop, scrollBoxOf } from '@/utils/open-at-newest';
+
+/** The view's top and bottom on the page: the scroll box clipped to the window. */
+export interface ViewSpan { top: number; bottom: number }
+
+export type Landing = 'wait' | 'above' | 'below' | 'now';
+
+/**
+ * Where a card whose place is at `y` lands (null: nothing to measure, it lands). `rowAbove`: a row
+ * he sees ends at or above the place; `contentEnd`: where the list's rows end. Pure.
+ */
+export function landingOf(y: number | null, view: ViewSpan, rowAbove: boolean, contentEnd: number): Landing {
+  if (y === null) return 'now';
+  if (y >= view.bottom - 1) return 'below';
+  if (y <= view.top + 1 || !rowAbove) return 'above';
+  return contentEnd > y + 2 ? 'wait' : 'now';
+}
+
+/** The sections a list draws, in its order, and how each finds where it starts on the page (an empty one has no card to measure by). */
+export interface FeedSections {
+  lists: Readonly<Record<string, readonly OrgThread[]>>;
+  /** The sections whose cards are drawn (open). */
+  open: ReadonlySet<string>;
+  /** Where section `key` starts (its group, its fold line), or null while it is not drawn. */
+  startOf: (root: HTMLElement, key: string) => Element | null;
+}
+
+/** A card's place: between the drawn card before it and the one after it (either may be missing). */
+export interface Place { section: string; after: string | null; before: string | null }
+
+const CARD = (id: string) => `[data-testid="org-thread"][data-thread-id="${CSS.escape(id)}"]:not([data-copy])`;
+/** The rows he reads by: a card, a group's head, a fold line. */
+const ROWS = '[data-testid="org-thread"]:not([data-copy]), [data-testid="org-thread-group-head"], .org-threads-closed-toggle';
+const boxOf = (el: Element | null) => (el && el.getClientRects().length ? el.getBoundingClientRect() : null);
+
+/** The part of the page he sees of the list: its scroll box, less a header drawn over its top, within the window. */
+export function viewOf(root: HTMLElement): ViewSpan {
+  const box = scrollBoxOf(root);
+  const r = box?.getBoundingClientRect();
+  return { top: Math.max((r?.top ?? 0) + (box ? coveredTop(box) : 0), 0), bottom: Math.min(r?.bottom ?? window.innerHeight, window.innerHeight) };
+}
+
+/** Where on the page a card at `place` lands; with no drawn neighbour, where its section (or the next drawn one) starts. */
+export function placeY(root: HTMLElement, place: Place, sections: FeedSections): number | null {
+  const after = place.after ? boxOf(root.querySelector(CARD(place.after))) : null;
+  const before = place.before ? boxOf(root.querySelector(CARD(place.before))) : null;
+  if (after && before) return (after.bottom + before.top) / 2;
+  if (after) return after.bottom + 3;
+  if (before) return before.top - 3;
+  const keys = Object.keys(sections.lists);
+  for (let i = keys.indexOf(place.section); i >= 0 && i < keys.length; i++) {
+    const start = boxOf(sections.startOf(root, keys[i]!));
+    if (start) return i === keys.indexOf(place.section) ? start.bottom : start.top - 4;
+  }
+  return null;
+}
+
+/** The place of `id` in its section: the nearest drawn cards before and after it. */
+function placeIn(list: readonly OrgThread[], drawn: ReadonlySet<string>, section: string, id: string): Place {
+  const i = list.findIndex((t) => t.id === id);
+  let after: string | null = null;
+  let before: string | null = null;
+  for (let k = i - 1; k >= 0 && !after; k--) if (drawn.has(list[k]!.id)) after = list[k]!.id;
+  for (let k = i + 1; k < list.length && !before; k++) if (drawn.has(list[k]!.id)) before = list[k]!.id;
+  return { section, after, before };
+}
+
+/** How a card at `y` lands on the page as it is now (landingOf, read from the root). */
+function landingAt(root: HTMLElement, y: number | null, view: ViewSpan): Landing {
+  if (y === null) return 'now';
+  let rowAbove = false;
+  for (const el of root.querySelectorAll(ROWS)) {
+    const r = boxOf(el);
+    if (r && r.bottom > view.top + 1 && r.bottom <= y + 1) { rowAbove = true; break; }
+  }
+  let end = -Infinity;
+  for (const el of Array.from(root.children)) {
+    if (el.hasAttribute('data-feed-layer')) continue;
+    const r = boxOf(el);
+    if (r && r.height > 0) end = Math.max(end, r.bottom);
+  }
+  return landingOf(y, view, rowAbove, end);
+}
+
+export interface Decided { waiting: Map<string, Place>; landed: Map<string, Landing> }
+
+/**
+ * Of `sections`, the cards new to an open section the last commit drew (`drawn`) and how each lands
+ * now; `free`: cards he landed himself (a dot, a jump to it, his return). Pure but for the page.
+ */
+export function waitingIn(root: HTMLElement | null, sections: FeedSections, drawn: ReadonlyMap<string, ReadonlySet<string>> | null, free: ReadonlySet<string>): Decided {
+  const out: Decided = { waiting: new Map(), landed: new Map() };
+  if (!root || !drawn) return out;
+  const view = viewOf(root);
+  for (const [key, list] of Object.entries(sections.lists)) {
+    const before = drawn.get(key);
+    if (!before || !sections.open.has(key)) continue;
+    const kept = new Set([...before].filter((id) => list.some((t) => t.id === id)));
+    for (const t of list) {
+      if (before.has(t.id)) continue;
+      const place = placeIn(list, kept, key, t.id);
+      const how = free.has(t.id) ? 'now' : landingAt(root, placeY(root, place, sections), view);
+      if (how === 'wait') out.waiting.set(t.id, place); else out.landed.set(t.id, how);
+    }
+  }
+  return out;
+}
+
+/** One dot for each place where cards wait. */
+export interface FeedDot { key: string; ids: string[]; place: Place }
+
+export interface FeedHold {
+  /** The cards not drawn yet. */
+  waiting: ReadonlySet<string>;
+  dots: FeedDot[];
+  /** A card for him that landed above the view, not seen since: the top dot scrolls to it. */
+  above: string | null;
+  /** Draw these cards now (a dot's click, a jump to one of them). */
+  land: (ids: readonly string[]) => void;
+  /** He saw the card the top dot named (its click scrolled to it). */
+  seen: (id: string) => void;
+}
+
+const sig = (m: ReadonlyMap<string, Place>) => [...m.keys()].sort().join(',');
+
+export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>, sections: FeedSections | null, forHim: (t: OrgThread) => boolean): FeedHold {
+  // What the last commit drew in each open section (null before the first: nothing waits then).
+  const drawnRef = useRef<Map<string, Set<string>> | null>(null);
+  const [free, setFree] = useState<ReadonlySet<string>>(() => new Set());
+  const [unseen, setUnseen] = useState<readonly string[]>([]);
+  const [, setLook] = useState(0);
+  // Read in render: the page as the last commit laid it out is where a new card would land.
+  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, free) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
+  const waitSig = sig(decided.waiting);
+  const latest = useRef({ sections, decided, waitSig });
+  latest.current = { sections, decided, waitSig };
+  useLayoutEffect(() => {
+    if (!on || !sections) { drawnRef.current = null; return; }
+    const next = new Map<string, Set<string>>();
+    for (const [key, list] of Object.entries(sections.lists)) if (sections.open.has(key)) next.set(key, new Set(list.filter((t) => !decided.waiting.has(t.id)).map((t) => t.id)));
+    drawnRef.current = next;
+    // R3: a card for him that landed above the view is marked until he has seen it.
+    const all = Object.values(sections.lists).flat();
+    const marked = [...decided.landed].filter(([id, how]) => how === 'above' && all.some((t) => t.id === id && forHim(t))).map(([id]) => id);
+    if (marked.length) setUnseen((u) => [...u.filter((x) => !marked.includes(x)), ...marked]);
+    if (free.size && [...free].some((id) => !decided.waiting.has(id))) setFree((f) => new Set([...f].filter((id) => decided.waiting.has(id))));
+  });
+  // A marked card that left the list is no mark.
+  const present = unseen.filter((id) => !!sections && Object.values(sections.lists).some((l) => l.some((t) => t.id === id)));
+  const land = useLeanCallback((ids: readonly string[]) => setFree((f) => new Set([...f, ...ids])), []);
+  const seen = useLeanCallback((id: string) => setUnseen((u) => u.filter((x) => x !== id)), []);
+  // R5: his return lands every waiting card.
+  useEffect(() => {
+    if (!on) return;
+    const back = () => { if (document.visibilityState === 'visible') land([...latest.current.decided.waiting.keys()]); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, [on, land]);
+  // His scroll or a resize, once a frame while a card waits or a top dot shows: each waiting card at
+  // its own place, drawn anew only when the set of waiting cards changes; a marked card whose head is
+  // in view is seen (only its foot showing under the top edge is not).
+  const watching = decided.waiting.size > 0 || present.length > 0;
+  useEffect(() => {
+    const root = rootRef.current;
+    const box = watching && root ? scrollBoxOf(root) : null;
+    if (!root || !box) return;
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      const { sections: s, waitSig: was } = latest.current;
+      if (!s) return;
+      if (sig(waitingIn(root, s, drawnRef.current, new Set()).waiting) !== was) setLook((n) => n + 1);
+      const view = viewOf(root);
+      setUnseen((u) => {
+        const left = u.filter((id) => { const r = boxOf(root.querySelector(CARD(id))); return !(r && r.top >= view.top - 1 && r.top < view.bottom - 1); });
+        return left.length === u.length ? u : left;
+      });
+    };
+    const ask = () => { if (!frame) frame = requestAnimationFrame(look); };
+    box.addEventListener('scroll', ask, { passive: true });
+    window.addEventListener('resize', ask);
+    return () => { cancelAnimationFrame(frame); box.removeEventListener('scroll', ask); window.removeEventListener('resize', ask); };
+  }, [watching, rootRef]);
+  const dots = new Map<string, FeedDot>();
+  for (const [id, place] of decided.waiting) {
+    const key = `${place.section}|${place.after ?? ''}|${place.before ?? ''}`;
+    const d = dots.get(key);
+    if (d) d.ids.push(id); else dots.set(key, { key, ids: [id], place });
+  }
+  return { waiting: new Set(decided.waiting.keys()), dots: [...dots.values()], above: present[0] ?? null, land, seen };
+}

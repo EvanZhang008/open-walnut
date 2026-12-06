@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost } from './client';
 import type { ImageRef } from './image-upload';
-import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf } from '@open-walnut/thread-groups';
+import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
 export type OrgThreadState = 'new' | 'working' | 'needs' | 'answered' | 'pending';
@@ -110,6 +110,8 @@ export interface OrgThread {
   snoozed?: { until: string; at: string; by: string };
   /** On his Watching list, whatever its state, and in its own group too (core/org/thread-view.ts watchingOf). */
   watched?: { at: string; by: string };
+  /** When it entered its group, stamped by the server (core/org/thread-entered.ts): the order of a group with threads_feed_stable on. */
+  entered?: { group: ThreadGroup; at: string };
   /** Walnut woke the node about this thread's overdue stretch (core/org/thread-recheck.ts). */
   recheck?: { since: string; at: string; why?: string; pending?: boolean };
   /** The node named the task that already asks him this decision (core/org/threads-model.ts ThreadAskOwner). */

@@ -95,6 +95,7 @@ import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
+import type { ThreadEnteredFields } from './thread-entered.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
 export { answerShareable, personsReply } from './thread-answer-facts.js';
@@ -405,7 +406,7 @@ export interface ThreadWatched {
 /** Why a thread his message opened is another subject than the threads it could have joined. */
 export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
 
-export interface OrgThread extends ReplyCardThreadFields {
+export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields {
   id: string;
   /** A few words. Walnut's first line of the first message until the node writes one. */
   title: string;

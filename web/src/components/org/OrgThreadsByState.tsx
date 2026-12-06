@@ -32,6 +32,8 @@ import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGr
 import { MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { GroupCount, ThreadGroupHead } from './ThreadGroupHead';
 import { FOLD_ORDER } from './thread-group-folds';
+import { feedItems } from './FeedDots';
+import type { FeedHold } from './useFeedHold';
 import { EmptyState } from '@/components/common/EmptyState';
 
 /** What an empty threads list says it is for (both list layouts). */
@@ -124,7 +126,7 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, card, name, owner, onShowThread, epoch = 0, watching, triage }: {
+export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage }: {
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The groups whose cards are drawn: Needs you and Done always, a folded one he opened (useThreadListFolds.ts). */
   shown: ReadonlySet<ThreadGroup>;
@@ -133,6 +135,8 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
   /** Something in a group is for him (thread-group-folds.ts groupHasNews): its folded head's dot. */
   newsOf?: (g: ThreadGroup, list: readonly OrgThread[]) => boolean;
   onOpen: (g: ThreadGroup, open: boolean) => void;
+  /** threads_feed_stable: the cards that wait at their places behind a dot (useFeedHold.ts), still counted on their heads. */
+  feed?: FeedHold | null;
   card: (t: OrgThread) => ReactNode;
   name: string;
   /** The node's own task: the empty view's New topic picks it. */
@@ -183,9 +187,9 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
     const folds = foldsOn || FOLDED_GROUPS.includes(g);
     const open = shown.has(g);
     const notes = open ? moves.filter((m) => m.from === g) : [];
-    if (!list.length && !notes.length) return null;
+    if (!list.some((t) => !feed?.waiting.has(t.id)) && !notes.length) return null;
     // Each line stands where its card stood, among the cards still there.
-    const items: ReactNode[] = open ? list.map((t) => card(t)) : [];
+    const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];
     for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
     return (

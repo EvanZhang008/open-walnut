@@ -25,10 +25,13 @@ describe('a card from below whose reply is on its way', () => {
   })
 
   it('the plain list draws its cards for him from forHimInList, and counts its chips by them', () => {
+    // The lists are made in useThreadLists.ts (in either order: newest change first, or by entry); OrgThreads.tsx draws them.
+    const lists = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadLists.ts`, 'utf8')
+    expect(lists).toContain('const forHim = forHimInList(listed, at);')
+    expect(lists).toContain('open: order(forHim, { needsFirst }),')
+    expect(lists).toContain('const shownSet = new Set(forHim);')
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
-    expect(src).toContain('const forHim = forHimInList(listed, at);')
-    expect(src).toContain('open: orderedForHim(forHim, { needsFirst }),')
-    expect(src).toContain('const shownSet = new Set(forHim);')
+    expect(src).toContain('useThreadLists(all, now, needsFirst, stable, tick)')
     expect(src).toContain('useThreadOrigin(foldNode, all, forHimIds)')
   })
 })

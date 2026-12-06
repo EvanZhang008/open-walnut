@@ -22,6 +22,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
+import { coveredTop } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 
@@ -65,23 +66,45 @@ function firstReaching(list: Element[], edge: number, from: number): number {
 }
 
 /**
+ * `i`, or when its row is cut by the top edge (or sits under a header drawn over it, coveredTop), the
+ * next row outside it whose top is in view.
+ */
+function firstWhole(box: HTMLElement, list: Element[], i: number, edge: number, height: number): number {
+  const row = list[i]!;
+  const cover = coveredTop(box);
+  edge += cover;
+  height -= cover;
+  if (row.getBoundingClientRect().top - edge >= -0.5) return i;
+  for (let j = i + 1; j < list.length; j++) {
+    const next = list[j]!;
+    if (row.contains(next) || !hasBox(next)) continue;
+    const top = next.getBoundingClientRect().top - edge;
+    return top >= 0 && top < height ? j : i;
+  }
+  return i;
+}
+
+/**
  * The first row (in document order) that is at least partly in view, then the first row inside it
  * that is too, down to the innermost. A row cut by the top edge therefore holds its OWN line rather
  * than the row below it: what opens inside it (a smart row's accounts, below its line) opens in view
  * and nothing scrolls, where anchoring on the next row down would scroll the opened rows out of view.
  */
-function pickAnchor(box: HTMLElement, rows: string, hint: Element | null, reading: Element | null): Anchor | null {
+function pickAnchor(box: HTMLElement, rows: string, hint: Element | null, reading: Element | null, still = false): Anchor | null {
   const read = reading ? readAnchor(box, rows, reading) : null;
   if (read) return read;
-  if (box.scrollTop <= 0) return null;
+  if (box.scrollTop <= 0 && !still) return null;
   const edge = box.getBoundingClientRect().top;
   const height = box.clientHeight;
   let found: { el: Element; top: number; prev: Element | null; next: Element | null } | null = null;
   let scope: Element = box;
   for (;;) {
     const list = Array.from(scope.querySelectorAll(rows));
-    const i = firstReaching(list, edge, scope === box && hint ? Math.max(0, list.indexOf(hint)) : 0);
+    let i = firstReaching(list, edge, scope === box && hint ? Math.max(0, list.indexOf(hint)) : 0);
     if (i < 0) break;
+    // `still`: a row cut by the top edge is no row he sees whole; the next one starting in view is held,
+    // so a card landed above that is cut at the edge never moves the cards below it as it settles.
+    if (still && scope === box) i = firstWhole(box, list, i, edge, height);
     const top = list[i].getBoundingClientRect().top - edge;
     if (top >= height) break;
     found = { el: list[i], top, prev: list[i - 1] ?? null, next: list[i + 1] ?? null };
@@ -183,8 +206,12 @@ interface Attached {
  * scroll themselves (releaseScrollTop). Should that row itself leave its place (a card he answers
  * goes to another group), the row drawn right before it, else right after it, holds the place
  * (heldPlace) until they move or scroll. A box with no `reading` is held exactly as before.
+ * `still` (a Threads list with threads_feed_stable on): the top of the view is held at the very top
+ * too, so what lands above the first row shows only once scrolled to, and leaving never goes back
+ * to the very top; with no row being read, the row held is the first whose top is in view, not one
+ * cut by the top edge (firstWhole).
  */
-export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean): void {
+export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false): void {
   const anchor = useRef<Anchor | null>(null);
   const attached = useRef<Attached | null>(null);
   const rowsRef = useRef(rows);
@@ -199,6 +226,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // at the top is made only then. Without it, as before: the row being read is where he is.
   const onRowRef = useRef(onRow);
   onRowRef.current = onRow;
+  const stillRef = useRef(still);
+  stillRef.current = still;
   const standsDown = (box: HTMLElement) => pausedRef.current || box.hasAttribute(SCROLL_HELD_ATTR);
   // The room kept at the top and at the bottom for the row being read (edgeRoom). Only a box with
   // `reading` ever makes any: every other box keeps its layout.
@@ -239,7 +268,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const presence = (box: HTMLElement, at: boolean) => {
     if (at && !session.current) session.current = { fromTop: box.scrollTop <= 0 && room.top.px === 0, scrolled: false };
     if (at || !session.current || box.hasAttribute(SCROLL_STAY_ATTR)) return;
-    const to = releaseScrollTop(session.current, room.top.px, box.scrollTop);
+    const to = releaseScrollTop(stillRef.current ? { ...session.current, fromTop: false } : session.current, room.top.px, box.scrollTop);
     session.current = null;
     const was = rowsTop(box);
     room.top.set(box, 0);
@@ -257,7 +286,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     if (standsDown(box)) return null;
     const reading = readingRef.current?.() ?? null;
     if (readingRef.current) presence(box, reading !== null);
-    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading));
+    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current));
   };
   // The row kept as held, measured again: the row he reads, or a neighbour holding the place of a row
   // that left it (`stand`, the row being read or the top of the view while he is away: `read`).

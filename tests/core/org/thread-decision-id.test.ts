@@ -59,7 +59,8 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       const older = [thread('th-c0b1d001', { state: 'needs', ask: ASK }), thread('th-c0b1d002', { state: 'needs', ask: 'Lid or no lid for the bin?', askId: 'ak-0123456789' })]
       await put(`${node}-old`, older)
       const back = (await store.readThreads(`${node}-old`)).threads
-      expect(back).toEqual(older)
+      // Every write stamps when each thread entered its group (thread-entered.ts); the rest reads as written.
+      expect(back.map(({ entered: _entered, ...t }) => t)).toEqual(older)
       setReplyTag(true)
       expect(threadDecisionsOf({ threads_on: true }, back).map((d) => [d.thread, d.id])).toEqual([['th-c0b1d001', undefined], ['th-c0b1d002', undefined]])
       // Its words alone then: the same question finds it, an id of another decision does not change that.

@@ -738,6 +738,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_feed_stable',
+    name: 'Threads lists keep still, new cards go last',
+    summary: 'A card keeps its place in its group and a new one goes last; one that would push what you see waits at a dot.',
+    description: 'Inside each group of a Threads list a card keeps its place: a card that enters the group (a new thread, or one whose state moved it there) goes last, and new words or a new answer on a card never move it. The server keeps when each card entered its group on each list (a card of a task below too), and an update to the card never changes it, so the order is the same after a reload, after a restart and on every screen. Whatever changes above them, the cards you see stay where they are on screen, wherever your pointer is, at the very top of the list too, after a reconnect and on a touch screen; your own scroll is never held back. A card that would land among the cards you see waits behind a small red dot at its place, in the middle of the list; click the dot or press Enter on it to show it there. It also lands when its place scrolls out of view or you come back to the window. A new card for you that lands above what you see puts a red dot at the top edge of the list, which takes you to it. A card being written is no longer lifted to the top. "Every experiment on" does not turn this on: it changes the order of every Threads list, judged alone, so it keeps its own switch. Off: the newest change first, and the list holds still only while your pointer or focus is on it, as before.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'person_line_backgrounds_tool',
     name: 'Your message is read while a long step runs',
     summary: 'A command or helper agent a session waits on goes on in the background, so your message is read in seconds.',

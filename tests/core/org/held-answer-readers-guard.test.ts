@@ -112,6 +112,7 @@ const NOT_OWED: Record<string, string> = {
   'web/src/components/org/ack-stay.ts > boxNews': 'compares a greyed box\'s stored answer at his press and now, for news on that box: holding words that changed are news on it too',
   'web/src/components/org/thread-card-boxes-model.ts > historyOf': 'whether an answer there already says the earlier note: holding words that say it say it too',
   'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',
+  'src/core/org/thread-groups.ts > awaitsPlacing': 'the node said something since: the thread is no longer pending triage (its entry into its group)',
 }
 
 describe('every reader of a message\'s answer in the thread code asks the held fact or says why it need not', () => {
