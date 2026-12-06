@@ -34,6 +34,7 @@ import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP
 import { answerOf, dialOverStream, requestOverStream, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
 import type { HostChannelBatch, HostChannelBatchResult } from '../session-tracker.js'
 import { noteFrameParsed } from '../../providers/line-parse-count.js'
+import { noteWireText } from '../observability/wire-text.js'
 import { oneDaemonNow } from './revoked-hosts.js'
 
 export { HostRequestNotSent, requestNotSent, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
@@ -267,6 +268,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       let frame: unknown
       noteFrameParsed('channel')
       try { frame = JSON.parse(text) } catch { return }
+      noteWireText('channel-in', `${hostKey} ${(frame as { op?: unknown } | null)?.op ?? 'frame'}`, text.length)
       if (!isChannelFrame(frame)) return
       if (frame.op === 'hello') {
         s.attempt = 0

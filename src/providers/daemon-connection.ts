@@ -189,6 +189,7 @@ import type { ServiceRole } from '../binary/service-mode.js'
 import { noteLauncherRollback } from '../core/hosts/host-launcher.js'
 import { isMachineId } from './machine-id-core.js'
 import { noteFrameParsed } from './line-parse-count.js'
+import { noteWireText } from '../core/observability/wire-text.js'
 import { cliHostOf } from '../core/sessions/session-row-owner.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 
@@ -3876,8 +3877,9 @@ export class DaemonConnection {
       if (!this.ownBulkSocket(sentOn)) {
         this.mainSentByCmd.set(cmd, (this.mainSentByCmd.get(cmd) ?? 0) + message.length)
         this.noteLinkSent(message.length)
+        noteWireText('daemon-out', `${this.hostKey} ${cmd}`, message.length)
         entry.backlogMark = this.backlogs.of(sentOn).hand(message.length)
-      }
+      } else noteWireText('daemon-out', `${this.hostKey} bulk ${cmd}`, message.length)
       if (ownBulk) this.bulkOwnWritten += wireBytes
       if (!isInProcessDaemonSocket(sentOn)) { sentOn.send(message); return }
       // A daemon in this process answers most commands by function: the reply is the call's result,
@@ -4892,6 +4894,7 @@ export class DaemonConnection {
           const message = JSON.stringify(frame)
           assertFrameFits(message, 'a stream frame', this.hostKey)
           this.mainSentByCmd.set('stream', (this.mainSentByCmd.get('stream') ?? 0) + message.length)
+          noteWireText('daemon-out', `${this.hostKey} stream`, message.length)
           this.noteLinkSent(message.length)
           this.backlogs.of(ws).hand(message.length)
           ws.send(message)
@@ -9134,7 +9137,14 @@ export class DaemonConnection {
     let msg: Record<string, unknown>
     noteFrameParsed('daemon')
     try { msg = JSON.parse(raw) } catch { this._lastFrameAt = Date.now(); return }
+    noteWireText('daemon-in', `${this.hostKey} ${this.inboundLabel(msg)}`, raw.length)
     return this.handleFrame(msg)
+  }
+
+  /** What a frame from the daemon is, for the wire meter: the command a reply answers, else its event. */
+  private inboundLabel(msg: Record<string, unknown>): string {
+    if (typeof msg.id === 'number') return `reply:${this.pendingCommands.get(msg.id)?.cmd ?? '?'}`
+    return typeof msg.ev === 'string' ? msg.ev : 'frame'
   }
 
   /** One frame from the daemon: a reply, a stream frame, or an event to fan out. */
@@ -9478,7 +9488,9 @@ export class DaemonConnection {
     // voice input / cloud session creation.
     ws.on('message', (data) => {
       let msg: Record<string, unknown>
-      try { msg = JSON.parse(typeof data === 'string' ? data : data.toString()) } catch { return }
+      const raw = typeof data === 'string' ? data : data.toString()
+      try { msg = JSON.parse(raw) } catch { return }
+      noteWireText('daemon-in', `${this.hostKey} bulk ${this.inboundLabel(msg)}`, raw.length)
       if (this.resolveCommandFrame(msg)) return
       // A leader switch's stop: none of the events below writes leader data here any more, as in handleFrame
       // (lib/leader-clocks.ts). The daemon keeps what it sent unacked for the next leader.

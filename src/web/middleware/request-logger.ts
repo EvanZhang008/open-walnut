@@ -42,6 +42,7 @@ import { createRecoveryTransitionTracker } from '../../core/notifications/recove
 import { isHandledFailure, isRepeatAnswer, isRepeatJudged } from './handled-failure.js'
 import { noteRouteAnswered, noteRouteAway, routeAwayCounted } from './away-repeat.js'
 import { registerBurstContext } from '../../core/observability/memory-ledger.js'
+import { noteWireText } from '../../core/observability/wire-text.js'
 import { isLongPoll } from '../../core/usage-watch/normalize.js'
 import { recordRequestUse } from '../../core/usage-watch/request-record.js'
 import { watchStream } from './stream-answer.js'
@@ -348,6 +349,13 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // that left before it is a hang-up, as one that left before any answer of an ordinary request.
       const noPiece = stream === 'answer' && firstPieceMs === null
       recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { waits: stream === 'feed' || isLongPoll(url) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) })
+    }
+    // The body for the wire meter (core/observability/wire-text.ts): its content-length, else (a
+    // compressed answer) what the socket wrote, which undercounts the text by the compression. A feed's
+    // lifetime of events is not one body.
+    if (stream !== 'feed') {
+      const bodyBytes = Number(res.getHeader('content-length')) || Math.max(0, (req.socket?.bytesWritten ?? 0) - wroteBefore)
+      if (bodyBytes > 0) noteWireText('http-out', `${method} ${routeGroup}`, bodyBytes)
     }
     // A feed's lifetime has its own series; a streamed answer's latency is its first piece.
     observe(stream === 'feed' ? 'http.sse' : 'http.request', stream === 'answer' ? (firstPieceMs ?? duration) : duration, {
