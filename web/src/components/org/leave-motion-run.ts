@@ -13,7 +13,7 @@ import { PLACED_ATTR, forgetDrift, takeFraction, writeScroll } from './leave-scr
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
 import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf } from './ack-box';
-import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, unstayBox, stopSlide, type Removed } from './leave-motion-parts';
+import { COPY_ROWS, COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, unstayBox, stopSlide, type Removed } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -268,8 +268,23 @@ export function leftFlow(g: Ghost): void {
   (g.wrap ?? g.el).dispatchEvent(new Event(LEFT_FLOW_EVENT));
 }
 
-/** A copy of a card or of an answer on its way out (markLeaving), never a keeper of a part of a pixel. */
-const COPIES = '[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"]';
+/**
+ * How long the rows above stay where they are drawn for the copies in their hold among them (until the
+ * last one's cover, when its own close takes them on), 0 with none; null when they cannot wait: a copy
+ * placed among them (it would glide with them), one past its cover (held for his pointer), no motion.
+ */
+function holdAbove(above: readonly HTMLElement[], coverMs: number): number | null {
+  const copies = above.flatMap((el) => [...(el.matches(COPY_ROWS) ? [el] : []), ...Array.from(el.querySelectorAll<HTMLElement>(COPY_ROWS))]);
+  if (!copies.length) return 0;
+  if (motionMode() !== 'full') return null;
+  let ms = 0;
+  for (const c of copies) {
+    const clock = c.getAnimations().find((a) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0)?.currentTime;
+    if (c.hasAttribute(PLACED_ATTR) || typeof clock !== 'number' || clock >= coverMs) return null;
+    ms = Math.max(ms, coverMs - clock);
+  }
+  return ms;
+}
 /**
  * The faded card leaves the flow and what follows it glides up over its place: only what is in view
  * or near enough below to be seen gliding (nearView); the rest takes its place as it is. `b`: the box the list
@@ -288,8 +303,10 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
   const reads = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);
   // What is seen coming down: what ends in the box's view once it moved by the gap.
   const above = reads ? followersOf(out, b!, { top: b!.getBoundingClientRect().top - gap, bottom: window.innerHeight }, true) : [];
-  // A copy among them would come down with them, in its hold: then the rows below glide up instead.
-  const keep = reads && !above.some((el) => el.matches(COPIES) || !!el.querySelector(COPIES));
+  // A copy of another close in its hold among them: they stay where they are drawn until its cover (its
+  // own close takes them on from there); where they cannot, the rows below glide up instead.
+  const waitAbove = reads ? holdAbove(above, g.plan?.coverMs ?? 0) : null;
+  const keep = waitAbove !== null;
   const movers = keep ? [...above, ...followers] : followers;
   // Where each is drawn now, a glide still playing included: the next glide starts there, never a jump.
   const before = spotsOf(movers);
@@ -323,17 +340,17 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
     g.slides.push(a);
     a.finished.then(() => { if (slides.get(f) === a) slides.delete(f); }, () => {});
   };
-  const moves = movers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!) }));
+  const moves = movers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!), wait: keep && i < above.length ? Math.max(delayMs, waitAbove!) : delayMs }));
   // What showed now glides with the rows beside it, or waits unseen until every glide ended (leave-own-rows.ts).
   const rows = shownGlides(shown, moves);
-  const all = [...moves, ...rows.glides];
-  const end = delayMs + Math.max(0, ...all.map((m) => m.glide?.ms ?? 0));
+  const all = [...moves, ...rows.glides.map((m) => ({ ...m, wait: delayMs }))];
+  const end = Math.max(delayMs, ...all.map((m) => m.wait + (m.glide?.ms ?? 0)));
   for (const el of rows.waits) g.slides.push(el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: end }));
-  for (const { el: f, glide } of all) {
+  for (const { el: f, glide, wait: ms } of all) {
     if (!glide) continue;
-    if (delayMs <= 0) { on(f, playGlide(f, glide)); continue; }
+    if (ms <= 0) { on(f, playGlide(f, glide)); continue; }
     // Held where it stood until its glide's time (holdStill), then it glides from there.
-    const wait = f.animate([], { duration: delayMs });
+    const wait = f.animate([], { duration: ms });
     holdStill(f, glide.frames[0]!, wait);
     on(f, wait);
     wait.finished.then(() => {

@@ -9,9 +9,10 @@
  *      write dragged the first copy 479 px while it was 65 % visible);
  *  (f2) the same, the second pressed while the first copy is out of the flow, its fade held there (a
  *      gate on its phase, the same in every engine): no copy moves, the card below stays;
- *  (g) the same two the other way round, the lower one first and the upper one 600 ms on: no copy
- *      moves (a copy in its hold among the rows above: the rows below glide up instead of the scroll
- *      taking the gap, which would carry it down in its hold);
+ *  (g) the same two the other way round, the lower one first and the upper one 100, 600 or 2000 ms
+ *      on: no copy moves, and the card under the pointer ends where it began (the upper copy in its
+ *      hold among the rows above: they wait where they are drawn until its cover, the scroll takes the
+ *      gap at once);
  *  (h) ten kept closes in a row, the pointer resting on the card below, no scroll of his: each ends
  *      with that card within half a pixel, and all ten within one pixel (2026-12-06 review: 0.94 px a
  *      close, adding up);
@@ -31,7 +32,9 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const CASES = {
   f: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   f2: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
-  g: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  g100: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  g600: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  g2000: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   h: [...fill('up', 6), ...Array.from({ length: 10 }, (_, i): [string, number] => [`k${i}`, 3 + (i % 3)]), ['reader', 5], ...fill('down', 4)] as Layout,
   i: [['above', 8], ['target', 3], ...fill('down', 5)] as Layout,
 }
@@ -144,17 +147,24 @@ test('(f2) the second Acknowledge while the first copy is out of the flow, its f
   noOverlap(r, n.order, heights, view, false)
 })
 
-test('(g) the same two, the lower one first and the upper one 600 ms on: no copy moves', async ({ page }) => {
-  const { r, n, heights, view, apart } = await twoPresses(page, 'g', 'second', 'first', 600)
-  const jump = copyJumps(r)
-  console.log('keeps copies g', JSON.stringify({ apart, jump }))
-  // The upper copy still in its hold as the rows below the lower one start to glide (FLIP_AHEAD_MS after its flip).
-  expect(apart).toBeGreaterThanOrEqual(600)
-  expect(apart).toBeLessThan(900)
-  expect(jump.drift, `a copy drifted ${jump.drift.toFixed(1)} px from where it was drawn`).toBeLessThanOrEqual(1)
-  expect(jump.px, `a copy moved ${jump.px.toFixed(1)} px at ${jump.at} ms`).toBeLessThanOrEqual(1)
-  noOverlap(r, n.order, heights, view)
-})
+// The lower card first, the upper one 100, 600 and 2000 ms on (2026-12-06 review, round 2: the row he
+// read glided up a whole card, -479.88 px, in every one).
+for (const ms of [100, 600, 2000] as const) {
+  test(`(g) the same two, the lower one first and the upper one ${ms} ms on: no copy moves, and the card below ends where it began`, async ({ page, browserName }) => {
+    const { r, n, heights, view, y0, apart } = await twoPresses(page, `g${ms}`, 'second', 'first', ms)
+    const jump = copyJumps(r)
+    const tops = topsOf(r, 'reader')
+    console.log(`keeps copies g${ms}`, JSON.stringify({ apart, jump, worst: worst(tops, y0), end: tops.at(-1)! - y0 }))
+    // The upper copy still in its hold as the lower one leaves the flow (its flip, FLIP_AHEAD_MS before its cover).
+    expect(apart).toBeGreaterThanOrEqual(ms)
+    if (browserName === 'chromium') expect(apart).toBeLessThan(ms + 300)
+    expect(jump.drift, `a copy drifted ${jump.drift.toFixed(1)} px from where it was drawn`).toBeLessThanOrEqual(1)
+    expect(jump.px, `a copy moved ${jump.px.toFixed(1)} px at ${jump.at} ms`).toBeLessThanOrEqual(1)
+    expect(Math.abs(tops.at(-1)! - y0), 'the card under the pointer ends where it began').toBeLessThanOrEqual(0.5)
+    expect(Math.abs(worst(tops, y0)), 'and never moved').toBeLessThanOrEqual(0.5)
+    noOverlap(r, n.order, heights, view)
+  })
+}
 
 test('(h) ten kept closes in a row, no scroll of his: the card below ends each within half a pixel, all ten within one', async ({ page, browserName }) => {
   const n = nodes.get('h')!
@@ -236,3 +246,4 @@ test('(i) at the top, a card above opens under his still pointer, he acknowledge
   expect(scrolled, 'frames where the list scrolled while a copy showed').toBe(0)
   expect(last.scrollTop, 'back at the top where he was, after the copy').toBeLessThan(1)
 })
+

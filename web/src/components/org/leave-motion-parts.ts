@@ -202,6 +202,9 @@ export function unstayBox(box: HTMLElement): void {
   box.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
 }
 
+/** A copy of a card or of an answer on its way out (markLeaving). */
+export const COPY_ROWS = '[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"]';
+
 /** A list a card left the flow of: the box its copy is placed in, and its own layer (counted). */
 const lifts = new WeakMap<HTMLElement, { n: number; position: string; isolation: string }>();
 export function liftParent(p: HTMLElement): void {

@@ -73,14 +73,20 @@ describe('a close keeps what he reads where it is', () => {
     const run = read('leave-motion-run.ts')
     const body = run.slice(run.indexOf('export function closeUp('), run.indexOf('\nexport function settle('))
     expect(body).toContain('const reads = !surface && !!b && followers.length > 0 && readsBelow(out, root, b);')
-    expect(body, 'a copy of another close among the rows above: they would carry it down in its hold').toContain('const keep = reads && !above.some((el) => el.matches(COPIES) || !!el.querySelector(COPIES));')
+    // A copy of another close in its hold among the rows above: they wait where they are drawn until its
+    // cover, so the scroll still takes the gap (2026-12-06 review: the reader glided up 480 px when the
+    // lower card went first); only what cannot wait falls back to the rows below gliding up.
+    expect(body).toContain('const waitAbove = reads ? holdAbove(above, g.plan?.coverMs ?? 0) : null;')
+    expect(body).toContain('const keep = waitAbove !== null;')
+    expect(body).toContain('wait: keep && i < above.length ? Math.max(delayMs, waitAbove!) : delayMs')
+    expect(run).toMatch(/function holdAbove\([\s\S]*?if \(motionMode\(\) !== 'full'\) return null;[\s\S]*?if \(c\.hasAttribute\(PLACED_ATTR\) \|\| typeof clock !== 'number' \|\| clock >= coverMs\) return null;/)
     expect(body).toContain('const movers = keep ? [...above, ...followers] : followers;')
     expect(body).toMatch(/const above = reads \? followersOf\(out, b!, \{ top: b!\.getBoundingClientRect\(\)\.top - gap, bottom: window\.innerHeight \}, true\) : \[\];/)
     expect(body).toMatch(/const before = spotsOf\(movers\);\s*for \(const f of movers\) stopSlide\(f\);/)
     expect(body).toContain('const to = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;')
     expect(body).toContain('writeScroll(b, to, st0);')
     expect(body, 'the copy is kept by writeScroll with every other copy, never by a line of its own').not.toMatch(/out\.style\.top\s*=/)
-    expect(body).toContain('const moves = movers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!) }));')
+    expect(body).toContain('const moves = movers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!), wait:')
     const callers = files.flatMap((f) => (read(f).match(/\breadsBelow\(/g) ?? []).map(() => f))
     expect(callers.sort()).toEqual(['leave-motion-parts.ts', 'leave-motion-run.ts'])
   })
