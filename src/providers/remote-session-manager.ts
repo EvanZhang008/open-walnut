@@ -30,6 +30,7 @@ import {
   fetchRecentlyMissing, noteFetchMissing, noteFetchFound, isNotFoundReply, startMirrorDownload,
 } from '../core/remote-image-mirror.js'
 import { log } from '../logging/index.js'
+import type { AttachState } from './session-manager.js'
 import { getConnectedDaemonConnection, getDirectDaemonConnection, readDaemonLineFate, DaemonConnection, type DaemonEvent, type DaemonTaskState, type DaemonGetStateResult } from './daemon-connection.js'
 import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, cliStoppedBeforeFirstLine, cliStoppedSentence, startFailureSentence, heldByAnotherProcess, holderKindOf, holderPidOf, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
 import { InheritedSessionRefusedError } from './ephemeral-session-gate.js'
@@ -1445,14 +1446,28 @@ export class RemoteSessionManager implements SessionManager {
       const result = await this.conn.send('getState', { sid: this._sid }) as DaemonGetStateResult
       if (!result.ok) return null
       if (result.exists === false) return null // daemon has no record — no authoritative task state
-      if (!result.taskState) return null
-      // The fold's own count of detached work in flight: an attach adopts at most that many tasks
-      // its rebuilt list lacks (ClaudeCodeSession.adoptDaemonDetached).
-      const snap = result.snapshot
-      const liveDetached = snap && snap.cliState !== 'dead' && typeof snap.detachedBgCount === 'number' ? snap.detachedBgCount : undefined
-      return liveDetached === undefined ? result.taskState : { ...result.taskState, liveDetached }
+      return result.taskState ?? null
     } catch {
       return null // send failed (reconnecting / unsupported) — no authoritative answer
+    }
+  }
+
+  /**
+   * An attach's one read of the daemon's task state (ClaudeCodeSession.adoptDaemonWorkAfterAttach):
+   * `answered` false when the daemon could not be asked (no link, no reply: asked again later), true
+   * for any reply, an error or "no record" included; `liveDetachedIds` the detached work the daemon's
+   * fold holds in flight for a CLI that is not dead (absent from an older daemon).
+   */
+  async getAttachState(): Promise<AttachState> {
+    if (!this._sid || !this.conn?.connected) return { answered: false, state: null }
+    try {
+      const result = await this.conn.send('getState', { sid: this._sid }) as DaemonGetStateResult
+      if (!result.ok || result.exists === false || !result.taskState) return { answered: true, state: null }
+      const live = result.snapshot && result.snapshot.cliState !== 'dead' && Array.isArray(result.detachedIds)
+        ? result.detachedIds.filter((id): id is string => typeof id === 'string' && id !== '') : undefined
+      return { answered: true, state: result.taskState, ...(live ? { liveDetachedIds: live } : {}) }
+    } catch {
+      return { answered: false, state: null }
     }
   }
 

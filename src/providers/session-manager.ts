@@ -32,6 +32,15 @@ import { RemoteSessionManager } from './remote-session-manager.js'
 import { localDaemon } from './local-daemon.js'
 import { testRunnerClaude } from '../core/test-claude-guard.js'
 import type { DaemonTaskState } from './daemon-connection.js'
+
+/** What an attach's read of the daemon's task state found (getAttachState). */
+export interface AttachState {
+  /** False: the daemon could not be asked now (asked again later). True for any reply. */
+  answered: boolean
+  state: DaemonTaskState | null
+  /** The backgrounded tasks the daemon's fold holds in flight for a live CLI; absent from an older daemon. */
+  liveDetachedIds?: string[]
+}
 import type { LineFate } from './line-fate-core.js'
 
 // ── Output Events ──
@@ -316,6 +325,9 @@ export interface SessionManager {
    * Optional — only daemon-backed managers implement it.
    */
   getState?(): Promise<DaemonTaskState | null>
+
+  /** An attach's one read of the daemon's task state and its live detached work (RemoteSessionManager.getAttachState). */
+  getAttachState?(): Promise<AttachState>
 
   /**
    * Set the permission mode for this session on the daemon.

@@ -169,7 +169,7 @@ import type { SshTarget } from './session-io.js'
 import { linkTarget } from '../core/hosts/link.js'
 import { startHostOf } from '../core/hosts/this-machine-row.js'
 import { createSessionManager, getRegisteredSessionManager, registerSessionManager, unregisterSessionManager } from './session-manager.js'
-import type { SessionManager } from './session-manager.js'
+import type { AttachState, SessionManager } from './session-manager.js'
 import type { DaemonTaskState } from './daemon-connection.js'
 import { CwdMissingError } from './cwd-check.js'
 import { prepareSessionFolder } from './session-folder-prep.js'
@@ -1940,8 +1940,8 @@ export class ClaudeCodeSession {
    * session's outliving work (the idle reap, the status, a request's settling) read it as gone
    * (2026-12-05: a `gh run` started in the background before a deploy restart; the daemon still
    * vetoed its idle reap with daemon-detached-bg-running, the server's 15-minute pressure reap
-   * ended the session and the command with it). True until the daemon's task state answered once
-   * (adoptDaemonDetached); a fresh process clears it, since this server then sees all its lines.
+   * ended the session and the command with it). True until the daemon answered once
+   * (adoptDaemonWorkAfterAttach); a fresh process clears it, since this server then sees all its lines.
    */
   private _adoptDaemonTasks = false
   /** Task ids that have EVER appeared in a `background_tasks_changed` payload — proof of
@@ -2435,11 +2435,6 @@ export class ClaudeCodeSession {
     if (!daemonState) return // no authoritative answer — keep current state
 
     let adopted = 0
-    // After an attach, the detached work the rebuilt list lacks comes first (adoptDaemonDetached).
-    if (this._adoptDaemonTasks) {
-      this._adoptDaemonTasks = false
-      adopted += this.adoptDaemonDetached(daemonState)
-    }
     for (const [taskId, local] of this._bgTasks) {
       if (ClaudeCodeSession._BG_TERMINAL_STATUSES.has(local.status)) continue // already terminal locally
       const remote = daemonState.tasks[taskId]
@@ -2487,53 +2482,42 @@ export class ClaudeCodeSession {
   }
 
   /**
-   * Once after an attach (_adoptDaemonTasks): the backgrounded tasks still in flight by the daemon's
-   * task state that the rebuilt list does not hold, newest first, at most as many as the daemon's
-   * fold of the whole stream counts for this live CLI (`liveDetached`, the number its own idle
-   * reaper's veto reads), so the server and the daemon agree on what outlives the turn. A daemon
-   * that gives no count (older, or the CLI dead) adopts nothing. Returns how many were adopted.
+   * attachToExisting's last step: read the daemon's task state once and adopt, by id, the detached
+   * work its fold holds in flight for this live CLI that the rebuilt list lacks, so the server and
+   * the daemon agree on what outlives the turn (the same tasks the daemon's idle reaper's veto
+   * counts). Only adds detached entries: it never ends or completes a turn (a detached task is no
+   * turn's gate), so an attach says no turn end of its own. A daemon that could not be asked is
+   * asked again by the health monitor's tick (awaitsDaemonTasks); any reply ends the mark. An older
+   * daemon names no ids and nothing is adopted.
    */
-  private adoptDaemonDetached(daemonState: DaemonTaskState): number {
-    const live = daemonState.liveDetached
-    if (typeof live !== 'number' || live <= 0) return 0
-    let have = this._detachedBgCount()
-    const missing = Object.entries(daemonState.tasks)
-      .filter(([id, t]) => !this._bgTasks.has(id) && t.isBackgrounded === true && !ClaudeCodeSession._BG_TERMINAL_STATUSES.has(t.status))
-      .sort((a, b) => b[1].v - a[1].v)
+  async adoptDaemonWorkAfterAttach(): Promise<void> {
+    this._adoptDaemonTasks = true
+    const transport = this._transport
+    if (!transport?.getAttachState) { this._adoptDaemonTasks = false; return }
+    let answer: AttachState
+    try { answer = await transport.getAttachState() } catch { return }
+    if (!answer.answered || transport !== this._transport || !this._adoptDaemonTasks) return
+    this._adoptDaemonTasks = false
+    const ids = answer.liveDetachedIds ?? []
     const taken: string[] = []
-    for (const [id, t] of missing) {
-      if (have >= live) break
+    for (const id of ids) {
+      if (this._bgTasks.has(id)) continue
+      const t = answer.state?.tasks[id]
       this._bgTasks.set(id, {
-        status: t.status, isBackgrounded: true,
-        ...(t.description ? { description: t.description } : {}),
-        ...(t.toolUseId ? { toolUseId: t.toolUseId } : {}),
+        status: 'running', isBackgrounded: true,
+        ...(t?.description ? { description: t.description } : {}),
+        ...(t?.toolUseId ? { toolUseId: t.toolUseId } : {}),
       })
-      have++
       taken.push(id)
     }
-    if (taken.length) {
-      log.session.info('attach: adopted background work started before this server watched the session', {
-        sessionId: this.claudeSessionId, taskId: this.taskId, bgTaskIds: taken, liveDetached: live,
-      })
-    }
-    return taken.length
-  }
-
-  /**
-   * attachToExisting's last step: read the daemon's task state once, so work that outlives the turn
-   * and began before this server watched the session is in the list (adoptDaemonDetached). When the
-   * daemon cannot answer now, the health monitor's tick asks again (awaitsDaemonTasks).
-   */
-  adoptDaemonWorkAfterAttach(): Promise<void> {
-    this._adoptDaemonTasks = true
-    return this.reconcileFromDaemon().catch((err) => {
-      log.session.debug('attach: reading the daemon task state failed', {
-        sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err),
-      })
+    if (!taken.length) return
+    log.session.info('attach: adopted background work started before this server watched the session', {
+      sessionId: this.claudeSessionId, taskId: this.taskId, bgTaskIds: taken,
     })
+    if (this.claudeSessionId) this._emitBackgroundTasksUpdate(this.claudeSessionId)
   }
 
-  /** An attach still waits for the daemon's task state (adoptDaemonDetached). */
+  /** An attach still waits for the daemon's task state (adoptDaemonWorkAfterAttach). */
   get awaitsDaemonTasks(): boolean {
     return this._adoptDaemonTasks
   }
@@ -14388,8 +14372,10 @@ export class SessionRunner {
    *  when nothing changed, so this is safe to poll unconditionally. */
   async reconcilePendingBackgroundTasks(claudeSessionId: string): Promise<void> {
     const session = this.findSessionByClaudeId(claudeSessionId)
-    // An attach whose daemon did not answer yet asks again here, list empty or not (adoptDaemonDetached).
-    if (!session || (!session.hasPendingBackgroundTasks() && !session.awaitsDaemonTasks)) return
+    if (!session) return
+    // An attach whose daemon did not answer yet asks again here, list empty or not.
+    if (session.awaitsDaemonTasks) await session.adoptDaemonWorkAfterAttach()
+    if (!session.hasPendingBackgroundTasks()) return
     await session.reconcileFromDaemon()
   }
 
