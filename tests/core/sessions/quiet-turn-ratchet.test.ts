@@ -24,6 +24,7 @@ function walk(dir: string): string[] {
 const SEES_QUIET_TURNS: Record<string, string> = {
   'src/core/event-bus.ts': 'defines the event name',
   'src/core/event-types.ts': 'defines the payload',
+  'src/core/observability/bus-handler-memory.ts': 'measures the process footprint around each handler of a turn event; sends nothing and writes no phase',
   'src/core/phase.ts': 'applySessionPhase itself refuses a quiet turn\'s session edges, and handBackTaskOnSessionEnd its clean end',
   'src/core/session-hooks/dispatcher.ts': 'hands the event to derive/session.ts, which skips a quiet turn',
   'src/core/session-hooks/builtins.ts': 'its onTurnComplete hooks (the status question, the card lines of threads_reply_tag) only compare the payload\'s event name; derive/session.ts never fires them for a quiet turn (tests/e2e/reply-card-line.test.ts)',

@@ -57,10 +57,36 @@ describe('memory grown while a bus handler ran', () => {
     for (let i = 0; i < 50; i++) bus.emit('session:text-delta', { delta: 'x' }, ['*'])
     expect(reads).toBe(0)
     expect(MEASURED_EVENTS.has('session:text-delta')).toBe(false)
-    // Every turn and task event the jumps follow is measured.
-    for (const name of ['session:result', 'session:ended', 'session:started', 'session:status-changed', 'task:updated', 'task:phase-changed']) {
-      expect(MEASURED_EVENTS.has(name), name).toBe(true)
-    }
+    // Exactly the turn and task events the jumps follow: a streaming event added here would cost a
+    // read per delta, so a new member is a decision this list makes.
+    expect([...MEASURED_EVENTS].sort()).toEqual([
+      'board:changed', 'session:ended', 'session:result', 'session:started', 'session:status-changed',
+      'task:created', 'task:phase-changed', 'task:updated',
+    ])
+  })
+
+  it('a handler that rejects or throws is still the bus\'s failure as before, and its growth is still named', async () => {
+    const bus = new EventBus()
+    let ran = 0
+    bus.subscribe('rejects', async () => { footprintMb += 400; throw new Error('boom') }, { global: true })
+    bus.subscribe('throws', () => { throw new Error('sync boom') }, { global: true })
+    bus.subscribe('after', () => { ran++ }, { global: true })
+    expect(() => bus.emit('session:result', {}, ['*'])).not.toThrow()
+    await new Promise((r) => setTimeout(r, 0))
+    // The subscribers after a failing one still run.
+    expect(ran).toBe(1)
+    expect(recentHandlerGrowth().map((r) => [r.subscriber, r.growMb])).toEqual([['rejects', 400]])
+  })
+
+  it('a slow handler that grew nothing is not kept', async () => {
+    const bus = new EventBus()
+    let release!: () => void
+    bus.subscribe('awaits-a-host', () => new Promise<void>((resolve) => { release = resolve }), { global: true })
+    bus.emit('task:updated', {}, ['*'])
+    clock += 5_000
+    release()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(recentHandlerGrowth()).toEqual([])
   })
 
   it('keeps only the last half minute for the burst line, the most growth first', () => {

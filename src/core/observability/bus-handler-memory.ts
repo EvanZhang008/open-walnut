@@ -26,9 +26,10 @@ export const MEASURED_EVENTS: ReadonlySet<string> = new Set([
   'task:updated', 'task:phase-changed', 'task:created', 'board:changed',
 ]);
 
-/** A handler that grew this much (MB), or ran this long (ms), is kept for the burst line. */
+/** A handler that grew this much (MB), or ran this long (ms) and grew SLOW_KEEP_MB, is kept for the burst line. */
 const KEEP_MB = 50;
 const KEEP_MS = 500;
+const SLOW_KEEP_MB = 5;
 /** A handler that grew this much logs a line of its own, at most once a minute. */
 const WARN_MB = 300;
 const WARN_EVERY_MS = 60_000;
@@ -62,17 +63,21 @@ export function startHandlerMark(subscriber: string, event: string): HandlerMark
 
 export function endHandlerMark(mark: HandlerMark | null): void {
   if (!mark) return;
-  const endMb = footprintNow();
-  if (endMb === null) return;
-  const at = now();
-  const row: HandlerGrowth = { subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb };
-  if (row.growMb < KEEP_MB && row.ms < KEEP_MS) return;
-  ring.push(row);
-  if (ring.length > RING) ring.shift();
-  if (row.growMb >= WARN_MB && at - lastWarnAt >= WARN_EVERY_MS) {
-    lastWarnAt = at;
-    log.obs.warn('memory grew while a bus handler ran', { ...row });
-  }
+  // Never a throw into the bus's dispatch: it would read as the subscriber's failure.
+  try {
+    const endMb = footprintNow();
+    if (endMb === null) return;
+    const at = now();
+    const row: HandlerGrowth = { subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb };
+    // A slow handler that grew nothing (one that awaits a host) would push the rows that matter out.
+    if (row.growMb < KEEP_MB && !(row.ms >= KEEP_MS && row.growMb >= SLOW_KEEP_MB)) return;
+    ring.push(row);
+    if (ring.length > RING) ring.shift();
+    if (row.growMb >= WARN_MB && at - lastWarnAt >= WARN_EVERY_MS) {
+      lastWarnAt = at;
+      log.obs.warn('memory grew while a bus handler ran', { ...row });
+    }
+  } catch { /* a measurement lost, nothing else */ }
 }
 
 /** The kept rows of the last half minute, the most growth first: what the burst line carries. */
