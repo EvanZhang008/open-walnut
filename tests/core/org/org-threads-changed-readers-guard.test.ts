@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { quotedStrings } from '../../helpers/source-literals'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -40,7 +41,7 @@ const KINDS = (() => {
   const src = read('src/core/event-types.ts')
   const body = src.slice(src.indexOf('export interface OrgThreadsChangedEvent'))
   const union = /\bkind:\s*([^;]+);/.exec(body)![1]!
-  return [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]!).sort()
+  return quotedStrings(union).sort()
 })()
 
 /** Each reader, the kinds it acts on and those it skips (space separated), and why. */
