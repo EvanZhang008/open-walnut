@@ -102,13 +102,15 @@ export async function orgNodesFaults(k: OrgKit): Promise<void> {
   const watch: { pausing: Promise<Paused> | null } = { pausing: null }
   const permitOf = async (m: typeof O): Promise<PermitNow> => (await w.api(m, 'GET', '/api/leader/status').catch(() => null))?.json?.permit
   const ledBefore = { number: null as number | null }
+  const serverLog = path.join(O.home, 'local', 'leader-switch', 'server-leader.log')
+  let logFrom: number | undefined
   const leadsNow = (p: PermitNow, to: typeof O) => leadsByThisSwitch(p, to.id, ledBefore.number)
   const watchOnceLeading = async (_from: unknown, to: typeof O) => {
     if (!vpD || !pidO) return
     const leads = await k.waitFor(`${to.id} to lead by this switch`, async () => leadsNow(await permitOf(to), to) || null, 300_000, 100).then(() => true).catch(() => false)
     watch.pausing = leads
       // A server of O that dies meanwhile ends the watch, named (its log is the switch's: side.ts spawnServer).
-      ? ioAt(O.dir).op('pauseAtNewSession', { db: path.join(O.home, 'sessions.sqlite'), taskId: vpD.taskId, known, pid: pidO, under: O.dir, timeoutMs: 900_000, cancel, server: { port: to.port, log: path.join(to.home, 'local', 'leader-switch', 'server-leader.log') } })
+      ? ioAt(O.dir).op('pauseAtNewSession', { db: path.join(O.home, 'sessions.sqlite'), taskId: vpD.taskId, known, pid: pidO, under: O.dir, timeoutMs: 900_000, cancel, server: { port: to.port, log: serverLog, logFrom } })
       : Promise.resolve<Paused>({ timedOut: true, why: `${to.id} did not lead` })
   }
   const resume = async () => { if (pidO) await ioAt(O.dir).op('resumePid', pidO, O.dir).catch(() => false) }
@@ -118,6 +120,9 @@ export async function orgNodesFaults(k: OrgKit): Promise<void> {
     await k.writeAndBatch('org-nodes-faults')
     ledBefore.number = await ledNumberOf(() => permitOf(L))
     if (!c.add(`${label}: ${L.id}'s record number is known before the switch (without it "leads by this switch" cannot be judged)`, ledBefore.number !== null, ledBefore.number === null ? `GET /api/leader/status on ${L.id} gave no permit record in 5 tries` : `#${ledBefore.number}`)) return
+    // O's server log as it is now: a crash between O's mayAct and the start of the watch must still be in what it quotes.
+    const size = await ioAt(O.dir).op('size', serverLog).catch(() => undefined)
+    logFrom = size === undefined ? undefined : size ?? 0
     const sw = await k.runSwitch(`${label}: switch ${L.id} -> ${O.id}`, watchOnceLeading)
     if (!c.add(`${label}: the switch ${L.id} -> ${O.id} completes`, sw.state?.step === 'done' && sw.target?.step === 'done', `exit ${sw.code}: ${sw.out.trim().split('\n').slice(-2).join(' | ')}`)) return
     const follow = async () => (await w.api(O, 'GET', '/api/leader/agents-follow').catch(() => null))?.json?.follow as Follow | null

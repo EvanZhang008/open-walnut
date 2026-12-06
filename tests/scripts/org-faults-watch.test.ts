@@ -58,6 +58,24 @@ describe.skipIf(process.platform !== 'linux')('the org faults watch for a new se
     expect(Date.now() - t0).toBeLessThan(20_000)
   }, 30_000)
 
+  it('quotes a crash line written before the watch began when the log size from before the switch is given', async () => {
+    const w = world()
+    // The size of the log before the switch; the server then crashes between its lead and the start of the watch.
+    const before = fs.statSync(w.log).size
+    fs.appendFileSync(w.log, `04:20:22 INF [session] session record updated\n${NEW_CRASH}\n`)
+    const gone = await listen()
+    const port = portOf(gone)
+    await close(gone)
+    const common = { db: w.db, taskId: 't1', known: ['old-sid'], pid: 999_999, under: w.dir, timeoutMs: 60_000, cancel: w.cancel }
+    const given = await FAULT_OPS.pauseAtNewSession({ ...common, server: { port, log: w.log, logFrom: before } })
+    expect(given.timedOut).toBe(true)
+    expect(given.why).toContain(NEW_CRASH)
+    expect(given.why).not.toContain(OLD_CRASH)
+    // Without it the log's size when the watch starts is taken: that crash line is then not quoted.
+    const absent = await FAULT_OPS.pauseAtNewSession({ ...common, server: { port, log: w.log } })
+    expect(absent.why).not.toContain(NEW_CRASH)
+  }, 30_000)
+
   it('waits on while the server listens: no row means its own timeout, as before', async () => {
     const w = world()
     const server = await listen()

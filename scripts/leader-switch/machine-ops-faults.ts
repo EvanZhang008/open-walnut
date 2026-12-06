@@ -146,13 +146,15 @@ export const FAULT_OPS = {
    * in a row: no new session can come then, and the why quotes what its log wrote since the watch began (2026-12-05:
    * a server that died of SIGBUS in SQLite read as a 900 s wait for a row, and the next scenarios as ECONNREFUSED).
    * A port that cannot be looked at (no /proc) is not known, never gone: the watch then waits as before.
+   * `server.logFrom`: the log's size taken before the switch began, so a crash between the
+   * server's lead and the start of this watch is quoted too (absent: its size when the watch starts).
    */
-  pauseAtNewSession: async (o: { db: string; taskId: string; known: string[]; pid: number; under: string; timeoutMs: number; cancel: string; server?: { port: number; log: string } }): Promise<{ sid?: string; at?: string; timedOut?: true; why?: string }> => {
+  pauseAtNewSession: async (o: { db: string; taskId: string; known: string[]; pid: number; under: string; timeoutMs: number; cancel: string; server?: { port: number; log: string; logFrom?: number } }): Promise<{ sid?: string; at?: string; timedOut?: true; why?: string }> => {
     const deadline = Date.now() + o.timeoutMs
     const known = new Set(o.known)
     let lookAt = 0
     let goneSince: number | null = null
-    const logFrom = o.server ? sizeOf(o.server.log) : 0
+    const logFrom = o.server ? o.server.logFrom ?? sizeOf(o.server.log) : 0
     while (Date.now() < deadline) {
       if (fs.existsSync(o.cancel)) return { timedOut: true, why: 'the watch was ended before a new session appeared' }
       if (o.server && Date.now() >= lookAt) {
