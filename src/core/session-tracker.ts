@@ -524,8 +524,14 @@ export function isListableSession(s: SessionRecord): boolean {
   return !isEnvironmentSession(s) && !isLaneSession(s);
 }
 
-/** Who asks for a copy of the whole store (memory-ledger.ts copyCallerCounter). */
-const noteSessionCopy = copyCallerCounter('sessionCopies');
+/**
+ * Who asks for a copy of the whole store, and who copies single rows (memory-ledger.ts
+ * copyCallerCounter). A whole copy comes a few times a minute, each of every row, so each is
+ * named; single rows come by the hundred thousand an hour (2026-12-06: 400k in 25 minutes beside
+ * 35 whole copies), so one in 512 is.
+ */
+const noteSessionCopy = copyCallerCounter('sessionCopies', 1);
+const noteRowClone = copyCallerCounter('sessionRowClones', 512);
 
 /**
  * Read the whole session store. Served from an in-process cache that survives
@@ -582,6 +588,7 @@ async function readStoreView(): Promise<readonly SessionRecord[]> {
 /** One isolated record copy, the same shape readStore's clone hands out. */
 function cloneSession(s: SessionRecord): SessionRecord {
   sessionStoreStats.clonedRows += 1;
+  noteRowClone();
   return { ...s };
 }
 
