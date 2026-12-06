@@ -575,7 +575,7 @@ async function readStore(): Promise<{ sessions: SessionRecord[] }> {
 /**
  * The canonical cached rows themselves, for helpers that filter before they
  * return. Never hand the array to a caller, and hand a record out only read only
- * (sessionStoreView, listSessionsForTasks): any other helper clones what it returns
+ * (sessionStoreView, listSessionsForTasks, listNonTerminalSessions): any other helper clones what it returns
  * (cloneSession). Never sort or mutate in place. Collect what you need before
  * any await: a write patches this array in place. Every filtered helper used to
  * pay readStore()'s clone of all ~5.6k rows to keep a few dozen.
@@ -1184,13 +1184,16 @@ export function isTerminalSession(s: { process_status?: string }, taskPhase?: Ta
 }
 
 /**
- * List sessions that are not in a terminal state (for health monitor).
+ * List sessions that are not in a terminal state (for health monitor), as the store's own rows,
+ * read only (a write replaces a row, never edits it). Nearly every row is not terminal, and its
+ * callers (the in-process turn count of the update gate, the budget sweep, idle compaction's
+ * rebuild, the login-session check) read fields and keep none: a copy per row was the most
+ * single-row copies of the server (2026-12-06: 35k in the first 31 s after a restart, the
+ * sessionRowClonesBy note).
  */
-export async function listNonTerminalSessions(): Promise<SessionRecord[]> {
+export async function listNonTerminalSessions(): Promise<ReadonlyArray<Readonly<SessionRecord>>> {
   const view = await readStoreView();
-  return view.filter(
-    (s) => !isTerminalSession(s) && !s.archived,
-  ).map(cloneSession);
+  return view.filter((s) => !isTerminalSession(s) && !s.archived);
 }
 
 /** This machine's records whose process should be alive, by their status (sessions/live-sessions.ts). */

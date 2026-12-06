@@ -169,7 +169,6 @@ describe('filtered session reads', () => {
     expect(total).toBeGreaterThan(STOPPED_ROWS);
 
     const calls: Array<[string, () => Promise<number>]> = [
-      ['listNonTerminalSessions', async () => (await listNonTerminalSessions()).length],
       ['getActiveSessionsByHost', async () => Object.values(await getActiveSessionsByHost()).flat().length],
       ['getAllAliveSessionsByHost', async () => Object.values(await getAllAliveSessionsByHost()).flat().length],
       ['getRecentSessions', async () => (await getRecentSessions(3)).length],
@@ -195,7 +194,6 @@ describe('filtered session reads', () => {
 
   it('hand out copies: mutating a result never reaches the next read', async () => {
     const results: Array<[string, () => Promise<SessionRecord[]>]> = [
-      ['listNonTerminalSessions', () => listNonTerminalSessions()],
       ['getActiveSessionsByHost', async () => Object.values(await getActiveSessionsByHost()).flat()],
       ['getAllAliveSessionsByHost', async () => Object.values(await getAllAliveSessionsByHost()).flat()],
       ['getRecentSessions', () => getRecentSessions(10)],
@@ -273,6 +271,24 @@ describe('filtered session reads', () => {
     const after = await listSessionsForTasks(new Set(), new Set(['run-local']));
     expect(after[0]).not.toBe(first[0]);
     expect(after[0]!.title).toBe('renamed after the read');
+  });
+
+  it('listNonTerminalSessions hands out the store\'s own rows too: no copy per row, and a later write replaces a row it gave out', async () => {
+    // Nearly every row is not terminal and its callers keep none: a copy per row was 35k copies in
+    // the first 31 s after a restart (2026-12-06, the sessionRowClonesBy note).
+    const m = await measure(async () => (await listNonTerminalSessions()).length);
+    expect({ cloneReads: m.cloneReads, viewReads: m.viewReads, clonedRows: m.clonedRows })
+      .toEqual({ cloneReads: 0, viewReads: 1, clonedRows: 0 });
+    expect(m.value).toBeGreaterThan(0);
+    const pick = (rows: ReadonlyArray<Readonly<SessionRecord>>) => rows.find((s) => s.claudeSessionId === 'run-local')!;
+    const first = pick(await listNonTerminalSessions());
+    expect(pick(await listNonTerminalSessions())).toBe(first);
+    const before = first.title;
+    await updateSessionRecord('run-local', { title: 'renamed after the non-terminal read' });
+    expect(first.title).toBe(before);
+    const after = pick(await listNonTerminalSessions());
+    expect(after).not.toBe(first);
+    expect(after.title).toBe('renamed after the non-terminal read');
   });
 
   it('a dead candidate is left out and repaired, as before', async () => {
