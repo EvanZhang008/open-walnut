@@ -11,8 +11,16 @@
 export const PS_PROGRAM_ENV = 'WALNUT_PS_PROGRAM'
 
 export function psProgram(env: NodeJS.ProcessEnv = process.env): string {
+  return psProgramOr('/bin/ps', env)
+}
+
+/**
+ * WALNUT_PS_PROGRAM when it names one, else `fallback` exactly as the caller ran it before: a caller that ran a bare `ps` on a
+ * PATH it pins (`/bin:/usr/bin`) keeps that bare `ps`, and so finds it wherever that machine keeps it, as before.
+ */
+export function psProgramOr(fallback: string, env: NodeJS.ProcessEnv = process.env): string {
   const v = env[PS_PROGRAM_ENV]
-  return v && v.startsWith('/') ? v : '/bin/ps'
+  return v && v.startsWith('/') ? v : fallback
 }
 
 /**

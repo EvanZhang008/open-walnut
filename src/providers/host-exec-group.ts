@@ -31,7 +31,7 @@
  * stop a job's group the same way. It signals only through the twin's own `killGroup`.
  */
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
-import { psProgram } from '../utils/ps-program.js'
+import { psProgramOr } from '../utils/ps-program.js'
 
 /** How long the pipes may stay open, and the group keep members, after the shell exited. */
 export const EXIT_DRAIN_MS = 2_000
@@ -232,7 +232,7 @@ function groupMembers(pgid: number, o: ShellEndWatch): Promise<GroupMember[] | n
     timer.unref?.()
     try {
       // -ww: macOS ps cuts a row to the terminal's width (79 columns into a pipe) without it.
-      ps = o.spawn(psProgram(), ['-A', '-ww', '-o', 'pid=', '-o', 'pgid=', '-o', 'lstart=', '-o', 'command='], { stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: '/bin:/usr/bin', LC_ALL: 'C' } })
+      ps = o.spawn(psProgramOr('ps'), ['-A', '-ww', '-o', 'pid=', '-o', 'pgid=', '-o', 'lstart=', '-o', 'command='], { stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: '/bin:/usr/bin', LC_ALL: 'C' } })
     } catch {
       done(null)
       return

@@ -3,7 +3,8 @@
  * absolute path, nor a bare `ps` with a PATH pinned to the system folders. Under the leader-switch rehearsal's sandbox on a Mac,
  * macOS refuses every such exec (`deny(1) forbidden-exec-sugid`: Mac run 312589, five of them, from /bin/ps), and a caller that
  * swallows the error reads an empty process table. `ps` goes through src/utils/ps-program.ts (psProgram: the rehearsal points it
- * at its root's plain copy) or by its bare name on the caller's own PATH, which the rehearsal starts with the root's bin.
+ * at its root's plain copy; psProgramOr('ps') where a caller pins a PATH and runs a bare ps, which it keeps unset) or by its bare
+ * name on the caller's own PATH, which the rehearsal starts with the root's bin.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

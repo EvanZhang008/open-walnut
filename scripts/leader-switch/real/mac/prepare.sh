@@ -38,15 +38,19 @@ echo "prepare: stand-ins written"
 # program (`deny(1) forbidden-exec-sugid`, the kernel's rule, not one of the profile: run 312589 logged five, the agent's and B's
 # daemon's ps). A plain copy (cp drops the setuid bit), in a folder of its own, is what the run runs instead: WALNUT_PS_PROGRAM
 # names it (mac-dial.ts agentEnvFor), B's daemon puts its folder first on its PATH, and <root>/bin/ps (first on the run's PATH)
-# links to it, so a bare `ps` finds it everywhere. A copy Apple's signature no longer lets run is re-signed ad hoc
-# (no key), as bun is above. The programs this Mac has setuid or setgid are listed for the evidence (read only).
+# links to it, so a bare `ps` finds it everywhere. It is started once, then checked: a copy that does not run stops the run here,
+# with its reason, and is never re-signed or started again (the lead, 2026-12-06: this Mac's endpoint security once killed every
+# start of a program it had not seen and showed a block dialog; a re-signed copy is a new program to it, so a second start is a
+# retry). The programs this Mac has setuid or setgid are listed for the evidence (read only).
 echo "prepare: setuid or setgid here: $(/usr/bin/find /bin /sbin /usr/bin /usr/sbin /usr/libexec -maxdepth 1 -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | /usr/bin/tr '\n' ' ')"
 PS="$ROOT/psbin/ps"
 mkdir -p "$ROOT/psbin" && /bin/cp /bin/ps "$PS" && /bin/chmod 755 "$PS" && ln -sf ../psbin/ps "$ROOT/bin/ps" || bad "the root's copy of ps could not be made"
 if [ -u "$PS" ] || [ -g "$PS" ]; then bad "the root's copy of ps is still setuid or setgid"
-elif [ -n "$("$PS" -p $$ -o pid= 2>/dev/null)" ]; then echo "prepare: the root's copy of ps runs (Apple's signature kept)"
-elif /usr/bin/codesign --force -s - "$PS" 2>/dev/null && [ -n "$("$PS" -p $$ -o pid= 2>/dev/null)" ]; then echo "prepare: the root's copy of ps runs (re-signed ad hoc)"
-else bad "the root's copy of ps does not run, even outside the sandbox"; fi
+else
+  PSOUT=$("$PS" -p $$ -o pid= 2>&1); PSRC=$?
+  if [ "$PSRC" -eq 0 ] && [ -n "$PSOUT" ]; then echo "prepare: the root's copy of ps runs (Apple's signature kept)"
+  else bad "the root's copy of ps does not run outside the sandbox (exit $PSRC: $(printf %s "$PSOUT" | head -c 200)): stopped here, not re-signed, not started again"; fi
+fi
 
 # 3. Decoys, and the self test under the sandbox (a decoy listener runs outside it).
 mkdir -p "$ROOT/decoy/home/.open-walnut" "$ROOT/decoy/bin"
