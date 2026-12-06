@@ -273,6 +273,13 @@ export interface DaemonTaskState {
   updatedAt: number
   derivedRunning: number
   recentTransitions: Array<{ taskId: string; status: string; v: number; t: number }>
+  /**
+   * Added by the client from the same answer's snapshot (never sent by the daemon in this object):
+   * the backgrounded tasks still in flight by the daemon's fold of the whole stream file, for a CLI
+   * that is not dead (the snapshot's count of detached tasks, what its idle reaper's veto reads). Absent
+   * from an older daemon or a dead CLI.
+   */
+  liveDetached?: number
 }
 /** Reply shape of the `getState` RPC. `exists:false` = daemon has no record (treat as no bg work).
  *  Extends DaemonCommandResult so a `conn.send()` result casts cleanly (carries `ok`). */

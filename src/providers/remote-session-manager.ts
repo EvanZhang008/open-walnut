@@ -1445,7 +1445,12 @@ export class RemoteSessionManager implements SessionManager {
       const result = await this.conn.send('getState', { sid: this._sid }) as DaemonGetStateResult
       if (!result.ok) return null
       if (result.exists === false) return null // daemon has no record — no authoritative task state
-      return result.taskState ?? null
+      if (!result.taskState) return null
+      // The fold's own count of detached work in flight: an attach adopts at most that many tasks
+      // its rebuilt list lacks (ClaudeCodeSession.adoptDaemonDetached).
+      const snap = result.snapshot
+      const liveDetached = snap && snap.cliState !== 'dead' && typeof snap.detachedBgCount === 'number' ? snap.detachedBgCount : undefined
+      return liveDetached === undefined ? result.taskState : { ...result.taskState, liveDetached }
     } catch {
       return null // send failed (reconnecting / unsupported) — no authoritative answer
     }
