@@ -2,7 +2,9 @@
  * GET /api/delivery: where messages to sessions got to, from the delivery ledger
  * (core/sessions/delivery-ledger.ts). Read only. `id` (a message id), `task` (every session of the
  * task; its id or a prefix task_get takes), `session`, `state` (read, written, queued, parked, held, carried, dropped, failed, cancelled,
- * sent), `days` (1 to 14, default 3), `limit` (default 200, newest first). A message still waiting says
+ * sent), `days` (1 to 14, default 3), `limit` (default 200, newest first). A lookup by `id`, and one by a
+ * waiting state (held, parked, queued), reads every kept day whatever `days` says: a message still waiting
+ * began days ago, and a 3-day window hid one held 3.5 days (2026-12-06 audit). A message still waiting says
  * for how many minutes (`waitingMin`); one that reads as waiting but is no longer in this server's
  * queue or hold reads `removed` with `gone` (settleGone). The answer says how many
  * matched and counts them by state.
@@ -11,6 +13,15 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { readDeliveryLines, settleGone, trailsOf, DELIVERY_KEEP_DAYS, type WaitingPlaces } from '../../core/sessions/delivery-ledger.js'
 
 export const deliveryRouter = Router()
+
+/** The states of a message still on its way: its first step can be older than any short window. */
+export const DELIVERY_WAITING_STATES: ReadonlySet<string> = new Set(['held', 'parked', 'queued'])
+
+/** How many days of the ledger a query reads: all kept days for one message or a waiting state, else `days` (default 3). */
+export function deliveryDaysToRead(q: { days?: unknown; id?: string; state?: string }): number {
+  if (q.id || (q.state && DELIVERY_WAITING_STATES.has(q.state))) return DELIVERY_KEEP_DAYS
+  return Math.min(DELIVERY_KEEP_DAYS, Math.max(1, Number(q.days) || 3))
+}
 
 const one = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
@@ -25,7 +36,7 @@ deliveryRouter.get('/', async (req: Request, res: Response, next: NextFunction) 
     }
     const session = one(req.query.session)
     const state = one(req.query.state)
-    const days = Math.min(DELIVERY_KEEP_DAYS, Math.max(1, Number(req.query.days) || 3))
+    const days = deliveryDaysToRead({ days: req.query.days, id, state })
     const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 200))
     let sessions = new Set<string>(session ? [session] : [])
     if (task) {
