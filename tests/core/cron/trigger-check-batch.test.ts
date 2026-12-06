@@ -176,3 +176,117 @@ describe('trigger checks queued together share one locked section', () => {
     await flushRoutineChecks(state)
   })
 })
+
+describe('quiet checks take no file lock', () => {
+  // 2026-12-06, the Mac: about 35 checks a minute on an idle filesystem, each its own lock cycle;
+  // the lock directory's create, files and removal were 22% of every file event the machine made,
+  // and macOS's file event daemon keeps them all while one subscriber lags (it grew past 10 GB).
+  // The class: check bookkeeping that can wait for the routine write yet takes the file lock.
+  it('N quiet checks one at a time on an idle lock: no lock cycle, in order, one write at the flush', async () => {
+    const state = makeState()
+    const jobs = [await trigger(state, 'a'), await trigger(state, 'b')]
+    // The first check after a create is no recovery: settle each job's first check under the lock.
+    await applyTriggerChecked(state, checked(jobs[0]!.id))
+    await applyTriggerChecked(state, checked(jobs[1]!.id))
+    await flushRoutineChecks(state)
+    _resetJsonIoForTesting()
+    const sections = lockDelay.sections
+    const seq = state.lockSeq ?? 0
+    const N = 20
+    const events: TriggerCheckedEvent[] = []
+    for (let i = 0; i < N; i++) {
+      const e = checked(jobs[i % 2]!.id)
+      events.push(e)
+      const applied = await applyTriggerChecked(state, e)
+      expect(applied.found && !applied.ignored).toBe(true)
+    }
+    expect(lockDelay.sections - sections).toBe(0)
+    // Each still took its place in this process's order.
+    expect((state.lockSeq ?? 0) - seq).toBe(N)
+    for (const job of jobs) {
+      expect(state.store!.jobs.find((j) => j.id === job.id)!.state.lastCheck?.atMs).toBe(events.filter((e) => e.id === job.id).at(-1)!.atMs)
+    }
+    expect(writesOf(cronStatePath(state.deps.storePath))).toBe(0)
+    await flushRoutineChecks(state)
+    expect(lockDelay.sections - sections).toBe(1)
+    expect(writesOf(cronStatePath(state.deps.storePath))).toBe(1)
+    expect(writesOf(state.deps.storePath)).toBe(0)
+  })
+
+  it('a quiet check that must be written now (a recovery) runs once under the lock and writes at once', async () => {
+    const state = makeState()
+    const job = await trigger(state)
+    await applyTriggerChecked(state, checked(job.id, { outcome: 'error', error: 'boom' }))
+    _resetJsonIoForTesting()
+    const sections = lockDelay.sections
+    const logBefore = state.store!.jobs.find((j) => j.id === job.id)!.state.checkLog?.length ?? 0
+    const quiet = checked(job.id)
+    await applyTriggerChecked(state, quiet)
+    const stored = state.store!.jobs.find((j) => j.id === job.id)!
+    expect(lockDelay.sections - sections).toBe(1)
+    expect(stored.state.consecutiveErrors).toBe(0)
+    // Recorded once: the pass put back before the locked one leaves no second line.
+    expect((stored.state.checkLog?.length ?? 0) - logBefore).toBe(1)
+    expect(writesOf(cronStatePath(state.deps.storePath))).toBe(1)
+    const onDisk = JSON.parse(await fs.readFile(cronStatePath(state.deps.storePath), 'utf-8'))
+    expect(onDisk.states[job.id].lastCheck).toMatchObject({ atMs: quiet.atMs, outcome: 'quiet' })
+  })
+
+  it('a batch where one quiet check must be written now is put back whole and recorded once, under the lock', async () => {
+    const state = makeState()
+    const [a, b] = [await trigger(state, 'a'), await trigger(state, 'b')]
+    await applyTriggerChecked(state, checked(a.id, { outcome: 'error', error: 'boom' }))
+    await applyTriggerChecked(state, checked(b.id))
+    await flushRoutineChecks(state)
+    const logOf = (id: string) => state.store!.jobs.find((j) => j.id === id)!.state.checkLog?.length ?? 0
+    const [logA, logB] = [logOf(a.id), logOf(b.id)]
+    const sections = lockDelay.sections
+    const held = holdLock(state)
+    // Two checks of `a` (the first a recovery, written now) and one of `b`, in one batch.
+    const evs = [checked(a.id), checked(b.id), checked(a.id)]
+    const results = evs.map((e) => applyTriggerChecked(state, e))
+    held.release()
+    await Promise.all([held.done, ...results])
+    // The hold and the batch's one locked section.
+    expect(lockDelay.sections - sections).toBe(2)
+    expect(logOf(a.id) - logA).toBe(2)
+    expect(logOf(b.id) - logB).toBe(1)
+    const stored = state.store!.jobs.find((j) => j.id === a.id)!
+    expect(stored.state.consecutiveErrors).toBe(0)
+    expect(stored.state.lastCheck?.atMs).toBe(evs[2]!.atMs)
+    const onDisk = JSON.parse(await fs.readFile(cronStatePath(state.deps.storePath), 'utf-8'))
+    expect(onDisk.states[a.id].lastCheck.atMs).toBe(evs[2]!.atMs)
+  })
+
+  it('files another writer changed are read again under the lock, never outside it', async () => {
+    const state = makeState()
+    const job = await trigger(state)
+    await applyTriggerChecked(state, checked(job.id))
+    await flushRoutineChecks(state)
+    // Another writer rewrites the definitions file (git-sync, a second process).
+    const text = await fs.readFile(state.deps.storePath, 'utf-8')
+    await new Promise((r) => setTimeout(r, 15))
+    await fs.writeFile(state.deps.storePath, text.trimEnd() + '\n\n')
+    const sections = lockDelay.sections
+    await applyTriggerChecked(state, checked(job.id))
+    expect(lockDelay.sections - sections).toBe(1)
+    // Kept again from here: the next quiet check takes no lock.
+    await applyTriggerChecked(state, checked(job.id))
+    expect(lockDelay.sections - sections).toBe(1)
+    await flushRoutineChecks(state)
+  })
+
+  it('a stopped engine writes a quiet check at once, under the lock', async () => {
+    const state = makeState()
+    const job = await trigger(state)
+    await applyTriggerChecked(state, checked(job.id))
+    await ops.stop(state)
+    _resetJsonIoForTesting()
+    const sections = lockDelay.sections
+    const quiet = checked(job.id)
+    await applyTriggerChecked(state, quiet)
+    expect(lockDelay.sections - sections).toBe(1)
+    const onDisk = JSON.parse(await fs.readFile(cronStatePath(state.deps.storePath), 'utf-8'))
+    expect(onDisk.states[job.id].lastCheck.atMs).toBe(quiet.atMs)
+  })
+})
