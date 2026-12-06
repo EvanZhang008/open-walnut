@@ -23,9 +23,9 @@ const TEAM = 'Team: CRs he leads himself (e.g. ORCHARD) wait for his review; CRs
 const RULES = `## Standing rules\n- ${TEAM}`
 const settle = (quote: string) => readGateAnswer(JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: quote }, { step: 'user_account', rule: quote }] }), RULES)!
 const held = (text: string, quote = TEAM) => keepSettledInScope(text, settle(quote)).steps
-// "Automated CRs (bot, Slack requests, pipeline, cron, router) publish with reviewers and auto-merge, pinging who is
-// needed, without asking him; CRs he leads himself (such as ORCHARD) wait for his review before they publish."
-const LINE = '\u81ea\u52a8\u5316\u6765\u7684 CR\uff08bot\u3001Slack \u8bf7\u6c42\u3001pipeline\u3001cron\u3001router\uff09\u5e26\u5ba1\u9605\u8005\u3001\u5f00\u81ea\u52a8\u5408\u5e76\u53d1\u5e03\u5e76\u627e\u9700\u8981\u7684\u4eba\uff0c\u4e0d\u95ee\u4ed6\uff1b\u4ed6\u4eb2\u81ea\u63a8\u52a8\u7684 CR\uff08\u5982 ORCHARD\uff09\u7b49\u4ed6\u5ba1\u8fc7\u518d\u53d1\u5e03\u3002'
+// "CRs that automation opened (a bot, chat requests, scheduled jobs) go out with reviewers and auto-merge on, and whoever must
+// look is asked, without asking him; CRs he leads himself (such as ORCHARD) wait for his review before they go out."
+const LINE = '\u81ea\u52a8\u5316\u6765\u7684 CR\uff08bot\u3001\u804a\u5929\u8bf7\u6c42\u3001\u5b9a\u65f6\u4efb\u52a1\uff09\u5e26\u5ba1\u9605\u8005\u3001\u5f00\u81ea\u52a8\u5408\u5e76\u53d1\u51fa\u5e76\u8bf7\u8981\u770b\u7684\u4eba\uff0c\u4e0d\u95ee\u4ed6\uff1b\u4ed6\u4eb2\u81ea\u63a8\u52a8\u7684 CR\uff08\u5982 ORCHARD\uff09\u7b49\u4ed6\u5ba1\u8fc7\u518d\u53d1\u51fa\u3002'
 
 describe('a rule sentence that also keeps something with him', () => {
   it('settles by its free clause when the quote takes the whole line, and names what it keeps', () => {
