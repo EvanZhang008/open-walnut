@@ -235,20 +235,25 @@ final class ThreadsAckStaysUITests: XCTestCase {
         XCTAssertTrue(still.greyed(a), "the greyed card left before the list's timer")
         XCTAssertEqual(still.card(belowID)?.frame.minY ?? -1, belowBefore.minY, accuracy: 1, "a card below moved while the card stood greyed")
 
-        // The head in sight: its count, "1 acknowledged" and the timer's pie (scrolling moves nothing out).
-        let head = element(app, "org.threads.group.read")
-        if bringIntoSight(app, head) { shot(app, "1b-head-with-pie") }
-        XCTAssertTrue((try moment()).greyed(a), "scrolling took the greyed card away")
-
         // 3. A second Acknowledge restarts the one timer for both.
         let cardB = element(app, "org.thread.\(b)")
         let ackB = inside(cardB, "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringIntoSight(app, ackB), "the second card's Acknowledge is not in sight")
+        // The second press must come inside the first card's timer, or there is nothing to restart:
+        // the slow steps (the head scrolled into sight, its picture) come after it (2026-12-07, main
+        // CI: they took the second press 22 s past the first, the first card had left).
         let tappedB = Date()
         ackB.tap()
         XCTAssertTrue(poll(3) { (try? self.moment())?.greyed(b) == true }, "the second card did not grey in place")
         XCTAssertTrue(poll(3) { (try? self.moment())?.acked?.contains("2 acknowledged") == true }, "the head does not count two acknowledged")
+        print("[evidence] second press \(Int(tappedB.timeIntervalSince(tappedA) * 1000)) ms after the first")
         shot(app, "2-two-greyed")
+
+        // The head in sight: its count, "2 acknowledged" and the timer's pie (scrolling moves nothing out).
+        let head = element(app, "org.threads.group.read")
+        if bringIntoSight(app, head) { shot(app, "2b-head-with-pie") }
+        let scrolled = try moment()
+        XCTAssertTrue(scrolled.greyed(a) && scrolled.greyed(b), "scrolling took a greyed card away")
         // Past the first card's own time: it waits for the timer the second press restarted.
         sleep(until: tappedA.addingTimeInterval(Self.hold + 1))
         if Date() < tappedB.addingTimeInterval(Self.hold - 0.5) {
