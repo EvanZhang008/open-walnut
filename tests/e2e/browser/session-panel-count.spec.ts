@@ -30,6 +30,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { holdPanelCountLock } from './panel-count-lock'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 const SCREENSHOT_DIR = '/tmp/session-panel-count'
 
@@ -158,6 +159,13 @@ async function setPanelMode(page: Page, label: '1' | '2' | '3' | '4' | '5' | 'Au
 test.describe.configure({ mode: 'serial' })
 // The panel count is one value the whole fixture shares: hold it while this file runs.
 holdPanelCountLock('file')
+// The column weights a drag releases are a ui-pref the page mirrors to the ONE fixture server
+// every spec shares, and a page boots on what that server holds. CI runs 47730415796,
+// 47753775895, 47784752749: a weight one drag left there (or a boot read that came back late,
+// behind the fixture's busy event loop) moved the columns after `before` was read, and the
+// columns no drag touched were 7 to 15px off. Off that server, every test starts from even
+// weights it reads at once, and leaves nothing for the next.
+test.beforeEach(async ({ page }) => { await isolateUiPrefs(page) })
 
 // Above the 30s default: several steps wait on config round-trips that queue behind
 // the fixture's session health monitor, which can block the event loop for ~20s on

@@ -139,7 +139,7 @@ import { knownHomeOf } from '@/utils/home-folder';
 import { withHomeFolder } from '@/components/sessions/draft-home-default';
 import { withFixWalnutPrev } from '@/components/sessions/draft-fix-walnut';
 import { reconcileActiveSession } from '@/stores/active-session';
-import { homeRowFloorVars, loadColWeights, saveColWeights, resizeAtBoundary, sessionAreaShownPct, todoPanelAloneWidth, todoPanelBasisPx, todoPanelWidth, usersSessionWidth, type QuickQuestionSlot } from './columnSizing';
+import { dragFloorPct, homeRowFloorVars, loadColWeights, saveColWeights, resizeAtBoundary, sessionAreaShownPct, todoPanelAloneWidth, todoPanelBasisPx, todoPanelWidth, usersSessionWidth, type QuickQuestionSlot } from './columnSizing';
 import { HomeEmptyPane } from './HomeEmptyPane';
 import {
   HOME_CHAT_VISIBLE_DEFAULT, LS_HOME_CHAT_VISIBLE_KEY, autoDraftMayTakeFocus, firstDraftDecisionReady, focusHolderOf, homeChatChosenOpen, homeTaskPanelShown, readAskSlotHasContent, readHomeChatVisible, shouldAutoOpenFirstDraft, writeAskSlotHasContent,
@@ -1015,7 +1015,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     },
     onMove: ({ dx }) => {
       const { weights, width } = colSplitStartRef.current;
-      colWeightsRef.current = resizeAtBoundary(weights, dragBoundaryRef.current, (dx / width) * 100);
+      // Held at the width CSS draws a column at least: under it the flexbox moves every other column.
+      colWeightsRef.current = resizeAtBoundary(weights, dragBoundaryRef.current, (dx / width) * 100, dragFloorPct(weights.length, width));
       setColWeights(colWeightsRef.current);
     },
     onEnd: () => {

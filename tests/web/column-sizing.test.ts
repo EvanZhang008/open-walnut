@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  dragFloorPct,
   evenWeights,
   HOME_COLUMN_MIN_PX,
   homeColumnFloorPx,
@@ -162,6 +163,40 @@ describe('columnSizing: resizeAtBoundary', () => {
       expect(out[0]).toBe(base[0]);
       if (n > 3) expect(out[3]).toBe(base[3]);
     }
+  });
+
+  it('a drag stops where CSS would hold the column, so no column but the two neighbours moves', () => {
+    // 5 columns in a 1600px strip: 320px each. The model's own floor (10%, 160px) is under
+    // the 280px CSS floor, where the flexbox took the difference from every other column.
+    const strip = 1600;
+    const floor = dragFloorPct(5, strip);
+    expect(floor).toBeCloseTo((HOME_COLUMN_MIN_PX / strip) * 100);
+    const base = evenWeights(5);
+    const out = resizeAtBoundary(base, 0, (90 / strip) * 100, floor);
+    expect((out[1] / 100) * strip, 'the right neighbour stops at the CSS floor').toBeCloseTo(HOME_COLUMN_MIN_PX);
+    expect((out[0] / 100) * strip).toBeCloseTo(320 + 40);
+    expect(out.slice(2)).toEqual(base.slice(2));
+    expect(sum(out)).toBeCloseTo(100);
+  });
+
+  it('the drag floor is the model floor in a wide strip and the even share in a strip too narrow for 280px each', () => {
+    expect(dragFloorPct(3, 6000)).toBe(minColPct(3));
+    expect(dragFloorPct(5, 1000)).toBeCloseTo(20);
+    // Every column at the even share: nothing to trade.
+    expect(resizeAtBoundary(evenWeights(5), 1, 5, dragFloorPct(5, 1000))).toEqual(evenWeights(5));
+    expect(dragFloorPct(1, 800)).toBe(minColPct(1));
+  });
+
+  it('a neighbour already under the floor is not pushed further under it, and does not jump', () => {
+    // Saved in a wider window: column 1 is under this strip's floor.
+    const w = [40, 12, 48];
+    const floor = 20;
+    const pushed = resizeAtBoundary(w, 0, 5, floor);
+    expect(pushed).toEqual(w);
+    const freed = resizeAtBoundary(w, 1, 3, floor);
+    expect(freed[1]).toBeCloseTo(15);
+    expect(freed[2]).toBeCloseTo(45);
+    expect(resizeAtBoundary(w, 1, -3, floor)).toEqual(w);
   });
 
   it('applies the delta to the grab-time weights, not as a running sum', () => {

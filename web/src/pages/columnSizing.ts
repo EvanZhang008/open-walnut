@@ -74,14 +74,15 @@ export function normalizeWeights(input: unknown, count: number): number[] {
  * `deltaPct` is measured from the grab point (not per-frame), so a drag is
  * always recomputed from the weights captured at pointerdown.
  */
-export function resizeAtBoundary(weights: number[], boundary: number, deltaPct: number): number[] {
+export function resizeAtBoundary(weights: number[], boundary: number, deltaPct: number, floor = minColPct(weights.length)): number[] {
   if (boundary < 0 || boundary + 1 >= weights.length) return weights;
   const left = weights[boundary];
   const right = weights[boundary + 1];
-  const floor = minColPct(weights.length);
   // Nothing to trade: the pair is already at (or under) twice the floor.
   if (left + right - floor * 2 <= 0) return weights;
-  const delta = Math.min(right - floor, Math.max(floor - left, deltaPct));
+  // A neighbour already under the floor (a layout saved in a wider window) is never pushed
+  // further under it, and never jumps back up against the pointer either.
+  const delta = Math.min(Math.max(0, right - floor), Math.max(Math.min(0, floor - left), deltaPct));
   const out = [...weights];
   out[boundary] = left + delta;
   out[boundary + 1] = right - delta;
@@ -250,6 +251,20 @@ export function todoPanelBasisPx(viewportPx: number, railPx: number): number {
  * tools clipped and its name broke onto two lines).
  */
 export const HOME_COLUMN_MIN_PX = 280;
+
+/**
+ * The floor (%) a divider drag holds a session column at, in a strip `stripPx` wide: the
+ * model's own (minColPct) or the width CSS draws a column at least (HOME_COLUMN_MIN_PX, or the
+ * even share of a strip too narrow for that: globals.css `.main-page-session-column`), whichever
+ * is wider. A drag that took a column under the CSS floor left it drawn at the floor, and the
+ * flexbox took the difference from every other column: one divider moved columns that are not
+ * its neighbours, 7 to 15px each (CI runs 47730415796, 47753775895, 47784752749).
+ */
+export function dragFloorPct(count: number, stripPx: number): number {
+  const model = minColPct(count);
+  if (count <= 1 || !(stripPx > 0)) return model;
+  return Math.max(model, (Math.min(HOME_COLUMN_MIN_PX, stripPx / count) / stripPx) * 100);
+}
 
 /** The room Home's columns need at their floors: one per session column, one for an open Quick question. */
 export function homeColumnFloorPx(columns: number, chatShown: boolean): number {
