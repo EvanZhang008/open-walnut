@@ -28,6 +28,9 @@ extension OrgThreadEntries {
     /// within `sameRequestSeconds` of one they answer, he read that result, and the node's own line said
     /// answered after he read it. History, never what keeps his question waiting (server holdReplaced). Pure.
     static func holdReplaced(_ t: OrgThread, _ m: OrgThreadMessage?) -> Bool {
+        // The server's word first (it reads the request records the phone never sees); the rule
+        // below only for an older server that does not send it.
+        if m?.hold_replaced == true { return true }
         guard let a = m?.answer, !a.at.isEmpty, t.state == "answered", let line = t.lineState, !line.isEmpty else { return false }
         guard a.interim == true || a.handedTo != nil else { return false }
         let held = t.messages.filter { $0.answer?.at == a.at && $0.answer?.text == a.text && !$0.at.isEmpty }.compactMap { WalnutTask.parseISO($0.at) }

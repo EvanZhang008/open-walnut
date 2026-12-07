@@ -72,6 +72,11 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// Its answer is one reply that also sits under another thread's message (additive,
     /// 2026-11-06), judged by the server over every thread.
     var shared: Bool? = nil
+    /// The holding words or hand-off row under it are history: a later result on the thread replaced
+    /// them (the result of the request it was handed on as, or the old same-request rule), judged by
+    /// the server over the whole thread (additive, 2026-12-07; server thread-answer-facts.ts
+    /// holdReplaced). Named as sent; true only.
+    var hold_replaced: Bool? = nil
     /// Answers through this time were in front of him when he reacted, or acknowledged this one
     /// (`ack_answer`): the answer under it is read once this is not before the answer's `at`.
     var readAt: String? = nil
