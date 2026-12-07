@@ -146,7 +146,8 @@ describe('event-loop blocking ratchet', () => {
   // claude-settings-watcher.ts). The count per file may only fall.
   it('fs.watch call sites in server-reachable code do not grow (poll with fs.watchFile)', () => {
     const FS_WATCH_BASELINE: Record<string, number> = {
-      'src/core/notes-watcher.ts': 2, // the vault and memory, recursive: nothing polls those
+      // The one recursive watch (the notes vault and memory, through notes-watcher.ts): nothing polls those.
+      'src/core/tree-watch.ts': 1,
       'src/core/jsonl-tailer.ts': 1, // also polls every second
       'src/providers/acp-survive.ts': 1, // also polls
       'src/integrations/mail/sort-rules-file.ts': 1,
