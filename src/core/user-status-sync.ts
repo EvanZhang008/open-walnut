@@ -609,11 +609,25 @@ export function triggerInputOf(
 export async function nothingWakesNow(
   task: Pick<Task, 'id' | 'recheck_watch' | 'phase_changed_at' | 'status_report'>, input: UserStatusInput,
   workEndedMs: number | undefined, nowMs: number,
-): Promise<boolean> {
+): Promise<NothingWakesRead> {
   const list = await triggerFactsNow(task.id);
-  if (!list) return false;
-  const now = { ...input, ...triggerInputOf(task, list, { anyRunning: input.processStatus === 'running', workEndedMs }) };
-  return claimsWorkNothingWakes(now, now.report, nowMs);
+  if (!list) return { holds: false, unwaking: [] };
+  const s = { anyRunning: input.processStatus === 'running', workEndedMs };
+  const now = { ...input, ...triggerInputOf(task, list, s) };
+  if (!claimsWorkNothingWakes(now, now.report, nowMs)) return { holds: false, unwaking: [] };
+  // The armed triggers it saw and did not count, each with why: the session must not read one as gone.
+  // Which ones is wakingTriggers' word, so a new filter there is named here too; unwakingWhy only says why.
+  const waking = new Set(wakingTriggers(task, list, s).map((t) => t.id));
+  const unwaking = list.filter((t) => !waking.has(t.id))
+    .map((t) => ({ id: t.id, name: t.name, ...(unwakingWhy(task, t, s) ?? { why: 'it is not counted as a wake', advice: false }) }));
+  return { holds: true, unwaking };
+}
+
+/** What the note's read now found (nothingWakesNow): whether the rule holds, and the armed triggers it did not count. */
+export interface NothingWakesRead {
+  holds: boolean;
+  /** `advice`: the note says to fix that trigger's check rather than arm a copy (an own-work watch that says idle). */
+  unwaking: Array<{ id: string; name: string; why: string; advice: boolean }>;
 }
 
 /**
@@ -736,6 +750,26 @@ export function wakingTriggers(
 ): TriggerFact[] {
   const live = standingTriggers(task, list, s.anyRunning);
   return [...outsideTriggers(live), ...live.filter((t) => ownWorkInFlight(t, s.workEndedMs))];
+}
+
+/**
+ * Why an armed trigger of the task is not one that wakes it, by the filters above in their order
+ * (standingTriggers, then ownWorkInFlight); null when it wakes it (wakingTriggers holds it). The
+ * nothing-wakes note names each such trigger with its reason (2026-12-07, the org reflection: a
+ * session told nothing would wake it read its armed watch as gone, since its last check said
+ * `"idle": true`, and armed a second one with the same script). Pure.
+ */
+export function unwakingWhy(
+  task: Pick<Task, 'recheck_watch' | 'phase_changed_at' | 'status_report'>, t: TriggerFact,
+  s: { anyRunning: boolean; workEndedMs: number | undefined },
+): { why: string; advice: boolean } | null {
+  if ((task.recheck_watch ?? []).some((w) => w.trigger === t.id)) return { why: 'it waits on the user\'s answer', advice: false };
+  if (!s.anyRunning && triggerSpent(t, task)) return { why: 'it fired once and your turn already took that fire', advice: false };
+  if (triggerWatchesOwnWork(t) && !ownWorkInFlight(t, s.workEndedMs)) {
+    // The one a session may take for gone: its check says no work is in flight. Fix that check, do not copy it.
+    return { why: 'it watches your own work, and its last check after your work ended said nothing is in flight ("idle": true)', advice: true };
+  }
+  return null;
 }
 
 /** Read every fact source (the slow ones from the cache). Never throws: a store that cannot be

@@ -17,6 +17,7 @@ import { triggerRunState } from '../core/cron/trigger-run-state.js'
 import { TIME_LIMIT_DEFAULT_S, TIME_LIMIT_MAX_S, testCallTimeoutMs } from '../core/cron/trigger-time-limit.js'
 import { buildTriggerUpdatePatch, type TriggerUpdateField } from '../core/routines/trigger-update-patch.js'
 import { ownJobWatchWarning } from '../core/routines/own-job-watch.js'
+import { sameCheckWarning } from '../core/routines/same-check.js'
 import { OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import {
@@ -172,6 +173,7 @@ defineOp({
       job?: { id?: string; name?: string; schedule?: { everyMs?: number } }; host?: string
       wait?: { parked?: boolean; reason?: string; wait_until?: string | null; error?: string }
       timeLimit?: { seconds?: number; warning?: string }
+      sameCheck?: Array<{ id: string; name: string }>
     }
     const id = b.job?.id ?? ''
     const every = everyLabel(b.job?.schedule?.everyMs)
@@ -190,6 +192,9 @@ defineOp({
     const dataWarning = elsewhere
       ? ` WARNING: the check names ~/.open-walnut on ${b.host}; where that host also runs another Walnut, that folder is the other Walnut's data. Move the script into your task directory ($WALNUT_TASK_DIR/triggers/<slug>/check.sh) and trigger_update run with its absolute path.`
       : ''
+    // An armed trigger of the same task already runs this check here: both would fire (core/routines/same-check.ts).
+    const same = Array.isArray(b.sameCheck) ? sameCheckWarning(b.sameCheck, b.host ?? 'its host') : ''
+    const sameWarning = same ? ` WARNING: ${same}` : ''
     const off = `Turn it off with walnut tools call trigger_delete '{"id":"${id}"}' once it has done its job.`
     const w = b.wait
     // What the call did to the task is said in the outcome, so the model never
@@ -221,7 +226,7 @@ defineOp({
     // caller reading `.id` should not have to know the job sits under `.job`.
     return withOutcome(
       { ...(id ? { id } : {}), ...(b.job?.name ? { name: b.job.name } : {}), ...b, ...(ownJob ? { ownJobWarning: ownJob } : {}) },
-      `${armed}${parked}${timeWarning}${ownJobWarning}${dataWarning}`,
+      `${armed}${parked}${timeWarning}${ownJobWarning}${dataWarning}${sameWarning}`,
       ownJob
         ? `Unless it also watches something outside this session, delete it now: walnut tools call trigger_delete '{"id":"${id}"}'${w?.parked ? ', then take the task out of Waiting (task_update phase=IN_PROGRESS): your own job is your work' : ''}, and ${OWN_WAIT_TURN_END}; this session's own background job wakes it when it finishes.`
         : `${timeWarning ? `Fix the time limit first: trigger_test, then trigger_update '{"id":"${id}","timeoutSeconds":<seconds>}' (same id, nothing it saw is lost). ` : ''}${next} See its last check with trigger_list.`,

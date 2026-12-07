@@ -19,6 +19,7 @@ import { MIN_EVERY_MS, clampTimeoutSeconds } from '../../providers/trigger-check
 import type { TriggersTestResult } from '../../providers/trigger-check-core.js';
 import { requireTriggerDaemon, triggerHost } from './trigger-daemon.js';
 import { createRoutine } from './routines-core.js';
+import { sameCheckNow, type SameCheck } from './same-check.js';
 import type { CronJob } from '../cron/types.js';
 import { HOST_TRIGGER_ID_RE } from './host-trigger-id.js';
 import { TRIGGER_DESCRIPTION_MAX, parseEveryMs } from './trigger-fields.js';
@@ -459,6 +460,8 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
   wait: TriggerWaitResult;
   /** Absent only on a host's replay of a trigger already recorded. */
   timeLimit?: CreateTimeLimit;
+  /** Armed triggers of the same task already running this same check on this host (same-check.ts). */
+  sameCheck?: SameCheck[];
 }> {
   const b = record(body) ?? {};
   // A trigger a host created while this server was away comes back under its own id
@@ -548,6 +551,8 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
     }
   }
 
+  // Read before the write: the new trigger is never its own copy.
+  const sameCheck = await sameCheckNow({ run, host, cwd, target: resolved.target });
   const created = await createRoutine({
     name,
     description,
@@ -604,8 +609,9 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
     host, target: resolved.target, everyMs, ...(fromTemplate ? { template: fromTemplate.template.id } : {}),
     jobId: (created.job as { id?: string } | undefined)?.id,
     parked: wait.parked, ...(wait.reason ? { notParked: wait.reason } : {}),
+    ...(sameCheck.length ? { sameCheck: sameCheck.map((c) => c.id) } : {}),
   });
-  return { job: created.job, host, nextCheckAt: null, wait, timeLimit };
+  return { job: created.job, host, nextCheckAt: null, wait, timeLimit, ...(sameCheck.length ? { sameCheck } : {}) };
 }
 
 /** The new trigger's time limit and what its last test run says about it (trigger_create reads it). */

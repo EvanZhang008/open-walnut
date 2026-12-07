@@ -24,6 +24,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { StatusReport } from '../user-status.js';
+import type { NothingWakesRead } from '../user-status-sync.js';
 
 export const NOTHING_WAKES_SOURCE = 'nothing-wakes';
 /** A session told once is not told again within this long. */
@@ -37,6 +38,26 @@ export const NOTHING_WAKES_BODY = 'Your turn ended saying your own work goes on,
   + 'no background command, subagent, trigger or wait_until clock of yours will wake you, and nobody is due to message you. '
   + 'Keep going now, or arm one that wakes you (walnut-trigger skill, or a background command that ends with the work) '
   + 'before your turn ends. Walnut says this at most once every two hours.';
+
+/** At most this many armed triggers it did not count are named, each name cut to UNWAKING_NAME_MAX. */
+export const UNWAKING_MAX = 5;
+const UNWAKING_NAME_MAX = 80;
+
+/**
+ * The note's body, naming the armed triggers of the task it saw and did not count, with why (2026-12-07,
+ * the org reflection: a session read its watch whose last check said idle as gone and armed a second
+ * one with the same script, so both fired). Pure.
+ */
+export function nothingWakesBody(unwaking: NothingWakesRead['unwaking']): string {
+  if (!unwaking.length) return NOTHING_WAKES_BODY;
+  const cut = (s: string) => (s.length > UNWAKING_NAME_MAX ? `${s.slice(0, UNWAKING_NAME_MAX - 3)}...` : s);
+  const shown = unwaking.slice(0, UNWAKING_MAX);
+  const lines = shown.map((t) => `- ${t.id} ("${cut(t.name)}") is armed but does not count: ${t.why}.`);
+  const more = unwaking.length > UNWAKING_MAX ? [`- And ${unwaking.length - UNWAKING_MAX} more (trigger_list).`] : [];
+  const advice = shown.some((t) => t.advice)
+    ? ['If its work is still going on, fix what its check reports (trigger_update), never arm a copy of it.'] : [];
+  return [NOTHING_WAKES_BODY, 'Armed for this task but not counted as a wake:', ...lines, ...more, ...advice].join('\n');
+}
 
 const told = new Map<string, number>();
 
@@ -53,14 +74,15 @@ async function defaultSend(sessionId: string, text: string, taskId: string): Pro
 /**
  * Tell the session its claim of work has nothing to wake it. The caller has decided the rule holds
  * (user-status-sync.ts, claimsWorkNothingWakes); this keeps it to once per window and a fresh report,
- * and sends nothing unless `stillHolds` says the rule holds on the task's triggers read now
+ * and sends nothing unless `stillHolds` says the rule holds on the task's triggers read now (naming the
+ * armed triggers that read saw and did not count, nothingWakesBody)
  * (user-status-sync.ts nothingWakesNow): the pass's routine facts are kept between passes, and a
  * trigger armed in the turn that just ended, on any host, counts (2026-12-06: three notes to a
  * session whose deploy watch it had armed seconds before). The window is marked before any await, so
  * passes that race tell it once. Returns true when the note went out. Never throws.
  */
 export async function noteNothingWakes(
-  taskId: string, sessionId: string, report: StatusReport, stillHolds: () => Promise<boolean>, d: Partial<NothingWakesDeps> = {},
+  taskId: string, sessionId: string, report: StatusReport, stillHolds: () => Promise<NothingWakesRead>, d: Partial<NothingWakesDeps> = {},
 ): Promise<boolean> {
   const now = d.now ?? Date.now;
   try {
@@ -74,15 +96,16 @@ export async function noteNothingWakes(
     told.set(sessionId, now());
     // Something wakes it after all (a trigger armed since the pass read its facts): no note, and
     // the window goes back, for a later stop with nothing armed.
-    if (!(await stillHolds())) {
+    const read = await stillHolds();
+    if (!read.holds) {
       if (last === undefined) told.delete(sessionId); else told.set(sessionId, last);
       log.session.debug('nothing-wakes: something wakes it, read now: no note', { taskId, sessionId });
       return false;
     }
     const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
-    const text = buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut', note: 'nothing will wake this session' }, body: NOTHING_WAKES_BODY });
+    const text = buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut', note: 'nothing will wake this session' }, body: nothingWakesBody(read.unwaking) });
     await (d.send ?? defaultSend)(sessionId, text, taskId);
-    log.session.info('a turn claimed its own work with nothing to wake it: told the session', { taskId, sessionId, state: report.state });
+    log.session.info('a turn claimed its own work with nothing to wake it: told the session', { taskId, sessionId, state: report.state, unwaking: read.unwaking.map((t) => t.id) });
     return true;
   } catch (err) {
     log.session.warn('nothing-wakes: the note was not sent', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });

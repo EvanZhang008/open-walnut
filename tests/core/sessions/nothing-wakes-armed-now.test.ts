@@ -36,7 +36,7 @@ import type { TriggerCheckedEvent } from '../../../src/providers/trigger-check-c
 import { setCronService } from '../../../src/web/routes/cron.js'
 import {
   _sweepFactSourcesForTesting, armedTriggersByTask, movesRoutineFacts, nothingWakesNow, routinesChanged,
-  triggerFactsNow, triggerInputOf, triggerTaskOf,
+  triggerFactsNow, triggerInputOf, triggerTaskOf, unwakingWhy, wakingTriggers,
 } from '../../../src/core/user-status-sync.js'
 import { noteNothingWakes, _resetNothingWakesForTesting } from '../../../src/core/sessions/nothing-wakes.js'
 import { claimsWorkNothingWakes, deriveUserStatus, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
@@ -80,7 +80,8 @@ async function statusRule(t: ReturnType<typeof turn>, workEndedMs: number | unde
 
 let service: CronService
 let sent: string[]
-const send = async (sid: string) => { sent.push(sid) }
+let texts: string[]
+const send = async (sid: string, text: string) => { sent.push(sid); texts.push(text) }
 const quietLog = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), trace: vi.fn(), fatal: vi.fn(), child: vi.fn().mockReturnThis() }) as any
 
 function makeService(file: string, onEvent: (e: CronEvent) => void = () => {}): CronService {
@@ -103,6 +104,7 @@ beforeEach(async () => {
   _sweepFactSourcesForTesting()
   _resetNothingWakesForTesting()
   sent = []
+  texts = []
 })
 
 afterEach(() => { setCronService(null) })
@@ -147,19 +149,27 @@ describe('the note decides again on the triggers read now, by the status\'s own 
   it('a watch of its own work that said idle after the work ended does not: the status reads it stopped, and the note goes', async () => {
     const t = turn()
     const ended = Date.now() - 60_000
-    await service.add(trigger({ ownWork: true, state: { lastCheck: { atMs: ended + 30_000, outcome: 'quiet', idle: true } } } as Partial<CronJobCreate>))
+    const job = await service.add(trigger({ ownWork: true, state: { lastCheck: { atMs: ended + 30_000, outcome: 'quiet', idle: true } } } as Partial<CronJobCreate>))
     expect(await statusRule(t, ended)).toBe(true)
     expect(await note(t, 'sid-idle', ended)).toBe(true)
     expect(sent).toEqual(['sid-idle'])
+    // The note names the watch it saw and why it did not count it, so the session fixes it, not copies it.
+    expect(texts[0]).toContain(`- ${job.id} (`)
+    expect(texts[0]).toMatch(/is armed but does not count: it watches your own work.*"idle": true/)
+    expect(texts[0]).toMatch(/never arm a copy of it/)
   })
 
   it('a spent trigger (fired once, the phase moved after, no report since) does not', async () => {
     const now = Date.now()
     const firedAt = now - 8 * MIN
     const t = turn({ reportAt: now - 9 * MIN, movedAt: now - 7 * MIN })
-    await service.add(trigger({ state: { fireCount: 1, fireLog: [{ atMs: firedAt, outcome: 'fired', items: 1 }] } } as Partial<CronJobCreate>))
+    const job = await service.add(trigger({ state: { fireCount: 1, fireLog: [{ atMs: firedAt, outcome: 'fired', items: 1 }] } } as Partial<CronJobCreate>))
     expect(await statusRule(t, now - 7 * MIN)).toBe(true)
     expect(await note(t, 'sid-spent', now - 7 * MIN)).toBe(true)
+    expect(texts[0]).toContain(`- ${job.id} (`)
+    expect(texts[0]).toMatch(/does not count: it fired once and your turn already took that fire/)
+    // A spent trigger needs no change: no advice to fix or copy it.
+    expect(texts[0]).not.toMatch(/arm a copy/)
   })
 
   it('a trigger fired once that a report since speaks of again still stops it', async () => {
@@ -175,6 +185,7 @@ describe('the note decides again on the triggers read now, by the status\'s own 
     const t = turn({ recheck: job.id })
     expect(await statusRule(t, Date.now() - 4_000)).toBe(true)
     expect(await note(t, 'sid-ask', Date.now() - 4_000)).toBe(true)
+    expect(texts[0]).toMatch(new RegExp(`- ${job.id} \\(.*does not count: it waits on the user's answer`))
   })
 
   it('a routine that does not deliver into the task does not: paused, another task, no check, an agent run', async () => {
@@ -185,6 +196,8 @@ describe('the note decides again on the triggers read now, by the status\'s own 
     await service.add(trigger({ executor: { type: 'main-agent', config: { target: TASK, prompt: 'p' } } } as Partial<CronJobCreate>))
     expect(await triggerFactsNow(TASK)).toEqual([])
     expect(await note(t, 'sid-other', Date.now() - 4_000)).toBe(true)
+    // None of them is the task's trigger: the note names none.
+    expect(texts[0]).not.toMatch(/does not count/)
   })
 
   it('a store it cannot read now is no answer: no note', async () => {
@@ -273,7 +286,28 @@ describe('ratchet: the note\'s read and the status take their trigger fields thr
   })
 
   it('the note judges by the status\'s functions only', () => {
-    expect([...calls('export async function nothingWakesNow(')].sort()).toEqual(['claimsWorkNothingWakes', 'triggerFactsNow', 'triggerInputOf'].sort())
+    const read = calls('export async function nothingWakesNow(')
+    // Which triggers it names is wakingTriggers' word; unwakingWhy only gives the reason.
+    for (const f of ['claimsWorkNothingWakes', 'triggerFactsNow', 'triggerInputOf', 'wakingTriggers', 'unwakingWhy']) expect(read.has(f), f).toBe(true)
+    for (const f of ['standingTriggers', 'outsideTriggers', 'ownWorkInFlight', 'triggerSpent']) expect(read.has(f), f).toBe(false)
+  })
+
+  it('a trigger the note names as not counted is exactly one the status does not count', () => {
+    // Every mix of the facts the filters read: a watch of his ask, fired once and taken, a watch of own work idle after it ended.
+    const now = Date.now()
+    const ended = now - 60_000
+    for (const ask of [false, true]) for (const fires of [0, 1, 2]) for (const ownWork of [false, true]) for (const idleAfter of [false, true]) for (const anyRunning of [false, true]) {
+      const t = { id: 'tr-1', name: 'w', fires, ...(fires ? { firedAtMs: now - 8 * MIN } : {}), ...(ownWork ? { ownWork: true as const } : {}),
+        ...(ownWork && idleAfter ? { lastCheck: { idle: true as const, atMs: ended + 1_000 } } : {}) }
+      const task = { phase_changed_at: new Date(now - 7 * MIN).toISOString(), status_report: { at: new Date(now - 9 * MIN).toISOString() } as never,
+        ...(ask ? { recheck_watch: [{ trigger: 'tr-1' }] } : {}) } as never
+      const s = { anyRunning, workEndedMs: ended }
+      const waking = wakingTriggers(task, [t], s).length > 0
+      expect(unwakingWhy(task, t, s) === null, JSON.stringify({ ask, fires, ownWork, idleAfter, anyRunning })).toBe(waking)
+      // The status's own fields agree with the same read.
+      const fields = triggerInputOf(task, [t], s)
+      expect(fields.triggers.length + fields.ownWorkTriggers.length > 0).toBe(waking)
+    }
   })
 
   it('the status takes its trigger fields from triggerInputOf, and only it produces them', () => {

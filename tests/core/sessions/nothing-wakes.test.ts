@@ -131,7 +131,7 @@ describe('the status and the rule agree: a claim of own work reads Working only 
 
 describe('the note: once per window, through the queue, small', () => {
   // The rule still holds on the triggers read now (nothing-wakes-armed-now.test.ts covers that read).
-  const holds = async () => true
+  const holds = async () => ({ holds: true, unwaking: [] })
   beforeEach(() => _resetNothingWakesForTesting())
 
   it('tells the session when nothing wakes it, and not again within its window', async () => {
@@ -232,5 +232,17 @@ describe('wiring', () => {
     }
     walk('src')
     expect(callers).toEqual(['src/core/user-status-sync.ts'])
+  })
+})
+
+describe('the note naming its uncounted triggers stays small', () => {
+  it('five long non-ASCII names and the advice fit in 3 KB', async () => {
+    const { nothingWakesBody, UNWAKING_MAX } = await import('../../../src/core/sessions/nothing-wakes.js')
+    const name = '\u76d1\u63a7'.repeat(60)
+    const many = Array.from({ length: UNWAKING_MAX + 3 }, (_, i) => ({ id: `mx${i}abcde-0000`, name, why: 'it watches your own work, and its last check after your work ended said nothing is in flight ("idle": true)', advice: true }))
+    const body = nothingWakesBody(many)
+    expect(Buffer.byteLength(body)).toBeLessThan(3_000)
+    expect(body).toContain('- And 3 more (trigger_list).')
+    expect(nothingWakesBody([])).toBe(NOTHING_WAKES_BODY)
   })
 })
