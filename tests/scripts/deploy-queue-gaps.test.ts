@@ -71,15 +71,19 @@ describe('deploy queue gaps', () => {
     const server = net.createServer()
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const port = (server.address() as net.AddressInfo).port
-    // The listener is this test's own process, which has been up since the test run began.
-    const ownStart = Math.floor(Date.now() / 1000 - process.uptime())
+    // The listener is this test's own process. Its start as the OS records it, read another way than
+    // the age the queue reads (process.uptime() starts when the runtime is up, seconds after the exec
+    // on a loaded runner): ps's own start stamp.
+    const lstart = Date.parse(spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim())
+    if (!Number.isFinite(lstart)) return
+    const ownStart = Math.floor(lstart / 1000)
     const call = (fn: string, extra: Record<string, string> = {}) => spawnSync('bash', ['-c', `source "${LIB}"; ${fn}`], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: q, WALNUT_DEPLOY_QUEUE_DIR: q, ...extra },
     }).stdout.trim()
     try {
       expect(call('dq_server_started'), 'a test queue names its port or reads none').toBe('0')
       const started = Number(call('dq_server_started', { WALNUT_DEPLOY_PORT_TEST: String(port) }))
-      expect(Math.abs(started - ownStart), 'the listener\'s own start, from its age').toBeLessThanOrEqual(3)
+      expect(Math.abs(started - ownStart), 'the listener\'s own start, from its age').toBeLessThanOrEqual(2)
       // The listener here started at `started`; a gap long enough that it is still inside it.
       const env = { WALNUT_DEPLOY_PORT_TEST: String(port), WALNUT_DEPLOY_MIN_GAP_SECS: String(Math.floor(Date.now() / 1000) - started + 600) }
       const now = Math.floor(Date.now() / 1000)

@@ -405,6 +405,9 @@ describe('two aliases of one daemon push one trigger set', () => {
     await net.connectDirect(`ws://127.0.0.1:${other.port}`)
     await net.pushTriggersNow()
     expect(ssh.connected && net.connected).toBe(true)
+    // The mismatch is timed from the first read that sees both live ids: wait for each link's hello to
+    // name its process, or the read at t0 sees none, and the one a grace later starts the clock only then.
+    await waitFor(() => net.liveInstanceId === other.instanceId && ssh.liveInstanceId === daemon.instanceId)
     const t0 = Date.now()
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => t0)
     try {
