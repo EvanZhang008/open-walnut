@@ -327,7 +327,7 @@ describe('leader protocol: the daemon', () => {
   })
 
   it('the bridge hello says what the daemon does for the companion, and a test can hide it', () => {
-    expect(src).toMatch(/BRIDGE_CAPABILITIES = \['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1'\]\.filter\(/)
+    expect(src).toMatch(/BRIDGE_CAPABILITIES = \['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1'\]\.filter\(/)
     expect(src).toMatch(/WALNUT_BRIDGE_HIDE_CAPS/)
     // The knob is refused for a daemon that keeps sessions (section 10: the prod dir, or a service set's runtime): read only off them.
     expect(src).toMatch(/BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS \? \[\] : \(process\.env\.WALNUT_BRIDGE_HIDE_CAPS/)
@@ -398,7 +398,7 @@ describe('one quiet window, LEADER_QUIET_MS (replica plan C4, WP2)', () => {
     expect(order.every((x, i) => x > -1 && (i === 0 || x > order[i - 1]))).toBe(true)
     expect(entrySrc).toMatch(/why: 'not_owner'/)
     expect(entryFn('pending')).toMatch(/offline\.pendingFor\(home, cmd\.sinceSeq\)/)
-    expect(entryFn('send')).toMatch(/writeTarget\(home, cmd, 'follower\.send'\)[\s\S]*offline\.deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person \}\)/)
+    expect(entryFn('send')).toMatch(/writeTarget\(home, cmd, 'follower\.send'\)[\s\S]*offline\.deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt \}\)/)
     expect(entryFn('permission')).toMatch(/writeTarget\(home, cmd, 'follower\.permission'\)[\s\S]*deps\.answerPermission\(t\.sid, cmd, 'follower\.permission'\)/)
     expect(entryFn('sessions')).toMatch(/offline\.sessionsOf\(home\)/)
   })
