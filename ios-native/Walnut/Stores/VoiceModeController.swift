@@ -306,15 +306,22 @@ final class VoiceModeController {
 
     /// Feed the page's current rows and turn state. Reads the newest answer when
     /// the session is idle and that answer has not been read.
-    func observe(rows: [ChatMessage], streaming: Bool) {
+    ///
+    /// `turnRowsPending`: the turn has ended but the rows that hold it are not on
+    /// the page yet (`SessionConversationStore.turnRowsPending`, the turn-end read
+    /// is still out). The end of streaming alone does not say the turn had nothing
+    /// to read: its answer may land with that read. Ending the wait then opened the
+    /// mic first, the take heard the person, and the answer that landed a moment
+    /// later was taken as read and never spoken ("never over a take").
+    func observe(rows: [ChatMessage], streaming: Bool, turnRowsPending: Bool = false) {
         if streaming { sawTurnSinceSend = true }
         latestRows = rows
         latestStreaming = streaming
         evaluate(now: Date())
-        if awaitingAnswer, !streaming, sawTurnSinceSend, provisionalSince == nil {
+        if awaitingAnswer, !streaming, !turnRowsPending, sawTurnSinceSend, provisionalSince == nil {
             awaitingAnswer = false
         }
-        // A turn that ended with nothing to read: listen again.
+        // A turn that ended with nothing to read, now that its rows are in: listen again.
         resumeIfQuiet()
     }
 

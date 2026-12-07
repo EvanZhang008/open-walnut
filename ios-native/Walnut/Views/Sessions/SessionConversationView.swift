@@ -306,7 +306,8 @@ struct SessionConversationView: View {
         // page's busiest moments, and nothing here is needed while it is off.
         .onChange(of: voiceTurnKey) { _, key in
             guard key != nil else { return }
-            voiceMode?.observe(rows: store.messages, streaming: store.streaming)
+            voiceMode?.observe(rows: store.messages, streaming: store.streaming,
+                               turnRowsPending: store.turnRowsPending)
         }
         .onChange(of: lifecycle.pendingPermissions.map(\.requestId)) { _, ids in
             guard let voiceMode, !ids.isEmpty else { return }
@@ -746,6 +747,9 @@ struct SessionConversationView: View {
         let lastID: String?
         let lastLength: Int
         let streaming: Bool
+        /// The turn-end read landing is a turn end too: a turn with nothing to read
+        /// may change no row, and voice mode still has to hear it.
+        let turnRowsPending: Bool
     }
 
     private var voiceTurnKey: VoiceTurnKey? {
@@ -753,7 +757,8 @@ struct SessionConversationView: View {
         let last = store.historyMessages.last
         return VoiceTurnKey(
             rows: store.historyMessages.count, lastID: last?.id,
-            lastLength: last?.text.utf8.count ?? 0, streaming: store.streaming
+            lastLength: last?.text.utf8.count ?? 0, streaming: store.streaming,
+            turnRowsPending: store.turnRowsPending
         )
     }
 

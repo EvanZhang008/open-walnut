@@ -151,6 +151,15 @@ final class SessionConversationStore {
     private var sentRuns = SessionSentRuns()
     /// Mints run and tail ids: unique on the page, so no two timeline rows share one.
     @ObservationIgnored private var tailSeq = 0
+    /// A turn has ended and the transcript read that carries its rows has not landed
+    /// yet: what the page shows may still lack the turn's answer (the turn-end frame
+    /// clears `streaming` before the read, and not every turn leaves a provisional
+    /// row: a truncated live text, a reply that never streamed, a reply the page
+    /// already shows). Voice mode waits for it before it takes the turn as one with
+    /// nothing to read (`VoiceModeController.observe`).
+    private(set) var turnRowsPending = false
+    /// Turn ends seen, so a read knows whether it started after the latest one.
+    @ObservationIgnored private var turnEnds = 0
     /// Set by a send that emptied the live region (`closeRun`).
     @ObservationIgnored private var trimLiveLead = false
     /// Where the running turn begins in the history: the message just before its
@@ -2769,7 +2778,7 @@ final class SessionConversationStore {
             // A message sent during this turn split it: its last stretch is a run
             // of its own, below that message, until the refetch below replaces it.
             tailSeq += 1
-            let shown = historyMessages.last.map { $0.role == "assistant" && $0.text == finished } ?? false
+            let shown = turnRowsEnd(with: finished)
             var tailRow = ChatMessage(
                 id: "provisional-tail-\(tailSeq)", role: "assistant", text: finished,
                 createdAt: ISO8601DateFormatter().string(from: AppClock.now()), kind: nil)
@@ -2777,10 +2786,13 @@ final class SessionConversationStore {
             let tail = finished.isEmpty || shown ? [] : [tailRow]
             sentRuns.endTurn(rows: (tail, [:]), tailID: "sent-run-tail-\(tailSeq)")
         } else if !finished.isEmpty {
-            let dup = historyMessages.last.map { $0.role == "assistant" && $0.text == finished } ?? false
-            if !dup {
+            if !turnRowsEnd(with: finished) {
+                // A minted id, never one made from the words: the next turn may say
+                // the same words, and its row must not pass for this one (voice mode
+                // keeps the ids it read).
+                tailSeq += 1
                 var provisional = ChatMessage(
-                    id: "provisional-\(finished.hashValue)", role: "assistant",
+                    id: "provisional-reply-\(tailSeq)", role: "assistant",
                     text: finished, createdAt: ISO8601DateFormatter().string(from: AppClock.now()), kind: nil
                 )
                 provisional.about = finishedAbout
@@ -2790,7 +2802,20 @@ final class SessionConversationStore {
         // The live row disappearing + provisional row appearing shifts layout;
         // keep the reader glued to the end of the reply they were watching.
         if isActive && wasPinned { scrollToBottomSignal += 1 }
+        turnEnds += 1
+        if !turnRowsPending { turnRowsPending = true }
         requestTranscriptRefresh()
+    }
+
+    /// The history already ends with this turn's reply (a read landed before the
+    /// turn-end frame): no provisional row then. Only this turn's rows count: the
+    /// turn before may have said the very same words ("Done.", a demo's fixed
+    /// reply), and taking its row for this one left the new answer with no row
+    /// until the read. When the page does not know where the turn began, the
+    /// history's last row decides.
+    private func turnRowsEnd(with finished: String) -> Bool {
+        let rows = turnRows(historyMessages) ?? historyMessages[...]
+        return rows.last.map { $0.role == "assistant" && $0.text == finished } ?? false
     }
 
     /// Claude Code's own error reply arrived live (`cli-error`): it never streams as text, so
@@ -2892,9 +2917,14 @@ final class SessionConversationStore {
         }
         refreshInFlight = true
         let gen = refreshGen
+        let endsBefore = turnEnds
         let loaded = await loadTranscript(fresh: true, rich: readRich, visible: readVisible)
         guard gen == refreshGen else { return false }
         refreshInFlight = false
+        // A read that started after the latest turn end holds that turn's rows. A
+        // failed one ends the wait too: hands-free must not wait for ever on a read
+        // that does not work (the poll it starts brings the rows later).
+        if endsBefore == turnEnds, isActive, turnRowsPending { turnRowsPending = false }
         if refreshDirty {
             refreshDirty = false
             requestTranscriptRefresh()

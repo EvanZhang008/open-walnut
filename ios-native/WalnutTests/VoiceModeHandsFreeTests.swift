@@ -85,7 +85,9 @@ final class VoiceModeHandsFreeTests: XCTestCase {
         ChatMessage(id: id, role: role, text: text, createdAt: "2026-11-23T10:00:00Z", kind: nil)
     }
 
-    private func rig(handsFree: Bool = true, rows: [ChatMessage] = []) -> Rig {
+    /// `send`: where the words go (a session page's store); by default they are only noted.
+    private func rig(handsFree: Bool = true, rows: [ChatMessage] = [],
+                     send: ((String) async -> Bool)? = nil) -> Rig {
         let recorder = VoiceRecorder(store: store)
         let speaker = Speaker()
         let app = App()
@@ -96,7 +98,8 @@ final class VoiceModeHandsFreeTests: XCTestCase {
             isAppActive: { app.active }, notifications: app.center
         ) { text in
             sendBox?(text)
-            return true
+            guard let send else { return true }
+            return await send(text)
         }
         voice.pauseToSendSeconds = 0.4
         voice.quietPauseSeconds = 1.5
@@ -181,6 +184,128 @@ final class VoiceModeHandsFreeTests: XCTestCase {
         r.voice.observe(rows: [row("a0", "assistant", "Hello."), asked], streaming: false)
         await waitUntil("listening again") { r.voice.phase == .listening && r.mics.count == 2 }
         XCTAssertEqual(r.speaker.said, [], "nothing was there to read")
+    }
+
+    // MARK: - A turn whose rows land after its end
+
+    /// The turn-end frame clears `streaming` before the read that brings the turn's
+    /// rows. Taking that as "nothing to read" opened the mic, the take heard the
+    /// person, and the answer that landed next was taken as read and never spoken
+    /// (CI, VoiceModeHandsFreeUITests: the second answer drawn, never read, the mic
+    /// recording again).
+    func testATurnWhoseAnswerLandsAfterItsEndIsReadAndTheMicWaitsForIt() async {
+        let before = [row("a0", "assistant", "Hello.")]
+        let r = rig(rows: before)
+        defer { r.voice.shutDown() }
+        r.voice.begin()
+        await waitUntil("listening") { r.voice.phase == .listening }
+        await say(r)
+        await waitUntil("sent") { !r.sent.isEmpty }
+        let asked = row("u1", "user", "Turn on the lights")
+        r.voice.observe(rows: before + [asked], streaming: true)
+        // The turn ended; its rows are not on the page yet.
+        r.voice.observe(rows: before + [asked], streaming: false, turnRowsPending: true)
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(r.mics.count, 1, "the mic opened again before the turn's rows were in")
+        XCTAssertEqual(r.voice.phase, .waiting, "the answer is still on its way")
+        // The read lands with the answer.
+        r.voice.observe(rows: before + [asked, row("a1", "assistant", "The lights are on.")], streaming: false)
+        await waitUntil("the answer read") { r.speaker.said == ["a1"] }
+        XCTAssertEqual(r.mics.count, 1, "the mic opened between the turn's end and its answer")
+        r.speaker.finish()
+        await waitUntil("listening again") { r.voice.phase == .listening && r.mics.count == 2 }
+    }
+
+    /// The read lands and the turn really had nothing to say: it listens again.
+    func testATurnWhoseRowsLandWithNothingToReadListensAgain() async {
+        let before = [row("a0", "assistant", "Hello.")]
+        let r = rig(rows: before)
+        defer { r.voice.shutDown() }
+        r.voice.begin()
+        await waitUntil("listening") { r.voice.phase == .listening }
+        await say(r)
+        await waitUntil("sent") { !r.sent.isEmpty }
+        let asked = row("u1", "user", "Turn on the lights")
+        r.voice.observe(rows: before + [asked], streaming: true)
+        r.voice.observe(rows: before + [asked], streaming: false, turnRowsPending: true)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(r.mics.count, 1)
+        r.voice.observe(rows: before + [asked], streaming: false, turnRowsPending: false)
+        await waitUntil("listening again") { r.voice.phase == .listening && r.mics.count == 2 }
+        XCTAssertEqual(r.speaker.said, [], "nothing was there to read")
+    }
+
+    private func saved(_ id: String, _ rows: [(String, String)]) -> SessionTranscript {
+        SessionTranscript(sessionId: id, exportedAt: "x", truncated: false, messages: rows.enumerated().map { i, row in
+            SessionTranscript.Message(role: row.0, text: row.1,
+                                      timestamp: String(format: "2026-11-23T10:00:%02dZ", i), kind: nil)
+        })
+    }
+
+    /// The session page's own store, fed to voice mode the way the page feeds it. The
+    /// second answer says the same words as the first (the demo's fixed reply, a plain
+    /// "Done."), and its turn ends before the read that brings its row. The page took
+    /// the first answer's row for the second one's and drew no row for it, so voice mode
+    /// saw nothing new, listened, and the answer that landed next was never read.
+    func testASecondAnswerWithTheSameWordsIsReadAndTheMicWaitsForIt() async {
+        let id = "hands-free-same-words"
+        let transport = MockSessionSendTransport()
+        let first = [("user", "Turn on the lights"), ("assistant", "Done.")]
+        transport.transcript = saved(id, first)
+        let page = SessionConversationStore(session: ScriptedSSE.session(id: id), transport: transport)
+        await page.open()
+        let r = rig(rows: page.messages) { await page.send($0, voice: true) }
+        let hold = CheckedContinuationGate()
+        defer { hold.open(); r.voice.shutDown(); page.close() }
+        func feed() { r.voice.observe(rows: page.messages, streaming: page.streaming) }
+        r.voice.begin()
+        await waitUntil("listening") { r.voice.phase == .listening }
+        r.words = "And the kitchen"
+        await say(r)
+        await waitUntil("sent") { transport.sendCallCount == 1 }
+        // The turn runs and ends; the read that brings its rows is held.
+        transport.transcriptGate = hold
+        page.handle(SSEEvent(id: nil, event: "turn-start", data: "{}"))
+        feed()
+        page.handle(SSEEvent(id: nil, event: "text-delta", data: #"{"delta":"Done."}"#))
+        page.handle(SSEEvent(id: nil, event: "turn-end", data: "{}"))
+        feed()
+        XCTAssertEqual(page.messages.last?.text, "Done.", "the second answer got no row at its turn's end")
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(r.mics.count, 1, "the mic opened again before the turn's answer was on the page")
+        XCTAssertEqual(r.speaker.said, [])
+        // The read lands with the second answer.
+        transport.transcript = saved(id, first + [("user", "And the kitchen"), ("assistant", "Done.")])
+        hold.open()
+        await waitUntil("the read landed") { page.historyMessages.filter { $0.text == "Done." }.count == 2 }
+        feed()
+        await waitUntil("the second answer read") { r.speaker.said.count == 1 }
+        XCTAssertEqual(r.speaker.said.first, page.historyMessages.last?.id)
+        XCTAssertEqual(r.mics.count, 1, "the mic opened between the turn's end and its answer")
+    }
+
+    /// The page says when the turn's rows are in: from the turn-end frame until the
+    /// read that started after it lands.
+    func testThePageSaysTheTurnsRowsArePendingUntilItsReadLands() async {
+        let id = "hands-free-rows-pending"
+        let transport = MockSessionSendTransport()
+        transport.transcript = saved(id, [("user", "Hi"), ("assistant", "Hello.")])
+        let page = SessionConversationStore(session: ScriptedSSE.session(id: id), transport: transport)
+        await page.open()
+        let hold = CheckedContinuationGate()
+        defer { hold.open(); page.close() }
+        XCTAssertFalse(page.turnRowsPending)
+        transport.transcriptGate = hold
+        page.handle(SSEEvent(id: nil, event: "turn-start", data: "{}"))
+        XCTAssertFalse(page.turnRowsPending, "a running turn is streaming, not pending")
+        page.handle(SSEEvent(id: nil, event: "turn-end", data: "{}"))
+        XCTAssertFalse(page.streaming)
+        XCTAssertTrue(page.turnRowsPending, "the turn ended before its rows came")
+        try? await Task.sleep(for: .milliseconds(700))
+        XCTAssertTrue(page.turnRowsPending, "the held read has not landed")
+        transport.transcript = saved(id, [("user", "Hi"), ("assistant", "Hello."), ("assistant", "Read")])
+        hold.open()
+        await waitUntil("the read landed") { !page.turnRowsPending }
     }
 
     func testStopWhileReadingListens() async {
