@@ -8,7 +8,7 @@
  *
  *   a bare value line   a line that is nothing but a code or a password-shaped token (`482913`,
  *                       `4829 13`, `G-482913`, `Xy8#kP2!q`, `sk-...`, a hardware key's 44-letter
- *                       one-time password, any unbroken run of 24 letters or digits) is dropped
+ *                       one-time password, an unbroken run of 24 letters and digits) is dropped
  *                       from a title or a preview, so the next line names it
  *   a named value       a value after a word that names a credential (`code: 482913`,
  *                       `password is hunter2`, `token=...`, the Chinese words for a verification
@@ -155,8 +155,9 @@ export function isBareCredentialLine(line: string, sure = false): boolean {
     if (digits >= (sure ? 6 : 4) && digits <= 8) return true
   }
   if (!sure && passwordShaped(t)) return true
-  // One unbroken run of 24 letters or digits or more is no word or sentence: a code, a key or a one-time password.
-  if (/^[A-Za-z0-9]{24,}$/.test(t)) return true
+  // One unbroken run of 24 letters and digits mixed is no word: a code or a key. Letters alone are a
+  // word or filler (`xxxx...`), unless they are a hardware key's one-time password (KEY_SHAPES modhex).
+  if (/^[A-Za-z0-9]{24,}$/.test(t) && /\d/.test(t) && /[A-Za-z]/.test(t)) return true
   if (/^[A-Za-z0-9_+-]{24,}$/.test(t) && isRandomRun(t)) return true
   return KEY_SHAPES.some((re) => { re.lastIndex = 0; const m = re.exec(t); re.lastIndex = 0; return !!m && m[0].length >= t.length - 2 })
 }
@@ -169,13 +170,13 @@ export function maskCredentials(text: string, found?: string[]): string {
   if (!text || !mayHoldCredential(text)) return text
   const hide = (v: string): string => { found?.push(v); return CREDENTIAL_MASK }
   let out = text
-  for (const re of KEY_SHAPES) out = out.replace(re, hide)
+  for (const re of KEY_SHAPES) out = out.replace(re, (m: string) => hide(m))
   out = out.replace(LONG_RUN_RE, (r) => (isRandomRun(r) ? hide(r) : r))
   // A value right after a word that names a secret and its colon or "is" (`password is hunter2`): any
   // value that is not an ordinary word of a sentence about it (`password is required`).
   out = out.replace(STRONG_GLUED_RE, (whole, lead: string, value: string) => {
     const v = trimTail(value.replace(/^[("'<[*_`]+/, ''))
-    return v && v !== CREDENTIAL_MASK && namedValue(v) ? `${lead}${value.replace(v, hide(v))}` : whole
+    return v && v !== CREDENTIAL_MASK && namedValue(v) ? `${lead}${value.replace(v, () => hide(v))}` : whole
   })
   const masked = (test: (v: string) => boolean) => (whole: string, lead: string, value: string): string => {
     const v = trimTail(value)
@@ -183,11 +184,14 @@ export function maskCredentials(text: string, found?: string[]): string {
   }
   out = out.split('\n').map((line) => (STRONG_LINE_RE.test(line) ? line.replace(ASCII_RUN_RE, (run) => {
     const v = trimTail(run.replace(/^[("'<[*_`]+/, ''))
-    return v && v !== CREDENTIAL_MASK && secretValue(v) ? run.replace(v, hide(v)) : run
+    return v && v !== CREDENTIAL_MASK && secretValue(v) ? run.replace(v, () => hide(v)) : run
   }) : line)).join('\n')
-  out = out.replace(SHORT_RE, masked(namedValue))
-  out = out.replace(CODE_RE, masked((v) => CODE_SHAPE_RE.test(v)))
-  out = out.replace(TOKEN_RE, masked((v) => v.length >= 16 && /\d/.test(v) && /[A-Za-z]/.test(v) && !v.includes('/')))
+  const short = masked(namedValue)
+  const code = masked((v) => CODE_SHAPE_RE.test(v))
+  const token = masked((v) => v.length >= 16 && /\d/.test(v) && /[A-Za-z]/.test(v) && !v.includes('/'))
+  out = out.replace(SHORT_RE, (w: string, l: string, v: string) => short(w, l, v))
+  out = out.replace(CODE_RE, (w: string, l: string, v: string) => code(w, l, v))
+  out = out.replace(TOKEN_RE, (w: string, l: string, v: string) => token(w, l, v))
   out = out.replace(VALUE_FIRST_RE, (_w, pre: string, v: string, rest: string) => `${pre}${hide(v)}${rest}`)
   return out
 }

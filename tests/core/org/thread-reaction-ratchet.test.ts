@@ -213,7 +213,8 @@ describe('a reaction is durable news provenance, not a state', () => {
     });
     expect(writes.sort()).toEqual([
       // keepMergedIds writes `was` alone (thread-merged-ids.test.ts: nothing else of the thread moves).
-      'addMovedMessages', 'carryHisWords', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
+      // credentialFreeTitles writes titles alone (a code or a password masked: credential-text.ts).
+      'addMovedMessages', 'carryHisWords', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markRechecked', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
       'reactedSince', 'recentConversation', 'relocateThreadOut', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread',

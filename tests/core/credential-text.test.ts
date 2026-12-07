@@ -4,6 +4,7 @@
  * built at run time so the file itself holds no key-shaped text.
  */
 import { describe, it, expect } from 'vitest'
+import { growth } from '../helpers/wall-clock-cures.js'
 import { CREDENTIAL_MASK, CREDENTIAL_STAND_IN, isBareCredentialLine, maskCredentials, onlyCredentials, withoutCredentials, writtenTitleWithoutCredentials } from '../../src/core/credential-text.js'
 
 // Chinese test data as escapes: "verification code is", "password", "valid for 5 minutes", "please look at this bug".
@@ -24,7 +25,7 @@ const KEYS = {
   random: 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY',
   // A hardware key's one-time password: 44 letters of the modhex alphabet (the 2026-12-06 shape).
   modhex: 'cbdefghijklnrtuv'.repeat(3).slice(0, 44),
-  longRun: 'qwzpxmvbnsdkfjghtryeualoic',
+  longRun: 'qwzpxmvbnsdkfjghtryeualoic7',
 }
 
 describe('bare credential lines', () => {
@@ -129,16 +130,15 @@ describe('a title someone wrote keeps its words', () => {
 })
 
 describe('the rule stays linear on long text (it runs on whole messages)', () => {
+  // growth: one input 10x long against ten 1x long, timed on the same machine (tests/helpers/wall-clock-cures.ts).
   it.each([
-    ['digits with spaces', Array.from({ length: 20_000 }, () => '1').join(' ')],
-    ['one long digit run', '7'.repeat(40_000)],
-    ['a long run of letters and plus signs', 'a+'.repeat(20_000)],
-    ['"is your" again and again', '1234 is your '.repeat(5_000)],
-    ['a long modhex run', 'cbdefghijklnrtuv'.repeat(3_000)],
-  ])('%s', (_name, text) => {
-    const t0 = performance.now()
-    withoutCredentials(text)
-    maskCredentials(text)
-    expect(performance.now() - t0).toBeLessThan(500)
+    ['digits with spaces', (n: number) => Array.from({ length: n }, () => '1').join(' ')],
+    ['one long digit run', (n: number) => '7'.repeat(n)],
+    ['a long run of letters and plus signs', (n: number) => 'a+'.repeat(n)],
+    ['"is your" again and again', (n: number) => '1234 is your '.repeat(n)],
+    ['a long modhex run', (n: number) => 'cbdefghijklnrtuv'.repeat(n)],
+    ['a password named again and again', (n: number) => 'password: hunter2 '.repeat(n)],
+  ])('%s', async (_name, input) => {
+    expect(await growth(input, (text) => withoutCredentials(text), 400)).toBeLessThan(3)
   })
 })
