@@ -27,6 +27,15 @@ export interface StageInput {
   evidence: string
   /** The Mac's own production checkout, whose scripts/deploy-freeze.sh holds the deploy queue for the run (F1, F2). */
   freezeRepo: string
+  /** The id of the Walnut task that runs this rehearsal: the gate takes a quiet window that task opened as the run's own (mac-judge.ts). */
+  task: string
+}
+
+/** The task id of a rehearsal: `--task`, else the basename of the task folder ($WALNUT_TASK_DIR) when that is a task id (a UUID); null when neither. */
+export function taskIdFor(flagValue: string | undefined, taskDir: string | undefined): string | null {
+  if (flagValue !== undefined) return /^[0-9a-f-]{8,}$/.test(flagValue) ? flagValue : null
+  const base = (taskDir ?? '').replace(/\/+$/, '').split('/').pop() ?? ''
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(base) ? base : null
 }
 
 export const NEVER = [3456, 3457, 3491]
@@ -41,7 +50,7 @@ export function pickPort(from: number, to: number, held: ReadonlySet<number>, no
 }
 
 export function buildPlan(i: StageInput): DialPlan {
-  const plan: DialPlan = { run: i.run, root: i.root, sd: i.sd, cd: i.cd, control: i.control, range: i.range, never: NEVER, fixed: i.fixed, decoy: i.decoyPort }
+  const plan: DialPlan = { run: i.run, root: i.root, sd: i.sd, cd: i.cd, control: i.control, range: i.range, never: NEVER, fixed: i.fixed, decoy: i.decoyPort, task: i.task }
   const bad = judgePlan(plan)
   if (bad) throw new Error(bad)
   return plan
@@ -75,7 +84,7 @@ The only things Evan does: says go, taps Allow once, and renews his own sign-in 
 
 S1  (its own step: read only, nothing is written on the Mac, one BatchMode ssh to ${i.cd} checks the way S3 goes; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
-    then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt ...
+    then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt --task ${i.task} ...
 S0  right after the stage, on the clouddev host itself, never inside \`walnut-dev run\` (the fake Mac needs the host's user namespaces
     and its lsof), from the checkout at the commit; nothing on the Mac (foreground, about 5 minutes): the real driver's exact command with --s0,
     against the fake Mac (the same arguments; only the transport differs). It judges every argument, the socket paths of both sides and
@@ -132,7 +141,7 @@ C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/po
     sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt
     sh <scripts/leader-switch/real/mac/sandbox-denials.sh text> /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids ${R} ${i.decoyPort} > ${i.evidence}/sandbox-denials.txt   (the denials of the run since S2, and S5's own as the check that the log is read; it must run before the next line removes the marker)
     rm -f /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids
-    then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence} --known-written ${i.evidence}/known-written.txt   (PASS exit 0, FAIL 1, VOID 4; known-written.txt: the globs of the files this Mac's other programs write, which the operator keeps outside any repo and copies in first)
+    then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence} --known-written ${i.evidence}/known-written.txt --task ${i.task}   (PASS exit 0, FAIL 1, VOID 4; known-written.txt: the globs of the files this Mac's other programs write, which the operator keeps outside any repo and copies in first)
 F2  last, after C2 (and after any VOID or ABORT): end the hold (inline), save as ${i.evidence}/freeze-end.txt:
     cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status
 After a VOID (a deploy of the Mac's production during the run) or an ABORT: C0, C1, C2 and F2 first, then stop and report to the lead. The run is made

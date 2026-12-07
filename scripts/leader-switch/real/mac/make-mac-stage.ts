@@ -2,7 +2,7 @@
  * D1: make what the Mac pulls, on clouddev (in the dev container, from a worktree at the landed commit):
  *
  *   bun scripts/leader-switch/real/mac/make-mac-stage.ts <the shared folder $SD (0700)> --gate <preflight.txt> --cd <ssh alias> \
- *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--ports 30000-65535] [--no-node-modules]
+ *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--task <the rehearsal's task id>] [--ports 30000-65535] [--no-node-modules]
  *
  * Writes code.tgz (git archive of the commit), dist.tgz (the web build and the darwin daemon, no Linux daemons), nm.tgz,
  * bun (the pinned darwin runtime from clouddev's cross-compile cache), run.tgz (plan.json, rehearsal.sb, token 0600,
@@ -17,14 +17,17 @@ import { parseGate } from '../../mac-judge.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
 import { ephemeralRange } from '../../../lib/free-port.mjs'
 import { fixedRange, planRange, runLockPort } from '../../mac-dial.js'
-import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageInput } from './stage.js'
+import { buildPlan, manifestText, pickPort, profileFor, renderSheet, taskIdFor, type StageInput } from './stage.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const args = process.argv.slice(2)
 const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
-const sd = path.resolve(args.find((a) => !a.startsWith('--') && a !== flag('--gate') && a !== flag('--cd') && a !== flag('--evidence') && a !== flag('--ports') && a !== flag('--freeze-repo')) ?? '')
-if (!flag('--gate') || !flag('--cd') || !flag('--evidence') || !flag('--freeze-repo') || !fs.existsSync(sd)) { console.error('usage: make-mac-stage.ts <the shared folder (0700), the stage is made in it as mac-<run>> --gate <file> --cd <alias> --evidence <dir> --freeze-repo <the Mac\'s production checkout> [--ports lo-hi] [--no-node-modules]'); process.exit(2) }
+const sd = path.resolve(args.find((a) => !a.startsWith('--') && a !== flag('--gate') && a !== flag('--cd') && a !== flag('--evidence') && a !== flag('--ports') && a !== flag('--freeze-repo') && a !== flag('--task')) ?? '')
+if (!flag('--gate') || !flag('--cd') || !flag('--evidence') || !flag('--freeze-repo') || !fs.existsSync(sd)) { console.error('usage: make-mac-stage.ts <the shared folder (0700), the stage is made in it as mac-<run>> --gate <file> --cd <alias> --evidence <dir> --freeze-repo <the Mac\'s production checkout> [--task <id>] [--ports lo-hi] [--no-node-modules]'); process.exit(2) }
 if ((fs.statSync(sd).mode & 0o077) !== 0) { console.error(`${sd} is open to other users: the shared folder must be 0700 (it holds the run token)`); process.exit(2) }
+// The rehearsal's own task id: the gate takes a quiet window that task opened as the run's own (mac-judge.ts); never a default made up here.
+const task = taskIdFor(flag('--task'), process.env.WALNUT_TASK_DIR)
+if (!task) { console.error('no task id: pass --task <the rehearsal\'s task id> (or run where $WALNUT_TASK_DIR is the task\'s folder named by its id)'); process.exit(2) }
 const inRepo = evidenceInRepo(path.resolve(flag('--evidence')!))
 if (inRepo) { console.error(`--evidence is ${inRepo}: never`); process.exit(2) }
 const git = (a: string[]) => execFileSync('git', ['-C', REPO, ...a], { encoding: 'utf8' }).trim()
@@ -55,7 +58,7 @@ const pick = (from: number, to: number, not: number[] = []): number => pickPort(
 const lockPort = runLockPort(gate.uid, `/private/tmp/wrb-${run}`)
 const control = pick(20000, 29999, [lockPort])
 const decoyPort = pick(fixed[0], fixed[1], [control])
-const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd, cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], fixed, decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!), freezeRepo }
+const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd, cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], fixed, decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!), freezeRepo, task }
 const plan = buildPlan(input)
 fs.mkdirSync(stg, { recursive: true, mode: 0o700 })
 fs.mkdirSync(path.join(input.evidence), { recursive: true })

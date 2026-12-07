@@ -20,6 +20,8 @@ export interface GateSpec {
   root?: string
   /** The last line of the Mac's deploy-queue runner.log; absent leaves the part out (a gate from before it). */
   runner?: string
+  /** The gate's own clock (`now_ms`, epoch ms); default is a fixed time in 2026-12. */
+  nowMs?: number
 }
 
 export const PS_PROD = [
@@ -55,7 +57,7 @@ export function gateText(g: GateSpec = {}): string {
     '@@ root_exists', g.rootExists ? 'yes' : 'no',
     ...(g.root === undefined ? [] : ['@@ root', g.root]),
     ...(g.runner === undefined ? [] : ['@@ runner', g.runner]),
-    '@@ now_ms', '1796391230591',
+    '@@ now_ms', String(g.nowMs ?? 1796391230591),
     ...(g.self === undefined ? [] : ['@@ self', String(g.self)]),
     ...(g.ephemeral === null ? [] : ['@@ ephemeral', g.ephemeral ?? '49152\n65535']),
     '@@ listeners', g.listeners ?? 'p110\nn127.0.0.1:3456\nn*:3457\np101\nn127.0.0.1:50123',

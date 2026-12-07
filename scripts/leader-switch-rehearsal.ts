@@ -234,7 +234,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       const pu = flag('--real-production-update')
       if (pu) { try { deploy = parseDeployShape(fs.readFileSync(pu, 'utf8')) } catch (err) { console.error(`--real-production-update ${pu}: ${(err as Error).message}`); process.exit(2) } }
       const evidenceDir = path.resolve(flag('--real-evidence')!, path.basename(work))
-      dialOpts = { gate: fs.readFileSync(flag('--real-gate')!, 'utf8'), deploy, waitMs: Number(flag('--real-wait-minutes') ?? 30) * 60_000, natFile: path.join(evidenceDir, 'nat.txt'), ports: [plan.control] }
+      dialOpts = { gate: fs.readFileSync(flag('--real-gate')!, 'utf8'), deploy, waitMs: Number(flag('--real-wait-minutes') ?? 30) * 60_000, natFile: path.join(evidenceDir, 'nat.txt'), ports: [plan.control], ...(plan.task ? { task: plan.task } : {}) }
     } else {
       // The driver's own test: the Mac is a folder of this computer, its agent a local process that dials, the stand-in `-L` a relay here.
       bRoot = path.join(path.resolve(fakeDir!), 'b2b-real')

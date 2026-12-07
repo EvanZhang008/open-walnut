@@ -35,7 +35,10 @@ export function parseSections(raw: string): Map<string, string> {
 
 export interface GateFacts {
   os: string; arch: string; ncpu: number; load1: number; memAvailBytes: number; pressure: number; idlePct: number | null
-  diskAvailBytes: number; holdFile: string | null; nightFile: boolean; hour: number; cltPath: string | null
+  diskAvailBytes: number
+  /** The hold file's lines after `yes` (gate.sh prints its first line only), joined with newlines: a second line is never part of a one-line quiet window. */
+  holdFile: string | null
+  nightFile: boolean; hour: number; cltPath: string | null
   tools: Record<string, boolean>; hostKeyKnown: boolean; sshAgentKeys: number
   /** The gate's one BatchMode ssh to the clouddev alias: its exit and ssh's last line; null in an output from before it was made. */
   reach: { rc: number; last: string } | null
@@ -72,7 +75,7 @@ export function parseGate(raw: string): GateFacts {
     os: os ?? '', arch: arch ?? '', ncpu: num(g('ncpu')), load1: num(/\{\s*([\d.]+)/.exec(g('loadavg'))?.[1]),
     memAvailBytes: (pages('free') + pages('inactive') + pages('speculative')) * pageSize,
     pressure: num(g('pressure'), 1), idlePct: idle === undefined ? null : Number(idle), diskAvailBytes: num(df[3]) * 1024,
-    holdFile: g('hold').startsWith('yes') ? g('hold').split('\n').slice(1).join(' ').trim() : null, nightFile: g('night').startsWith('yes'), hour: num(g('hour'), 12),
+    holdFile: g('hold').startsWith('yes') ? g('hold').split('\n').slice(1).join('\n').trim() : null, nightFile: g('night').startsWith('yes'), hour: num(g('hour'), 12),
     cltPath: /^\//.test(g('clt')) ? g('clt') : null, tools, hostKeyKnown: num(g('hostkey'), 0) > 0, sshAgentKeys: num(g('sshagent'), 0),
     reach: (() => { const m = /^rc (\d+)(?:\n([\s\S]*))?$/.exec(g('reach').trim()); return m ? { rc: Number(m[1]), last: (m[2] ?? '').trim() } : null })(),
     home: g('home').split('\n')[0]!.trim(), user: g('user').trim(), uid: num(g('uid')), rootExists: g('root_exists').startsWith('yes'), nowMs: num(g('now_ms')),
@@ -117,8 +120,45 @@ export const runnerDeploying = (runner: string | null): boolean => /^(?:\S+Z )?d
 
 export interface GateVerdict { verdict: 'go' | 'wait' | 'refuse'; refuse: string[]; wait: string[]; notes: string[] }
 
-/** The limits of rehearsal (b) on a Mac: refused below them, WAIT while someone else's run or a busy machine is there. */
-export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string } = {}): GateVerdict {
+/** What the "Mac quiet window" tool writes on the first line of ~/.config/walnut/hold: the window's end and the task that opened it (its id's first 8 characters). */
+export interface QuietWindow { untilMs: number; until: string; by: string; why: string }
+
+const QUIET_WINDOW_RE = /^walnut-cloud quiet window until (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})Z, opened by ([0-9a-f-]{8,}): (.+)$/
+const QUIET_WINDOW_START = /^walnut-cloud quiet window\b/
+
+/**
+ * The quiet window a hold file's first line says, or null. Strict: the whole line must be exactly the tool's line, with a real
+ * calendar date and an id of at least 8 hex or dash characters. A line that was edited in any way is not one.
+ */
+export function parseQuietWindow(line: string): QuietWindow | null {
+  const m = QUIET_WINDOW_RE.exec(line)
+  if (!m) return null
+  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4], m[5]].map(Number) as [number, number, number, number, number]
+  const at = new Date(Date.UTC(y, mo - 1, d, h, mi))
+  if (at.getUTCFullYear() !== y || at.getUTCMonth() !== mo - 1 || at.getUTCDate() !== d || at.getUTCHours() !== h || at.getUTCMinutes() !== mi) return null
+  return { untilMs: at.getTime(), until: `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}Z`, by: m[6]!, why: m[7]! }
+}
+
+/**
+ * Whether a hold file is this run's own quiet window: `own` when it is (the person's tool kept others off the Mac for this very
+ * rehearsal), else why not. Own = the line is exactly a quiet window, `by` is the run's own task id (the tool writes its first 8
+ * characters), and the gate's own clock is still inside the window.
+ */
+export function ownQuietWindow(hold: string, by: string | undefined, nowMs: number): { own: QuietWindow } | { why: string } {
+  const w = parseQuietWindow(hold)
+  if (!w) return { why: QUIET_WINDOW_START.test(hold) ? 'it starts like a quiet window but cannot be read as one (edited?), so it is not taken as this run\'s own' : '' }
+  if (!by || !/^[0-9a-f-]{8,}$/.test(by)) return { why: 'a quiet window, but this plan names no task of its own to compare its opener with' }
+  if (!by.startsWith(w.by)) return { why: `a quiet window opened by another task (${w.by}; this run's is ${by.slice(0, 8)})` }
+  if (!Number.isFinite(nowMs) || nowMs >= w.untilMs) return { why: `this run's quiet window, but it ended at ${w.until} (the gate's clock: ${Number.isFinite(nowMs) ? `${new Date(nowMs).toISOString().slice(0, 16).replace('T', ' ')}Z` : 'unreadable'})` }
+  return { own: w }
+}
+
+/**
+ * The limits of rehearsal (b) on a Mac: refused below them, WAIT while someone else's run or a busy machine is there.
+ * `quietBy` is the rehearsal's own task id (the plan's `task`): a hold file that is exactly this task's quiet window, still open by
+ * the gate's own clock, is a note; any other hold (or any hold when `quietBy` is absent) refuses.
+ */
+export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string; quietBy?: string } = {}): GateVerdict {
   const refuse: string[] = []
   const wait: string[] = []
   const notes: string[] = []
@@ -126,7 +166,11 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string
   if (f.os !== 'Darwin') refuse.push(`this is ${f.os || 'not a Mac'}, not macOS`)
   if (f.arch !== 'arm64') refuse.push(`the machine is ${f.arch || 'unknown'}; only arm64 is staged`)
   if (f.rootExists) refuse.push('the root exists (an earlier run\'s?): clean it first')
-  if (f.holdFile !== null) refuse.push(`~/.config/walnut/hold exists${f.holdFile ? `: ${f.holdFile}` : ''}`)
+  if (f.holdFile !== null) {
+    const q = ownQuietWindow(f.holdFile, o.quietBy, f.nowMs)
+    if ('own' in q) notes.push(`~/.config/walnut/hold is this run's own quiet window (until ${q.own.until}, opened by ${q.own.by}: ${q.own.why}); it keeps other tasks off the Mac for this rehearsal`)
+    else refuse.push(`~/.config/walnut/hold exists${f.holdFile ? `: ${f.holdFile.replace(/\s*\n\s*/g, ' ')}` : ''}${q.why ? ` (${q.why})` : ''}`)
+  }
   if (f.nightFile && (f.hour >= 22 || f.hour < 8)) refuse.push(`~/.config/walnut/night-quiet exists and it is ${f.hour}:00 here (22:00 to 08:00)`)
   if (!f.cltPath) refuse.push('the Command Line Tools are not installed (xcode-select -p fails): a git or python3 call would open an install dialog')
   for (const t of ['codesign', 'sandbox-exec', 'ssh', 'tar', 'lsof', 'shasum', 'caffeinate']) if (f.tools[t] !== true) refuse.push(`${t} is not available`)

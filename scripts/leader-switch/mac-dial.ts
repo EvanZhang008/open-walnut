@@ -52,6 +52,11 @@ export interface DialPlan {
   fixed?: [number, number]
   /** The self test's decoy port (S5: a listener the sandbox must refuse), in `fixed`; never one of the run's own ports. */
   decoy?: number
+  /**
+   * The id of the Walnut task that runs this rehearsal (the stage's --task). The gate takes a quiet window that task opened as the
+   * run's own (mac-judge.ts ownQuietWindow). Absent in a plan from before it: any hold file refuses, as it always did.
+   */
+  task?: string
 }
 
 export const agentSocket = (p: DialPlan) => path.join(p.sd, `ag-${p.run}.sock`)
@@ -174,6 +179,7 @@ export function judgePlanPorts(p: DialPlan): string | null {
 function judgePlanPlace(p: DialPlan): string | null {
   if (!p.root.startsWith('/private/tmp/') || p.root.split('/').filter(Boolean).length < 3) return `the root ${p.root} must be a folder under /private/tmp`
   if (!/^[A-Za-z0-9._-]+$/.test(p.cd)) return `the ssh alias ${p.cd} must be plain`
+  if (p.task !== undefined && !/^[0-9a-f-]{8,}$/.test(p.task)) return `the task id ${JSON.stringify(p.task)} must be at least 8 hex or dash characters`
   return null
 }
 

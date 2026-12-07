@@ -8,11 +8,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { buildPlan, driverCommand, manifestText, pickPort, profileFor, renderSheet, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
+import { buildPlan, driverCommand, manifestText, pickPort, profileFor, renderSheet, taskIdFor, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
 import { judgeHostExecAnswer, parseGate } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
-const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [30000, 65535], fixed: [30000, 32767], decoyPort: 31000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut' }
+const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [30000, 65535], fixed: [30000, 32767], decoyPort: 31000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut', task: 'b6fd2d93-10e7-5e05-a3cc-cdb59ec92da2' }
 
 describe('buildPlan', () => {
   it('makes the plan for a good input, with its fixed part and the decoy (the driver picks A\'s and B\'s ports from the one, never the other)', () => { expect(buildPlan(input)).toMatchObject({ run: 'ab12cd', control: 24680, never: [3456, 3457, 3491], fixed: [30000, 32767], decoy: 31000 }) })
@@ -25,6 +25,44 @@ describe('buildPlan', () => {
     ['an alias with a space', { cd: 'a b' }, /plain/],
     ['a range holding 3456', { range: [3000, 4000] as [number, number] }, /production's ports/],
   ])('refuses %s', (_n, over, re) => { expect(() => buildPlan({ ...input, ...over })).toThrow(re) })
+})
+
+describe('the rehearsal\'s task id (the quiet window\'s opener)', () => {
+  const UUID = 'b6fd2d93-10e7-5e05-a3cc-cdb59ec92da2'
+  it('the plan carries it, and the sheet\'s judge line and its make-the-stage line pass it', () => {
+    const plan = buildPlan(input)
+    expect(plan.task).toBe(input.task)
+    const sheet = renderSheet(input, plan, ['code.tgz'])
+    expect(sheet).toContain(`judge-evidence.ts ${input.evidence} --known-written ${input.evidence}/known-written.txt --task ${input.task}`)
+    expect(sheet).toContain(`--gate ${input.evidence}/preflight.txt --task ${input.task} ...`)
+  })
+  it('a task id that is not hex and dashes (8 or more) makes the plan refuse', () => {
+    expect(() => buildPlan({ ...input, task: 'rehearsal' })).toThrow(/task id/)
+    expect(() => buildPlan({ ...input, task: 'abc' })).toThrow(/task id/)
+  })
+  it('the id is --task, else the basename of $WALNUT_TASK_DIR when that is a task id (a UUID), else none', () => {
+    expect(taskIdFor('0a1b2c3d', undefined)).toBe('0a1b2c3d')
+    expect(taskIdFor(UUID, '/x/tasks/ffffffff-0000-0000-0000-000000000000')).toBe(UUID)
+    expect(taskIdFor(undefined, `/home/u/.local/state/open-walnut/tasks/${UUID}/`)).toBe(UUID)
+    expect(taskIdFor(undefined, `/x/tasks/${UUID}-quiet`)).toBeNull()
+    expect(taskIdFor(undefined, '/x/tasks/not-a-task')).toBeNull()
+    expect(taskIdFor(undefined, undefined)).toBeNull()
+    expect(taskIdFor('rehearsal', `/x/tasks/${UUID}`)).toBeNull()
+  })
+  it('make-mac-stage.ts refuses (exit 2) with no task id, before it reads the tree or makes anything', () => {
+    const sd = fs.mkdtempSync(path.join(os.tmpdir(), 'mq-sd-'))
+    fs.chmodSync(sd, 0o700)
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env }
+      delete env.WALNUT_TASK_DIR
+      const run = (e: NodeJS.ProcessEnv) => spawnSync(process.execPath, [path.join(MAC, 'make-mac-stage.ts'), sd, '--gate', '/nope/gate.txt', '--cd', 'clouddev', '--evidence', path.join(sd, 'ev'), '--freeze-repo', '/Users/sam/src/walnut'], { encoding: 'utf8', env: e })
+      const r = run(env)
+      expect(r.status).toBe(2)
+      expect(r.stderr).toMatch(/no task id: pass --task/)
+      expect(run({ ...env, WALNUT_TASK_DIR: '/x/tasks/not-a-task' }).stderr).toMatch(/no task id/)
+      expect(fs.readdirSync(sd)).toEqual([])
+    } finally { fs.rmSync(sd, { recursive: true, force: true }) }
+  })
 })
 
 describe('pickPort', () => {

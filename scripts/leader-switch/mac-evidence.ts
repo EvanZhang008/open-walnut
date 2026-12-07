@@ -129,7 +129,7 @@ export interface EvidenceCheck { name: string; ok: boolean; detail: string; void
  * What the operator's saved files say after the run (preflight.txt is the gate before, post.txt the same gate script after the
  * cleanup, cleanup.txt C1's output, written-since.txt the Mac walk, tunnels.txt the driver's, selftest.txt prepare.sh's).
  */
-export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | null; known?: RegExp[]; during?: string[] } = {}): EvidenceCheck[] {
+export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | null; known?: RegExp[]; during?: string[]; task?: string } = {}): EvidenceCheck[] {
   const out: EvidenceCheck[] = []
   const add = (name: string, ok: boolean, detail: string, isVoid = false) => out.push({ name, ok, detail, ...(isVoid ? { void: true } : {}) })
   const missing = ['preflight.txt', 'post.txt', 'cleanup.txt', 'written-since.txt'].filter((n) => f[n] === undefined)
@@ -208,7 +208,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     if (d.unattributed > 0) out.push({ name: `mac: ${d.unattributed} sandbox denial(s) of processes outside the run's pid list on production paths (a person reads them: unattributed.txt)`, ok: true, detail: '', note: true })
   }
   if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
-  const gate = judgeMacGate(before)
+  const gate = judgeMacGate(before, o.task ? { quietBy: o.task } : {})
   add('mac: the gate of this run said go (not refused, nothing to wait for)', gate.verdict === 'go', gate.verdict === 'go' ? 'go' : [...gate.refuse, ...gate.wait].slice(0, 3).join(' | '))
   return out
 }

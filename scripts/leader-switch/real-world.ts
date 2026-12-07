@@ -148,6 +148,8 @@ export interface RealOptions extends WorldOptions {
     natFile: string
     /** The ports the run made up (none may be held on the Mac). */
     ports: number[]
+    /** The plan's task id: a quiet window that task opened is the run's own (judgeMacGate). */
+    task?: string
   }
 }
 
@@ -247,7 +249,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   let judged: { refused: string | null; smallOnly: string | null; needGib: number }
   if (gate) {
     evidence('preflight.txt', opts.dial!.gate)
-    const v = judgeMacGate(gate)
+    const v = judgeMacGate(gate, opts.dial!.task ? { quietBy: opts.dial!.task } : {})
     const held = portsHeld(gate, opts.dial!.ports)
     facts = { uid: String(gate.uid), now_ms: String(gate.nowMs), nproc: String(gate.ncpu), load1: String(gate.load1), root_exists: gate.rootExists ? 'yes' : 'no' }
     const why = [...v.refuse, ...(held.length ? [`port(s) ${held.join(', ')} are held on the Mac or are the production's`] : [])]
