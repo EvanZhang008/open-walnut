@@ -68,10 +68,22 @@ final class PluginAppsRealServerUITests: XCTestCase {
             XCTFail("Settings has no Apps row: is phone_plugin_apps on for this server?")
             return
         }
+        // The row sits low in Settings, and the list grows above it once the server's info
+        // arrives (GitHub runner run 47910431699: a tap on it under the tab bar missed): scroll
+        // the way a person does until it can really be tapped.
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
+        let tabBar = app.tabBars.firstMatch
+        // Clear of the floating tab bar too: a row under it is hittable to XCTest yet takes no tap.
+        let clear = { row.isHittable && (!tabBar.exists || row.frame.maxY < tabBar.frame.minY - 4) }
+        XCTAssertTrue(film("settings-scroll", seconds: 20, until: {
+            if clear() { return true }
+            list.swipeUp()
+            return clear()
+        }), "the Apps row never came on screen")
         row.tap()
 
         let web = app.webViews.firstMatch
-        XCTAssertTrue(web.waitForExistence(timeout: 20))
+        XCTAssertTrue(web.waitForExistence(timeout: 20), "the Apps page opened no web view")
         let drawingRow = webText(web, "Drawing")
         XCTAssertTrue(film("launcher", seconds: 60, until: { drawingRow.exists && drawingRow.isHittable }), "the launcher never listed Drawing")
         shot("launcher-listed")
