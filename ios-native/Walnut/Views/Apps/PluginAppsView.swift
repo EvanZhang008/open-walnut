@@ -181,6 +181,10 @@ final class PluginAppsLoader: NSObject {
     @ObservationIgnored private var downloads: [ObjectIdentifier: URL] = [:]
     @ObservationIgnored private var connectRetry: Task<Void, Never>?
     @ObservationIgnored private var cookieGuard: ConnectCookieGuard?
+    /// The page's device cookie, set before each load; nil on Walnut Connect.
+    @ObservationIgnored private let deviceCookie: HTTPCookie?
+    /// Counts loads, so a cookie that lands after a newer load began does not load the old target.
+    @ObservationIgnored private var loadCount = 0
 
     init(base: URL, url: URL, startAt: URL? = nil, token: String, savedFile: URL? = nil) {
         self.base = base
@@ -191,6 +195,7 @@ final class PluginAppsLoader: NSObject {
         // Its own store, never written to disk: the token the page holds goes when the page does.
         config.websiteDataStore = .nonPersistent()
         let onConnect = WalnutConnect.shared.isConnectURL(url)
+        self.deviceCookie = PluginAppsPage.deviceCookie(base: base, token: token, onConnect: onConnect)
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.allowsInlineMediaPlayback = true
         if let origin = PluginAppsPage.origin(of: url),
@@ -259,6 +264,8 @@ final class PluginAppsLoader: NSObject {
 
     private func load(_ target: URL) {
         connectRetry?.cancel()
+        loadCount += 1
+        let thisLoad = loadCount
         // On Walnut Connect the page goes only to a port this app holds (walnutLoad would draw a
         // "getting ready" page instead, which reads as loaded and has no way back here).
         guard WalnutConnect.shared.maySend(to: target) else {
@@ -275,7 +282,17 @@ final class PluginAppsLoader: NSObject {
             return
         }
         phase = .loading
-        documentNavigation = webView.walnutLoad(Self.request(target))
+        documentNavigation = nil
+        // The device cookie first (not on Walnut Connect): the store answers asynchronously, and a
+        // load issued before it lands sends the page's first images and frames without it.
+        guard let cookie = deviceCookie else {
+            documentNavigation = webView.walnutLoad(Self.request(target))
+            return
+        }
+        webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak self] in
+            guard let self, self.loadCount == thisLoad, self.phase == .loading else { return }
+            self.documentNavigation = self.webView.walnutLoad(Self.request(target))
+        }
     }
 
     fileprivate func finished(_ navigation: WKNavigation?) {

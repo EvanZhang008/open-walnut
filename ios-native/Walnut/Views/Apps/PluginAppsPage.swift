@@ -19,7 +19,7 @@ import Foundation
 /// pointed at another local port would carry the token to whatever app listens there (as
 /// HTMLFilePreview, which sets none there either).
 ///
-/// Pure (no file or network), so unit tests pin each rule (PluginAppsPageTests).
+/// No file or network, so unit tests pin each rule (PluginAppsPageTests).
 enum PluginAppsPage {
     /// The launcher's address on the paired server, or nil when the base cannot take a path.
     static func launcherURL(base: URL) -> URL? {
@@ -133,6 +133,18 @@ enum PluginAppsPage {
           } catch (e) {}\(noCookie)
         })();
         """
+    }
+
+    /// The device cookie the page's own requests sign in with from its first request on (an
+    /// image or frame the first document asks for, before the web app's own boot writes the same
+    /// cookie): what `deviceCookieLine` in web/src/api/device-token.ts writes, `walnut_device`
+    /// for `<prefix>/api` on the server's host only, SameSite Strict, Secure on https. nil on
+    /// Walnut Connect (`onConnect`): a cookie ignores ports, and there the address is this phone's
+    /// own 127.0.0.1. Built by HTMLPreviewLoader.deviceCookie, the one place the app makes it.
+    static func deviceCookie(base: URL, token: String?, onConnect: Bool) -> HTTPCookie? {
+        guard !onConnect else { return nil }
+        let prefix = base.path.hasSuffix("/") ? String(base.path.dropLast()) : base.path
+        return HTMLPreviewLoader.deviceCookie(for: base, token: token, path: prefix + "/api")
     }
 
     /// The page's title for the bar: the document's title without the console's " · Walnut".

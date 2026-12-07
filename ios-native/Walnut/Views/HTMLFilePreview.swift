@@ -381,21 +381,28 @@ final class HTMLPreviewLoader {
     /// ports, so a page could hand it to whatever app listens on another one. There the
     /// document loads (its request carries the token) and its sibling files do not.
     static func deviceCookie(for url: URL, token: String?) -> HTTPCookie? {
-        guard let token, !token.isEmpty, let host = url.host, isPathShaped(url) else { return nil }
-        if WalnutConnect.shared.isConnectURL(url) { return nil }
+        guard isPathShaped(url) else { return nil }
         let encodedPath = url.path(percentEncoded: true)
         guard let slash = encodedPath.lastIndex(of: "/") else { return nil }
-        let folder = String(encodedPath[...slash])
+        return deviceCookie(for: url, token: token, path: String(encodedPath[...slash]))
+    }
+
+    /// The one place the app builds the `walnut_device` cookie: for `path` on `url`'s host only,
+    /// SameSite Strict, Secure on https, and never on Walnut Connect (above). The plugin Apps
+    /// page (PluginAppsPage.deviceCookie) asks it for the web app's own `/api` scope.
+    nonisolated static func deviceCookie(for url: URL, token: String?, path: String) -> HTTPCookie? {
+        guard let token, !token.isEmpty, let host = url.host, !host.isEmpty else { return nil }
+        if WalnutConnect.shared.isConnectURL(url) { return nil }
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         var properties: [HTTPCookiePropertyKey: Any] = [
             .name: "walnut_device",
             .value: token.addingPercentEncoding(withAllowedCharacters: allowed) ?? token,
             .domain: host,
-            .path: folder,
+            .path: path,
             .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict,
         ]
-        if url.scheme == "https" { properties[.secure] = "TRUE" }
+        if url.scheme?.lowercased() == "https" { properties[.secure] = "TRUE" }
         return HTTPCookie(properties: properties)
     }
 

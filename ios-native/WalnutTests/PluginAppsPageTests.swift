@@ -103,6 +103,24 @@ final class PluginAppsPageTests: XCTestCase {
         XCTAssertNil(PluginAppsPage.url(of: "relative", base: lan))
     }
 
+    func testTheDeviceCookieIsTheOneTheWebAppWritesAndNeverOnConnect() throws {
+        // What web/src/api/device-token.ts deviceCookieLine writes: walnut_device for /api, host only, Strict.
+        let lan = try XCTUnwrap(PluginAppsPage.deviceCookie(base: URL(string: "http://192.168.1.20:3456")!, token: "a b+c", onConnect: false))
+        XCTAssertEqual(lan.name, "walnut_device")
+        XCTAssertEqual(lan.value, "a%20b%2Bc")
+        XCTAssertEqual(lan.domain, "192.168.1.20")
+        XCTAssertEqual(lan.path, "/api")
+        XCTAssertEqual(lan.sameSitePolicy, .sameSiteStrict)
+        XCTAssertFalse(lan.isSecure)
+        let tls = try XCTUnwrap(PluginAppsPage.deviceCookie(base: URL(string: "https://example.com/walnut/")!, token: "t", onConnect: false))
+        XCTAssertEqual(tls.path, "/walnut/api")
+        XCTAssertTrue(tls.isSecure)
+        // A cookie ignores ports: on this phone's own 127.0.0.1 (Walnut Connect) there is none.
+        XCTAssertNil(PluginAppsPage.deviceCookie(base: URL(string: "http://127.0.0.1:52011")!, token: "t", onConnect: true))
+        XCTAssertNil(PluginAppsPage.deviceCookie(base: URL(string: "http://192.168.1.20:3456")!, token: "", onConnect: false))
+        XCTAssertNil(PluginAppsPage.deviceCookie(base: URL(string: "http://192.168.1.20:3456")!, token: nil, onConnect: false))
+    }
+
     func testBarTitleDropsTheConsoleSuffix() {
         XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Drawing · Walnut"), "Drawing")
         XCTAssertEqual(PluginAppsPage.barTitle(documentTitle: "Apps · Walnut"), "Apps")
