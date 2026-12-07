@@ -261,7 +261,7 @@ bun packages/plugin-cli/dist/cli.js new my-plugin --dev --no-install
 
 ## iOS 伴侣 app
 
-这个 beta 版 SwiftUI app 让你在 iPhone 上访问任务、笔记和实时 session。它还不在 App Store 上：请用 Xcode 从 [`ios-native/`](ios-native/README.md) 构建。它通过二维码和网页应用配对，二维码里带着设备 token，手机发出的每个请求都会带上它。手机有三种方式连到你的机器，一次配对对三种都有效：同一个 Wi-Fi；[Tailscale](https://tailscale.com) tailnet（Settings › Phones & Cloud 会一步一步带你在机器和手机上安装 Tailscale，并提供 Tailscale 二维码；只要机器开着，在任何地方都能用，不需要自己运行服务器）；或者可选的自托管 cloud companion，它在机器休眠时也能响应。app 连接成功一次后会学到所有地址，并切换到能连通的最佳地址。
+这个 beta 版 SwiftUI app 让你在 iPhone 上访问任务、笔记和实时 session。在 [App Store](https://apps.apple.com/us/app/open-walnut/id6789484017) 免费下载，或用 Xcode 从 [`ios-native/`](ios-native/README.md) 自己构建。它通过二维码和网页应用配对，二维码里带着设备 token，手机发出的每个请求都会带上它。手机有三种方式连到你的机器，一次配对对三种都有效：同一个 Wi-Fi；[Tailscale](https://tailscale.com) tailnet（Settings › Phones & Cloud 会一步一步带你在机器和手机上安装 Tailscale，并提供 Tailscale 二维码；只要机器开着，在任何地方都能用，不需要自己运行服务器）；或者可选的自托管 cloud companion，它在机器休眠时也能响应。app 连接成功一次后会学到所有地址，并切换到能连通的最佳地址。
 
 切换的原理见 [Phone connection routes](docs/reference/phone-connection-routes.md)，companion 见 [Cloud sync](docs/reference/cloud-sync.md)。
 

@@ -342,7 +342,7 @@ Read [Plugin development](docs/reference/plugin-development.md) for the full gui
 ## iOS Companion
 
 The beta SwiftUI app provides access to tasks, notes, and live sessions from an iPhone.
-It is not on the App Store yet: build it with Xcode from [`ios-native/`](ios-native/README.md).
+Get it free on the [App Store](https://apps.apple.com/us/app/open-walnut/id6789484017), or build it with Xcode from [`ios-native/`](ios-native/README.md).
 It pairs with the web app by QR code, and the QR carries the device token every
 request from the phone sends. The phone can reach your machine three ways, and one
 pairing covers all of them: the same Wi-Fi, a [Tailscale](https://tailscale.com) tailnet

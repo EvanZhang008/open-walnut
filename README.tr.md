@@ -341,7 +341,7 @@ Tam kılavuz için [Eklenti geliştirme](docs/reference/plugin-development.md) b
 ## iOS Eşlikçisi
 
 Beta SwiftUI uygulaması bir iPhone'dan görevlere, notlara ve canlı oturumlara erişim sağlar.
-Henüz App Store'da değildir: [`ios-native/`](ios-native/README.md) içinden Xcode ile derleyin.
+[App Store](https://apps.apple.com/us/app/open-walnut/id6789484017)'dan ücretsiz indirin veya [`ios-native/`](ios-native/README.md) içinden Xcode ile derleyin.
 Web uygulamasıyla QR kodu ile eşleşir ve QR, telefondan gelen her isteğin gönderdiği cihaz belirtecini taşır.
 Telefon makinenize üç yoldan ulaşabilir ve tek eşleşme hepsini kapsar: aynı Wi-Fi, bir [Tailscale](https://tailscale.com)
 tailnet'i (Settings › Phones & Cloud makineye ve telefona adım adım Tailscale kurulumunda yol gösterir ve
