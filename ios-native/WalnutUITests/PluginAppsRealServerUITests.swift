@@ -71,12 +71,19 @@ final class PluginAppsRealServerUITests: XCTestCase {
         let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
         let tabBar = app.tabBars.firstMatch
         let clear = { row.exists && row.isHittable && (!tabBar.exists || row.frame.maxY < tabBar.frame.minY - 4) }
+        // First a few seconds at the top for the reads to land, then short slow drags of a third of
+        // the screen with no fling (a swipe flung straight past the row on run 47922615269), one
+        // look after each: a drag moves less than the band between the bar and the tab bar, so
+        // the row cannot skip it.
         var looks = 0
-        if !film("settings", seconds: 30, until: {
+        if !film("settings", seconds: 45, until: {
             if clear() { return true }
             looks += 1
-            // A moment for the read first, then down the list.
-            if looks > 2 { list.swipeUp() }
+            if looks > 8 && looks % 2 == 0 {
+                let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                from.press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+                           withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
             return clear()
         }) {
             XCTFail("Settings shows no Apps row: is phone_plugin_apps on for this server?")
