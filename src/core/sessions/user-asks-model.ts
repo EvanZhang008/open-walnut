@@ -22,7 +22,8 @@
  * Read back first after a compaction (open-items.ts), named at a turn's end when owed across a
  * compaction or for hours (the Stop hook), told to the lead in its team note, and a session that sits on one an hour
  * with no turn running is woken once. Those three read one value, owedAsks: an ask the task's status
- * handed back to him since he wrote it (handedToUser) is not owed to any of them.
+ * handed back to him since he wrote it (handedToUser) is not owed to any of them, nor one the task's
+ * own Threads answered (ThreadWords, user-asks-threads.ts).
  */
 import type { UserStatus } from '../user-status.js';
 
@@ -268,21 +269,38 @@ export function handedToUser(status: OwedStatus, a: Pick<UserAsk, 'at'>): boolea
 }
 
 /**
- * The asks the task still owes him: open, its last verdict named them owed, and its status has not
- * handed the move back to him since. The one value the lead's note, the Stop hook and the wake read.
+ * What the task's own Threads say of its asks, by ask id (user-asks-threads.ts threadWordsOf): the
+ * same message of his is on a thread, and there it still waits for an answer or it does not. An ask
+ * no thread holds is absent. A task that keeps Threads files each chat message of his twice, as an
+ * ask and as a thread message, and the thread's answer under it is the record he sees.
  */
-export function owedAsks(file: UserAsksFile, status: OwedStatus): UserAsk[] {
-  return openAsks(file).filter((a) => !!a.owedAt && !handedToUser(status, a));
+export type ThreadWords = ReadonlyMap<string, 'waits' | 'answered'>;
+
+/** No thread holds any of them (a task without Threads, or none read). */
+export const NO_THREAD_WORDS: ThreadWords = new Map();
+
+/**
+ * The asks the task still owes him: open, its last verdict named them owed, its status has not
+ * handed the move back to him since, and no thread of the task answered the same message. The one
+ * value the lead's note, the Stop hook and the wake read.
+ *
+ * 2026-12-07 (the Personal VP): a worker's turn-end verdict named "why it is broken, not running"
+ * owed at 18:27:58Z on 12-01 although its thread already held the answer (18:27:50Z, the card read
+ * answered); its next verdict was never recorded and its session never ran again, so every team note
+ * of the lead listed the ask for six days and the lead had no way to clear it.
+ */
+export function owedAsks(file: UserAsksFile, status: OwedStatus, threads: ThreadWords): UserAsk[] {
+  return openAsks(file).filter((a) => !!a.owedAt && !handedToUser(status, a) && threads.get(a.id) !== 'answered');
 }
 
 /** Owed long enough that the lead hears of it and the Stop hook may name it. */
-export function staleOwed(file: UserAsksFile, status: OwedStatus, nowMs: number): UserAsk[] {
-  return owedAsks(file, status).filter((a) => nowMs - Date.parse(a.at) >= OWED_STALE_MS);
+export function staleOwed(file: UserAsksFile, status: OwedStatus, threads: ThreadWords, nowMs: number): UserAsk[] {
+  return owedAsks(file, status, threads).filter((a) => nowMs - Date.parse(a.at) >= OWED_STALE_MS);
 }
 
 /** Owed OWED_WAKE_MS since its verdict and never woken about: the idle session is woken once. */
-export function dueToWake(file: UserAsksFile, status: OwedStatus, nowMs: number): UserAsk[] {
-  return owedAsks(file, status).filter((a) => !a.wokenAt && nowMs - Date.parse(a.owedAt!) >= OWED_WAKE_MS);
+export function dueToWake(file: UserAsksFile, status: OwedStatus, threads: ThreadWords, nowMs: number): UserAsk[] {
+  return owedAsks(file, status, threads).filter((a) => !a.wokenAt && nowMs - Date.parse(a.owedAt!) >= OWED_WAKE_MS);
 }
 
 /** What the Stop hook says about the asks it names. */

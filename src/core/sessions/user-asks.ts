@@ -21,6 +21,7 @@ import {
   owedReadback, owedStopReason, owedWakeBody, prune, UNANSWERED_WAKE_ATTRS, readOwedLine, recentWordsReadback, staleOwed, type UserAsk, type UserAsksFile,
 } from './user-asks-model.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { threadWordsFor } from './user-asks-threads.js';
 
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const dir = () => path.join(WALNUT_HOME, 'user-asks');
@@ -205,7 +206,8 @@ export async function staleOwedOf(tasks: readonly Pick<Task, 'id' | 'org_role' |
   }
   for (const t of tasks) {
     if (!filesUserAsks(t) || t.phase === 'COMPLETE' || !names.has(`${t.id}.json`)) continue;
-    const stale = staleOwed(await readUserAsks(t.id).catch(() => normalizeUserAsks(null, t.id)), t.user_status, nowMs);
+    const file = await readUserAsks(t.id).catch(() => normalizeUserAsks(null, t.id));
+    const stale = staleOwed(file, t.user_status, await threadWordsFor(t.id, file.asks), nowMs);
     if (stale.length) out.set(t.id, stale);
   }
   return out;
@@ -233,7 +235,8 @@ export async function owedAtStop(callerSid: string | undefined, nowMs = Date.now
     const task = (await listTasksByIds([taskId]).catch(() => []))[0];
     if (!task || !filesUserAsks(task) || task.phase === 'COMPLETE') return null;
     const compactedAt = Date.parse(record?.lastCompactAt ?? '');
-    const named = staleOwed(await readUserAsks(taskId), task.user_status, nowMs)
+    const file = await readUserAsks(taskId);
+    const named = staleOwed(file, task.user_status, await threadWordsFor(taskId, file.asks), nowMs)
       .filter((a) => (a.nudges ?? 0) < MAX_ASK_STOP_NUDGES)
       .filter((a) => compactedAt > Date.parse(a.at) || nowMs - Date.parse(a.at) >= STOP_NAMES_OLD_MS)
       .slice(-5);
@@ -271,7 +274,8 @@ export async function wakeIdleOwed(nowMs = Date.now()): Promise<string[]> {
       // A task with Threads on hears of his open asks through them (org/thread-recheck.ts): one wake,
       // not two. That re-check runs only with the org on; with it off, this wake is the only one.
       if (keepsThreads(task) && orgEnabledCached()) continue;
-      const due = dueToWake(await readUserAsks(task.id), task.user_status, nowMs);
+      const file = await readUserAsks(task.id);
+      const due = dueToWake(file, task.user_status, await threadWordsFor(task.id, file.asks), nowMs);
       if (!due.length) continue;
       const { getSessionsForTask } = await import('../session-tracker.js');
       const { pickDeliverySession } = await import('../routines/session-target.js');

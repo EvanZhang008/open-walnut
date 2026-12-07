@@ -24,7 +24,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-user-asks
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  addAsk, applyOwed, dueToWake, emptyUserAsks, handedToUser, owedAsks, owedQuestionBlock, staleOwed, type OwedStatus, type UserAsksFile,
+  addAsk, applyOwed, dueToWake, emptyUserAsks, handedToUser, NO_THREAD_WORDS, owedAsks, owedQuestionBlock, staleOwed, type OwedStatus, type UserAsksFile,
 } from '../../../src/core/sessions/user-asks-model.js'
 import { staleOwedOf } from '../../../src/core/sessions/user-asks.js'
 
@@ -54,31 +54,31 @@ describe('an answered ask is owed to no one', () => {
     const f = cleanupCase()
     const filed = ms(f.asks[0].at)
     for (const status of [needs('2026-11-10T08:59:40.306Z', 'Start the cleanup with this plan?'), needs('2026-11-10T08:59:40.306Z')]) {
-      for (const h of [6, 10, 12, 13]) expect(staleOwed(f, status, filed + h * H)).toEqual([])
-      expect(dueToWake(f, status, ms('2026-11-10T18:19:04.249Z'))).toEqual([])
+      for (const h of [6, 10, 12, 13]) expect(staleOwed(f, status, NO_THREAD_WORDS, filed + h * H)).toEqual([])
+      expect(dueToWake(f, status, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z'))).toEqual([])
     }
     // Had it said only "I'll check" and kept working, it would still owe him (the 2026-11-03 class).
     const still = working('2026-11-10T08:59:40.306Z')
-    expect(staleOwed(f, still, filed + 6 * H).map((a) => a.id)).toEqual(['ua-db12d9f2'])
-    expect(dueToWake(f, still, ms('2026-11-10T18:19:04.249Z')).map((a) => a.id)).toEqual(['ua-db12d9f2'])
+    expect(staleOwed(f, still, NO_THREAD_WORDS, filed + 6 * H).map((a) => a.id)).toEqual(['ua-db12d9f2'])
+    expect(dueToWake(f, still, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z')).map((a) => a.id)).toEqual(['ua-db12d9f2'])
   })
 
   it('the benchmark case: the delivered result (status needs) hands it back; no wake at 02:32Z, no flag after 03:08Z', () => {
     let f = benchmarkCase()
-    expect(dueToWake(f, needs('2026-11-10T01:23:56.032Z'), ms('2026-11-10T02:32:13.937Z'))).toEqual([])
+    expect(dueToWake(f, needs('2026-11-10T01:23:56.032Z'), NO_THREAD_WORDS, ms('2026-11-10T02:32:13.937Z'))).toEqual([])
     f = applyOwed(f, ['ua-3298998e'], new Set(['ua-3298998e']), '2026-11-10T03:08:50.551Z').file
-    expect(staleOwed(f, needs('2026-11-10T03:08:50.560Z'), ms('2026-11-10T03:40:00Z'))).toEqual([])
+    expect(staleOwed(f, needs('2026-11-10T03:08:50.560Z'), NO_THREAD_WORDS, ms('2026-11-10T03:40:00Z'))).toEqual([])
   })
 
   it('a message he writes after the hand-back is owed again; a failed session hands nothing back', () => {
     let f = cleanupCase()
     f = addAsk(f, { id: 'ua-later001', at: '2026-11-10T10:00:00.000Z', text: 'and the video previews?', via: 'chat' }).file
     f = applyOwed(f, ['ua-db12d9f2', 'ua-later001'], new Set(['ua-db12d9f2', 'ua-later001']), '2026-11-10T10:01:00.000Z').file
-    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z')).map((a) => a.id)).toEqual(['ua-later001'])
+    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z'), NO_THREAD_WORDS).map((a) => a.id)).toEqual(['ua-later001'])
     // Its own question asked before he wrote again does not answer the new message.
-    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z', 'Start?')).map((a) => a.id)).toEqual(['ua-later001'])
+    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z', 'Start?'), NO_THREAD_WORDS).map((a) => a.id)).toEqual(['ua-later001'])
     // Walnut's live record of what waits on him (a prompt, a letter, a Board choice) is his move whenever he wrote.
-    expect(owedAsks(f, { state: 'needs', source: 'choice', ask: 'Pick a design' })).toEqual([])
+    expect(owedAsks(f, { state: 'needs', source: 'choice', ask: 'Pick a design' }, NO_THREAD_WORDS)).toEqual([])
     // A failed, machine-stopped or limited session carries an ask too, and answered nothing.
     const late = '2026-11-10T11:00:00Z'
     expect(handedToUser({ state: 'needs', source: 'error', ask: 'The session failed: restart it?', at: late }, f.asks[1])).toBe(false)
