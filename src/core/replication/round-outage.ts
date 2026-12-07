@@ -23,7 +23,18 @@
  * starts; here it is one info line per refusal, kind and target, until that kind's round
  * is taken again (2026-11-20: the one tree moved every note, the companion's build could
  * not take moves, and each round wrote "host replica: round failed", up to 178 an hour).
+ *
+ * A target whose disk takes no new file answers `disk_full` (disk-full.ts). That is a fault,
+ * but one standing state of the target, not one per kind per round: a warn when it starts
+ * (and once an hour while it lasts), the gauge `replica.disk_full{target=…}` the Health
+ * alarm of that name reads, and an info line when the target takes a write again
+ * (noteWriteTaken: only a write proves room; a read such as a status step answers on a full
+ * disk too). The round skips that target's other kinds, which write to the same disk
+ * (2026-12-07: clouddev ran out of inodes, and "copies: round failed" logged 32 warns in an hour).
  */
+
+import { reportGauge } from '../health-monitor/gauges.js'
+import { DISK_FULL_ERROR, DISK_FULL_METRIC, isDiskFullError } from './disk-full.js'
 
 /**
  * The failures that mean "the target is not reachable now", each pinned to the
@@ -58,6 +69,18 @@ export const UNREACHABLE_SIGNATURES: ReadonlyArray<{ re: RegExp; producer: strin
 /** The half rule's refusal (replication/kind.ts REFUSAL_ERROR), as an error message words it. */
 const REFUSAL_RE = /^(?:[\w.]+: )?manifest_removes_most_rows\b/
 
+/** The follower's disk-full answer (disk-full.ts DISK_FULL_ERROR), as an error message words it. */
+const DISK_FULL_RE = new RegExp(`^(?:[\\w.]+: )?${DISK_FULL_ERROR}\\b`)
+
+/**
+ * True when a round's error is the target saying its disk takes no new file: the follower's
+ * word, a 507 whose body a proxy dropped, or the system's own words a daemon passed on (the
+ * host replica's sends: `ENOSPC: no space left on device`).
+ */
+export function targetDiskFull(error: string): boolean {
+  return DISK_FULL_RE.test(error) || /^HTTP 507$/.test(error) || isDiskFullError(error)
+}
+
 /** True when a round's error is the target's half-rule refusal: it answered and keeps its copy. */
 export function targetRefused(error: string): boolean {
   return REFUSAL_RE.test(error)
@@ -82,6 +105,18 @@ const keyOf = (scope: string, target: string): string => `${scope}\0${target}`
 /** `<scope>\0<target>\0<kind>` → the refusal that kind's rounds have met there since it was last taken. */
 const refusals = new Map<string, Outage>()
 const refusalKeyOf = (scope: string, target: string, kind: unknown): string => `${keyOf(scope, target)}\0${typeof kind === 'string' ? kind : ''}`
+/**
+ * `<target>` → its disk-full state since it last took a write, whichever round met it: the
+ * disk is the target's, so any round's write ends it (the copies, task replica, search, ...).
+ */
+const diskFull = new Map<string, Outage>()
+/** Targets whose gauge this process has set: a first write taken after a restart still reads 0. */
+const diskGauged = new Set<string>()
+
+function reportDiskFull(target: string): void {
+  diskGauged.add(target)
+  reportGauge(`${DISK_FULL_METRIC}{target=${target}}`, diskFull.has(target) ? 1 : 0)
+}
 
 /**
  * A round of `scope` (the line's prefix: 'copies', 'task replica') failed on
@@ -101,6 +136,16 @@ export function noteRoundFailure(
       else log.info(`${scope}: a target still refuses a manifest that removes most of its copy`, { target, ...fields, error, waitedS: Math.round((at - known.since) / 1000), rounds: known.rounds })
     })
     return false
+  }
+  if (targetDiskFull(error)) {
+    noteStanding(diskFull, target, opts.now ?? Date.now(), error, (known, at) => {
+      if (!known) log.warn(`${scope}: a target's disk takes no new file, its rounds wait until it has room`, { target, ...fields, error })
+      else log.warn(`${scope}: a target's disk still takes no new file`, { target, ...fields, error, waitedS: Math.round((at - known.since) / 1000), rounds: known.rounds })
+      reportDiskFull(target)
+    })
+    // Every kind writes to the same disk: the round skips the target's other writes (a purge,
+    // which frees files, still runs: copy-kind.ts).
+    return true
   }
   if (!targetUnreachable(error)) {
     log.warn(opts.message ?? `${scope}: round failed`, { target, ...fields, error })
@@ -125,6 +170,26 @@ function noteStanding(map: Map<string, Outage>, key: string, at: number, error: 
   if (at - known.noted >= OUTAGE_RENOTE_MS) {
     known.noted = at
     say(known, at)
+  }
+}
+
+/**
+ * A round of `scope` wrote to `target` (a step that stores, answered ok): a disk-full state
+ * any round noted there ends, with one info line and the gauge at 0. Every round driver that
+ * reports failures calls it on a taken write (the class guard in tests/core/replication/disk-full.test.ts).
+ * Name the target as every round does ('companion', `host:<hostKey>`): one gauge per box.
+ */
+export function noteWriteTaken(log: RoundLog, scope: string, target: string, opts: { now?: number } = {}): void {
+  const full = diskFull.get(target)
+  if (full) {
+    diskFull.delete(target)
+    log.info(`${scope}: a target's disk takes files again`, {
+      target, waitedS: Math.round(((opts.now ?? Date.now()) - full.since) / 1000), rounds: full.rounds,
+    })
+    reportDiskFull(target)
+  } else if (!diskGauged.has(target)) {
+    // A restart forgot the state: its first write says the disk has room, so an alarm from before clears.
+    reportDiskFull(target)
   }
 }
 
@@ -181,4 +246,6 @@ export function answeredBy<T extends { id: string; post(payload: Record<string, 
 export function _resetRoundOutagesForTesting(): void {
   outages.clear()
   refusals.clear()
+  diskFull.clear()
+  diskGauged.clear()
 }

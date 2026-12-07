@@ -27,6 +27,7 @@
 import express, { Router, type Request, type Response } from 'express'
 import { log } from '../../logging/index.js'
 import { authenticate, parseErrors } from './bridge-ingest.js'
+import { DISK_FULL_ERROR, DISK_FULL_STATUS, isDiskFullError } from '../../core/replication/disk-full.js'
 
 export const BRIDGE_REPLICA_PATH = '/bridge/replica'
 /** A put batch is at most 512 KB of rows (1 MB of search docs); a manifest of
@@ -77,7 +78,15 @@ async function replica(req: Request, res: Response, devices?: DevicesStep): Prom
     res.json(result)
     log.web.debug('bridge replica: step', { op: body.op, kind: body.kind, ms: Date.now() - started })
   } catch (err) {
-    log.web.warn('bridge replica: step failed', { op: body.op, kind: body.kind, error: err instanceof Error ? err.message : String(err) })
+    const error = err instanceof Error ? err.message : String(err)
+    // A disk that takes no new file is named, so the leader holds it as one standing state
+    // instead of a fault per kind per round (replication/disk-full.ts).
+    if (isDiskFullError(err)) {
+      log.web.warn('bridge replica: step failed, the disk takes no new file', { op: body.op, kind: body.kind, error })
+      res.status(DISK_FULL_STATUS).json({ ok: false, error: DISK_FULL_ERROR, detail: error })
+      return
+    }
+    log.web.warn('bridge replica: step failed', { op: body.op, kind: body.kind, error })
     res.status(500).json({ ok: false, error: 'write_failed' })
   }
 }

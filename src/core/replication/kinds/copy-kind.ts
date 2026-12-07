@@ -34,7 +34,7 @@ import { confirmWaiting, forgetKindManifests, kindState, peekKindState, type Kin
 import type { ReplicaTarget } from '../replica-targets.js'
 import { COMPANION_COPY_KINDS } from './gate.js'
 import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
-import { answeredBy, noteRefusalEnded, noteRoundFailure } from '../round-outage.js'
+import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken, targetDiskFull } from '../round-outage.js'
 
 export const COPY_DEBOUNCE_MS = 3_000
 export const COPY_SWEEP_MS = 5 * 60_000
@@ -217,7 +217,8 @@ export async function syncCopyKinds(kinds: readonly CopyKind<any>[], deps: CopyK
         // Turned off for this host: it drops what it holds of the kind (once), and its state says so.
         // A host that is away takes the purge in a later round (it stays unpurged until then).
         let removed: number | undefined
-        if (!purged.has(st) && away === null) {
+        // A purge frees files: a full disk does not hold it back, only a target out of reach.
+        if (!purged.has(st) && (away === null || targetDiskFull(away))) {
           const r = await purgeKind(kind, target, st)
           removed = r.removed
           if (r.away !== undefined) away = r.away
@@ -253,7 +254,10 @@ export async function syncCopyKinds(kinds: readonly CopyKind<any>[], deps: CopyK
         push({ target: target.id, ...r })
         // `unchanged` here is always a manifest the target holds (the memo, or equal digests).
         if (r.action === 'synced' || r.action === 'unchanged') noteRefusalEnded(log.session, 'copies', target.id, kind.kind)
-        if (r.action === 'synced') log.session.info('copies: round', { target: target.id, ...r, ms: now() - startedAt })
+        if (r.action === 'synced') {
+          noteWriteTaken(log.session, 'copies', target.id)
+          log.session.info('copies: round', { target: target.id, ...r, ms: now() - startedAt })
+        }
       } catch (err) {
         const outcome = err instanceof StepFailed ? err.outcome : 'failed'
         const error = err instanceof Error ? err.message : String(err)

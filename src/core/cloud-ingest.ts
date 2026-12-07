@@ -23,7 +23,8 @@ import zlib from 'node:zlib'
 import { log } from '../logging/index.js'
 import { fetchErrorCode, fetchErrorDetail, fetchErrorText, isFetchAbort } from '../lib/fetch-error.js'
 import { thisMachine } from './own-machine.js'
-import { answered, noteRoundFailure, noteRoundReached } from './replication/round-outage.js'
+import { answered, noteRoundFailure, noteRoundReached, noteWriteTaken } from './replication/round-outage.js'
+import { DISK_FULL_ERROR, DISK_FULL_STATUS } from './replication/disk-full.js'
 import { accountDoorsGuarded, assertOutwardDoor, outwardDoorRefusal } from './leader/switch/doors.js'
 import {
   CompanionPairingUnreadable, _resetCompanionEndpointForTesting, forgetCompanionEndpoint, ingestUrlFromBridgeUrl,
@@ -130,12 +131,21 @@ export async function postToCloudIngest(
     if (answered(res)) noteRoundReached(log.session, INGEST_SCOPE, ep.url)
     // Read whole (it also releases the socket): a few bytes of JSON.
     const answer = await res.text().catch(() => '')
-    if (res.ok) return unreadAnswer(answer) ? 'unread' : 'sent'
+    // The disk state is the companion's, named as every other round names it (one gauge per box).
+    if (res.ok) {
+      noteWriteTaken(log.session, INGEST_SCOPE, 'companion')
+      return unreadAnswer(answer) ? 'unread' : 'sent'
+    }
     if (status === 404 || status === 405 || status === 401 || status === 403) {
       unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
       forgetCompanionEndpoint() // a refused token may be re-minted before the lane is tried again
       log.session.info('cloud ingest: lane unavailable, using the bridge for 10 minutes', { kind, status })
       return 'unsupported'
+    }
+    // A companion whose disk takes no new file: one standing state, not a warn per push.
+    if (status === DISK_FULL_STATUS) {
+      noteRoundFailure(log.session, INGEST_SCOPE, 'companion', DISK_FULL_ERROR, { kind, status, url: ep.url }, { message: 'cloud ingest: push failed' })
+      return 'failed'
     }
     log.session.warn('cloud ingest: push refused', { kind, status, ms: Date.now() - started })
     return 'failed'

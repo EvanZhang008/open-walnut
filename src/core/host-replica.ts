@@ -42,7 +42,7 @@ import { peekKindState } from './replication/replica-status.js'
 import { cleanKeepEntries, leftOut } from './replication/keep-rule.js'
 import { companionKeepOf } from './replication/companion-keep.js'
 import { runsCopyless } from './host-server/copyless.js'
-import { noteRefusalEnded, noteRoundFailure, noteRoundReached } from './replication/round-outage.js'
+import { noteRefusalEnded, noteRoundFailure, noteRoundReached, noteWriteTaken } from './replication/round-outage.js'
 import { CLOUD_BOX_HOST_ALIAS } from './hosts/cloud-box-host.js'
 import { daemonKeeperAlias, daemonTwinGroups, type NetSwitch, type TwinRows } from './hosts/daemon-twins.js'
 import { HOST_REPLICA_MOVES, mergeMoves, moveInTwoSteps, pairMoves, recordMoves, vaultMoveLookups, type MovePair } from './replication/manifest-moves.js'
@@ -757,15 +757,16 @@ export async function syncHostReplica(target: ReplicaTarget): Promise<ReplicaRou
           results.push(r)
           // A memo's `unchanged` asked nothing of the host: only a reply proves it is back. Any
           // round but a held refusal leaves the host holding the kind's manifest.
-          if (r.action !== 'unchanged') noteRoundReached(log.session, 'host replica', target.hostKey)
-          if (!r.refusedHeld) noteRefusalEnded(log.session, 'host replica', target.hostKey, kind)
+          if (r.action !== 'unchanged') noteRoundReached(log.session, 'host replica', roundTarget(target))
+          if (r.action === 'synced') noteWriteTaken(log.session, 'host replica', roundTarget(target))
+          if (!r.refusedHeld) noteRefusalEnded(log.session, 'host replica', roundTarget(target), kind)
           if (r.action !== 'unchanged') {
             log.session.info('host replica: round', { host: target.hostKey, kind, action: r.action, entries: r.entries, listed: r.listed, sent: r.sent, ...(r.moved ? { moved: r.moved } : {}), ms: Date.now() - startedAt })
           }
         } catch (err) {
           const error = err instanceof Error ? err.message : String(err)
           results.push({ kind, action: 'failed', error })
-          if (noteRoundFailure(log.session, 'host replica', target.hostKey, error, { kind })) away = error
+          if (noteRoundFailure(log.session, 'host replica', roundTarget(target), error, { kind })) away = error
         }
       }
     } while (state.rerun)
@@ -777,13 +778,19 @@ export async function syncHostReplica(target: ReplicaTarget): Promise<ReplicaRou
   return results
 }
 
+/** The name every round gives this box ('companion', `host:<hostKey>`): one outage and one disk gauge per box. */
+function roundTarget(target: ReplicaTarget): string {
+  return target.companion ? 'companion' : `host:${target.hostKey}`
+}
+
 async function attachmentsRound(target: ReplicaTarget, keep: HostKeep): Promise<void> {
   const r = await syncAttachments(target, { on: keep.attachments, exclude: [...keep.notesExclude, ...(await keptFoldersFor(target))] })
-  if (r.action === 'failed') noteRoundFailure(log.session, 'host replica attachments', target.hostKey, r.error ?? 'failed', { kind: 'attachments' }, { message: 'host replica: attachments round failed' })
+  if (r.action === 'failed') noteRoundFailure(log.session, 'host replica attachments', roundTarget(target), r.error ?? 'failed', { kind: 'attachments' }, { message: 'host replica: attachments round failed' })
   // `skipped` sent nothing (a refusal held back, an older host); anything else leaves the host holding the pictures' list.
-  else if (r.action !== 'skipped') noteRefusalEnded(log.session, 'host replica attachments', target.hostKey, 'attachments')
+  else if (r.action !== 'skipped') noteRefusalEnded(log.session, 'host replica attachments', roundTarget(target), 'attachments')
   if (r.action !== 'failed' && r.action !== 'unchanged' && r.action !== 'skipped') {
-    noteRoundReached(log.session, 'host replica attachments', target.hostKey)
+    noteRoundReached(log.session, 'host replica attachments', roundTarget(target))
+    noteWriteTaken(log.session, 'host replica attachments', roundTarget(target))
     log.session.info('host replica: attachments round', { host: target.hostKey, ...r })
   }
 }

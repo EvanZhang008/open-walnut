@@ -23,6 +23,11 @@ import {
   HYSTERESIS_PCT,
   WARN_MIN_AVAIL_BYTES,
   CRITICAL_MIN_AVAIL_BYTES,
+  inodeUsage,
+  nextInodeLevel,
+  INODE_WARN_PCT,
+  INODE_CRITICAL_PCT,
+  INODE_CRITICAL_MAX_FREE,
 } from '../../src/core/disk-watermark.js';
 import { isDiskPullOnly, resetSyncGuardForTest } from '../../src/integrations/git-sync.js';
 
@@ -246,5 +251,73 @@ describe('pollDiskWatermarkOnce side effects', () => {
     // guard while the disk may still be full.
     expect(state.level).toBe('critical');
     expect(isDiskWriteBlocked()).toBe(true);
+  });
+});
+
+/**
+ * A disk out of inodes with bytes to spare (2026-12-07 clouddev: 524,288,000 of 524,288,000
+ * used, 275 GB free; 2026-11-06 the same). Every new file fails with ENOSPC while a
+ * bytes-only watermark reads ok, so the inode count is judged too.
+ */
+describe('inodes', () => {
+  const TOTAL = 524_288_000;
+  /** A disk with plenty of bytes free and `ffree` inodes left. */
+  const inodesLeft = (ffree: number) => _setStatfsForTest(async () => ({
+    bsize: GiB, blocks: 7_700, bfree: 275, bavail: 275, files: TOTAL, ffree,
+  }));
+
+  it('reads inode use, and none for a filesystem that reports no inode count', () => {
+    expect(inodeUsage({ bsize: 1, blocks: 1, bfree: 1, bavail: 1, files: 1000, ffree: 10 })).toEqual({ usedPct: 99, free: 10 });
+    expect(inodeUsage({ bsize: 1, blocks: 1, bfree: 1, bavail: 1, files: 0n, ffree: 0n })).toBeNull();
+    expect(inodeUsage({ bsize: 1, blocks: 1, bfree: 1, bavail: 1 })).toBeNull();
+    // A count with its free half missing is no count, never 0 free.
+    expect(inodeUsage({ bsize: 1, blocks: 1, bfree: 1, bavail: 1, files: 1000 })).toBeNull();
+    // 98.6% is not yet 99%.
+    expect(inodeUsage({ bsize: 1, blocks: 1, bfree: 1, bavail: 1, files: 1000, ffree: 14 })?.usedPct).toBe(98);
+  });
+
+  it('the inode level keeps its own hysteresis: a byte level does not hold it', async () => {
+    // Bytes critical, inodes 99.8% used with 1.1M free (inside the inode hold band, never past its entry).
+    _setStatfsForTest(async () => ({ bsize: GiB, blocks: 100, bfree: 1, bavail: 1, files: TOTAL, ffree: 1_100_000 }));
+    await pollDiskWatermarkOnce();
+    expect(getDiskWatermarkState().level).toBe('critical');
+    // The bytes recover; the inodes, never critical on their own, read warn, not a held critical.
+    _setStatfsForTest(async () => ({ bsize: GiB, blocks: 100, bfree: 60, bavail: 60, files: TOTAL, ffree: 1_100_000 }));
+    await pollDiskWatermarkOnce();
+    expect(getDiskWatermarkState().level).toBe('warn');
+    expect(isDiskWriteBlocked()).toBe(false);
+  });
+
+  it('needs both the percent and the absolute count, like bytes', () => {
+    expect(nextInodeLevel(INODE_CRITICAL_PCT, 0, 'ok')).toBe('critical');
+    expect(nextInodeLevel(INODE_WARN_PCT, 1_000, 'ok')).toBe('warn');
+    // A small filesystem 99% used by percent still has more than the absolute count free: not critical.
+    expect(nextInodeLevel(INODE_CRITICAL_PCT, INODE_CRITICAL_MAX_FREE + 1_000_000, 'ok')).toBe('warn');
+    expect(nextInodeLevel(50, 0, 'ok')).toBe('ok');
+  });
+
+  it('the 2026-12-07 disk (bytes 97% with 275 GB free, inodes all used) blocks writes and says why', async () => {
+    const notify = vi.fn();
+    inodesLeft(0);
+    await pollDiskWatermarkOnce(notify);
+    const st = getDiskWatermarkState();
+    expect(st).toMatchObject({ level: 'critical', freeInodes: 0, inodeUsedPct: 100 });
+    expect(isDiskWriteBlocked()).toBe(true);
+    expect(notify.mock.calls[0][2]).toBe('disk:critical');
+    expect(notify.mock.calls[0][1]).toContain('file slots (inodes)');
+  });
+
+  it('recovers once the inodes are freed, and an untouched Mac (APFS, almost all free) reads ok', async () => {
+    const recovered = vi.fn();
+    inodesLeft(100);
+    await pollDiskWatermarkOnce(undefined, undefined, recovered);
+    expect(isDiskWriteBlocked()).toBe(true);
+    inodesLeft(Math.round(TOTAL * 0.3));
+    await pollDiskWatermarkOnce(undefined, undefined, recovered);
+    expect(getDiskWatermarkState().level).toBe('ok');
+    expect(recovered).toHaveBeenCalledTimes(1);
+    _setStatfsForTest(async () => ({ bsize: 4096, blocks: 120_699_413, bfree: 10_063_677, bavail: 10_063_677, files: 403_005_811, ffree: 402_547_080 }));
+    await pollDiskWatermarkOnce();
+    expect(getDiskWatermarkState().level).toBe('ok');
   });
 });

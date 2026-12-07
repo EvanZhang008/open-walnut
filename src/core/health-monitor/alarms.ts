@@ -14,6 +14,7 @@ import {
 } from '../stall-cause.js'
 import { signatureKey } from './signature.js'
 import { USAGE_ALARMS } from './usage-alarms.js'
+import { DISK_FULL_METRIC } from '../replication/disk-full.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -161,6 +162,19 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: 'host.down{host=*}', kind: 'gauge', stat: 'last', periodMin: 10, comparison: '>=', threshold: 1,
     evaluationPeriods: 3, datapointsToAlarm: 3, missing: 'missing',
     unit: '', action: { autoFix: 'host-reconnect', then: 'fix-task', graceMin: 30 },
+  },
+  {
+    // A copy target that answered disk_full (replication/round-outage.ts reports the gauge
+    // while it stands): a host or the companion whose disk takes no new file, bytes or inodes.
+    // 2026-12-07 clouddev ran out of inodes; the only sign on the Mac was a log spike.
+    id: 'replica.disk_full',
+    title: 'A host\'s disk is full',
+    description: 'A host server or the companion answers that its disk takes no new file (no space or no inodes left), so Walnut\'s copies to it wait. An agent frees what can be rebuilt there.',
+    // notBreaching: the gauge lives in the leader's process, so after a restart a target no
+    // round has met yet reads OK until a round finds its disk full again.
+    metric: `${DISK_FULL_METRIC}{target=*}`, kind: 'gauge', stat: 'last', periodMin: 5, comparison: '>=', threshold: 1,
+    evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
+    unit: '', action: { then: 'fix-task' },
   },
   {
     id: 'ssh.login',

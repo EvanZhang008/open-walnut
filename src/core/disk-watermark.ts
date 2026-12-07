@@ -27,6 +27,13 @@
  * Thresholds carry hysteresis so a filesystem hovering at a boundary doesn't
  * flap notifications and safe mode on every poll.
  *
+ * A disk can also run out of inodes (file slots) with bytes to spare: 2026-12-07 clouddev
+ * used all 524,288,000 with 275 GB free, and every new file failed with ENOSPC while a
+ * bytes-only watermark read 97% and stayed quiet (2026-11-06 the same). So the inode count
+ * is judged the same way, by percent AND an absolute count, and the worse level wins. A
+ * filesystem that reports no inode count (files 0: btrfs, some network disks) is judged by
+ * bytes alone.
+ *
  * Fail-open by design: if statfs itself errors, the previous state is kept and
  * writes are never blocked because of a monitoring failure.
  */
@@ -51,6 +58,16 @@ export const HYSTERESIS_PCT = 2;
 /** Hysteresis on the absolute-free condition (bytes must recover past this margin). */
 export const HYSTERESIS_AVAIL_BYTES = 512 * 1024 * 1024;
 
+/** Inodes: WARN when used% ≥ this AND free inodes ≤ INODE_WARN_MAX_FREE. */
+export const INODE_WARN_PCT = 95;
+export const INODE_WARN_MAX_FREE = 10_000_000;
+/** Inodes: CRITICAL when used% ≥ this AND free inodes ≤ INODE_CRITICAL_MAX_FREE. */
+export const INODE_CRITICAL_PCT = 99;
+export const INODE_CRITICAL_MAX_FREE = 1_000_000;
+/** Hysteresis on the inode conditions (percent points, and free inodes). */
+export const INODE_HYSTERESIS_PCT = 1;
+export const INODE_HYSTERESIS_FREE = 200_000;
+
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 
 export interface DiskWatermarkState {
@@ -59,6 +76,10 @@ export interface DiskWatermarkState {
   usedPct: number;
   /** Bytes available to an unprivileged writer (statfs bavail × bsize). */
   availBytes: number;
+  /** Used percent of the filesystem's inodes (0–100, rounded); null when it reports none. */
+  inodeUsedPct: number | null;
+  /** Free inodes (statfs ffree); null when the filesystem reports none. */
+  freeInodes: number | null;
   /** Path whose filesystem is being watched. */
   path: string;
   /** ISO timestamp of the last successful statfs. */
@@ -69,6 +90,8 @@ let state: DiskWatermarkState = {
   level: 'ok',
   usedPct: 0,
   availBytes: Number.MAX_SAFE_INTEGER,
+  inodeUsedPct: null,
+  freeInodes: null,
   path: WALNUT_HOME,
   checkedAt: null,
 };
@@ -90,6 +113,9 @@ interface StatfsLike {
   blocks: number | bigint;
   bfree: number | bigint;
   bavail: number | bigint;
+  /** Total and free inodes (absent from a stub or a runtime that leaves them out). */
+  files?: number | bigint;
+  ffree?: number | bigint;
 }
 
 // Injectable for tests/E2E: swap the statfs syscall for a fake that reports a
@@ -103,9 +129,10 @@ export function _setStatfsForTest(fn: StatfsFn | null): void {
 
 /** Test hook: reset to a clean 'ok' state (and release any pull-only latch). */
 export function resetDiskWatermarkForTest(): void {
-  state = { level: 'ok', usedPct: 0, availBytes: Number.MAX_SAFE_INTEGER, path: WALNUT_HOME, checkedAt: null };
+  state = { level: 'ok', usedPct: 0, availBytes: Number.MAX_SAFE_INTEGER, inodeUsedPct: null, freeInodes: null, path: WALNUT_HOME, checkedAt: null };
   statfsFailureLogged = false;
   measured = false;
+  inodeLevel = 'ok';
   setDiskPullOnly(false, { reason: 'test-reset' });
 }
 
@@ -142,6 +169,39 @@ export function nextLevel(usedPct: number, availBytes: number, prev: WatermarkLe
 
   return 'ok';
 }
+
+/** Inode used percent and free count, or null when the filesystem reports no inode count. */
+export function inodeUsage(f: StatfsLike): { usedPct: number; free: number } | null {
+  // Either count missing is no count: never a guess of 0 free that would block writes.
+  if (f.files === undefined || f.ffree === undefined) return null;
+  const files = Number(f.files);
+  const ffree = Number(f.ffree);
+  if (!Number.isFinite(files) || files <= 0 || !Number.isFinite(ffree) || ffree < 0) return null;
+  const free = Math.min(ffree, files);
+  // Floor: 98.6% used is not yet the 99% that blocks writes.
+  return { usedPct: Math.floor(((files - free) / files) * 100), free };
+}
+
+/** The inode twin of nextLevel: the same entry and hysteresis rules on inode counts. */
+export function nextInodeLevel(usedPct: number, free: number, prev: WatermarkLevel): WatermarkLevel {
+  const critEnter = usedPct >= INODE_CRITICAL_PCT && free <= INODE_CRITICAL_MAX_FREE;
+  const critHold = usedPct >= INODE_CRITICAL_PCT - INODE_HYSTERESIS_PCT
+    && free <= INODE_CRITICAL_MAX_FREE + INODE_HYSTERESIS_FREE;
+  if (critEnter || (prev === 'critical' && critHold)) return 'critical';
+
+  const warnEnter = usedPct >= INODE_WARN_PCT && free <= INODE_WARN_MAX_FREE;
+  const warnHold = usedPct >= INODE_WARN_PCT - INODE_HYSTERESIS_PCT
+    && free <= INODE_WARN_MAX_FREE + INODE_HYSTERESIS_FREE;
+  if (warnEnter || (prev !== 'ok' && warnHold)) return 'warn';
+
+  return 'ok';
+}
+
+/** The inode count's own level, so its hysteresis never holds on a level the bytes set. */
+let inodeLevel: WatermarkLevel = 'ok';
+
+const RANK: Record<WatermarkLevel, number> = { ok: 0, warn: 1, critical: 2 };
+const worse = (a: WatermarkLevel, b: WatermarkLevel): WatermarkLevel => (RANK[a] >= RANK[b] ? a : b);
 
 export function getDiskWatermarkState(): Readonly<DiskWatermarkState> {
   return { ...state };
@@ -181,10 +241,12 @@ export async function pollDiskWatermarkOnce(
 ): Promise<DiskWatermarkState> {
   let usedPct: number;
   let availBytes: number;
+  let inodes: { usedPct: number; free: number } | null;
   try {
     const f = await statfsImpl(dir);
     usedPct = usedPercent(f);
     availBytes = Number(f.bavail) * Number(f.bsize);
+    inodes = inodeUsage(f);
   } catch (err) {
     // Fail open: keep the previous state, never block writes on monitor failure.
     if (!statfsFailureLogged) {
@@ -199,8 +261,16 @@ export async function pollDiskWatermarkOnce(
   statfsFailureLogged = false;
 
   const prev = state.level;
-  const level = nextLevel(usedPct, availBytes, prev);
-  state = { level, usedPct, availBytes, path: dir, checkedAt: new Date().toISOString() };
+  const byInodes = inodes ? nextInodeLevel(inodes.usedPct, inodes.free, inodeLevel) : 'ok';
+  inodeLevel = byInodes;
+  const level = worse(nextLevel(usedPct, availBytes, prev), byInodes);
+  const inodeUsedPct = inodes?.usedPct ?? null;
+  const freeInodes = inodes?.free ?? null;
+  state = { level, usedPct, availBytes, inodeUsedPct, freeInodes, path: dir, checkedAt: new Date().toISOString() };
+  // How full it is, in the words of whichever count drove the level.
+  const fullness = byInodes === level && level !== 'ok' && inodes
+    ? `${inodes.usedPct}% of its file slots (inodes) are used, ${inodes.free.toLocaleString('en-US')} left (${usedPct}% of the space, ${fmtGiB(availBytes)} free)`
+    : `${usedPct}% full (${fmtGiB(availBytes)} free)`;
   const firstMeasurement = !measured;
   measured = true;
 
@@ -215,30 +285,34 @@ export async function pollDiskWatermarkOnce(
       // card from this line with no key, which sat red long after the disk had
       // recovered (the live feed held one at count 4 for five days).
       log.web.error('disk-watermark CRITICAL — data disk nearly full; write routes answer 507, git-sync pull-only', {
-        usedPct, availBytes, dir, skipNotify: true,
+        usedPct, availBytes, inodeUsedPct, freeInodes, dir, skipNotify: true,
       });
       notify?.(
         'Data Disk Critically Full',
-        `The data disk is ${usedPct}% full (${fmtGiB(availBytes)} free). Writes are paused (507) and data sync `
-        + 'is pull-only until space is freed. Free disk space (old logs, git gc) to resume.',
+        `The data disk is ${fullness}. Writes are paused (507) and data sync `
+        + (byInodes === 'critical'
+          ? 'is pull-only until files are removed. Delete many-file folders that can be rebuilt (build outputs, node_modules, caches) to resume.'
+          : 'is pull-only until space is freed. Free disk space (old logs, git gc) to resume.'),
         'disk:critical',
       );
     } else if (level === 'warn') {
       // Covers both ok→warn (getting worse) and critical→warn (recovering).
       if (prev === 'ok') {
-        log.web.warn('disk-watermark WARN — data disk filling up', { usedPct, availBytes, dir });
+        log.web.warn('disk-watermark WARN — data disk filling up', { usedPct, availBytes, inodeUsedPct, freeInodes, dir });
         notify?.(
           'Data Disk Filling Up',
-          `The data disk is ${usedPct}% full with only ${fmtGiB(availBytes)} free. `
-          + `Below ${fmtGiB(CRITICAL_MIN_AVAIL_BYTES)} free, writes will pause to protect data integrity. `
+          `The data disk is ${fullness}. `
+          + (byInodes === level
+            ? `Below ${INODE_CRITICAL_MAX_FREE.toLocaleString('en-US')} free file slots, writes will pause to protect data integrity. `
+            : `Below ${fmtGiB(CRITICAL_MIN_AVAIL_BYTES)} free, writes will pause to protect data integrity. `)
           + 'Free disk space soon.',
           'disk:warn',
         );
       } else {
-        log.web.warn('disk-watermark recovered from critical — writes resume', { usedPct, availBytes, dir });
+        log.web.warn('disk-watermark recovered from critical — writes resume', { usedPct, availBytes, inodeUsedPct, freeInodes, dir });
       }
     } else {
-      log.web.info('disk-watermark back to ok', { usedPct, availBytes, dir });
+      log.web.info('disk-watermark back to ok', { usedPct, availBytes, inodeUsedPct, freeInodes, dir });
       // The condition the warn/critical cards described is gone — tell the
       // caller so those notifications stop sitting red in the Errors rail. The
       // transition guard is the `level !== prev` branch itself, so this fires
@@ -252,7 +326,7 @@ export async function pollDiskWatermarkOnce(
 
   // Idempotent (setDiskPullOnly no-ops on same value) — asserting it every poll
   // keeps git-sync honest even if some other code path cleared the flag.
-  setDiskPullOnly(level === 'critical', { usedPct, availBytes, dir });
+  setDiskPullOnly(level === 'critical', { usedPct, availBytes, inodeUsedPct, freeInodes, dir });
 
   return { ...state };
 }

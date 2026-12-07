@@ -39,7 +39,7 @@ import { buildKindManifest, confirmKindRemoval, runKindRound, StepFailed, type K
 import { noteManifestTaken, runDeltaRound, type DeltaKind } from './kind-delta.js'
 import { _resetReplicaStatusForTesting, confirmWaiting, dropTargetsNotIn, forgetKindManifests, kindState, peekKindState } from './replica-status.js'
 import type { ReplicaTarget } from './replica-targets.js'
-import { answeredBy, noteRefusalEnded, noteRoundFailure } from './round-outage.js'
+import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken } from './round-outage.js'
 import { hostManifest, hostPrivacyNow, leavesOutPrivate, taskFree, type HostPrivacy } from './host-private.js'
 
 const DEBOUNCE_MS = 3_000
@@ -201,7 +201,10 @@ async function serveTarget(
       results.push(named(s, r as Omit<TaskReplicaRoundResult, 'target'>))
       // `unchanged` here is always a manifest the target holds (the memo, or equal digests).
       if (r.action === 'synced' || r.action === 'unchanged') noteRefusalEnded(log.task, 'task replica', s.target.id, kind)
-      if (r.action === 'synced') log.task.info('task replica: round', { target: s.target.id, ...r, ms: Date.now() - startedAt })
+      if (r.action === 'synced') {
+        noteWriteTaken(log.task, 'task replica', s.target.id)
+        log.task.info('task replica: round', { target: s.target.id, ...r, ms: Date.now() - startedAt })
+      }
     } catch (err) {
       const outcome = err instanceof StepFailed ? err.outcome : 'failed'
       const error = err instanceof Error ? err.message : String(err)

@@ -25,6 +25,7 @@
 
 import express, { Router, type NextFunction, type Request, type Response } from 'express'
 import { log } from '../../logging/index.js'
+import { DISK_FULL_ERROR, DISK_FULL_STATUS, isDiskFullError } from '../../core/replication/disk-full.js'
 
 export const BRIDGE_INGEST_PATH = '/bridge/ingest'
 const PRIMARY_MACHINE_DEVICE = 'bridge-local'
@@ -104,7 +105,13 @@ async function ingest(req: Request, res: Response): Promise<void> {
       ms: Date.now() - started,
     })
   } catch (err) {
-    log.web.warn('bridge ingest: write failed', { kind, error: err instanceof Error ? err.message : String(err) })
+    const error = err instanceof Error ? err.message : String(err)
+    if (isDiskFullError(err)) {
+      log.web.warn('bridge ingest: write failed, the disk takes no new file', { kind, error })
+      res.status(DISK_FULL_STATUS).json({ error: DISK_FULL_ERROR, detail: error })
+      return
+    }
+    log.web.warn('bridge ingest: write failed', { kind, error })
     res.status(500).json({ error: 'write_failed' })
   }
 }

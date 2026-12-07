@@ -21,7 +21,7 @@ import { log } from '../../logging/index.js'
 import { isDeviceCopyId } from '../../host-server/device-copy.js'
 import type { ReplicaTarget } from './replica-targets.js'
 import { noteKindRound } from './replica-status.js'
-import { answered, noteRoundFailure, noteRoundReached } from './round-outage.js'
+import { answered, noteRoundFailure, noteRoundReached, noteWriteTaken } from './round-outage.js'
 import { isFollower } from '../server-role.js'
 
 const TICK_MS = 30_000
@@ -145,6 +145,7 @@ export function syncDeviceReplica(deps?: DeviceReplicaDeps): Promise<DeviceRepli
           if (r.ok && r.reply.ok === true && r.reply.hash === hash) {
             taken.set(target.id, hash)
             retryAt.delete(target.id)
+            noteWriteTaken(log.web, 'device replica', target.id)
             out.push({ target: target.id, action: 'synced', devices: devices.length })
             log.web.info('device replica: a host server took the device list', { target: target.id, devices: devices.length })
           } else if ((!r.ok && (r.outcome === 'unsupported' || r.status === 400)) || (r.ok && r.reply.error === 'not_a_replica')) {

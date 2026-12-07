@@ -93,9 +93,10 @@ export function diskGuardMiddleware(req: Request, res: Response, next: NextFunct
 }
 
 function sendDiskFull(res: Response): void {
-  const { usedPct } = getDiskWatermarkState();
+  const { usedPct, inodeUsedPct } = getDiskWatermarkState();
+  const files = inodeUsedPct !== null && inodeUsedPct > usedPct ? `, ${inodeUsedPct}% of its file slots` : '';
   res.status(507).json({
-    error: `Data disk is critically full (${usedPct}% used) — writes are paused to protect data integrity. `
+    error: `Data disk is critically full (${usedPct}% used${files}) — writes are paused to protect data integrity. `
       + 'Free disk space on the server, then retry.',
     code: 'disk_full',
     usedPct,

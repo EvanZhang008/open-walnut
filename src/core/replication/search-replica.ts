@@ -35,7 +35,7 @@ import { isFollower, type FollowerKind } from '../server-role.js'
 import type { ReplicaTarget } from './replica-targets.js'
 import { refOfReplicaKey, replicaKey } from '../search/replica-refs.js'
 import { DigestMap } from './search-digest.js'
-import { noteRoundFailure, noteRoundReached } from './round-outage.js'
+import { noteRoundFailure, noteRoundReached, noteWriteTaken } from './round-outage.js'
 import { companionKeepOf } from './companion-keep.js'
 import { keepsAllSearch, searchKeyKept, searchNoteKeyPrefix, type SearchKeep } from './search-replica-keep.js'
 import { hostPrivacyNow, leavesOutPrivate, onHostPrivacyChange, searchKeyKeptFromHosts, type HostPrivacy } from './host-private.js'
@@ -399,6 +399,7 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
       ...(inSync ? { syncedAt: Date.now() } : {}),
     }
     log.memory.info('search replica: round', { target: target.id, entries: snapshot.size, ...totals, inSync, sentKB: kb })
+    noteWriteTaken(log.memory, 'search replica', target.id)
     return { action: 'synced', ...totals, inSync }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
