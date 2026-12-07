@@ -328,6 +328,8 @@ const STATUS_WORDS = new Set([
   'false', 'yes', 'no', 'ok', 'okay', 'fine', 'good', 'bad', 'new', 'old', 'in', 'on', 'at', 'for', 'from',
   'with', 'still', 'now', 'also', 'being', 'been', 'manager', 'policy', 'field', 'page', 'flow', 'form',
   'prompt', 'dialog', 'screen', 'rules', 'length', 'strength', 'vault', 'redacted', 'masked',
+  'never', 'always', 'sent', 'valid', 'gone', 'lost', 'case', 'what', 'that', 'this', 'which', 'only',
+  'just', 'then', 'when', 'where', 'about', 'into', 'over', 'under', 'after', 'before', 'without',
 ])
 
 /** A value glued to a word that names a secret: anything with a digit or a sign, or a word of 4 letters or more that is no status word. */
@@ -335,6 +337,8 @@ function namedValue(v: string): boolean {
   if (v.includes('/') || /^\d{1,3}$/.test(v)) return false
   if (/[\p{Script=Han}]/u.test(v)) return false
   if (/[^A-Za-z]/.test(v)) return v.length >= 4
+  // A word that says what happened to it (`OTP was never tried`, `password was rotated`, `code is expiring`).
+  if (/(?:ed|ly|ing)$/i.test(v)) return false
   return v.length >= 4 && !STATUS_WORDS.has(v.toLowerCase())
 }
 
