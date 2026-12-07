@@ -85,6 +85,9 @@ describe('named values are masked, the words around them stay', () => {
     ['The password for staging is 7!okay', 'The password for staging is •••'],
     ['Pin code for the door is 482913 today.', 'Pin code for the door is ••• today.'],
     ['Password hunter2 for the old build was build42.', 'Password ••• for the old build was build42.'],
+    // A random key in a link's query, and a code far from its name.
+    [`login link https://example.com/cb?sig=${KEYS.random}`, 'login link https://example.com/cb?sig=•••'],
+    ['your password reset finished; the new one-time code we sent earlier today is in the mail: 739201', 'your password reset finished; the new one-time code we sent earlier today is in the mail: •••'],
   ])('%s', (input, want) => {
     expect(maskCredentials(input)).toBe(want)
   })
@@ -132,6 +135,24 @@ describe('named values are masked, the words around them stay', () => {
     '- fa125f9b-4618-55e3-aba3-0e612e88b4ff and mxcxnsv1-bcbf port the password rule',
     'the password is too short',
     '**Password reset** flow is done',
+    // Names, ids, counts and code in a line naming a password (2026-12-07: the regeneration's read-only dry run on
+    // the user's copy; every value here is invented in the same shape).
+    '[ALARM] [us-west-2] AcmeOrdersService-Prod-HighErrorRate-2A',
+    'stack AcmeBillingServiceStack2024 holds the password rotation',
+    'password scan found 8736 titles, 837 changed, port 3456, 2026-12',
+    'the password test ran at 18:30:00Z and 2026-12-07T18:30:00.000Z',
+    'password reset mail to someone42@example.com from task:f48ad7314b',
+    'set PASSWORD_MIN_LENGTH=12 and call check(4821) for Evan-2026\'s box',
+    'password manager: switch to 1Password, keys Ctrl+Shift',
+    'password rule in credential-text.ts:120-180 and Map<String, Int>[0]',
+    'code review RV-123456789 is about the password field',
+    'password docs at https://example.com/doc/AbCdEfGh1234IjKlMnOp5678#temp:C:QrStUvWx9012YzAbCdEf',
+    'password field: getUserByIdV2FromCacheAndStoreItBack',
+    'token budget for `ACMEX-AB12CDE3-1` is 4096',
+    'password role 123456789012-AdminRole in Acme-Prod-Ops2 and ab12-cd-ef:Gh',
+    'PASS: test-1 ok, Pass: Cmd+K opens it, 4/4 green',
+    `I do not know the ${ZH_PASSWORD}\uff1aWalnut Passwords has none`,
+    'password: Apple Keychain holds it',
     ZH_BUG,
   ])('%s is left as it is', (input) => {
     expect(maskCredentials(input)).toBe(input)

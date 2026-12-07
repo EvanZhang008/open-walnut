@@ -51,7 +51,7 @@ const CODE_WORDS = ['code', 'pin', 'pin\\s+code']
 /** `pass` and `pw` name a password only with a colon or an equals sign after them (`pw: x`), never in prose (`pass 2 args`). */
 const SHORT_WORDS = ['pass', 'pw']
 
-const LATIN = (words: string[]): string => `(?<![A-Za-z0-9_])(?:${words.join('|')})(?![A-Za-z])`
+const LATIN = (words: string[]): string => `(?<![A-Za-z0-9_])(?:${words.join('|')})(?![A-Za-z_])`
 
 /** Glue between the naming word and its value: `is`, `:`, `=`, the Chinese "is", "as" and colon, a dash. */
 const GLUE = '(?:\\s*(?:is|was|:|=|\\uff1a|\\u662f|\\u4e3a|\\u70ba|-|\\u2014)\\s*|\\s+)'
@@ -73,7 +73,7 @@ const CODE_RE = new RegExp(`((?:${NOT_SECRET_CODE}${LATIN(CODE_WORDS)}|\\u7801)$
 const TOKEN_RE = new RegExp(`((?:${LATIN(['token', 'access\\s+token', 'auth\\s+token', 'refresh\\s+token'])}|\\u4ee4\\u724c)${GLUE})(${RUN})`, 'giu')
 
 /** A code: 4 to 12 digits with an optional short letter prefix (`G-482913`), or 6 to 10 capitals and digits mixed (`A7K9Q2`). */
-const CODE_SHAPE_RE = /^(?:[A-Za-z]{1,3}-)?\d{4,12}$|^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,10}$/
+const CODE_SHAPE_RE = /^(?:[A-Za-z]{1,3}-)?\d{4,8}$|^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,10}$/
 
 /** "482913 is your verification code", "G-482913 is your code": the value comes first. */
 const VALUE_FIRST_RE = /(^|\s)((?:[A-Za-z]-)?\d[\d\s-]{2,14}\d)(\s+(?:is|was)\s+(?:your|the)\b[^\n]{0,80}?\b(?:code|password|passcode|pin|otp)\b)/giu
@@ -99,8 +99,35 @@ const KEY_SHAPES: RegExp[] = [
  * A long random token: a run of 24 or more characters, no path or dot in it, upper, lower and digits
  * mixed (judged in the callback: lookaheads at every start made the match quadratic on a long run).
  */
-const LONG_RUN_RE = /(?<![A-Za-z0-9_+/.-])[A-Za-z0-9_+-]{24,}(?![A-Za-z0-9_+/.-])/g
-const isRandomRun = (r: string): boolean => /[A-Z]/.test(r) && /[a-z]/.test(r) && /\d/.test(r)
+const LONG_RUN_RE = /(?<![A-Za-z0-9_+/.%-])[A-Za-z0-9_+-]{24,}(?![A-Za-z0-9_+/.%-])/g
+/**
+ * A run is random when one of its parts (split at `-`, `_` and `+`) is: 20 characters or more, upper, lower and
+ * digits mixed, and few words in it: less than two fifths in lower-case stretches of four or more, and less than
+ * three quarters in words of a capital and two lower-case letters or more. A name made of words (an alarm, a stack, a
+ * resource: `AcmeOrdersService-Prod-HighErrorRate-2A`, `AcmeBillingServiceStack2024`, `getUserByIdV2FromCache`) is
+ * mostly such words; a random token has few (2026-12-07: 837 of 8,736 task titles on the user's copy were alarm
+ * and resource names). About one or two random tokens of 28 characters in a hundred read as words by chance
+ * (measured on generated ones); they are found only next to their name.
+ */
+const isRandomRun = (r: string): boolean => r.split(/[-_+]/).some((part) => {
+  if (part.length < 20 || !/[a-z]/.test(part) || !/\d/.test(part)) return false
+  if (!/[A-Z]/.test(part)) {
+    // Lower case and digits: random when not hex (a commit, a hash) and its letters have few vowels (words have
+    // about two in five, a random run about one in five).
+    if (part.length < 24 || /^[0-9a-f]+$/.test(part)) return false
+    const letters = part.replace(/[^a-z]/g, '')
+    return (letters.match(/[aeiou]/g)?.length ?? 0) * 4 < letters.length
+  }
+  const share = (re: RegExp): number => (part.match(re) ?? []).reduce((n, w) => n + w.length, 0) / part.length
+  return share(/[a-z]{4,}/g) < 0.4 && share(/[A-Z]?[a-z]{2,}/g) < 0.75
+})
+
+/** A run inside a link (a document's id in its path or anchor) is an address, not a key, unless it is a query's value. */
+function inLink(text: string, at: number): boolean {
+  if (text[at - 1] === '=') return false
+  const start = text.lastIndexOf(' ', at) + 1
+  return /[a-z][a-z0-9+.-]*:\/\/|^www\./i.test(text.slice(start, at))
+}
 
 /** A code alone: 4 to 8 digits, in groups at most, with an optional one-letter prefix (`G-482913`; `ABC-1234` is a ticket). */
 const BARE_CODE_RE = /^(?:[A-Za-z]-)?\d(?:[\d\s-]{2,10})\d$/
@@ -161,9 +188,8 @@ export function isBareCredentialLine(line: string, sure = false): boolean {
     if (digits >= (sure ? 6 : 4) && digits <= 8) return true
   }
   if (!sure && passwordShaped(t)) return true
-  // One unbroken run of 24 letters and digits mixed is no word: a code or a key. Letters alone are a
-  // word or filler (`xxxx...`), unless they are a hardware key's one-time password (KEY_SHAPES modhex).
-  if (/^[A-Za-z0-9]{24,}$/.test(t) && /\d/.test(t) && /[A-Za-z]/.test(t)) return true
+  // One unbroken random run of 24 or more is no word: a code or a key (isRandomRun: a name made of words, a
+  // commit hash and letters alone are not; a hardware key's one-time password is KEY_SHAPES' modhex).
   if (/^[A-Za-z0-9_+-]{24,}$/.test(t) && isRandomRun(t)) return true
   return KEY_SHAPES.some((re) => { re.lastIndex = 0; const m = re.exec(t); re.lastIndex = 0; return !!m && m[0].length >= t.length - 2 })
 }
@@ -177,11 +203,13 @@ export function maskCredentials(text: string, found?: string[]): string {
   const hide = (v: string): string => { found?.push(v); return CREDENTIAL_MASK }
   let out = text
   for (const re of KEY_SHAPES) out = out.replace(re, (m: string) => hide(m))
-  out = out.replace(LONG_RUN_RE, (r) => (isRandomRun(r) ? hide(r) : r))
+  out = out.replace(LONG_RUN_RE, (r: string, at: number, all: string) => (isRandomRun(r) && !inLink(all, at) ? hide(r) : r))
   // A value right after a word that names a secret and its colon or "is" (`password is hunter2`): any
   // value that is not an ordinary word of a sentence about it (`password is required`).
-  out = out.replace(STRONG_GLUED_RE, (whole, lead: string, value: string) => {
+  out = out.replace(STRONG_GLUED_RE, (whole, lead: string, value: string, at: number, all: string) => {
     const v = trimTail(value.replace(/^[("'<[*_`]+/, ''))
+    // A store's name is no value (`password: Walnut Passwords`, `Apple Keychain`).
+    if (/^[A-Za-z]+$/.test(v) && PASSWORD_STORE_RE.test(all.slice(at + whole.length, at + whole.length + 40))) return whole
     return v && v !== CREDENTIAL_MASK && namedValue(v) ? `${lead}${value.replace(v, () => hide(v))}` : whole
   })
   const masked = (test: (v: string) => boolean) => (whole: string, lead: string, value: string): string => {
@@ -195,10 +223,11 @@ export function maskCredentials(text: string, found?: string[]): string {
     return v && v !== CREDENTIAL_MASK && secretValue(v) ? run.replace(v, () => hide(v)) : run
   }) : line)).join('\n')
   out = out.split('\n').map((line) => maskNear(line, hide)).join('\n')
-  const short = masked(namedValue)
+  const short = masked((v) => namedValue(v) && !PROSE_WORD_RE.test(v))
   const code = masked((v) => CODE_SHAPE_RE.test(v))
-  const token = masked((v) => v.length >= 16 && /\d/.test(v) && /[A-Za-z]/.test(v) && !v.includes('/'))
-  out = out.replace(SHORT_RE, (w: string, l: string, v: string) => short(w, l, v))
+  const token = masked((v) => v.length >= 16 && /\d/.test(v) && (/[a-z]/.test(v) || /^[0-9A-F]+$/.test(v)) && !v.includes('/'))
+  // `PASS:` and `Pass:` head a test's result (`PASS: 4/4`); only `pass:` and `pw:` name a password.
+  out = out.replace(SHORT_RE, (w: string, l: string, v: string) => (/^pass/i.test(l) && !l.startsWith('pass') ? w : short(w, l, v)))
   out = out.replace(CODE_RE, (w: string, l: string, v: string) => code(w, l, v))
   out = out.replace(TOKEN_RE, (w: string, l: string, v: string) => token(w, l, v))
   out = out.replace(VALUE_FIRST_RE, (_w, pre: string, v: string, rest: string) => `${pre}${hide(v)}${rest}`)
@@ -278,7 +307,9 @@ function maskNear(line: string, hide: (v: string) => string): string {
       const glue = words.findIndex((w, i) => i <= NEAR_WORDS && /^(?:is|was)$|:$/i.test(w[0]))
       if (glue < 0) continue
       if (glue + 1 < words.length && value(words[glue + 1][0]) === CREDENTIAL_MASK) continue
-      push(glue + 1, strong ? (v) => nearValue(v, true) : (v) => CODE_SHAPE_RE.test(v))
+      // Words between the name and its colon or "is" (`password field: x`, `pin code for the door is x`).
+      const far = glue > 0 || /[A-Za-z]/.test(words[glue][0].replace(/:$/, '').replace(/^(?:is|was)$/i, ''))
+      push(glue + 1, strong ? (v) => nearValue(v, true, far) : (v) => CODE_SHAPE_RE.test(v))
     }
   }
   scan(NEAR_STRONG_RE, true)
@@ -303,18 +334,33 @@ const ID_RE = /^(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}$|^(?=[a-z0-9-]*[a-z])[a-z0-9]+(
  * A value near its name has a digit: 4 to 8 digits, letters and digits from 6, or three kinds of
  * character from 8; after an "is" or a colon (`glued`), any of 4 characters or more with a digit.
  */
-function nearValue(v: string, glued: boolean): boolean {
+function nearValue(v: string, glued: boolean, far = false): boolean {
   if (!v || v === CREDENTIAL_MASK || !/\d/.test(v) || v.length > 128) return false
+  // Further from its name, a name made of words, code or a place in a file is no value (`x.ts:120-180`, `a.<b>`).
+  if (far && (wordyName(v) || /[<>]/.test(v))) return false
   if (v.includes('/') || /^\d{1,3}$/.test(v) || /^(?:19|20)\d{2}$/.test(v)) return false
   // A version, a file, a date, a ticket or a place in a file (`v2.3.1`, `notes2.md`, `ABC-1234`, `x.ts:12`).
   if (/^v?\d+(?:\.\d+)+$/i.test(v) || /^[\w-]+(?:\.[\w-]+)+$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) return false
-  if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^#\d+$/.test(v) || ID_RE.test(v)) return false
+  if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+(?:-\d+)?$/.test(v) || /^#\d+$/.test(v) || ID_RE.test(v)) return false
+  if (/<.*>|[|{}]/.test(v)) return false
   if (/^[$\u20ac\u00a3]\d/.test(v) || /^\d+(?:[.,]\d+)?(?:%|ms|s|kb|mb|gb|px)$/i.test(v)) return false
   if (/^\d{4,8}$/.test(v)) return true
   if (glued) return v.length >= 4
   if (/[A-Za-z]/.test(v) && /^[A-Za-z0-9]+$/.test(v)) return v.length >= 6
   return v.length >= 8 && charClasses(v) >= 3
 }
+
+/**
+ * A name made of words in camel case (`getUserByIdV2FromCache`, `AcmeBillingServiceStack2024`): a value only
+ * right after the word that names it (`password: CorrectHorse42`), never further away.
+ */
+function wordyName(v: string): boolean {
+  if (v.length < 10 || !/[A-Z]/.test(v) || !/[a-z]/.test(v)) return false
+  return (v.match(/[A-Z]?[a-z]{2,}/g) ?? []).reduce((n, w) => n + w.length, 0) >= v.length * 0.6
+}
+
+/** The word after a store's name (`Walnut Passwords`, `Apple Keychain`, `Bitwarden vault`). */
+const PASSWORD_STORE_RE = /^\s+(?:passwords?|password\s+manager|keychain|vault)\b/i
 
 /** Sentence punctuation after a value is not part of it. */
 function trimTail(v: string): string { return v.replace(/[.,;:!?)\]>"'*_`\u3001\uff01\uff1f\uff09]+$/u, '') }
@@ -348,25 +394,33 @@ function namedValue(v: string): boolean {
  */
 function secretValue(v: string): boolean {
   if (v.includes('/') || (/^[a-z][a-z0-9+.-]*:/i.test(v) && v.includes('//'))) return false
-  if (/^\d{1,3}$/.test(v)) return false
-  // A year (`secret santa 2024`, `pass: 2024 results`).
-  if (/^(?:19|20)\d{2}$/.test(v)) return false
+  // A number far from its name is a code only at a one-time code's length, 6 to 8 digits (in two groups at most):
+  // a count, a port, a year, an account or a phone is not (`8736 titles`, `localhost:3456`, `555-123-4567`).
+  const digitsOnly = /^\d+(?:[-\s]\d+)?$/.test(v)
+  if (digitsOnly) return /^\d{6,8}$/.test(v.replace(/\D/g, '')) && !/^(?:19|20)\d{2}-?\d{2}(?:-?\d{2})?$/.test(v)
   if (PROSE_WORD_RE.test(v)) return false
   // A ticket, a place in a file, a name with a number (`ABC-1234`, `x.ts:3478`, `iPhone15`): a value
   // that shape is found next to its name only (maskNear).
   if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^[A-Za-z]+\d{1,3}$/.test(v)) return false
-  // A commit, a task id or a UUID (`f48ad7314b`, `fa125f9b-4618-55e3-aba3-0e612e88b4ff`, `mvil3n7t-5e42`).
-  if (ID_RE.test(v)) return false
-  // A pull request, money or a date (`#1234`, `$1250`, `2026-12-07`).
-  if (/^#\d+$/.test(v) || /^[$\u20ac\u00a3]\d[\d,.]*$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) return false
+  // A commit, a task id or a UUID, alone or after a word and a colon (`f48ad7314b`, `task:f48ad7314b`,
+  // `fa125f9b-4618-55e3-aba3-0e612e88b4ff`, `mvil3n7t-5e42`).
+  if (ID_RE.test(v) || ID_RE.test(v.slice(v.lastIndexOf(':') + 1))) return false
+  // A pull request, money, a date or a time (`#1234`, `$1250`, `2026-12-07`, `18:30:00Z`, `~1200`).
+  if (/^#\d+$/.test(v) || /^[$\u20ac\u00a3~]\d[\d,.]*$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}/.test(v) || /\d{1,2}:\d{2}/.test(v)) return false
   // A file name or a dotted version (`notes.md`, `v2.3.1`).
   if (/^[\w-]+(?:\.[\w-]+)+$/.test(v) && !/\d{4,}/.test(v)) return false
-  // Three kinds of character make a value from 8 on (`IPv6`, `OAuth2` are names).
-  if (/\d{4,}/.test(v) || (charClasses(v) >= 3 && v.length >= 8)) return true
-  // Two kinds alone (`fa125f9b`, `mvil3n7t-5e42`, `build42x`) are ids and names: a value of that shape
-  // is found next to its name only (maskNear).
-  // Letters alone (`Verification`, `MyPassword`) are words; a weak password glued to its name is STRONG_GLUED_RE's.
-  return false
+  // A mail address, a setting (`FOO_BAR=1`: a value named by its own word is STRONG_GLUED_RE's), a call, a
+  // possessive, keys (`Ctrl+Shift`).
+  if (/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(v) || v.includes('=') || v.includes('(') || /@\d/.test(v) || /['\u2019][a-z]$/i.test(v)) return false
+  if (/^[A-Za-z]+(?:\+[A-Za-z]+)+$/.test(v)) return false
+  // Code (`a|b`, `{x}`, `Map<K>`, `a[0]`, `x.ts:12-30`) and a product's name (`1Password`).
+  if (/[|{}<>]|\[.*\]|:\d+-\d+$/.test(v) || /^\d[A-Z][a-z]+$/.test(v) || wordyName(v)) return false
+  // A resource's name in three parts or more (`Acme-Prod-Role`, `123456789012-AdminRole`, `ab12-cd-ef:Gh`).
+  if (v.split(/[-_:;.]/).filter(Boolean).length >= 3 || /^\d{9,}-/.test(v)) return false
+  // Three kinds of character make a value from 8 on (`IPv6`, `OAuth2` are names). Two kinds alone (`fa125f9b`,
+  // `build42x`, `hunter2024`) are ids and names: a value of that shape is found next to its name only (maskNear),
+  // and letters alone (`Verification`) are words; a weak password glued to its name is STRONG_GLUED_RE's.
+  return charClasses(v) >= 3 && v.length >= 8
 }
 
 /**
@@ -408,3 +462,47 @@ export function writtenTitleWithoutCredentials(title: string, standIn: string | 
   return typeof standIn === 'function' ? standIn() : standIn
 }
 
+
+/**
+ * Words a probe of the rule answers, and the rule's own patterns: the fingerprint changes when what the rule masks
+ * changes (credential-originals.ts redoes every kept text then).
+ */
+const PROBES = [
+  '482913', 'G-482913', 'Xy8#kP2!q', 'password: hunter2', 'Use password hunter2 for the wifi', 'Pin code for the door is 4821',
+  "Close the gap where Walnut's title can carry a verification code", 'password policy for PR 1234 is done',
+  'error code from the API is 10054', 'so his OTP was never tried', 'Round 3 (f48ad7314b) fixed the verification code',
+  'ABC-1234', 'task-manager.ts:3478', 'the code in PR 1234 is slow', 'iPhone15 password reset', '2026', 'v2.3.1',
+]
+
+/** The rule's fingerprint: a hash of its patterns, its word lists and its answers to the probes. */
+export function credentialRuleFingerprint(): string {
+  const parts = [
+    STRONG_GLUED_RE.source, STRONG_LINE_RE.source, SHORT_RE.source, CODE_RE.source, TOKEN_RE.source, VALUE_FIRST_RE.source,
+    CODE_SHAPE_RE.source, BARE_CODE_RE.source, NOT_A_CODE_RE.source, LONG_RUN_RE.source, PROSE_WORD_RE.source, ID_RE.source,
+    NUMBERED_RE.source, NEAR_STRONG_RE.source, NEAR_CODE_RE.source, String(NEAR_WORDS), ...KEY_SHAPES.map((r) => r.source),
+    [...STATUS_WORDS].join(','),
+    ...PROBES.flatMap((p) => [maskCredentials(p), withoutCredentials(p), writtenTitleWithoutCredentials(p)]),
+  ]
+  let h = 0x811c9dc5
+  for (const ch of parts.join('\u0000')) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 0x01000193) >>> 0 }
+  return h.toString(16).padStart(8, '0')
+}
+
+/**
+ * The text a writer sends back after reading a masked copy (an agent rewrites a note it read, the self-report merges
+ * into the note as stored), with each line it kept unchanged from a masked copy put back as its original. `pairs`: a
+ * masked text and its original, line for line.
+ */
+export function unmaskLines(text: string, pairs: ReadonlyArray<readonly [masked: string, original: string]>): string {
+  if (!text.includes(CREDENTIAL_MASK)) return text
+  const back = new Map<string, string>()
+  for (const [masked, original] of pairs) {
+    if (masked === text) return original
+    const m = masked.split('\n')
+    const o = original.split('\n')
+    if (m.length !== o.length) continue
+    m.forEach((line, i) => { if (line !== o[i] && line.includes(CREDENTIAL_MASK)) back.set(line, o[i]) })
+  }
+  if (!back.size) return text
+  return text.split('\n').map((line) => back.get(line) ?? line).join('\n')
+}
