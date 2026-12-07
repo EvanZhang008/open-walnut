@@ -5,8 +5,13 @@
  * delivered into a running turn after a tool call, a message batched behind a notice, two
  * messages answered by one reply, a reply still being written.
  */
-import { describe, it, expect } from 'vitest'
-import { answersFromRows, letterAnswerOf, messagesReadFrom, noteRowsReach, pendingBySession, rowsFromFor, _resetRowsReachForTesting, type AnswerRow, type LetterTurn } from '../../../src/core/org/thread-answers.js'
+import { describe, it, expect, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+vi.mock('../../../src/constants.js', () => createMockConstants('thread-answers-unit'))
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { answersFromRows, letterAnswerOf, loadRowsReach, messagesReadFrom, noteRowsReach, pendingBySession, rowsFromFor, _resetRowsReachForTesting, type AnswerRow, type LetterTurn } from '../../../src/core/org/thread-answers.js'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import { buildLetterDeliveryText } from '../../../src/core/human-inbox/letter-ops.js'
 
@@ -217,7 +222,7 @@ describe('how far back a turn end reads the chat', () => {
     expect(messagesReadFrom(msgs, at(-5), at(10)).map((x) => x.id)).toEqual(['tm-w'])
   })
 
-  it('a read that stopped short leaves out what it could not reach, for an hour', () => {
+  it('a read that stopped short leaves out what it could not reach, for six hours', () => {
     _resetRowsReachForTesting()
     const msgs = [m('tm-a', 0, 'first?'), m('tm-b', 30 * HOUR, 'second?')]
     const since = rowsFromFor('s-3', msgs, Date.parse(at(31 * HOUR)))!
@@ -227,11 +232,29 @@ describe('how far back a turn end reads the chat', () => {
     expect(Date.parse(next)).toBeGreaterThan(Date.parse(at(17 * HOUR)))
     // Only the unreachable one waits: no read at all.
     expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(31 * HOUR + 1)))).toBeNull()
-    // An hour on, the whole span is read once more.
-    expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(32 * HOUR + 1)))).toBe(new Date(Date.parse(at(0)) - 2 * 60_000).toISOString())
+    // Six hours on, the whole span is read once more.
+    expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(36 * HOUR)))).toBeNull()
+    expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(37 * HOUR + 1)))).toBe(new Date(Date.parse(at(0)) - 2 * 60_000).toISOString())
     // A read that reached what it asked for leaves no mark.
     _resetRowsReachForTesting()
     noteRowsReach('s-3', at(10), [person(5, 'w')])
     expect(rowsFromFor('s-3', [msgs[0]])).not.toBeNull()
+  })
+
+  it('what a read reached outlives a restart: the next process reads no deeper', async () => {
+    _resetRowsReachForTesting()
+    const file = path.join(WALNUT_HOME, 'cache', 'thread-answer-reach.json')
+    fs.rmSync(file, { force: true })
+    const now = Date.now()
+    const old = new Date(now - 13 * 24 * 3600_000).toISOString()
+    const msgs = [m('tm-x', 0, 'first?', { at: old })]
+    const since = rowsFromFor('s-6', msgs, now)!
+    noteRowsReach('s-6', since, [person(0, 'w'), says(1, 'x')].map((r, i) => ({ ...r, timestamp: new Date(now - (2 - i) * 24 * 3600_000).toISOString() })), now)
+    await vi.waitFor(() => { expect(fs.existsSync(file)).toBe(true) })
+    // A restart: nothing in memory, the file read once.
+    _resetRowsReachForTesting(true)
+    await loadRowsReach()
+    expect(rowsFromFor('s-6', msgs, now + 60_000)).toBeNull()
+    fs.rmSync(file, { force: true })
   })
 })

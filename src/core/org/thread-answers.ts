@@ -15,6 +15,10 @@
  *
  * The primary also sweeps the closed threads past their week (threads-model sweepClosed).
  */
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { WALNUT_HOME } from '../../constants.js';
+import { writeJsonFile } from '../../utils/fs.js';
 import { log } from '../../logging/index.js';
 import { letterAnswerMissing, verifiedSource, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadTextSource } from './threads-model.js';
 import { isQuietTurn } from '../sessions/quiet-turn.js';
@@ -285,21 +289,48 @@ function outOfReach(sid: string, m: ThreadMessage, nowMs = Date.now()): boolean 
   return Date.parse(m.at) + ROW_AFTER_MS < Date.parse(reach.floor);
 }
 
-/** The oldest row a read of each session's chat reached when its page limit stopped it short of what it was asked. */
+/**
+ * The oldest row a read of each session's chat reached when its page limit stopped it short of
+ * what it was asked. Kept on disk (a cache, never synced): the server restarts with every deploy,
+ * and each start read every lead's chat deep again (2026-12-07: all of the server's older pages,
+ * 13 in its first 11 minutes, were these reads).
+ */
 const rowsReach = new Map<string, { floor: string; atMs: number }>();
-/** A reach is read again this often: a rewritten transcript, a read cut by its deadline. */
-const REACH_KEEP_MS = 60 * 60_000;
+/** A reach is read again this often: a rewritten transcript, a read cut short by its deadline. */
+const REACH_KEEP_MS = 6 * 60 * 60_000;
 const REACH_SESSIONS_MAX = 200;
+const REACH_FILE = path.join(WALNUT_HOME, 'cache', 'thread-answer-reach.json');
+let reachLoaded: Promise<void> | undefined;
+/** The reaches the last process kept (once per process; a missing or bad file is none). */
+export function loadRowsReach(): Promise<void> {
+  reachLoaded ??= (async () => {
+    try {
+      const raw = JSON.parse(await fsp.readFile(REACH_FILE, 'utf8')) as Record<string, { floor?: unknown; atMs?: unknown }>;
+      for (const [sid, r] of Object.entries(raw)) {
+        if (typeof r?.floor === 'string' && typeof r.atMs === 'number' && !rowsReach.has(sid)) rowsReach.set(sid, { floor: r.floor, atMs: r.atMs });
+      }
+    } catch { /* none kept */ }
+  })();
+  return reachLoaded;
+}
+function saveRowsReach(): void {
+  void writeJsonFile(REACH_FILE, Object.fromEntries(rowsReach)).catch(() => { /* a cache: the next deep read notes it again */ });
+}
 export function noteRowsReach(sid: string, since: string, rows: readonly AnswerRow[], nowMs = Date.now()): void {
   const first = rows[0]?.timestamp;
   if (!first || first <= since) return;
-  // Kept from the first such read: the whole span is read again once the hour is out.
+  // Kept from the first such read: the whole span is read again once REACH_KEEP_MS is out.
   const kept = rowsReach.get(sid);
   rowsReach.delete(sid);
   rowsReach.set(sid, { floor: first, atMs: kept && nowMs - kept.atMs < REACH_KEEP_MS ? kept.atMs : nowMs });
   if (rowsReach.size > REACH_SESSIONS_MAX) rowsReach.delete(rowsReach.keys().next().value!);
+  saveRowsReach();
 }
-export function _resetRowsReachForTesting(): void { rowsReach.clear(); }
+/** Tests only: `keepFile` forgets only what this process holds, as a restart does. */
+export function _resetRowsReachForTesting(keepFile = false): void {
+  rowsReach.clear();
+  reachLoaded = keepFile ? undefined : Promise.resolve();
+}
 
 /** The answers one session's chat holds for these messages. */
 async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null): Promise<Map<string, ThreadAnswer>> {
@@ -311,6 +342,7 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   const idleBefore = before?.process_status !== 'running';
   // The answers are this transcript's words (transcriptSource).
   const source = await transcriptSource(sid, before);
+  await loadRowsReach();
   const since = rowsFromFor(sid, messages);
   if (since === null) return new Map();
   const { rows, cut } = await rowsSinceRead(sid, since);
