@@ -195,6 +195,7 @@ import { noteSessionProgress } from '../core/sessions/session-progress.js'
 import { classifyInjectedLine, interruptingLine, noteInjectedLine, strongerLine, type InjectedLineClass } from '../core/task-wait-resume.js'
 import { LiveActivityTracker, toolTarget, type LiveActivity } from '../core/live-activity.js'
 import { PersonLineWait } from './person-line-wait.js'
+import { openCallsAtCursor, streamCallGapReader, type FoldedTail } from './person-line-adopt.js'
 import { reportLiveActivity } from '../core/sessions/live-activity-registry.js'
 import { noteRateLimitEvent } from '../core/sessions/subscription-limits.js'
 import { parseRateLimitInfo } from '../core/sessions/subscription-limits-model.js'
@@ -2153,7 +2154,11 @@ export class ClaudeCodeSession {
     if (source !== 'state-running' || this._turnResultEmitted || this._turnEdgeAt === undefined) {
       this._turnEdgeAt = Date.now()
       this._live.turnStart(this._turnEdgeAt)
-      this._personLineWait.turnReset()
+      // The first {running} an attached object reads (no edge seen yet) opens no turn of the CLI's:
+      // it attached mid-turn, and the calls it adopted from the stream (adoptOpenCallsAfterAttach)
+      // are this turn's. A real new turn always brings its own init, which clears them
+      // (person-line-wait.ts observeCallLine), as does a result read here.
+      if (source !== 'state-running' || this._turnResultEmitted) this._personLineWait.turnReset()
       this._turnTexts.clear()
       this._turnOpenLine = this._pendingOpenLine
       this._pendingOpenLine = undefined
@@ -2484,6 +2489,26 @@ export class ClaudeCodeSession {
       && this._cliSessionState === 'idle') {
       this._completeTurnOnIdle()
     }
+  }
+
+  /**
+   * attachToExisting with no floor to read on from reads only what the CLI writes next, so the
+   * main-lane foreground call its turn already waited on (a build, a subagent started before the
+   * restart) is never read again: a person line written behind it waited as before. The tail the
+   * attach folded names that call (SessionTailFold.openCalls); it is read on to the attach's cursor
+   * (person-line-adopt.ts) and handed to the wait as of `turn`, the wait's turn before any line of
+   * this attach was read, so a call that returned or a turn that ended meanwhile is never asked about.
+   * `late`: the tail was read after the attach answered (evidence that missed the send budget).
+   */
+  private adoptOpenCallsAfterAttach(record: SessionRecord, tail: FoldedTail, cursor: number, turn: number, late = false): void {
+    const sid = record.claudeSessionId
+    if (!sid || !tail.fold.openCalls?.length) return
+    const transport = this._transport
+    void openCallsAtCursor(tail, cursor, () => streamCallGapReader(sid, readHostOf(record)), { late }).then((calls) => {
+      if (!calls?.length || transport !== this._transport) return
+      const taken = this._personLineWait.adopt(calls, turn)
+      if (taken.length) log.session.info('attach: the foreground call the running turn waits on is known again', { sessionId: sid, taskId: this.taskId, toolUseIds: taken })
+    }).catch(() => { /* nothing handed over: the wait goes on as before */ })
   }
 
   /**
@@ -4864,6 +4889,11 @@ export class ClaudeCodeSession {
     // Number.MAX_SAFE_INTEGER makes daemon's `start < currentOffset` check fail, so
     // it subscribes to future events only. History was already loaded via the
     // session-history API separately — we don't need the daemon to re-emit it.
+    // Where this attach starts reading, when it reads only what the CLI writes next (no floor to read
+    // on from), and the wait's turn before any line of it is read: the open calls the fold names are
+    // read on to it and handed to the wait (adoptOpenCallsAfterAttach).
+    let callsCursor: number | undefined
+    let callsTurn = session._personLineWait.turn
     if (session._transport && record.claudeSessionId) {
       const isRemote = !!session._transport.isRemote
       // Local sessions have the SAME two-file mismatch as remote: daemon offsets
@@ -4887,6 +4917,7 @@ export class ClaudeCodeSession {
       })
       try {
         const attachedTransport = session._transport
+        callsTurn = session._personLineWait.turn
         const attachResult = await session._transport.attach({
           sessionId: record.claudeSessionId,
           fromOffset,
@@ -4926,6 +4957,10 @@ export class ClaudeCodeSession {
           log.session.info('attachToExisting: no watermark, the attach cursor is the replay floor', {
             sessionId: record.claudeSessionId, floor: attachedTransport.fileSize, resultEmitted: session.resultEmitted,
           })
+        }
+        if (judgedFloor === null && attachResult.alive && session._transport === attachedTransport) {
+          const cursor = fromOffset === Number.MAX_SAFE_INTEGER ? attachedTransport.fileSize : fromOffset
+          if (cursor > 0 && cursor < Number.MAX_SAFE_INTEGER) callsCursor = cursor
         }
         if (attachResult.alive && session.hasPipe) await session.recoverCancelledRows()
         // Recover pending permission from daemon attach response.
@@ -5088,11 +5123,14 @@ export class ClaudeCodeSession {
       const lateStream = evidence.late.stream
       if (lateStream) {
         void lateStream.then(async (ev) => {
-          if (typeof ev === 'string' || !current() || session._consumedOffset !== seededOffset) return
+          if (typeof ev === 'string' || !current()) return
+          if (callsCursor !== undefined) session.adoptOpenCallsAfterAttach(record, ev, callsCursor, callsTurn, true)
+          if (session._consumedOffset !== seededOffset) return
           await ClaudeCodeSession.healStaleWatermark(session, record, ev)
         }).catch(() => { /* logged inside */ })
       }
     }
+    if (callsCursor !== undefined && typeof streamEvidence !== 'string') session.adoptOpenCallsAfterAttach(record, streamEvidence, callsCursor, callsTurn)
 
     // Work that outlives the turn and began before this server watched the session (a background
     // command started before a restart) is in the daemon's task state, not in the tail just folded.
@@ -5436,13 +5474,17 @@ export class ClaudeCodeSession {
       }
     }
     // A person's line behind the turn, in a CLI that names the lines it takes: a foreground call
-    // that holds it may be moved to the background (person-line-wait.ts).
-    const personLine = queuedBehindTurn && !!lineSid && this._sawCommandLifecycle && rows.some((r) => r.sentBy === 'person')
+    // that holds it may be moved to the background (person-line-wait.ts). Into a CLI this object has
+    // not yet seen name its lines (a restarted server before the process's next frame, a process
+    // before its init), it counts once the CLI names it `queued`, from its write.
+    const personRows = queuedBehindTurn && !!uuid && rows.some((r) => r.sentBy === 'person')
+    const personLine = personRows && !!lineSid && this._sawCommandLifecycle
     if (personLine) this._personLineWait.lineWritten(uuid!)
+    else if (personRows) this._personLineWait.lineBehindTurn(uuid!)
     const forget = (mayHaveLanded = false) => {
       // An unanswered line may still be in the CLI: keep listening for the CLI to take it.
       if (!mayHaveLanded) {
-        if (personLine) this._personLineWait.lineSettled(uuid!)
+        if (personRows) this._personLineWait.lineSettled(uuid!)
         if (queuedBehindTurn) this._queuedLines.delete(uuid!)
         if (lineSid) dropLine(lineSid, uuid!)
       }
@@ -5502,6 +5544,9 @@ export class ClaudeCodeSession {
     if (lineSid && known?.fate === 'waiting' && known.state === 'queued' && this.pid != null) {
       this.noteLineQueued(uuid!, this.pid)
     }
+    // ...and a person's line it holds waits since the daemon first wrote it (a line written again
+    // after a restart), so its grace is not started over.
+    if (personRows && known?.fate === 'waiting' && known.state === 'queued') this._personLineWait.lineQueued(uuid!, known.writtenAt)
     // A rewrite was asked for (the CLI answered a probe behind this line, so it read
     // past it) and the daemon still answered "waiting": its marker is out of the
     // daemon's view, so it will not write the line again, and the CLI will never name
@@ -5532,7 +5577,7 @@ export class ClaudeCodeSession {
       if (known.fate !== 'waiting') {
         undoDispatch?.()
         if (queuedBehindTurn && known.fate !== 'cancelled') this._queuedLines.delete(uuid!)
-        if (personLine) this._personLineWait.lineSettled(uuid!)
+        if (personRows) this._personLineWait.lineSettled(uuid!)
       }
       // A line that waits in a process holding a cut copy waits behind that copy (r5 gate N2).
       if (known.fate === 'waiting' && behindCut && !cut.held()) cut.hold('behind')
@@ -8115,6 +8160,11 @@ export class ClaudeCodeSession {
     // The CLI's answer to the lines it took (line-answer-v1): their rows leave the queue.
     if (!isWalnutInjected && !this._isHistoryLine() && lineAnswerFrame(event)) this.noteLineAnswered()
 
+    // The main lane's open foreground calls (person-line-wait.ts observeCallLine, the attach fold's
+    // own rule). Every line but one at or below the consumed watermark: a line a read-on catches up
+    // is the present turn's, so a call it opened before a restart is known as one opened live.
+    if (this._isReplayedByOffset() !== true) this._personLineWait.observe(event)
+
     // Subagent lanes of the speed readout (see feedTurnSpeedLanes). An
     // observer like the main meter's tap in the stream_event case: whatever it
     // throws must not cost the line its handling.
@@ -9242,7 +9292,6 @@ export class ClaudeCodeSession {
             }
             this._activity = `Using ${block.name}`
             if (this._live.toolUse(block.id, block.name ?? '', block.input, Date.now(), !!parentToolUseId)) this._publishLive()
-            if (!parentToolUseId && !this._isHistoryLine()) this._personLineWait.toolOpened(block.id, block.name, block.input)
             // A Bash call a remembered rule covers runs without a prompt: its row says which rule.
             if (block.name === 'Bash' && block.id && typeof (block.input as { command?: unknown } | undefined)?.command === 'string'
               && this._isReplayedByOffset() !== true) {
@@ -9531,7 +9580,6 @@ export class ClaudeCodeSession {
         for (const block of msg.message.content) {
           if (block.type === 'tool_result') {
             if (!userParentToolUseId && this._live.toolResult(block.tool_use_id, Date.now())) this._publishLive()
-            if (!userParentToolUseId) this._personLineWait.toolClosed(block.tool_use_id)
             if (block.tool_use_id) {
               const command = this._openBashCalls.get(block.tool_use_id)
               if (command !== undefined) {
@@ -10582,6 +10630,8 @@ export class ClaudeCodeSession {
         this._lineQuiet.delete(lc.command_uuid)
         this._unreadParked.delete(lc.command_uuid)
         if (lc.state !== 'queued') this._personLineWait.lineSettled(lc.command_uuid)
+        // A person line this object wrote before it knew the CLI names its lines counts from now on.
+        else this._personLineWait.lineQueued(lc.command_uuid)
         if (lc.state === 'queued') {
           if (this.pid != null) this.noteLineQueued(lc.command_uuid, this.pid)
           break

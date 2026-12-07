@@ -60,6 +60,7 @@
 import { judgeOf } from './sessions/judge-of.js'
 import { foldLine, initialFoldState } from '../providers/daemon-fold.js'
 import { resumesEndedCall } from '../providers/bg-task-resume.js'
+import { mayTouchCalls, OpenCallFold, type OpenCall } from '../providers/person-line-wait.js'
 import os from 'node:os'
 import path from 'node:path'
 import { log } from '../logging/index.js'
@@ -136,6 +137,15 @@ export interface SessionTailFold {
   turnEnded: boolean
   /** Set only when turnEnded: 'error' | 'agent_complete'. */
   workStatus?: 'error' | 'agent_complete'
+  /** Main-lane foreground Bash/Agent calls still open at the window's end (person-line-wait.ts
+   *  observeCallLine, the live stream's own rule): an attach that reads only what the CLI writes next
+   *  knows from it the call its turn waits on. Absent when none is open. Every line of the window
+   *  counts, before the anchor too: a person line written behind the call is itself an anchor. */
+  openCalls?: OpenCall[]
+  /** With openCalls: the stream offset they hold at, the end of the last WHOLE line folded (a
+   *  window's trailing partial line is not folded, so this can be short of the file size the fold
+   *  reports). A read on from here (person-line-adopt.ts) starts on a line's first byte. */
+  openCallsAt?: number
 }
 
 /** True for a user line that starts a turn: not an inline subagent line, and
@@ -307,6 +317,7 @@ interface TailFoldState {
   localCommandErrorText: string
   commandFold: ReturnType<typeof initialFoldState>
   lineEndOffset: number | undefined
+  calls: OpenCallFold
 }
 
 function newTailFoldState(baseOffset: number | undefined, synthetic: boolean): TailFoldState {
@@ -335,6 +346,7 @@ function newTailFoldState(baseOffset: number | undefined, synthetic: boolean): T
     localCommandErrorText: '',
     commandFold,
     lineEndOffset: baseOffset,
+    calls: new OpenCallFold(),
   }
 }
 
@@ -347,8 +359,15 @@ function foldTailLine(s: TailFoldState, line: string, i: number): void {
   if (!line.trim()) return
   s.commandFold = foldLine(s.commandFold, line, s.lineEndOffset ?? i + 1)
   s.failedLocalCommand = s.commandFold.failedLocalCommand === true
+  const callLine = mayTouchCalls(line)
   if (i <= anchorIdx && !/"type"\s*:\s*"(?:user|system|result)"/.test(line)
-    && !line.includes('local_command_outcome')) return
+    && !line.includes('local_command_outcome')) {
+    // Before the anchor only the main lane's own tool_use lines are parsed (a subagent's are not its calls).
+    if (callLine && line.includes('"parent_tool_use_id":null')) {
+      try { s.calls.observe(JSON.parse(line)) } catch { /* torn line: no call of it */ }
+    }
+    return
+  }
   let parsed: Record<string, unknown>
   try { parsed = JSON.parse(line) as Record<string, unknown> } catch {
     // Synthetic mode: an unparseable non-empty line is a torn/mid-write line —
@@ -357,6 +376,7 @@ function foldTailLine(s: TailFoldState, line: string, i: number): void {
     if (s.synthetic) fold.sawTurnActivity = true
     return
   }
+  if (callLine) s.calls.observe(parsed)
   const type = parsed.type as string | undefined
 
   // Synthetic-anchor activity tracking: the no-result verdict below requires
@@ -536,6 +556,11 @@ function foldTailLine(s: TailFoldState, line: string, i: number): void {
 /** The verdict once every line of the window was folded. */
 function finishTailFold(s: TailFoldState): SessionTailFold {
   const fold = s.fold
+  const openCalls = s.calls.list()
+  if (openCalls.length) {
+    fold.openCalls = openCalls
+    if (s.lineEndOffset !== undefined) fold.openCallsAt = s.lineEndOffset
+  }
   // A settled failure's text is reported only once its turn is over: during an automatic turn it would read as a new pending failure.
   if (s.localCommandErrorText && (s.failedLocalCommand
     || (s.commandFold.settledCommandFailure && !s.commandFold.turnActive && s.commandFold.lastResult?.isError))) fold.localCommandErrorText = s.localCommandErrorText
