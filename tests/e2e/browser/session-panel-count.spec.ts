@@ -346,6 +346,9 @@ for (const count of [4, 5] as const) {
 
     for (let boundary = 0; boundary < count - 1; boundary++) {
       const before = await widthsOf()
+      // A drag stops where CSS holds a column (280px, columnSizing.ts HOME_COLUMN_MIN_PX): the right
+      // neighbour needs room above that for the 15px trade below to mean anything.
+      expect(before[boundary + 1], `${count} cols, divider ${boundary}: the right neighbour has room above the 280px floor`).toBeGreaterThan(280 + 15)
       const handle = page.locator('.main-page-sessions-area .session-col-resize-handle').nth(boundary)
       const hb = (await handle.boundingBox())!
       await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)

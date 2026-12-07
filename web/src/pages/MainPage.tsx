@@ -1009,7 +1009,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       const el = sessionPanel.panelRef.current;
       colSplitStartRef.current = {
         weights: colWeightsRef.current,
-        width: el?.getBoundingClientRect().width || 1,
+        // The content box: the columns' shares and their CSS floor are of it, not of the border.
+        width: el?.clientWidth || el?.getBoundingClientRect().width || 1,
       };
       el?.classList.add('resizing');
     },
