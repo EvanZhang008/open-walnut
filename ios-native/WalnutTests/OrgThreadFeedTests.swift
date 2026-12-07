@@ -1,0 +1,297 @@
+import XCTest
+@testable import Walnut
+
+/// A Threads list that never jumps (threads_feed_stable; web thread-groups.ts inEntryOrder,
+/// kept-order.ts, useFeedHold.ts): the server's entry key orders each group, a visit keeps the order
+/// it drew, and a card entering where it would push what he sees waits behind one dot.
+@MainActor
+final class OrgThreadFeedTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func thread(_ id: String, updated: String, entered: (String, String)?, state: String = "answered") throws -> OrgThread {
+        let e = entered.map { #","entered":{"group":"\#($0.0)","at":"\#($0.1)"}"# } ?? ""
+        return try JSONDecoder().decode(OrgThread.self, from: Data("""
+        {"id":"\(id)","title":"Card \(id)","state":"\(state)","createdAt":"2026-12-01T09:00:00.000Z","updatedAt":"\(updated)","shown":true,"counted":true\(e),
+         "messages":[{"id":"tm-\(id.dropFirst(3))aa","at":"2026-12-01T09:00:00.000Z","text":"How long?","via":"chat","answer":{"text":"Ten.","at":"2026-12-01T09:01:00.000Z"}}]}
+        """.utf8))
+    }
+
+    func testAGroupIsInTheOrderItsCardsEnteredItNeverByTheirNewestChange() throws {
+        let a = try thread("th-aaaaa1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let b = try thread("th-aaaaa2", updated: "2026-12-05T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
+        // New words on the last one in: the newest change of all, still last.
+        let c = try thread("th-aaaaa3", updated: "2026-12-06T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
+        let off = OrgThreadModel.sections([a, b, c], now: now).open.map(\.id)
+        XCTAssertEqual(off, ["th-aaaaa3", "th-aaaaa2", "th-aaaaa1"], "the switch off: newest change first, as today")
+        let on = OrgThreadModel.sections([a, b, c], now: now, entry: true).open.map(\.id)
+        XCTAssertEqual(on, ["th-aaaaa1", "th-aaaaa2", "th-aaaaa3"], "oldest entry first, a tie by thread id")
+    }
+
+    func testACardDrawnInAnotherGroupThanItsKeyGoesLastThere() throws {
+        let a = try thread("th-bbbbb1", updated: "2026-12-04T09:00:00.000Z", entered: ("working", "2026-12-01T09:00:00.000Z"))
+        let b = try thread("th-bbbbb2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
+        let none = try thread("th-bbbbb0", updated: "2026-12-04T09:00:00.000Z", entered: nil)
+        XCTAssertEqual(OrgThreadModel.sections([a, b, none], now: now, entry: true).open.map(\.id), ["th-bbbbb2", "th-bbbbb0", "th-bbbbb1"],
+                       "a card the phone moved itself, and one with no key, after every served entry (ties by id)")
+    }
+
+    func testAVisitKeepsTheOrderItDrewAndANewCardGoesAfterTheNearestKeptOneBeforeIt() {
+        struct C: Identifiable { let id: String }
+        let list = ["n1", "a", "b", "n2", "c"].map(C.init)
+        XCTAssertEqual(OrgThreadFeed.keptOrder(list, drawn: ["c", "b", "a"]).map(\.id), ["n1", "c", "b", "n2", "a"],
+                       "kept cards in the drawn order; n2 right after b, the nearest kept card before it in the key's order")
+        XCTAssertEqual(OrgThreadFeed.keptOrder(list, drawn: nil).map(\.id), list.map(\.id), "a fresh visit draws the server's order")
+    }
+
+    func testWhereAnEnteringCardLands() {
+        let view: ClosedRange<CGFloat> = 100...700
+        XCTAssertEqual(OrgThreadFeed.landing(y: 400, view: view, rowAbove: true, contentEnd: 900), .wait, "R1: in view, something below")
+        XCTAssertEqual(OrgThreadFeed.landing(y: 400, view: view, rowAbove: true, contentEnd: 401), .now, "R2: in view, nothing below")
+        XCTAssertEqual(OrgThreadFeed.landing(y: 90, view: view, rowAbove: true, contentEnd: 900), .above, "R3: above the view")
+        XCTAssertEqual(OrgThreadFeed.landing(y: 400, view: view, rowAbove: false, contentEnd: 900), .above, "R3: before every row he sees")
+        XCTAssertEqual(OrgThreadFeed.landing(y: 800, view: view, rowAbove: true, contentEnd: 900), .below, "R4: below the view")
+        XCTAssertEqual(OrgThreadFeed.landing(y: nil, view: view, rowAbove: true, contentEnd: 900), .now, "nothing to measure")
+    }
+
+    func testAPlaceIsBetweenItsDrawnNeighboursAndOneDotServesItsWaitingCards() {
+        let p = OrgThreadFeed.place(of: "n", in: ["a", "x", "n", "b"], drawn: ["a", "b"], section: "read")
+        XCTAssertEqual(p, .init(section: "read", after: "a", before: "b"), "a card not drawn is no neighbour")
+        let cards = ["a": CGRect(x: 0, y: 100, width: 300, height: 80), "b": CGRect(x: 0, y: 192, width: 300, height: 80)]
+        XCTAssertEqual(OrgThreadFeed.placeY(p, cards: cards, start: nil), 186, "centred in the gap")
+        XCTAssertEqual(OrgThreadFeed.placeY(.init(section: "read", after: nil, before: nil), cards: cards, start: 70), 70,
+                       "no card around it: under its group's head")
+        let dots = OrgThreadFeed.dots([("n", p), ("m", p), ("k", .init(section: "needs", after: nil, before: nil))])
+        XCTAssertEqual(dots.map(\.ids), [["n", "m"], ["k"]])
+        XCTAssertEqual(OrgThreadFeed.dotLabel(2), "Show new cards")
+        XCTAssertEqual(OrgThreadFeed.dotLabel(1), "Show new card")
+    }
+
+    // MARK: - The hold
+
+    /// One view per row key, as the list's views report (a key drawn twice has two).
+    private var views: [String: UUID] = [:]
+    private func by(_ key: String) -> UUID { views[key] ?? { let u = UUID(); views[key] = u; return u }() }
+    private func card(_ hold: OrgThreadFeedHold, _ id: String, y: CGFloat, height: CGFloat = 100) {
+        hold.laidOut(id, by: by(id), frame: CGRect(x: 0, y: y, width: 360, height: height))
+    }
+    private func head(_ hold: OrgThreadFeedHold, _ key: String, y: CGFloat) {
+        let k = OrgThreadFeedHold.headKey(key)
+        hold.laidOut(k, by: by(k), frame: CGRect(x: 0, y: y, width: 360, height: 30))
+    }
+    private func arrange(_ hold: OrgThreadFeedHold, _ lists: [(key: String, cards: [OrgThread])], open: Set<String>, live: Bool = true,
+                         focus: String? = nil, order: [String]? = nil, held: Set<String> = [],
+                         forHim: @escaping (OrgThread) -> Bool = { _ in true }) -> [String: [String]] {
+        hold.arrange(lists, open: open, live: live, focus: focus, order: order, held: held, forHim: forHim).mapValues { $0.map(\.id) }
+    }
+
+    /// The hold, laid out as a phone draws two cards of To review in view with more below them.
+    private func laidOut(_ hold: OrgThreadFeedHold, view: ClosedRange<CGFloat> = 0...600) {
+        head(hold, "read", y: 0)
+        card(hold, "th-ccccc1", y: 42)
+        card(hold, "th-ccccc2", y: 154)
+        head(hold, "working", y: 266)
+        _ = hold.scrolled(offset: view.lowerBound, view: view)
+    }
+
+    func testANewCardWaitsBehindADotOnlyWhereItWouldPushWhatHeSees() throws {
+        let one = try thread("th-ccccc1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let two = try thread("th-ccccc2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
+        let new = try thread("th-ccccc3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        // The first draw: nothing waits.
+        XCTAssertEqual(arrange(hold, [("read", [one, two, new])], open: ["read"])["read"]?.count, 3)
+        let fresh = OrgThreadFeedHold()
+        _ = arrange(fresh, [("read", [one, two])], open: ["read"])
+        laidOut(fresh)
+        // R1: its place, under the last card, is in view and Working's head is below it.
+        XCTAssertEqual(arrange(fresh, [("read", [one, two, new])], open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"], "the new card waits")
+        XCTAssertEqual(fresh.waitingCount("read"), 1, "its head counts it")
+        XCTAssertNotNil(fresh.dot(after: "th-ccccc2"), "one dot under the card before its place")
+        // His tap lands it there.
+        fresh.land(["th-ccccc3"])
+        XCTAssertEqual(arrange(fresh, [("read", [one, two, new])], open: ["read"])["read"], ["th-ccccc1", "th-ccccc2", "th-ccccc3"])
+        XCTAssertTrue(fresh.waiting.isEmpty)
+    }
+
+    func testNothingWaitsOnADrawHeDoesNotSeeNorACardHeActedOn() throws {
+        let one = try thread("th-ccccd1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let two = try thread("th-ccccd2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
+        let new = try thread("th-ccccd3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [one])], open: ["read"])
+        head(hold, "read", y: 0)
+        card(hold, "th-ccccd1", y: 42)
+        head(hold, "working", y: 154)
+        _ = hold.scrolled(offset: 0, view: 0...600)
+        // The cards hidden (a reveal) or the phone's own copy before a read: no dot, and it is no first draw yet.
+        XCTAssertEqual(arrange(hold, [("read", [one, two])], open: ["read"], live: false)["read"]?.count, 2)
+        XCTAssertEqual(arrange(hold, [("read", [one, two])], open: ["read"])["read"]?.count, 2, "the first draw he sees: nothing waits")
+        card(hold, "th-ccccd2", y: 154)
+        head(hold, "working", y: 266)
+        // He answered it a moment ago and it moved here: never behind a dot.
+        hold.acted("th-ccccd3")
+        XCTAssertEqual(arrange(hold, [("read", [one, two, new])], open: ["read"])["read"]?.count, 3)
+        XCTAssertTrue(hold.waiting.isEmpty)
+    }
+
+    func testAVisitKeepsItsOrderWhateverTheServerSaysNext() throws {
+        let a = try thread("th-cccce1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let b = try thread("th-cccce2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
+        let n = try thread("th-cccce3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-01T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        XCTAssertEqual(arrange(hold, [("read", [a, b])], open: ["read"])["read"], ["th-cccce1", "th-cccce2"])
+        // The next read keys them the other way round (a left and came back): the visit's order stays.
+        XCTAssertEqual(arrange(hold, [("read", [b, a])], open: ["read"])["read"], ["th-cccce1", "th-cccce2"])
+        // A card new to it keyed before both: first, as no kept card comes before it.
+        XCTAssertEqual(arrange(hold, [("read", [n, b, a])], open: ["read"])["read"], ["th-cccce3", "th-cccce1", "th-cccce2"])
+    }
+
+    func testAWaitingPlaceThatLeavesTheViewLandsAndAFoldedGroupNeverHolds() throws {
+        let one = try thread("th-ddddd1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let new = try thread("th-ddddd3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [one])], open: ["read"])
+        head(hold, "read", y: 0)
+        card(hold, "th-ddddd1", y: 42)
+        head(hold, "working", y: 154)
+        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = arrange(hold, [("read", [one, new])], open: ["read"])
+        XCTAssertEqual(hold.waiting.map(\.id), ["th-ddddd3"])
+        // He scrolls on: its place goes above the view, so the list draws again and it lands.
+        XCTAssertTrue(hold.scrolled(offset: 300, view: 300...900), "the place left the view: draw again")
+        XCTAssertEqual(arrange(hold, [("read", [one, new])], open: ["read"])["read"]?.count, 2)
+        // Folded: only its count changes, nothing waits.
+        let folded = OrgThreadFeedHold()
+        _ = arrange(folded, [("read", [one])], open: [])
+        XCTAssertEqual(arrange(folded, [("read", [one, new])], open: [])["read"]?.count, 2)
+        XCTAssertTrue(folded.waiting.isEmpty)
+    }
+
+    func testACardForHimLandingAboveTheViewIsMarkedUntilItWasInViewAndNoOtherIs() throws {
+        let one = try thread("th-eeeee1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let needs = try thread("th-eeeee9", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-01T09:00:00.000Z"))
+        let below = try thread("th-eeeee5", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-05T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [one])], open: ["read"])
+        head(hold, "read", y: 0)
+        card(hold, "th-eeeee1", y: 42)
+        // He reads further down: the section's start is above the view.
+        _ = hold.scrolled(offset: 200, view: 200...800)
+        XCTAssertEqual(arrange(hold, [("read", [needs, one])], open: ["read"]) { $0.id != "th-eeeee9" }["read"], ["th-eeeee9", "th-eeeee1"],
+                       "R3: it lands at once")
+        XCTAssertNil(hold.topDot, "a card not for him that landed above: no dot")
+        let mine = OrgThreadFeedHold()
+        _ = arrange(mine, [("read", [one])], open: ["read"])
+        head(mine, "read", y: 0)
+        card(mine, "th-eeeee1", y: 1000)
+        _ = mine.scrolled(offset: 200, view: 200...800)
+        XCTAssertEqual(arrange(mine, [("read", [one, below])], open: ["read"])["read"]?.count, 2, "R4: below the view, it lands")
+        XCTAssertNil(mine.topDot, "below the view: no dot")
+        card(mine, "th-eeeee1", y: 42)
+        XCTAssertEqual(arrange(mine, [("read", [needs, one, below])], open: ["read"])["read"]?.first, "th-eeeee9")
+        XCTAssertEqual(mine.topDot, "th-eeeee9", "a card for him above the view: the top dot names it")
+        card(mine, "th-eeeee9", y: 42)
+        card(mine, "th-eeeee1", y: 154)
+        XCTAssertTrue(mine.scrolled(offset: 0, view: 0...600), "in view: the dot goes")
+        XCTAssertNil(mine.topDot)
+    }
+
+    func testACardEnteringAGroupNotDrawnYetLandsAboveTheNextGroupAndIsMarked() throws {
+        let one = try thread("th-abcde1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let needs = try thread("th-abcde9", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-04T09:00:00.000Z"), state: "needs")
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("needs", []), ("read", [one])], open: ["needs", "read"])
+        // At the very top: To review's head is the first row he sees.
+        head(hold, "read", y: 12)
+        card(hold, "th-abcde1", y: 54)
+        _ = hold.scrolled(offset: 0, view: 10...600)
+        XCTAssertEqual(arrange(hold, [("needs", [needs]), ("read", [one])], open: ["needs", "read"])["needs"], ["th-abcde9"],
+                       "R3: Needs you was empty, so it lands above what he sees")
+        XCTAssertEqual(hold.topDot, "th-abcde9")
+    }
+
+    func testAnEmptyGroupBetweenRowsHeSeesHoldsItsCardBehindADotWhereItWillStart() throws {
+        let need = try thread("th-abcdf1", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-02T09:00:00.000Z"), state: "needs")
+        let new = try thread("th-abcdf3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("needs", [need]), ("read", []), ("working", [])], open: ["needs", "read", "working"])
+        head(hold, "needs", y: 0)
+        card(hold, "th-abcdf1", y: 42)
+        head(hold, "working", y: 160)
+        _ = hold.scrolled(offset: 0, view: 0...600)
+        XCTAssertEqual(arrange(hold, [("needs", [need]), ("read", [new]), ("working", [])], open: ["needs", "read", "working"])["read"], [],
+                       "R1: To review had no row; its place is in view between Needs you and Working")
+        XCTAssertNil(hold.dot(underHead: "read"), "no head of its own drawn")
+        XCTAssertEqual(hold.layerDots.map(\.y), [156], "one dot just above the next head, where To review will start")
+    }
+
+    func testAHeadNoLongerDrawnIsNoRowAndAFrameIsDroppedOnlyByTheViewThatReportedIt() throws {
+        let one = try thread("th-abcdg1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let needs = try thread("th-abcdg9", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-04T09:00:00.000Z"), state: "needs")
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("needs", []), ("read", [one])], open: ["needs", "read"])
+        // Needs you's head was drawn a moment ago (its last card left): gone with its view.
+        let k = OrgThreadFeedHold.headKey("needs")
+        head(hold, "needs", y: 12)
+        hold.gone(k, by: by(k))
+        head(hold, "read", y: 12)
+        card(hold, "th-abcdg1", y: 54)
+        head(hold, "working", y: 166)
+        _ = hold.scrolled(offset: 0, view: 10...600)
+        XCTAssertEqual(arrange(hold, [("needs", [needs]), ("read", [one])], open: ["needs", "read"])["needs"], ["th-abcdg9"],
+                       "R3 at the top, never held under a head that is gone")
+        // A card drawn twice (its grey box leaving, the card entering): the box going keeps the card's frame.
+        hold.laidOut("th-abcdg1", by: UUID(), frame: CGRect(x: 0, y: 300, width: 360, height: 100))
+        hold.gone("th-abcdg1", by: by("th-abcdg1"))
+        head(hold, "working", y: 420)
+        let new = try thread("th-abcdg3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        _ = arrange(hold, [("needs", [needs]), ("read", [one, new])], open: ["needs", "read"])
+        XCTAssertNotNil(hold.dot(after: "th-abcdg1"), "the place under the card as it stands now")
+    }
+
+    func testACardAGreyBoxStillStandsForIsJudgedWhenTheBoxHasGone() throws {
+        let one = try thread("th-abcdh1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let moved = try thread("th-abcdh3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [one])], open: ["read"])
+        head(hold, "read", y: 0)
+        card(hold, "th-abcdh1", y: 42)
+        head(hold, "working", y: 1000)
+        _ = hold.scrolled(offset: 0, view: 0...600)
+        // It entered To review far below what he sees, while its grey box still stands in Needs you.
+        card(hold, "th-abcdh1", y: 800)
+        XCTAssertEqual(arrange(hold, [("read", [one, moved])], open: ["read"], held: ["th-abcdh3"])["read"]?.count, 2)
+        // The box has gone and the place is in view now: it waits, never drawn in under him unjudged.
+        card(hold, "th-abcdh1", y: 42)
+        head(hold, "working", y: 166)
+        XCTAssertEqual(arrange(hold, [("read", [one, moved])], open: ["read"])["read"], ["th-abcdh1"])
+        XCTAssertEqual(hold.waiting.map(\.id), ["th-abcdh3"])
+    }
+
+    func testASectionStartsAboveTheNextHeadDrawnWatchingIncluded() throws {
+        let new = try thread("th-abcdi3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let need = try thread("th-abcdi1", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-02T09:00:00.000Z"), state: "needs")
+        let hold = OrgThreadFeedHold()
+        let order = ["needs", "read", "watching", "working"]
+        _ = arrange(hold, [("needs", [need]), ("read", []), ("working", [])], open: ["needs", "read", "working"], order: order)
+        head(hold, "needs", y: 0)
+        card(hold, "th-abcdi1", y: 42)
+        head(hold, "watching", y: 160)
+        head(hold, "working", y: 400)
+        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = arrange(hold, [("needs", [need]), ("read", [new]), ("working", [])], open: ["needs", "read", "working"], order: order)
+        XCTAssertEqual(hold.layerDots.map(\.y), [156], "To review starts above Watching's head, not Working's")
+    }
+
+    func testACardOpenedFromElsewhereLandsFirst() throws {
+        let one = try thread("th-fffff1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
+        let new = try thread("th-fffff3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [one])], open: ["read"])
+        head(hold, "read", y: 0)
+        card(hold, "th-fffff1", y: 42)
+        head(hold, "working", y: 154)
+        _ = hold.scrolled(offset: 0, view: 0...600)
+        XCTAssertEqual(arrange(hold, [("read", [one, new])], open: ["read"], focus: "th-fffff3")["read"]?.count, 2)
+    }
+}

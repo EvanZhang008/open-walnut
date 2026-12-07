@@ -123,6 +123,13 @@ struct OrgThreadsView: View {
     @State private var ackFocusCard: String?
     @State private var ackFocusCount = 0
     @Environment(\.scenePhase) private var scenePhase
+    /// A list that never jumps (threads_feed_stable): each group by when its cards entered it, kept
+    /// as drawn for the visit, a new card waiting behind a dot where it would push what he sees, and
+    /// the screen held still (`OrgThreadFeed`, `OrgThreadFeedHold`).
+    private var feedOn: Bool { ServerClientSettings.shared.isOn(OrgThreadFeed.flagID) }
+    @State private var feed = OrgThreadFeedHold()
+    /// Bumped when the cards waiting or the top dot change: the list draws again.
+    @State private var feedTick = 0
 
     private typealias Fold = OrgThreadRevealModel.Fold
 
@@ -139,6 +146,13 @@ struct OrgThreadsView: View {
         let word = act.map { $0.edit.map { OrgLeaveMotion.word(after: $0) } ?? "Sent" } ?? "Updated"
         return OrgLeaveMotion.label(word, title: t.title)
     }
+    /// His act on card `id` a moment ago: it names the card's next leave, and the stable feed never
+    /// holds that card behind a dot (`OrgThreadFeedHold.acted`, kept apart: a leave ends this one).
+    private func noteAct(_ id: String, _ edit: OrgThreadEdit?) {
+        lastActs[id] = (edit, Date())
+        feed.acted(id)
+    }
+
     /// How long his act names the card's next leave (a write's round trip and its read).
     private static let actSeconds: TimeInterval = 10
 
@@ -202,15 +216,12 @@ struct OrgThreadsView: View {
     private func content(now: Date) -> some View {
         // Each greyed card as it stood at his press, in its group and place (`OrgAckStay`).
         let all = ackStaysOn ? ackStays.drawn(store.threads ?? []) : store.threads ?? []
-        let sections = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds)
+        let byServer = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, entry: feedOn)
         let shared = OrgThreadModel.sharedAnswers(all)
+        // What the read brought, waiting cards included (threads_feed_stable holds some back from the draw).
         let broughtNone = OrgThreadRevealModel.broughtNone(
-            threads: store.threads, sections: sections, serverCount: store.shownCount, nodeCount: nodeShown)
-        let key = revealKey(sections, broughtNone: broughtNone)
-        let folded = approvalFolds(sections, all: all)
-        let approvalGroups = OrgThreadApprovalsModel.groups(sections, all: all, approvals: ApprovalCenter.shared.pending, now: now) { id in
-            tasks.tasks.first { $0.id == id }?.parentTaskId
-        }
+            threads: store.threads, sections: byServer, serverCount: store.shownCount, nodeCount: nodeShown)
+        let key = revealKey(byServer, broughtNone: broughtNone)
         let parents = layersOn ? OrgThreadLayers.parentLines(all, walnutOn: layersAutoOn) : [:]
         // A view opened for a thread keeps its cards out of sight until it can show that thread,
         // so it does not show other cards first and then jump (2026-11-06 gate). A read that
@@ -219,11 +230,17 @@ struct OrgThreadsView: View {
             owes: OrgThreadRevealModel.owes(activeFocus, revealedAt: revealedAt.wrappedValue), outcome: key.outcome,
             lastReadFailed: (store.lastRead?.failed ?? false) || broughtNone, scrolling: scrolling, cardsShown: cardsShown,
             waitedTooLong: holdExpired)
+        // Nothing waits on a draw he does not see (the cards hidden, the phone's copy before a read).
+        let sections = feedOn ? arrangeFeed(byServer, now: now, live: !hides && store.lastRead != nil) : byServer
+        let folded = approvalFolds(sections, all: all)
+        let approvalGroups = OrgThreadApprovalsModel.groups(sections, all: all, approvals: ApprovalCenter.shared.pending, now: now) { id in
+            tasks.tasks.first { $0.id == id }?.parentTaskId
+        }
         ScrollViewReader { proxy in
             ScrollView {
                 // A plain stack: only the open cards render (the rest sit behind folds), and a
                 // lazy stack re-measuring folded Markdown as cards came into view never settled.
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Self.cardSpacing) {
                     if missingShown {
                         revealNotice(OrgThreadRevealModel.missingText, detail: OrgThreadRevealModel.missingDetail,
                                      symbol: "tray", id: "org.threads.missing") { missingShown = false }
@@ -250,9 +267,9 @@ struct OrgThreadsView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         }
-                    } else if sections.open.isEmpty, sections.triage.isEmpty, pending.isEmpty, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: sections.open.count) {
+                    } else if byServer.open.isEmpty, byServer.triage.isEmpty, pending.isEmpty, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: byServer.open.count) {
                         unreadable(expected)
-                    } else if sections.open.isEmpty, sections.triage.isEmpty, pending.isEmpty {
+                    } else if byServer.open.isEmpty, byServer.triage.isEmpty, pending.isEmpty {
                         emptyText(sections, waiting: folded.count)
                     }
                     if !foldsOn {
@@ -278,6 +295,19 @@ struct OrgThreadsView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                // The content's own space (its frames move with the layout, never his scroll), and
+                // the scroll view the keeper moves (threads_feed_stable).
+                .coordinateSpace(.named(OrgThreadFeedHold.space))
+                .background { if feedOn { OrgThreadFeedScrollProbe(hold: feed).frame(width: 0, height: 0) } }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if feedOn { feed.laidOut(contentEnd: $0 - 12) } }
+                .overlay(alignment: .top) {
+                    // A section none of whose rows is drawn yet: its dot where it will start.
+                    if feedOn, feedTick >= 0 {
+                        ForEach(feed.layerDots, id: \.dot.place) { d in
+                            OrgThreadFeedDot(dot: d.dot) { landFeed(d.dot.ids) }.offset(y: d.y - 22)
+                        }
+                    }
+                }
                 .id(Self.topAnchor)
                 // Room under the last section, so a fold opened or a thread revealed near the end
                 // can come to the top, and nothing ends under the floating tab bar.
@@ -288,6 +318,20 @@ struct OrgThreadsView: View {
             .environment(\.orgThreadConversationOpened) { id in keepAtNewest(id, proxy: proxy) }
             .coordinateSpace(.named(Self.scrollSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+            .onScrollGeometryChange(for: OrgThreadFeedView.self) { g in
+                OrgThreadFeedView(offset: g.contentOffset.y, top: g.contentOffset.y + g.contentInsets.top,
+                                  bottom: g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom)
+            } action: { _, v in
+                // Kept also before the switch is read: the first draw with it on knows where he is.
+                // Drawn again after this layout pass, never inside it (ScrollBottomTracking.swift).
+                if feed.scrolled(offset: v.offset, view: v.top...max(v.top, v.bottom)), feedOn { Task { @MainActor in feedTick += 1 } }
+            }
+            .overlay(alignment: .top) {
+                // A card for him that landed above the view, not seen since: one dot at the list's top edge.
+                if feedOn, let id = (feedTick >= 0 ? feed.topDot : nil) {
+                    OrgThreadFeedDot(label: OrgThreadFeed.topDotLabel, identifier: "org.threads.feedTopDot") { goToTopDot(id, proxy: proxy) }
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let m = lastMove {
                     HStack(spacing: 10) {
@@ -339,7 +383,7 @@ struct OrgThreadsView: View {
             .onChange(of: topAt) { _, at in
                 guard at != nil else { return }
                 guard foldsOn else {
-                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
+                    feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
                     return
                 }
                 // His send shows at once (2026-12-01, the user: "it shoud immediately show up"): its
@@ -347,7 +391,7 @@ struct OrgThreadsView: View {
                 revealFold(OrgThreadGroupFolds.triage)
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
-                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(OrgThreadGroupFolds.triage)", anchor: .top) }
+                    feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(OrgThreadGroupFolds.triage)", anchor: .top) }
                 }
             }
             // What it drew in Pending triage: a merged record keeps that place only for one that was there.
@@ -389,6 +433,12 @@ struct OrgThreadsView: View {
                 let late = Date().timeIntervalSince(end) > 1
                 await releaseAckStays(animated: !late && !reduceMotion)
             }
+            // R5: back in the app, every card waiting behind a dot is drawn (he was away).
+            .onChange(of: scenePhase) { _, phase in
+                guard feedOn, phase == .active, !feed.waiting.isEmpty else { return }
+                feed.landAll()
+                feedTick += 1
+            }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackStays.end, Date() >= end else { return }
                 Task { await releaseAckStays(animated: false) }
@@ -422,7 +472,7 @@ struct OrgThreadsView: View {
     }
 
     private func card(_ t: OrgThread, shared: Set<String>, now: Date, snoozed: Bool, compact: Bool = false,
-                      parent: OrgThreadLayers.Parent? = nil, leaving: Bool = false) -> some View {
+                      parent: OrgThreadLayers.Parent? = nil, leaving: Bool = false, feedKey: String? = nil) -> some View {
         let focused = t.id == focusThreadId
         let stayed = ackStaysOn && ackStays.greyed(t.id)
         // Its boxes greyed after his Acknowledge of each alone, those fading, those the timer took.
@@ -451,7 +501,7 @@ struct OrgThreadsView: View {
             ackFollowedBoxes: ackStaysOn && !stayed ? ackStays.followedBoxes(t.id) : [],
             onEdit: { edit in
                 guard !leaving, !stayed else { return }
-                lastActs[t.id] = (edit, Date())
+                noteAct(t.id, edit)
                 // The server gets it at once; the card greys where it stands when his press takes it from
                 // its group, else the boxes it read grey in it (`OrgAckStay`).
                 let press = ackStaysOn && OrgAckStay.isAcknowledge(edit) ? pressStay(t, edit) : nil
@@ -468,12 +518,12 @@ struct OrgThreadsView: View {
             onOpenTask: { cover.wrappedValue = .task($0) },
             onFollowUp: { text, images in
                 guard let sessionId else { return false }
-                lastActs[t.id] = (nil, Date())
+                noteAct(t.id, nil)
                 return await store.followUp(t.id, sessionId: sessionId, text: text, images: images)
             },
             onBoxFollowUp: { ref, boxKey, text, images in
                 guard let sessionId else { return .notSent(nil) }
-                lastActs[t.id] = (nil, Date())
+                noteAct(t.id, nil)
                 // Once the server took it, a box it reads greys as its Acknowledge would grey it, saying
                 // "Followed up" (the card whole when it was its last box), as the web's boxWords: it
                 // keeps its place while it sends, and a send not sent greys nothing.
@@ -490,7 +540,7 @@ struct OrgThreadsView: View {
             onPick: { label in
                 // A choice tapped is his answer in words, filed under the thread like a Follow up.
                 guard !stayed, let sid = sessionId else { return }
-                lastActs[t.id] = (nil, Date())
+                noteAct(t.id, nil)
                 Task { _ = await store.followUp(t.id, sessionId: sid, text: label, marksCard: true) }
             },
             onWhole: { await store.loadWhole(t.id) },
@@ -500,6 +550,9 @@ struct OrgThreadsView: View {
         // Fading as the timer ends (greyed, its controls take no touch: `OrgAckStayHidden`).
         .opacity(ackFading.contains(t.id) ? 0 : 1)
         .modifier(ThreadsOnlyPlaceMark(places: flightPlaces, threadId: t.id))
+        // Where it was laid out and the dot of new cards waiting beside it. A copy (Watching's) is a
+        // row under its own key; a card's grey box is the card's row (a card is never drawn twice).
+        .orgThreadFeedMark(feedOn ? feed : nil, id: t.id, key: feedKey, spacing: Self.cardSpacing) { landFeed($0) }
         // The requested card's place in the viewport, for the reveal to check its jump.
         // Nil on every other card, so only the requested one reports, and it reports again as it
         // becomes the requested one.
@@ -511,6 +564,62 @@ struct OrgThreadsView: View {
     /// The list's viewport, for the cards' places in it.
     static let scrollSpace = "org.threads.scroll"
     private static let topAnchor = "org.threads.top"
+    /// The room between cards (and groups) in the list.
+    static let cardSpacing: CGFloat = 12
+
+    /// Each group as this visit drew it, the cards that would push what he sees taken out to wait
+    /// behind a dot (threads_feed_stable, `OrgThreadFeedHold.arrange`). Read in the body: the
+    /// list as the last layout placed it is where a new card would land.
+    private func arrangeFeed(_ s: OrgThreadModel.Sections, now: Date, live: Bool) -> OrgThreadModel.Sections {
+        _ = feedTick
+        let lists: [(key: String, cards: [OrgThread])] = [
+            (OrgThreadModel.Group.needs.rawValue, OrgThreadModel.openCards(.needs, s.open, now: now)),
+            (OrgThreadModel.Group.read.rawValue, OrgThreadModel.openCards(.read, s.open, now: now)),
+        ] + Fold.allCases.map { ($0.rawValue, $0.threads(in: s)) }
+        let open = Set(lists.map(\.key).filter { foldBinding($0).wrappedValue })
+        let kinds = doneKinds
+        // Every head in the order the list draws them (Watching and Pending triage hold no feed section).
+        let folds = Fold.allCases.map(\.rawValue)
+        let order = foldsOn ? lists.prefix(2).map(\.key) + [OrgThreadGroupFolds.watching] + folds + [OrgThreadGroupFolds.triage]
+                            : [OrgThreadGroupFolds.triage, OrgThreadGroupFolds.watching] + lists.map(\.key)
+        // A card a grey box still stands for elsewhere is not drawn in its new group yet.
+        let held = leavesOn ? Set(leaves.leaves.keys) : []
+        let out = feed.arrange(lists, open: open, live: live, focus: activeFocus?.threadId, order: order, held: held) {
+            OrgThreadModel.serverShows($0, doneKinds: kinds)
+        }
+        var r = s
+        r.open = (out[OrgThreadModel.Group.needs.rawValue] ?? []) + (out[OrgThreadModel.Group.read.rawValue] ?? [])
+        r.working = out[Fold.working.rawValue] ?? []
+        r.waitingFold = out[Fold.waiting.rawValue] ?? []
+        r.known = out[Fold.known.rawValue] ?? []
+        r.finished = out[Fold.finished.rawValue] ?? []
+        r.closed = out[Fold.closed.rawValue] ?? []
+        r.archived = out[Fold.archived.rawValue] ?? []
+        return r
+    }
+
+    /// His tap on the top dot: to the card it names, its fold opened first when he folded it.
+    private func goToTopDot(_ id: String, proxy: ScrollViewProxy) {
+        feed.seen(id)
+        feedTick += 1
+        let section = feed.section(of: id)
+        let folded = section.map { !foldBinding($0).wrappedValue } ?? false
+        if folded, let section { revealFold(section) }
+        Task { @MainActor in
+            if folded { try? await Task.sleep(for: .milliseconds(150)) }
+            feed.pageScrolls()
+            withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(id, anchor: .top) }
+        }
+    }
+
+    /// His tap on a dot: the cards waiting there are drawn now.
+    private func landFeed(_ ids: [String]) {
+        feed.land(ids)
+        feedTick += 1
+    }
+
+    /// How many cards of section `key` wait behind a dot (its head counts them).
+    private func feedWaiting(_ key: String) -> Int { feedOn ? feed.waitingCount(key) : 0 }
 
     private struct RevealKey: Equatable {
         let focus: OrgThreadFocus?
@@ -585,7 +694,7 @@ struct OrgThreadsView: View {
 
     private func scrollToNotice(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.async {
-            withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.noticeAnchor, anchor: .top) }
+            feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.noticeAnchor, anchor: .top) }
         }
     }
 
@@ -628,7 +737,7 @@ struct OrgThreadsView: View {
             let instant = !cardsShown
             if instant { scrolling = true }
             DispatchQueue.main.async {
-                withAnimation(reduceMotion || instant ? nil : .default) { proxy.scrollTo(focus.threadId, anchor: .top) }
+                feed.pageScrolls(); withAnimation(reduceMotion || instant ? nil : .default) { proxy.scrollTo(focus.threadId, anchor: .top) }
                 land(focus, instant: instant, proxy: proxy)
             }
             // The keyboard goes, as the Follow up sheet once closed: a box he was writing in on
@@ -674,6 +783,7 @@ struct OrgThreadsView: View {
                     if inView >= 2 { break }
                 } else {
                     inView = 0
+                    feed.pageScrolls()
                     proxy.scrollTo(focus.threadId, anchor: .top)
                 }
                 previous = now
@@ -697,6 +807,7 @@ struct OrgThreadsView: View {
                 guard !Task.isCancelled else { return }
                 if OrgThreadConversationEnds.scrollNeeded(bottom: ends.bottom(threadId), viewport: listHeight) != nil {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        feed.pageScrolls()
                         proxy.scrollTo(OrgThreadConversationEnds.endId(threadId), anchor: .bottom)
                     }
                 }
@@ -713,7 +824,9 @@ struct OrgThreadsView: View {
 
     /// Every closed thread the server counts but the ones under Closed: the Archived fold's number.
     private func archivedTotal(_ s: OrgThreadModel.Sections) -> Int {
-        max((store.closedCount ?? 0) - s.closed.count, s.archived.count)
+        // Cards waiting behind a dot are still the server's (threads_feed_stable).
+        max((store.closedCount ?? 0) - s.closed.count - feedWaiting(Fold.closed.rawValue),
+            s.archived.count + feedWaiting(Fold.archived.rawValue))
     }
 
     /// Watching: every thread he watches, oldest watch first, each a row that opens in place; Move up
@@ -729,7 +842,7 @@ struct OrgThreadsView: View {
                           open: open, proxy: proxy, identifier: "org.threads.group.watching")
             if open.wrappedValue {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
-                    card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true)
+                    card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true, feedKey: "watching|\(t.id)")
                         .contextMenu {
                             if i > 0 { Button("Move up") { move(list, from: i, to: i - 1) } }
                             if i < list.count - 1 { Button("Move down") { move(list, from: i, to: i + 1) } }
@@ -780,7 +893,7 @@ struct OrgThreadsView: View {
         let open = foldBinding(g.rawValue)
         if !drawn.isEmpty {
             let acked = greyedIn(list)
-            groupFoldHead(g.rawValue, label: g.label(doneKinds), count: list.count - acked, acked: acked, dot: hasNews(list, shared),
+            groupFoldHead(g.rawValue, label: g.label(doneKinds), count: list.count - acked + feedWaiting(g.rawValue), acked: acked, dot: hasNews(list, shared),
                           open: open, proxy: proxy, identifier: "org.threads.group.\(g.rawValue)")
             if open.wrappedValue {
                 ForEach(drawn) { d in leavingCard(d, shared: shared, now: now, parent: parents[d.row.id]) }
@@ -811,7 +924,7 @@ struct OrgThreadsView: View {
 
     /// The section each card of `threads` is drawn in (`OrgAckStay.place`), read once.
     private func placeOf(_ threads: [OrgThread]) -> (String) -> String? {
-        let sections = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds)
+        let sections = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds, entry: feedOn)
         return { OrgAckStay.place($0, in: sections) }
     }
 
@@ -843,14 +956,16 @@ struct OrgThreadsView: View {
     /// His press greyed `t` whole (its controls hidden): the reader's focus goes to the next card of
     /// its group that is not greyed, as the web's does.
     private func focusAfter(_ t: OrgThread, in threads: [OrgThread]) {
-        let s = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds)
-        let groups = [s.triage, s.open, s.snoozed, s.working, s.waiting, s.known, s.finished, s.closed, s.archived]
-        guard let group = groups.first(where: { $0.contains { $0.id == t.id } }),
-              let at = group.firstIndex(where: { $0.id == t.id }) else { return }
+        let s = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds, entry: feedOn)
+        let groups = [s.triage, s.open, s.snoozed, s.working, s.waiting, s.known, s.finished, s.closed, s.archived].map { $0.map(\.id) }
+        // The list with threads_feed_stable on: its group as drawn (this visit's order, Waiting and
+        // Snoozed as one, the cards waiting behind a dot out).
+        guard let group = (feedOn ? feed.drawnOrder(containing: t.id) : nil) ?? groups.first(where: { $0.contains(t.id) }),
+              let at = group.firstIndex(of: t.id) else { return }
         let greyed = ackStays.greyedIDs
-        guard let next = group[(at + 1)...].first(where: { !greyed.contains($0.id) }) else { return }
+        guard let next = group[(at + 1)...].first(where: { !greyed.contains($0) }) else { return }
         ackFocusCount += 1
-        ackFocusCard = "\(next.id)#\(ackFocusCount)"
+        ackFocusCard = "\(next)#\(ackFocusCount)"
     }
 
     /// The list's timer ran out: every greyed card and box fades together (230 ms), then they go and
@@ -880,6 +995,7 @@ struct OrgThreadsView: View {
             withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = []; ackFadingBoxes = [] }
             return
         }
+        if feedOn { feed.gliding(OrgLeaveMotion.glideSeconds) }
         withAnimation(.easeInOut(duration: OrgLeaveMotion.glideSeconds)) { go() }
         _ = quietEnd()
     }
@@ -888,7 +1004,11 @@ struct OrgThreadsView: View {
     private func leavingCard(_ d: OrgLeaveBook<OrgThread>.Drawn, shared: Set<String>, now: Date,
                              parent: OrgThreadLayers.Parent?) -> some View {
         card(d.row, shared: shared, now: now, snoozed: false, parent: parent, leaving: d.leave != nil)
-            .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.notice, onDone: { leaves.done(d.row.id) }))
+            .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.notice, onDone: {
+                // It closes in a glide (OrgLeaving): a correction of the screen above glides with it.
+                if feedOn && !reduceMotion { feed.gliding(OrgLeaveMotion.glideSeconds) }
+                leaves.done(d.row.id)
+            }))
             .id(d.row.id)
     }
 
@@ -920,7 +1040,7 @@ struct OrgThreadsView: View {
         let list = f.threads(in: sections).filter { !gone.contains($0.id) }
         // Archived: the server's count of every closed one but Closed's; the fold lists the newest the read brought.
         let acked = greyedIn(list)
-        let count = f == .archived ? archivedTotal(sections) : list.count - acked
+        let count = f == .archived ? archivedTotal(sections) : list.count - acked + feedWaiting(f.rawValue)
         let open = foldBinding(f)
         fold(f, count: count, acked: acked, dot: hasNews(list, shared), open: open, proxy: proxy)
         if open.wrappedValue {
@@ -928,7 +1048,7 @@ struct OrgThreadsView: View {
                 card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true,
                      parent: parents[t.id]).id(t.id)
             }
-            if f == .archived, count > list.count {
+            if f == .archived, count > list.count + feedWaiting(f.rawValue) {
                 Text("The newest \(list.count) are here; all \(count) are on the web.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -953,11 +1073,14 @@ struct OrgThreadsView: View {
     @ViewBuilder
     private func groupFoldHead(_ id: String, label: String, count: Int, acked: Int = 0, dot: Bool, open: Binding<Bool>,
                                proxy: ScrollViewProxy, identifier: String) -> some View {
-        if !foldsOn && OrgThreadGroupFolds.foldOnlyWhenOn.contains(id) {
-            staticHead(label, count: count, acked: acked, eye: id == OrgThreadGroupFolds.watching, identifier: identifier)
-        } else {
-            foldHead(id, label: label, count: count, acked: acked, dot: dot, open: open, proxy: proxy, identifier: identifier)
+        Group {
+            if !foldsOn && OrgThreadGroupFolds.foldOnlyWhenOn.contains(id) {
+                staticHead(label, count: count, acked: acked, eye: id == OrgThreadGroupFolds.watching, identifier: identifier)
+            } else {
+                foldHead(id, label: label, count: count, acked: acked, dot: dot, open: open, proxy: proxy, identifier: identifier)
+            }
         }
+        .modifier(OrgThreadFeedHeadMark(hold: feedOn ? feed : nil, key: id, spacing: Self.cardSpacing) { landFeed($0) })
     }
 
     /// While a group holds greyed cards (`OrgAckStay`): "· N acknowledged" and the timer's pie.
@@ -996,6 +1119,8 @@ struct OrgThreadsView: View {
         Button {
             endLanding()
             let opening = !open.wrappedValue
+            // What opens or folds does so under the head he tapped: the keeper holds that head.
+            if feedOn { feed.hold(head: id) }
             withAnimation(.snappy) { open.wrappedValue.toggle() }
             // Folded: a card leaving it has no grey box to stand as any more.
             if !opening { for (k, l) in leaves.leaves where l.list == id { leaves.done(k) } }
@@ -1005,7 +1130,7 @@ struct OrgThreadsView: View {
             guard opening else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(150))
-                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(id)", anchor: .top) }
+                feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(id)", anchor: .top) }
             }
         } label: {
             HStack(spacing: 6) {

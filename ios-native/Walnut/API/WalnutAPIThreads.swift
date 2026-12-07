@@ -214,6 +214,11 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var stands: String? = nil
     /// His last reaction on this subject, kept when its message was split out (server threads-model.ts reactedAt).
     var reactedAt: String? = nil
+    /// The group the server draws it in and when it entered that group (experiment
+    /// threads_feed_stable, server thread-entered.ts; absent with it off). The list's only order
+    /// key: the phone sorts by it and never works it out (`OrgThreadFeed`).
+    struct Entered: Codable, Equatable { let group: String; let at: String }
+    var entered: Entered? = nil
     // Experiment threads_reply_is_card (additive, 2026-12-02 and 12-03; docs/reference/api-v1.md):
     /// One line under the title saying what is newest, when it was written, and whether `reply` is the node's chat reply itself ("reply").
     var latest: String? = nil
