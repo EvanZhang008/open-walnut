@@ -38,6 +38,21 @@ approval is in `approvals.json`, and a poll that gets no answer is made again wi
 waiting". A definite refusal (used, unknown id, bad token) still ends it at once. The same helper
 waits for `walnut pass`, `walnut browser` and `walnut wait` (`src/lib/wait-through-restart.ts`).
 
+The ask itself is asked once, even when its answer is lost on the way (2026-12-02: a Git push's
+ask was made, the server's own call to its API gave up on the answer after 10.9 s, the asker
+asked anew, and the person approved the same push twice). `walnut approve` and `walnut pass` send
+their ask through `askOnce`: every copy is the same call (`_call_id`), sent again while no
+definite answer came; Ctrl-C sends nothing more, and withdraws the ask if its answer still comes. Each write an op call sends carries an op id made from its call id, and the
+store keeps the hash of the op id that made an ask (`src/core/approvals/ask-again.ts`): a copy of
+that write, for the same asker and the same request, is answered with that ask (open, answered or
+used) and a wait token of its own, never a second ask. The same asker means one Walnut saw inside
+its session (identity `verified`): an op id is no secret, so a copy from a process in no session,
+or one only naming a session, asks anew as before. An agent that resends a lost
+`approval_request` (or a vault ask) with its `_call_id`, as Walnut tells it, gets the same. The
+create stays out of the applied-ops ledger, which would keep its wait token in the clear; the
+store answers the copies. `approval_request` gets 30 s, not 10, for its route (it reads the
+asking session's last steps). Guard: `tests/core/approvals/ask-again-guard.test.ts`.
+
 `--request-only` saves what it asked (the wait token, the detail, for a single-use one the
 envelope Walnut built) in `${XDG_STATE_HOME:-~/.local/state}/open-walnut/approvals/<id>.json` (mode 0600).
 The rerun refuses when `what`, the detail or the mode changed since: ask again.

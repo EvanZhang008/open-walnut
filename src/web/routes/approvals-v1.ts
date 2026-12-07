@@ -270,7 +270,11 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
     // asks the person, whatever the Approvals switch says: the person put it there to be asked
     // (2026-11-12, the user). The switch covers only Walnut's own asks (core/approvals/ask-me.ts),
     // so its card offers no "stop asking me" (`outsideSwitch`).
-    const { approval, waitToken } = await createApproval({
+    // A copy of this write (its answer lost on the way, sent again with its call id) is the same ask (ask-again.ts).
+    const { opIdOf } = await import('../middleware/op-id.js')
+    const askKey = opIdOf(req)
+    const { approval, waitToken, again } = await createApproval({
+      ...(askKey ? { askKey } : {}),
       outsideSwitch: true,
       what: String(body.what ?? ''),
       detail: typeof body.detail === 'string' ? body.detail : undefined,
@@ -286,7 +290,8 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       untilBack: true,
       testRun: ambientTestRun(),
     })
-    // An asker that said no why gets a summary Walnut writes, in the background (summary.ts).
+    // An asker that said no why gets a summary Walnut writes, in the background (summary.ts), once.
+    if (again) return { approval, waitToken, again: true }
     const { scheduleApprovalSummary } = await import('../../core/approvals/summary.js')
     scheduleApprovalSummary(approval)
     return { approval, waitToken }

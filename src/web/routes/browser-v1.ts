@@ -993,7 +993,7 @@ async function fillLoginAct(req: Request, res: Response, b: Record<string, unkno
       ...(at.site ? { site: at.site } : {}),
     }, {
       send: (action, args, ms) => h.send(at.device, action, args, at.allow, ms),
-      agents: v.agentsSwitch, createApproval: v.createApproval, waitApproval: v.waitApproval, waitApprovalByHash: v.waitApprovalByHash,
+      agents: v.agentsSwitch, createApproval: v.createApprovalFor(req), waitApproval: v.waitApproval, waitApprovalByHash: v.waitApprovalByHash,
     })
     log.web.info('browser act', { action: at.what === 'code' ? 'fill_code' : 'fill_login', device: at.device, owner: at.owner, tab: at.tab, status: out.status })
     lastTab.set(at.owner, { device: at.device, tab: at.tab })

@@ -104,6 +104,38 @@ describe('pass runs', () => {
     expect(t.calls.at(-1)).toMatchObject({ name: 'password_cancel', args: { id: 'apr-2', token: 'tok' } })
   })
 
+  it('Ctrl-C while the ask is on its way, and its answer comes after all: that ask is withdrawn', async () => {
+    let interrupt: () => void = () => undefined
+    let answer: (r: OpResult) => void = () => undefined
+    let cancelled: () => void = () => undefined
+    const withdrawn = new Promise<void>((resolve) => { cancelled = resolve })
+    const t = io({
+      password_use: [() => { setTimeout(() => interrupt(), 5); return new Promise<OpResult>((resolve) => { answer = resolve }) as unknown as OpResult }],
+      password_cancel: [() => { cancelled(); return { ok: true, result: { ok: true } } }],
+    }, { onInterrupt: (fn) => { interrupt = fn; return () => undefined } })
+    const p = parsePassArgv(['get', 'GitHub', '--purpose', 'push the fix'])
+    if (!p.ok) throw new Error(p.error)
+    expect(await runPass(p, t.io)).toBe(PASS_EXIT.interrupted)
+    expect(t.calls.map((c) => c.name)).toEqual(['password_use'])
+    answer({ ok: true, result: { status: 'pending', requestId: 'apr-3', waitToken: 'tok-late', item: { title: 'GitHub' } } })
+    await withdrawn
+    expect(t.calls.at(-1)).toMatchObject({ name: 'password_cancel', args: { id: 'apr-3', token: 'tok-late' } })
+  })
+
+  it('a password_use whose answer was lost is sent again as the same call, never as a second ask', async () => {
+    const t = io({ password_use: [{ ok: false, message: 'hub_timeout: no answer' }, { ok: false, message: 'hub_timeout: no answer' }, released({ password: 'p-fake-2' })] })
+    const p = parsePassArgv(['get', 'GitHub', '--purpose', 'push the fix'])
+    if (!p.ok) throw new Error(p.error)
+    expect(await runPass(p, t.io)).toBe(PASS_EXIT.ok)
+    expect(t.calls.map((c) => c.name)).toEqual(['password_use', 'password_use', 'password_use'])
+    expect(t.calls[0].args._call_id).toMatch(/^oc-/)
+    for (const c of t.calls) expect(c.args).toEqual(t.calls[0].args)
+    // A refusal is not sent again.
+    const no = io({ password_use: [{ ok: false, status: 403, code: 'agents_off', message: 'Walnut API error (agents_off): off' }] })
+    await runPass(p, no.io)
+    expect(no.calls).toHaveLength(1)
+  })
+
   it('run asks once per item and gives the command its env, an API key under its own name', async () => {
     let got: { cmd: string; env: Record<string, string>; secrets: string[] } | null = null
     const t = io({

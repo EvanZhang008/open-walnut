@@ -27,6 +27,7 @@ import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { approvalDigest } from './digest.js'
 import { notAskerWhy, type WithdrawCaller } from './withdraw.js'
+import { askKeyHashOf, askedBefore, takeWaitToken, waitTokenHashes } from './ask-again.js'
 import { deviceLabel } from './device-name.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
@@ -61,7 +62,7 @@ export class ApprovalError extends Error {
 }
 
 export function viewOf(rec: ApprovalRecord): ApprovalView {
-  const { waitTokenHash: _hidden, consumedBy: _reader, ...view } = rec
+  const { waitTokenHash: _hidden, askKeyHash: _key, moreWaitTokenHashes: _more, consumedBy: _reader, ...view } = rec
   // What an older Walnut wrote may name a device by a generated id (device-name.ts): the answer's
   // device, and the title of its "Let … sign your approvals" asks, still in the history (a decided
   // one only: the title is in the record's digest, and none of them stays pending past boot).
@@ -75,11 +76,19 @@ export function viewOf(rec: ApprovalRecord): ApprovalView {
 
 const sha = (s: string): string => crypto.createHash('sha256').update(s, 'utf8').digest('hex')
 
+/** The hash is one of the ask's wait tokens: its first, or one a copy of its asking write got (ask-again.ts). */
+function hashMatches(rec: ApprovalRecord, hash: string): boolean {
+  const a = Buffer.from(hash, 'hex')
+  if (a.length !== 32) return false
+  // Each compared in full, whichever matches.
+  return waitTokenHashes(rec).reduce((hit, h) => {
+    const b = Buffer.from(h, 'hex')
+    return (a.length === b.length && crypto.timingSafeEqual(a, b)) || hit
+  }, false)
+}
+
 function tokenMatches(rec: ApprovalRecord, token: string | undefined): boolean {
-  if (!token) return false
-  const a = Buffer.from(sha(token), 'hex')
-  const b = Buffer.from(rec.waitTokenHash, 'hex')
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
+  return !!token && hashMatches(rec, sha(token))
 }
 
 /** Pending ones past their deadline become expired; old decided ones age out. */
@@ -274,6 +283,12 @@ export interface CreateInput {
    * and no session (a bare script, a CI step) keeps `timeoutMs`: nothing could come back to it.
    */
   untilBack?: boolean
+  /**
+   * The op id of the write that asks (op-id.ts opIdOf): a copy of that write, its answer lost on
+   * the way, is answered with the same ask (ask-again.ts). Every route an agent asks through says it
+   * (tests/core/approvals/ask-again-guard.test.ts).
+   */
+  askKey?: string
 }
 
 const fenceError = (r: FenceRefusal) => new ApprovalError(r.code === 'too_many_pending' ? 429 : 409, r.code, r.message)
@@ -343,12 +358,14 @@ function singleUseDetailMatches(detail: string | undefined, requester: ApprovalR
   } catch { return false }
 }
 
-export async function createApproval(input: CreateInput): Promise<{ approval: ApprovalView; waitToken: string }> {
+export async function createApproval(input: CreateInput): Promise<{ approval: ApprovalView; waitToken: string; again?: true }> {
   const what = cleanWhat(input.what)
   if (input.singleUse && typeof input.detail === 'string' && wellFormed(input.detail) !== input.detail) {
     throw new ApprovalError(400, 'bad_request', 'Single-use operation context must be well-formed Unicode; it is never normalized.')
   }
   let detail = typeof input.detail === 'string' && input.detail.trim() ? wellFormed(input.detail) : undefined
+  // What a copy of the asking write must ask again to be this same ask (ask-again.ts).
+  const givenDetail = detail
   if (input.unasked && input.singleUse) throw new ApprovalError(400, 'bad_request', 'A single-use approval is always asked.')
   if (input.singleUse && detail) {
     detail = JSON.stringify({ version: 'walnut-single-use-v1', sessionId: input.requester.sessionId,
@@ -381,6 +398,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   const waitToken = crypto.randomBytes(24).toString('base64url')
   const requester = Object.fromEntries(Object.entries({ ...input.requester, host: input.requester.host || 'unknown' })
     .map(([k, v]) => [k, typeof v === 'string' ? wellFormed(v) : v])) as unknown as ApprovalRequester
+  const keyHash = input.askKey ? askKeyHashOf(input.askKey) : undefined
   // The digest covers expiresAt, so the record is built once its end is known (the brake is read in the locked write).
   const build = (untilBack: boolean): ApprovalRecord => {
     const expiresAt = new Date(now + (untilBack ? OPEN_MS : timeout)).toISOString()
@@ -391,6 +409,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
       digest: approvalDigest({ id, mode: 'tap', createdAt, expiresAt, host: requester.host, taskId: requester.taskId, what, detail }),
       mode: 'tap',
       requester, createdAt, expiresAt, status: 'pending', waitTokenHash: sha(waitToken),
+      ...(keyHash ? { askKeyHash: keyHash } : {}),
       ...(input.testRun ? { testRun: input.testRun } : {}),
       ...(input.singleUse ? { singleUse: true } : {}),
       ...(input.context && Object.keys(input.context).length ? { context: input.context } : {}),
@@ -411,8 +430,13 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   let settled: ApprovalRecord[] = []
   let replaced: ApprovalRecord[] = []
   let refused: FenceRefusal | null = null
+  let again: ApprovalRecord | undefined
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
     settled = settleClock(file, now)
+    // A copy of the write that already asked (its answer lost on the way): that ask, with this
+    // copy's token, before any fence or cap, which counted it when it was made (ask-again.ts).
+    again = keyHash ? askedBefore(file.approvals, { keyHash, what, detail: givenDetail, singleUse: input.singleUse === true, requester, testRun: input.testRun }) : undefined
+    if (again) { takeWaitToken(again, sha(waitToken)); return file }
     // This task's own single-use ask still waiting is replaced by its newer one when that one may be
     // asked now: its step moved on (a rebased commit, a new session that cannot use the old one), and
     // with no clock to end the old one it would hold every later ask of the task behind it. When the
@@ -458,6 +482,12 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     if (!('id' in held)) throw new ApprovalError(status, r.code, `${r.message} Walnut could not hold it either: do not ask again by yourself; say in your report that the step waits for the user's approval.`)
     throw new ApprovalError(status, r.code, `${r.message} ${heldWords(held)}`)
   })
+  const before = again as ApprovalRecord | undefined
+  if (before) {
+    log.web.info('approval asked again by a copy of the write that asked it: the same ask', { approvalId: before.id, status: before.status, host: requester.host, taskId: requester.taskId })
+    if (settled.length) announce(settled)
+    return { approval: viewOf(before), waitToken, again: true }
+  }
   if (fence) await markAsked({ testRun: rec.testRun, taskId: requester.taskId, step: stepKey(what, requester) }, id, now)
   log.web.info(rec.unasked ? 'approval not asked: approvals are off' : 'approval created', { approvalId: id, mode: rec.mode, host: requester.host, taskId: requester.taskId, ...(rec.unasked ? { gate: rec.unasked } : {}) })
   // One done without asking pops up nowhere and tells no one; the history lists it.
@@ -562,11 +592,7 @@ export async function waitApproval(id: string, token: string | undefined, waitMs
  * code only; no route takes a hash.
  */
 export async function waitApprovalByTokenHash(id: string, tokenHash: string, waitMs: number): Promise<WaitResult> {
-  return waitFor(id, (rec) => {
-    const a = Buffer.from(tokenHash, 'hex')
-    const b = Buffer.from(rec.waitTokenHash, 'hex')
-    return a.length === 32 && a.length === b.length && crypto.timingSafeEqual(a, b)
-  }, waitMs)
+  return waitFor(id, (rec) => hashMatches(rec, tokenHash), waitMs)
 }
 
 /** The sha256 a wait token is kept as. */

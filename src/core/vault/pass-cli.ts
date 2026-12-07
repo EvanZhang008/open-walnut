@@ -21,7 +21,7 @@
  * terminal or an agent's context. An item asks the person unless it allows agents; the wait
  * shows on stderr, and Ctrl-C withdraws the ask.
  */
-import { definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
+import { ASK_AGAIN_MS, askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 
@@ -54,6 +54,8 @@ export interface PassIo {
   out: (text: string) => void
   onInterrupt?: (fn: () => void) => () => void
   sleep?: (ms: number) => Promise<void>
+  /** The clock an ask is sent again by (tests). */
+  now?: () => number
   cwd?: string
   /** Runs the command (tests swap it); returns its exit code. */
   runChild?: (cmd: string, args: string[], env: Record<string, string>, secrets: string[]) => Promise<number>
@@ -186,12 +188,26 @@ function errLine(r: OpResult): string {
 /** One password_use, waiting for the person when it asks; null when it was not released. */
 async function useItem(io: PassIo, args: { item: string; fields: string[]; purpose: string; task: boolean; once?: boolean; use: 'reveal' | 'env'; command?: string }, stop: { interrupted: boolean; wake: Promise<null> }): Promise<{ released?: Released; exit?: number }> {
   const sleep = io.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-  const first = await io.call('password_use', {
-    item: args.item, fields: args.fields, purpose: args.purpose, use: args.use,
-    // Absent: an approval covers this task for the person's grant length.
-    ...(args.once ? { scope: 'once' } : args.task ? { scope: 'task' } : {}),
-    ...(io.cwd ? { cwd: io.cwd } : {}), ...(args.command ? { command: args.command } : {}),
+  // Asked once, however often the answer is lost on the way: every copy is the same call, which
+  // Walnut answers with the same ask (lib/wait-through-restart.ts askOnce, approvals/ask-again.ts).
+  const first = await askOnce({
+    call: io.call, name: 'password_use', who: 'walnut pass', say: io.say, sleep, ...(io.now ? { now: io.now } : {}), deadline: (io.now ?? Date.now)() + ASK_AGAIN_MS, stop,
+    // Its answer came back after Ctrl-C after all: the ask it made is withdrawn, as a stopped wait's is.
+    late: (r) => {
+      const b = (r.result ?? {}) as { status?: string; requestId?: string; waitToken?: string }
+      if (b.status === 'pending' && b.requestId && b.waitToken) void io.call('password_cancel', { id: b.requestId, token: b.waitToken }).catch(() => undefined)
+    },
+    args: {
+      item: args.item, fields: args.fields, purpose: args.purpose, use: args.use,
+      // Absent: an approval covers this task for the person's grant length.
+      ...(args.once ? { scope: 'once' } : args.task ? { scope: 'task' } : {}),
+      ...(io.cwd ? { cwd: io.cwd } : {}), ...(args.command ? { command: args.command } : {}),
+    },
   })
+  if (!first) {
+    io.say('Stopped before Walnut answered: nothing was released. If Walnut\'s answer still comes, the ask it made is withdrawn.')
+    return { exit: PASS_EXIT.interrupted }
+  }
   if (!first.ok) {
     io.say(`walnut pass: ${errLine(first)}`)
     return { exit: exitFor(first.code) }

@@ -120,6 +120,15 @@ export interface ApprovalRecord {
   askerToldAt?: string
   /** sha256 of the asker's wait token: only it may read and use the decision. */
   waitTokenHash: string
+  /**
+   * The hash of the op id of the write that asked (ask-again.ts): the same write sent again, its
+   * answer lost on the way, is answered with this ask and a new wait token of its own (kept in
+   * moreWaitTokenHashes), never a second ask. An older Walnut keeps both, reads only the first
+   * token (a copy's token is bad_token there, and the asker is told the answer all the same) and
+   * shows the hashes in its views, which no route takes.
+   */
+  askKeyHash?: string
+  moreWaitTokenHashes?: string[]
   /** Only in records an older Walnut wrote: its "Let … sign your approvals" ask for this device key. */
   enrollsKey?: string
   canceledReason?: string
@@ -133,8 +142,8 @@ export interface ApprovalRecord {
   testRun?: string
 }
 
-/** What clients see: never the wait token's hash. */
-export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash'>
+/** What clients see: never the wait tokens' hashes, nor the asking write's. */
+export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash' | 'askKeyHash' | 'moreWaitTokenHashes'>
 
 export interface ApprovalsFile {
   version: 1

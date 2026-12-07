@@ -19,6 +19,7 @@
  * cache stores it.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
+import { opIdOf } from '../middleware/op-id.js'
 import { SENT, attempt, gate, needSession, passwordKeyOf, run } from './vault-v1.js'
 import { isFollower } from '../../core/server-role.js'
 import { isPersonNotAutomation } from './person-caller.js'
@@ -151,14 +152,15 @@ function agentHere(res: Response): boolean {
   return true
 }
 
-async function askDeps() {
+/** `askKey`: the asking write's op id, so a copy of it (its answer lost on the way) is the same ask (core/approvals/ask-again.ts). */
+async function askDeps(askKey?: string) {
   const [{ createApproval, waitApproval, cancelInternal }, lockedStore, { isHiddenNoteText, parseLockedNote }] = await Promise.all([
     import('../../core/approvals/store.js'), store(), import('../../core/notes/locked-note.js'),
   ])
   const deps: import('../../core/notes/locked-note-ask.js').AskDeps = {
     async askPerson(input) {
       // Always asked: the person locked this note so no agent reads it unasked (ask-me-gates-guard).
-      const { approval, waitToken } = await createApproval({ ...input, untilBack: input.untilBack === true, detailRole: 'summary', outsideSwitch: true, needsPasswords: true })
+      const { approval, waitToken } = await createApproval({ ...input, untilBack: input.untilBack === true, detailRole: 'summary', outsideSwitch: true, needsPasswords: true, ...(askKey ? { askKey } : {}) })
       return { id: approval.id, waitToken, expiresAt: approval.expiresAt }
     },
     async waitApproval(id, token, waitMs) {
@@ -206,7 +208,7 @@ vaultNotesV1Router.post('/vault/notes/agent/ask', async (req, res, next) => {
     const { requesterOf } = await import('./approvals-v1.js')
     const { ambientTestRun } = await import('../../core/test-run.js')
     const testRun = ambientTestRun()
-    return askLockedNote({ path: b.path, purpose: b.purpose, access: b.access, requester: await requesterOf(req, b), ...(testRun ? { testRun } : {}) }, await askDeps())
+    return askLockedNote({ path: b.path, purpose: b.purpose, access: b.access, requester: await requesterOf(req, b), ...(testRun ? { testRun } : {}) }, await askDeps(opIdOf(req)))
   })
 })
 

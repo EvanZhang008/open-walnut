@@ -25,6 +25,7 @@
  * never carries `/vault` (v1-forward/policy.ts) and a follower holds no vault.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
+import { opIdOf } from '../middleware/op-id.js'
 import { isFollower } from '../../core/server-role.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import { isPersonCaller } from './person-caller.js'
@@ -93,14 +94,23 @@ export async function agentsSwitch() {
   return (await readPolicy()).agents
 }
 
-export const createApproval: ApprovalCreator = async (input) => {
-  const { createApproval: create } = await import('../../core/approvals/store.js')
-  // A tap on any device the person is signed in on approves it, like every approval.
-  const { approval, waitToken } = await create({ what: input.what, detail: input.detail, detailRole: 'summary', timeoutMs: input.timeoutMs, untilBack: input.untilBack, requester: input.requester, testRun: input.testRun })
-  const { cancelInternal } = await import('../../core/approvals/store.js')
-  return {
-    id: approval.id, waitToken, expiresAt: approval.expiresAt, ...(approval.untilBack ? { untilBack: true } : {}),
-    cancel: () => cancelInternal(approval.id, 'agent access changed while asking').then(() => undefined, () => undefined),
+/**
+ * How a vault ask of this request is made: a Walnut approval, keyed by the request's op id, so a
+ * copy of the write (its answer lost on the way, sent again with its call id) is the same ask
+ * (core/approvals/ask-again.ts). Every route here passes its own; none asks unkeyed
+ * (tests/core/approvals/ask-again-guard.test.ts).
+ */
+export function createApprovalFor(req: Request): ApprovalCreator {
+  const askKey = opIdOf(req)
+  return async (input) => {
+    const { createApproval: create } = await import('../../core/approvals/store.js')
+    // A tap on any device the person is signed in on approves it, like every approval.
+    const { approval, waitToken, again } = await create({ what: input.what, detail: input.detail, detailRole: 'summary', timeoutMs: input.timeoutMs, untilBack: input.untilBack, requester: input.requester, testRun: input.testRun, ...(askKey ? { askKey } : {}) })
+    const { cancelInternal } = await import('../../core/approvals/store.js')
+    return {
+      id: approval.id, waitToken, expiresAt: approval.expiresAt, ...(approval.untilBack ? { untilBack: true } : {}), ...(again ? { again: true } : {}),
+      cancel: () => cancelInternal(approval.id, 'agent access changed while asking').then(() => undefined, () => undefined),
+    }
   }
 }
 
@@ -155,7 +165,7 @@ vaultAgentV1Router.post('/vault/agent/use', async (req, res, next) => {
       use: body.use === 'env' ? 'env' : 'reveal',
       requester: await requesterOf(req, body),
       agents: await agentsSwitch(),
-    }, createApproval)
+    }, createApprovalFor(req))
   })
 })
 
@@ -174,7 +184,7 @@ vaultAgentV1Router.post('/vault/agent/trash', async (req, res, next) => {
       agents: await agentsSwitch(),
       ...(body.restore === true ? { restore: true } : {}),
       ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
-    }, { createApproval, waitApproval, asksPerson: () => asksPerson() })
+    }, { createApproval: createApprovalFor(req), waitApproval, asksPerson: () => asksPerson() })
   })
 })
 
@@ -196,7 +206,7 @@ vaultAgentV1Router.post('/vault/agent/save', async (req, res, next) => {
       ...(body.type === 'login' || body.type === 'api_key' ? { type: body.type } : {}),
       ...(g && typeof g === 'object' ? { generate: { ...(typeof g.length === 'number' ? { length: g.length } : {}), ...(g.digits === true ? { digits: true } : {}) } } : {}),
       ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
-    }, { createApproval, waitApproval, asksPerson: () => asksPerson() })
+    }, { createApproval: createApprovalFor(req), waitApproval, asksPerson: () => asksPerson() })
   })
 })
 
@@ -213,7 +223,7 @@ vaultAgentV1Router.post('/vault/agent/bitwarden-while-locked', async (req, res, 
       requester: await requesterOf(req, body),
       ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
     }, {
-      createApproval, waitApproval,
+      createApproval: createApprovalFor(req), waitApproval,
       approvalState: async (id) => {
         const { getApproval } = await import('../../core/approvals/store.js')
         const rec = await getApproval(id)

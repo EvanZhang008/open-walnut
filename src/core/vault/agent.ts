@@ -452,7 +452,7 @@ function approvalText(item: VaultItem, ask: { fields: string[]; purpose: string;
 /** Asks the person (routes/vault-agent-v1.ts): a Walnut approval. */
 /** `untilBack`: the ask stays open until the person answers (approvals/store.ts); the answer says whether it does. */
 export type ApprovalCreator = (input: { what: string; detail: string; timeoutMs: number; untilBack?: boolean; requester: AgentRequester; testRun?: string }) =>
-  Promise<{ id: string; waitToken: string; expiresAt: string; untilBack?: boolean; cancel?: () => Promise<void> }>
+  Promise<{ id: string; waitToken: string; expiresAt: string; untilBack?: boolean; cancel?: () => Promise<void>; again?: boolean }>
 
 export async function agentUse(input: UseInput, createApproval: ApprovalCreator): Promise<UseResult> {
   const since = epoch
@@ -524,8 +524,13 @@ export async function agentUse(input: UseInput, createApproval: ApprovalCreator)
     await a.cancel?.()
     refuse(409, 'withdrawn', 'Agent access changed (Lock all, or the switch moved) while asking: ask again.')
   }
-  pending.set(a.id, { itemId: item.id, fields, purpose, scope, grantMs, use, asker, holder, requester: r, expiresAt: Date.parse(a.expiresAt) || Date.now() + APPROVAL_TIMEOUT_MS })
-  await appendAgentLog({ kind: 'asked', approvalId: a.id, use, ...logBase(item, fields, purpose, r) })
+  // A copy of the write that asked (its answer lost on the way, approvals/ask-again.ts) is that ask:
+  // the call that made it holds it here, and what this module holds of it stays (released, its
+  // grant, or nothing once a no was counted above), so it is asked, and its no counted, once.
+  if (!a.again) {
+    pending.set(a.id, { itemId: item.id, fields, purpose, scope, grantMs, use, asker, holder, requester: r, expiresAt: Date.parse(a.expiresAt) || Date.now() + APPROVAL_TIMEOUT_MS })
+    await appendAgentLog({ kind: 'asked', approvalId: a.id, use, ...logBase(item, fields, purpose, r) })
+  }
   return { status: 'pending', requestId: a.id, waitToken: a.waitToken, item: view, mode: 'tap', expiresAt: a.expiresAt, ...(a.untilBack ? { untilBack: true as const } : {}) }
 }
 

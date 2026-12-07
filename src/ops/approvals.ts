@@ -95,6 +95,10 @@ defineOp({
     terminal_session: z.string().max(120).optional().describe('Set by the walnut CLI in a task terminal Walnut opened; checked against the terminal\'s own process'),
   },
   bind: { method: 'POST', path: '/approvals' },
+  // Its route reads the asking session's last steps and takes the approvals file's lock: on a busy
+  // server that ran past the 10 s every op gets (2026-12-02: 10.9 s, the answer lost, the push asked
+  // twice). A copy sent again is the same ask all the same (approvals/ask-again.ts).
+  timeoutMs: 30_000,
   // A single-use ask is answered whole: its asker checks the envelope Walnut made (session, task,
   // host, nonce, its own context) before anything runs, and a cut one reads as "not single-use"
   // (2026-11-23, apr-kCUkpVWwmbBH). Its size is bounded by the detail's own 32,000.

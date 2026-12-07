@@ -83,9 +83,79 @@ describe('runApprove', () => {
     expect(await runApprove(args, io(bad.call))).toBe(APPROVE_EXIT.error)
   })
 
-  it('exits 3 when it cannot ask at all', async () => {
-    const r = await runApprove(args, io(async () => ({ ok: false, message: 'Walnut server not running' })))
+  it('exits 3 when it cannot ask at all, having asked again as the same call until its deadline', async () => {
+    let t = 0
+    const asked: Array<Record<string, unknown>> = []
+    const r = await runApprove(args, io(async (_name, a) => { asked.push(a); return { ok: false, message: 'Walnut server not running' } }, { now: () => (t += 5_000) }))
     expect(r).toBe(APPROVE_EXIT.error)
+    expect(asked.length).toBeGreaterThan(1)
+    expect(new Set(asked.map((a) => a._call_id)).size).toBe(1)
+  })
+
+  it('an ask whose answer was lost on the way is sent again as the same call, and that one ask is waited on', async () => {
+    // 2026-12-02: the server's own call to its API gave up after 10.9 s, the ask was made, the
+    // asker heard nothing and asked anew, and the person approved the same push twice.
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+    const lost = [
+      { ok: false, message: 'hub_timeout: the Walnut server\'s own call to its API got no answer, so approval_request may have run' },
+      { ok: false, message: 'lost Walnut for a moment' },
+    ]
+    const call = async (name: string, a: Record<string, unknown>): Promise<OpCallResult> => {
+      calls.push({ name, args: a })
+      if (name === 'approval_request') return lost.shift() ?? { ok: true, result: { approval: pending, waitToken: 'tok-again' } }
+      return { ok: true, result: { approval: { ...pending, status: 'approved', answer: { decision: 'approve', mode: 'tap', at: 'now', device: { name: 'Mac app', kind: 'mac-app' } } }, used: true } }
+    }
+    const says: string[] = []
+    expect(await runApprove(args, io(call, { say: (l: string) => says.push(l) }))).toBe(APPROVE_EXIT.approved)
+    const asks = calls.filter((c) => c.name === 'approval_request')
+    expect(asks).toHaveLength(3)
+    expect(asks[0].args._call_id).toMatch(/^oc-[A-Za-z0-9_-]{8,48}$/)
+    for (const c of asks) expect(c.args).toEqual(asks[0].args)
+    expect(calls.find((c) => c.name === 'approval_wait')?.args).toMatchObject({ id: 'apr-1', token: 'tok-again' })
+    expect(says.filter((l) => /lost Walnut for a moment/.test(l))).toHaveLength(1)
+  })
+
+  it('Ctrl-C while the ask is sent again stops at once, mid-call: nothing more is sent, exit 130', async () => {
+    let interrupt: () => void = () => undefined
+    const names: string[] = []
+    const call = async (name: string): Promise<OpCallResult> => {
+      names.push(name)
+      if (names.length === 1) return { ok: false, message: 'hub_timeout: no answer' }
+      setTimeout(() => interrupt(), 5)
+      return new Promise(() => undefined)
+    }
+    const says: string[] = []
+    const r = await runApprove(args, io(call, { say: (l: string) => says.push(l), onInterrupt: (fn: () => void) => { interrupt = fn; return () => undefined } }))
+    expect(r).toBe(APPROVE_EXIT.interrupted)
+    expect(names).toEqual(['approval_request', 'approval_request'])
+    expect(says.at(-1)).toMatch(/^Stopped before Walnut answered the ask/)
+  })
+
+  it('Ctrl-C mid-call, and the ask\'s answer comes after all: that ask is withdrawn with its token', async () => {
+    let interrupt: () => void = () => undefined
+    let answer: (r: OpCallResult) => void = () => undefined
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+    let cancelled: () => void = () => undefined
+    const withdrawn = new Promise<void>((resolve) => { cancelled = resolve })
+    const call = async (name: string, a: Record<string, unknown>): Promise<OpCallResult> => {
+      calls.push({ name, args: a })
+      if (name === 'approval_cancel') { cancelled(); return { ok: true, result: { approval: { ...pending, status: 'canceled' } } } }
+      setTimeout(() => interrupt(), 5)
+      return new Promise((resolve) => { answer = resolve })
+    }
+    const r = await runApprove(args, io(call, { onInterrupt: (fn: () => void) => { interrupt = fn; return () => undefined } }))
+    expect(r).toBe(APPROVE_EXIT.interrupted)
+    expect(calls.map((c) => c.name)).toEqual(['approval_request'])
+    answer({ ok: true, result: { approval: pending, waitToken: 'tok-late' } })
+    await withdrawn
+    expect(calls.at(-1)).toMatchObject({ name: 'approval_cancel', args: { id: 'apr-1', token: 'tok-late' } })
+  })
+
+  it('a definite refusal of the ask is not sent again', async () => {
+    const calls: string[] = []
+    const r = await runApprove(args, io(async (name) => { calls.push(name); return { ok: false, status: 400, code: 'strict_approval_required', message: 'Walnut API error (strict_approval_required): no' } }))
+    expect(r).toBe(APPROVE_EXIT.error)
+    expect(calls).toEqual(['approval_request'])
   })
 
   it('gives up at its own deadline when the server never answers', async () => {

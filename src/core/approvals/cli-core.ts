@@ -30,7 +30,7 @@
  * (--request-only, or a wait that ended with the ask still open); 130 stopped with Ctrl-C, the ask
  * withdrawn. So `walnut approve "…" && deploy` runs only on a yes.
  */
-import { definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
+import { askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
 import { approvalDigest } from './digest.js'
 import { randomBytes } from 'node:crypto'
 import { ANSWER_TAKE_MS } from './types.js'
@@ -506,17 +506,37 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
     removeToken(earlier.id, dir)
   }
 
-  const created = await io.call('approval_request', {
-    what: args.what,
-    ...(args.detail ? { detail: args.detail } : {}),
-    ...(args.why ? { why: args.why } : {}),
-    timeout_ms: args.timeoutMs,
-    ...(singleUse ? { single_use: true } : {}),
-    ...(args.cwd ? { cwd: args.cwd } : {}),
-    ...(args.command ? { command: args.command } : {}),
-    ...(args.requestOnly ? { request_only: true } : {}),
-    ...(args.terminalSession ? { terminal_session: args.terminalSession } : {}),
-  })
+  // Asked once, however often the answer is lost on the way: every copy is the same call, which
+  // Walnut answers with the same ask (lib/wait-through-restart.ts askOnce, approvals/ask-again.ts).
+  // Ctrl-C while it asks sends nothing more.
+  let wakeAsk: () => void = () => undefined
+  const askStop = { interrupted: false, wake: new Promise<void>((resolve) => { wakeAsk = resolve }) }
+  const offAsk = io.onInterrupt?.(() => { askStop.interrupted = true; wakeAsk() })
+  const created = await askOnce({
+    call: io.call, name: 'approval_request', who: 'walnut approve', say: io.say, sleep, now, deadline: now() + args.timeoutMs,
+    settled: (r) => !!r.message?.includes(HELD_MARK), ...(offAsk ? { stop: askStop } : {}),
+    // Its answer came back after Ctrl-C after all: the ask it made is withdrawn, as a stopped run's is.
+    late: (r) => {
+      const a = approvalOf(r)
+      const token = ((r.result ?? {}) as { waitToken?: string }).waitToken
+      if (a && token) void io.call('approval_cancel', { id: a.id, token, reason: 'the script was stopped' }).catch(() => undefined)
+    },
+    args: {
+      what: args.what,
+      ...(args.detail ? { detail: args.detail } : {}),
+      ...(args.why ? { why: args.why } : {}),
+      timeout_ms: args.timeoutMs,
+      ...(singleUse ? { single_use: true } : {}),
+      ...(args.cwd ? { cwd: args.cwd } : {}),
+      ...(args.command ? { command: args.command } : {}),
+      ...(args.requestOnly ? { request_only: true } : {}),
+      ...(args.terminalSession ? { terminal_session: args.terminalSession } : {}),
+    },
+  }).finally(() => offAsk?.())
+  if (!created) {
+    io.say('Stopped before Walnut answered the ask: not approved. If Walnut\'s answer still comes, the ask it made is withdrawn.')
+    return APPROVE_EXIT.interrupted
+  }
   const asked = approvalOf(created)
   const tok = ((created.result ?? {}) as { waitToken?: string }).waitToken
   if (!created.ok && created.message?.includes(HELD_MARK)) {

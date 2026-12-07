@@ -338,6 +338,89 @@ describe('walnut approve against a real server', () => {
   })
 })
 
+describe('an ask whose answer is lost on the way is asked once (core/approvals/ask-again.ts)', () => {
+  /** A task's session whose own shell asks (curlInSession), as `walnut approve` in that session does. */
+  async function askingSession(title: string) {
+    const { createSessionRecord } = await import('../../src/core/session-tracker.js')
+    const { addTask } = await import('../../src/core/task-manager.js')
+    const { task } = await addTask({ title, project: 'Approval tests' })
+    const sid = crypto.randomUUID()
+    await createSessionRecord(sid, task.id, task.project, WALNUT_HOME, { host: '__local__', initialProcessStatus: 'stopped' })
+    return { sid, taskId: task.id, asSession: (pid: number) => asDaemonSession(sid, pid), H: { 'x-walnut-caller-sid': sid, 'x-walnut-origin': LOCAL_ORIGIN } }
+  }
+  const opId = () => `oc-${crypto.randomBytes(12).toString('hex')}-ask-0`
+  const tap = (a: { id: string; digest: string }) => http('POST', `/api/v1/approvals/${a.id}/answer`, { decision: 'approve', digest: a.digest, device: { name: 'Web console', kind: 'web' } })
+
+  it('walnut approve sends a lost ask again as the same call, the server answers it with the same ask, and one tap lets the run through', async () => {
+    // 2026-12-02: the ask was made, the server's own call to its API gave up on the answer after
+    // 10.9 s, the asker asked anew, and the person approved the same push twice.
+    const { asSession, H } = await askingSession('Lost answer run')
+    const { writeOpId } = await import('../../src/lib/op-call-id.js')
+    const what = 'Push commit 1234567 to origin main in demo-repo'
+    const asked: Array<Record<string, unknown>> = []
+    let lose = true
+    const run = runApprove({ what, timeoutMs: 60_000, json: true, cwd: '/work/repo' }, {
+      call: async (name, args) => {
+        if (name === 'approval_request') {
+          asked.push(args)
+          // From the session's own shell, under the op id the executor gives this call's write.
+          const { _call_id: callId, ...body } = args
+          const r = await curlInSession(asSession, '/api/v1/approvals', body, { ...H, 'x-walnut-op-id': writeOpId(String(callId), 'POST', '/approvals', 0) })
+          // The first ask was made, and its answer never came back.
+          if (lose) { lose = false; return { ok: false, message: 'hub_timeout: the Walnut server\'s own call to its API got no answer' } }
+          return r.status === 200 ? { ok: true, result: r.body } : { ok: false, status: r.status, message: JSON.stringify(r.body) }
+        }
+        const r = await executeOp(name, args, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })
+        return r.ok ? { ok: true, result: r.result } : opFailure(r.message)
+      },
+      say: () => undefined, out: () => undefined, sleep: async () => undefined,
+    })
+    const a = await pendingNamed(what)
+    expect(a.requester.identity).toBe('verified')
+    expect((await tap(a)).status).toBe(200)
+    expect(await run).toBe(0)
+    expect(asked).toHaveLength(2)
+    expect(asked[1]).toEqual(asked[0])
+    const all = (await http('GET', '/api/v1/approvals?status=all')).body.approvals as Array<Record<string, any>>
+    expect(all.filter((x) => x.what === what).map((x) => x.id)).toEqual([a.id])
+  }, 60_000)
+
+  it('a single-use ask\'s copy is the same ask and its token spends the one yes; another write, no op id, or a caller not seen inside the session asks anew', async () => {
+    const { sid, taskId, asSession, H } = await askingSession('Lost answer single-use')
+    const detail = JSON.stringify({ session: sid, task: taskId, repo: '/work/repo', remote: 'ssh://example.com/private/repo', sha: 'cd'.repeat(20), nonce: crypto.randomBytes(32).toString('hex') })
+    const spec = { what: 'Allow one Git push to main?', detail, single_use: true, timeout_ms: 300_000 }
+    const K = { ...H, 'x-walnut-op-id': opId() }
+    const first = await curlInSession(asSession, '/api/v1/approvals', spec, K)
+    const copy = await curlInSession(asSession, '/api/v1/approvals', spec, K)
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    expect(copy.status, JSON.stringify(copy.body)).toBe(200)
+    expect(first.body.again).toBeUndefined()
+    expect(copy.body).toMatchObject({ again: true, approval: { id: first.body.approval.id, detail: first.body.approval.detail } })
+    expect(copy.body.waitToken).not.toBe(first.body.waitToken)
+    // No hash of a token or of the write reaches a client.
+    expect(JSON.stringify(copy.body)).not.toMatch(/askKeyHash|moreWaitTokenHashes|waitTokenHash/)
+    const a = first.body.approval
+    expect((await tap(a)).status).toBe(200)
+    const used = await curlInSession(asSession, `/api/v1/approvals/${a.id}/consume`, { token: copy.body.waitToken, digest: a.digest, detail }, H)
+    expect(used.status, JSON.stringify(used.body)).toBe(200)
+    expect(used.body.used).toBe(true)
+    expect((await curlInSession(asSession, `/api/v1/approvals/${a.id}/consume`, { token: first.body.waitToken, digest: a.digest, detail }, H)).body.code).toBe('approval_used')
+    // A plain ask: another write, a write with no op id, and the server's own process naming the
+    // session under the first write's op id (Walnut cannot see it inside the session) each ask anew.
+    const plain = { what: 'Rotate the staging key', detail: 'staging only' }
+    const P = { ...H, 'x-walnut-op-id': opId() }
+    const one = await curlInSession(asSession, '/api/v1/approvals', plain, P)
+    const other = await curlInSession(asSession, '/api/v1/approvals', plain, { ...H, 'x-walnut-op-id': opId() })
+    const none = await curlInSession(asSession, '/api/v1/approvals', plain, H)
+    const named = await http('POST', '/api/v1/approvals', plain, P)
+    expect(one.body.approval.requester.identity).toBe('verified')
+    expect(named.body.approval.requester.identity).not.toBe('verified')
+    const ids = [one, other, none, named].map((r) => r.body.approval.id)
+    expect(new Set(ids).size).toBe(4)
+    for (const r of [one, other, none, named]) await withdraw(r)
+  }, 60_000)
+})
+
 describe('who asks: Walnut checks the asking process, never only the session id it names', () => {
   // Every attack is a real process: curl, started by this test, against the real server.
   let other: ReturnType<typeof spawn> | undefined

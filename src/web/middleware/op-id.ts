@@ -180,12 +180,21 @@ function captureAnswer(res: Response, onEnd: (answer: LedgerOutcome) => void): v
 }
 
 /**
- * Routes whose answers carry secrets (the password vault): never kept in the applied-ops
- * ledger, which is a plain file kept for days, and never answered from it, which would skip
- * the route's own checks. Their writes are not journaled or forwarded either, so an op id
- * buys them nothing. tests/web/op-id-secret-routes.test.ts pins it.
+ * Routes whose answers carry secrets (the password vault, and an ask's wait token when an
+ * approval is asked): never kept in the applied-ops ledger, which is a plain file kept for days,
+ * and never answered from it, which would skip the route's own checks. Their writes are not
+ * journaled or forwarded either. A copy of a write that asked is answered by the approvals store
+ * itself, keyed by its op id (opIdOf; core/approvals/ask-again.ts). tests/web/op-id-secret-routes.test.ts pins it.
  */
-export const SECRET_ROUTE_RE = /^\/api\/v1\/vault(?:[/?]|$)/i;
+export const SECRET_ROUTE_RE = /^\/api\/v1\/(?:vault(?:[/?]|$)|approvals\/?(?:\?|$))/i;
+
+/** A write's op id, when it carries a well-formed one (a write route that keys its own copies by it reads it here). */
+export function opIdOf(req: Request): string | undefined {
+  if (!WRITE_METHODS.has(req.method)) return undefined;
+  const raw = req.headers[OP_ID_HEADER];
+  const id = typeof raw === 'string' ? raw.trim() : '';
+  return OP_ID_RE.test(id) ? id : undefined;
+}
 
 /** The op-id middleware. Mounted on `/api` after auth (an unauthenticated call never takes an id). */
 export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
