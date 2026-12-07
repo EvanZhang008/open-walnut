@@ -99,11 +99,13 @@ describe('the production process classes (real-world.ts classifyProcs, compareSn
       `- 500 6000 [daemon-worker, logged only] ${V}/daemon /home/u/.open-walnut/runtime/dist/lib/hybrid-search/embed-worker.js`,
       '+ 510 6001 [daemon-session, logged only] claude -p --resume x',
     ])
-    expect(compareSnapshots(snap(), snap())).toEqual({ lines: [], abort: [] })
+    expect(compareSnapshots(snap(), snap())).toEqual({ lines: [], abort: [], aborted: [] })
   })
   it('ABORTs on a new child of the daemon whose program is not under its version dir', () => {
     const d = compareSnapshots(snap(), snap(`520 6002 200,100 /usr/bin/bun service bun /tmp/other.js`))
     expect(d.abort).toEqual(['+ 520 6002 [service, ABORT] bun /tmp/other.js'])
+    // The same change as a record, for a judge's compact detail (mac-judge.ts describeChanged).
+    expect(d.aborted).toEqual([{ sign: '+', pid: 520, tick: '6002', program: '/usr/bin/bun', cls: 'service' }])
     // The same program under another version dir, or not under the daemon at all, is not the daemon's own worker either.
     expect(classifyProcs(parseSnapshot(snap(`530 6003 200,100 /home/u/.open-walnut/daemon/versions/zzz/daemon service x`))).get(530)).toBe('service')
     expect(classifyProcs(parseSnapshot(snap(`540 6004 400,1 ${V}/daemon service ${V}/daemon x`))).get(540)).toBe('service')
