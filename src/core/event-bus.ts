@@ -518,7 +518,7 @@ export class EventBus {
       try {
         log.bus.debug('event delivered', { name, subscriber: subscriber.name, traceId: event.traceId });
         // What the process grew while this handler's work ran (turn and task events only).
-        const mark = startHandlerMark(subscriber.name, name);
+        const mark = startHandlerMark(subscriber.name, name, event);
         const result = outside ? outside(() => subscriber.handler(event)) : subscriber.handler(event);
         // If handler returns a promise, catch async errors too
         if (result && typeof result.then === 'function') {

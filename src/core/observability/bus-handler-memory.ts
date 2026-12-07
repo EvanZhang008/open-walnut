@@ -37,7 +37,7 @@ const WARN_EVERY_MS = 60_000;
 const RING = 60;
 const RECENT_MS = 30_000;
 
-export interface HandlerGrowth { subscriber: string; event: string; at: number; ms: number; growMb: number; startMb: number }
+export interface HandlerGrowth { subscriber: string; event: string; at: number; ms: number; growMb: number; startMb: number; steps?: string }
 
 const ring: HandlerGrowth[] = [];
 const READ_REUSE_MS = 2;
@@ -53,22 +53,59 @@ let lastWarnAt = 0;
 let now = (): number => Date.now();
 
 /** A started measurement: null for an event that is not measured or a footprint that cannot be read. */
-export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number }
+export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; payload?: object }
 
-export function startHandlerMark(subscriber: string, event: string): HandlerMark | null {
+/** A step of a handler that grew this much (MB) is named on its row. */
+const STEP_KEEP_MB = 20;
+/** The marks of each emitted event object still running, by subscriber: what handlerStep finds. */
+const running = new WeakMap<object, Map<string, HandlerMark>>();
+
+/** `payload`: the event object handed to the subscriber, so its handler can name its steps (handlerStep). */
+export function startHandlerMark(subscriber: string, event: string, payload?: object): HandlerMark | null {
   if (!MEASURED_EVENTS.has(event)) return null;
   const startMb = footprintNow();
-  return startMb === null ? null : { subscriber, event, startedAt: now(), startMb };
+  if (startMb === null) return null;
+  const mark: HandlerMark = { subscriber, event, startedAt: now(), startMb, steps: [], lastMb: startMb, ...(payload ? { payload } : {}) };
+  if (payload) {
+    let byName = running.get(payload);
+    if (!byName) running.set(payload, (byName = new Map()));
+    byName.set(subscriber, mark);
+  }
+  return mark;
+}
+
+/**
+ * A handler of a measured event names the step it just finished: one that grew STEP_KEEP_MB or more
+ * shows on its row (`main-ai<session:result +233MB 645ms [phase+210]`). Cheap (one footprint read);
+ * a step of an event or subscriber that is not measured is nothing.
+ *
+ * 2026-12-07, the Mac: main-ai's turn-end handler grew 190 to 266 MB in under a second four times in
+ * a day, and its row could not say which of its dozen awaited steps did.
+ */
+export function handlerStep(payload: object, subscriber: string, label: string): void {
+  try {
+    const mark = running.get(payload)?.get(subscriber);
+    if (!mark) return;
+    const mb = footprintNow();
+    if (mb === null) return;
+    if (mb - mark.lastMb >= STEP_KEEP_MB) mark.steps.push(`${label}+${mb - mark.lastMb}`);
+    mark.lastMb = mb;
+  } catch { /* a measurement lost, nothing else */ }
 }
 
 export function endHandlerMark(mark: HandlerMark | null): void {
   if (!mark) return;
   // Never a throw into the bus's dispatch: it would read as the subscriber's failure.
   try {
+    if (mark.payload) running.get(mark.payload)?.delete(mark.subscriber);
     const endMb = footprintNow();
     if (endMb === null) return;
     const at = now();
-    const row: HandlerGrowth = { subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb };
+    if (mark.steps.length && endMb - mark.lastMb >= STEP_KEEP_MB) mark.steps.push(`rest+${endMb - mark.lastMb}`);
+    const row: HandlerGrowth = {
+      subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb,
+      ...(mark.steps.length ? { steps: mark.steps.join(' ') } : {}),
+    };
     // A slow handler that grew nothing (one that awaits a host) would push the rows that matter out.
     if (row.growMb < KEEP_MB && !(row.ms >= KEEP_MS && row.growMb >= SLOW_KEEP_MB)) return;
     ring.push(row);
@@ -86,7 +123,7 @@ export function recentHandlerGrowth(): HandlerGrowth[] {
   return ring.filter((r) => r.at >= since).sort((a, b) => b.growMb - a.growMb).slice(0, 8);
 }
 
-registerBurstContext('busHandlers', () => recentHandlerGrowth().map((r) => `${r.subscriber}<${r.event} +${r.growMb}MB ${r.ms}ms`));
+registerBurstContext('busHandlers', () => recentHandlerGrowth().map((r) => `${r.subscriber}<${r.event} +${r.growMb}MB ${r.ms}ms${r.steps ? ` [${r.steps}]` : ''}`));
 
 /** Tests only: a clock, an empty ring, and every footprint read fresh (no reuse). */
 export function _resetHandlerGrowthForTesting(clock?: () => number): void {

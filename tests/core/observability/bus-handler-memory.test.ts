@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { _setFootprintReaderForTesting } from '../../../src/core/observability/footprint.js'
 import {
-  MEASURED_EVENTS, _resetHandlerGrowthForTesting, recentHandlerGrowth,
+  MEASURED_EVENTS, _resetHandlerGrowthForTesting, handlerStep, recentHandlerGrowth,
 } from '../../../src/core/observability/bus-handler-memory.js'
 import { EventBus } from '../../../src/core/event-bus.js'
 
@@ -28,6 +28,34 @@ afterEach(() => {
 })
 
 describe('memory grown while a bus handler ran', () => {
+  // 2026-12-07, the Mac: main-ai's turn-end handler grew 190 to 266 MB in under a second four times
+  // in a day, and its row could not say which of its awaited steps grew.
+  it('a handler names the step that grew on its row, and two runs of it at once each keep their own', async () => {
+    const bus = new EventBus()
+    const releases: Array<() => void> = []
+    bus.subscribe('main-ai', async (event) => {
+      handlerStep(event, 'main-ai', 'broadcast')
+      await new Promise<void>((resolve) => releases.push(resolve))
+      handlerStep(event, 'main-ai', 'git-pull')
+      footprintMb += 210
+      handlerStep(event, 'main-ai', 'phase')
+      footprintMb += 30
+    }, { global: true })
+    bus.emit('session:result', { sessionId: 's1' }, ['*'])
+    bus.emit('session:result', { sessionId: 's2' }, ['*'])
+    // The first run grows 5 MB while it waits (a step too small to name).
+    footprintMb += 5
+    releases[0]()
+    await new Promise((r) => setTimeout(r, 0))
+    releases[1]()
+    await new Promise((r) => setTimeout(r, 0))
+    const rows = recentHandlerGrowth()
+    // The second run waited across the first one's growth: its wait shows it, its own steps as its own.
+    expect(rows.map((r) => [r.growMb, r.steps])).toEqual([[485, 'git-pull+245 phase+210 rest+30'], [245, 'phase+210 rest+30']])
+    // A step of a subscriber or event that is not being measured is nothing.
+    expect(() => handlerStep({}, 'main-ai', 'x')).not.toThrow()
+  })
+
   it('names an async handler of a turn event that grew, with its growth and time, and not a quiet one beside it', async () => {
     const bus = new EventBus()
     let release!: () => void

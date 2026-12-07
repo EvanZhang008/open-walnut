@@ -6089,6 +6089,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // A host's turn end this handler ran leaves no boot-reconcile mark (session-channel/turn-ends.ts).
   const { clearingTurnEndMarks } = await import('../core/session-channel/turn-ends.js')
   const { drawnBefore } = await import('../core/sessions/caught-up.js')
+  const { handlerStep } = await import('../core/observability/bus-handler-memory.js')
   bus.subscribe('main-ai', clearingTurnEndMarks(async (event) => {
     // A line a session read again after this server restarted (BusEvent.caughtUp): the chat already
     // has it, or reads it from the transcript; it is never streamed again (core/sessions/caught-up.ts).
@@ -6620,6 +6621,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // subagent:result instead). Without this guard, a triage subagent's session:result
       // would re-trigger triage dispatch, creating an infinite loop.
       if (event.source === 'subagent-runner') return
+      // Each awaited step names what it grew on this handler's bus row (bus-handler-memory.ts handlerStep).
+      const step = (label: string) => handlerStep(event, 'main-ai', label)
+      step('broadcast')
 
       // Git pull: fetch data pushed by remote hooks (best-effort). Only where git
       // sync writes the data dir (the Mac): a replica reads copies (boot-policy git-pull).
@@ -6692,6 +6696,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         } catch {}
       }
 
+      step('git-pull+usage')
       if (eventData<'session:result'>(event).interrupted) {
         // A Stop of a turn that was only a compaction was no work to stop: the task reads as it did
         // before it (a person's own; Walnut's idle one is quiet and moves nothing).
@@ -6733,6 +6738,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         record: await laneCheckRead(sessionId).catch(() => null),
       }) : null
       const turnKept = !!takenBy && TURN_RETRY_TRAITS[takenBy].keepsPhase
+      step('task-ref+turn-taken')
       if (isError) {
         if (takenBy) {
           log.session.info('session error card held: Walnut continues this turn', { sessionId, taskId, reason: takenBy })
@@ -6771,6 +6777,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         })
       }
 
+      step('errors+chat-note')
       const resultEvent = eventData<'session:result'>(event)
       const teamActive = resultEvent.teamActive === true || resultEvent.backgroundActive === true
       const detachedBgActive = resultEvent.detachedBgActive === true
