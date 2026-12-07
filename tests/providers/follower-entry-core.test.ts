@@ -135,6 +135,9 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     // A Follow up's thread goes on to the record (offline-host-core.ts checks its shape).
     await away.send(HOME, { sid: 'sid-a', text: 'and more', messageId: 'qm-2', threadId: 'th-0a1b2c3d4e5f', person: true })
     expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'and more', 'qm-2', { threadId: 'th-0a1b2c3d4e5f', person: true }])
+    // And the box of the card it was typed in (threads_box_input), checked where the record is written.
+    await away.send(HOME, { sid: 'sid-a', text: 'how deep?', messageId: 'qm-3', threadId: 'th-0a1b2c3d4e5f', person: true, threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' })
+    expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'how deep?', 'qm-3', { threadId: 'th-0a1b2c3d4e5f', person: true, threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' }])
     expect(await away.permission(HOME, { sid: 'sid-a', requestId: 'r1', allow: true })).toEqual({ ok: true, result: { status: 'resolved', requestId: 'r1', allow: true } })
     expect(r.calls.find((c) => c[0] === 'answerPermission')?.[3]).toBe('follower.permission')
   })

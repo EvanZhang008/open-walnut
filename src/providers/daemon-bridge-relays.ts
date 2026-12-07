@@ -14,6 +14,7 @@
  * carry the runtime's own names.
  */
 import type { createWalnutScope } from './walnut-scope-core.js'
+import { boxOfWire, boxWire } from '../core/org/box-ref.js'
 import type { BridgeLink } from './daemon-cloud-bridge.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
 
@@ -321,7 +322,7 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     // person's mark (only his words answer a decision); an older server ignores both fields.
     const request = {
       relayId, sessionId: targetSid, message, messageId, stopFence: cmd.stopFence ?? null,
-      ...(typeof cmd.threadId === 'string' ? { threadId: cmd.threadId } : {}),
+      ...(typeof cmd.threadId === 'string' ? { threadId: cmd.threadId, ...boxWire(boxOfWire(cmd)) } : {}),
       ...(cmd.person === true ? { person: true } : {}),
     }
     messageRelayPending.set(relayId, { ws, id, timer, target, request, hops: 0, home })

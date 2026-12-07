@@ -138,7 +138,7 @@ function bridgeRpc(id: number, cmd: string, params: Record<string, unknown> = {}
  *  message-request on the trusted ctl socket with the given result. */
 function answerNextMessageRequest(
   reply: (req: { relayId: number; sessionId: string; message: string; messageId: string }) => Record<string, unknown>,
-): Promise<{ relayId: number; sessionId: string; message: string; messageId: string; threadId?: unknown; hasThread: boolean }> {
+): Promise<{ relayId: number; sessionId: string; message: string; messageId: string; threadId?: unknown; hasThread: boolean; threadRe?: unknown; threadReAt?: unknown }> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { ctl.off('message', onMessage); reject(new Error('no message-request arrived')) }, 15_000)
     const onMessage = (data: Buffer) => {
@@ -154,6 +154,8 @@ function answerNextMessageRequest(
         messageId: msg.messageId as string,
         threadId: msg.threadId,
         hasThread: 'threadId' in msg,
+        threadRe: msg.threadRe,
+        threadReAt: msg.threadReAt,
       }
       ctl.send(JSON.stringify({ id: 91_000 + req.relayId, cmd: 'message-result', relayId: req.relayId, ...reply(req) }))
       resolve(req)
@@ -218,6 +220,17 @@ describe.skipIf(!BUN)('session.message over the cloud bridge (real standalone da
     const plain = answerNextMessageRequest(() => ({ result: { messageId: 'qm-mobile-e2e-th2' } }))
     await bridgeRpc(908, 'session.message', { sessionId: 'sid-msg-1', message: 'x', messageId: 'qm-mobile-e2e-th2', threadId: 42 })
     expect((await plain).hasThread).toBe(false)
+  })
+
+  it('relays the box of the card a Follow up was typed in, beside its thread (threads_box_input); never a box alone', async () => {
+    const boxed = answerNextMessageRequest(() => ({ result: { messageId: 'qm-mobile-e2e-bx1' } }))
+    await bridgeRpc(909, 'session.message', {
+      sessionId: 'sid-msg-1', message: 'how deep?', messageId: 'qm-mobile-e2e-bx1', threadId: 'th-0a1b2c3d4e5f', threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z',
+    })
+    expect(await boxed).toMatchObject({ threadId: 'th-0a1b2c3d4e5f', threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' })
+    const alone = answerNextMessageRequest(() => ({ result: { messageId: 'qm-mobile-e2e-bx2' } }))
+    await bridgeRpc(910, 'session.message', { sessionId: 'sid-msg-1', message: 'x', messageId: 'qm-mobile-e2e-bx2', threadRe: 'tm-0a1b2c3d4e5f' })
+    expect((await alone).threadRe).toBeUndefined()
   })
 
   it("carries the primary's failure back with its errorKind", async () => {

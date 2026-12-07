@@ -44,6 +44,7 @@ import crypto from 'node:crypto'
 import { escapeHintTags, splitHinted } from '../core/hints/hint-format.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import { voiceReplyBlock } from '../core/sessions/voice-reply.js'
+import { boxHopRefusal, boxWire, THREAD_BOX_CAP, type BoxRef } from '../core/org/box-ref.js'
 import type { ReplicaWrite, ReplicaWriteResult } from './dispatch.js'
 import { deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../core/phase.js'
 import { PIN_TIER_POLICY, type Task, type TaskPhase, type TaskStatus } from '../core/types.js'
@@ -258,7 +259,7 @@ export interface WritePort {
    * escaped as the Mac's queue escapes it; `framed`: text already in its sender's envelope
    * (a local call's, away-starts.ts) goes as it is.
    */
-  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean; threadId?: string; person?: boolean }): Promise<PortAnswer>
+  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean; threadId?: string; person?: boolean; threadBox?: BoxRef }): Promise<PortAnswer>
   /** A person's answer to that session's prompt: `follower.permission`. */
   permission(w: ReplicaWrite, sid: string, answer: Record<string, unknown>): Promise<PortAnswer>
   /** A paired device revoked while away: `device_revoke` (applied to this replica's device copy by the caller). */
@@ -439,10 +440,13 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       // The host delivers it as it is, so it is escaped here as the Mac's queue would
       // (core/hints/hint-format.ts); only the voice block a voice send composed stays.
       const body = opts?.framed || typed.startsWith('/') || splitHinted(typed, [voiceReplyBlock()]) ? typed : escapeHintTags(typed)
+      // A Follow up typed in one box goes only to a daemon that keeps its box on the record (org/box-ref.ts
+      // THREAD_BOX_CAP; not known yet counts as not): an older one would drop it, and the leader would read the whole card.
+      if (opts?.threadId && opts.threadBox && deps.capabilities?.()?.includes(THREAD_BOX_CAP) !== true) return refusalAnswer('host_updating', boxHopRefusal('This host'))
       // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
       await attachJudgeFirst(sid, 'write-port.send')
       // The person's words and the Follow up's thread ride the daemon's record of it, for the leader's Threads (an older daemon drops both).
-      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId } : {}), ...(opts?.person ? { person: true } : {}) })
+      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox) } : {}), ...(opts?.person ? { person: true } : {}) })
       if (r.kind === 'answered') return { answered: true }
       if (r.kind === 'refused') return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
       log('info', 'replica: a message went to a session on this host while the Mac is away', { sessionId: sid, messageId: r.reply.messageId, opId: w.opId })

@@ -13,11 +13,12 @@ import { createContext, useContext, useSyncExternalStore } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { afterPaint } from '@/utils/after-paint';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
-import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
+import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { patchLeaves, type LeaveHow } from './thread-left';
 import { noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
 import { noteAcked } from './ack-box';
+import { FollowUpRefused } from './thread-follow-up-send';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
@@ -27,6 +28,12 @@ export interface CardLeave {
   words: (how: Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>, words: string, send: () => Promise<WordsSent>) => Promise<boolean>;
   /** Acknowledge, Snooze (and every other patch of the card's own controls). */
   patch: (patch: OrgThreadPatch) => Promise<boolean>;
+  /**
+   * His words from one box's own field (threads_box_input): `send` first; once taken, the box is read
+   * as its Acknowledge reads it (`seen`: none when it drew no Acknowledge), with the same motion, and
+   * the card drawn as the server files it (state.heard with the box). Resolves whether it was taken.
+   */
+  boxWords: (box: HeardBox, words: string, send: () => Promise<boolean>) => Promise<boolean>;
   /** An answer settled later (a letter's, a Board choice's, the held ask's): it leaves now; settle it with the server's answer. */
   answer: (said?: string) => AnswerSettle;
   /** His last action here failed, while the card is back: which control, and why. */
@@ -72,6 +79,21 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       // One answer read alone, the card staying: that answer leaves the card with the close motion.
       else if (patch.ack_answers) noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
       return state.update(threadId, patch, card);
+    },
+    boxWords: async (box, words, send) => {
+      // A refusal that says why goes on to the box's "Not sent" line (thread-follow-up-send.ts FollowUpRefused).
+      const ok = await send().catch((e: unknown) => { if (e instanceof FollowUpRefused) throw e; return false; });
+      if (!ok) return false;
+      if (box.seen) {
+        // The same motion his Acknowledge of this box makes (patch above): the card's close when it was its last box, else that box's.
+        // His words, not his Acknowledge: the grey box carries no title (ack-box.ts).
+        const row = state.threads?.find((t) => t.id === threadId);
+        const how = patchLeaves({ ack_answers: [box.seen] }, row, state.threads ?? undefined);
+        if (how) { noteOwnLeave(threadId, motion); noteAcked(threadId, null, motion); }
+        else noteOwnEntryAcks(threadId, [box.seen.id], motion);
+      }
+      state.heard(threadId, undefined, words, box);
+      return true;
     },
     answer: (said) => {
       noteOwnLeave(threadId, motion);

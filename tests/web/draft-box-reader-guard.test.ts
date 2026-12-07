@@ -68,6 +68,8 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
     'pluginDraftKey(plugin.id)': { calls: 1, why: 'form' }, key: { calls: 1, why: 'claim' },
   },
   'components/tasks/TasksPageTable.tsx': { sentKey: { calls: 1, why: 'seed' } },
+  // carryCardDraft: the card's words move into a box's field only while that one holds none.
+  'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' } },
   'components/tasks/QuickTaskComposer.tsx': { QUICK_TASK_DRAFT: { calls: 1, why: 'form' } },
   'components/board/BoardReplyDock.tsx': { draftKey: { calls: 2, why: 'seed' }, baseKey: { calls: 1, why: 'seed' } },
   'pages/MainPage.tsx': { 'draftComposerKey(leftmostDraft.id)': { calls: 1, why: 'check' } },

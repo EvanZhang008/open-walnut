@@ -4178,7 +4178,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
-    const framed = event as unknown as { threadId?: unknown; person?: unknown }
+    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown }
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4226,7 +4226,7 @@ export class DaemonConnection {
   /** The decision for one valid relayed message (the caller holds its lock and answers errors). */
   private async enqueueRelayedMessage(
     relayId: number, sessionId: string, message: string, messageId: string, stopFence: string | null,
-    framed: { threadId?: unknown; person?: unknown } = {},
+    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown } = {},
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
     const fate = await (await mobileRelayLedger()).relayFate(messageId)
@@ -4280,17 +4280,20 @@ export class DaemonConnection {
           // His words on a thread holding a live decision answer it, as on the leader's route: judged before
           // anything is queued, delivered through the letter or the Board as this relay's own row, and his
           // plain words are then neither queued nor filed (org/follow-up-answer.ts; only with the person's mark).
-          const answered = framed.person === true && record.taskId
+          // Typed in one box of the card (threadRe): about that box's question, never a decision's answer.
+          const inBox = !!threadId && (await import('../core/org/box-ref.js')).boxOfWire(framed) !== undefined
+          const answered = framed.person === true && record.taskId && !inBox
             ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, messageId, stopFence, threadId) : null
           clock.mark('answer')
           if (answered) return answered
           // His words with pictures stay a follow-up there: the node is told why, in one block Walnut composes.
-          const left = framed.person === true && record.taskId && threadId
+          const left = framed.person === true && record.taskId && threadId && !inBox
             ? await (await import('../core/org/follow-up-answer.js')).picturesLeftDecision(record.taskId, threadId, message) : null
           const pictures = left ? await import('../core/hints/decision-pictures-note.js') : null
           const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
           const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
-            sentBy: 'person', upstreamBlocks: [voiceReplyBlock(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId } : {}), clock,
+            // With the thread the frame names, the box of its card it was typed in (org/box-ref.ts).
+            sentBy: 'person', upstreamBlocks: [voiceReplyBlock(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), clock,
           })
           clock.mark('hints')
           const { sendMessageToSession } = await import('../core/session-message-queue.js')

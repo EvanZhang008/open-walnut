@@ -88,10 +88,14 @@ describe('a summary stored with the raw tag at its head', () => {
 describe('both stores read through the clean', () => {
   const src = (f: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/core/org', f), 'utf8')
   it('the threads file (normalizeThread) and the Threads database (loadNode)', () => {
-    expect(src('threads-model.ts')).toMatch(/return withoutOpeningTagsIn\(next\);\n\}/)
+    // The clean is the last change but one: withLiveRe then drops a box id (`re`) naming nothing on the thread.
+    expect(src('threads-model.ts')).toMatch(/return withLiveRe\(withoutOpeningTagsIn\(next\)\);\n\}/)
     const db = src('threads-db.ts')
     const load = db.slice(db.indexOf('function loadNode'))
     expect(load.indexOf('withoutOpeningTagsIn(thread)')).toBeGreaterThan(load.indexOf('thread.messages = expandAnswerRefs('))
     expect(load.indexOf('withoutOpeningTagsIn(thread)')).toBeLessThan(load.indexOf('threads.push(thread)'))
+    // And the box ids (threads_box_input): the database reads them as the file does.
+    expect(load.indexOf('withLiveRe(thread)')).toBeGreaterThan(load.indexOf('withoutOpeningTagsIn(thread)'))
+    expect(load.indexOf('withLiveRe(thread)')).toBeLessThan(load.indexOf('threads.push(thread)'))
   })
 })

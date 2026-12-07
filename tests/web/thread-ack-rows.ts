@@ -141,6 +141,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
     'div.org-thread-entry-meta': card('a box\'s last line (none on a decision): when, its Acknowledge and its "..."'),
     'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
+    BoxField: card('a box\'s own Follow up field (threads_box_input): drawn with its box, never by an acknowledge; a greyed box keeps its room and hides it in place'),
     CardBoxMenu: card('a box\'s "...": by the chat beside and what splits out, never by an acknowledge (its menu is a portal, not a row)'),
     'org-thread-boxes': card('the stack: none only with no box at all, which his acknowledge never makes (the box he acknowledges goes behind Earlier)'),
     'org-thread-earlier-answers': card('the compact card\'s one line that opens it whole ("N earlier answers", or "Earlier · N" while Earlier holds an unread update; compactLineOf): changes or goes as the open boxes drop to one and his Acknowledge reads that update, in his answer\'s card'),

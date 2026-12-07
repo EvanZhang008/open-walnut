@@ -52,6 +52,10 @@ export interface SessionSendOptions {
   switchEngine?: { engine: string; model?: string; effort?: string };
   /** Sent from this thread's Follow up on an Org node's Threads: the message is filed under it. */
   threadId?: string;
+  /** With `threadId`: the box of its card he typed it in (threads_box_input; core/org/thread-box-follow-up.ts BoxRef). */
+  threadBox?: { re: string; at?: string };
+  /** The RPC refused it: its error's words (a box send says why on its "Not sent" line, thread-follow-up-send.ts). */
+  onRefused?: (reason: string) => void;
   /** The composer draft the words came from. Kept on the bubble: a Retry accepted after a failed
    *  send settles that draft (utils/drafts.ts settleRetriedDraft). Only its `dictation` (ids and box text) is sent. */
   draftOrigin?: DraftOrigin;
@@ -510,6 +514,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.hints ? { hints: opts.hints } : {}),
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
         ...(opts?.threadId ? { threadId: opts.threadId } : {}),
+        ...(opts?.threadId && opts.threadBox ? { threadRe: opts.threadBox.re, ...(opts.threadBox.at !== undefined ? { threadReAt: opts.threadBox.at } : {}) } : {}),
         ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.
@@ -552,6 +557,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       setOptimisticMsgs((prev) => prev.map((m) =>
         m.queueId === tempId ? { ...m, status: 'failed' as const, failedError: err.message, ...(waits ? { waitsForConnection: true } : {}) } : m
       ));
+      if (!waits) opts?.onRefused?.(err.message);
       return false;
     }
   }, [touch, autoResend]);

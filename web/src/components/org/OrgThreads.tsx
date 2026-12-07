@@ -95,7 +95,8 @@ import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords } from './thread-card-text';
 import { AskedIn, DecisionChoices, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
-import { cardAckKept } from './thread-card-boxes-model';
+import { cardAckKept, inputBoxes } from './thread-card-boxes-model';
+import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown } from '@open-walnut/thread-groups';
@@ -285,6 +286,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch; never beside a box's, never "all" or a count.
   const footAck = cardAckKept(boxed, boxes);
+  // Each live box its own Follow up field (threads_box_input): then the card draws none of its own.
+  // By the thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
+  const boxFields = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !letter && !!onFollowUp && inputBoxes(boxes).length > 0;
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The words its session writes for it now (threads_card_stream, card-stream.ts), until the stored card holds them.
   const liveNow = useLiveFor(t);
@@ -392,7 +396,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && youAsked && <ThreadYouAsked ask={youAsked} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
         // Its follow-ups as boxes (boxes above).
-        <ThreadCardBoxes t={t} boxes={boxes} name={name} now={now} state={state} leave={leave} tasks={tasks} choices={<DecisionChoices t={t} onFollowUp={onFollowUp} state={state} />} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(compact ? { compact } : {})} {...(boxLive ? { live: boxLive } : {})} />
+        <ThreadCardBoxes t={t} boxes={boxes} name={name} now={now} state={state} leave={leave} tasks={tasks} choices={<DecisionChoices t={t} onFollowUp={onFollowUp} state={state} />} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(compact ? { compact } : {})} {...(boxLive ? { live: boxLive } : {})} {...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {})} />
       ) : replyCard && (drawn || (desc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries, or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
@@ -475,7 +479,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
             {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
-            {onFollowUp && !letter ? (
+            {onFollowUp && !letter && !boxFields ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
             ) : null}
             {/* Boxed: the box's own Acknowledge, after the box and before Snooze (CardBoxFootAck). */}

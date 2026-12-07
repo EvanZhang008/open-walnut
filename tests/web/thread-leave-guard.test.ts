@@ -11,7 +11,7 @@
  *    (OrgThreadsState, useOrgThreads): what it writes cannot be read here, so it goes through
  *    `leave.patch` too; and a direct `patchOrgThread(...)` outside the API module and the store;
  *  - his words sent on a card (`onFollowUp(t.id, ...)`, `replyOnOrgThread(...)`): each inside the
- *    `send` of a `leave.words(...)`;
+ *    `send` of a `leave.words(...)`, or of a `leave.boxWords(...)` from one box's own field;
  *  - an answer a card holds (a letter's, a Board choice's, the task's held ask): the letter and choice
  *    answers get the card's `leave`, and a held ask's AskCard settles through `leave.answer(...)`.
  * A new site outside the path fails with its file and line; LEAVE_SITES lists where the path is used,
@@ -28,7 +28,7 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/PoppedThreadCard.tsx': { n: 4, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box) and its Snooze' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
-  'web/src/components/org/thread-card-boxes.tsx': { n: 1, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays' },
+  'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and one box\'s own Follow up field (threads_box_input, leave.boxWords): that box read as its Acknowledge reads it' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }
 /** The path itself and the store under it. */
@@ -113,7 +113,8 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
     const bad: string[] = []
     for (const f of FILES) {
       const code = codeOf(f)
-      const inside = calls(code, /\bleave\.words\s*\(/g)
+      // A box's own field (threads_box_input) sends through leave.boxWords: the same path, its box read as its Acknowledge reads it.
+      const inside = calls(code, /\bleave\.(?:words|boxWords)\s*\(/g)
       for (const c of calls(code, /\b(onFollowUp|replyOnOrgThread)\s*\(/g)) {
         if (c.name === 'onFollowUp' && !/^\s*t\.id\b/.test(c.args)) continue
         if (!inside.some((w) => c.from > w.from && c.from < w.to)) bad.push(`${f}:${lineAt(code, c.from)} ${c.name}(`)
@@ -136,7 +137,7 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
   it('the controls on the path are the listed ones', () => {
     const found = new Map<string, number>()
     for (const f of FILES) {
-      const n = calls(codeOf(f), /\bleave\.(words|patch|answer)\s*\(/g).length + (codeOf(f).match(/\bleave\?\.answer\(/g)?.length ?? 0)
+      const n = calls(codeOf(f), /\bleave\.(words|boxWords|patch|answer)\s*\(/g).length + (codeOf(f).match(/\bleave\?\.answer\(/g)?.length ?? 0)
       if (n) found.set(f, n)
     }
     expect(Object.fromEntries(found), 'a control joined or left the path: update LEAVE_SITES with why').toEqual(Object.fromEntries(Object.entries(LEAVE_SITES).map(([f, { n }]) => [f, n])))

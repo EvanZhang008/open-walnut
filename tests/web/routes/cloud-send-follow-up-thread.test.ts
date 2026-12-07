@@ -20,6 +20,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-cloud-follow-up-thread', { CLOUD_MODE: true }))
 
 const bridgeRequestMock = vi.fn()
+/** What the host's daemon said in its bridge hello (bridge-registry.ts bridgeHasCapability). */
+const bridgeCaps = vi.hoisted(() => ({ has: new Set(['send-dedupe-v1', 'thread-box-v1']) }))
 class BridgeOfflineError extends Error {
   constructor(hostAlias: string) { super(`No live bridge for host: ${hostAlias}`) }
 }
@@ -27,6 +29,7 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   bridgeRequest: bridgeRequestMock,
   BridgeOfflineError,
   bridgeForHost: () => ({ connected: true }),
+  bridgeHasCapability: (_host: string, cap: string) => bridgeCaps.has.has(cap),
   bridgeHosts: () => [],
   bridgeAttachSession: async () => {},
   bridgeDetachSession: () => {},
@@ -121,6 +124,7 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   bridgeRequestMock.mockReset()
+  bridgeCaps.has = new Set(['send-dedupe-v1', 'thread-box-v1'])
   gate.fate = null
   await leaderDrains(APPLIED_V2_KINDS)
 })
@@ -311,5 +315,63 @@ describe('a send delivered without the leader is journaled for its Threads', () 
     await leaderDrains(null)
     expect((await post({ text: 'for a new leader', messageId: 'qm-mobile-fut000000027' })).status).toBe(202)
     expect(journaled()).toEqual([])
+  })
+})
+
+// threads_box_input (review of 6f9f32b109, S1b): a Follow up typed in one box of a card carries that
+// box (threadRe, threadReAt: core/org/box-ref.ts) on every way to the leader, so the leader files it
+// with its box and it never reads more than that box.
+describe('the box of the card it was typed in rides with the thread', () => {
+  const BOX = { threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' }
+  it('relayed at once: the frame names the box', async () => {
+    leaderTakes()
+    expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000001', threadId: THREAD, ...BOX })).status).toBe(202)
+    expect(frames()).toEqual([expect.objectContaining({ threadId: THREAD, ...BOX })])
+  })
+  it('no thread, no box: a box alone is never carried; a box that is no box id is dropped', async () => {
+    leaderTakes()
+    await post({ text: 'plain', messageId: 'qm-mobile-fub000000002', ...BOX })
+    await post({ text: 'odd box', messageId: 'qm-mobile-fub000000003', threadId: THREAD, threadRe: 'th-0a1b2c3d4e5f' })
+    expect(frames().map((f) => 'threadRe' in f)).toEqual([false, false])
+  })
+  it('held: banked with its box, and the sweep\'s relay names it', async () => {
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000010', threadId: THREAD, ...BOX })).status).toBe(202)
+    expect((await listBankedSends())[0]).toMatchObject({ threadId: THREAD, ...BOX })
+    leaderTakes()
+    bridgeRequestMock.mockClear()
+    await flushSendQueue()
+    expect(frames()).toEqual([expect.objectContaining({ threadId: THREAD, ...BOX })])
+  })
+  // An older daemon on the way would drop the box, and the leader would read the whole card: it is never handed one.
+  it('a host whose daemon does not say thread-box-v1: the box send is refused as not sent, no frame goes; a send naming no box still goes', async () => {
+    leaderTakes()
+    bridgeCaps.has.delete('thread-box-v1')
+    const res = await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000030', threadId: THREAD, ...BOX })
+    expect(res.status).toBe(409)
+    expect(JSON.stringify(res.body)).toContain('host_updating')
+    expect(JSON.stringify(res.body)).toContain('Not sent')
+    expect(frames()).toEqual([])
+    expect(await listBankedSends()).toEqual([])
+    expect((await post({ text: 'and the basil?', messageId: 'qm-mobile-fub000000031', threadId: THREAD })).status).toBe(202)
+    expect(frames()).toEqual([expect.objectContaining({ threadId: THREAD })])
+    expect('threadRe' in frames()[0]!).toBe(false)
+  })
+  it('held, then its host is back on a daemon that does not say thread-box-v1: the sweep settles it as not sent, never relays it', async () => {
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000040', threadId: THREAD, ...BOX })).status).toBe(202)
+    leaderTakes()
+    bridgeRequestMock.mockClear()
+    bridgeCaps.has.delete('thread-box-v1')
+    await flushSendQueue()
+    expect(frames()).toEqual([])
+    expect(await listBankedSends()).toEqual([])
+    const outcome = await readSendOutcome(SID, 'qm-mobile-fub000000040')
+    expect(['not-sent', 'unknown']).toContain(outcome?.state)
+  })
+  it('delivered directly: the record for the leader names the box', async () => {
+    hostWithoutLeader()
+    expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000020', threadId: THREAD, ...BOX })).status).toBe(202)
+    expect(journaled()[0]).toMatchObject({ threadId: THREAD, ...BOX, how: 'direct' })
   })
 })

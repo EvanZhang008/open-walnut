@@ -108,6 +108,15 @@ describe('deliverHuman', () => {
     expect('threadId' in recs[1]).toBe(false)
   })
 
+  it('with the thread, the box of the card his Follow up was typed in (threads_box_input); never a box alone', async () => {
+    const h = harness()
+    await h.host.deliverHuman(HOME, LIVE, 'how deep?', 'qm-alone-bx1', { threadId: 'th-0a1b2c3d4e5f', person: true, threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' })
+    await h.host.deliverHuman(HOME, LIVE, 'plain', 'qm-alone-bx2', { person: true, threadRe: 'tm-0a1b2c3d4e5f' })
+    const recs = h.host.drain(HOME).records
+    expect(recs[0]).toMatchObject({ threadId: 'th-0a1b2c3d4e5f', threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' })
+    expect('threadRe' in recs[1]).toBe(false)
+  })
+
   it('a send its server did not judge the person\'s (an agent, an older server) is delivered and keeps no words', async () => {
     const h = harness()
     expect(await h.host.deliverHuman(HOME, LIVE, 'an agent wrote this', 'qm-alone-ag1', { threadId: 'th-0a1b2c3d4e5f' })).toMatchObject({ ok: true })

@@ -233,6 +233,7 @@ SOURCES=(
   src/core/sessions/user-text-projection.ts
   src/core/hints/hint-format.ts
   src/core/org/message-about.ts
+  src/core/org/box-ref.ts
   src/core/sessions/cli-error-reply.ts
   src/core/sessions/prompt-cache.ts
   src/core/sessions/side-thread-digest.ts

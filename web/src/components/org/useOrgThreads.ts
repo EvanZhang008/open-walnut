@@ -14,7 +14,8 @@ import { threadCounts } from '@open-walnut/thread-groups';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import { log } from '@/utils/log';
 import { afterPaint } from '@/utils/after-paint';
-import { LEFT_HOLD_MS, answersReadOn, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
+import { LEFT_HOLD_MS, answersReadOn, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type AckSeen, type LeaveHow, type LeftMark } from './thread-left';
+import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
 import { leftByHimAt } from './leave-motion-parts';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
@@ -35,7 +36,7 @@ export interface OrgThreadsState {
    * server answered with the record, and a read already out is dropped (2026-11-20, the user: a
    * card he replied on stayed in Needs you; on his data a read takes seconds).
    */
-  heard: (threadId: string, saved?: OrgThread, words?: string) => void;
+  heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox) => void;
   /**
    * He acted on a thread's card (experiment threads_leave_at_once, thread-left.ts): it is drawn out of
    * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
@@ -61,16 +62,25 @@ export interface LeftFailure { how: LeaveHow; why: string }
 /** The outcome of a write he started with `leave`: taken (with the thread's record when the server answered with it), or not. */
 export type LeaveSettle = (ok: boolean, saved?: OrgThread, why?: string) => void;
 
+/** The box of the card his words were typed in (threads_box_input): its ack id, and what its Acknowledge reads (none: it draws none). */
+export interface HeardBox { re: string; seen: AckSeen | null }
+
 /**
  * A thread he just wrote on, as the server files it: working (the node's move), its held ask
- * answered, his words on it until the next read brings the filed message. Pure.
+ * answered, his words on it until the next read brings the filed message. Typed in one box (`box`):
+ * that box read and the node's turn only once no unread box is left, the server's own rule
+ * (core/org/thread-box-follow-up.ts boxFollowUpOn; `shared`: the node's answers shared between
+ * threads). Pure.
  */
-export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString()): OrgThread {
+export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set()): OrgThread {
   if (t.closed) return saved ? withRecord(t, saved) : t;
   const { heldAsk: _h, ...rest } = t;
+  // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
+  const local = { id: `local-${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
-    : words?.trim() ? { ...rest, messages: [...rest.messages, { id: `local-${at}`, at, text: words, via: 'follow-up' as const }] } : rest;
+    : words?.trim() ? { ...rest, messages: [...rest.messages, local] } : rest;
+  if (box) return saved ? merged : boxFollowUpOn(merged, box.seen, at, shared);
   return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
 }
 
@@ -538,12 +548,13 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, load]);
 
-  const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string): void => {
+  const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox): void => {
     if (!taskId) return;
     const node = nodeOf(taskId);
     // A read out now started before his reply was filed: its answer must not draw the card back.
     node.seq++;
-    if (node.read) node.read = node.read.map((t) => (t.id === threadId ? heardOn(t, saved, words) : t));
+    const shared = box && node.read ? sharedAnswers(node.read) : undefined;
+    if (node.read) node.read = node.read.map((t) => (t.id === threadId ? heardOn(t, saved, words, undefined, box, shared) : t));
     redraw(taskId);
     void load('write');
   }, [taskId, load]);

@@ -24,6 +24,7 @@ import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
+import { boxRefOf } from '../../core/org/box-ref.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
 
@@ -62,6 +63,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // (the companion's bank and relay, a direct delivery: core/org/thread-follow-up-intent.ts).
     // Anything else is ignored, never refused.
     const namedThread = followUpThreadOf(req.body?.threadId)
+    const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt) : undefined
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
     // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the
     // phone can never leave it both sent and saved (core/sessions/saved-messages.ts).
@@ -175,7 +177,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       }
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
-      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req) })
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}) })
       return
     }
 
@@ -226,7 +228,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // The 202 is an ordinary accepted send to an older app: its thread Follow up keeps no chat bubble.
     const answer = record.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
-        taskId: record.taskId, text, person: routeIsPerson(req), ...(namedThread ? { threadId: namedThread } : {}),
+        taskId: record.taskId, text, person: routeIsPerson(req), ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { inBox: true } : {}),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(clientMessageId ? { clientId: clientMessageId } : {}),
       })
       : null
@@ -248,8 +250,10 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       sentBy: routeIsPerson(req) ? 'person' : 'agent', ...(voice ? { requested: { 'voice-reply': {} } } : {}),
       // A retry reuses its qm- id: an Org node's Threads file it once (core/org/thread-capture.ts).
       ...(clientMessageId ? { threadKey: clientMessageId } : {}),
-      // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId).
+      // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId),
+      // and the box of its card it was typed in (`threadRe`, `threadReAt`: threads_box_input, additive).
       ...(namedThread ? { threadId: namedThread } : {}),
+      ...(namedBox ? { threadBox: namedBox } : {}),
       clock: steps,
     })
     steps.mark('hints')

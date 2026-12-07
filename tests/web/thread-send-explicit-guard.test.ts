@@ -28,6 +28,7 @@ const THREAD_SENDS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/PoppedThreadCard.tsx': { n: 1, why: 'his reply in the card of a task below' },
   'web/src/components/sessions/SessionThreadsPane.tsx': { n: 1, why: 'a card\'s Follow up box in the Threads pane beside the chat' },
   'web/src/components/sessions/ThreadsOnlyView.tsx': { n: 1, why: 'a card\'s own Follow up box in Threads only (never the bottom box)' },
+  'web/src/components/org/thread-follow-up-send.ts': { n: 1, why: 'threadFollowUp: the one sender every thread card Follow up box goes through (the card\'s field and each box\'s), on the thread of that card' },
   'web/src/hooks/useSessionSend.ts': { n: 1, why: 'Retry of a failed send names the thread its first try named' },
   'ios-native/Walnut/Views/Org/OrgThreadsView.swift': { n: 2, why: 'a thread card\'s Follow up box and its option buttons' },
   'ios-native/Walnut/Views/Org/OrgThreadsStore.swift': { n: 2, why: 'the store behind those two: it announces the Follow up, then sends it' },
@@ -73,7 +74,7 @@ function calls(code: string, re: RegExp): Array<{ name: string; args: string; li
 
 const SEND = /\b(\w*[sS]end\w*)\s*\(/g
 /** Functions whose whole job is a reply on a thread, whatever their arguments are called. */
-const THREAD_REPLY = /\b(replyOnOrgThread|sendThreadFollowUp|announceThreadFollowUp|followUp)\s*\(/g
+const THREAD_REPLY = /\b(replyOnOrgThread|sendThreadFollowUp|announceThreadFollowUp|followUp|threadFollowUp)\s*\(/g
 const ANSWER_HEAD = /(Answer to \\")|(Answer to ")|\b(answerMessage|askAnswerText|sessionMessage)\s*\(/g
 
 function scan(): { sends: Map<string, string[]>; answers: Map<string, string[]> } {

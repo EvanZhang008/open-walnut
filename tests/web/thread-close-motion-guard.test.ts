@@ -254,16 +254,17 @@ describe('every surface that draws thread cards runs the shared close motion', (
     const code = codeOf('web/src/components/org/useLeaveCard.ts')
     // With its own switch, so the switch off writes nothing (tests/web/leave-motion-costs.test.ts).
     expect(code).toMatch(/const motion = useExperimental\('threads_close_motion'\)/)
-    expect(code.match(/noteOwnLeave\(threadId, motion\)/g)?.length).toBe(3)
-    expect(code.match(/noteOwnLeave\(/g)?.length).toBe(3)
+    // words, patch, answer, and a box's own Follow up (boxWords: the close when it read the card's last box).
+    expect(code.match(/noteOwnLeave\(threadId, motion\)/g)?.length).toBe(4)
+    expect(code.match(/noteOwnLeave\(/g)?.length).toBe(4)
     // The card's row and the node's rows go with the patch: answers read leave only when they take the
     // card from where it is drawn (thread-left.ts patchLeaves, answersTakeCard).
     expect(code).toMatch(/const row = state\.threads\?\.find\(\(t\) => t\.id === threadId\);\s*const how = patchLeaves\(patch, row, state\.threads \?\? undefined\);\s*if \(how\) \{\s*noteOwnLeave\(threadId, motion\);/)
     // Each own leave says whether it was his Acknowledge, for its grey box's label (ack-box.ts): only
     // an Acknowledge carries the card's title; a drop, a snooze and his words carry none.
-    expect(code.match(/noteAcked\(threadId, /g)?.length).toBe(3)
+    expect(code.match(/noteAcked\(threadId, /g)?.length).toBe(4)
     expect(code).toContain("noteAcked(threadId, how === 'ack' && patch.close !== 'dropped' ? row?.title ?? '' : null, motion);")
-    expect(code.match(/noteAcked\(threadId, null, motion\)/g)?.length).toBe(2)
+    expect(code.match(/noteAcked\(threadId, null, motion\)/g)?.length).toBe(3)
   })
 
   // 2026-12-04, the user: one answer acknowledged inside a card turns grey for a while too, like a card.
@@ -271,7 +272,12 @@ describe('every surface that draws thread cards runs the shared close motion', (
     const { ENTRY_ROWS } = await import('../../web/src/components/org/leave-motion-parts')
     expect(ENTRY_ROWS).toBe('[data-entry][data-ack-id]')
     // Found from the source: a control that reads one answer alone sends an ack_answers list written out.
-    const files = FILES.filter((f) => /ack_answers:\s*\[/.test(codeOf(f)))
+    // A box's own Follow up reads that box as its Acknowledge would: these hooks predict which motion
+    // it plays (patchLeaves) and draw no row of their own; the box's rows are thread-card-boxes.tsx's.
+    const PREDICT_ONLY = ['web/src/components/org/useAckStay.tsx', 'web/src/components/org/useLeaveCard.ts']
+    for (const f of PREDICT_ONLY) expect(threadElements(codeOf(f)), f).toEqual([])
+    const files = FILES.filter((f) => /ack_answers:\s*\[/.test(codeOf(f)) && !PREDICT_ONLY.includes(f))
+    expect(FILES.filter((f) => PREDICT_ONLY.includes(f) && /ack_answers:\s*\[/.test(codeOf(f)))).toEqual(PREDICT_ONLY)
     expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-card-boxes.tsx', 'web/src/components/org/thread-reply-entries.tsx'])
     for (const f of files) {
       const rows = threadElements(codeOf(f)).filter((e) => /^org-thread-entry(-holding)?$/.test(e.testid))

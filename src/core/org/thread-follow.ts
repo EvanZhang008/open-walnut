@@ -282,6 +282,8 @@ export async function deliverMovedFollowUp(input: {
   fileOnly?: boolean; at?: string;
   /** With `fileOnly`: filed after the fact (threads-model.ts FileMessageInput.filedLate), its caller says. */
   filedLate?: boolean;
+  /** The box of his card it was typed in (threads_box_input): it never reads more than that box there (reads-nothing.ts typedInBox). */
+  box?: import('./thread-box-follow-up.js').BoxRef;
 }): Promise<void> {
   const store = await import('./threads-store.js');
   const fileOnly = async (): Promise<void> => {
@@ -289,7 +291,7 @@ export async function deliverMovedFollowUp(input: {
     const { userWordsOf } = await import('./thread-capture.js');
     const words = userWordsOf(input.message, { inChat: true });
     // A filing only (its words reached a session already): not live from his card (threads-model.ts ThreadMessage.notLive).
-    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString(), ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}) });
+    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString(), ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}), ...(input.box ? { re: input.box.re } : {}) });
   };
   if (input.fileOnly) {
     await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));
@@ -305,7 +307,7 @@ export async function deliverMovedFollowUp(input: {
     const { prepareHintedSend } = await import('../hints/hint-send.js');
     const { sendMessageToSession } = await import('../session-message-queue.js');
     // Already filed (under `key`): the holder's own capture finds it filed and only says so.
-    const prepared = await prepareHintedSend(s.claudeSessionId, s, input.message, { sentBy: 'person', threadId: input.threadId, threadKey: input.key, clock });
+    const prepared = await prepareHintedSend(s.claudeSessionId, s, input.message, { sentBy: 'person', threadId: input.threadId, threadKey: input.key, clock, ...(input.box ? { threadBox: input.box } : {}) });
     clock.mark('hints');
     // Under its key, the id it was filed under, so the row is that message (org/reply-queued.ts),
     // unless the key is a queue row's id already (a chat send's, hint-send.ts rowId: that row went to

@@ -35,6 +35,7 @@ import { askThreadOf, heldAskThreadOf, type HeldAskThread } from '@open-walnut/u
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import type { ImageAttachment } from '@/api/chat';
+import { threadFollowUp, type ThreadBox } from './thread-follow-up-send';
 import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
 import { markAskAnswered } from '@/components/actions/ask-pages';
 import { AgentText } from '@/components/common/AgentText';
@@ -135,9 +136,9 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
     const settle = answered(task.id);
     return (failure) => { if (failure) unmark(); settle(failure); };
   };
-  const followUp = sessionId ? async (threadId: string, text: string, images?: ImageAttachment[]): Promise<boolean> => {
+  const followUp = sessionId ? async (threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox): Promise<boolean> => {
     const settle = answered(task.id);
-    const ok = await send(sessionId, text, images, { threadId }).catch(() => false);
+    const ok = await threadFollowUp(send, sessionId)(threadId, text, images, box).catch(() => false);
     settle(ok ? undefined : { message: 'Not sent. Try again.' });
     return ok;
   } : null;

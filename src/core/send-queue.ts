@@ -76,6 +76,7 @@ import { withFileLock } from '../utils/file-lock.js';
 import { CLOUD_MODE, SEND_QUEUE_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
+import { boxOfWire, boxWire } from './org/box-ref.js';
 import { readSendOutcome, unknownFateMessage } from './send-outcomes.js';
 import { removeHeldImages, storeHeldImages, withImagePaths, type SessionImage } from './sessions/cloud-images.js';
 
@@ -136,6 +137,9 @@ export interface QueuedSessionSend {
    * older builds lack it: the leader then files by the phone's announce or its own pick.
    */
   threadId?: string;
+  /** With it, the box of its card it was typed in (org/box-ref.ts): the sweep's relay and a direct delivery's record carry it. */
+  threadRe?: string;
+  threadReAt?: string;
   /**
    * The route judged the words the person's own (core/sessions/send-sent-by.ts routeIsPerson): only
    * then does a direct delivery of the row save them for the leader's Threads. Rows from older
@@ -155,6 +159,8 @@ export interface BankOptions {
   /** Pictures the host does not have yet: kept with the row until the drain saves them. */
   images?: SessionImage[];
   threadId?: string;
+  threadRe?: string;
+  threadReAt?: string;
   person?: true;
 }
 
@@ -229,7 +235,7 @@ export async function enqueueSessionSend(
     ...(opts.macLinkDown ? { macLinkDown: true } : {}),
     ...(behindMac ? { behindMac: true } : {}),
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
-    ...(opts.threadId ? { threadId: opts.threadId } : {}),
+    ...(opts.threadId ? { threadId: opts.threadId, ...boxWire(boxOfWire(opts)) } : {}),
     ...(opts.person === true ? { person: true as const } : {}),
   };
   try {

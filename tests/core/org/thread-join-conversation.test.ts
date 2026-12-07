@@ -95,7 +95,8 @@ describe('every Follow up box names its thread', () => {
   /** Each surface's Follow up composer and the line that shows the thread's title in it. */
   const SURFACES: Record<string, RegExp> = {
     // Web and the Mac app (one SPA): the box sits on its own card, under the thread's title, and is named for it.
-    'web/src/components/org/thread-card-answer.tsx': /aria-label=\{`Follow up on \\u201c\$\{title\}\\u201d`\}/,
+    // A box's own field (threads_box_input) is named for the question of its box, inside that card.
+    'web/src/components/org/thread-card-answer.tsx': /const named = box \? \(box\.name \? `Follow up on \\u201c\$\{box\.name\}\\u201d` : 'Follow up on this question'\) : `Follow up on \\u201c\$\{title\}\\u201d`;[\s\S]{0,300}aria-label=\{named\}/,
     // The phone: the box on the card, named for the card's own thread.
     'ios-native/Walnut/Views/Org/OrgThreadsView.swift': /fieldLabel: "Follow up on \\u\{201C\}\\\(t\.title\)\\u\{201D\}"/,
   }

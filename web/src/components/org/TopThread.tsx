@@ -24,7 +24,7 @@ import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useS
 import type { Task } from '@open-walnut/core';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { sharedAnswers, threadCountLabel } from '@open-walnut/thread-view';
-import type { ImageAttachment } from '@/api/chat';
+import { threadFollowUp } from './thread-follow-up-send';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { ThreadItem } from './OrgThreads';
@@ -184,7 +184,7 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
   const elsewhere = decisionsElsewhere(list, i, decisions);
   // Each click goes on to the next one after the thread on show, then round to the first.
   const nextDecision = elsewhere.find((k) => k > i) ?? elsewhere[0];
-  const followUp = (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId });
+  const followUp = threadFollowUp(send, sessionId);
   if (hidden) {
     const asking = hiddenAsk(list, decisions);
     return (

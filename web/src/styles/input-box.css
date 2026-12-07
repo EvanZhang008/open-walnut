@@ -43,9 +43,10 @@
   --input-unread-edge: rgba(255, 59, 48, 0.6);  /* an unread reply: the red edge and its fill */
   --input-unread-fill: rgba(255, 59, 48, 0.05);
 }
-:root[data-theme='dark'] { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); }
+/* Dark: --fg-notice reads 3.9:1 on the fill over a card; halfway to --fg-secondary 5.8:1 (4.7:1 over the lighter page card). */
+:root[data-theme='dark'] { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); --input-placeholder: color-mix(in srgb, var(--fg-secondary) 50%, var(--fg-muted)); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); }
+  :root:not([data-theme]) { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); --input-placeholder: color-mix(in srgb, var(--fg-secondary) 50%, var(--fg-muted)); }
 }
 /* A phone: each key is a finger's 44 px, and one line holds a key and the box's two 1 px edges.
    The width query decides it (`.app-shell-navigation` is on every app shell), so a desktop window

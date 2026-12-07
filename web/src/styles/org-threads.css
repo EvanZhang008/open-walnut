@@ -188,6 +188,14 @@
 .org-thread-closed { font-size: var(--font-size-sm); color: var(--fg-muted); margin-right: auto; }
 .org-thread-follow { display: flex; flex-direction: column; gap: 4px; }
 .org-thread-error { margin: 0 auto 0 0; font-size: var(--font-size-sm); color: var(--error); }
+/* A Follow up's "Not sent" line: small red words, so in the light theme the error red a quarter of the
+   way to the text colour (5.3:1 on white, 4.9:1 on the grey ground; --error reads 3.55:1), as the
+   danger key's words are made (buttons.css --btn-danger-text). Its own token, for this line only:
+   --error, on every dot and badge, stays as it is. Dark: --error itself (5.9:1 on the card). */
+.org-thread-follow { --org-follow-error: color-mix(in srgb, var(--error) 75%, var(--fg)); }
+:root[data-theme='dark'] .org-thread-follow { --org-follow-error: var(--error); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .org-thread-follow { --org-follow-error: var(--error); } }
+.org-thread-follow .org-thread-error { color: var(--org-follow-error); }
 .org-threads-closed-toggle { align-self: flex-start; }
 
 /* Threads in their groups (experiment brief_off, components/org/OrgThreadsByState.tsx): a heading

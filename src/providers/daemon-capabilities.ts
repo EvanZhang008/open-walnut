@@ -1289,6 +1289,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // run (at most 90 s and within its own time) instead of coming back `needs_leader`. Optional:
   // without it the server sends nothing, and a daemon that is never told answers as before.
   'leader-stop-notice-v1',
+  // 'thread-box-v1' (core/org/box-ref.ts THREAD_BOX_CAP): a Follow up's box (threadRe, threadReAt) rides
+  // on beside its thread, in the companion's session.message relay (daemon-bridge-relays.ts) and in
+  // `follower.send` (follower-entry-core.ts). Optional: a hop without it is never handed a box send
+  // (it would drop the box and the leader would read the whole card); the send is refused as not sent.
+  'thread-box-v1',
 ] as const
 
 export type DaemonCapability = typeof REQUIRED_DAEMON_CAPABILITIES[number]

@@ -217,9 +217,9 @@ const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
   'src/web/routes/session-chat.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,/ },
   // The companion's relay: judged before anything is queued, only with the frame's person mark; the
   // answer is delivered as the relay's own row (its id, its fate and stop fence: sessions/relayed-row.ts).
-  'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId\s*\?\s*await this\.answerRelayedFollowUp\([\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*relayed: \{ messageId, sessionId, stopFence \}/ },
+  'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId && !inBox\s*\?\s*await this\.answerRelayedFollowUp\([\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*relayed: \{ messageId, sessionId, stopFence \}/ },
   // Both drains (the companion's and a host's journal): after the fact, then not filed; the session is told in a quiet note.
-  'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,200}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at \}[\s\S]{0,40}\}\);\n\s*if \(answer\) \{[\s\S]{0,200}tellSettledInSession\(input\.sessionId, input\.messageId, words, answer\);\n\s*return 'answered';/ },
+  'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,260}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at \}[\s\S]{0,40}\}\);\n\s*if \(answer\) \{[\s\S]{0,200}tellSettledInSession\(input\.sessionId, input\.messageId, words, answer\);\n\s*return 'answered';/ },
 }
 /** The prepareHintedSend paths (section 1) that are arrivals: the rest are reached after one judged it, or carry no Follow up. */
 const ARRIVING_CARRIES = new Set(['body', 'ws', 'frame'])
@@ -310,7 +310,8 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     for (const [file, w] of Object.entries(BANK_WRITERS)) expect(read(file), file).toMatch(w.re)
     const queue = read('src/core/send-queue.ts')
     expect(queue).toMatch(/export interface QueuedSessionSend \{[\s\S]*?\n  threadId\?: string;[\s\S]*?\n\}/)
-    expect(queue).toMatch(/opts\.threadId \? \{ threadId: opts\.threadId \}/)
+    // With the box it was typed in, if any (core/org/box-ref.ts; thread-box-lost-guard.test.ts).
+    expect(queue).toMatch(/opts\.threadId \? \{ threadId: opts\.threadId, \.\.\.boxWire\(boxOfWire\(opts\)\) \}/)
   })
 
   it('every delivery that skips the leader is journaled for it, or says why not', () => {
@@ -337,7 +338,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     const human = core.slice(core.indexOf('async function deliverHuman('))
     expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
-    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person \}\)/)
+    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt \}\)/)
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
     expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ words: body/)

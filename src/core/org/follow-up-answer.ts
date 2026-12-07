@@ -44,6 +44,11 @@ export interface FollowUpArrival {
   clientId?: string;
   /** The person typed it (never an agent's send or a browser under automation). */
   person: boolean;
+  /**
+   * Typed in one box of the card (threads_box_input, box-ref.ts): about that box's question, never the
+   * answer to a decision the thread holds, even one asked between the card's draw and the send.
+   */
+  inBox?: boolean;
   /** Only find a send already on record by its id (a lost receipt). */
   confirmOnly?: boolean;
   /** His words are in the session already: settle the decision with them, deliver nothing. */
@@ -54,7 +59,7 @@ export interface FollowUpArrival {
 
 /** The decision his words answered, or null: they go on as a follow-up. */
 export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAnswer | null> {
-  if (!input.person) return null;
+  if (!input.person || input.inBox) return null;
   try {
     // The companion composes the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
     let text = input.text;

@@ -202,6 +202,16 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect(delivered.sends, 'its words are in the session already').toEqual([])
   })
 
+  it('typed in one box of the card (threads_box_input): filed with that box, it reads nothing (not live: unsure is unseen)', async () => {
+    const beans = await answered('Plant the beans by the fence')
+    const q = (await leadThreads()).find((x) => x.id === beans)!.messages[0]!.id
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000009', text: 'how deep should they go?', threadId: beans, threadRe: q, threadReAt: iso(Date.now() - 500_000), madeAt: Date.now() - 60_000, how: 'direct', person: true })
+    expect(directRecords()[0]).toMatchObject({ threadId: beans, threadRe: q })
+    expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ replayed: 1, failed: 0 })
+    const m = (await leadThreads()).find((x) => x.id === beans)!.messages.at(-1)!
+    expect(m).toMatchObject({ via: 'follow-up', text: 'how deep should they go?', inBox: true, notLive: true, readsNothing: true })
+  })
+
   it('the node answered it before the drain: the card stays answered and shown, the message in its place, its answer under it', async () => {
     const now = Date.now()
     const id = await answered('Plant the garlic by the gate')

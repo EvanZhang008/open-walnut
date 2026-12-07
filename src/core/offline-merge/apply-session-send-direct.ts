@@ -24,12 +24,15 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   }
   const { followUpThreadOf } = await import('../org/thread-follow-up-intent.js');
   const thread = followUpThreadOf(threadId);
+  // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
+  const { boxOfWire } = await import('../org/box-ref.js');
+  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown }) : undefined;
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   const { fileDeliveredSend } = await import('../org/delivered-send-filing.js');
   // Pictures the host saved beside the words (the host route: sent-without-leader.ts `pictures`).
   const pictures = (record as { pictures?: unknown }).pictures;
   const out = await fileDeliveredSend({
-    sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}),
+    sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}), ...(box ? { box } : {}),
     ...(typeof pictures === 'number' && pictures > 0 ? { pictures } : {}),
   });
   // The companion's journal drains apart from the host's, which may not have named the session to

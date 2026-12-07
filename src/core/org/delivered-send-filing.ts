@@ -32,6 +32,8 @@ export interface DeliveredSend {
   messageId: string;
   text: string;
   threadId?: string;
+  /** With it, the box of its card it was typed in (box-ref.ts): filed with that box, so it reads nothing more. */
+  box?: import('./box-ref.js').BoxRef;
   /** When it was sent, on this leader's clock. */
   at: number;
   /** Pictures it carried that its text does not name (the host route's journal record). */
@@ -56,7 +58,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   const words = splitHinted(input.text, [voiceReplyBlock()])?.text ?? input.text;
   const { answerFollowUp } = await import('./follow-up-answer.js');
   const answer = await answerFollowUp({
-    taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId } : {}),
+    taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { inBox: true } : {}) } : {}),
     ...(input.pictures ? { pictures: input.pictures } : {}),
     inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at },
   });
@@ -66,7 +68,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
     return 'answered';
   }
   // Words with pictures on a thread whose decision is open stayed a follow-up: the node is told why, once, quietly.
-  const left = input.threadId ? await (await import('./follow-up-answer.js')).picturesLeftDecision(task.id, input.threadId, words, input.pictures) : null;
+  const left = input.threadId && !input.box ? await (await import('./follow-up-answer.js')).picturesLeftDecision(task.id, input.threadId, words, input.pictures) : null;
   if (left) await (await import('./follow-up-answer.js')).tellPicturesLeftDecision(input.sessionId, input.messageId, left);
   const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
   // Filed after the fact, which only this filer states (thread-late.ts): with when the node's session
@@ -74,7 +76,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   const nodeTurnEnd = record.turnEnds?.last;
   const capture = await prepareThreadCapture({
     task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, related: false, fileOnly: true,
-    ...(input.threadId ? { threadId: input.threadId } : {}),
+    ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}) } : {}),
     filedLate: nodeTurnEnd ? { nodeTurnEnd } : {},
   });
   const ask = await prepareUserAskCapture({ task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at });

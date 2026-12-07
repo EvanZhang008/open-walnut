@@ -8,7 +8,7 @@ import type { Task } from '@open-walnut/core';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import type { ImageAttachment } from '@/api/chat';
-import { draftKey } from '@/utils/drafts';
+import { boxDraftKey, cardDraftKey } from './thread-box-draft';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { AskCardFrame } from '@/components/actions/AskCard';
@@ -19,41 +19,50 @@ import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 
-/** Send a message filed under a thread; null when the node has no chat yet. */
-export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[]) => Promise<boolean>) | null;
+import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
+export type { OnFollowUp };
 
 /** The box to follow a thread up in, always on its card: no click opens it (2026-11-20, the user:
  *  "why thead nede to click follow up, just have. ainbox bar there ok"). The chat's own composer
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend, failure }: {
+export function FollowUp({ threadId, title, owner, onSend, failure, box }: {
   threadId: string; title: string;
   /** The node's own task: its session's commands on /, where a file goes, and left out of @. */
   owner: Task | undefined;
   onSend: (text: string, images?: ImageAttachment[]) => Promise<boolean>;
   /** His last send from this card failed while the card was out of his sight (useLeaveCard.ts). */
   failure?: LeftFailure | null;
+  /**
+   * One box's own field (threads_box_input, thread-card-boxes.tsx): slim, its words kept per box
+   * (thread-box-draft.ts), named by the question it follows (`name`: its first words).
+   */
+  box?: { key: string; name: string };
 }) {
-  const [failed, setFailed] = useState(false);
+  // Not sent: true, or the words that say why (thread-follow-up-send.ts FollowUpRefused).
+  const [failed, setFailed] = useState<boolean | string>(false);
   const sessionId = owner ? resolveTaskSessionId(owner) : null;
+  // A box of pictures alone has no words to name: its question, plainly.
+  const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
-    <div className="org-thread-follow" data-testid="org-thread-follow" aria-label={`Follow up on \u201c${title}\u201d`} role="group">
+    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group">
       <ReplyComposer
-        placeholder="Follow up on this request"
-        draftKey={draftKey('thread-follow', threadId)}
+        placeholder={box ? 'Follow up\u2026' : 'Follow up on this request'}
+        draftKey={box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId)}
         sessionId={sessionId}
         {...(owner ? { taskId: owner.id } : {})}
-        testId="org-thread-follow-input"
-        sendTestId="org-thread-follow-send"
+        {...(box ? { label: named } : {})}
+        testId={box ? 'org-thread-box-follow-input' : 'org-thread-follow-input'}
+        sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
         onSend={async (text, images) => {
           setFailed(false);
-          const ok = await onSend(text, images).catch(() => false);
-          if (!ok) setFailed(true);
-          return ok;
+          const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
+          if (ok !== true) setFailed(ok || true);
+          return ok === true;
         }}
       />
-      {(failed || (!!failure && failure.how !== 'choice' && failure.how !== 'answer')) && <span className="org-thread-error" data-testid="org-thread-follow-failed">Not sent. Your words and pictures are still here.</span>}
+      {(failed || (!!failure && failure.how !== 'choice' && failure.how !== 'answer')) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
     </div>
   );
 }

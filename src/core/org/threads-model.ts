@@ -66,6 +66,7 @@ import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/waln
 import { nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
+import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
@@ -196,6 +197,19 @@ export interface ThreadMessage extends ReplyCardMessageFields {
    * 2026-12-05 review, S1). Only `true` is kept; an older build keeps it unread.
    */
   notLive?: true;
+  /**
+   * Typed in one box of the card (threads_box_input, thread-box-follow-up.ts): that box's ack id (his
+   * last message there, or "opener" / "description"). The filing read that box alone and nothing else;
+   * the message reads nothing before it on its thread (reads-nothing.ts typedInBox). Kept only
+   * while it names a box of its thread (withLiveRe). Additive: an older build keeps it.
+   */
+  re?: string;
+  /**
+   * Typed in one box of the card, the box kept (`re`) or not (refused at the send, gone since): it
+   * never reads more than that box (reads-nothing.ts typedInBox). Set on every box follow-up beside
+   * `notLive` and `readsNothing`, so the release before reads it as no receipt too; never taken off.
+   */
+  inBox?: true;
 }
 
 /**
@@ -764,6 +778,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.arrivedAt !== undefined && !(isStr(next.arrivedAt) && Number.isFinite(Date.parse(next.arrivedAt)))) delete next.arrivedAt;
   if (next.mergedFrom !== undefined && !isStr(next.mergedFrom)) delete next.mergedFrom;
   if (next.notLive !== undefined && next.notLive !== true) delete next.notLive;
+  if (next.inBox !== undefined && next.inBox !== true) delete next.inBox;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
@@ -917,8 +932,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.reportAsk && !(typeof next.reportAsk === 'object' && isStr(next.reportAsk.id) && next.reportAsk.id && isStr(next.reportAsk.at))) delete next.reportAsk;
   if (next.askThread !== undefined && !(next.askThread && typeof next.askThread === 'object' && isStr(next.askThread.id) && next.askThread.id && isStr(next.askThread.at))) delete next.askThread;
   if (next.options !== undefined) { const o = next.state === 'needs' && !next.closed ? storedOptions(next.options) : undefined; if (o) next.options = o; else delete next.options; }
-  // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts).
-  return withoutOpeningTagsIn(next);
+  // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts);
+  // a box a message names that is no box here any more is dropped (thread-box-follow-up.ts).
+  return withLiveRe(withoutOpeningTagsIn(next));
 }
 
 function validAckPlaced(p: unknown): p is AckPlaced {
@@ -1129,6 +1145,18 @@ export interface FileMessageInput {
   filedLate?: { nodeTurnEnd?: string };
   /** Not sent live from a card showing the thread now (ThreadMessage.notLive): its caller states it; `filedLate` implies it. */
   notLive?: true;
+  /**
+   * Typed in one box of the named thread's card (threads_box_input): the box (ThreadMessage.re) and,
+   * when the box drew an Acknowledge, the time it drew (`reAt`): that box is read as its Acknowledge
+   * reads it. Kept only in the named thread, open and not waiting on his decision (takesBoxInput),
+   * where it names a box (thread-box-follow-up.ts); `reAt` read only on a live filing. Given, the
+   * message is always marked typed in a box (ThreadMessage.inBox): kept or refused, it never reads
+   * more than that box.
+   */
+  re?: string;
+  reAt?: string;
+  /** With `re`: the switch (threads_box_input) is off where it was filed: the box is refused, the mark kept. */
+  boxOff?: true;
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1257,6 +1285,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     ...(input.delivery ? { delivery: input.delivery } : {}),
     ...(input.answers ? { answers: input.answers } : {}),
   };
+  // Typed in one box of its card (threads_box_input): kept or refused below, it never reads more than
+  // that box, on this release and the one before (reads-nothing.ts typedInBox; sentLive).
+  const inBox = input.via === 'follow-up' && input.re !== undefined;
+  if (inBox) { message.inBox = true; message.notLive = true; message.readsNothing = true; }
   const named = input.threadId ? file.threads.find((t) => t.id === input.threadId) : undefined;
   // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.
   const late = (t: OrgThread): boolean => !!input.filedLate && isLateFor(t, input.at, input.filedLate.nodeTurnEnd);
@@ -1273,7 +1305,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // (2026-11-23: his "Done" became a third thread of one issue).
   const reaction = !named && !recent && !ownQuestion && input.joinRecent && input.via === 'chat' && isPlainReaction(text) ? latestAnswered(file, input.at) : undefined;
   const target = named ?? recent ?? reaction;
-  if (readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
+  if (inBox || readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
+  // Typed in one box of the named card: about that box alone, read as its Acknowledge reads it, only
+  // on a live filing. Every refusal (BOX_REFUSALS, tests/core/org/thread-box-lost-guard.test.ts) keeps the marks above.
+  const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : undefined;
+  if (box) message.re = box;
+  const boxSeen = box && input.reAt !== undefined && !input.notLive && !input.filedLate ? { id: box, at: input.reAt } : null;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {
@@ -1306,15 +1343,24 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     }
     // His own message in a snoozed thread brings it back; one he closed minutes ago opens again.
     // His answer ends its needs, and its options with it (a choice clicked is filed as his words).
-    const { snoozed: _s, closed: _c, options: _o, ...rest } = target;
+    // Typed in one box of a card that began to wait on his decision since it was drawn (a race of the
+    // draw and the send): about that box's question, not the decision's answer, so the decision, its
+    // options and its state stay, nothing is read, and the node gets his question.
+    const keepsDecision = inBox && !reopened && target.state === 'needs';
+    const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
+    const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
     const reacted = readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
-    const next: OrgThread = {
-      ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human',
+    const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human' };
+    // From one box (its box kept, or refused on a card that takes box fields no more or never named
+    // it): that box read when kept, and the node's turn only once no unread box is left
+    // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before.
+    const next: OrgThread = box || (inBox && !reopened && target.state !== 'needs')
+      ? boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads))
+      : keepsDecision ? added
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
-      ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}),
-    };
+      : { ...added, ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
     // He named this thread himself: that places it (threads_one_matter), no turn end judges it again.
     if (named) delete next.forNow;
     const filed = next.messages[next.messages.length - 1];

@@ -53,8 +53,10 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
-import { useBoxStay } from './useAckStay';
-import { boxesOfCard, compactLineOf, earlierName, earlierNew, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { useBoxStay, useCardGreyed } from './useAckStay';
+import { BOX_INPUT, boxQuestionName, boxRefOf, boxesOfCard, compactLineOf, earlierName, earlierNew, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { FollowUp, type OnFollowUp } from './thread-card-answer';
+import { carryCardDraft } from './thread-box-draft';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import '@/styles/thread-card-boxes.css';
 
@@ -114,17 +116,42 @@ function labelOf(b: Box, t: OrgThread, name: string): string | null {
   return null;
 }
 
+/** The boxes' own Follow up fields (threads_box_input): where the words go, and whose session they reach. */
+export interface BoxFollow { owner: Task | undefined; onFollowUp: NonNullable<OnFollowUp> }
+
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   earlier: boolean; chatSid: string | null; choices?: ReactNode; live?: BoxLive | null;
+  /** Its own Follow up field, on a live box of a kind that draws one (BOX_INPUT); `carry`: the card's newest such box. */
+  follow?: BoxFollow & { carry: boolean };
 }
 
-function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, choices, live }: BoxProps) {
+/**
+ * A live box's own Follow up field (threads_box_input): the card's composer, slim, its words kept
+ * per box (thread-box-draft.ts; the card's one field's words move into its newest box), named by the
+ * question it follows. A send names this box (boxRefOf) and reads it as its Acknowledge would
+ * (useLeaveCard.ts boxWords). In a greyed box (or card) it stays drawn, greyed and inert: no focus,
+ * no pointer, out of the accessibility tree, so the card keeps its height and nothing reads as gone.
+ */
+function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave: CardLeave; follow: BoxFollow & { carry: boolean }; greyed: boolean }) {
+  // Before its composer first reads its draft: the card's one field's words, into the newest box.
+  useState(() => { if (follow.carry) carryCardDraft(t.id, b.key); return null; });
+  const ref = boxRefOf(b);
+  return (
+    <div className="org-thread-box-field" {...(greyed ? { inert: true, 'aria-hidden': true, 'data-greyed': '' } : {})}>
+      <FollowUp threadId={t.id} title={t.title} owner={follow.owner} box={{ key: b.key, name: boxQuestionName(b) }}
+        onSend={(text, images) => leave.boxWords({ re: ref.re, seen: b.ack }, text, () => follow.onFollowUp(t.id, text, images, ref))} />
+    </div>
+  );
+}
+
+function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, choices, live, follow }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
   // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
   const stay = useBoxStay(t.id, ack?.id);
+  const cardStay = useCardGreyed(t.id);
   const toast = useThreadToast();
   const beside = useChatBeside();
   // Holding words for him: seen once in front of him for as long as reading them takes (thread-view.ts readMsFor).
@@ -163,6 +190,8 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
       ) : b.text ? <ThreadReplyDescription text={b.text} source={sourceOfBox(b, t)} /> : null}
       {choices}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
+      {/* Its own Follow up field, above its time line: Tab goes the field, then its Acknowledge and its menu. */}
+      {follow && !earlier && BOX_INPUT[b.kind] === true && <BoxField b={b} t={t} leave={leave} follow={follow} greyed={stay.on || cardStay} />}
       {b.kind !== 'decision' && (
         <div className="org-thread-entry-meta">
           <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
@@ -207,7 +236,7 @@ export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | nu
   }, [t, card, shared, decision, now, cardReads]);
 }
 
-export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [], choices, compact, live, chatSid = null }: {
+export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [], choices, compact, live, chatSid = null, follow }: {
   t: OrgThread;
   /** The card's boxes (useCardBoxes). */
   boxes: CardBoxes<OrgThreadMessage>;
@@ -220,6 +249,8 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   live?: BoxLive | null;
   /** The session his messages went to, where Show in chat looks first. */
   chatSid?: string | null;
+  /** Each live box draws its own Follow up field (threads_box_input; none on a card waiting on his decision: inputBoxes). */
+  follow?: BoxFollow;
 }) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
@@ -239,8 +270,12 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   const earlierRow = boxes.earlier.length > 0 && !compact;
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(others, boxes.earlier.length, fresh) : null;
+  // The live boxes' own fields; the card's one field's words go into its newest one.
+  const fields = follow ? inputBoxes({ decision: boxes.decision, open }) : [];
+  const newestField = fields[fields.length - 1]?.key;
   const row = (b: Box, earlier = false, extra: Partial<BoxProps> = {}) => (
-    <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null} {...extra} />
+    <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null}
+      {...(follow && fields.length && !earlier ? { follow: { ...follow, carry: b.key === newestField } } : {})} {...extra} />
   );
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];

@@ -24,7 +24,7 @@
  *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
-import { changedForHimAt, summaryAt } from '@open-walnut/thread-view';
+import { changedForHimAt, summaryAt, typedInBox } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
@@ -35,9 +35,10 @@ export const ACK_STAY_MS = 180_000;
  * whether the list has since shown it out of his view (`filed`) and acknowledged (`done`: closed, or
  * held as known). `whole`: the card is greyed; else only `boxes` (the ack ids of the boxes he
  * acknowledged on it) are. `boxes` is kept when the card greys whole, so a refused card press puts
- * back the boxes greyed before it.
+ * back the boxes greyed before it. `followed`: the boxes among them read by his Follow up from the
+ * box's own field (threads_box_input), not by its Acknowledge: they say "Followed up".
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string> }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string> }
 
 /**
  * The greyed cards and boxes of one list, by thread id, and when they leave (Date.now() ms; null:
@@ -51,10 +52,14 @@ export const NO_STAYS: AckStays = { stays: new Map(), deadline: null, presses: n
 /** It stands acknowledged: closed, or held since his Acknowledge (ack_means_known). Pure. */
 const ackedNow = (t: OrgThread): boolean => !!t.closed || !!t.ackedAt;
 
-/** What he reads on a thread, his Acknowledge's own close left out (it moves `closed.at`). Pure. */
+/**
+ * What he reads on a thread, his Acknowledge's own close left out (it moves `closed.at`), and his own
+ * words from a box's field while they wait for an answer (threads_box_input: the press that greyed
+ * the card, never news to him). Pure.
+ */
 function readBase(t: OrgThread): string {
   const { closed: _closed, ...rest } = t;
-  return changedForHimAt(rest);
+  return changedForHimAt(rest.messages.some((m) => typedInBox(m) && !m.answer) ? { ...rest, messages: rest.messages.filter((m) => !typedInBox(m) || !!m.answer) } : rest);
 }
 
 /** A press's key among `presses`: the card's id, or its id and the boxes it read. Pure. */
@@ -74,19 +79,27 @@ export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
 
 /**
  * His Acknowledge of `ackIds`, boxes of `row` that leave it while the card stays for him: they grey
- * in the card, drawn as it stood at his first press on it, and the timer starts again at `now`. Pure.
+ * in the card, drawn as it stood at his first press on it, and the timer starts again at `now`. The
+ * same for boxes his Follow up from their own field read (`followed`, threads_box_input). Pure.
  */
-export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[], now: number): AckStays {
+export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[], now: number, followed = false): AckStays {
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
   const boxes = new Set([...(was?.boxes ?? []), ...ackIds]);
-  stays.set(row.id, was ? { ...was, boxes } : held(row, false, boxes));
+  const said = followed ? new Set([...(was?.followed ?? []), ...ackIds]) : was?.followed;
+  const next: Stay = was ? { ...was, boxes } : held(row, false, boxes);
+  stays.set(row.id, said?.size ? { ...next, followed: said } : next);
   const deadline = now + ACK_STAY_MS;
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, ackIds), deadline) };
 }
 
 /** The card stands greyed whole. Pure. */
 export const cardGreyed = (m: AckStays, id: string): boolean => !!m.stays.get(id)?.whole;
+
+/** That box stands greyed because his Follow up from its own field read it (it says "Followed up"). Pure. */
+export function boxFollowed(m: AckStays, id: string, ackId: string | undefined): boolean {
+  return boxGreyed(m, id, ackId) && !!m.stays.get(id)?.followed?.has(ackId!);
+}
 
 /** That box of the card stands greyed in it (never in a card greyed whole: one grey, not two). Pure. */
 export function boxGreyed(m: AckStays, id: string, ackId: string | undefined): boolean {

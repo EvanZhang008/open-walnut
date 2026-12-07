@@ -3345,7 +3345,7 @@ Each execution host's daemon dials OUT to the cloud companion over
 can talk to live sessions even when the primary box is asleep. On the
 primary box the same endpoints serve directly — no bridge involved.
 
-- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "savedClaim"? }` →
+- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "savedClaim"? }` →
   `202 { "messageId" }`. The message is delivered into the running CLI
   session (mid-turn sends are fine — the session reads them between turns).
   - `deliveredTo` (additive, 2026-11): the session the message went to, when it is not
@@ -3362,6 +3362,18 @@ primary box the same endpoints serve directly — no bridge involved.
     middle older than that relays the words alone, so a client may still announce
     the thread first with `PUT /tasks/:id/threads/:thread/follow-ups/:messageId`
     (below) and send with that `messageId`.
+  - `threadRe`, `threadReAt` (additive, 2026-12; experiment `threads_box_input`), beside `threadId`:
+    the box of that thread's card the person typed in. `threadRe` is the box's ack id (a `tm-...` id
+    of his last message in it, or `"opener"` / `"description"` for the node's own box), `threadReAt`
+    the time that box's Acknowledge drew (left out when it drew none). The message is filed with
+    `re: threadRe` and reads that box as its Acknowledge would (`ack_answers`), nothing else on the
+    card; the card keeps its state while another box is unread. A box the thread does not hold, a
+    thread waiting on his decision, or the experiment off: the box is not kept and the message
+    reads nothing (it never reads the whole card); on a thread waiting on his decision it is his
+    question, never the decision's answer (the thread stays waiting). A client sends the two
+    fields only to a server whose `GET /api/config` lists `thread-box-v1` in `sendCapabilities`. The companion relays both fields; when the
+    host's daemon on the way does not carry them yet (capability `thread-box-v1`) the send is
+    refused `409 host_updating` ("Not sent ..."), never filed without its box.
   - `savedClaim` (additive, 2026-12; experiment `chat_save_for_later`): `{ id, token }` of a saved
     message claimed for this send (`POST /sessions/:id/saved/:savedId/claim`). An accepted send
     removes that saved message on the primary box. A client still DELETEs it with the token

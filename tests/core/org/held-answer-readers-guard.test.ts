@@ -56,6 +56,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
   'src/core/org/reply-queued.ts > fenceTurn': 'a reply turn names his messages still queued with no answer; one with any answer was read by the node, as sawMessage reads it',
   'src/core/org/reply-queued.ts > answerCount': 'counts the answers of a thread so a pass works it out again once one is filed; it decides nothing itself',
   'src/core/org/reply-queued.ts > queuedUnread': 'a line it cannot place leaves his messages with no answer unread; one with any answer was read by the node, as sawMessage reads it',

@@ -22,7 +22,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
-import type { ImageAttachment } from '@/api/chat';
+import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -190,7 +190,7 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
     };
   }, [sessionId]);
 
-  const followUp = (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId });
+  const followUp = threadFollowUp(send, sessionId);
   // The words its session writes for a thread show on that card as they come (threads_card_stream).
   const stream = useCardStream(sessionId);
 

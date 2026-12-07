@@ -163,7 +163,7 @@ describe('every surface that draws a task\'s Needs you draws its thread\'s as th
     expect(text('web/src/components/org/OrgTaskRail.tsx')).toMatch(/<ThreadAskCard [^>]*onAnswer=\{answers\.start\}/)
     const card = text('web/src/components/org/ThreadAskCard.tsx')
     expect(card).toMatch(/predictAnswered\(/)
-    expect(card).toMatch(/const settle = answered\(task\.id\);[\s\S]*await send\(/)
+    expect(card).toMatch(/const settle = answered\(task\.id\);[\s\S]*await threadFollowUp\(send, sessionId\)\(/)
     // Its own x is the list's fold; the thread's x is off in this mount.
     expect(card).toMatch(/foldable=\{false\}/)
   })

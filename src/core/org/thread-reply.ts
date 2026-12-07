@@ -76,6 +76,8 @@ export interface ThreadReplyInput {
   key?: string;
   /** Not sent live from his card (its own time older than its arrival: threads-model.ts ThreadMessage.notLive). */
   notLive?: true;
+  /** Typed in one box of a card (threads_box_input): it never reads more than that box (reads-nothing.ts typedInBox). */
+  re?: string;
 }
 
 /** File his reply on the owner's thread, pending, and line up the owner's one wake. */
@@ -86,7 +88,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
-    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}),
+    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } } : {}),
   });
   if (!res.duplicate) {

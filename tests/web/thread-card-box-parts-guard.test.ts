@@ -22,8 +22,10 @@ const MODEL = read('web/src/components/org/thread-card-boxes-model.ts')
 const row = VIEW.slice(VIEW.indexOf('function CardBoxRow'), VIEW.indexOf('\nconst NO_BOXES'))
 const all = (re: RegExp, s: string) => [...new Set([...s.matchAll(re)].map((m) => m[1]!))].sort()
 
-/** Each part a box renders, and which of the four it is. */
-const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its time line' | 'its label'> = {
+/** Each part a box renders, and which of the four it is (and, threads_box_input, its own Follow up field). */
+const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its time line' | 'its label' | 'its field'> = {
+  // A live box's own Follow up field (threads_box_input): what he types there follows up this box alone.
+  BoxField: 'its field',
   Bubble: 'his messages',
   ThreadReplyDescription: 'one answer',
   BoxLiveWords: 'one answer',

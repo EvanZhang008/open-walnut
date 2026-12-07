@@ -28,9 +28,11 @@ export interface ReplyComposerProps {
   testId?: string;
   sendTestId?: string;
   sendTitle?: string;
+  /** Its name for a screen reader, when the placeholder does not say what it answers. */
+  label?: string;
 }
 
-export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send' }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label }: ReplyComposerProps) {
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
@@ -39,6 +41,7 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
       <ChatInput
         light
         placeholder={placeholder}
+        {...(label ? { label } : {})}
         draftKey={draftKey}
         // A file goes to the asking session's host; with none, to this machine (as the Home composer's).
         fileTarget={sessionId ? { sessionId } : {}}

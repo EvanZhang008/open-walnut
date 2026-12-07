@@ -211,7 +211,7 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'threads',
     label: 'Threads',
-    description: 'Main, the leads and a task with Threads on: one line on each message the user sends there, naming the Thread it was filed under (for a new thread, his other open ones to merge it into).',
+    description: 'Main, the leads and a task with Threads on: one line on each message the user sends there, naming the Thread it was filed under (for a new thread, his other open ones to merge it into; for a message typed in one box of its card, the question it follows).',
     allowed: SCHEDULED,
     // 2026-11-01, the user: every request of his becomes a thread the node keeps; "if my multiple
     // ask is about the same thread, add it below that thread".

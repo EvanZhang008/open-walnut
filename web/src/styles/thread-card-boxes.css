@@ -65,3 +65,16 @@
 /* The one unread dot (globals.css .task-unread-dot) after the Earlier row's count and after the head line
    of an entry in it he has not read: centred on the line's text, a small gap before it. */
 .org-thread-earlier-unread, .org-thread-box-unread { margin-left: 6px; vertical-align: middle; position: relative; top: -1px; }
+
+/* A live box's own Follow up field (threads_box_input; thread-card-boxes.tsx BoxField): the card's one
+   input box, one small line (a field in a row of small buttons: --input-line-sm), quiet because every
+   box has one. Its mic and send show only while it has the focus or holds words or pictures. It sits
+   on its own line above the time line, so the time, the Acknowledge and its menu keep their places. */
+.org-thread-box-follow { gap: 2px; }
+.org-thread-box-follow .reply-composer { --input-line: var(--input-line-sm); --input-key: var(--input-key-sm); }
+.org-thread-box-follow:not(:focus-within):not(:has(.chat-input-textarea:not(:placeholder-shown))):not(:has(.chat-image-preview)) .chat-input-controls { display: none; }
+/* Greyed with its box or card (threads_ack_stays): drawn, greyed and inert (BoxField), keys hidden, so the card keeps its height. */
+.org-thread-box-field[data-greyed] { opacity: .55; pointer-events: none; }
+.org-thread-box-field[data-greyed] .chat-input-controls { display: none; }
+/* A card greyed whole hides its card-level Follow up (thread-ack-stay.css); a box's own field stays drawn there too. */
+.org-thread[data-ack-stay] .org-thread-box-field[data-greyed] .org-thread-follow { visibility: visible; }

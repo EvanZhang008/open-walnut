@@ -51,21 +51,30 @@ export async function actionsAt(card: Locator): Promise<{ y: number; inCard: num
   })
 }
 
-/** The contrast of an element's words over the first solid ground behind them (WCAG), read in the page (css-color.ts). */
-export async function contrastOf(el: Locator): Promise<number> {
-  return el.evaluate(withCssColor((toRgba) => (node: Element) => {
+/**
+ * The contrast of an element's words over the first solid ground behind them (WCAG), read in the page
+ * (css-color.ts). `placeholder`: a field's placeholder instead, over its own see-through fill laid on
+ * that ground (a field's fill is a tint of the words' colour).
+ */
+export async function contrastOf(el: Locator, opts: { placeholder?: boolean } = {}): Promise<number> {
+  return el.evaluate(withCssColor((toRgba) => (node: Element, placeholder: boolean) => {
     const lum = ([r, g, b]: number[]) => {
       const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }
       return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!)
     }
-    const fg = toRgba(getComputedStyle(node).color)
+    const fg = toRgba(getComputedStyle(node, placeholder ? '::placeholder' : null).color)
     let bg: number[] | null = null
+    const tints: number[][] = []
     for (let p: Element | null = node; p && !bg; p = p.parentElement) {
       const c = toRgba(getComputedStyle(p).backgroundColor)
       if (c[3] > 0.95) bg = c
+      else if (placeholder && c[3] > 0) tints.push(c)
     }
     bg ??= [255, 255, 255, 1]
-    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x)
+    const over = (top: number[], under: number[]) => [0, 1, 2].map((i) => top[i]! * top[3]! + under[i]! * (1 - top[3]!)).concat(1)
+    for (const t of tints.reverse()) bg = over(t, bg)
+    const words = placeholder && fg[3]! < 1 ? over(fg, bg) : fg
+    const [hi, lo] = [lum(words), lum(bg)].sort((x, y) => y - x)
     return Math.round(((hi! + 0.05) / (lo! + 0.05)) * 100) / 100
-  }))
+  }), opts.placeholder === true)
 }

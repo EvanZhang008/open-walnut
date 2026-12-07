@@ -1,0 +1,183 @@
+/**
+ * Each live box of a boxed card has its own Follow up field, and what he types there follows up that
+ * box alone (experiment threads_box_input). Two classes, read from the source (comments and strings
+ * blanked through tests/helpers/source-literals.ts, so prose never reads as code):
+ *
+ *  1. Every kind of box (BOX_KINDS) says whether a live box of it draws its own field (BOX_INPUT:
+ *     `true`, or why not). A kind that can draw its own Acknowledge in a live box draws the field or
+ *     says why; and the box row draws the field by that table, so a new kind fails here until it says.
+ *  2. Every writer of a card's Follow up passes the box through. A send of his words filed under a
+ *     thread (a session send whose options name `threadId`) goes through the one helper
+ *     (thread-follow-up-send.ts threadFollowUp), which carries the box, or is listed with why it has
+ *     none; and every call of a card's `onFollowUp(t.id, ...)` passes the box or is listed with why.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { blankComments, sourceLiterals } from '../helpers/source-literals.js'
+import { BOX_INPUT, boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { cardView, type ViewThread } from '../../src/core/org/thread-view'
+
+const ROOT = path.resolve(__dirname, '../..')
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+
+/** `src` with comments and every string, template and pattern blanked: the code alone, indexes kept. */
+function codeAlone(src: string): string {
+  let out = blankComments(src)
+  for (const l of sourceLiterals(out)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
+  return out
+}
+
+function webFiles(dir = path.join(ROOT, 'web/src'), out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) webFiles(p, out)
+    else if (/\.tsx?$/.test(e.name) && !/\.test\./.test(e.name)) out.push(path.relative(ROOT, p))
+  }
+  return out.sort()
+}
+
+/** Every call of `re` (its name ending in `(`) in `code`, with its arguments, parentheses balanced. */
+function calls(code: string, re: RegExp): Array<{ at: number; args: string }> {
+  const out: Array<{ at: number; args: string }> = []
+  for (const m of code.matchAll(re)) {
+    let i = m.index! + m[0].length
+    for (let depth = 1; i < code.length && depth > 0; i++) { if (code[i] === '(') depth++; else if (code[i] === ')') depth-- }
+    out.push({ at: m.index!, args: code.slice(m.index! + m[0].length, i - 1) })
+  }
+  return out
+}
+
+/** The top-level arguments of a call, split at its commas. */
+function argsOf(args: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < args.length; i++) {
+    const c = args[i]
+    if (c === '(' || c === '{' || c === '[') depth++
+    else if (c === ')' || c === '}' || c === ']') depth--
+    else if (c === ',' && depth === 0) { out.push(args.slice(from, i).trim()); from = i + 1 }
+  }
+  if (args.slice(from).trim()) out.push(args.slice(from).trim())
+  return out
+}
+
+describe('every kind of box says whether a live box of it draws its own field', () => {
+  const model = read('web/src/components/org/thread-card-boxes-model.ts')
+  const kinds = (() => {
+    const at = codeAlone(model).indexOf('export const BOX_KINDS = [')
+    return sourceLiterals(model).filter((l) => l.start > at && l.start < model.indexOf(']', at)).map((l) => l.value)
+  })()
+  it('each kind is in BOX_INPUT: true, or why not', () => {
+    expect(kinds.length).toBeGreaterThan(4)
+    expect(Object.keys(BOX_INPUT).sort(), 'a new kind of box: say in BOX_INPUT whether a live one draws its own Follow up field').toEqual([...kinds].sort())
+    for (const k of kinds) {
+      const v = BOX_INPUT[k as keyof typeof BOX_INPUT]
+      expect(v === true || (typeof v === 'string' && v.length > 20), `${k}: true, or why a live box of it draws no field`).toBe(true)
+    }
+  })
+
+  it('a kind that draws its own Acknowledge in a live box draws the field, or says why', () => {
+    // Real cards through the model: his answers, the node's first post, the node's summary, his waiting question.
+    const at = (min: number) => new Date(Date.UTC(2026, 11, 7, 9, min)).toISOString()
+    const ask = (id: string, min: number, text: string, answer?: string) => ({ id, at: at(min), text, via: 'chat', readsNothing: true, ...(answer ? { answer: { text: answer, at: at(min + 5), part: true } } : {}) })
+    const cards: ViewThread[] = [
+      { state: 'answered', messages: [ask('tm-aaaaaaaaaaa1', 0, 'Which flour for the rolls?', 'Strong white flour, with a little rye.'), ask('tm-aaaaaaaaaaa2', 1, 'And how many rolls from a kilo?')] },
+      { state: 'answered', messages: [], opener: { text: 'The oven thermometer reads twenty degrees low.', at: at(0), from: 'node' } },
+      { state: 'answered', messages: [ask('tm-aaaaaaaaaaa3', 0, 'Is the starter ready?', 'Yes, it doubled overnight.')], reply: 'The starter is ready and fed for Saturday.', replyAt: at(9) } as ViewThread,
+    ]
+    const live = cards.flatMap((t) => boxesOfCard(t as never, cardView(t, new Set(), { reply: true }), new Set(), false, Date.UTC(2026, 11, 7, 10)).open)
+    const withAck = new Set(live.filter((b) => b.ack).map((b) => b.kind))
+    expect([...withAck].sort(), 'the cards above draw boxes of these kinds with an Acknowledge of their own').toEqual(['answer', 'opener', 'update'])
+    expect(new Set(live.map((b) => b.kind)).has('waiting')).toBe(true)
+    for (const k of withAck) expect(BOX_INPUT[k], `${k} draws its own Acknowledge: it draws the field, or BOX_INPUT says why`).toBeDefined()
+    // The ones that draw it today; the decision box says why not.
+    expect(kinds.filter((k) => BOX_INPUT[k as keyof typeof BOX_INPUT] === true).sort()).toEqual(['answer', 'holding', 'opener', 'update', 'waiting'])
+  })
+
+  it('the box row draws the field by that table, never behind Earlier', () => {
+    const view = codeAlone(read('web/src/components/org/thread-card-boxes.tsx'))
+    const row = view.slice(view.indexOf('function CardBoxRow'), view.indexOf('const NO_BOXES'))
+    expect(row).toMatch(/\{follow && !earlier && BOX_INPUT\[b\.kind\] === true && <BoxField /)
+    // Which boxes get it: the model's live boxes of a card waiting on no decision.
+    expect(view).toMatch(/const fields = follow \? inputBoxes\(\{ decision: boxes\.decision, open \}\) : \[\];/)
+  })
+})
+
+/**
+ * Sends of his words filed under a thread that carry no box, by file: how many, and why. Every other
+ * one is the helper's (it carries the box).
+ */
+const NO_BOX_SENDS: Record<string, { n: number; why: string }> = {
+  'web/src/components/org/OrgInlineAnswer.tsx': { n: 1, why: 'his answer to a task\'s ask drawn on an ask card: no thread card, no box' },
+}
+/** Calls of a card's `onFollowUp(t.id, ...)` with no box, by file: how many, and why. */
+const NO_BOX_FOLLOW_UPS: Record<string, { n: number; why: string }> = {
+  'web/src/components/org/OrgThreads.tsx': { n: 1, why: 'the card\'s one Follow up field: about the card, not one box (drawn only where its boxes draw none)' },
+  'web/src/components/org/thread-card-answer.tsx': { n: 2, why: 'a card waiting on his decision: a choice clicked and its own answer field answer the decision, never one box' },
+}
+const HELPER = 'web/src/components/org/thread-follow-up-send.ts'
+
+/** The session sends in `code` whose options name `threadId`, and the card follow-ups, each with its arguments. */
+function writersIn(code: string) {
+  const sends = calls(code, /(?<![\w.])send\s*\(/g).filter((c) => /\bthreadId\b/.test(argsOf(c.args)[3] ?? ''))
+  const followUps = calls(code, /\bonFollowUp!?\s*\(/g).filter((c) => /^\s*t\.id\b/.test(c.args))
+  return { sends, followUps }
+}
+
+describe('every writer of a card\'s Follow up passes the box through', () => {
+  const files = webFiles()
+  const found = files.map((f) => ({ f, ...writersIn(codeAlone(read(f))) }))
+
+  it('every session send filed under a thread is the helper\'s, which carries the box, or is listed with why it has none', () => {
+    const sends = Object.fromEntries(found.filter((x) => x.sends.length && x.f !== HELPER).map((x) => [x.f, x.sends.length]))
+    expect(sends, 'send a card\'s Follow up through threadFollowUp (thread-follow-up-send.ts), or list it in NO_BOX_SENDS with why').toEqual(Object.fromEntries(Object.entries(NO_BOX_SENDS).map(([f, v]) => [f, v.n])))
+    const helper = found.find((x) => x.f === HELPER)!
+    expect(helper.sends).toHaveLength(1)
+    expect(argsOf(helper.sends[0]!.args)[3]).toMatch(/threadBox: box/)
+  })
+
+  it('every card follow-up passes the box, or is listed with why it has none', () => {
+    const bare = Object.fromEntries(found.map((x) => [x.f, x.followUps.filter((c) => argsOf(c.args).length < 4).length]).filter(([, n]) => n))
+    expect(bare, 'pass the box (its 4th argument) or list the call in NO_BOX_FOLLOW_UPS with why').toEqual(Object.fromEntries(Object.entries(NO_BOX_FOLLOW_UPS).map(([f, v]) => [f, v.n])))
+    const boxed = found.flatMap((x) => x.followUps.filter((c) => argsOf(c.args).length >= 4).map(() => x.f))
+    expect(boxed).toEqual(['web/src/components/org/thread-card-boxes.tsx'])
+  })
+
+  it('a sender typed with no box, wrapping the helper, still takes it on', () => {
+    // The task's ask card wraps the helper: its own follow-up takes the box and hands it on.
+    const ask = codeAlone(read('web/src/components/org/ThreadAskCard.tsx'))
+    expect(ask).toMatch(/async \(threadId: string, text: string, images\?: ImageAttachment\[\], box\?: ThreadBox\)/)
+    expect(ask).toMatch(/threadFollowUp\(send, sessionId\)\(threadId, text, images, box\)/)
+  })
+
+  it('the check sees a new writer that drops the box', () => {
+    const add = writersIn(codeAlone('const f = (id, text, images) => send(sid, text, images, { threadId: id })\nconst g = () => onFollowUp(t.id, text, images)'))
+    expect(add.sends).toHaveLength(1)
+    expect(add.followUps.map((c) => argsOf(c.args).length)).toEqual([3])
+    // Comments and strings are never read as code.
+    expect(writersIn(codeAlone('// send(sid, text, images, { threadId })\nconst s = "onFollowUp(t.id, x)"')).sends).toHaveLength(0)
+  })
+})
+
+// Review of 6f9f32b109, S2: the web drew box fields by its own `needs` (a decision asked in a task,
+// or threads_decision_one_card off, read as no decision) where the server refused the box.
+describe('one rule draws box fields and keeps a box: the thread\'s own state', () => {
+  it('a card waiting on his decision takes none, whatever this card draws for its decision', async () => {
+    const { takesBoxInput } = await import('../../src/core/org/thread-box-follow-up')
+    expect(takesBoxInput({ state: 'needs' })).toBe(false)
+    expect(takesBoxInput({ state: 'answered', closed: { how: 'acked' } })).toBe(false)
+    for (const state of ['answered', 'working', 'pending', 'waiting', 'new']) expect(takesBoxInput({ state }), state).toBe(true)
+  })
+  it('the web and the server both ask takesBoxInput, and neither asks anything of its own about a decision', () => {
+    const web = codeAlone(read('web/src/components/org/OrgThreads.tsx'))
+    const fields = /const boxFields = ([^;]+);/.exec(web)![1]!
+    expect(fields).toMatch(/\btakesBoxInput\(t\)/)
+    expect(fields, 'the card\'s own `needs` is how it draws a decision, not whether the thread waits on one').not.toMatch(/\bneeds\b|state\s*[!=]==/)
+    const server = codeAlone(read('src/core/org/threads-model.ts'))
+    const box = /const box = ([^?]+)\?/.exec(server)![1]!
+    expect(box).toMatch(/\btakesBoxInput\(named\)/)
+    expect(box).not.toMatch(/state\s*[!=]==/)
+  })
+})

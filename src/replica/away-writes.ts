@@ -36,6 +36,7 @@ import { applyVoiceReply } from '../core/sessions/voice-reply.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
 import { routeIsPerson } from '../core/sessions/send-sent-by.js'
 import { PIN_TIER_POLICY, migrateFocusTier } from '../core/types.js'
+import { threadBoxOf } from '../core/org/box-ref.js'
 
 /** The built-in Focus tiers (task-v1.ts BUILTIN_TIERS): a tier write names one of them or a custom tier. */
 const BUILTIN_TIERS: readonly string[] = PIN_TIER_POLICY.map((entry) => entry.tier)
@@ -172,7 +173,7 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     const threadId = followUpThreadOf(b.threadId)
     // Kept for the leader's Threads only as the person's words: a paired device's request the leader's route would judge his (send-sent-by.ts).
     const person = actor.kind === 'device' && routeIsPerson(req)
-    return port.send(w, sid, words, typeof b.messageId === 'string' ? b.messageId : undefined, { ...(threadId ? { threadId } : {}), ...(person ? { person } : {}) })
+    return port.send(w, sid, words, typeof b.messageId === 'string' ? b.messageId : undefined, { ...(threadId ? { threadId, ...threadBoxOf(b) } : {}), ...(person ? { person } : {}) })
   }
   const permission: Handler = async (req, w, _actor, p) => {
     const sid = p.id!

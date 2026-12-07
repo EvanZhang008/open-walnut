@@ -19,6 +19,7 @@ import Database, { type Database as DatabaseType } from '../../lib/sqlite.js'
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { withoutOpeningTagsIn } from './thread-open-tags.js'
+import { withLiveRe } from './thread-box-follow-up.js'
 import { CLOSED_KEEP_MS, holdsHisWords, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
 import { expandAnswerRefs, storedMessages } from './thread-answer-refs.js'
 
@@ -222,6 +223,9 @@ export function loadNode(node: string, opts: { all?: boolean } = {}): NodeSnapsh
     thread.messages = expandAnswerRefs(texts.map((t) => JSON.parse(t) as ThreadMessage)).map(withoutErrorAnswer)
     // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts).
     withoutOpeningTagsIn(thread)
+    // A box id naming nothing on its thread any more goes, the message still reading nothing (thread-box-follow-up.ts withLiveRe), as the file's normalizer does.
+    const live = withLiveRe(thread)
+    if (live !== thread) thread.messages = live.messages
     rows.set(r.id, { thread, pos: r.pos, body: r.body, msgs: texts })
     threads.push(thread)
   }

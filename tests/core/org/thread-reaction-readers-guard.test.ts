@@ -142,7 +142,8 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
       })
     }
     expect([...new Set(raw)].sort()).toEqual(Object.keys(RAW_MARK).sort())
-    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return m\.readsNothing === true && inForce\(\);/)
+    // Typed in one box (typedInBox): no receipt whatever the switch (thread-box-lost-guard.test.ts).
+    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return typedInBox\(m\) \|\| \(m\.readsNothing === true && inForce\(\)\);/)
     // The server hands its switch in where the switch is defined.
     expect(code('src/core/org/reply-is-card-switch.ts')).toMatch(/setReadsNothingRead\(replyIsCardNow\)/)
   })
@@ -185,7 +186,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     // A Follow up not sent live (ThreadMessage.notLive) is no receipt on its card either: one predicate beside typedOnItsCard.
     expect(calls('sentLive')).toEqual(['src/core/org/reads-nothing.ts > readsNothingOnItsThread'])
     for (const why of [...Object.values(ON_ITS_THREAD), ...Object.values(ELSEWHERE)]) expect(why.length).toBeGreaterThan(20)
-    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return readsNothing\(m\) && !\(typedOnItsCard\(m\) && sentLive\(m\)\);/)
+    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return typedInBox\(m\) \|\| \(readsNothing\(m\) && !\(typedOnItsCard\(m\) && sentLive\(m\)\)\);/)
     expect(code('src/core/org/thread-view.ts')).toMatch(/return readsAsReaction\(m\) && !readsNothingOnItsThread\(m\);/)
   })
 

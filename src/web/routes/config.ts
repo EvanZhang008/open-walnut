@@ -75,6 +75,14 @@ import { withoutCloudBoxHost } from '../../core/hosts/cloud-box-host.js'
 import { walnutRequestTagHeaders } from '../../core/sessions/request-tag.js'
 import { keepFoundHostScan } from '../../core/hosts/found-hosts.js'
 import { processMemoryMb } from '../../core/observability/memory-ledger.js'
+import { THREAD_BOX_CAP } from '../../core/org/box-ref.js'
+
+/**
+ * What this server understands in a send beyond the oldest client's, said on /api/config so a page
+ * built for a newer or older server asks before it sends one: `thread-box-v1`, the box of a thread
+ * card a Follow up was typed in (core/org/box-ref.ts; web/src/utils/server-sends.ts).
+ */
+const SEND_CAPABILITIES: readonly string[] = [THREAD_BOX_CAP]
 
 // GET /api/config
 configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) => {
@@ -162,7 +170,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // that run here, so the console tells a session here from one on the Mac. Absent
     // everywhere else (the Mac, the companion): their answer is unchanged.
     const replicaHostKey = role() === 'replica' && placement() === 'host' ? (process.env.WALNUT_HOST_KEY ?? '').trim() : ''
-    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), ...(await serverMachineFact(_req, config as never)), configWrites: 'merge', webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
+    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), ...(await serverMachineFact(_req, config as never)), configWrites: 'merge', sendCapabilities: SEND_CAPABILITIES, webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
   } catch (err) {
     next(err)
   }

@@ -30,6 +30,7 @@
  */
 import { hasThreadNews, snoozedNow, summaryAt } from './thread-view.js';
 import { hisLastAt, summaryBehindHim } from './thread-reply-standing.js';
+import { boxAskWaits } from './reads-nothing.js';
 import type { OrgThread } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
 import { isQuestionThread } from './thread-question.js';
@@ -44,7 +45,8 @@ export function resetSummaryNudges(): void { nudged.clear(); }
 
 /** The open threads whose summary his latest message outdated. Pure. */
 export function staleSummaries(threads: readonly OrgThread[], nowMs: number): OrgThread[] {
-  return threads.filter((t) => !t.closed && t.state !== 'pending' && !snoozedNow(t, nowMs) && summaryBehindHim(t));
+  // A pending card one box of which still owes his new question (reads-nothing.ts boxAskWaits) owes its summary too.
+  return threads.filter((t) => !t.closed && (t.state !== 'pending' || boxAskWaits(t)) && !snoozedNow(t, nowMs) && summaryBehindHim(t));
 }
 
 /** The node's newest word in a thread: its first post, an answer, its summary. */

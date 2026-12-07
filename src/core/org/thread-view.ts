@@ -23,13 +23,13 @@ import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedN
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredUpTo, asksAnswer, heldOpen, holdReplaced, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
-import { readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
+import { boxAskWaits, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, answerForHim, handedResultIn, heldOpen, holdReplaced, isInterim, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
-export { LIVE_SEND_MS, readsNothing, readsNothingOnItsThread, sentLive, setReadsNothingRead, typedOnItsCard } from './reads-nothing.js';
+export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
@@ -100,6 +100,10 @@ export interface ViewMessage {
   mergedFrom?: string;
   /** Not sent live from a card showing the thread now (threads-model.ts ThreadMessage.notLive): no receipt there. */
   notLive?: boolean;
+  /** Typed in one box of the card (threads-model.ts ThreadMessage.re): it reads that box alone, never the card (reads-nothing.ts typedInBox). */
+  re?: string;
+  /** Typed in one box, the box kept or not (threads-model.ts ThreadMessage.inBox). */
+  inBox?: boolean;
 }
 
 /** What the view reads of a thread. */
@@ -854,7 +858,8 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   const joinedWaits = !!tail && uncheckedJoin(tail, now) && !tail.answer && (t.state === 'answered' || t.state === 'pending');
   // threads_reply_is_card: a question of his on holding words is owed whatever the card's state (heldOpen), so it keeps the reply clock.
   const heldWaits = t.state !== 'needs' && t.messages.some((m) => heldOpen(t, m));
-  const why = t.state === 'new' || t.state === 'working' || joinedWaits || heldWaits ? 'reply' : t.state === 'needs' ? 'needs' : null;
+  // threads_box_input: a question he typed in one box waits on the node while the card stays answered for another box (reads-nothing.ts boxAskWaits).
+  const why = t.state === 'new' || t.state === 'working' || joinedWaits || heldWaits || boxAskWaits(t) ? 'reply' : t.state === 'needs' ? 'needs' : null;
   // A thread waiting on him for a decision letter: the letter's own 4-hour check asks its task (sessions/letter-recheck.ts).
   if (!why || (why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
   // A question handed on waits on the task while it works: no clock (handedClock null), so a thread whose every waiting question does is not due.

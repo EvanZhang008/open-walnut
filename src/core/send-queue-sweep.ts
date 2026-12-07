@@ -20,6 +20,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { QueuedSessionSend } from './send-queue.js';
 import { directSendRunning } from './sessions/direct-host-send.js';
+import { boxHopRefusal, boxOfWire, boxWire, THREAD_BOX_CAP } from './org/box-ref.js';
 import {
   CloudImageError, imageSaveInFlight, readHeldImages, removeHeldImages, saveImagesViaBridge, withImagePaths,
 } from './sessions/cloud-images.js';
@@ -123,7 +124,8 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
   }
   void pruneSendOutcomes();
   if (names.length === 0) return { sent: 0, waitingSoon: false };
-  const { bridgeRequest, BridgeOfflineError } = await import('../web/ws/bridge-registry.js');
+  const bridges = await import('../web/ws/bridge-registry.js');
+  const { bridgeRequest, BridgeOfflineError } = bridges;
   const { projectedStops, stopSupersedes, STOPPED_AFTER_SEND } = await import('./sessions/cloud-stop-fence.js');
   const { earliestSendInFlight, relayStillOut } = await import('./send-order.js');
   // The stops the primary last reported, read once for the pass.
@@ -248,6 +250,13 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       else if (outcome === 'hold-host') { heldHosts.add(op.host); waitingSoon = true; }
       continue;
     }
+    // A Follow up typed in one box goes only through a daemon that carries the box on: an older one
+    // would drop it and the leader would read the whole card (org/box-ref.ts THREAD_BOX_CAP). Not sent.
+    if (typeof op.threadId === 'string' && boxOfWire(op) && !bridges.bridgeHasCapability(op.host, THREAD_BOX_CAP)) {
+      await settleUnsendable(op, file, 'host_updating', boxHopRefusal(op.hostName ?? op.host), 'its host could not carry the box it was typed in');
+      sent++; // off the queue, as a refusal from the primary is
+      continue;
+    }
     // Relay-only on disk BEFORE the first byte (gate r3, N2b): a companion that
     // dies with this relay out must not deliver the row directly after it restarts.
     try { await markRelayIntent(op.sessionId, op.messageId); }
@@ -257,7 +266,7 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       reply = await bridgeRequest(op.host, 'session.message', {
         sessionId: op.sessionId, message: op.message, messageId: op.messageId, stopFence: op.stopFence ?? null,
         // The thread a Follow up named rides the frame (core/org/thread-follow-up-intent.ts), and the person's mark.
-        ...(typeof op.threadId === 'string' ? { threadId: op.threadId } : {}), ...(op.person === true ? { person: true } : {}),
+        ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...boxWire(boxOfWire(op)) } : {}), ...(op.person === true ? { person: true } : {}),
       }, RELAY_RPC_TIMEOUT_MS);
     } catch (err) {
       heldHosts.add(op.host);
@@ -364,7 +373,7 @@ async function noteDirectDelivery(op: QueuedSessionSend): Promise<void> {
   await noteSentWithoutLeader({
     sessionId: op.sessionId, messageId: op.messageId, text: op.message, madeAt: rowAcceptedAt(op), how: 'direct',
     person: op.person === true,
-    ...(typeof op.threadId === 'string' ? { threadId: op.threadId } : {}),
+    ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...boxWire(boxOfWire(op)) } : {}),
   });
 }
 

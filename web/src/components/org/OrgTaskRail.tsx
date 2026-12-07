@@ -63,7 +63,7 @@ import type { Approval } from '@/api/approvals';
 import { ApprovalRows } from '@/components/approvals/ApprovalRow';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
-import type { ImageAttachment } from '@/api/chat';
+import type { OnFollowUp } from './thread-follow-up-send';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -418,7 +418,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   briefUpdating: boolean;
   /** The node's Threads (useOrgThreads), and a send filed under one of them (null: no chat yet). */
   threads: OrgThreadsState;
-  onThreadFollowUp: ((threadId: string, text: string, images?: ImageAttachment[]) => Promise<boolean>) | null;
+  onThreadFollowUp: OnFollowUp;
   contact: Task | undefined;
   title: string;
   onOpenAlert: (a: OrgAlertView) => void;

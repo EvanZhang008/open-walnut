@@ -10,7 +10,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { useTaskStoreActions, useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
-import type { ImageAttachment } from '@/api/chat';
+import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { OrgThreads } from '@/components/org/OrgThreads';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
@@ -38,7 +38,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
   const [now, setNow] = useState(() => Date.now());
   // "3 min ago" stays true while the pane is open.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
-  const followUp = (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId });
+  const followUp = threadFollowUp(send, sessionId);
   const turnOff = async () => {
     setFailed(false);
     // The panel closes this view once the task reads off (SessionPanel's threads effect).

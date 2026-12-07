@@ -28,7 +28,7 @@ const COPY_ONLY: TaskRow = { id: 'mtaskccc-0003', title: 'Release plan', phase: 
 
 afterEach(() => cleanupJournalDirs())
 
-function rig(opts: { lose?: (n: number) => boolean; forReaders?: (row: TaskRow) => Promise<TaskRow>; createCaller?: (actor: WriteActor) => Promise<CallerPlacement> } = {}) {
+function rig(opts: { lose?: (n: number) => boolean; forReaders?: (row: TaskRow) => Promise<TaskRow>; createCaller?: (actor: WriteActor) => Promise<CallerPlacement>; capabilities?: () => readonly string[] | null } = {}) {
   const dir = journalTmpDir()
   const clock = { now: T0 }
   const { host } = journalHost(dir, clock, { boards: true })
@@ -57,6 +57,7 @@ function rig(opts: { lose?: (n: number) => boolean; forReaders?: (row: TaskRow) 
     noteWritten: (e) => { written.push(e); overlay.noteWritten(e) },
     ...(opts.forReaders ? { forReaders: opts.forReaders } : {}),
     ...(opts.createCaller ? { createCaller: opts.createCaller } : {}),
+    ...(opts.capabilities ? { capabilities: opts.capabilities } : {}),
     now: () => clock.now,
     randomHex: (n) => (++hexN).toString(16).padStart(n * 2, '0'),
   })
@@ -387,5 +388,28 @@ describe('write port: refusals and retries', () => {
     const stale = await port.board(r.write(), PHONE, 'board_edit', COPY_ONLY.id, { edits: [{ old: 'Build: green', new: 'x' }], version: 0 })
     expect(stale).toMatchObject({ status: 409, body: { error: { code: 'board_version_conflict' } } })
     expect(r.records().map((x) => [x.kind, x.op, x.args.task])).toEqual([['board', 'board_edit', COPY_ONLY.id]])
+  })
+})
+
+// A Follow up typed in one box of a thread card (threads_box_input, core/org/box-ref.ts): an older
+// daemon drops the box from its record and the leader would read the whole card, so it is never handed one.
+describe('write port: a box send goes only to a daemon that keeps the box (thread-box-v1)', () => {
+  const BOX = { re: 'tm-0a1b2c3d4e5f', at: '2026-12-07T09:01:00.000Z' }
+  for (const [why, caps] of [['an older daemon', ['follower-v1']], ['capabilities not known yet', null]] as const) {
+    it(`${why}: refused as not sent, nothing goes to the daemon`, async () => {
+      const r = rig({ capabilities: () => caps })
+      const a = await r.port.send(r.write(), 'sess-garden-1', 'How deep?', 'qm-mobile-wpb0000001', { threadId: 'th-0a1b2c3d4e5f', person: true, threadBox: BOX })
+      expect(a).toMatchObject({ answered: false, status: 409, body: { error: { code: 'host_updating' } } })
+      expect(JSON.stringify(a)).toContain('Not sent')
+      expect(r.requests.filter((q) => q.cmd === 'follower.send')).toEqual([])
+    })
+  }
+  it('a daemon that says it: the box rides follower.send; a send naming no box is never held back by it', async () => {
+    const r = rig({ capabilities: () => ['thread-box-v1'] })
+    await r.port.send(r.write(), 'sess-garden-1', 'How deep?', 'qm-mobile-wpb0000002', { threadId: 'th-0a1b2c3d4e5f', person: true, threadBox: BOX })
+    expect(r.requests.find((q) => q.cmd === 'follower.send')?.params).toMatchObject({ threadId: 'th-0a1b2c3d4e5f', threadRe: BOX.re, threadReAt: BOX.at })
+    const old = rig({ capabilities: () => [] })
+    await old.port.send(old.write(), 'sess-garden-1', 'And the basil?', 'qm-mobile-wpb0000003', { threadId: 'th-0a1b2c3d4e5f', person: true })
+    expect(old.requests.filter((q) => q.cmd === 'follower.send')).toHaveLength(1)
   })
 })

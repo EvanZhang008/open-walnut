@@ -65,7 +65,7 @@ import '@/components/org/done-kind-switch';
 import { briefUpdating } from '@open-walnut/brief-fresh';
 import { useBriefRefresh } from './useBriefRefresh';
 import { ORG_TASK_TAB_LABELS, allTasksSections, headerPillWords, headerPills, isSectionFlips, doneInWindow, nodeKeepsThreads, orgTaskTabs, ownAskFirst, sectionFor, sectionOpen, type OrgRailTab, type OrgTaskTab, type OrgTaskTabs } from './org-task-tabs';
-import type { ImageAttachment } from '@/api/chat';
+import { threadFollowUp } from './thread-follow-up-send';
 import {
   areaIdWords, mainTeamColumns, teamColumns, type ChannelRow, type OrgAlertView, type TeamColumn,
 } from './org-channels-model';
@@ -358,7 +358,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // The live list when it is read here, else the node's own status (the count every surface shows).
   const threadsCounted = useMemo<ThreadCounts | undefined>(() => (threads.threads ? threadCounts(threads.threads) : row.threads), [threads.threads, row.threads]);
   const threadsCount = threadsCounted?.shown ?? 0;
-  const followUp = sessionId ? (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId }) : null;
+  const followUp = sessionId ? threadFollowUp(send, sessionId) : null;
   /** The chat's thread lines (reply-thread-line.tsx) open this node's own Threads in the side bar. */
   const showOwnThreads = useLeanCallback(() => { setRailHidden(false); setTopPick('threads'); }, [setRailHidden, setTopPick]);
   // Whose chat this is, never the threads (they ride ReplyThreadsContext): the chat draws when they move only where a thread's title is printed.

@@ -31,6 +31,8 @@ import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './
 import { lookupsSettled, relatedForNewThread, relatedThreadsText, threadsRelatedOn, type RelatedThread } from './thread-related.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { userWordsOf } from './thread-row-words.js';
+import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
+import { boxInputOn } from './box-input-switch.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
 export { userWordsOf, type UserWords } from './thread-row-words.js';
@@ -71,6 +73,8 @@ export interface ThreadHintState {
   untitled?: boolean;
   /** A new thread his question opened (threads_each_question, thread-question.ts): no merge is offered. */
   question?: boolean;
+  /** Typed in one box of its card (threads_box_input): the question it follows, in a few words (thread-box-follow-up.ts). */
+  box?: { kind: 'his' | 'opener' | 'description'; words: string };
 }
 
 export interface ThreadCapture {
@@ -107,6 +111,7 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
     key: input.key ?? `fu-${messageId}`, ...(input.sid ? { sid: input.sid } : {}),
     // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
     ...(input.fileOnly ? { notLive: true as const } : {}),
+    ...await boxFields(input),
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
   return {
@@ -119,6 +124,19 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
 }
 
 type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
+
+/**
+ * The box a Follow up was typed in, as every filing of it takes it (threads-model.ts FileMessageInput
+ * re, reAt, boxOff; threads_box_input): the box always, so the message never reads more than it, kept
+ * or refused; the time its Acknowledge drew only on a live send with the switch on; the switch off
+ * refuses the box and keeps the mark. Every filing a box send can reach spreads it
+ * (tests/core/org/thread-box-lost-guard.test.ts).
+ */
+async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff'>> {
+  if (!input.threadId || !input.box) return {};
+  const on = await boxInputOn();
+  return { re: input.box.re, ...(on && !input.fileOnly && input.box.at !== undefined ? { reAt: input.box.at } : {}), ...(on ? {} : { boxOff: true as const }) };
+}
 
 export async function prepareThreadCapture(input: {
   task: (Pick<Task, 'id' | 'org_role'> & { threads_on?: boolean }) | null | undefined;
@@ -141,6 +159,8 @@ export async function prepareThreadCapture(input: {
   fileOnly?: boolean;
   /** False where its hint is never sent (a filing alone): no related-threads lookup. */
   related?: boolean;
+  /** The box of the named thread's card it was typed in (threads_box_input; thread-box-follow-up.ts BoxRef). */
+  box?: BoxRef;
 }): Promise<ThreadCapture | null> {
   const task = input.task;
   if (!task) return null;
@@ -181,6 +201,8 @@ export async function prepareThreadCapture(input: {
     ...(input.filedLate ? { filedLate: input.filedLate } : {}),
     // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
     ...(input.fileOnly ? { notLive: true as const } : {}),
+    // Typed in one box of the named card (threads_box_input): filed with that box.
+    ...await boxFields(input),
     newThreadId: newThreadId(), messageId, at,
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),
@@ -197,7 +219,7 @@ export async function prepareThreadCapture(input: {
       hint: { threadId: away.id, title: away.title, created: false, duplicate: false, followUp: true, open: [], closed: [], movedTo },
       async commit() {
         const { deliverMovedFollowUp } = await import('./thread-follow.js');
-        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false, ...(input.fileOnly ? { fileOnly: true, at, ...(input.filedLate ? { filedLate: true } : {}) } : {}) });
+        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false, ...(input.box ? { box: input.box } : {}), ...(input.fileOnly ? { fileOnly: true, at, ...(input.filedLate ? { filedLate: true } : {}) } : {}) });
       },
     };
   }
@@ -212,8 +234,8 @@ export async function prepareThreadCapture(input: {
       async commit() {
         // Filed only: on the owner's thread with no delivery waiting, so nothing wakes the owner to send it.
         const filing = input.fileOnly
-          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, ...(input.filedLate ? { filedLate: {} } : {}) })
-          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key! }));
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, ...(draft.re ? { re: draft.re } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
+          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, ...(draft.re ? { re: draft.re } : {}) }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },
     };
@@ -228,6 +250,8 @@ export async function prepareThreadCapture(input: {
   const open = sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id).slice(0, HINT_OPEN_MAX);
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
   const related = planned.created && !planned.duplicate && input.related !== false ? await relatedOf(task.id, words.text, planned.thread.id, nowMs, cur.threads) : [];
+  // The box the store takes it for (fileMessage kept `re`): the node hears which question it follows.
+  const about = planned.message.re && !planned.duplicate ? boxQuestionOf(cur.threads.find((t) => t.id === planned.thread.id) ?? planned.thread, planned.message.re) : null;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
@@ -238,6 +262,7 @@ export async function prepareThreadCapture(input: {
     ...(related.length ? { related } : {}),
     ...(await cardLineAsked(task) ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }) } : {}),
     ...(planned.created && isQuestionThread(planned.thread) ? { question: true } : {}),
+    ...(about ? { box: about } : {}),
   };
   return {
     hint,
@@ -334,7 +359,7 @@ export function threadHintText(s: ThreadHintState): string {
   else if (s.followUp) {
     text = s.joined === 'reopened'
       ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which he had closed a moment ago: filed there, and the thread is open again.`
-      : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there.`;
+      : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.joined === 'recent') {
     text = `filed under thread ${s.threadId} ${q(s.title)}: it came right after his last message there. Another subject: thread_split it out (the status question asks too).`;
   } else if (s.joined === 'reaction') {
@@ -365,6 +390,11 @@ export function threadHintText(s: ThreadHintState): string {
   // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt).
   if (s.card) text += cardLineWords(s);
   return text;
+}
+
+/** The question a box's Follow up follows, for the node (threads_box_input): one short clause. */
+function boxWords(b: NonNullable<ThreadHintState['box']>): string {
+  return ` It follows ${b.kind === 'his' ? 'his question' : b.kind === 'opener' ? 'your first post' : 'your summary'} ${q(b.words)}.`;
 }
 
 /**

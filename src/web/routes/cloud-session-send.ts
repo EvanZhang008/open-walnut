@@ -20,6 +20,7 @@ import {
 import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { log } from '../../logging/index.js'
+import { boxHopRefusal, boxWire, THREAD_BOX_CAP, type BoxRef } from '../../core/org/box-ref.js'
 import {
   MAC_BRIDGE_ALIAS, sendError, untilDeadline, notConnectedSentence, relayFailureSentence, stillHandingOverSentence,
   unbankSend, drainBankedSends, NOT_SAVED_SENTENCE,
@@ -92,7 +93,11 @@ export async function resolveHostOrAnswer(res: Response, sessionId: string): Pro
 const sendsInFlight = new Map<string, Promise<void>>()
 
 /** What a send route heard of its sender (cloudSend). */
-export interface SendHeard { threadId?: string; person?: boolean }
+export interface SendHeard {
+  threadId?: string; person?: boolean
+  /** The box of the thread's card it was typed in (threads_box_input): rides every hop below, so the leader files it with its box (core/org/thread-box-follow-up.ts). */
+  threadBox?: BoxRef
+}
 
 export async function cloudSend(
   res: Response,
@@ -171,7 +176,9 @@ async function cloudSendOnce(
   order: { behind: boolean; answerBy: number },
   heard: SendHeard,
 ): Promise<void> {
-  const { threadId, person } = heard
+  const { threadId, person, threadBox } = heard
+  // The box rides as the wire's two fields (session-chat.ts threadRe, threadReAt).
+  const box = threadId ? boxWire(threadBox) : {}
   const projected = await resolveHostOrAnswer(res, sessionId)
   if (!projected) return
   const host = projected.host
@@ -192,10 +199,18 @@ async function cloudSendOnce(
     sendError(res, 409, 'stop_pending', `Wait for ${hostName} to confirm the stop before sending a new message.`)
     return
   }
-  const { bridgeRequest, BridgeOfflineError } = await import('../ws/bridge-registry.js')
+  const bridges = await import('../ws/bridge-registry.js')
+  const { bridgeRequest, BridgeOfflineError } = bridges
+  // A Follow up typed in one box goes only through a daemon that carries the box on (org/box-ref.ts
+  // THREAD_BOX_CAP): an older one would drop it, and the leader would read the whole card. Not sent,
+  // his words stay in the box. A host with no bridge now holds it; the sweep asks again then.
+  if (box.threadRe !== undefined && bridges.bridgeForHost(host).connected && !bridges.bridgeHasCapability(host, THREAD_BOX_CAP)) {
+    sendError(res, 409, 'host_updating', boxHopRefusal(hostName))
+    return
+  }
   const queue = await import('../../core/send-queue.js')
   // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
-  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...(person ? { person: true as const } : {}) }
+  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true as const } : {}) }
   // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
   const held = async (): Promise<Record<string, unknown>> => ({
     messageId, queued: true,
@@ -323,7 +338,7 @@ async function cloudSendOnce(
     // The thread rides the frame: the leader files it there, its announce or not (daemon-connection.ts);
     // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...(person ? { person: true } : {}),
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}),
     }, 50_000).catch((err: unknown) => {
       if (err instanceof BridgeOfflineError) throw err
       // Transport-level failure mid-relay (bridge WS died, request timer):
@@ -457,7 +472,7 @@ async function cloudSendOnce(
     const { sendDirectOrHold } = await import('./cloud-send-direct.js')
     await sendDirectOrHold({
       res, sessionId, host, hostName, hostLabel: projected.hostLabel, text, messageId, stopFence, acceptedAt,
-      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, ...(threadId ? { threadId } : {}), ...(person ? { person: true } : {}),
+      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}),
     })
   } catch (err) {
     if (err instanceof CloudImageError) {
@@ -517,7 +532,7 @@ async function sendThroughHost(
     // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.
     const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
     // Its pictures went beside the words (the host saved them), so the record says so (org/follow-up-answer.ts).
-    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId } : {}), ...(images.length ? { pictures: images.length } : {}) })
+    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId, ...boxWire(sent.threadBox) } : {}), ...(images.length ? { pictures: images.length } : {}) })
   } else if (a.maybeTaken) await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
   res.status(a.status).json(a.body)
   return true
@@ -551,3 +566,4 @@ async function hostBridgeAnswers(host: string): Promise<boolean> {
     return false
   }
 }
+

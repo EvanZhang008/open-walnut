@@ -31,6 +31,7 @@
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
 import { cardMessages, carriedNoteText, exchangesOf, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
+import { cut } from '../../../../src/core/org/thread-box-follow-up';
 
 /** Every kind of box, for the guards that enumerate them (tests/web/thread-card-boxes.test.ts). */
 export const BOX_KINDS = ['answer', 'holding', 'waiting', 'update', 'opener', 'decision'] as const;
@@ -254,6 +255,38 @@ export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'message
     const head = words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}...` : words;
     return { id: m.id, label: `Split out "${head}"` };
   });
+}
+
+/**
+ * Which kinds of live box draw their own Follow up field (threads_box_input): `true`, or why not. A
+ * box's field follows up that box alone (core/org/thread-box-follow-up.ts). Guard:
+ * tests/web/thread-box-input-guard.test.ts (a kind that draws its own Acknowledge draws the field or
+ * says why here).
+ */
+export const BOX_INPUT: Record<BoxKind, true | string> = {
+  answer: true, holding: true, waiting: true, update: true, opener: true,
+  // His words on a card waiting on his decision answer that decision (the server files them so, and
+  // reads what the card showed): the card keeps its one answer field, its boxes none.
+  decision: 'a card waiting on his decision keeps its own answer field: his words there answer the decision',
+};
+
+/**
+ * The live boxes that draw their own Follow up field, oldest first: the open ones (never one behind
+ * Earlier) of a card that waits on no decision. None: the card keeps its own field. Pure.
+ */
+export function inputBoxes<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
+  if (b.decision) return [];
+  return b.open.filter((x) => BOX_INPUT[x.kind] === true);
+}
+
+/** What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it draws one. Pure. */
+export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack'>): { re: string; at?: string } {
+  return { re: b.ackId, ...(b.ack ? { at: b.ack.at } : {}) };
+}
+
+/** The question a box's field follows, in its first words (its accessible name). Pure. */
+export function boxQuestionName<M extends ViewMessage>(b: Pick<CardBox<M>, 'messages' | 'text'>): string {
+  return cut(b.messages[0]?.text ?? b.text ?? '');
 }
 
 /** Some box of the card carries its own Acknowledge (the card then draws no card-wide one). Pure. */

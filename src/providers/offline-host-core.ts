@@ -32,6 +32,7 @@ import { createHash } from 'node:crypto'
 import type { EnvelopeKit, EnvelopeOutcome } from '../core/peers/envelope-kit.js'
 import type { SendRules } from '../core/sessions/send-rules.js'
 import { createOfflineJournal } from './offline-journal-core.js'
+import { boxOfWire, boxWire } from '../core/org/box-ref.js'
 import type { BoardOffline, OfflineSliceBoard } from './offline-board-core.js'
 import type { HostReplica } from './host-replica-core.js'
 import type { OfflineSearch } from './offline-search-core.js'
@@ -3763,7 +3764,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
-  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown } = {}): Promise<GatewayResult> {
+  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown } = {}): Promise<GatewayResult> {
     try {
       if (!slices.get(home)) return fail('not_found', 'this host holds no copy for that Walnut')
       if (!sessionOf(home, sid)) return fail('not_found', 'no session of that Walnut with that id on this host')
@@ -3776,7 +3777,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // Bounded: at most MAX_KEPT_WORDS pending records keep words, the newest (keptWordsBound).
       const thread = sender.threadId
       const keep = sender.person === true
-      const heard = keep ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread } : {}) } : {}
+      // With the thread, the box of its card it was typed in (threads_box_input), so the server files it reading nothing more.
+      const heard = keep ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...boxWire(boxOfWire(sender)) } : {}) } : {}
       // An ACP session is never resumed here as a CLI: the server's ACP worker delivers it.
       if (sessionOf(home, sid)?.acp) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
       if (!liveHere(home, sid)) {

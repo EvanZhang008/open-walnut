@@ -32,6 +32,8 @@ export interface OrgThreadMessage {
   mergedFrom?: string;
   /** Not sent live from a card showing the thread now: no receipt here (src/core/org/reads-nothing.ts sentLive). */
   notLive?: true;
+  /** Typed in one box of the card (threads_box_input): that box's ack id; it read that box alone (src/core/org/thread-box-follow-up.ts). */
+  re?: string;
   /** His reply from a card above the task that owns the thread, on its way there (src/core/org/thread-reply.ts). */
   delivery?: {
     state: 'pending' | 'claimed' | 'delivered' | 'dropped'; at: string; via?: string
