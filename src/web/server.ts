@@ -6090,6 +6090,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const { clearingTurnEndMarks } = await import('../core/session-channel/turn-ends.js')
   const { drawnBefore } = await import('../core/sessions/caught-up.js')
   const { handlerStep } = await import('../core/observability/bus-handler-memory.js')
+  /** A turn end's best-effort pull, beside its work, never before it. */
+  const pullAfterTurnEnd = (what: string): void => {
+    void gitPullWalnut().then(
+      () => log.web.info(`git pull completed for ${what}`),
+      (err) => log.web.warn(`git pull failed after ${what}`, { error: String(err) }),
+    )
+  }
   bus.subscribe('main-ai', clearingTurnEndMarks(async (event) => {
     // A line a session read again after this server restarted (BusEvent.caughtUp): the chat already
     // has it, or reads it from the transcript; it is never streamed again (core/sessions/caught-up.ts).
@@ -6627,15 +6634,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
       // Git pull: fetch data pushed by remote hooks (best-effort). Only where git
       // sync writes the data dir (the Mac): a replica reads copies (boot-policy git-pull).
-      if (!IS_EPHEMERAL && bootPolicy('git-pull')) {
-        try {
-          await gitPullWalnut()
-          log.web.info('git pull completed for session result')
-        } catch (err) {
-          log.web.warn('git pull failed after session result', { error: String(err) })
-        }
-      }
-      step('git-pull')
+      // Never awaited: the turn end's phase and notices wait on no fetch (2026-12-07, the Mac: one
+      // took 29 s, and a restart's first turn ends all waited 11 s on one shared pull); the sync
+      // tick pulls every cycle anyway (git-sync.ts gitPullWalnut).
+      if (!IS_EPHEMERAL && bootPolicy('git-pull')) pullAfterTurnEnd('session result')
 
       const { sessionId, taskId, result: rawResult, isError, totalCost, costDelta, duration, turnGen, usage: turnUsage, model: turnModel, speed: turnSpeed, processDied } = eventData<'session:result'>(event)
       // The reply as a person reads it: Walnut's own lines (a status report, an old version tag) left out.
@@ -6937,14 +6939,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
       // Git pull: fetch data pushed by remote hooks (best-effort).
       // Skip for delivery failures — nothing remote ran, and the host may be down.
-      if (!IS_EPHEMERAL && !isDeliveryFailure && bootPolicy('git-pull')) {
-        try {
-          await gitPullWalnut()
-          log.web.info('git pull completed for session error')
-        } catch (err) {
-          log.web.warn('git pull failed after session error', { error: String(err) })
-        }
-      }
+      if (!IS_EPHEMERAL && !isDeliveryFailure && bootPolicy('git-pull')) pullAfterTurnEnd('session error')
 
       log.web.info('session error received', { sessionId, taskId, error: error?.slice(0, 200), errorKind })
       // Walnut's own upkeep turn (an idle compaction, sessions/quiet-turn.ts) failed: no card, and the
