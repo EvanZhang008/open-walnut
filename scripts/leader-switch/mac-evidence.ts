@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, runOfRoot, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
 import { sortWritten } from './production-watch.js'
 import { judgeSelfTest } from './mac-sandbox.js'
-import { MAC_USER_TEMP, macPipelinePatterns, splitPipelineCounts } from './mac-written.js'
+import { MAC_USER_TEMP, macOperatorPatterns, macPipelinePatterns, splitMtimes, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -182,23 +182,38 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A call file of the pipeline's link relay (~/walnut-dev/bin/link.sh: in/, work/, out/<call>.json, each removed once taken) that
   // was gone by the time written-since.sh read its type is listed `o`: the same file as an `f` (run 312589 had one).
   const relayCall = new RegExp(`^o (${before.home.replace(/[.+^$()|/\\*?[\]{}]/g, '\\$&')}/\\.cache/walnut-cloud/link-relay/(?:in|work|out)/r-\\d+-\\d+-\\d+\\.json)$`)
-  const writtenText = f['written-since.txt']!.split('\n').map((l) => l.trimEnd().replace(relayCall, 'f $1')).join('\n')
+  // Each file's mtime (written-since.sh `m` lines), never a file of its own: printed beside a file of unknown source.
+  const { mtimes, rest: listed } = splitMtimes(f['written-since.txt']!)
+  const writtenText = listed.split('\n').map((l) => l.trimEnd().replace(relayCall, 'f $1')).join('\n')
   const split = splitPipelineCounts(writtenText, before.home)
   const pipeline = macPipelinePatterns(before.home)
   // A file in a per-user temp folder is neither known nor a finding: the sandbox does not deny writes there, so it may be the run's
   // (a process that took the system's TMPDIR) or another program's, and only a person can tell. Each is named in a NOTE (in-temp.txt).
   const inTemp: string[] = []
-  const rest = split.rest.split('\n').filter((l) => { const m = /^f (.+)$/.exec(l.trimEnd()); if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false } return true }).join('\n')
+  // The operator's own steps (the quiet window, the deploy freeze): exactly their files, a NOTE of their own (mac-written.ts).
+  const operator = macOperatorPatterns(before.home)
+  const byOperator: string[] = []
+  const rest = split.rest.split('\n').filter((l) => {
+    const m = /^f (.+)$/.exec(l.trimEnd())
+    if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false }
+    if (m && operator.some((re) => re.test(m[1]!))) { byOperator.push(m[1]!); return false }
+    return true
+  }).join('\n')
   const w = sortWritten(rest, [...pipeline, ...(o.known ?? [])])
   // What only the operator's own known-written list took as another program's (review r1: a wide glob there could hide a file of
   // the run's): every one is named, in the NOTE below and in known-by-list.txt (judge-evidence.ts).
   const byList = w.known.filter((file) => !pipeline.some((re) => re.test(file)))
   // A list the host cut lost its start: what is left proves nothing about what was cut, so it never passes.
   const cut = /\[Walnut cut/.test(f['written-since.txt']!)
-  const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...w.unknown, ...w.notes, ...split.unbacked]
-  add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', unknown.length === 0,
-    unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`)
+  // Each file of unknown source with its mtime, so a person can match it with other work at that time.
+  const when = (file: string) => { const t = mtimes.get(file); return t === undefined ? 'mtime unknown' : `mtime ${new Date(t * 1000).toISOString().replace(/\.000Z$/, 'Z')}` }
+  const unknownFiles = w.unknown.map((e) => `${e} (${when(e.replace(/ \(type \w\)$/, ''))})`)
+  const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...unknownFiles, ...w.notes, ...split.unbacked]
+  out.push({ name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', ok: unknown.length === 0,
+    detail: unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}${unknownFiles.length > 4 ? ' (every one with its mtime: unknown-written.txt)' : ''}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`,
+    ...(unknownFiles.length ? { files: unknownFiles, filesFile: 'unknown-written.txt' } : {}) })
 
+  if (byOperator.length) out.push({ name: `mac: ${byOperator.length} file(s) written by the operator's own steps (walnut-cloud quiet on or off, deploy-freeze.sh start or end), not a finding, each named in operator-written.txt: ${byOperator.slice(0, 3).join(' | ')}${byOperator.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOperator.map((x) => `${x} (${when(x)})`), filesFile: 'operator-written.txt' })
   if (inTemp.length) out.push({ name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
   if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
 

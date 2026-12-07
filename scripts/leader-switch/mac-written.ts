@@ -65,3 +65,34 @@ export function splitPipelineCounts(text: string, home: string): { counted: stri
   const landLog = lines.some((l) => LAND_LOGS.some((f) => l.trimEnd() === `f ${h}/.cache/walnut-cloud/land/${f}`))
   return { counted, rest: rest.join('\n'), unbacked: landLog ? [] : counted.map((l) => `${l.trimEnd()} (the land's checkout written with no land log in the window)`) }
 }
+
+/**
+ * The files the operator's own steps write, exactly (a NOTE of their own, never a finding, never of unknown source):
+ *   ~/.config/walnut/hold, ~/.cache/walnut-cloud/quiet/window and quiet/window.deploy   `walnut-cloud quiet on|off` (the quiet window
+ *                       the run takes, design/mac-step-commands.md Q1, Q2) and the deploy it holds. walnut-cloud's source is not in this
+ *                       repo: these names are the ones run 31b55c's written-since.txt and quiet-end.txt showed.
+ *   ~/.local/state/open-walnut/deploy-queue/freeze and freeze.tmp.<pid>   scripts/deploy-freeze.sh start|end (F1, F2), the default
+ *                       queue folder of scripts/lib/deploy-queue.sh dq_dir (written-since.sh prunes ~/.local/state/open-walnut today).
+ * The run's own processes cannot write any of them: the sandbox denies ~/.config/walnut, ~/.cache/walnut-cloud and
+ * ~/.local/state/open-walnut (mac-sandbox.ts denyFolders).
+ */
+export function macOperatorPatterns(home: string): RegExp[] {
+  const h = escRe(home.replace(/\/+$/, ''))
+  return [
+    new RegExp(`^${h}/\\.config/walnut/hold$`),
+    new RegExp(`^${h}/\\.cache/walnut-cloud/quiet/window(?:\\.deploy)?$`),
+    new RegExp(`^${h}/\\.local/state/open-walnut/deploy-queue/freeze(?:\\.tmp\\.\\d+)?$`),
+  ]
+}
+
+/** written-since.sh's `m <epoch seconds> <path>` lines apart from the rest: the mtime of each path, and the text without them. */
+export function splitMtimes(text: string): { mtimes: Map<string, number>; rest: string } {
+  const mtimes = new Map<string, number>()
+  const rest: string[] = []
+  for (const l of text.split('\n')) {
+    const m = /^m (\d+) (.+)$/.exec(l.trimEnd())
+    if (m) mtimes.set(m[2]!, Number(m[1]))
+    else rest.push(l)
+  }
+  return { mtimes, rest: rest.join('\n') }
+}

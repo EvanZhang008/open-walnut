@@ -276,6 +276,35 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     })
   })
 
+  describe('written-since: the operator\'s own steps are their own note; every file of unknown source shows its mtime', () => {
+    const wrote = (text: string) => judgeMacEvidence(files({ 'written-since.txt': text }))
+    it('the quiet window\'s files (walnut-cloud quiet on/off) and the deploy freeze\'s are a NOTE, each named, not a finding', () => {
+      const t = [`f ${H}/.cache/walnut-cloud/quiet/window.deploy`, `f ${H}/.cache/walnut-cloud/quiet/window`, `f ${H}/.config/walnut/hold`, `f ${H}/.local/state/open-walnut/deploy-queue/freeze`, `f ${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.4242`].join('\n')
+      const c = wrote(t)
+      expect(get(c, /wrote nothing/).ok).toBe(true)
+      const note = c.find((x) => x.note && /operator's own steps/.test(x.name))!
+      expect(note).toMatchObject({ ok: true, filesFile: 'operator-written.txt' })
+      expect(note.files).toHaveLength(5)
+    })
+    it.each([
+      ['another file of the quiet folder', `f ${H}/.cache/walnut-cloud/quiet/other`],
+      ['a file below the quiet window', `f ${H}/.cache/walnut-cloud/quiet/window/x`],
+      ['another file of ~/.config/walnut', `f ${H}/.config/walnut/hold.bak`],
+      ['a freeze temp file with no pid', `f ${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.x`],
+      ['a hold file of another home', 'f /Users/other/.config/walnut/hold'],
+      ['the push lock (another program, not the operator\'s step)', `f ${H}/.cache/walnut-cloud/push.lock/pid`],
+    ])('red: %s stays of unknown source', (_n, line) => { expect(get(wrote(line), /wrote nothing/).ok).toBe(false) })
+    it('a file of unknown source is printed with its mtime (written-since.sh `m <epoch> <path>`), and an m line is never a file of its own', () => {
+      const t = [`f ${H}/.cache/gh/run-log-1.zip`, `m 1796677962 ${H}/.cache/gh/run-log-1.zip`, `f ${H}/.cache/walnut-cloud/push.lock/pid`].join('\n')
+      const c = get(wrote(t), /wrote nothing/)
+      expect(c.ok).toBe(false)
+      expect(c.detail).toMatch(/^2 of unknown source: /)
+      expect(c.detail).toContain(`${H}/.cache/gh/run-log-1.zip (mtime 2026-12-07T21:12:42Z)`)
+      expect(c.detail).toContain(`${H}/.cache/walnut-cloud/push.lock/pid (mtime unknown)`)
+      expect(get(wrote(`f ${H}/.cache/walnut-cloud/deploy/d.log\nm 1796677962 ${H}/.cache/walnut-cloud/deploy/d.log`), /wrote nothing/).ok).toBe(true)
+    })
+  })
+
   describe('the sandbox denials of other programs are a note, never the run\'s', () => {
     it('counts the other sandboxed processes\' denials in a NOTE', () => {
       const t = 'run denials: 0\nrun processes: 4\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-07 13:10:41\nother sandboxed processes: 109 denial(s) (not counted)\n'

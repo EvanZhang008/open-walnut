@@ -9,7 +9,8 @@
 # named folders: ~/.config ~/.local ~/.cache ~/.bun ~/.npm ~/.ssh ~/bin, /private/tmp, /private/var/tmp, and the account's
 # user temp folder. Pruned: ~/.open-walnut, ~/.local/state/open-walnut, ~/.local/share/open-walnut and /private/tmp/open-walnut
 # (the production's own, and the host_exec job records the product keeps); ~/.claude is not walked (the person's live sessions):
-# for these places the proof is the sandbox (sandbox-denials.txt), not this list. The checkout of the Mac's land and deploy tool,
+# for these places the proof is the sandbox (sandbox-denials.txt), not this list. Each file still there also gets an
+# `m <epoch seconds> <path>` line, its modification time: a person matches a file of unknown source with other work at that time. The checkout of the Mac's land and deploy tool,
 # ~/.cache/walnut-cloud/land/push-repo, is pruned and counted (`k <folder> <files>`); every other file of the tool is listed. Each walk and
 # the count are bounded to 60 s; one that took longer says its list (or count) is partial.
 set -u
@@ -31,6 +32,7 @@ walk() {
   while IFS= read -r f; do
     if [ -L "$f" ]; then echo "l $f"; elif [ -f "$f" ]; then echo "f $f"; else echo "o $f"; fi
   done < "$out"
+  perl -ne 'chomp; my @s = lstat $_; print "m $s[9] $_\n" if @s' "$out"
   rm -f "$out"
   [ "$rc" -eq 142 ] && echo "written-since: $d timed out after $S s: the list of $d is partial"
   return 0
