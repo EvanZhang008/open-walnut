@@ -207,6 +207,14 @@ test('fresh install shows one setup action, restores progress and retries a fail
   await expect(setup.getByRole('button', { name: /Fix with agent/ })).toHaveCount(0);
   await expect(page.getByTestId('ask-walnut-main-draft')).toHaveCount(0);
   await expect(setup.getByRole('button', { name: 'Use an API key or another provider' })).not.toBeVisible();
+  // The fold's chevron keeps its room before the words, in the stylesheets' real link order (the
+  // document reset once zeroed it on every fold: tests/web/reset-tie-guard.test.ts).
+  const room = await setup.locator('summary', { hasText: 'Other ways to connect' }).evaluate((s) => {
+    const words = document.createRange();
+    words.selectNodeContents(s);
+    return words.getClientRects()[0]!.left - s.getBoundingClientRect().left - parseFloat(getComputedStyle(s).paddingLeft) - 12;
+  });
+  expect(room, 'px between the 12 px chevron and its words').toBeGreaterThanOrEqual(3);
   await setup.getByText('Other ways to connect', { exact: true }).click();
   await expect(setup.getByRole('button', { name: 'Use an API key or another provider' })).toBeVisible();
   await setup.getByRole('button', { name: 'Install Claude Code', exact: true }).click();

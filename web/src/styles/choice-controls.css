@@ -914,12 +914,18 @@ details[open] > summary > .wn-disclosure-chevron,
   flex: 0 0 auto;
   width: 12px;
   height: 12px;
-  margin-inline-end: 0.35em;
   vertical-align: -0.2em;
   background: var(--fg-muted);
   -webkit-mask: var(--wn-chevron) center / contain no-repeat;
   mask: var(--wn-chevron) center / contain no-repeat;
   transition: transform 160ms ease-out;
+}
+/* The room between the chevron and its words, on the element and not in :where(): the document
+   reset (`*::before { margin: 0 }`, globals.css) weighs the same as a :where() rule and is linked
+   after this stylesheet, so it won the tie and every fold's chevron sat against its words. A site's
+   own rule names a class and still wins. Guard: tests/web/reset-tie-guard.test.ts. */
+summary::before {
+  margin-inline-end: 0.35em;
 }
 :where(details[open] > summary)::before {
   transform: rotate(90deg);
