@@ -66,7 +66,7 @@ describe('every group has its place on each surface, in his words', () => {
   const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
 
   it('the web draws each group by the shared labels', () => {
-    // groupLabel is THREAD_GROUP_LABELS but Done reading To review under threads_done_group.
+    // groupLabel is THREAD_GROUP_LABELS but Done reading For your information under threads_done_group.
     expect(read('web/src/components/org/OrgThreadsByState.tsx')).toContain('groupLabel(g)')
     expect(read('src/core/org/thread-groups.ts')).toMatch(/export function groupLabel[^\n]*\n[^\n]*THREAD_GROUP_LABELS\[g\]/)
     for (const g of THREAD_GROUPS) expect(THREAD_GROUP_LABELS[g], g).toBeTruthy()

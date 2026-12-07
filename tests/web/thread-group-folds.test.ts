@@ -1,14 +1,14 @@
 /**
  * The groups of a Threads list fold as cards do (experiment threads_fold_by_state;
  * web/src/components/org/thread-group-folds.ts, useThreadListFolds.ts, OrgThreadsByState.tsx,
- * ThreadTriageGroup.tsx). Needs you and To review come first and start open, every other group
+ * ThreadTriageGroup.tsx). Needs you and For your information come first and start open, every other group
  * follows folded, and Pending triage comes last, folded too. Every group folds by its head, his
  * choice is kept (per node or per task), and a folded head keeps its count and the unread dot.
  *
  * Fails when:
  *  - a group of src/core/org/thread-groups.ts (or Watching, Pending triage) has no place in the
  *    order, is placed twice, or Pending triage is not last;
- *  - a group other than Needs you and To review starts open, or his fold or opening is not kept
+ *  - a group other than Needs you and For your information starts open, or his fold or opening is not kept
  *    over a reload, or the two layers mix (a card brought into view, or a message he sends, writes
  *    his kept choice);
  *  - a folded group no longer says what it holds: its count (his unfiled messages counted in
@@ -49,7 +49,7 @@ describe('the order and the defaults', () => {
     expect(FOLD_ORDER.slice(2, -1)).toEqual(['watching', ...FOLDED_GROUPS])
   })
 
-  it('only Needs you and To review start open', () => {
+  it('only Needs you and For your information start open', () => {
     for (const n of FOLD_ORDER) expect(startsOpen(n), n).toBe((FOR_HIM_GROUPS as readonly string[]).includes(n))
   })
 
@@ -137,7 +137,7 @@ const sections = () => [...document.querySelectorAll<HTMLElement>('section[data-
 const head = (g: string) => document.querySelector<HTMLButtonElement>(`section[data-group="${g}"] button[data-testid="org-thread-group-head"]`)
 
 describe('the switch on: every group folds, Pending triage last', () => {
-  it('draws Needs you and To review open and every other group folded, in the order', async () => {
+  it('draws Needs you and For your information open and every other group folded, in the order', async () => {
     foldsOn = true
     await draw()
     const want = FOLD_ORDER.filter((n) => n !== 'archived').map((n) => `${n}:${startsOpen(n)}`)

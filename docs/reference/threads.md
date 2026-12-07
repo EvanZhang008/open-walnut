@@ -670,7 +670,7 @@ each is byte for byte as before (`tests/core/org/thread-done-words-guard.test.ts
 this switch. How it looks is a second switch of its own, `threads_done_group`
 (`ownSwitchOnly`, like `threads_auto_merge`): on, the finished threads are drawn in a Done group
 folded by default above Closed (its fold kept with `usePageView`, `org` `threads.showDone`), and
-the group the answered ones keep reads "To review"; off, the finished threads are drawn inside Done
+the group the answered ones keep reads "For your information"; off, the finished threads are drawn inside Done
 with the answered ones, the list as it looks today (`drawnGroups`). On a done card
 Acknowledge is the quiet (secondary) button: nothing there is required of him. The phone groups by
 the `/api/v1` state and lists his open cards by the route's `shown`; with the switch on the route
@@ -702,7 +702,7 @@ its tasks (`owner.task_id`, `tasks`) is in that set:
 | acknowledged, placed in Working / Waiting | Working / Waiting | the same |
 | acknowledged, placed to close and not closed yet | Waiting | Working while its task works, else Waiting |
 | his snooze, a decision asked in a task | Waiting | Waiting, whatever its task does |
-| Needs you, Done / To review, Closed, Archived | as they are | as they are |
+| Needs you, Done / For your information, Closed, Archived | as they are | as they are |
 
 Every way into Waiting names what it waits on (`WAIT_REASONS`, one `waits(reason)` call each) and every
 way into Working names what stands behind it (`WORK_REASONS`, `works(reason)`): a thread never reads

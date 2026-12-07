@@ -12,6 +12,7 @@
 import { changedForHimAt, hasUnreadReply, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
+import { FOR_INFO_LABEL } from './thread-group-label.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import type { ThreadEntered } from './thread-entered.js';
@@ -57,12 +58,11 @@ export const THREAD_GROUP_LABELS: Record<ThreadGroup, string> = {
   needs: USER_STATE_LABELS.needs, read: 'Done', working: USER_STATE_LABELS.working, waiting: 'Waiting', known: 'Acknowledged', finished: 'Done', done: 'Closed', archived: 'Archived',
 };
 
-/** Done's word once the finished kind has a group of its own (threads_done_group): the result is his to review. */
-export const TO_REVIEW_LABEL = 'To review';
+export { FOR_INFO_LABEL };
 
-/** The word a group's head and its cards' tag read now (THREAD_GROUP_LABELS, Done reading "To review" beside its own folded Done). */
+/** The word a group's head and its cards' tag read now (THREAD_GROUP_LABELS, Done reading FOR_INFO_LABEL beside its own folded Done). */
 export function groupLabel(g: ThreadGroup): string {
-  return g === 'read' && doneGroupShown() ? TO_REVIEW_LABEL : THREAD_GROUP_LABELS[g];
+  return g === 'read' && doneGroupShown() ? FOR_INFO_LABEL : THREAD_GROUP_LABELS[g];
 }
 
 /**

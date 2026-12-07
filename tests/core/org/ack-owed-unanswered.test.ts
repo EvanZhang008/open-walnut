@@ -166,13 +166,13 @@ describe('every order of events: his questions wait by their own times (answered
 })
 
 describe('the thread write', () => {
-  it('ack_answers of q1: read, the card stays open, back to working, out of To review', async () => {
+  it('ack_answers of q1: read, the card stays open, back to working, out of For your information', async () => {
     await seed([card()])
     const t = await store.patchThread(NODE, ID, { ack_answers: SEEN }, 'human')
     expect(t.closed).toBeUndefined()
     expect(t.state).toBe('working')
     expect(t.messages[0]!.readAt).toBeTruthy()
-    // Nothing left for him to press: not listed for him, and in Working, never To review.
+    // Nothing left for him to press: not listed for him, and in Working, never For your information.
     expect(listedForHim([t]).length).toBe(0)
     expect(threadGroupOf(t, false)).toBe('working')
     // The boxed card still draws his question as one that waits for its answer.

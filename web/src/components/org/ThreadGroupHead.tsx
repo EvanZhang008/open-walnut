@@ -8,7 +8,7 @@
  * Its count is GroupCount, the one count every group head draws, folded or not: while cards of the
  * group stand greyed after his Acknowledge (experiment threads_ack_stays, ack-stay.ts) it leaves them
  * out at once and adds how many and one small ring with the time left before they leave together:
- * "To review 5, 2 acknowledged" and the ring. With none greyed (the switch off too) it is the count alone.
+ * "For your information 5, 2 acknowledged" and the ring. With none greyed (the switch off too) it is the count alone.
  */
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';

@@ -1,7 +1,7 @@
 /**
  * Whether a Threads card starts open or folded to its one line (experiment threads_fold_by_state;
  * 2026-12-04, the user, of two Waiting cards drawn whole on a task's page: every card should fold,
- * the ones that need him and the ones to review stay open, the others start folded). One rule, read
+ * the ones that need him and the ones for his information stay open, the others start folded). One rule, read
  * from the word the card shows (thread-badge.ts threadBadge): his own Show or fold wins over it
  * (actions/AskFold.tsx useAskFold), and a change of the word or of what the card asks brings the
  * rule back. Every word threadBadge can give has its default here
@@ -24,7 +24,7 @@ export function cardWord(b: ThreadBadge): CardWord {
 }
 
 /**
- * How each word starts. Open: a decision of his (Needs you), a result to review (Done / To review),
+ * How each word starts. Open: a decision of his (Needs you), a result for his information (Done / For your information),
  * and Pending triage, whose cards keep how they showed before this rule. Folded: the agent's move or
  * nothing of his (Working, Waiting, Acknowledged, the finished Done, Closed, Archived), a Waiting or
  * Working card with an unread reply too: its line says the news (thread-fold.tsx).

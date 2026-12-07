@@ -440,8 +440,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_done_group',
     name: 'Done threads in a folded group',
-    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review) leaves the main list for a Done group of its own, folded until you open it, above Closed; a thread whose result you still have to review reads "To review". Off: a done thread stays in the main list, as before, until it closes. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
-    summary: 'Done threads move to a folded Done group; results to look at read To review.',
+    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review) leaves the main list for a Done group of its own, folded until you open it, above Closed; a thread whose result you still have to review reads "For your information". Off: a done thread stays in the main list, as before, until it closes. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
+    summary: 'Done threads move to a folded Done group; results to look at read For your information.',
     default: false,
     ownSwitchOnly: true,
   },
@@ -732,8 +732,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_fold_by_state',
     name: 'Thread cards and groups fold, quiet ones start folded',
-    summary: 'Needs you and To review start open; other cards and groups start folded, Pending triage last.',
-    description: 'Every thread card in a Threads list folds to one line with its close key and opens again with Show, whatever its state. A card starts open when it needs you, is yours to review, waits in Pending triage or has an approval waiting on it; a card that reads Working, Waiting, Acknowledged, Done or Closed starts as one line, a Waiting or Working card with a reply you have not read too, its line showing the newest words and an unread dot. Your own Show or fold on a card wins and is kept until the card changes its word or asks something new, which brings back the default. The groups of a Threads list fold the same way: Needs you and To review come first and start open, Watching and the other groups follow folded, and Pending triage comes last, folded too, a message you send opening it for that visit; every group folds and opens by its head and keeps your choice, and a folded head shows its count and an unread dot when something in it is for you. The top of a chat keeps its own fold. "Every experiment on" does not turn this on: it changes how every card first shows, judged alone, so it keeps its own switch. Off: a card is drawn whole until you fold it, and the groups keep their order and folds, as before.',
+    summary: 'Needs you and For your information start open; other cards and groups start folded, Pending triage last.',
+    description: 'Every thread card in a Threads list folds to one line with its close key and opens again with Show, whatever its state. A card starts open when it needs you, is yours to review, waits in Pending triage or has an approval waiting on it; a card that reads Working, Waiting, Acknowledged, Done or Closed starts as one line, a Waiting or Working card with a reply you have not read too, its line showing the newest words and an unread dot. Your own Show or fold on a card wins and is kept until the card changes its word or asks something new, which brings back the default. The groups of a Threads list fold the same way: Needs you and For your information come first and start open, Watching and the other groups follow folded, and Pending triage comes last, folded too, a message you send opening it for that visit; every group folds and opens by its head and keeps your choice, and a folded head shows its count and an unread dot when something in it is for you. The top of a chat keeps its own fold. "Every experiment on" does not turn this on: it changes how every card first shows, judged alone, so it keeps its own switch. Off: a card is drawn whole until you fold it, and the groups keep their order and folds, as before.',
     default: false,
     ownSwitchOnly: true,
   },

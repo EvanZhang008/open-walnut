@@ -4,7 +4,7 @@
  * own card in the list its own state gives it, and a thread under another carries one quiet line,
  * "Part of <parent title>", the title a link to the parent's card. Real clicks only after the first
  * load, in a node's grouped Threads (brief_off, the view the user runs, with his switches:
- * every_experiment and the Done group on, so the first group reads "To review"), at 1440x900 and at
+ * every_experiment and the Done group on, so the first group reads "For your information"), at 1440x900 and at
  * 800 wide:
  *  - a parent with a branch waiting on him, two with a result and two in progress: seven cards, each
  *    in the group its own state gives it, none inside another; each branch card carries the line, the
@@ -24,6 +24,7 @@
  * move route's threads_layers gate) is held with every other spec that needs it (server-flags.ts).
  */
 import fs from 'node:fs'
+import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
@@ -199,7 +200,7 @@ async function menuPick(page: Page, threadId: string, label: string): Promise<vo
 }
 
 
-/** A node with 30 open threads, long titles, each answered (so each is a card in To review). */
+/** A node with 30 open threads, long titles, each answered (so each is a card in For your information). */
 const MANY = Array.from({ length: 30 }, (_, i) => `th-00000000f${hex(i).slice(1)}`)
 const manyTitle = (i: number) => `Order batch ${i + 1}: confirm the delivery window with the supplier and check the invoice against the quote`
 function manyFile(lead: string) {
@@ -249,10 +250,10 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   page.on('pageerror', (err) => errors.push(err.message))
   await openLead(page, project)
 
-  // Every thread is its own card in the group its own state gives it: the one waiting on him in Needs you, the ones with a result in To review.
+  // Every thread is its own card in the group its own state gives it: the one waiting on him in Needs you, the ones with a result in For your information.
   await expect(group(page, 'needs').locator(`[data-testid="org-thread"][data-thread-id="${NEEDS}"]`)).toBeVisible()
   for (const id of RESULTS) await expect(group(page, 'read').locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)).toBeVisible()
-  await expect(group(page, 'read').locator('.org-thread-group-label')).toHaveText('To review')
+  await expect(group(page, 'read').locator('.org-thread-group-label')).toHaveText(FOR_INFO_LABEL)
   expect(await cardsIn(page, 'read')).toEqual(expect.arrayContaining([...RESULTS, VAN, PLAIN, LONG_B]))
   // A group's count counts threads, one per card.
   await expect(group(page, 'read').getByTestId('org-thread-group-count')).toHaveText(String((await cardsIn(page, 'read')).length))
@@ -292,7 +293,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
 
   // Acknowledge on a branch card leaves by the one leave path, alone: its sibling and the parent stay.
   await card(page, RESULTS[1]).getByTestId('org-thread-ack').click()
-  // It leaves To review (acknowledged, it sits in the Acknowledged group, open since the jump above); its sibling stays.
+  // It leaves For your information (acknowledged, it sits in the Acknowledged group, open since the jump above); its sibling stays.
   await expect.poll(() => cardsIn(page, 'read')).not.toContain(RESULTS[1])
   await expect(group(page, 'read').locator(`[data-testid="org-thread"][data-thread-id="${RESULTS[0]}"]`)).toBeVisible()
   await expect(card(page, P)).toHaveCount(1)

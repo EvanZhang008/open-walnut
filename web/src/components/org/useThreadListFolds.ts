@@ -8,7 +8,7 @@
  * state per node), never his kept choice.
  *
  * With experiment threads_fold_by_state on, every group folds by its head and keeps his choice per
- * node or task (thread-group-folds.ts): Needs you and To review start open, every other group,
+ * node or task (thread-group-folds.ts): Needs you and For your information start open, every other group,
  * Watching and Pending triage included, folded. Off, as before: Needs you and Done always open,
  * the state groups' folds plain state of the visit (kept in Threads only), Done's finished fold,
  * Pending triage and Watching kept page-wide.

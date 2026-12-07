@@ -17,7 +17,7 @@
  * A card that leaves a group on screen leaves a line in its place for a few seconds (thread-moves.ts).
  *
  * With every group folding (experiment threads_fold_by_state, `foldsOn`; thread-group-folds.ts):
- * Needs you and To review first, open at first but folding by their heads too, then Watching and
+ * Needs you and For your information first, open at first but folding by their heads too, then Watching and
  * the other groups folded, then Pending triage last. Which groups show their cards is the list's
  * (`shown`, useThreadListFolds.ts), his choice kept; a folded head carries the unread dot when
  * something in it is for him.

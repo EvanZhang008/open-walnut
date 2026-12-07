@@ -1,6 +1,6 @@
 /**
  * One reply is one thing on a card: drawn once, read once, and a card he read whole leaves for good
- * (2026-12-05, the user on his phone, of a lead's card in To review after he acknowledged everything:
+ * (2026-12-05, the user on his phone, of a lead's card in For your information after he acknowledged everything:
  * "it has no action left, why does it still ask me? I acknowledged it many times"; of another: "why is
  * this duplicated? the same thing in two places"). With the reply as the card, one reply is stored
  * twice: as the answer under his messages and as the thread's summary.
@@ -64,7 +64,7 @@ const apply = (t: T, a: ReturnType<typeof ackAnswersOn<M>>, at: string): T => {
   return { ...t, messages: a.messages, ...(a.entriesRead ? { entriesRead: a.entriesRead } : {}) }
 }
 
-describe('the reported card: acknowledged everything, and it stayed in To review', () => {
+describe('the reported card: acknowledged everything, and it stayed in For your information', () => {
   it('the summary is the answer of the second exchange: drawn once, read once', () => {
     const t = reported('2026-12-05T20:35:10.000Z')
     const card = cardView(t, new Set(), { reply: true })

@@ -7,7 +7,7 @@
  * own lines under the head (Moved to, Asked in, the Acknowledged line). Pure.
  */
 import './reads-nothing-switch';
-import { TO_REVIEW_LABEL, groupLabel, owesAnswer, threadGroupWhy, type GroupedThread, type StandsGroup, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
+import { FOR_INFO_LABEL, groupLabel, owesAnswer, threadGroupWhy, type GroupedThread, type StandsGroup, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
 import './done-kind-switch';
 import './at-work-switch';
 import { TRIAGE_LABEL, awaitsTriage } from './thread-triage';
@@ -38,6 +38,6 @@ export function threadBadge(t: GroupedThread & { forNow?: string }, listed: bool
   if (group === 'working' && awaitsTriage(t, now)) return { group, label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
   // A card that still owes him an answer (a question of his on holding words) never reads finished:
   // with an answer for him to read it is the to-review kind, whatever Done's word is now (owesAnswer).
-  if (group === 'read' && owesAnswer(t)) return { group, label: TO_REVIEW_LABEL, dot: GROUP_DOT[group] };
+  if (group === 'read' && owesAnswer(t)) return { group, label: FOR_INFO_LABEL, dot: GROUP_DOT[group] };
   return { group, label: groupLabel(group), dot: GROUP_DOT[group] };
 }

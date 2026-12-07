@@ -12,7 +12,7 @@
  *    same timer;
  *  - with Reduce Motion they go at once, no copy drawn;
  *  - with the switch off his Acknowledge plays today's close (a copy, no greyed card);
- *  - with every group folding (threads_fold_by_state, on in production): a greyed card in To review,
+ *  - with every group folding (threads_fold_by_state, on in production): a greyed card in For your information,
  *    counted out on its head; he folds the group: its head keeps the count and the ring, the cards
  *    still leave at the timer's end, and the count is right when he opens it again; a folded group
  *    whose cards are all greyed shows no unread dot (they are acknowledged on the server already);
@@ -45,7 +45,7 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const BASE = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
 const ON = [...BASE, 'threads_ack_stays']
-// Every group folding, with the groups thread-group-folds-on.spec.ts draws (To review reads its own word).
+// Every group folding, with the groups thread-group-folds-on.spec.ts draws (For your information reads its own word).
 const FOLD = [...ON, 'threads_fold_by_state', 'threads_close_settled', 'threads_done_group']
 // Boxed cards, as on production.
 const BOXED = [...FOLD, 'threads_card_boxes']
@@ -440,10 +440,10 @@ test('a watched card greys in Watching and in its group, and leaves both', async
   await expect(rail.locator('[data-ack-stay]')).toHaveCount(0)
 })
 
-/** A group of the rail by its name (To review is "read"), and its folding head. */
+/** A group of the rail by its name (For your information is "read"), and its folding head. */
 const groupOf = (rail: Locator, g: string) => rail.locator(`section[data-testid="org-thread-group"][data-group="${g}"]`)
 
-test('with every group folding: a greyed card in To review leaves at the timer while its group is folded, and the count is right on opening it', async ({ page }) => {
+test('with every group folding: a greyed card in For your information leaves at the timer while its group is folded, and the count is right on opening it', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const c = caseOf('fold')
@@ -464,7 +464,7 @@ test('with every group folding: a greyed card in To review leaves at the timer w
   }
   await expect(count).toHaveText(String(before - 2))
   await expect(stay).toHaveText('\u00b7 2 acknowledged')
-  // He folds To review: its head keeps the count, the words and the ring.
+  // He folds For your information: its head keeps the count, the words and the ring.
   await head.click()
   await expect(review).toHaveAttribute('data-open', 'false')
   await expect(page.locator(cardSel(a))).toHaveCount(0)

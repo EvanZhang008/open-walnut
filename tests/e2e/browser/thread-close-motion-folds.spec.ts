@@ -3,7 +3,7 @@
  * (threads_close_motion), cards that fold by their word (threads_fold_by_state) and leaves at once
  * (threads_leave_at_once), on a node's Threads in their groups (brief_off), the reply as the card.
  * For each kind of card he takes away, whatever group its thread would fold into:
- *  1. To review (a result): his Acknowledge.
+ *  1. For your information (a result): his Acknowledge.
  *  2. Needs you: his choice of its options.
  *  3. Working with an answer to his Follow up (drawn for him, folded by its word: his Show opens it):
  *     his Acknowledge of that answer.
@@ -132,7 +132,7 @@ test('his own leave of an open card of each kind plays its grey hold, whatever g
   const groups = await rail.locator('[data-testid="org-thread-group"]').evaluateAll((els) => els.map((g) => `${(g as HTMLElement).dataset.group}: ${Array.from(g.querySelectorAll<HTMLElement>('[data-testid="org-thread"]')).map((c) => c.dataset.threadId).join(' ')}`))
   console.log('close motion, the groups', JSON.stringify(groups))
   const kinds: Array<[string, string, (card: Locator) => Locator]> = [
-    ['To review, his Acknowledge', T.review, (c) => c.getByTestId('org-thread-ack')],
+    ['For your information, his Acknowledge', T.review, (c) => c.getByTestId('org-thread-ack')],
     ['Needs you, his choice', T.needs, (c) => c.getByTestId('org-answer-option').first()],
     ['Working with an answer to his Follow up, his Acknowledge of it', T.working, (c) => c.locator('[data-testid="org-thread-ack"], [data-testid="org-thread-entry-ack"]').first()],
   ]

@@ -2,11 +2,11 @@
  * The groups of a node's Threads fold as cards do (experiment threads_fold_by_state; groups by state,
  * brief_off; web/src/components/org/thread-group-folds.ts, useThreadListFolds.ts):
  *
- *  1. By default Needs you and To review show their cards; Watching, Working, Waiting and Closed
+ *  1. By default Needs you and For your information show their cards; Watching, Working, Waiting and Closed
  *     follow, each one line with its count; Pending triage comes last, one line with its count. A
  *     folded head with something for him in it carries the one unread dot (Watching here: its card
  *     has a reply he has not read).
- *  2. Every head folds and opens, Needs you and To review too: every group opened, then Needs you
+ *  2. Every head folds and opens, Needs you and For your information too: every group opened, then Needs you
  *     folded by his click, still folded after a reload (with its count and dot), and the groups he
  *     opened still open.
  *  3. The heads line up: every head starts at the same left edge, its chevron, word and count on one
@@ -15,6 +15,7 @@
  * its first read; invented garden data.
  */
 import fs from 'node:fs'
+import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
@@ -147,10 +148,10 @@ for (const look of [{ name: 'w1440-light', width: 1440, height: 900, dark: false
     let rail = await openLead(page)
     await expect.poll(async () => (await drawn(rail)).map((g) => g.group), { timeout: 20_000 }).toEqual(ORDER)
 
-    // 1. The default: Needs you and To review open, the rest one line with its count, Pending triage last.
+    // 1. The default: Needs you and For your information open, the rest one line with its count, Pending triage last.
     expect(await drawn(rail)).toEqual([
       { group: 'needs', open: true, count: '2', dot: false, cards: 2 },
-      // The watched thread's reply for him draws it in To review too (thread-groups.ts unread_reply).
+      // The watched thread's reply for him draws it in For your information too (thread-groups.ts unread_reply).
       { group: 'read', open: true, count: '3', dot: false, cards: 3 },
       { group: 'watching', open: false, count: '1', dot: true, cards: 0 },
       { group: 'working', open: false, count: '1', dot: false, cards: 0 },
@@ -158,7 +159,7 @@ for (const look of [{ name: 'w1440-light', width: 1440, height: 900, dark: false
       { group: 'done', open: false, count: '1', dot: false, cards: 0 },
       { group: 'triage', open: false, count: '1', dot: false, cards: 0 },
     ])
-    await expect(head(rail, 'read')).toContainText('To review')
+    await expect(head(rail, 'read')).toContainText(FOR_INFO_LABEL)
     await checkHeads(rail)
     await shot(rail, `1-default-${look.name}`)
     await head(rail, 'triage').scrollIntoViewIfNeeded()

@@ -45,7 +45,7 @@ const answer = async (list: OrgThread[]) => { await act(async () => { api.pendin
 const row = () => s.threads?.find((t) => t.id === ID)
 const shown = () => listedForHim(s.threads ?? [], Date.parse('2026-12-01T08:01:00.000Z')).some((t) => t.id === ID)
 
-/** A card at work whose one answer (a reply's part: words for him) he has not read: drawn in To review, that answer with its own Acknowledge. */
+/** A card at work whose one answer (a reply's part: words for him) he has not read: drawn in For your information, that answer with its own Acknowledge. */
 const atWork = (over: Partial<OrgThread> = {}): OrgThread => ({
   id: 'th-hose', title: 'Hose reel', state: 'working', createdAt: '2026-12-01T07:50:00.000Z', updatedAt: T0,
   messages: [{ id: 'tm-hose', at: '2026-12-01T07:50:00.000Z', text: 'Is the hose reel fixed?', via: 'chat', answer: { at: T0, text: 'The reel is fixed: a new washer is in.', part: true } }], ...over,
@@ -154,7 +154,7 @@ describe('his own action on a card', () => {
 
   // 2026-12-05, a live recording: the answer grey, the whole card grey about 340 ms later (the
   // server's answer moved it), gone after about 4.1 s, two report rows.
-  it('the one answer that kept a card at work in To review, read alone, takes the card through the same mark at once; a refused one puts it back', async () => {
+  it('the one answer that kept a card at work in For your information, read alone, takes the card through the same mark at once; a refused one puts it back', async () => {
     for (const f of READS) flags.add(f)
     let t2: ReturnType<typeof useOrgThreads> | undefined
     function Other() { t2 = useOrgThreads('lead-node-2', true); return null }
@@ -162,7 +162,7 @@ describe('his own action on a card', () => {
     try {
       await act(async () => { r2.render(createElement(Other)) })
       await answer([atWork()])
-      expect(groupIn(t2!.threads ?? [], 'th-hose'), 'in To review for its unread answer').toBe('read')
+      expect(groupIn(t2!.threads ?? [], 'th-hose'), 'in For your information for its unread answer').toBe('read')
       let done: Promise<boolean> = Promise.resolve(true)
       await act(async () => { done = t2!.update('th-hose', { ack_answers: [{ id: 'tm-hose', at: T0 }] }, 'card-h') })
       expect(t2!.isLeft!('th-hose', 'card-h'), 'the card goes in the frame of his click').toBe(true)
@@ -170,7 +170,7 @@ describe('his own action on a card', () => {
       expect(t2!.threads?.find((t) => t.id === 'th-hose')?.left?.how).toBe('ack')
       expect(groupIn(t2!.threads ?? [], 'th-hose'), 'drawn where the server files it').toBe('working')
       await act(async () => { api.patches.shift()!.reject(new Error('refused')); await done })
-      expect(groupIn(t2!.threads ?? [], 'th-hose'), 'refused: back in To review').toBe('read')
+      expect(groupIn(t2!.threads ?? [], 'th-hose'), 'refused: back in For your information').toBe('read')
       expect(t2!.threads?.find((t) => t.id === 'th-hose')?.left).toBeUndefined()
       expect(t2!.isLeft!('th-hose', 'card-h')).toBe(false)
     } finally {
@@ -226,7 +226,7 @@ describe('thread-left, pure', () => {
     for (const f of READS) flags.add(f)
     try {
       const one = [{ id: 'tm-hose', at: T0 }]
-      // The one unread answer that kept a card at work in To review: it moves to Working.
+      // The one unread answer that kept a card at work in For your information: it moves to Working.
       expect(patchLeaves({ ack_answers: one }, atWork(), [atWork()])).toBe('ack')
       // Another unread answer on it keeps it there: only that answer goes.
       const two = atWork({ messages: [...atWork().messages, { id: 'tm-hose2', at: '2026-12-01T07:55:00.000Z', text: 'And the tap?', via: 'chat', answer: { at: T0, text: 'The tap is new as well.', part: true } }] } as Partial<OrgThread>)

@@ -20,7 +20,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { THREAD_GROUPS } from '../../src/core/org/thread-groups.js'
+import { FOR_INFO_LABEL, THREAD_GROUPS } from '../../src/core/org/thread-groups.js'
 import type { ThreadBadge } from '../../web/src/components/org/thread-badge'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { TRIAGE_LABEL } from '../../web/src/components/org/thread-triage'
@@ -51,7 +51,7 @@ describe('each word a card shows starts open or folded', () => {
     const open: CardWord[] = ['needs', 'read', 'triage']
     for (const [w, start] of Object.entries(CARD_STARTS)) expect(start, w).toBe(open.includes(w as CardWord) ? 'open' : 'folded')
     expect(cardStartsFolded(badge('needs'))).toBe(false)
-    expect(cardStartsFolded(badge('read', { label: 'To review' }))).toBe(false)
+    expect(cardStartsFolded(badge('read', { label: FOR_INFO_LABEL }))).toBe(false)
     expect(cardStartsFolded(badge('working', { label: TRIAGE_LABEL }))).toBe(false)
     for (const g of ['working', 'waiting', 'known', 'finished', 'done', 'archived'] as const) expect(cardStartsFolded(badge(g)), g).toBe(true)
   })
@@ -86,8 +86,8 @@ describe('each word a card shows starts open or folded', () => {
     const src = read('web/src/components/org/thread-badge.ts')
     const body = src.slice(src.indexOf('export function threadBadge('))
     const returns = [...body.slice(0, body.indexOf('\n}\n')).matchAll(/return \{([^}]*)\}/g)].map((m) => m[1])
-    expect(returns.map((r) => (/stands/.test(r) ? 'stands' : /TRIAGE_LABEL/.test(r) ? 'triage' : /TO_REVIEW_LABEL/.test(r) ? 'to-review' : /groupLabel\(group\)/.test(r) ? 'group' : `unknown: ${r}`)))
-      .toEqual(['stands', 'triage', 'to-review', 'group'])
+    expect(returns.map((r) => (/stands/.test(r) ? 'stands' : /TRIAGE_LABEL/.test(r) ? 'triage' : /FOR_INFO_LABEL/.test(r) ? 'for-info' : /groupLabel\(group\)/.test(r) ? 'group' : `unknown: ${r}`)))
+      .toEqual(['stands', 'triage', 'for-info', 'group'])
     // No other word: every CARD_STARTS key is a group, a `-unread` of a stands group, or triage.
     expect(Object.keys(CARD_STARTS).sort()).toEqual([...THREAD_GROUPS, ...stands.map((s) => `${s}-unread`), 'triage'].sort())
   })

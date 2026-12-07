@@ -7,7 +7,7 @@
  * and its badge is as before. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { THREAD_GROUP_LABELS, TO_REVIEW_LABEL, threadGroupOf } from '../../src/core/org/thread-groups.js'
+import { THREAD_GROUP_LABELS, FOR_INFO_LABEL, threadGroupOf } from '../../src/core/org/thread-groups.js'
 import { listedForHim } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
@@ -31,7 +31,7 @@ describe('a card that owes him an answer never reads finished', () => {
   it('before his Acknowledge: Done\'s group, the to-review word, never "Done"', () => {
     const t = card(true)
     expect(threadGroupOf(t, listed(t), NOW)).toBe('read')
-    expect(badge(t).label).toBe(TO_REVIEW_LABEL)
+    expect(badge(t).label).toBe(FOR_INFO_LABEL)
     expect(badge(t).label).not.toBe('Done')
   })
 

@@ -2,7 +2,7 @@
  * Which keys a Threads card shows, by where it stands (2026-12-01, the user, on a Working card with
  * Acknowledge: "if it is imporgress why it has ack? it shoudl only has follow up right, why ack, it
  * is already wip"). Acknowledge means "I have read the result": only a card whose result is in (its
- * state answered: To review, Done, or one he snoozed) has it. A card still on its way (Pending
+ * state answered: For your information, Done, or one he snoozed) has it. A card still on its way (Pending
  * triage, Working, Waiting, the AI deciding after his Acknowledge) has only Follow up; one waiting on
  * his decision answers in its own ask row (its options, its box, Snooze; with threads_one_card off,
  * the card as before: Acknowledge and Follow up); a closed one has Reopen.
@@ -13,7 +13,7 @@
  *   Working, Waiting              Follow up
  *   Acknowledged (AI deciding)    Follow up
  *   Needs you                     its answer row: options or box, Snooze (one card off: Acknowledge, Follow up)
- *   To review / Done (answered)   Acknowledge, Follow up
+ *   For your information / Done (answered)   Acknowledge, Follow up
  *   Closed                        Reopen
  *
  * threads_reply_is_card (UI fixes after the proof, U1): an unread answer drawn as its own entry

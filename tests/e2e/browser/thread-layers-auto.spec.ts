@@ -111,7 +111,7 @@ async function openLead(page: Page): Promise<void> {
 const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`).first()
 const lineOf = (page: Page, id: string) => card(page, id).getByTestId('org-thread-parent-line')
 const PLACED = /^Part of Service the road bike\s+\u00b7\s+put here by Walnut\s+\u00b7\s+Take out$/
-/** The ids of the cards the To review group draws, in order. */
+/** The ids of the cards the For your information group draws, in order. */
 const readIds = (page: Page) => page.locator('section[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
 
 // The two that take a thread out run last: they change what is stored, and the fixture is seeded once.

@@ -2,7 +2,7 @@
  * One reply is one thing (2026-12-05): which answer a thread's summary is, is decided by ONE rule,
  * thread-reply-view.ts summaryHost, over every exchange and on the whole texts. A reader that compares
  * the summary with an answer on its own (the newest exchange only, or a cut copy) drew the summary
- * beside the answer it is and kept a card he read in To review. Found from the source:
+ * beside the answer it is and kept a card he read in For your information. Found from the source:
  *   1. every call of answerIsDescription is listed here with why it is not that decision, and so is
  *      every compare of a summary with an answer's words a reader writes on its own (review round 1
  *      of 2026-12-06, F7: a reader comparing them by its own `flat` passed the first list);

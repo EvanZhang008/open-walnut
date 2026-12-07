@@ -84,7 +84,7 @@ function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): Th
 /**
  * Reading `seen` takes the card from where it is drawn, by the card's own facts: it closes (his
  * Acknowledge, the last entry read), or what kept it in its group goes (the one unread answer that
- * kept a card at work in To review: it moves to Working). His click is then the card's leave, one
+ * kept a card at work in For your information: it moves to Working). His click is then the card's leave, one
  * close of the whole card from the click, never the answer's first and the card's a moment later
  * when the server's answer moves it (2026-12-05, a live recording: the answer grey, the whole card
  * grey about 340 ms later, gone after about 4.1 s, two report rows). Another unread answer on the

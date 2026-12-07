@@ -4,12 +4,12 @@
  * port: the node had called the card answered, his newer question was not answered yet, and his
  * Acknowledge of the other box closed the card; the answer then landed on a closed thread).
  *
- *   1. he asks a lead; the turn answers under an answered line: his to read (To review);
+ *   1. he asks a lead; the turn answers under an answered line: his to read (For your information);
  *   2. he asks a second question on the card before he read the first answer, and the node, in the
  *      turn that answers it, sets the card answered (thread_update) before its chat reply is filed:
  *      the card reads answered with his question unanswered;
  *   3. his Acknowledge of the first answer's box (`ack_answers`) reads it and leaves the card open,
- *      owed: back to working, out of his sight (Working, never To review with nothing to press), his
+ *      owed: back to working, out of his sight (Working, never For your information with nothing to press), his
  *      question still drawn as waiting for its answer;
  *   4. the answer to his question, at the next turn's end: the card is his to read again;
  *   5. one press of its box closes it.
@@ -187,7 +187,7 @@ describe('his Acknowledge never closes a card that still owes him an answer', ()
     expect(t.closed).toBeFalsy()
     expect(t.state).toBe('working')
     expect(t.messages[0]!.readAt).toBeTruthy()
-    // Nothing left for him to press: out of his sight, in Working, never To review.
+    // Nothing left for him to press: out of his sight, in Working, never For your information.
     expect(t).toMatchObject({ shown: false, counted: false, group: 'working' })
     // His question is still drawn as one that waits for its answer (the boxed card's "No answer yet").
     expect(cardView(t, new Set(), { reply: true }).asks!.flatMap((x) => x.messages.map((m) => m.id))).toEqual([q2])

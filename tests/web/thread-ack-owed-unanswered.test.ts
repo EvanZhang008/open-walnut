@@ -3,7 +3,7 @@
  * (threads_reply_is_card; core/org/thread-answer-ack.ts owesHim): the drawing before the server
  * answers (thread-left.ts answersReadOn) files the card as the server does, back to working and never
  * closed; the boxed card draws his question as "No answer yet" with no Acknowledge on it; and the card
- * leaves To review for Working, so it is never listed for him with nothing to press. Invented garden data.
+ * leaves For your information for Working, so it is never listed for him with nothing to press. Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, listedForHim, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
@@ -30,14 +30,14 @@ beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
 
 describe('a card that still owes him an answer, on the web', () => {
-  it('before his press: To review, the answer with its Acknowledge, his question "No answer yet" with none', () => {
+  it('before his press: For your information, the answer with its Acknowledge, his question "No answer yet" with none', () => {
     const t = card()
     expect(threadGroupOf(t, listedForHim([t], NOW).length > 0, NOW)).toBe('read')
     const b = boxes(t)
     expect(b.open.map((x) => [x.kind, x.key, !!x.ack])).toEqual([['answer', 'tm-f00011', true], ['waiting', 'tm-f00012', false]])
   })
 
-  it('his press of the answer\'s box is drawn as the server files it: open, working, out of To review', () => {
+  it('his press of the answer\'s box is drawn as the server files it: open, working, out of For your information', () => {
     const t = card()
     const after = answersReadOn(t, SEEN, at(5))!
     expect(after.closed).toBeUndefined()

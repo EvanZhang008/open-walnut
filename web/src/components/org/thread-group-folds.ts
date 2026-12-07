@@ -1,6 +1,6 @@
 /**
  * The order and the folds of a Threads list's groups once cards fold by their word (experiment
- * threads_fold_by_state). Needs you and To review come first and start open; every other group
+ * threads_fold_by_state). Needs you and For your information come first and start open; every other group
  * (Watching, Working, Waiting, Acknowledged, the finished Done, Closed, Archived) follows in today's
  * order and starts as one line; Pending triage comes last, below all of them, folded too. Every
  * group folds and opens by its head, the two open ones included, and his choice is kept per node or
@@ -24,7 +24,7 @@ export type FoldName = ThreadGroup | 'watching' | 'triage';
 /** Top to bottom, with the switch on: the two for him, the rest in their old order, Pending triage last. */
 export const FOLD_ORDER: readonly FoldName[] = [...FOR_HIM_GROUPS, 'watching', ...FOLDED_GROUPS, 'triage'];
 
-/** A group whose every card is for him: Needs you and To review (what the tab's dot counts). */
+/** A group whose every card is for him: Needs you and For your information (what the tab's dot counts). */
 export const forHim = (name: FoldName | string): boolean => (FOR_HIM_GROUPS as readonly string[]).includes(name);
 
 /** Whether a group he never folded or opened starts open: today, the ones for him. */
@@ -59,7 +59,7 @@ export function serverShows(t: Pick<OrgThread, 'owner' | 'state' | 'messages' | 
 
 /**
  * Something in a folded group is for him, so its head carries the dot: a card the server shows him
- * (`shown`, serverShows) that is in Needs you or To review (what the tab's dot counts), or anywhere
+ * (`shown`, serverShows) that is in Needs you or For your information (what the tab's dot counts), or anywhere
  * else holds a reply to his words he has not read. A card not shown to him never counts, an unread
  * answer on it included, so a folded Done, Acknowledged or Closed head normally has none (the phone
  * reads the same). Pure but for the reply-card switch hasUnreadReply reads.

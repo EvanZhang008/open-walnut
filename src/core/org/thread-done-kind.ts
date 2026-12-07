@@ -13,7 +13,7 @@
  *             His message in it, or any later answer, makes it the ordinary kind again.
  *
  * Two switches: `threads_close_settled` (it stops counting, and its clock) and `threads_done_group`
- * (the look: its folded group, and Done's tag reading "To review"). Each side hands its own reader of
+ * (the look: its folded group, and Done's tag reading "For your information"). Each side hands its own reader of
  * them in (setDoneKindRead): the server's switch sync, the web's experiment flags. Pure and web-safe.
  */
 import type { ViewThread } from './thread-view.js';
@@ -29,7 +29,7 @@ let read: () => DoneKindSwitches = () => ({ counts: false, group: false });
 export function setDoneKindRead(fn: () => DoneKindSwitches): void { read = fn; }
 /** A done thread is its own kind: out of every count, and on its clock. */
 export const doneKindCounts = (): boolean => read().counts;
-/** A done thread is drawn in its own folded group, and Done's tag reads "To review". */
+/** A done thread is drawn in its own folded group, and Done's tag reads "For your information". */
 export const doneGroupShown = (): boolean => read().counts && read().group;
 
 type DoneShape = Pick<ViewThread, 'messages' | 'replyAt' | 'doneAt'> & { state: string; closed?: unknown };

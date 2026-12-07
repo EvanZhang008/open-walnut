@@ -45,6 +45,7 @@
  * first thread are seeded in the shape that send writes.
  */
 import fs from 'node:fs'
+import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
@@ -518,7 +519,7 @@ test('a holding part is no answer: its question still waits on a card at work an
   await shot2(card, 'holding-part-working')
 
   // The node calls it answered (review round 3, M3): the held question still waits beside the
-  // answered one, the card is no finished one (its word is To review, never Done), and its
+  // answered one, the card is no finished one (its word is For your information, never Done), and its
   // Acknowledge reads the answer and puts it back to working: the node owes him.
   const done = cardIn(rail, T.heldDone)
   await expect(done).toBeVisible()
@@ -529,7 +530,7 @@ test('a holding part is no answer: its question still waits on a card at work an
   await expect(held.getByTestId('org-thread-message')).toContainText('How long are the hinge pins?')
   await expect(held.getByTestId('org-thread-reply')).toHaveText(HOLD)
   await expect(done.getByTestId('org-thread-state')).toHaveAttribute('data-group', 'read')
-  await expect(done.getByTestId('org-thread-state')).toContainText('To review')
+  await expect(done.getByTestId('org-thread-state')).toContainText(FOR_INFO_LABEL)
   await expect(done.getByTestId('org-thread-state')).not.toContainText('Done')
   await expect(done.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
   await done.scrollIntoViewIfNeeded()

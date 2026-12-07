@@ -768,7 +768,7 @@ export function summaryUnread(t: ViewThread): boolean {
 function summaryUnreadNow(t: ViewThread): boolean {
   // One reply is one thing: a summary that is an answer there (summaryHost) is read when that answer
   // is, and holding words are never news (2026-12-05: a summary that was his read answer kept a card
-  // in To review for good).
+  // in For your information for good).
   // His own reads only: an agent's known mark never reads a summary (thread-reaction-ratchet.test.ts).
   const his = mayHaveHost(t) ? exchangesOf(t.known && t.known.by !== 'human' ? { ...t, known: undefined } : t) : [];
   const host = his.length ? summaryHost(t, his, NONE, true) : undefined;

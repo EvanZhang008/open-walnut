@@ -2,13 +2,13 @@
  * Two kinds of finished thread, by the node's own word (src/core/org/thread-done-kind.ts): `done`
  * (nothing for him to review) is its own group, counts for nothing and closes a day after its newest
  * answer; `answered` waits for him as before and never closes by a clock. Its look (a folded group,
- * Done reading "To review") is the second switch's.
+ * Done reading "For your information") is the second switch's.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { DONE_DAY_MS, DONE_KINDS_CLAUSE, doneDayPassed, doneHoldsResult, doneKind, setDoneKindRead, withDoneKinds } from '../../../src/core/org/thread-done-kind.js'
 import { rememberDoneRead, resetDoneReads } from '../../../src/core/org/done-has-result.js'
-import { drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
+import { FOR_INFO_LABEL, drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { doneDayFile, setSettle } from '../../../src/core/org/thread-settle.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 
@@ -128,7 +128,7 @@ describe('it counts for nothing, in a group of its own', () => {
     expect(groupLabel('read')).toBe('Done')
     on(true)
     expect(drawnGroups(g)).toBe(g)
-    expect(groupLabel('read')).toBe('To review')
+    expect(groupLabel('read')).toBe(FOR_INFO_LABEL)
     expect(groupLabel('finished')).toBe('Done')
   })
 })

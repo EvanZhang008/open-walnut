@@ -8,7 +8,7 @@
  *  1. Both switches off: the list and its counts as today: the done threads sit in Done with the
  *     answered one, and count.
  *  2. Group switch on: the done threads leave it for their own Done group, folded and counted, above
- *     Closed; the answered one's group and tag read To review; nothing done counts on the node.
+ *     Closed; the answered one's group and tag read For your information; nothing done counts on the node.
  *  3. Opened, the group shows both, and it stays open across a reload.
  *  4. Closed rows name why Walnut closed them: answered in the chat, and done a day after.
  *  5. An opened done card asks nothing of him: its Acknowledge is the quiet (secondary) button.
@@ -16,6 +16,7 @@
  * own project and tasks, and puts the switches back.
  */
 import fs from 'node:fs'
+import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
@@ -158,15 +159,15 @@ test('both switches off: done threads read Done with the answered one, and count
   await shots(page, '1-today', LIST_WIDE, LIST_NARROW)
 })
 
-test('group switch on: done threads fold into their own group above Closed, To review keeps the answered one; it stays open across a reload', async ({ page, request }) => {
+test('group switch on: done threads fold into their own group above Closed, For your information keeps the answered one; it stays open across a reload', async ({ page, request }) => {
   await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_done_group: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
   const read = group(page, 'read')
-  await expect(read.getByTestId('org-thread-group-head')).toContainText('To review', { timeout: 15_000 })
+  await expect(read.getByTestId('org-thread-group-head')).toContainText(FOR_INFO_LABEL, { timeout: 15_000 })
   await expect(read.getByTestId('org-thread')).toHaveCount(1)
-  await expect(cardOf(page, 2).getByTestId('org-thread-state')).toHaveText('To review')
+  await expect(cardOf(page, 2).getByTestId('org-thread-state')).toHaveText(FOR_INFO_LABEL)
   const finished = group(page, 'finished')
   await expect(finished).toHaveAttribute('data-open', 'false')
   await expect(finished.getByTestId('org-thread-group-head')).toContainText('Done')

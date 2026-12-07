@@ -6,7 +6,7 @@
  *     line (and "You asked"), and the other answer's own Acknowledge gives way to the card's;
  *  2. his Acknowledge of a whole card that puts it in a group that did not exist before (its head and
  *     count drawn by the server's answer, about a second into the hold);
- *  3. his Acknowledge of the one answer that kept a card at work in To review: the card leaves with
+ *  3. his Acknowledge of the one answer that kept a card at work in For your information: the card leaves with
  *     it, one close of the whole card timed from his click (2026-12-05, a live recording: the answer
  *     grey, the whole card grey about 340 ms later, gone after about 4.1 s, two report rows);
  *  4. his Acknowledge pressed inside a frame that began before it: the grey box grows from nothing
@@ -71,7 +71,7 @@ test.beforeAll(async ({ request }) => {
       messages: [{ id: 'tm-00000000d231', at: at(80), text: 'Is the cracked pane replaced?', via: 'chat', answer: { at: at(50), text: 'Yes, the new pane is in.' } }],
     },
     {
-      // At work, its one answer (a reply's part: words for him) unread: drawn in To review for him, that
+      // At work, its one answer (a reply's part: words for him) unread: drawn in For your information for him, that
       // answer with its own Acknowledge (a card at work has none of its own).
       id: T.one, title: `Hose reel ${STAMP}`, titled: true, state: 'working', createdAt: at(60), updatedAt: at(2),
       messages: [{ id: 'tm-00000000d251', at: at(60), text: 'Is the hose reel fixed?', via: 'chat', answer: { at: at(2), text: 'The reel is fixed: a new washer is in and it no longer drips.', part: true } }],
@@ -173,7 +173,7 @@ test('his Acknowledge of a whole card that puts it in a group not drawn before: 
   expect(errors).toEqual([])
 })
 
-test('his Acknowledge of the one answer that kept a card at work in To review: one close of the whole card, timed from his click', async ({ page }) => {
+test('his Acknowledge of the one answer that kept a card at work in For your information: one close of the whole card, timed from his click', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await openLead(page)
