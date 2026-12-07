@@ -173,6 +173,11 @@ export function normalizeSender(raw: unknown): LetterSender {
   };
 }
 
+/** One letter as normalizeStore makes it (null: not a letter). */
+export function normalizeLetterRecord(raw: unknown): LetterRecord | null {
+  return normalizeRecord(raw);
+}
+
 function normalizeRecord(raw: unknown): LetterRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;

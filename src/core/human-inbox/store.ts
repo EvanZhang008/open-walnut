@@ -33,6 +33,7 @@ import {
   emptyStore,
   normalizeSender,
   normalizeStore,
+  normalizeLetterRecord,
   str,
   type LetterStoreFile,
 } from './normalize.js';
@@ -130,6 +131,8 @@ async function readIndexRaw(file: string, opts: { readErrors?: 'fallback' | 'thr
  * this rebuild in a tenth of their samples, its callers lost across an await.
  */
 const noteInboxRead = copyCallerCounter('inboxReads', 4, 3);
+/** Who lists the whole inbox (`letterListsBy`): listLetters reads the index inside the write lock's closure. */
+const noteListLetters = copyCallerCounter('letterLists', 2, 3);
 
 async function readStore(dir = INBOX_DIR): Promise<LetterStoreFile> {
   // Before the await: the frames above are the readers that asked.
@@ -139,6 +142,33 @@ async function readStore(dir = INBOX_DIR): Promise<LetterStoreFile> {
   } catch (err) {
     log.notif.warn('human-inbox: failed to read index', { error: errMsg(err) });
     return emptyStore();
+  }
+}
+
+/**
+ * One letter by id, as readStore would hold it, without making every other letter afresh: the
+ * first entry of that id that is a letter (normalizeStore keeps the same one). For every read of one
+ * letter; a writer reads under withStore.
+ *
+ * 2026-12-07, the Mac: getLetter and statLetterBody rebuilt all 806 letters to find one, about 370
+ * of the 820 whole-index rebuilds in 21 minutes (inboxReadsBy), most from the sign-in letter scan
+ * the status sync runs.
+ */
+async function readLetterRecord(id: string, dir = INBOX_DIR): Promise<LetterRecord | null> {
+  try {
+    const raw = await readIndexRaw(dir === INBOX_DIR ? INDEX_FILE : path.join(dir, 'index.json')) as { version?: unknown; letters?: unknown } | null;
+    if (raw?.version !== 1 || !Array.isArray(raw.letters)) return null;
+    for (const entry of raw.letters as unknown[]) {
+      if ((entry as { id?: unknown } | null)?.id !== id) continue;
+      const record = normalizeLetterRecord(entry);
+      if (!record) continue;
+      record.origin = letterOriginOf(record, !!kindOfLetter(record));
+      return record;
+    }
+    return null;
+  } catch (err) {
+    log.notif.warn('human-inbox: failed to read index', { error: errMsg(err) });
+    return null;
   }
 }
 
@@ -363,8 +393,7 @@ export async function statLetterBody(
   dir = INBOX_DIR,
 ): Promise<LetterBodyStat | null> {
   if (typeof id !== 'string' || !LETTER_ID_RE.test(id)) return null;
-  const { letters } = await readStore(dir);
-  const record = letters.find(l => l.id === id);
+  const record = await readLetterRecord(id, dir);
   if (!record) return null;
 
   let fileName: string;
@@ -711,7 +740,7 @@ export async function sendLetterOnce(
   let id = generateId();
   if (typeof opts.id === 'string' && LETTER_ID_RE.test(opts.id)) {
     // Checked before the body is written: a body file is named by its letter's id.
-    if ((await readStore()).letters.some(l => l.id === opts.id)) {
+    if (await readLetterRecord(opts.id)) {
       log.notif.warn('human-inbox: the given letter id is taken; the letter gets a new one', { givenId: opts.id, letterId: id, opKey });
     } else {
       id = opts.id;
@@ -837,6 +866,8 @@ export function sortLetters(letters: LetterRecord[]): LetterRecord[] {
  * archiving an unread letter clears its badge.
  */
 export async function listLetters(opts: { archived?: boolean } = {}): Promise<LetterList> {
+  // Its readStore runs in the lock's closure, where the callers are lost: name them here.
+  noteListLetters();
   const wantArchived = opts.archived === true;
   return withWriteLock(async () => {
     const { letters } = await readStore();
@@ -866,8 +897,7 @@ export async function getLetter(
 ): Promise<LetterDetail | null> {
   if (typeof id !== 'string' || !LETTER_ID_RE.test(id)) return null;
   const dir = opts.dir ?? INBOX_DIR;
-  const { letters } = await readStore(dir);
-  const record = letters.find(l => l.id === id);
+  const record = await readLetterRecord(id, dir);
   if (!record) return null;
   // A replica that keeps no bodies (its choice): every body is the body route's, which asks the Mac.
   if (opts.deferBodies) {
@@ -1048,7 +1078,7 @@ export async function agentReply(id: string, input: AgentReplyInput, opts: { qui
   // letter archived on renewal put it back in the inbox, unread, until it was closed by hand. Asked
   // before the lock: a check may read tasks or an alert. Under the lock it holds only for a letter
   // still archived.
-  const before = (await readStore(INBOX_DIR)).letters.find((l) => l.id === id);
+  const before = await readLetterRecord(id, INBOX_DIR);
   const staysDone = before?.archived
     ? await (await import('./walnut-letters/sweep.js')).walnutLetterDoneReason(before).catch(() => null)
     : null;
@@ -1538,7 +1568,7 @@ export async function repeatsRecordedTurn(
   input: { kind: 'reply'; clientId?: unknown } | { kind: 'answer'; by?: LetterAnsweredBy },
 ): Promise<boolean> {
   if (typeof id !== 'string' || !LETTER_ID_RE.test(id)) return false;
-  const letter = (await readStore()).letters.find(l => l.id === id);
+  const letter = await readLetterRecord(id);
   if (!letter) return false;
   if (input.kind === 'reply') {
     return typeof input.clientId === 'string'
