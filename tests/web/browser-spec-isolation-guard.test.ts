@@ -158,7 +158,8 @@ describe('browser specs keep out of each other\'s data', () => {
     }
     expect(unlisted, 'add the divider (its handle class and key) to DIVIDERS').toEqual([])
     const handle = new RegExp(Object.keys(DIVIDERS).map((c) => `\\b${c}\\b`).join('|'))
-    const drags = sources.filter((f) => /\.mouse\.down\(/.test(read(f)) && handle.test(read(f)))
+    // A press by hand or a locator's dragTo; a file on a server of its own shares no prefs.
+    const drags = sources.filter((f) => /\.mouse\.down\(|\.dragTo\(/.test(read(f)) && handle.test(read(f)) && !/useAppsFixture\(|new MailFixtureServer\(/.test(read(f)))
     expect(drags.length).toBeGreaterThan(3)
     // isolateUiPrefs, or a route of the prefs of the file's own (a read of them is not one). Drags
     // found by a mouse press only; a hand-rolled divider joins DIVIDERS by hand, as the Files tree's.
