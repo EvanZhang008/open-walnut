@@ -139,26 +139,32 @@ export async function rowsSince(sid: string, since: string): Promise<AnswerRow[]
   return (await rowsSinceRead(sid, since)).rows;
 }
 
-/** rowsSince, and whether its page limit stopped it with older rows after `since` still unread. */
-async function rowsSinceRead(sid: string, since: string): Promise<{ rows: AnswerRow[]; cut: boolean }> {
+/**
+ * rowsSince, whether its page limit stopped it with older rows after `since` still unread, whether
+ * it paged back at all, and whether it held every row from `since` on (a page that made no progress
+ * did not).
+ */
+async function rowsSinceRead(sid: string, since: string): Promise<{ rows: AnswerRow[]; cut: boolean; deep: boolean; reached: boolean }> {
   const { buildSessionTranscript } = await import('../session-projection.js');
   const pages: AnswerRow[][] = [];
   let before: string | undefined;
   let cut = false;
+  let reached = false;
   for (let p = 0; p < PAGES_MAX; p++) {
     // `live` keeps each row whole up to the live budget (16K, the answer's own cap) and pages by time;
     // `rich` keeps the lines Walnut took out of a reply (`hidden`): one with an opening line is never filed whole.
     // `ids`: each row names its chat message, kept on the answer it gives (ThreadAnswer.msgId).
     const page = await buildSessionTranscript(sid, { live: true, rich: true, visible: 200, since, ids: true, ...(before ? { before } : {}) });
     const rows = page.messages as AnswerRow[];
-    if (!rows.length) break;
+    if (!rows.length) { reached = true; break; }
     pages.unshift(rows);
     const first = rows[0].timestamp;
-    if (first <= since || !page.truncated || first === before) break;
+    if (first <= since || !page.truncated) { reached = true; break; }
+    if (first === before) break;
     before = first;
     if (p === PAGES_MAX - 1) cut = true;
   }
-  return { rows: pages.flat(), cut };
+  return { rows: pages.flat(), cut, deep: pages.length > 1, reached };
 }
 
 const running = new Map<string, Promise<number>>();
@@ -282,20 +288,33 @@ export function messagesReadFrom(messages: readonly ThreadMessage[], since: stri
   return messages.filter((m) => Date.parse(m.at) - ROW_BEFORE_MS >= (m.answer ? cut : from));
 }
 
-/** Its row may sit up to ROW_AFTER after its filing: only a message whose row cannot reach the floor is out of reach. */
+/**
+ * Not read for (until the reach is read again): a message whose row cannot reach the floor (its row
+ * may sit up to ROW_AFTER after its filing), and one whose whole row span had passed when the chat
+ * was last read back for it: that read held every row it could ever have, from the floor on.
+ *
+ * 2026-12-07, the Mac: a lead's one message waiting since 12-01 sat just inside the floor, so each
+ * of the lead's turn ends read its chat eight pages back again, about 120 pages a server process.
+ */
 function outOfReach(sid: string, m: ThreadMessage, nowMs = Date.now()): boolean {
+  // A letter's note is answered in its letter, never by a chat row: it is never left out (it gives up by its tries).
+  if (m.via === 'letter') return false;
   const reach = rowsReach.get(sid);
   if (!reach || nowMs - reach.atMs >= REACH_KEEP_MS) return false;
-  return Date.parse(m.at) + ROW_AFTER_MS < Date.parse(reach.floor);
+  const spanEnd = Date.parse(m.at) + ROW_AFTER_MS;
+  return spanEnd < Date.parse(reach.floor) || spanEnd + SPAN_SETTLED_MS < reach.readMs;
 }
 
+/** How long after a message's row span ends a read still waits for a row of it a host wrote late. */
+const SPAN_SETTLED_MS = 30 * 60_000;
+
 /**
- * The oldest row a read of each session's chat reached when its page limit stopped it short of
- * what it was asked. Kept on disk (a cache, never synced): the server restarts with every deploy,
+ * The oldest row a read of each session's chat that paged back reached (`since` when it got there,
+ * the page limit's stop when it did not), and when it was last read so. Kept on disk (a cache, never synced): the server restarts with every deploy,
  * and each start read every lead's chat deep again (2026-12-07: all of the server's older pages,
  * 13 in its first 11 minutes, were these reads).
  */
-const rowsReach = new Map<string, { floor: string; atMs: number }>();
+const rowsReach = new Map<string, { floor: string; atMs: number; readMs: number }>();
 /** A reach is read again this often: a rewritten transcript, a read cut short by its deadline. */
 const REACH_KEEP_MS = 6 * 60 * 60_000;
 const REACH_SESSIONS_MAX = 200;
@@ -305,9 +324,11 @@ let reachLoaded: Promise<void> | undefined;
 export function loadRowsReach(): Promise<void> {
   reachLoaded ??= (async () => {
     try {
-      const raw = JSON.parse(await fsp.readFile(REACH_FILE, 'utf8')) as Record<string, { floor?: unknown; atMs?: unknown }>;
+      const raw = JSON.parse(await fsp.readFile(REACH_FILE, 'utf8')) as Record<string, { floor?: unknown; atMs?: unknown; readMs?: unknown }>;
       for (const [sid, r] of Object.entries(raw)) {
-        if (typeof r?.floor === 'string' && typeof r.atMs === 'number' && !rowsReach.has(sid)) rowsReach.set(sid, { floor: r.floor, atMs: r.atMs });
+        if (typeof r?.floor !== 'string' || typeof r.atMs !== 'number' || rowsReach.has(sid)) continue;
+        // A file without readMs (written before it was kept): its read was at atMs.
+        rowsReach.set(sid, { floor: r.floor, atMs: r.atMs, readMs: typeof r.readMs === 'number' ? r.readMs : r.atMs });
       }
     } catch { /* none kept */ }
   })();
@@ -316,13 +337,23 @@ export function loadRowsReach(): Promise<void> {
 function saveRowsReach(): void {
   void writeJsonFile(REACH_FILE, Object.fromEntries(rowsReach)).catch(() => { /* a cache: the next deep read notes it again */ });
 }
-export function noteRowsReach(sid: string, since: string, rows: readonly AnswerRow[], nowMs = Date.now()): void {
+/**
+ * A read of `sid`'s chat from `since` paged back and got these rows (oldest first). `reached`: it
+ * held every row from `since` on (else only from its oldest row). `settles`: the chat was at rest for
+ * the whole read, so a span that had ended by then holds every row it ever will.
+ */
+export function noteRowsReach(sid: string, since: string, rows: readonly AnswerRow[], opts: { reached?: boolean; settles?: boolean; nowMs?: number } = {}): void {
   const first = rows[0]?.timestamp;
-  if (!first || first <= since) return;
-  // Kept from the first such read: the whole span is read again once REACH_KEEP_MS is out.
+  if (!first) return;
+  const nowMs = opts.nowMs ?? Date.now();
   const kept = rowsReach.get(sid);
+  const live = kept && nowMs - kept.atMs < REACH_KEEP_MS ? kept : undefined;
+  const floor = opts.reached && first > since ? since : first;
+  // Nothing new learned: a read that held all it asked for, settling nothing.
+  if (!live && !opts.settles && floor === since) return;
   rowsReach.delete(sid);
-  rowsReach.set(sid, { floor: first, atMs: kept && nowMs - kept.atMs < REACH_KEEP_MS ? kept.atMs : nowMs });
+  // Kept from the first such read: the whole span is read again once REACH_KEEP_MS is out.
+  rowsReach.set(sid, { floor, atMs: live ? live.atMs : nowMs, readMs: opts.settles ? nowMs : (live?.readMs ?? 0) });
   if (rowsReach.size > REACH_SESSIONS_MAX) rowsReach.delete(rowsReach.keys().next().value!);
   saveRowsReach();
 }
@@ -345,10 +376,11 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   await loadRowsReach();
   const since = rowsFromFor(sid, messages);
   if (since === null) return new Map();
-  const { rows, cut } = await rowsSinceRead(sid, since);
-  if (cut) noteRowsReach(sid, since, rows);
+  const { rows, cut, deep, reached } = await rowsSinceRead(sid, since);
   if (!rows.length) return new Map();
   const idle = idleBefore && !(await runs());
+  // Only a read of a chat at rest settles a span: a turn still running may yet write its reply.
+  if (deep) noteRowsReach(sid, since, rows, { reached, settles: idle });
   const wholeUntil = idle ? startedAt : endedAt;
   return answersFromRows(messagesReadFrom(messages, since, cut ? rows[0].timestamp : undefined), rows, { wholeUntil, source });
 }

@@ -227,7 +227,7 @@ describe('how far back a turn end reads the chat', () => {
     const msgs = [m('tm-a', 0, 'first?'), m('tm-b', 30 * HOUR, 'second?')]
     const since = rowsFromFor('s-3', msgs, Date.parse(at(31 * HOUR)))!
     // Its eight pages reached back to hour 20 only.
-    noteRowsReach('s-3', since, [person(20 * HOUR, 'older words'), says(31 * HOUR, 'x')], Date.parse(at(31 * HOUR)))
+    noteRowsReach('s-3', since, [person(20 * HOUR, 'older words'), says(31 * HOUR, 'x')], { nowMs: Date.parse(at(31 * HOUR)) })
     const next = rowsFromFor('s-3', msgs, Date.parse(at(31 * HOUR + 1)))!
     expect(Date.parse(next)).toBeGreaterThan(Date.parse(at(17 * HOUR)))
     // Only the unreachable one waits: no read at all.
@@ -235,10 +235,68 @@ describe('how far back a turn end reads the chat', () => {
     // Six hours on, the whole span is read once more.
     expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(36 * HOUR)))).toBeNull()
     expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(37 * HOUR + 1)))).toBe(new Date(Date.parse(at(0)) - 2 * 60_000).toISOString())
-    // A read that reached what it asked for leaves no mark.
+    // A read that reached what it asked for marks only what had passed by then.
     _resetRowsReachForTesting()
-    noteRowsReach('s-3', at(10), [person(5, 'w')])
-    expect(rowsFromFor('s-3', [msgs[0]])).not.toBeNull()
+    noteRowsReach('s-3', at(-5), [person(5, 'w')], { reached: true, settles: true, nowMs: Date.parse(at(10)) })
+    expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(11)))).not.toBeNull()
+  })
+
+  // 2026-12-07, the Mac: a lead's one message waiting since 12-01 sat just inside the floor of its
+  // reads, so each of the lead's turn ends read eight pages back again (about 120 pages a process).
+  it('a message whose whole row span had passed at the last read back is not read for again', () => {
+    _resetRowsReachForTesting()
+    const msgs = [m('tm-old', 0, 'still there?'), m('tm-new', 50 * HOUR, 'and now?')]
+    const readAt = Date.parse(at(51 * HOUR))
+    const since = rowsFromFor('s-7', msgs, readAt)!
+    // Its eight pages stopped at hour 6: inside the old message's span, which ended at hour 12.
+    noteRowsReach('s-7', since, [person(6 * HOUR, 'w'), says(51 * HOUR, 'x')], { settles: true, nowMs: readAt })
+    // The open one still reads 12 hours back for its own span; the settled one pulls nothing back.
+    const next = rowsFromFor('s-7', msgs, readAt + 60_000)!
+    expect(Date.parse(at(50 * HOUR)) - Date.parse(next)).toBe(12 * 3600_000 + 4 * 60_000)
+    expect(rowsFromFor('s-7', [msgs[0]], readAt + 60_000)).toBeNull()
+    // A read just after a span ended waits for a row a host wrote late.
+    _resetRowsReachForTesting()
+    noteRowsReach('s-8', at(-5), [person(0, 'w'), says(12 * HOUR + 10, 'x')], { reached: true, settles: true, nowMs: Date.parse(at(12 * HOUR + 10)) })
+    expect(rowsFromFor('s-8', [msgs[0]], Date.parse(at(12 * HOUR + 11)))).not.toBeNull()
+    // A read that paged back without its limit stopping it settles the same way.
+    _resetRowsReachForTesting()
+    noteRowsReach('s-9', at(-5), [person(0, 'w'), says(20 * HOUR, 'x')], { reached: true, settles: true, nowMs: Date.parse(at(20 * HOUR)) })
+    expect(rowsFromFor('s-9', [msgs[0]], Date.parse(at(20 * HOUR + 1)))).toBeNull()
+    // Exactly on the margin it still waits; a minute past it, it is settled.
+    _resetRowsReachForTesting()
+    noteRowsReach('s-9', at(-5), [person(0, 'w')], { reached: true, settles: true, nowMs: Date.parse(at(12 * HOUR + 30)) })
+    expect(rowsFromFor('s-9', [msgs[0]], Date.parse(at(12 * HOUR + 31)))).not.toBeNull()
+    noteRowsReach('s-9', at(-5), [person(0, 'w')], { reached: true, settles: true, nowMs: Date.parse(at(12 * HOUR + 31)) })
+    expect(rowsFromFor('s-9', [msgs[0]], Date.parse(at(12 * HOUR + 32)))).toBeNull()
+  })
+
+  it('a read while a turn runs, or one that stalled, settles nothing it did not hold', () => {
+    const old = m('tm-old', 0, 'still there?')
+    // The chat ran a turn through the read: its reply may still come, so the span is not settled.
+    _resetRowsReachForTesting()
+    noteRowsReach('s-11', at(-5), [person(0, 'w'), says(20 * HOUR, 'x')], { reached: true, settles: false, nowMs: Date.parse(at(20 * HOUR)) })
+    expect(rowsFromFor('s-11', [old], Date.parse(at(20 * HOUR + 1)))).not.toBeNull()
+    // A read whose paging stopped making progress at hour 6 held only from there: no claim back to since.
+    _resetRowsReachForTesting()
+    noteRowsReach('s-12', at(-5), [person(6 * HOUR, 'w'), says(20 * HOUR, 'x')], { reached: false, settles: true, nowMs: Date.parse(at(20 * HOUR)) })
+    const early = m('tm-early', -11 * HOUR, 'before?')
+    // Its span ends at hour 1, before the floor: out of reach; one whose span crosses the floor and has ended is settled.
+    expect(rowsFromFor('s-12', [early], Date.parse(at(20 * HOUR + 1)))).toBeNull()
+    expect(rowsFromFor('s-12', [old], Date.parse(at(20 * HOUR + 1)))).toBeNull()
+    _resetRowsReachForTesting()
+  })
+
+  it('a reach file written before the read time was kept reads it as the first read', async () => {
+    _resetRowsReachForTesting()
+    const file = path.join(WALNUT_HOME, 'cache', 'thread-answer-reach.json')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const readAt = Date.parse(at(51 * HOUR))
+    fs.writeFileSync(file, JSON.stringify({ 's-10': { floor: at(6 * HOUR), atMs: readAt } }))
+    _resetRowsReachForTesting(true)
+    await loadRowsReach()
+    expect(rowsFromFor('s-10', [m('tm-old', 0, 'still there?')], readAt + 60_000)).toBeNull()
+    fs.rmSync(file, { force: true })
+    _resetRowsReachForTesting()
   })
 
   it('what a read reached outlives a restart: the next process reads no deeper', async () => {
@@ -249,7 +307,7 @@ describe('how far back a turn end reads the chat', () => {
     const old = new Date(now - 13 * 24 * 3600_000).toISOString()
     const msgs = [m('tm-x', 0, 'first?', { at: old })]
     const since = rowsFromFor('s-6', msgs, now)!
-    noteRowsReach('s-6', since, [person(0, 'w'), says(1, 'x')].map((r, i) => ({ ...r, timestamp: new Date(now - (2 - i) * 24 * 3600_000).toISOString() })), now)
+    noteRowsReach('s-6', since, [person(0, 'w'), says(1, 'x')].map((r, i) => ({ ...r, timestamp: new Date(now - (2 - i) * 24 * 3600_000).toISOString() })), { nowMs: now })
     await vi.waitFor(() => { expect(fs.existsSync(file)).toBe(true) })
     // A restart: nothing in memory, the file read once.
     _resetRowsReachForTesting(true)
