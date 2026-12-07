@@ -296,6 +296,9 @@ function maskNear(line: string, hide: (v: string) => string): string {
   return parts.join('')
 }
 
+/** Lowercase hex with a letter (a commit), or lowercase words and digits joined by dashes (a task id, a UUID). */
+const ID_RE = /^(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}$|^(?=[a-z0-9-]*[a-z])[a-z0-9]+(?:-[a-z0-9]+)+$/
+
 /**
  * A value near its name has a digit: 4 to 8 digits, letters and digits from 6, or three kinds of
  * character from 8; after an "is" or a colon (`glued`), any of 4 characters or more with a digit.
@@ -305,7 +308,7 @@ function nearValue(v: string, glued: boolean): boolean {
   if (v.includes('/') || /^\d{1,3}$/.test(v) || /^(?:19|20)\d{2}$/.test(v)) return false
   // A version, a file, a date, a ticket or a place in a file (`v2.3.1`, `notes2.md`, `ABC-1234`, `x.ts:12`).
   if (/^v?\d+(?:\.\d+)+$/i.test(v) || /^[\w-]+(?:\.[\w-]+)+$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) return false
-  if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^#\d+$/.test(v)) return false
+  if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^#\d+$/.test(v) || ID_RE.test(v)) return false
   if (/^[$\u20ac\u00a3]\d/.test(v) || /^\d+(?:[.,]\d+)?(?:%|ms|s|kb|mb|gb|px)$/i.test(v)) return false
   if (/^\d{4,8}$/.test(v)) return true
   if (glued) return v.length >= 4
@@ -348,6 +351,8 @@ function secretValue(v: string): boolean {
   // A ticket, a place in a file, a name with a number (`ABC-1234`, `x.ts:3478`, `iPhone15`): a value
   // that shape is found next to its name only (maskNear).
   if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^[A-Za-z]+\d{1,3}$/.test(v)) return false
+  // A commit, a task id or a UUID (`f48ad7314b`, `fa125f9b-4618-55e3-aba3-0e612e88b4ff`, `mvil3n7t-5e42`).
+  if (ID_RE.test(v)) return false
   // A pull request, money or a date (`#1234`, `$1250`, `2026-12-07`).
   if (/^#\d+$/.test(v) || /^[$\u20ac\u00a3]\d[\d,.]*$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) return false
   // A file name or a dotted version (`notes.md`, `v2.3.1`).

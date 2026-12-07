@@ -123,6 +123,9 @@ describe('named values are masked, the words around them stay', () => {
     'password reset for PR #1234',
     'the password manager costs $1250 a year',
     'password rotated on 2026-12-07',
+    // Ids in an agent's note (2026-12-07: commits and task ids in a line naming a code were masked).
+    'Round 3 (f48ad7314b, 4964497a0a) added the near rule for the verification code',
+    '- fa125f9b-4618-55e3-aba3-0e612e88b4ff and mxcxnsv1-bcbf port the password rule',
     'the password is too short',
     '**Password reset** flow is done',
     ZH_BUG,
