@@ -430,7 +430,9 @@ final class OrgThreadsStore {
 
     /// One action on a thread: the card and the node's count change on the tap, the write goes,
     /// and the threads are read again. A refusal puts the thread and the count back and says so.
-    func edit(_ threadId: String, _ edit: OrgThreadEdit) async {
+    /// True when the server took it (the threads read again since).
+    @discardableResult
+    func edit(_ threadId: String, _ edit: OrgThreadEdit) async -> Bool {
         let change = begin(threadId, .edit(edit))
         if refusedThreadId == threadId { refusedThreadId = nil }
         let unpredict = predictNode()
@@ -440,6 +442,7 @@ final class OrgThreadsStore {
             settle(change, saved: true)
             error = nil
             await load()
+            return true
         } catch {
             settle(change, saved: false)
             refused(unpredict, threadId: threadId)
@@ -448,6 +451,7 @@ final class OrgThreadsStore {
             // Said after the read, which clears a read's own error: the refusal stays on the page.
             self.error = Self.refusedWords
             refusedThreadId = threadId
+            return false
         }
     }
 

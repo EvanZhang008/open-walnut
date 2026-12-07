@@ -114,8 +114,14 @@ struct OrgThreadsView: View {
     private var ackStaysOn: Bool { OrgAckStay.inForce(ServerClientSettings.shared.isOn) }
     /// The list's greyed cards and the presses that set its timer.
     @State private var ackStays = OrgAckStay.Stays()
-    /// The timer ran out: these greyed cards fade together before they go.
+    /// The timer ran out: these greyed cards, and boxes (`"<thread id>\n<ack id>"`), fade together before they go.
     @State private var ackFading: Set<String> = []
+    @State private var ackFadingBoxes: Set<String> = []
+    /// Boxes the timer took: they go with no grey box (they stood already), for as long as the glide lasts.
+    @State private var ackQuietBoxes: Set<String> = []
+    /// Where the reader's focus goes after a press greys a card whole (`orgAckFocusCard`).
+    @State private var ackFocusCard: String?
+    @State private var ackFocusCount = 0
     @Environment(\.scenePhase) private var scenePhase
 
     private typealias Fold = OrgThreadRevealModel.Fold
@@ -355,7 +361,7 @@ struct OrgThreadsView: View {
             }
             .onChange(of: hides, initial: true) { _, hidden in
                 if !hidden { cardsShown = true }
-                if hidden { leaves.clear(); ackStays.clear(); ackFading = [] }
+                if hidden { leaves.clear(); ackStays.clear(); ackFading = []; ackFadingBoxes = []; ackQuietBoxes = [] }
             }
             // A card gone from an open group stands as a grey box for a moment (OrgLeaveGhost.swift).
             .onChange(of: leaveMotion ? leaveLists(sections, now: now) : [:], initial: true) { _, new in
@@ -366,15 +372,12 @@ struct OrgThreadsView: View {
                 // His act named the leave it made: it names no later one.
                 for id in Set(leaves.leaves.keys).subtracting(before) { lastActs[id] = nil }
             }
+            .environment(\.orgAckFocusCard, ackFocusCard)
             // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
             // draws it as the list holds it (`OrgAckStay.Stays.settle`).
             .onChange(of: ackStaysOn ? store.threads ?? [] : []) { _, threads in
                 guard !ackStays.isEmpty else { return }
-                ackStays.settle(threads, now: Date())
-            }
-            // A refused write: its card is drawn as it is, and the time its press added is taken back.
-            .onChange(of: store.refusedThreadId) { _, id in
-                if let id { ackStays.refuse(id) }
+                ackStays.settle(threads, place: placeOf(threads))
             }
             // The list's one timer: when it runs out every greyed card leaves together, in one motion.
             // A press while they fade restarts it (this task is cancelled) and they stay.
@@ -387,7 +390,7 @@ struct OrgThreadsView: View {
                 await releaseAckStays(animated: !late && !reduceMotion)
             }
             .onChange(of: scenePhase) { _, phase in
-                guard phase == .active, ackFading.isEmpty, let end = ackStays.end, Date() >= end else { return }
+                guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackStays.end, Date() >= end else { return }
                 Task { await releaseAckStays(animated: false) }
             }
             // A thread whose work waits on his approval: its fold opens, once per approval.
@@ -421,7 +424,12 @@ struct OrgThreadsView: View {
     private func card(_ t: OrgThread, shared: Set<String>, now: Date, snoozed: Bool, compact: Bool = false,
                       parent: OrgThreadLayers.Parent? = nil, leaving: Bool = false) -> some View {
         let focused = t.id == focusThreadId
-        let stayed = ackStaysOn && ackStays.greyed(t.id, live: store.threads?.first { $0.id == t.id })
+        let stayed = ackStaysOn && ackStays.greyed(t.id)
+        // Its boxes greyed after his Acknowledge of each alone, those fading, those the timer took.
+        let boxIDs = { (keys: Set<String>) in Set(keys.compactMap { k -> String? in
+            let p = k.split(separator: "\n", maxSplits: 1).map(String.init)
+            return p.count == 2 && p[0] == t.id ? p[1] : nil
+        }) }
         return OrgThreadCard(
             thread: t, all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
@@ -437,19 +445,24 @@ struct OrgThreadsView: View {
             // A card standing as its grey box writes nothing (a box's seen mark as it goes, a late tap).
             leaving: leaving,
             ackStayed: stayed,
+            ackStayedBoxes: ackStaysOn && !stayed ? ackStays.greyedBoxes(t.id) : [],
+            ackFadingBoxes: ackStaysOn ? boxIDs(ackFadingBoxes) : [],
+            ackQuietBoxes: ackStaysOn ? boxIDs(ackQuietBoxes) : [],
             onEdit: { edit in
                 guard !leaving, !stayed else { return }
                 lastActs[t.id] = (edit, Date())
-                // The server gets it at once; the card greys once the list shows it (`OrgAckStay`).
-                if ackStaysOn, OrgAckStay.isAcknowledge(edit) {
-                    ackStays.press(t, at: Date())
-                    // A press the list never shows (nothing on the card changed) is let go once its wait is over.
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(OrgAckStay.pressSeconds + 0.5))
-                        ackStays.settle(store.threads ?? [], now: Date())
-                    }
+                // The server gets it at once; the card greys where it stands when his press takes it from
+                // its group, else the boxes it read grey in it (`OrgAckStay`).
+                let press = ackStaysOn && OrgAckStay.isAcknowledge(edit) ? pressStay(t, edit) : nil
+                Task {
+                    let ok = await store.edit(t.id, edit)
+                    guard let press, let key = press.key else { return }
+                    // That very press: refused, its grey goes (the rest stays); taken, the server's
+                    // word on where the card stands settles whole or boxes.
+                    if !ok { ackStays.refuse(t.id, boxes: press.whole ? nil : press.ids, press: key); return }
+                    let threads = store.threads ?? []
+                    ackStays.landed(t.id, press: key, live: threads.first { $0.id == t.id }, place: placeOf(threads)(t.id))
                 }
-                Task { await store.edit(t.id, edit) }
             },
             onOpenTask: { cover.wrappedValue = .task($0) },
             onFollowUp: { text, images in
@@ -762,32 +775,95 @@ struct OrgThreadsView: View {
     private func hasNews(_ list: [OrgThread], _ shared: Set<String>) -> Bool {
         let card = OrgThreadEntries.inForce(ServerClientSettings.shared.isOn)
         // A greyed card is no news: he acknowledged it (`OrgAckStay`).
-        let greyed = ackStaysOn ? ackStays.greyedIDs(store.threads ?? []) : []
-        return list.contains { !greyed.contains($0.id) && OrgThreadGroupFolds.hasNews($0, shared: shared, replyIsCard: card) }
+        let greyed = ackStaysOn ? ackStays.greyedIDs : []
+        // A card with greyed boxes is drawn with their reads undone: its news is read on the live row.
+        let live = ackStaysOn && !ackStays.isEmpty ? store.threads ?? [] : []
+        return list.contains { t in
+            guard !greyed.contains(t.id) else { return false }
+            let row = ackStays.greyedBoxes(t.id).isEmpty ? t : live.first { $0.id == t.id } ?? t
+            return OrgThreadGroupFolds.hasNews(row, shared: shared, replyIsCard: card)
+        }
     }
 
     /// How many cards of a group (as drawn) stand greyed: its head counts them out and says so.
     private func greyedIn(_ list: [OrgThread]) -> Int {
         guard ackStaysOn, !ackStays.isEmpty else { return 0 }
-        let greyed = ackStays.greyedIDs(store.threads ?? [])
+        let greyed = ackStays.greyedIDs
         return list.filter { greyed.contains($0.id) }.count
     }
 
-    /// The list's timer ran out: every greyed card fades together (230 ms), then they go and the
-    /// cards below glide once, with no grey box (they stood already); `animated` false (seen late,
+    /// The section each card of `threads` is drawn in (`OrgAckStay.place`), read once.
+    private func placeOf(_ threads: [OrgThread]) -> (String) -> String? {
+        let sections = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds)
+        return { OrgAckStay.place($0, in: sections) }
+    }
+
+    /// His Acknowledge on `t` (as the list draws it): it greys the card whole when it takes the card
+    /// from where it stands (closed, or moved to another group: the list's own prediction), else the
+    /// boxes it read grey in the card, which stays for him. Either restarts the list's one timer.
+    private func pressStay(_ t: OrgThread, _ edit: OrgThreadEdit) -> (whole: Bool, ids: [String], key: String?) {
+        let threads = store.threads ?? []
+        let live = threads.first { $0.id == t.id } ?? t
+        let now = Date()
+        let ids = OrgAckStay.ackIDs(edit)
+        let after = OrgThreadModel.optimistic(live, .edit(edit), now: now)
+        let before = placeOf(threads)(t.id)
+        // Moved by the phone's own rule against itself: the prediction drops the server's group, so
+        // the card's place before is read without it too (a card the server keeps for a reply is
+        // no move).
+        var bare = live
+        bare.group = nil
+        bare.stands = nil
+        let moved = placeOf(threads.map { $0.id == t.id ? after : $0 })(t.id) != placeOf(threads.map { $0.id == t.id ? bare : $0 })(t.id)
+        if (after.closed != nil && live.closed == nil) || moved {
+            focusAfter(t, in: threads)
+            return (true, ids, ackStays.press(t, place: before, read: ids, at: now))
+        }
+        return (false, ids, ackStays.pressBoxes(t, ids: ids, place: before, at: now))
+    }
+
+    /// His press greyed `t` whole (its controls hidden): the reader's focus goes to the next card of
+    /// its group that is not greyed, as the web's does.
+    private func focusAfter(_ t: OrgThread, in threads: [OrgThread]) {
+        let s = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds)
+        let groups = [s.triage, s.open, s.snoozed, s.working, s.waiting, s.known, s.finished, s.closed, s.archived]
+        guard let group = groups.first(where: { $0.contains { $0.id == t.id } }),
+              let at = group.firstIndex(where: { $0.id == t.id }) else { return }
+        let greyed = ackStays.greyedIDs
+        guard let next = group[(at + 1)...].first(where: { !greyed.contains($0.id) }) else { return }
+        ackFocusCount += 1
+        ackFocusCard = "\(next.id)#\(ackFocusCount)"
+    }
+
+    /// The list's timer ran out: every greyed card and box fades together (230 ms), then they go and
+    /// the cards below glide once, with no grey box (they stood already); `animated` false (seen late,
     /// Reduce Motion): they go at once. A press meanwhile cancels the task: they stay, faded back in.
     private func releaseAckStays(animated: Bool) async {
-        let ids = ackStays.greyedIDs(store.threads ?? []).union(ackStays.stays.keys)
+        let ids = Set(ackStays.stays.keys)
+        let whole = ackStays.greyedIDs
+        let boxes = ackStays.greyedBoxKeys
         let go = {
-            leaves.forget(ids)
+            leaves.forget(whole)
+            ackQuietBoxes = boxes
             ackStays.release(ids)
             ackFading = []
+            ackFadingBoxes = []
         }
-        guard animated, !ids.isEmpty else { go(); return }
-        withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = ids }
+        let quietEnd = {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(OrgLeaveMotion.glideSeconds + 0.5))
+                ackQuietBoxes.subtract(boxes)
+            }
+        }
+        guard animated, !ids.isEmpty else { go(); _ = quietEnd(); return }
+        withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = whole; ackFadingBoxes = boxes }
         try? await Task.sleep(for: .seconds(OrgLeaveMotion.fadeSeconds))
-        guard !Task.isCancelled else { withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = [] }; return }
+        guard !Task.isCancelled else {
+            withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = []; ackFadingBoxes = [] }
+            return
+        }
         withAnimation(.easeInOut(duration: OrgLeaveMotion.glideSeconds)) { go() }
+        _ = quietEnd()
     }
 
     /// A card of an open group, or its grey box while it leaves (`leaves`), keeping its identity.
@@ -982,6 +1058,8 @@ struct OrgThreadsView: View {
 /// One thread: its state and title, the node's summary, its tasks the summary does not name, the
 /// answers he has not reacted to, the whole conversation one tap away, and what he can do.
 struct OrgThreadCard: View {
+    @Environment(\.orgAckFocusCard) private var focusCard
+    @AccessibilityFocusState private var titleFocus: Bool
     let thread: OrgThread
     let all: [OrgThread]
     let shared: Set<String>
@@ -1019,6 +1097,11 @@ struct OrgThreadCard: View {
     /// He acknowledged it and it stays greyed in place until the list's timer (`OrgAckStay`): its
     /// words still read, its controls hidden with their room kept, "Acknowledged" where they were.
     var ackStayed = false
+    /// The boxes (or entries) greyed after his Acknowledge of each alone, by what each read, those
+    /// fading as the timer ends, and those whose going is the timer's (`OrgAckStay`).
+    var ackStayedBoxes: Set<String> = []
+    var ackFadingBoxes: Set<String> = []
+    var ackQuietBoxes: Set<String> = []
 
     /// A thread card's corners, which every card of the list wears (a parent's card, a message on
     /// its way to its thread), so they read as one family.
@@ -1178,12 +1261,14 @@ struct OrgThreadCard: View {
                 OrgThreadBoxStack(thread: t, boxes: b, name: name, now: now, busy: busy,
                                   leaveMotion: OrgLeaveMotion.inForce(ServerClientSettings.shared.isOn), frozen: leaving,
                                   taskOf: handedTask, onEdit: onEdit, onWhole: onWhole,
-                                  choices: b.decision != nil ? AnyView(optionButtons) : nil, live: live)
+                                  choices: b.decision != nil ? AnyView(optionButtons) : nil, live: live,
+                                  stayedBoxes: ackStayedBoxes, fadingBoxes: ackFadingBoxes, quietBoxes: ackQuietBoxes)
             } else if known {
                 EmptyView()
             } else if !conversation, let parts = entries {
                 // The reply is the card: each answer whole under the title, never a short version over it.
-                OrgThreadEntriesBlock(thread: t, parts: parts, name: name, now: now, busy: busy, taskOf: handedTask, onEdit: onEdit)
+                OrgThreadEntriesBlock(thread: t, parts: parts, name: name, now: now, busy: busy, taskOf: handedTask, onEdit: onEdit,
+                                      stayed: ackStayedBoxes, fading: ackFadingBoxes)
             } else if let reply = (replyIsCard ? OrgThreadEntries.descriptionOf(t) : t.reply?.trimmingCharacters(in: .whitespacesAndNewlines)), !reply.isEmpty {
                 OrgFoldedMarkdown(markdown: reply, budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.summary", source: OrgThreadModel.summarySource(t))
             }
@@ -1305,6 +1390,11 @@ struct OrgThreadCard: View {
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("org.thread.title")
+                // The card before it greyed whole after his Acknowledge: the reader's focus comes here.
+                .accessibilityFocused($titleFocus)
+                .onChange(of: focusCard) { _, key in
+                    if let key, key.hasPrefix("\(thread.id)#") { titleFocus = true }
+                }
             if let latest = latestLine {
                 Text(MarkdownParser.inline(latest))
                     .font(.footnote)

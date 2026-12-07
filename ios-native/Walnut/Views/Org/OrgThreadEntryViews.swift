@@ -13,6 +13,10 @@ struct OrgThreadEntriesBlock: View {
     /// A task a holding row says has his question: its title, and whether it reads Working now (nil: not loaded here).
     var taskOf: (String) -> (title: String, working: Bool)? = { _ in nil }
     let onEdit: (OrgThreadEdit) -> Void
+    /// The entries greyed after his Acknowledge of each alone, by what it read (`OrgAckStay`), and
+    /// those fading as the list's timer ends.
+    var stayed: Set<String> = []
+    var fading: Set<String> = []
 
     private enum Row: Identifiable {
         case entry(OrgThreadEntries.Entry)
@@ -56,6 +60,7 @@ struct OrgThreadEntriesBlock: View {
                 case .entry(let e): OrgThreadEntryRow(thread: thread, entry: e, name: name, now: now, busy: busy,
                                                      acknowledges: OrgThreadEntries.entryAcknowledges(e, thread: thread, entries: parts.entries.count, holding: parts.holding.count),
                                                      onEdit: onEdit)
+                    .modifier(OrgAckStayBoxLook(on: stayed.contains(OrgThreadEntries.seen(e).id), fading: fading.contains(OrgThreadEntries.seen(e).id)))
                 case .holding(let h): OrgThreadHoldingRow(thread: thread, exchange: h, name: name, now: now, busy: busy,
                                                           acknowledges: OrgThreadEntries.holdAcknowledges(h, thread: thread, entries: parts.entries.count, holding: parts.holding.count),
                                                           primary: holdPrimary, taskOf: taskOf, onEdit: onEdit)
@@ -75,6 +80,7 @@ private func entryClock(_ at: String, now: Date) -> String { orgBoxClock(at, now
 /// One entry: his words it answers, the answer whole (folded when long), and a quiet line with its
 /// own Acknowledge.
 struct OrgThreadEntryRow: View {
+    @Environment(\.orgAckStayedBox) private var boxStayed
     let thread: OrgThread
     let entry: OrgThreadEntries.Entry
     let name: String
@@ -116,7 +122,12 @@ struct OrgThreadEntryRow: View {
             }
             OrgFoldedMarkdown(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(entry.text)),
                               budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.entry.body", source: source)
-            if acknowledges, let edit = OrgThreadEntries.ackEdit(entry) {
+            if acknowledges, boxStayed {
+                HStack {
+                    Spacer(minLength: 0)
+                    OrgAckStayKeyRoom()
+                }
+            } else if acknowledges, let edit = OrgThreadEntries.ackEdit(entry) {
                 HStack {
                     Spacer(minLength: 0)
                     Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
@@ -132,7 +143,7 @@ struct OrgThreadEntryRow: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.tintSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .background(boxStayed ? Color.clear : Theme.tintSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.entry")
     }

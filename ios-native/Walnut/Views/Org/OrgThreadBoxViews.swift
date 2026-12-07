@@ -29,9 +29,17 @@ struct OrgThreadBoxStack: View {
     /// The words a session writes for this thread now (threads_card_stream): in the answer slot of
     /// the box of his message they answer, else a box of their own at the end (`OrgCardStream.liveSlot`).
     var live: OrgCardStreamLive.BoxLive? = nil
+    /// The ack ids of the boxes greyed after his Acknowledge of each alone (`OrgAckStay`), those
+    /// fading as the list's timer ends, and those whose going is that timer's (no grey box for them).
+    var stayedBoxes: Set<String> = []
+    var fadingBoxes: Set<String> = []
+    var quietBoxes: Set<String> = []
 
     @State private var earlierOpen = false
     @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
+    /// The box Acknowledge the reader's focus is on, by box key: after he greys one box alone it goes
+    /// to the card's next box Acknowledge (its own is hidden, which would drop it to the page top).
+    @AccessibilityFocusState private var keyFocus: String?
     /// The boxes whose Acknowledge he pressed: their grey box says so (`OrgLeaveMotion.word`).
     @State private var acked: Set<String> = []
 
@@ -87,9 +95,15 @@ struct OrgThreadBoxStack: View {
                 let key = d.row.key
                 OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: false,
                                 taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
-                                live: d.leave == nil ? liveIn(d.row, slot) : nil)
+                                live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus)
+                    .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(d.row.ack?.id ?? "\u{0}"),
+                                                fading: fadingBoxes.contains(d.row.ack?.id ?? "\u{0}")))
                     .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
-                if d.row.kind == .decision, d.leave == nil, let choices { choices.modifier(OrgAckStayHidden()) }
+                if d.row.kind == .decision, d.leave == nil, let choices {
+                    // A decision box greyed alone: its choices take no touch either.
+                    choices.modifier(OrgAckStayHidden())
+                        .environment(\.orgAckStayed, stayed || stayedBoxes.contains(d.row.ack?.id ?? "\u{0}"))
+                }
             }
             // A box standing as its grey box above is not counted or drawn here until its box has gone:
             // the Earlier row never comes up under a grey box and moves what is below.
@@ -130,10 +144,19 @@ struct OrgThreadBoxStack: View {
         .background(stayed ? Color.clear : Color(uiColor: .systemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
         // A box inside a card has its title above it already: its grey box says the word alone.
-        .onChange(of: leaveMotion ? openList : [], initial: true) { _, new in
+        .onChange(of: stayedBoxes) { old, new in
+            // A box greyed alone: the focus goes to the next box he can still acknowledge, else the first.
+            guard let pressed = new.subtracting(old).first,
+                  let at = openList.firstIndex(where: { $0.ack?.id == pressed }) else { return }
+            let open = { (b: OrgThreadBoxes.Box) in b.ack.map { !new.contains($0.id) } == true && OrgThreadBoxes.ackEdit(b) != nil }
+            if let next = openList[(at + 1)...].first(where: open) ?? openList[..<at].first(where: open) { keyFocus = next.key }
+        }
+        .onChange(of: leaveMotion ? openList : [], initial: true) { old, new in
             let before = Set(book.leaves.keys)
             book.note([thread.id: new], on: leaveMotion, label: label)
             for k in Set(book.leaves.keys).subtracting(before) { acked.remove(k) }
+            // A box that stood greyed goes with the list's timer, faded already: no grey box after it.
+            book.forget(Set(old.filter { quietBoxes.contains($0.ack?.id ?? "\u{0}") }.map(\.id)))
         }
         // Words cut by the list read (an answer he reacted to, holding words): the thread whole, so
         // every box shows every word and one reply is matched whole. Once more a moment later, for a
@@ -160,6 +183,7 @@ func orgBoxClock(_ at: String?, now: Date) -> String {
 /// it replaced, and its last line (time, its own Acknowledge).
 struct OrgThreadBoxRow: View {
     @Environment(\.orgAckStayed) private var stayed
+    @Environment(\.orgAckStayedBox) private var boxStayed
     let thread: OrgThread
     let box: OrgThreadBoxes.Box
     let name: String
@@ -171,6 +195,8 @@ struct OrgThreadBoxRow: View {
     let onEdit: (OrgThreadEdit) -> Void
     /// The words being written in this box's answer slot (threads_card_stream), in place of its text.
     var live: OrgCardStreamLive.BoxLive? = nil
+    /// The reader's focus among the card's box Acknowledges (`OrgThreadBoxStack`).
+    var focus: AccessibilityFocusState<String?>.Binding? = nil
 
     @State private var shownAt: Date?
     @State private var visible = false
@@ -254,12 +280,17 @@ struct OrgThreadBoxRow: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier(live != nil ? "org.thread.box.writing" : noAnswer ? "org.thread.box.noAnswer" : "org.thread.box.time")
                     Spacer(minLength: 0)
-                    if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
+                    if !earlier, live == nil, boxStayed {
+                        // Greyed after his Acknowledge of this box alone: the word in its key's place,
+                        // in the key's room (the card keeps its height).
+                        OrgAckStayKeyRoom()
+                    } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
                         Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                             .buttonStyle(.walnut(.secondary, size: .small))
                             .disabled(busy)
                             .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
                             .accessibilityIdentifier("org.thread.box.ack")
+                            .modifier(OrgAckFocus(focus: focus, key: box.key))
                             .modifier(OrgAckStayHidden())
                     }
                 }

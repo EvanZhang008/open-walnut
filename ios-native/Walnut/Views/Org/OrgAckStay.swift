@@ -27,9 +27,6 @@ enum OrgAckStay {
     }()
     /// The group head's pie of the time left moves in this many steps (one each 15 s).
     static let pieSteps = 12
-    /// How long a press waits for the list to show its write (the card acknowledged) before it is
-    /// taken as one that took no card (an answer's Acknowledge with others still open).
-    static let pressSeconds: TimeInterval = 10
 
     /// His Acknowledge of a card, or of what may take it from its group (an answer's, "Acknowledge
     /// all"). Holding words read (`ackHeld`) send the card back to its work, never acknowledged.
@@ -58,87 +55,228 @@ enum OrgAckStay {
         return "\(last)|\(t.messages.count)"
     }
 
-    /// One greyed card: the row as it stood at his press, what he read on it then, when he pressed,
-    /// and whether the list has shown his write (`shown`: the card read acknowledged).
-    struct Stay: Equatable {
-        let row: OrgThread
-        let base: String
-        let pressed: Date
-        var shown = false
+    /// The section a card is drawn in (`OrgThreadModel.Sections`), the one Watching repeats left out:
+    /// a card his press takes from it has left his view there. Pure.
+    static func place(_ id: String, in s: OrgThreadModel.Sections) -> String? {
+        let all: [(String, [OrgThread])] = [("triage", s.triage), ("open", s.open), ("snoozed", s.snoozed), ("working", s.working),
+                                            ("waiting", s.waiting), ("known", s.known), ("finished", s.finished),
+                                            ("closed", s.closed), ("archived", s.archived)]
+        return all.first { $0.1.contains { $0.id == id } }?.0
     }
 
-    /// The greyed cards of one list, and the presses that set its timer.
+    /// The ack ids his press reads on a card (a box's or an entry's Acknowledge, "Acknowledge all"). Pure.
+    static func ackIDs(_ edit: OrgThreadEdit) -> [String] {
+        switch edit {
+        case .ackAnswer(let id, _): return [id]
+        case .ackAnswers(let seen): return seen.map(\.id)
+        default: return []
+        }
+    }
+
+    /// One card he pressed on: the row as the list drew it at his press, what he read on it then, and
+    /// the section it stood in. `whole`: his press takes the card from there (the list's own
+    /// prediction, `OrgThreadModel.optimistic`), so it is greyed at once, drawn as it stood, and
+    /// `pending` until its write lands; `out`: the list has shown it gone from there. Else only
+    /// `boxes` (the ack ids of the boxes he acknowledged on it, the card staying for him) are greyed,
+    /// the card drawn live with what he read since his first press on it undone (`asAtPress`).
+    /// `boxes` is kept when the card greys whole, so a refused card press puts back the boxes greyed
+    /// before it; `read` are the ack ids the whole press read, greyed as boxes if the server keeps the
+    /// card for him after all.
+    struct Stay: Equatable {
+        var row: OrgThread
+        var base: String
+        var place: String?
+        var pressed: Date
+        var out = false
+        var whole = true
+        var pending = false
+        var read: [String] = []
+        var boxes: Set<String> = []
+    }
+
+    /// The greyed cards and boxes of one list, and the presses that set its timer.
     struct Stays: Equatable {
         private(set) var stays: [String: Stay] = [:]
-        /// Each press that counted, by thread id: kept after news takes its card back (it still
-        /// counted), dropped when its write is refused or it took no card.
+        /// Each press that counted, by its own key (`"<thread id>\n#<n>"`, one per press): kept after
+        /// news takes its card back (it still counted), dropped when that press's write is refused.
         private(set) var presses: [String: Date] = [:]
+        private var count = 0
 
         var isEmpty: Bool { stays.isEmpty }
-        /// When the greyed cards leave: the latest press that counted, plus `holdSeconds`.
+        /// When the greyed cards and boxes leave: the latest press that counted, plus `holdSeconds`.
         var end: Date? { stays.isEmpty ? nil : presses.values.max().map { $0.addingTimeInterval(OrgAckStay.holdSeconds) } }
 
-        /// His Acknowledge of `row` as the list drew it: it greys once the list reads his write,
-        /// and the one timer starts again.
-        mutating func press(_ row: OrgThread, at: Date) {
-            if stays[row.id] == nil { stays[row.id] = Stay(row: row, base: OrgAckStay.readBase(row), pressed: at) }
-            presses[row.id] = at
+        private mutating func counted(_ id: String, at: Date) -> String {
+            count += 1
+            let key = "\(id)\n#\(count)"
+            presses[key] = at
+            return key
         }
 
-        /// His write was refused: the card is drawn as the list holds it, and the time its press
-        /// added is taken back.
-        mutating func refuse(_ id: String) {
-            // Another write refused (a snooze) on a card that is not greyed: its press still counts.
-            guard stays[id] != nil else { return }
-            stays[id] = nil
-            presses[id] = nil
+        /// His Acknowledge of `row` (as the list drew it), reading `read`, that takes the card from
+        /// `place`: it greys whole at once, and the one timer starts again. Returns the press's key.
+        @discardableResult
+        mutating func press(_ row: OrgThread, place: String? = nil, read: [String] = [], at: Date) -> String {
+            var s = stays[row.id] ?? Stay(row: row, base: OrgAckStay.readBase(row), place: place, pressed: at)
+            if !s.whole || stays[row.id] == nil {
+                s.row = row; s.base = OrgAckStay.readBase(row); s.place = place; s.pressed = at; s.out = false
+            }
+            s.whole = true
+            s.pending = true
+            s.read = read
+            stays[row.id] = s
+            return counted(row.id, at: at)
+        }
+
+        /// His Acknowledge of `ids`, boxes of `row` (as the list drew it, in `place`) that leave it
+        /// while the card stays for him: they grey in the card, drawn from its row at his first press
+        /// on it, and the one timer starts again. Returns the press's key.
+        @discardableResult
+        mutating func pressBoxes(_ row: OrgThread, ids: [String], place: String? = nil, at: Date) -> String? {
+            guard !ids.isEmpty else { return nil }
+            if var s = stays[row.id] {
+                s.boxes.formUnion(ids)
+                if !s.whole { s.place = place }
+                stays[row.id] = s
+            } else {
+                stays[row.id] = Stay(row: row, base: OrgAckStay.readBase(row), place: place, pressed: at, whole: false, boxes: Set(ids))
+            }
+            return counted(row.id, at: at)
+        }
+
+        /// His press `key` on `id` landed (the list has read the server since). A whole press shown
+        /// gone from where it stood stays greyed; kept for him after all (the server owed him more),
+        /// what it read greys as boxes in the card, its press still counting. A box press that took
+        /// the card from where it stood after all (the server closed or moved it) greys it whole, as
+        /// it stood at his first press on it.
+        mutating func landed(_ id: String, press key: String, live: OrgThread?, place: String?) {
+            guard var s = stays[id] else { return }
+            if !s.whole {
+                guard let live, s.place != nil, OrgAckStay.gone(live, s, place) else { return }
+                s.whole = true
+                s.out = true
+                stays[id] = s
+                return
+            }
+            guard s.pending else { return }
+            s.pending = false
+            if let live, OrgAckStay.gone(live, s, place) { s.out = true; stays[id] = s; return }
+            s.whole = false
+            s.boxes.formUnion(s.read)
+            if s.boxes.isEmpty { stays[id] = nil; presses[key] = nil } else { stays[id] = s }
             if stays.isEmpty { presses = [:] }
         }
 
-        /// The timer ran out: these leave (the list draws them as it holds them, filed away).
+        /// His press `key` on `id` was refused: `boxes` nil, the card's (it ungreys, the boxes greyed
+        /// before it stay), else those boxes; the time that press added is taken back, whether or not
+        /// news had already drawn the card as the list holds it.
+        mutating func refuse(_ id: String, boxes ids: [String]? = nil, press key: String) {
+            presses[key] = nil
+            if var s = stays[id] {
+                if let ids { s.boxes.subtract(ids) } else { s.whole = false; s.pending = false }
+                if s.whole || !s.boxes.isEmpty { stays[id] = s } else { stays[id] = nil }
+            }
+            if stays.isEmpty { presses = [:] }
+        }
+
+        /// The timer ran out: these leave (the list draws them as it holds them).
         mutating func release(_ ids: Set<String>) {
-            for id in ids { stays[id] = nil; presses[id] = nil }
-            if stays.isEmpty { presses = [:] }
+            for id in ids { stays[id] = nil }
+            if stays.isEmpty { presses = [:] } else { presses = presses.filter { k, _ in !ids.contains(String(k.split(separator: "\n").first ?? "")) } }
         }
 
         mutating func clear() { self = Stays() }
 
-        /// Greyed now, `live` being the row as the list holds it: his write shown, or shown in this
-        /// very read (the draw in which the card would have left keeps it). Pure.
-        func greyed(_ id: String, live: OrgThread?) -> Bool {
-            guard let s = stays[id] else { return false }
-            return s.shown || (live.map { OrgAckStay.acked($0, since: s.row) } ?? false)
+        /// The card stands greyed whole. Pure.
+        func greyed(_ id: String) -> Bool { stays[id]?.whole == true }
+
+        /// The ack ids greyed on a card that is not greyed whole (one grey, never two). Pure.
+        func greyedBoxes(_ id: String) -> Set<String> {
+            guard let s = stays[id], !s.whole else { return [] }
+            return s.boxes
         }
 
-        /// The rows the list draws: each greyed card as it stood at his press. Pure.
+        /// The rows the list draws: a card greyed whole as it stood at his press, one with greyed boxes
+        /// with what he read since his first press on it undone. Pure.
         func drawn(_ live: [OrgThread]) -> [OrgThread] {
             guard !stays.isEmpty else { return live }
-            return live.map { t in greyed(t.id, live: t) ? (stays[t.id]?.row ?? t) : t }
+            return live.map { t in
+                guard let s = stays[t.id] else { return t }
+                if s.whole { return s.row }
+                return s.boxes.isEmpty ? t : OrgAckStay.asAtPress(t, s.row, boxes: s.boxes)
+            }
         }
 
-        /// The ids greyed in a list that reads `live`. Pure.
-        func greyedIDs(_ live: [OrgThread]) -> Set<String> {
-            guard !stays.isEmpty else { return [] }
-            return Set(live.filter { greyed($0.id, live: $0) }.map(\.id))
+        /// The ids greyed whole. Pure.
+        var greyedIDs: Set<String> { Set(stays.filter { $0.value.whole }.keys) }
+
+        /// The boxes that leave at the timer, of cards not greyed whole: `"<thread id>\n<ack id>"`. Pure.
+        var greyedBoxKeys: Set<String> {
+            Set(stays.filter { !$0.value.whole }.flatMap { id, s in s.boxes.map { "\(id)\n\($0)" } })
         }
 
-        /// The list reads `live` at `now`: a press the list shows becomes a greyed card; a press that
-        /// took no card (still open but changed, gone, or the wait over) is forgotten with its time;
-        /// a greyed card with news is drawn as the list holds it, its press still counting.
-        mutating func settle(_ live: [OrgThread], now: Date) {
-            for (id, s) in stays {
-                let row = live.first { $0.id == id }
-                if !s.shown {
-                    if let row, OrgAckStay.acked(row, since: s.row) { stays[id]?.shown = true; continue }
-                    if row == nil || row != s.row || now.timeIntervalSince(s.pressed) > OrgAckStay.pressSeconds {
-                        stays[id] = nil; presses[id] = nil
+        /// The list reads `live` (`place`: each card's section there). A card greyed whole that the
+        /// list shows gone from where it stood is marked `out`; one with news is drawn as the list
+        /// holds it, its press still counting: a change he reads, the thread gone, or the card back
+        /// where it stood after the list had shown it out (a reopen; never while its own write is on
+        /// its way, whose refusal puts it back first). On a card with greyed boxes only news on a
+        /// greyed box's own question takes that box out, and his own reply on the card all of them;
+        /// the rest of the card is drawn live.
+        mutating func settle(_ live: [OrgThread], place: (String) -> String? = { _ in nil }) {
+            for (id, var s) in stays {
+                guard let row = live.first(where: { $0.id == id }) else { stays[id] = nil; continue }
+                if s.whole {
+                    let gone = OrgAckStay.gone(row, s, place(id))
+                    if OrgAckStay.readBase(row) != s.base { stays[id] = nil; continue }
+                    if s.out && !gone && !s.pending {
+                        // Back for him: the boxes he greyed before it go too (its news is his to read).
+                        stays[id] = nil
+                        continue
                     }
-                    continue
+                    if gone { s.out = true }
+                } else {
+                    // His own reply on the card reads every answer on it: every greyed box of it ends
+                    // (the card moves to Working, its answers drawn as Earlier history).
+                    let had = Set(s.row.messages.map(\.id))
+                    if row.messages.contains(where: { !had.contains($0.id) && $0.readsNothing != true }) { s.boxes = [] }
+                    s.boxes = s.boxes.filter { !OrgAckStay.boxNews($0, was: s.row, now: row) }
                 }
-                guard let row, OrgAckStay.acked(row, since: s.row), OrgAckStay.readBase(row) == s.base else { stays[id] = nil; continue }
+                if !s.whole && s.boxes.isEmpty { stays[id] = nil } else { stays[id] = s }
             }
             if stays.isEmpty { presses = [:] }
         }
+    }
+
+    /// The card stands gone from where his whole press took it: in another section of the list (a
+    /// closed card is in Closed, a known one in Acknowledged), else, with no section known, read as
+    /// acknowledged since. Pure.
+    static func gone(_ live: OrgThread, _ s: Stay, _ place: String?) -> Bool {
+        if let was = s.place { return place != was }
+        return acked(live, since: s.row)
+    }
+
+    /// News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry
+    /// rewritten). Pure.
+    static func boxNews(_ ack: String, was: OrgThread, now: OrgThread) -> Bool {
+        if ack == "opener" { return now.opener?.at != was.opener?.at }
+        if ack == "description" { return OrgThreadEntries.describedAt(now) != OrgThreadEntries.describedAt(was) }
+        guard let a = was.messages.first(where: { $0.id == ack }), let b = now.messages.first(where: { $0.id == ack }) else { return true }
+        // By its time only: a read brings a long answer cut or whole (as `readBase`).
+        return a.answer?.at != b.answer?.at
+    }
+
+    /// `live` with the reads of his greyed `boxes` made since `was` (his first press on it) undone:
+    /// those messages' read marks, and the node entries' when a box he greyed is one of them. Every
+    /// other read stands (one he made elsewhere, a holding line seen); anything new is drawn as it
+    /// comes. Pure.
+    static func asAtPress(_ live: OrgThread, _ was: OrgThread, boxes: Set<String>) -> OrgThread {
+        var t = live
+        let then = Dictionary(was.messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for i in t.messages.indices where boxes.contains(t.messages[i].id) {
+            if let w = then[t.messages[i].id], w.readAt != t.messages[i].readAt { t.messages[i].readAt = w.readAt }
+        }
+        if !boxes.isSubset(of: Set(then.keys)) { t.entriesRead = was.entriesRead }
+        return t
     }
 
     /// The pie's filled share at `now`, stepped: it starts one step down (so it reads as a
