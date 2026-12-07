@@ -339,8 +339,18 @@ the leader (nothing ran: `needs_leader`, or `hub_unreachable` with no server) wa
 next run, at most 90 s and within the call's own time, and goes to it once it binds and its handover
 of the journal is over (or at once to the companion, when it leads). A read the copy
 answers, a write the host journals, a client that chose not to wait (`waitMs: 0`) are answered as before.
-A leader that drops without the notice (asleep, network gone, an older server) is answered as before,
-at once. E2E: `tests/providers/leader-restart-hold-twins-e2e.test.ts`.
+The hold does not depend on the notice arriving (2026-12-06: a deploy ends the server's tunnels in
+the instant it signals the server, so the notice reached a host only by luck; one host got none for
+21 hours of deploys, and three calls on two hosts failed): a leader's link that closes with no notice while the
+gateway still relayed to it arms a 30 s grace by itself (`linkDropHoldMs`; `WALNUT_LEADER_DROP_GRACE_MS`,
+0 turns it off), so a crash or a kill is covered too. The cost: when the leader really left, a call
+made within 30 s of the drop that needs it waits out the rest of the grace (a quit too). A link the
+gateway would not have relayed to arms nothing, and the answer is at once, as before: a leader silent
+already (asleep with its socket open), one still taking the host's journal over, one quiet beside a
+linked follower, one never bound. A grace is not handed to the next daemon across the daemon's own restart.
+E2E: `tests/providers/leader-restart-hold-twins-e2e.test.ts`; guard:
+`tests/providers/leader-link-drop-hold-guard.test.ts` (a link leaves the daemon's set in one place,
+judged there; every place that arms or ends a mark is listed).
 
 **A task the companion made while it leads is never a phantom on a host** (2026-12-02: a create the
 host's own server refused went to the companion, and then that host answered "no such task" to

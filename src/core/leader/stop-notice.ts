@@ -6,9 +6,11 @@
  * Only for a planned restart, after which this server runs again: the stop's own reason
  * (`self-update`) or the planned-restart marker a deploy or an update wrote before it signalled this
  * server (planned-restart.ts). A quit, a shutdown, a crash or a bare signal sends nothing, so on such
- * a stop every host answers its calls at once, as before, and never waits out the hold for a server
- * that is not coming back. Never sent by a follower (it leads nothing). stopServer starts it at its
- * entry, before its first await, so it goes before any daemon link closes; it is never awaited.
+ * a stop no host waits out the 90 s hold for a server that is not coming back: its calls made within
+ * the short grace of the link's drop wait that grace only (leader-restart-hold.ts linkDropHoldMs),
+ * later ones are answered at once. Never sent by a follower (it leads nothing). stopServer starts it
+ * at its entry, before its first await; it is never awaited, and it may not arrive (a deploy ends the
+ * tunnels as it signals the server), which is why the daemon's grace does not depend on it.
  */
 import { isRestartReason } from '../server-stopping.js'
 

@@ -10,8 +10,11 @@
  *   1. the leader says it stops: a call made while its link is still open is not sent to it, and a
  *      call made after the link dropped is not answered here; both go to the next run once it binds,
  *      and that run's answer is the caller's
- *   2. a leader that drops WITHOUT saying it stops (the Mac asleep, the network gone): the call is
- *      answered here at once, as before
+ *   2. a leader that drops WITHOUT saying it stops while it took calls (2026-12-06: a deploy ended the
+ *      server's tunnels in the instant it signalled the server, so the notice reached a host only by
+ *      luck, and three calls made in such restarts came back `needs_leader`): a call made within the
+ *      grace of the drop is held and goes to the next run; when none comes back it ends as it does
+ *      today once the grace ran out (not the window); with the grace off it is answered at once
  *   3. no leader comes back within the window: the call ends as it does today, after the window
  *   4. a host with no follower, and a client that names no wait (an older one): its "no server"
  *      (`hub_unreachable`, nothing sent) is held the same way after a notice, and is the answer at
@@ -134,6 +137,18 @@ const countIn = (d: Daemon, text: string): number => fs.readdirSync(d.dir)
   .reduce((n, f) => { try { return n + fs.readFileSync(path.join(d.dir, f), 'utf8').split(text).length - 1 } catch { return n } }, 0)
 
 const HELD = 'the leader is restarting; the call waits for its next run'
+const DROPPED = 'link dropped with no notice while it took calls'
+/** The test daemon's own grace after a drop with no notice (WALNUT_LEADER_DROP_GRACE_MS). */
+const SHORT_GRACE_MS = 10_000
+
+/** The daemon's log lines that carry `text`, parsed. */
+function logLines(d: Daemon, text: string): Array<Record<string, any>> {
+  return fs.readdirSync(d.dir)
+    .filter((f) => /^daemon-.*\.log$/.test(f) && !f.startsWith('daemon-exit-'))
+    .flatMap((f) => { try { return fs.readFileSync(path.join(d.dir, f), 'utf8').split('\n') } catch { return [] } })
+    .filter((l) => l.includes(text))
+    .flatMap((l) => { try { return [JSON.parse(l) as Record<string, any>] } catch { return [] } })
+}
 
 beforeAll(() => {
   base = fs.mkdtempSync(path.join(os.platform() === 'win32' ? os.tmpdir() : '/tmp', 'lrh-'))
@@ -149,7 +164,8 @@ describe.skipIf(!BUN)('a call that needs the leader across its restart, standalo
   let followerAsked: string[] = []
 
   beforeAll(async () => {
-    ({ d, mac: first, followerAsked } = await hostWithFollower('hold', 'run-a', 41_251))
+    // A long grace: the next run of test 2 binds well inside it on a loaded host (the default is 30 s).
+    ({ d, mac: first, followerAsked } = await hostWithFollower('hold', 'run-a', 41_251, { WALNUT_LEADER_DROP_GRACE_MS: '80000' }))
   }, 120_000)
 
   it('1: the leader says it stops: calls made before and after its drop go to its next run', async () => {
@@ -177,17 +193,64 @@ describe.skipIf(!BUN)('a call that needs the leader across its restart, standalo
     }
   }, 180_000)
 
-  it('2: a leader that drops without saying it stops: the follower\'s refusal is the answer at once, as before', async () => {
+  it('2: a leader that drops without saying it stops while it took calls: a call made in the gap goes to its next run', async () => {
     const mac = await macOn(d, 'run-c')
-    await mac.close()
     const held = countIn(d, HELD)
     const asked = followerAsked.length
+    // Test 1's last run closed with no notice too: this drop's own line is one more.
+    const dropped = countIn(d, DROPPED)
+    await mac.close()
+    await waitFor(() => countIn(d, DROPPED) > dropped, 30_000, 'the drop with no notice marked')
+    // No leader connected, and none said it stops: the follower refuses it ("needs your Mac"), and the daemon holds it.
+    const call = longCall(d)
+    await waitFor(() => countIn(d, HELD) > held && followerAsked.length > asked, 30_000, 'the call held after the follower refused it')
+    const next = await macOn(d, 'run-d')
+    try {
+      const { reply } = await call
+      expect(reply, JSON.stringify(reply)).toEqual({ ok: true, result: { run: 'run-d' } })
+      expect(mac.asked).toEqual([])
+      expect(next.asked).toEqual([CALL.name])
+    } finally {
+      await next.close()
+    }
+  }, 180_000)
+})
+
+describe.skipIf(!BUN)('no leader comes back within the grace of a drop with no notice, standalone daemon (bun)', () => {
+  it('2b: the held call ends with today\'s answer once the grace ran out, not the window', async () => {
+    // The window stays the default (90 s): only the grace is short.
+    const { d, mac, followerAsked } = await hostWithFollower('grace', 'run-g', 41_253, { WALNUT_LEADER_DROP_GRACE_MS: String(SHORT_GRACE_MS) })
+    await mac.close()
+    await waitFor(() => logHas(d, DROPPED), 30_000, 'the drop with no notice marked')
+    const call = gatewayCall(d, SID, CALL.name, CALL.args, 40_000)
+    // Held first (a call that came after the grace would be answered at once and never log this).
+    await waitFor(() => logHas(d, HELD) && followerAsked.length >= 1, 30_000, 'the call held after the follower refused it')
+    const { reply } = await call
+    expect(reply.ok, JSON.stringify(reply)).toBe(false)
+    if (!reply.ok) expect(reply.error.code).toBe('needs_leader')
+    // The daemon's log is written behind its answers: the line may land after the reply.
+    await waitFor(() => logHas(d, 'gateway: the leader did not come back in time; the held call goes as before'), 30_000, 'the line that the hold ran out')
+    // Held for what the grace had left, never for the window or the call's own time.
+    const holds = logLines(d, HELD)
+    expect(holds).toHaveLength(1)
+    expect(holds[0]!.holdMs).toBeGreaterThan(0)
+    expect(holds[0]!.holdMs).toBeLessThanOrEqual(SHORT_GRACE_MS) // wall-clock-ok: the hold the daemon planned and logged (until - now), not a span this test measured
+    expect(logLines(d, DROPPED)[0]!.graceMs).toBe(SHORT_GRACE_MS)
+    // Asked once when it came, and once more as today's way when the hold ran out.
+    expect(followerAsked).toEqual([CALL.name, CALL.name])
+    expect(mac.asked).toEqual([])
+  }, 120_000)
+
+  it('2c: with the grace off the follower\'s refusal is the answer at once, as before', async () => {
+    const { d, mac, followerAsked } = await hostWithFollower('nograce', 'run-n', 41_254, { WALNUT_LEADER_DROP_GRACE_MS: '0' })
+    await mac.close()
     const { reply } = await longCall(d)
     expect(reply.ok, JSON.stringify(reply)).toBe(false)
     if (!reply.ok) expect(reply.error.code).toBe('needs_leader')
-    // Not held: a held call logs HELD as it starts waiting (then waits out the window, 90 s, or its own time, 82 s here).
-    expect(followerAsked.length).toBe(asked + 1)
-    expect(countIn(d, HELD)).toBe(held)
+    // Not held: a held call logs HELD as it starts waiting, and a marked drop logs DROPPED.
+    expect(followerAsked).toEqual([CALL.name])
+    expect(logHas(d, HELD)).toBe(false)
+    expect(logHas(d, DROPPED)).toBe(false)
     expect(mac.asked).toEqual([])
   }, 120_000)
 })
@@ -217,10 +280,11 @@ describe.skipIf(!BUN)('a host with no follower, an older client\'s call, standal
   let d: Daemon
   beforeAll(async () => {
     // An older client's call has the hub timeout: long enough that a loaded host's next run binds within it.
-    d = await spawnFollowerTwin({ base, name: 'alone', takeoverMs: 4_000, beatMs: 1_000, started, env: { WALNUT_GATEWAY_TIMEOUT_MS: '60000' } })
+    // The grace after a drop with no notice is off here (tests 2, 2b and 2c are its own): 4a is the answer with none.
+    d = await spawnFollowerTwin({ base, name: 'alone', takeoverMs: 4_000, beatMs: 1_000, started, env: { WALNUT_GATEWAY_TIMEOUT_MS: '60000', WALNUT_LEADER_DROP_GRACE_MS: '0' } })
   }, 90_000)
 
-  it('4a: without a notice its "no server" is the answer at once, as before', async () => {
+  it('4a: without a notice, and with no grace, its "no server" is the answer at once, as before', async () => {
     const mac = await macOn(d, 'run-p', true)
     await mac.close()
     const { reply } = await longCall(d, null)
@@ -252,7 +316,8 @@ describe.skipIf(!BUN)('the daemon restarts itself, standalone daemon (bun)', () 
   it('5: a call made before the leader dials in again waits for it; a later drop without notice is answered at once', async () => {
     const name = 'boot'
     // Its sessions outlive it, as a host's daemon's do across its update.
-    const env = { WALNUT_GATEWAY_TIMEOUT_MS: '60000', WALNUT_DAEMON_KEEP_SESSIONS: '1', WALNUT_DAEMON_SHUTDOWN_DRAIN_MS: '2000' }
+    // The grace after a drop with no notice is off (tests 2, 2b and 2c are its own), so the last drop below is answered at once.
+    const env = { WALNUT_GATEWAY_TIMEOUT_MS: '60000', WALNUT_DAEMON_KEEP_SESSIONS: '1', WALNUT_DAEMON_SHUTDOWN_DRAIN_MS: '2000', WALNUT_LEADER_DROP_GRACE_MS: '0' }
     const first = await spawnFollowerTwin({ base, name, takeoverMs: 4_000, beatMs: 1_000, started, env })
     const mac = await macOn(first, 'run-s', true)
     // The daemon stops with the leader linked (its own pid, from its own dir), and starts again on the same dir.
@@ -275,7 +340,7 @@ describe.skipIf(!BUN)('the daemon restarts itself, standalone daemon (bun)', () 
     } finally {
       await next.close()
     }
-    // The leader took calls since the start: its drop without a notice is answered at once, as before.
+    // The leader took calls since the start: with no grace, its drop without a notice is answered at once, as before.
     const held = countIn(d, HELD)
     const { reply } = await longCall(d, null)
     expect(reply.ok, JSON.stringify(reply)).toBe(false)

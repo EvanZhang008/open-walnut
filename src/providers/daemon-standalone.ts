@@ -74,7 +74,7 @@ import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { createFollowerGateway, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
-import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, restartHoldUntil } from './leader-restart-hold.js'
+import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
@@ -2376,6 +2376,8 @@ const gatewayIdentity = createGatewayIdentity()
 const heldCatalogs = createHeldCatalogs()
 /** How long a call may wait for its leader's next run after that leader said it stops (leader-restart-hold.ts). */
 const LEADER_RESTART_WINDOW_MS = leaderRestartHoldMs(daemonEnv.WALNUT_LEADER_RESTART_HOLD_MS)
+/** ...and after a leader's link dropped with no notice while it took calls (a restart whose notice never arrived, a crash). */
+const LEADER_DROP_GRACE_WINDOW_MS = leaderDropGraceMs(daemonEnv.WALNUT_LEADER_DROP_GRACE_MS, LEADER_RESTART_WINDOW_MS)
 /** The Walnuts whose leader said it stops (leader-restart-hold.ts): their calls that need it wait for its next run. */
 const leaderStopMarks = createLeaderStopMarks({ windowMs: () => LEADER_RESTART_WINDOW_MS, sameWalnut: (a, b) => gatewayIdentity.sameWalnut(a, b) })
 /** Where a stopping daemon tells the next one which leaders were linked (leader-restart-hold.ts leaderLinksText). */
@@ -4640,7 +4642,7 @@ function restartWatch(
     const now = Date.now()
     const until = plan.restartOver ? null : restartHoldUntil({
       answer: r, never: !!plan.never, backupLeads: !!home && leaderBook.backupLead(home), leaderTakes: leaderTakesNow(home),
-      markAt: leaderStopMarks.latest(home, now), now, deadline: plan.deadline, windowMs: LEADER_RESTART_WINDOW_MS, minRelayMs: GATEWAY_MIN_RELAY_MS,
+      markAt: leaderStopMarks.latest(home, now), markUntil: leaderStopMarks.until(home, now), now, deadline: plan.deadline, windowMs: LEADER_RESTART_WINDOW_MS, minRelayMs: GATEWAY_MIN_RELAY_MS,
     })
     if (until === null || gatewayCallerLeft.get(respond)?.() === true) return respond(r)
     // Its away answer was counted once already (noteOwnOffline): the run after the hold is not counted again.
@@ -6649,15 +6651,24 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
 
 // ── Handle disconnect for a WebSocket client ──
 function handleDisconnect(ws: ServerWebSocket<WsData>) {
-  // A leader that said it stops drops its link: its Walnut's window runs from now (leader-restart-hold.ts).
-  // Only within the window, and while no next run takes the calls: an old link kept through a stop
-  // that closes later, or one that drops after the next run took over, arms no mark.
-  if (serverStopping(ws) && isServerClient(ws)) {
-    const walnut = gatewayClientHomes.get(ws)
-    if (walnut && !leaderTakesNow(walnut)) leaderStopMarks.note(walnut, Date.now())
-  }
+  // A leader's link drops (leader-restart-hold.ts linkDropHoldMs). One that said it stops: its Walnut's
+  // window runs from now. One that said nothing while the gateway still relayed to its Walnut's leader
+  // (a restart whose notice never arrived, a crash): its Walnut's calls are held for the short grace.
+  // Only while no leader of that Walnut takes the calls once this link is gone: an old link kept through
+  // a stop that closes later, one that drops after the next run took over, or one of several links of a
+  // run still up, arms no mark. Read before the link leaves the set: after it, it names no Walnut.
+  const leaderOf = isServerClient(ws) ? gatewayClientHomes.get(ws) ?? socketWalnut(ws) : undefined
+  const saidStops = !!leaderOf && serverStopping(ws)
+  const tookCalls = !!leaderOf && !saidStops && leaderTakesNow(leaderOf)
   featureRelay.disconnect(featureSocket(ws))
   wsClients.delete(ws)
+  if (leaderOf && (saidStops || tookCalls)) {
+    const holdMs = linkDropHoldMs({ saidStops, tookCalls, leaderTakes: leaderTakesNow(leaderOf), windowMs: LEADER_RESTART_WINDOW_MS, graceMs: LEADER_DROP_GRACE_WINDOW_MS })
+    if (holdMs !== null) {
+      leaderStopMarks.note(leaderOf, Date.now(), holdMs)
+      if (!saidStops) logMsg('info', 'gateway: the leader\'s link dropped with no notice while it took calls; calls that need it wait for it to come back', { walnut: walnutScope.label(leaderOf), graceMs: holdMs })
+    }
+  }
   acp.removeSubscriber(ws)
   streamRelay.dropLink(ws)
   // A hub forward no primary link takes any more stops listening, so its port refuses.

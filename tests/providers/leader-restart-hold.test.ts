@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  LEADER_RESTART_HOLD_MS, createLeaderStopMarks, heldCallStep, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, needsLeaderAnswer, restartHoldUntil,
+  LEADER_DROP_GRACE_MS, LEADER_RESTART_HOLD_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, linkDropHoldMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, needsLeaderAnswer, restartHoldUntil,
 } from '../../src/providers/leader-restart-hold.js'
 
 const needsMac = { ok: false, error: { code: 'needs_leader', message: 'This needs your Mac', detail: { final: true } } }
@@ -106,6 +106,61 @@ describe('createLeaderStopMarks', () => {
     m.clear('/w/a')
     expect(m.latest('/w/a', 200)).toBeUndefined()
     expect(m.latest('/w/b', 200)).toBe(100)
+  })
+})
+
+/**
+ * 2026-12-06: a deploy ended the server's tunnels in the instant it signalled the server, so the
+ * notice reached a host only by luck (none for 21 hours of deploys on one host), and a call made in
+ * such a restart came back `needs_leader`. A link that drops with no notice while its leader took
+ * calls is held for a short grace.
+ */
+describe('a leader\'s link that drops with no notice', () => {
+  const drop = { saidStops: false, tookCalls: true, leaderTakes: false, windowMs: 90_000, graceMs: 30_000 }
+  it('holds its Walnut\'s calls for the grace when the close is what ended the leader taking calls', () => {
+    expect(linkDropHoldMs(drop)).toBe(30_000)
+  })
+  it('holds for the whole window after a notice, whether or not it still took calls', () => {
+    expect(linkDropHoldMs({ ...drop, saidStops: true })).toBe(90_000)
+    expect(linkDropHoldMs({ ...drop, saidStops: true, tookCalls: false })).toBe(90_000)
+  })
+  it('holds nothing when a leader of the Walnut still takes calls (another link of the run, the next run)', () => {
+    expect(linkDropHoldMs({ ...drop, leaderTakes: true })).toBeNull()
+    expect(linkDropHoldMs({ ...drop, saidStops: true, leaderTakes: true })).toBeNull()
+  })
+  it('holds nothing for a leader that took no calls before the close (silent already, never bound), or with the grace off', () => {
+    expect(linkDropHoldMs({ ...drop, tookCalls: false })).toBeNull()
+    expect(linkDropHoldMs({ ...drop, graceMs: 0 })).toBeNull()
+  })
+  it('the grace is 30 s, a test may set its own (0 turns it off), and it never outlasts the window', () => {
+    expect(LEADER_DROP_GRACE_MS).toBe(30_000)
+    expect(leaderDropGraceMs(undefined, 90_000)).toBe(30_000)
+    expect(leaderDropGraceMs('', 90_000)).toBe(30_000)
+    expect(leaderDropGraceMs('junk', 90_000)).toBe(30_000)
+    expect(leaderDropGraceMs('-5', 90_000)).toBe(30_000)
+    expect(leaderDropGraceMs('2000', 90_000)).toBe(2_000)
+    expect(leaderDropGraceMs('0', 90_000)).toBe(0)
+    expect(leaderDropGraceMs('600000', 90_000)).toBe(90_000)
+    expect(leaderDropGraceMs(undefined, 3_000)).toBe(3_000)
+  })
+  it('a grace mark ends at the grace, a later shorter note never cuts a window already running, and the call is held to the mark\'s end', () => {
+    const m = createLeaderStopMarks({ windowMs: () => 90_000, sameWalnut: (a, b) => a === b })
+    m.note('/w/a', 1_000, 30_000)
+    expect(m.until('/w/a', 2_000)).toBe(31_000)
+    expect(m.latest('/w/a', 30_999)).toBe(1_000)
+    expect(m.latest('/w/a', 31_000)).toBeUndefined()
+    expect(m.until('/w/a', 31_000)).toBeUndefined()
+    // A notice, then the link's drop judged as one with no notice (it never is, but the order must not matter).
+    m.note('/w/b', 1_000)
+    m.note('/w/b', 1_500, 30_000)
+    expect(m.until('/w/b', 2_000)).toBe(91_000)
+    expect(m.latest('/w/b', 2_000)).toBe(1_500)
+    // A stopping daemon hands on the Walnuts held for the window, never one held only for a grace.
+    expect(m.walnuts(2_000)).toEqual(['/w/b'])
+    // The hold of a call follows the mark's own end, not the window from the mark.
+    expect(restartHoldUntil({ ...base, markAt: 1_000, markUntil: 31_000, deadline: 500_000 })).toBe(31_000)
+    expect(restartHoldUntil({ ...base, markAt: 1_000, markUntil: 31_000, now: 31_000, deadline: 500_000 })).toBeNull()
+    expect(restartHoldUntil({ ...base, markAt: 1_000, deadline: 500_000 })).toBe(91_000)
   })
 })
 

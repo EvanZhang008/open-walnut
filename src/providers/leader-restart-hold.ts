@@ -16,7 +16,7 @@
  * `leader.stopping` on each link whose daemon advertises LEADER_STOP_NOTICE_CAPABILITY (an older
  * daemon is never sent it; a follower's or a host replica's own link sends none). The server sends it
  * only for a planned restart (a deploy, an update: the reasons of planned-restart.ts and
- * self-update), never for a quit or a shutdown, whose calls are answered at once as before
+ * self-update), never for a quit or a shutdown, whose calls wait at most the short grace below
  * (src/core/leader/stop-notice.ts). The daemon takes it only from a server socket bound to a Walnut
  * (the leader's), and then:
  *   - takes no new call to that server run (its stop would cut it short), for at most the window;
@@ -25,8 +25,21 @@
  *     while the mark is fresh and no leader of its Walnut takes calls, and sends it again once one
  *     does, within the call's own time and the window. When none comes back in time, the call goes
  *     as it does today and that answer is the caller's.
- * A leader that drops without the notice (the Mac asleep, the network gone, an older server) sets no
- * mark: the answer is today's, at once.
+ * A leader whose link drops without the notice while it was taking calls is marked too, for a short
+ * grace (LEADER_DROP_GRACE_MS): its calls wait that long for it to come back, then get today's answer.
+ * 2026-12-06: a deploy ends the server's tunnels to its hosts in the same instant it signals the
+ * server, so the notice, sent a few ms after the signal, reached a host only when the tunnel happened
+ * to outlive it. One host got none for 21 hours of deploys (each sent, by the server's own log, 1 to
+ * 10 ms before every link closed), and three calls on two hosts made in such restarts came back
+ * `needs_leader`.
+ * A restart nobody announced (a crash, a kill, a launcher's restart) is the same gap. The cost: when
+ * the leader really went away, a call made within the grace of its drop that needs it waits out the
+ * rest of the grace before its answer (a quit too: the notice is only for a restart). A link that
+ * closes while the gateway would not have relayed to its leader sets no mark, and the answer is
+ * today's, at once: a leader silent already (the Mac asleep with its socket open, gatewayTargetFor),
+ * one still taking this host's journal over, one quiet beside a linked follower, one never bound.
+ * A grace mark is not handed to the next daemon (leaderLinksText): a daemon that restarts within the
+ * grace holds nothing for it, where the window from its start would be three times the grace.
  *
  * The daemon's own restart (its update) is the same gap from the other side: the leader was linked,
  * and the new daemon has no link until the leader dials in again, seconds later. The stopping daemon
@@ -58,6 +71,33 @@ export function leaderRestartHoldMs(raw: string | undefined): number {
   return Number.isFinite(n) && n >= 500 ? Math.min(Math.floor(n), LEADER_RESTART_HOLD_MS) : LEADER_RESTART_HOLD_MS
 }
 
+/**
+ * How long a call may wait for a leader whose link dropped with no notice while it took calls: a
+ * deploy's restart is down 7 to 10 s, then dials in and binds within a few more.
+ */
+export const LEADER_DROP_GRACE_MS = 30_000
+
+/**
+ * The grace, or a test's own (`WALNUT_LEADER_DROP_GRACE_MS`; 0 turns it off: a drop with no notice
+ * is answered at once), never longer than the window.
+ */
+export function leaderDropGraceMs(raw: string | undefined, windowMs: number): number {
+  const n = raw === undefined || raw.trim() === '' ? NaN : Number(raw)
+  return Math.min(Number.isFinite(n) && n >= 0 ? Math.floor(n) : LEADER_DROP_GRACE_MS, windowMs)
+}
+
+/**
+ * How long its Walnut's calls are held after a leader's link closed; null to hold nothing.
+ * `saidStops`: its server sent the notice (the window). `tookCalls`: the gateway would have relayed
+ * to this Walnut's leader until this close (bound, heard from, not stopping), so the close is what
+ * ended it (the grace). `leaderTakes`: a leader of it takes calls still (another link, the next run).
+ */
+export function linkDropHoldMs(o: { saidStops: boolean; tookCalls: boolean; leaderTakes: boolean; windowMs: number; graceMs: number }): number | null {
+  if (o.leaderTakes) return null
+  if (o.saidStops) return o.windowMs
+  return o.tookCalls && o.graceMs > 0 ? o.graceMs : null
+}
+
 interface AnswerShape { ok: boolean; error?: { code?: string; api?: unknown; detail?: unknown } }
 
 /**
@@ -80,15 +120,16 @@ export function needsLeaderAnswer(resp: AnswerShape): boolean {
  * the answer on (today's behavior). `markAt`: when its Walnut's leader last said it stops (undefined:
  * it did not, or a leader of it took calls since). `never`: its client chose not to wait (`waitMs: 0`).
  * `backupLeads`: the companion leads that Walnut (its own rules answer). `leaderTakes`: a leader of
- * it takes calls now (it answered, or the call would have gone to it). The hold ends by the window
- * from the mark, and early enough that a relay still has `minRelayMs` of the call's time.
+ * it takes calls now (it answered, or the call would have gone to it). The hold ends by the mark's
+ * own end (`markUntil`: a drop with no notice is held for the grace only), else by the window from
+ * the mark, and early enough that a relay still has `minRelayMs` of the call's time.
  */
 export function restartHoldUntil(o: {
   answer: AnswerShape; never: boolean; backupLeads: boolean; leaderTakes: boolean; markAt: number | undefined
-  now: number; deadline: number; windowMs: number; minRelayMs: number
+  now: number; deadline: number; windowMs: number; minRelayMs: number; markUntil?: number
 }): number | null {
   if (o.never || o.backupLeads || o.leaderTakes || o.markAt === undefined || !needsLeaderAnswer(o.answer)) return null
-  const until = Math.min(o.markAt + o.windowMs, o.deadline - o.minRelayMs)
+  const until = Math.min(o.markUntil ?? o.markAt + o.windowMs, o.deadline - o.minRelayMs)
   return until > o.now ? until : null
 }
 
@@ -134,22 +175,28 @@ export function leaderLinksAtStart(text: string | null, now: number, windowMs: n
 }
 
 /**
- * The Walnuts whose leader said it stops, by when (the notice, and again its link's drop), each named
- * as its server socket was bound. `sameWalnut` compares two names of one Walnut
- * (gateway-identity-core.ts). Bounded: one entry per Walnut, pruned by age.
+ * The Walnuts whose leader said it stops or dropped while it took calls, by when (the notice, and
+ * again its link's drop) and until when its calls are held, each named as its server socket was bound.
+ * `sameWalnut` compares two names of one Walnut (gateway-identity-core.ts). Bounded: one entry per
+ * Walnut, pruned once its hold ended.
  */
 export function createLeaderStopMarks(o: { windowMs: () => number; sameWalnut: (a: string | undefined, b: string | undefined) => boolean }) {
-  const marks: Array<{ walnut: string; at: number }> = []
+  // `whole`: held for the window by a notice or the last daemon's links, never only for a grace.
+  const marks: Array<{ walnut: string; at: number; until: number; whole: boolean }> = []
   const prune = (now: number) => {
-    for (let i = marks.length - 1; i >= 0; i--) if (now - marks[i].at >= o.windowMs()) marks.splice(i, 1)
+    for (let i = marks.length - 1; i >= 0; i--) if (now >= marks[i].until) marks.splice(i, 1)
   }
   return {
-    /** `walnut`'s leader said it stops, or its link dropped after it did. */
-    note(walnut: string, at: number): void {
+    /**
+     * `walnut`'s leader said it stops, or its link dropped: its calls are held for `holdMs` from `at`
+     * (the window when left out). A later, shorter note never cuts a hold already running.
+     */
+    note(walnut: string, at: number, holdMs: number = o.windowMs()): void {
       prune(at)
       const hit = marks.find((m) => o.sameWalnut(m.walnut, walnut))
-      if (hit) hit.at = Math.max(hit.at, at)
-      else marks.push({ walnut, at })
+      const whole = holdMs >= o.windowMs()
+      if (hit) { hit.at = Math.max(hit.at, at); hit.until = Math.max(hit.until, at + holdMs); hit.whole ||= whole }
+      else marks.push({ walnut, at, until: at + holdMs, whole })
     },
     /** A leader of `walnut` takes calls again (leaderTakesCalls, its handover over too): its next drop is judged on its own. */
     clear(walnut: string): void {
@@ -161,10 +208,19 @@ export function createLeaderStopMarks(o: { windowMs: () => number; sameWalnut: (
       if (!home) return undefined
       return marks.find((m) => o.sameWalnut(m.walnut, home))?.at
     },
-    /** The Walnuts marked now (a stopping daemon hands them on: leaderLinksText). */
+    /** Until when the calls of `home`'s Walnut are held, while a mark of it runs. */
+    until(home: string | undefined, now: number): number | undefined {
+      prune(now)
+      if (!home) return undefined
+      return marks.find((m) => o.sameWalnut(m.walnut, home))?.until
+    },
+    /**
+     * The Walnuts marked for the window now (a stopping daemon hands them on: leaderLinksText). One
+     * marked only for a grace is left out: the next daemon would hold it for the whole window.
+     */
     walnuts(now: number): string[] {
       prune(now)
-      return marks.map((m) => m.walnut)
+      return marks.filter((m) => m.whole).map((m) => m.walnut)
     },
     size: () => marks.length,
   }
