@@ -154,10 +154,13 @@ describe('attachToExisting knows the foreground call its turn waits on', () => {
     const session = await attach(sid, 7102, Buffer.byteLength(content + more))
     // The read on to the cursor ran, from the fold's end, and found the call returned.
     await vi.waitFor(() => expect(gapReads.mock.calls.some(([p, start]) => String(p).endsWith(`${sid}.jsonl`) && start === Buffer.byteLength(content))).toBe(true))
-    await new Promise((r) => setTimeout(r, 100))
+    // The adoption goes on from that read's answer: wait for the answer, then the few steps after it.
+    const gapRead = gapReads.mock.results.find((_, i) => String(gapReads.mock.calls[i][0]).endsWith(`${sid}.jsonl`) && gapReads.mock.calls[i][1] === Buffer.byteLength(content))!
+    await gapRead.value
+    for (let i = 0; i < 20; i++) await Promise.resolve()
     expect(waitOf(session).snapshot().calls).toEqual([])
+    // With no open call the due check picks nothing to move before its first await (person-line-wait.ts check).
     const asked = await personLineBehind(session, sid)
-    await new Promise((r) => setTimeout(r, 100))
     expect(asked()).toHaveLength(0)
   })
 
