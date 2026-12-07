@@ -13,6 +13,7 @@
  */
 import { mkdirSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 test.setTimeout(120_000)
 test.describe.configure({ mode: 'serial' })
@@ -32,9 +33,11 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => {
   for (const p of [SHORT, LONG]) await request.delete(notePath(p))
 })
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }) => {
   pageErrors.length = 0
   page.on('pageerror', (e) => pageErrors.push(String(e)))
+  // The tree width a test drags is a ui-pref: kept to this page, never the shared server's.
+  await isolateUiPrefs(page)
 })
 test.afterEach(() => { expect(pageErrors, 'browser errors').toEqual([]) })
 

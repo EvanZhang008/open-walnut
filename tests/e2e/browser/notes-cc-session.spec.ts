@@ -15,6 +15,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
+import { isolateUiPrefs } from './todo-panel-helpers'
 import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 
 // Serial: the Walnut Agent chat test mutates SERVER state (note-agent
@@ -47,6 +48,8 @@ async function clearNoteAgentSideChats() {
 }
 
 async function gotoNotes(page: Page, baseURL: string | undefined) {
+  // The chat width the first test drags is a ui-pref: kept to this page, never the shared server's.
+  await isolateUiPrefs(page)
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('networkidle')

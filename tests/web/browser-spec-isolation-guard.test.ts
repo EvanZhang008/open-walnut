@@ -43,11 +43,19 @@
  *    start answered with no session id, as an ACP start always does, and its panel was looked
  *    for as data-session-id="undefined" (CI, both twins, every attempt). Every file that reads
  *    the session id a draft start answers with names the draft's engine.
+ * 7. A width one test dragged was the next test's starting width (2026-12-07, CI runs
+ *    47730415796, 47753775895, 47823519915): panel-resize-drag released the Files tree at
+ *    320px, the page mirrored that ui-pref to the shared server once the runner was slow
+ *    enough for its debounce to flush, and the next test (and its retry) booted with the tree
+ *    at its 45% cap, where a drag cannot widen it. session-panel-count's column weights went
+ *    the same way. Every file that drags a divider whose size is a synced ui-pref keeps it
+ *    to its own page with isolateUiPrefs.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SIGN_IN_CALL } from '../e2e/browser/one-at-a-time-specs'
+import { syncable } from '../../web/src/utils/ui-prefs-sync'
 
 const DIR = path.resolve(import.meta.dirname, '../e2e/browser')
 const specs = fs.readdirSync(DIR).filter((f) => f.endsWith('.spec.ts'))
@@ -102,6 +110,60 @@ describe('browser specs keep out of each other\'s data', () => {
     // isolateUiPrefs, or the file's own route of the prefs (a string or a RegExp literal).
     const missing = opens.filter((f) => !/isolateUiPrefs\(|\/api\/ui-prefs|\\\/api\\\/ui-prefs/.test(read(f)))
     expect(missing, 'call isolateUiPrefs(page) before the page opens Home').toEqual([])
+  })
+
+  it('a file that drags a divider whose size is a synced ui-pref keeps it out of the shared UI prefs', () => {
+    const WEB = path.resolve(import.meta.dirname, '../../web/src')
+    const webFiles = (fs.readdirSync(WEB, { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    const web = new Map(webFiles.map((f) => [f, fs.readFileSync(path.join(WEB, f), 'utf-8')]))
+    const inWeb = (needle: string) => [...web.values()].some((src) => src.includes(needle))
+    const quoted = (text: string) => ["'", '"', '`'].some((q) => inWeb(`${q}${text}`))
+    // Each divider's handle class and the ui-pref key its release writes. Home's task panel
+    // (todo-resize-handle) is the row test's above.
+    const DIVIDERS: Record<string, string> = {
+      'sfe-divider': 'open-walnut-file-explorer-tree-width2',
+      'session-col-resize-handle': 'open-walnut-col-weights',
+      'session-panel-chat-resize': 'open-walnut-split-chat-w3',
+      'session-diff-tree-resize': 'open-walnut-diff-tree-w',
+      'notes-chat-divider': 'open-walnut-notes-chat-width',
+      'notes-resize-handle': 'open-walnut-notes-tree-width',
+      'global-notes-resize-handle': 'open-walnut-global-notes-height',
+      'todo-tier-resize-handle': 'open-walnut-focus-tier-height-recent',
+      'cal-allday-resize-handle': 'open-walnut-home-calendar-all-day-height',
+      'org-list-handle': 'open-walnut-org-list-w',
+      'org-side-handle': 'open-walnut-org-side-w',
+      'org-rail-handle': 'open-walnut-org-rail-w-',
+    }
+    for (const [cls, key] of Object.entries(DIVIDERS)) {
+      expect(quoted(cls), `the handle .${cls} is still in web/src`).toBe(true)
+      expect(quoted(key), `${key} is still the key .${cls} writes`).toBe(true)
+      expect(syncable(key), `${key} still syncs to the server`).toBe(true)
+    }
+    // A new resizable panel or height whose key syncs joins the table, with its handle.
+    const listed = new Set(Object.values(DIVIDERS))
+    const HOME_ROW = new Set(['open-walnut-todo-width', 'open-walnut-todo-width-alone'])
+    const unlisted: string[] = []
+    for (const [file, src] of web) {
+      for (const [, arg] of src.matchAll(/(?<!function )\buseResizable(?:Panel|Height)\(\s*([^,)]+)/g)) {
+        const a = arg.trim()
+        // A string, a const of the same file, or the Org rail's key function.
+        const literal = /^['"`]([^'"`$]+)/.exec(a)?.[1]
+          ?? (/^[A-Za-z_$][\w$]*$/.test(a) ? new RegExp(`\\b${a}\\s*=\\s*['"]([^'"]+)['"]`).exec(src)?.[1] : undefined)
+          ?? (/^railWidthKey\(/.test(a) ? 'open-walnut-org-rail-w-' : undefined)
+        if (!literal) { unlisted.push(`${file}: ${a} (a key this test cannot read)`); continue }
+        if (!syncable(literal) || HOME_ROW.has(literal)) continue
+        if (![...listed].some((k) => literal === k || literal.startsWith(k))) unlisted.push(`${file}: ${literal}`)
+      }
+    }
+    expect(unlisted, 'add the divider (its handle class and key) to DIVIDERS').toEqual([])
+    const handle = new RegExp(Object.keys(DIVIDERS).map((c) => `\\b${c}\\b`).join('|'))
+    const drags = sources.filter((f) => /\.mouse\.down\(/.test(read(f)) && handle.test(read(f)))
+    expect(drags.length).toBeGreaterThan(3)
+    // isolateUiPrefs, or a route of the prefs of the file's own (a read of them is not one). Drags
+    // found by a mouse press only; a hand-rolled divider joins DIVIDERS by hand, as the Files tree's.
+    const missing = drags.filter((f) => !/isolateUiPrefs\(|\.route\(\s*(?:['"`][^'"`]*\/api\/ui-prefs|\/[^\n]*ui-prefs)/.test(read(f)))
+    expect(missing, 'call isolateUiPrefs(page) before the page opens').toEqual([])
   })
 
   it('a draft start whose session id a file reads names its engine', () => {
