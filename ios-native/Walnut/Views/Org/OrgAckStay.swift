@@ -51,8 +51,11 @@ enum OrgAckStay {
         func see(_ v: String?) { if let v, v > last { last = v } }
         see(t.replyAt)
         see(t.opener?.at)
-        for m in t.messages { see(m.at); see(m.answer?.at) }
-        return "\(last)|\(t.messages.count)"
+        // His own words from a box's field while they wait for an answer are the press that greyed
+        // the card (threads_box_input), never news to him (the web's readBase).
+        let his = t.messages.filter { !OrgThreadEntries.typedInBox($0) || $0.answer != nil }
+        for m in his { see(m.at); see(m.answer?.at) }
+        return "\(last)|\(his.count)"
     }
 
     /// The section a card is drawn in (`OrgThreadModel.Sections`), the one Watching repeats left out:
@@ -92,6 +95,9 @@ enum OrgAckStay {
         var pending = false
         var read: [String] = []
         var boxes: Set<String> = []
+        /// The boxes among them his Follow up from the box's own field read, not its Acknowledge
+        /// (threads_box_input): they say "Followed up".
+        var followed: Set<String> = []
     }
 
     /// The greyed cards and boxes of one list, and the presses that set its timer.
@@ -116,8 +122,10 @@ enum OrgAckStay {
         /// His Acknowledge of `row` (as the list drew it), reading `read`, that takes the card from
         /// `place`: it greys whole at once, and the one timer starts again. Returns the press's key.
         @discardableResult
-        mutating func press(_ row: OrgThread, place: String? = nil, read: [String] = [], at: Date) -> String {
+        mutating func press(_ row: OrgThread, place: String? = nil, read: [String] = [], followed: Bool = false, at: Date) -> String {
             var s = stays[row.id] ?? Stay(row: row, base: OrgAckStay.readBase(row), place: place, pressed: at)
+            // Kept for a card the server keeps after all: the boxes it read then say "Followed up".
+            if followed { s.followed.formUnion(read) } else { s.followed.subtract(read) }
             if !s.whole || stays[row.id] == nil {
                 s.row = row; s.base = OrgAckStay.readBase(row); s.place = place; s.pressed = at; s.out = false
             }
@@ -132,15 +140,13 @@ enum OrgAckStay {
         /// while the card stays for him: they grey in the card, drawn from its row at his first press
         /// on it, and the one timer starts again. Returns the press's key.
         @discardableResult
-        mutating func pressBoxes(_ row: OrgThread, ids: [String], place: String? = nil, at: Date) -> String? {
+        mutating func pressBoxes(_ row: OrgThread, ids: [String], place: String? = nil, followed: Bool = false, at: Date) -> String? {
             guard !ids.isEmpty else { return nil }
-            if var s = stays[row.id] {
-                s.boxes.formUnion(ids)
-                if !s.whole { s.place = place }
-                stays[row.id] = s
-            } else {
-                stays[row.id] = Stay(row: row, base: OrgAckStay.readBase(row), place: place, pressed: at, whole: false, boxes: Set(ids))
-            }
+            var s = stays[row.id] ?? Stay(row: row, base: OrgAckStay.readBase(row), place: place, pressed: at, whole: false)
+            s.boxes.formUnion(ids)
+            if !s.whole { s.place = place }
+            if followed { s.followed.formUnion(ids) } else { s.followed.subtract(ids) }
+            stays[row.id] = s
             return counted(row.id, at: at)
         }
 
@@ -173,7 +179,7 @@ enum OrgAckStay {
         mutating func refuse(_ id: String, boxes ids: [String]? = nil, press key: String) {
             presses[key] = nil
             if var s = stays[id] {
-                if let ids { s.boxes.subtract(ids) } else { s.whole = false; s.pending = false }
+                if let ids { s.boxes.subtract(ids); s.followed.subtract(ids) } else { s.whole = false; s.pending = false }
                 if s.whole || !s.boxes.isEmpty { stays[id] = s } else { stays[id] = nil }
             }
             if stays.isEmpty { presses = [:] }
@@ -194,6 +200,11 @@ enum OrgAckStay {
         func greyedBoxes(_ id: String) -> Set<String> {
             guard let s = stays[id], !s.whole else { return [] }
             return s.boxes
+        }
+
+        /// The greyed boxes his Follow up from their own field read: they say "Followed up". Pure.
+        func followedBoxes(_ id: String) -> Set<String> {
+            greyedBoxes(id).intersection(stays[id]?.followed ?? [])
         }
 
         /// The rows the list draws: a card greyed whole as it stood at his press, one with greyed boxes
@@ -238,7 +249,7 @@ enum OrgAckStay {
                     // His own reply on the card reads every answer on it: every greyed box of it ends
                     // (the card moves to Working, its answers drawn as Earlier history).
                     let had = Set(s.row.messages.map(\.id))
-                    if row.messages.contains(where: { !had.contains($0.id) && $0.readsNothing != true }) { s.boxes = [] }
+                    if row.messages.contains(where: { !had.contains($0.id) && $0.readsNothing != true && !OrgThreadEntries.typedInBox($0) }) { s.boxes = [] }
                     s.boxes = s.boxes.filter { !OrgAckStay.boxNews($0, was: s.row, now: row) }
                 }
                 if !s.whole && s.boxes.isEmpty { stays[id] = nil } else { stays[id] = s }

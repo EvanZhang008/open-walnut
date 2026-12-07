@@ -83,6 +83,11 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// A follow-up of his that is no receipt for the answers before it (additive, 2026-12-03,
     /// experiment threads_reply_is_card; server reads-nothing.ts).
     var readsNothing: Bool? = nil
+    /// Typed in one box of the card (experiment threads_box_input, additive 2026-12-07): `re` the
+    /// box's ack id when the server kept it, `inBox` either way. Such a message reads that box
+    /// alone, never what came before it (server reads-nothing.ts typedInBox).
+    var re: String? = nil
+    var inBox: Bool? = nil
     /// When it reached the thread it is in, stamped by a merge that brought it under a summary
     /// written before it came (server thread-reply-standing.ts reachedAt). Absent: when he wrote it.
     var arrivedAt: String? = nil
@@ -441,12 +446,20 @@ extension WalnutAPI {
     /// A Follow up: the words go into the node's chat, filed under `threadId` (an older server
     /// ignores the field and files them as it would any message).
     /// Pictures ride the same send the chat composer uses.
-    func sendThreadFollowUp(sessionId: String, threadId: String, text: String, images: [ImagePayload] = [], messageId: String) async throws -> SessionSendReceipt {
-        struct Body: Encodable { let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String }
+    /// `box`: the box of the card he typed in (threads_box_input): `threadRe` its ack id, `threadReAt`
+    /// the time its Acknowledge drew (none when it drew none). Sent only to a server that says
+    /// `thread-box-v1` (`ServerClientSettings.takesBox`).
+    func sendThreadFollowUp(sessionId: String, threadId: String, text: String, images: [ImagePayload] = [], messageId: String,
+                            box: OrgThreadBoxes.Ref? = nil) async throws -> SessionSendReceipt {
+        struct Body: Encodable {
+            let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String
+            let threadRe: String?; let threadReAt: String?
+        }
         struct Accepted: Decodable { let messageId: String; let queued: Bool? }
         let accepted: Accepted = try await send(
             "POST", "/sessions/\(escape(sessionId))/messages",
-            body: Body(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId),
+            body: Body(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId,
+                       threadRe: box?.re, threadReAt: box?.at),
             timeout: images.isEmpty ? nil : 180,
             retrySafe: true
         )

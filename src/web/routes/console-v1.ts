@@ -27,6 +27,7 @@ import { CLOUD_MODE, WALNUT_INSTALL_DIR } from '../../constants.js'
 import { isCompanion, isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
 import { relayControlAction, sendV1Error as sendError } from './v1-control-relay.js'
+import { SEND_CAPABILITIES } from '../../core/org/box-ref.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { companionSkillRoutes } from '../../replica/companion-copy-routes.js'
 import { experimentalConfigView } from '../../core/experimental-prefs.js'
@@ -154,6 +155,8 @@ consoleV1Router.get('/config', async (_req: Request, res: Response, next: NextFu
     res.json({
       config,
       cloud: isCompanion(),
+      // What a send may carry here (the box of a thread card): the phone asks before it sends one.
+      sendCapabilities: SEND_CAPABILITIES,
       processNice,
       memory: {
         rssMb,

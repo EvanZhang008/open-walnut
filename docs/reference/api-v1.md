@@ -3371,7 +3371,7 @@ primary box the same endpoints serve directly — no bridge involved.
     thread waiting on his decision, or the experiment off: the box is not kept and the message
     reads nothing (it never reads the whole card); on a thread waiting on his decision it is his
     question, never the decision's answer (the thread stays waiting). A client sends the two
-    fields only to a server whose `GET /api/config` lists `thread-box-v1` in `sendCapabilities`. The companion relays both fields; when the
+    fields only to a server whose `GET /api/config` (the phone: `GET /api/v1/config`) lists `thread-box-v1` in `sendCapabilities`. The companion relays both fields; when the
     host's daemon on the way does not carry them yet (capability `thread-box-v1`) the send is
     refused `409 host_updating` ("Not sent ..."), never filed without its box.
   - `savedClaim` (additive, 2026-12; experiment `chat_save_for_later`): `{ id, token }` of a saved
@@ -4837,8 +4837,9 @@ rejected, 4096-char cap.
 
 ### Console reads (additive, Wave 2 2026-08) — config / usage / slash-commands / skills
 
-- `GET /api/v1/config` → `200 { "config", "cloud", "processNice",
-  "memory" }`. The `config` object is a **whitelist-field projection** — the
+- `GET /api/v1/config` → `200 { "config", "cloud", "sendCapabilities", "processNice",
+  "memory" }`. `sendCapabilities` (additive, 2026-12): what a send may carry on this server,
+  the same list `GET /api/config` gives (`thread-box-v1`: a Follow up's `threadRe` and `threadReAt`). The `config` object is a **whitelist-field projection** — the
   inverse of a redact-passthrough: only explicitly allowlisted fields ever
   appear (`user.name`, `defaults`, `provider.type/model/bedrock_region`,
   `agent` model fields, `hosts` as `{ label, enabled }` only, `session`

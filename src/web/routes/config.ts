@@ -75,14 +75,7 @@ import { withoutCloudBoxHost } from '../../core/hosts/cloud-box-host.js'
 import { walnutRequestTagHeaders } from '../../core/sessions/request-tag.js'
 import { keepFoundHostScan } from '../../core/hosts/found-hosts.js'
 import { processMemoryMb } from '../../core/observability/memory-ledger.js'
-import { THREAD_BOX_CAP } from '../../core/org/box-ref.js'
-
-/**
- * What this server understands in a send beyond the oldest client's, said on /api/config so a page
- * built for a newer or older server asks before it sends one: `thread-box-v1`, the box of a thread
- * card a Follow up was typed in (core/org/box-ref.ts; web/src/utils/server-sends.ts).
- */
-const SEND_CAPABILITIES: readonly string[] = [THREAD_BOX_CAP]
+import { SEND_CAPABILITIES } from '../../core/org/box-ref.js'
 
 // GET /api/config
 configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) => {

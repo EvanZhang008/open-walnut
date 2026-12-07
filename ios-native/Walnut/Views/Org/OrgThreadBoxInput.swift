@@ -1,0 +1,121 @@
+import Foundation
+
+/// Each live box of a thread card has its own Follow up field (experiment `threads_box_input`,
+/// 2026-12-07, the user: "every small card should have its own input box ... each one is self
+/// contained"), the phone's side of the web's `thread-card-boxes-model.ts` (`inputBoxes`,
+/// `boxRefOf`, `boxQuestionName`) and the server's `thread-box-follow-up.ts` (`takesBoxInput`).
+/// A send from a box names it (`Ref`): the server reads that box as its Acknowledge would and
+/// nothing else on the card. Pure.
+extension OrgThreadBoxes {
+    static let boxInputID = "threads_box_input"
+
+    /// What a send from one box names: `re` its ack id (his last message in it, `opener`,
+    /// `description`), `at` the time its Acknowledge drew (nil: it draws none, nothing is read).
+    struct Ref: Equatable, Sendable {
+        let re: String
+        let at: String?
+
+        /// What the box's own Acknowledge reads, when it draws one (nil: nothing is read).
+        var seen: OrgThreadAckSeen? { at.map { OrgThreadAckSeen(id: re, at: $0) } }
+    }
+
+    /// The card takes box fields at all: open, and not waiting on his decision (whose words there
+    /// answer the decision: the card keeps its own answer field). The server's own rule. Pure.
+    static func takesBoxInput(_ t: OrgThread) -> Bool {
+        t.closed == nil && t.state != "needs"
+    }
+
+    /// The kinds of live box that draw their own field (web BOX_INPUT): a decision box never does.
+    static let inputKinds: Set<Kind> = [.answer, .holding, .waiting, .update, .opener]
+
+    /// The box `b` names in a send, when it can name one the server reads (server boxRefOf: a
+    /// message id `tm-` and 6 to 32 lowercase hex, `opener` or `description`). Pure.
+    static func ref(_ b: Box) -> Ref? {
+        let re = b.ack?.id ?? b.messages.last?.id ?? b.key
+        guard re == "opener" || re == "description" || isMessageId(re) else { return nil }
+        return Ref(re: re, at: b.ack?.at)
+    }
+
+    /// Server box-ref.ts BOX_MESSAGE_ID, `^tm-[a-f0-9]{6,32}$`. Pure.
+    static func isMessageId(_ id: String) -> Bool {
+        guard id.hasPrefix("tm-") else { return false }
+        let hex = id.dropFirst(3)
+        return (6...32).contains(hex.count) && hex.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    /// The live boxes that draw their own field, oldest first: the open ones (never one behind
+    /// Earlier) of a card that waits on no decision. Empty: the card keeps its one field. Pure.
+    static func inputBoxes(_ boxes: Boxes) -> [Box] {
+        guard boxes.decision == nil else { return [] }
+        return boxes.open.filter { inputKinds.contains($0.kind) && ref($0) != nil }
+    }
+
+    /// The card draws box fields, and so no card-level Follow up field. Pure.
+    static func drawsBoxFields(_ t: OrgThread, boxes: Boxes?, on: Bool) -> Bool {
+        guard on, takesBoxInput(t), let boxes else { return false }
+        return !inputBoxes(boxes).isEmpty
+    }
+
+    /// What VoiceOver calls a box's field: the question it follows, in its first words. Pure.
+    static func fieldLabel(_ b: Box) -> String {
+        let words = questionName(b)
+        return words.isEmpty ? "Follow up on this question" : "Follow up on \u{201C}\(words)\u{201D}"
+    }
+
+    /// The question a box follows, cut to 40 characters at a word with an ellipsis; "" for a
+    /// question of pictures alone. Pure.
+    static func questionName(_ b: Box) -> String {
+        let flat = (b.messages.first?.text ?? b.text ?? "")
+            .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        guard flat.count > questionMax else { return flat }
+        let head = String(flat.prefix(questionMax))
+        let atWord = head.lastIndex(of: " ").map { String(head[..<$0]) } ?? head
+        return (atWord.isEmpty ? head : atWord) + "\u{2026}"
+    }
+    static let questionMax = 40
+
+    /// Where the focus goes after his words from box `typed` (web fieldAfterWords): the field of a
+    /// box the card did not have when he sent (his new question's box, the newest), else his own
+    /// box's while it still takes words, else none, never another box's. Pure.
+    static func fieldAfterWords(_ live: [String], before: Set<String>, typed: String) -> String? {
+        live.last { !before.contains($0) } ?? live.first { $0 == typed }
+    }
+}
+
+extension OrgThreadFollowUpDraft {
+    /// One box's own field: the card's key and the box's stable key, so words typed in one box
+    /// never show in another (web boxDraftKey).
+    nonisolated static func boxKey(card: String, box: String) -> String { "\(card):box:\(box)" }
+
+    nonisolated static func boxKey(nodeId: String, threadId: String, box: String) -> String {
+        boxKey(card: key(nodeId: nodeId, threadId: threadId), box: box)
+    }
+
+    /// The card's one field's words and pictures (`card`), moved into a box's field (`into`) when
+    /// that one holds none (web carryCardDraft): once, when the card's newest box field is first
+    /// drawn. Idempotent.
+    @MainActor
+    static func carry(card from: String, into: String, drafts: ComposerDrafts = .shared) {
+        let words = drafts.draft(from), pictures = drafts.images(from)
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pictures.isEmpty else { return }
+        // The box holds words of its own: the card's stay where they are, never written over nor dropped.
+        guard drafts.draft(into).isEmpty, drafts.images(into).isEmpty else { return }
+        drafts.setDraft(words, key: into)
+        drafts.setImages(pictures, key: into)
+        drafts.clear(from)
+    }
+
+    /// Unsent words and pictures of fields no longer drawn (`from`), added to `into`'s (after its
+    /// own words, never over them), so nothing he typed is kept where he cannot see it.
+    @MainActor
+    static func rehome(_ from: [String], into: String, drafts: ComposerDrafts = .shared) {
+        for key in from where key != into {
+            let words = drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines), pictures = drafts.images(key)
+            guard !words.isEmpty || !pictures.isEmpty else { continue }
+            let there = drafts.draft(into).trimmingCharacters(in: .whitespacesAndNewlines)
+            drafts.setDraft(there.isEmpty ? words : words.isEmpty ? there : there + "\n" + words, key: into)
+            drafts.setImages(drafts.images(into) + pictures, key: into)
+            drafts.clear(key)
+        }
+    }
+}

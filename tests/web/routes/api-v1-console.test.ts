@@ -118,6 +118,8 @@ describe('GET /api/v1/config — allowlist projection', () => {
     expect(res.body.config.session.idle_timeout_minutes).toBe(45)
     // Box diagnostics ride along (bug-report flow).
     expect(res.body.cloud).toBe(false)
+    // What a send may carry here, as /api/config says it: the phone asks before it names a box.
+    expect(res.body.sendCapabilities).toEqual(['thread-box-v1'])
     expect(typeof res.body.processNice).toBe('number')
     expect(typeof res.body.memory.rssMb).toBe('number')
   })

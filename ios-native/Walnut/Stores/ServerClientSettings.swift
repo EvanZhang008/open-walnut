@@ -44,6 +44,10 @@ final class ServerClientSettings {
     private(set) var experimental: [String: Bool] = [:]
     /// When the server last answered, for this server. nil = never in this process.
     private(set) var lastRead: Date?
+    /// What a send may carry on this server, as its last read said (`sendCapabilities`). Asked
+    /// again with every read, never kept across launches, and empty after a failed read: a send
+    /// names a thread card's box only to a server that says it takes one, now.
+    private(set) var sendCapabilities: Set<String> = []
 
     @ObservationIgnored private let storedDefaults: UserDefaults
     /// The app's own follow the demo scope (`AppPrefs`).
@@ -70,6 +74,10 @@ final class ServerClientSettings {
 
     /// Whether the experiment `id` is on (an id from src/core/experimental.ts).
     func isOn(_ id: String) -> Bool { experimental[id] == true }
+
+    /// The server takes a Follow up's box (`threadRe`, `threadReAt`: server box-ref.ts THREAD_BOX_CAP).
+    var takesBox: Bool { sendCapabilities.contains(Self.threadBoxCap) }
+    nonisolated static let threadBoxCap = "thread-box-v1"
 
     init(
         defaults: UserDefaults = .standard,
@@ -105,6 +113,8 @@ final class ServerClientSettings {
                 guard self.currentServer() == asked else { return }
                 self.adopt(value, server: asked)
             } catch {
+                // A failed ask is a "no": a box is never named to a server not heard from now.
+                if self.currentServer() == asked { self.sendCapabilities = [] }
                 AppLog.warn("chat", "server client settings read failed", ["error": String(describing: error)])
             }
         }
@@ -144,6 +154,8 @@ final class ServerClientSettings {
         self.server = server
         if showAll != value.showWalnutAdditions { showAll = value.showWalnutAdditions }
         if experimental != value.experimental { experimental = value.experimental }
+        let caps = Set(value.sendCapabilities)
+        if sendCapabilities != caps { sendCapabilities = caps }
         // A read that crossed a write out still carries the old value: the write's own answer decides.
         if let shown = value.showHiddenLines, writesOut == 0 {
             if showHiddenLines != shown { showHiddenLines = shown }
@@ -166,6 +178,7 @@ final class ServerClientSettings {
         let current = currentServer()
         server = current
         lastRead = nil
+        sendCapabilities = []
         if let data = defaults.data(forKey: Self.defaultsKey),
            let stored = try? JSONDecoder().decode(Stored.self, from: data),
            stored.server == current {

@@ -676,11 +676,13 @@ struct ServerConfigInfo: Codable {
         /// `ui.show_hidden_lines`, as the server resolved it; nil when it does not say (an older
         /// server, or a replica while the switch is unset and the Mac is away).
         var showHiddenLines: Bool? = nil
+        /// What a send may carry on this server (`sendCapabilities`, additive 2026-12-07).
+        var sendCapabilities: [String] = []
     }
 
     var clientSettings: ClientSettings {
         ClientSettings(showWalnutAdditions: showWalnutAdditions, experimental: config.experimental ?? [:],
-                       showHiddenLines: config.ui?.showHiddenLines)
+                       showHiddenLines: config.ui?.showHiddenLines, sendCapabilities: sendCapabilities ?? [])
     }
 
     /// The server's `ui.show_walnut_additions`; false when it does not say (an
@@ -705,6 +707,8 @@ struct ServerConfigInfo: Codable {
     let cloud: Bool?
     let processNice: Int?
     let memory: Memory?
+    /// What a send may carry here (`thread-box-v1`: a Follow up's box); nil on an older server.
+    var sendCapabilities: [String]? = nil
 
     /// Enabled host labels, A→Z, for the one-line hosts row.
     var enabledHostLabels: [String] {

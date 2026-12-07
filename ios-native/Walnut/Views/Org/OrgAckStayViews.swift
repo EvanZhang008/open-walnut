@@ -55,8 +55,10 @@ struct OrgPieSlice: Shape {
 
 /// On a greyed card, where its controls were: "Acknowledged" with a check, small-key size.
 struct OrgAckStayPill: View {
+    /// "Acknowledged", or "Followed up" on a box his Follow up from its own field read.
+    var word = "Acknowledged"
     var body: some View {
-        Label("Acknowledged", systemImage: "checkmark")
+        Label(word, systemImage: "checkmark")
             .font(.footnote.weight(.medium))
             .foregroundStyle(Theme.secondaryOnCard)
             .padding(.horizontal, 10)
@@ -64,7 +66,7 @@ struct OrgAckStayPill: View {
             .background(Color(uiColor: .systemGroupedBackground), in: Capsule())
             // One word for a screen reader, once.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Acknowledged")
+            .accessibilityLabel(word)
             .accessibilityIdentifier("org.thread.acked")
     }
 }
@@ -95,6 +97,8 @@ extension EnvironmentValues {
     /// Inside one box (or entry) of a card standing greyed after his Acknowledge of it alone: its
     /// "Acknowledged" takes its Acknowledge's place in its foot.
     @Entry var orgAckStayedBox = false
+    /// That box was greyed by his Follow up from its own field: "Followed up" in its foot.
+    @Entry var orgAckFollowedBox = false
     /// The card the reader's focus goes to after his Acknowledge greyed the card before it whole:
     /// `"<thread id>#<n>"`, a fresh `n` per press.
     @Entry var orgAckFocusCard: String? = nil
@@ -116,6 +120,8 @@ struct OrgAckFocus: ViewModifier {
 struct OrgAckStayBoxLook: ViewModifier {
     let on: Bool
     var fading = false
+    /// Greyed by his Follow up from its own field (threads_box_input): it says "Followed up".
+    var followed = false
     var radius: CGFloat = Theme.Radius.md
     @Environment(\.colorScheme) private var colorScheme
     /// The card itself stands greyed: its boxes keep its look (one grey, never undone by a box).
@@ -124,6 +130,7 @@ struct OrgAckStayBoxLook: ViewModifier {
         content
             .environment(\.orgAckStayed, on || cardStayed)
             .environment(\.orgAckStayedBox, on)
+            .environment(\.orgAckFollowedBox, on && followed)
             .modifier(OrgAckStayInk(on: on || cardStayed))
             .background {
                 if on { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.primary.opacity(OrgAckStayLook.ground(colorScheme))) }
@@ -132,21 +139,22 @@ struct OrgAckStayBoxLook: ViewModifier {
     }
 }
 
-/// A control of a greyed card: hidden with its room kept, no touch, no focus.
 /// "Acknowledged" where a greyed box's Acknowledge stood, in that key's room: the key itself is
 /// drawn hidden (no tap, nothing a reader or a test finds) so the box keeps its height.
 struct OrgAckStayKeyRoom: View {
+    var word = "Acknowledged"
     var body: some View {
         ZStack(alignment: .trailing) {
             Button {} label: { Text("Acknowledge").lineLimit(1) }
                 .buttonStyle(.walnut(.secondary, size: .small))
                 .hidden()
                 .accessibilityHidden(true)
-            OrgAckStayPill()
+            OrgAckStayPill(word: word)
         }
     }
 }
 
+/// A control of a greyed card: hidden with its room kept, no touch, no focus.
 struct OrgAckStayHidden: ViewModifier {
     @Environment(\.orgAckStayed) private var stayed
     func body(content: Content) -> some View {

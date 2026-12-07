@@ -49,8 +49,12 @@ enum OrgThreadEntries {
     /// His message says he read what came before it: a reaction, and not filed as reading nothing
     /// (server readsWhatCameBefore, read only while the switch is in force).
     static func readsWhatCameBefore(_ m: OrgThreadMessage) -> Bool {
-        readsAsReaction(m) && m.readsNothing != true
+        readsAsReaction(m) && m.readsNothing != true && !typedInBox(m)
     }
+
+    /// Typed in one box of its card (threads_box_input): it reads that box alone, as the server
+    /// filed it, never what came before it, whatever the switches (server typedInBox). Pure.
+    static func typedInBox(_ m: OrgThreadMessage) -> Bool { m.inBox == true || m.re != nil }
 
     /// The answer is holding words from a line still at work, not the result (server isInterim).
     static func isInterim(_ x: OrgThreadModel.Exchange) -> Bool { x.answer?.interim == true }
@@ -458,7 +462,9 @@ enum OrgThreadEntries {
     /// The same for several answers at once ("Acknowledge all", `ack_answers`; server ackAnswersOn):
     /// each named message reads as read now; the node's own entries he saw are read only by the
     /// card closing, when every entry left is one of them as he saw it.
-    static func afterAckAnswers(_ t: OrgThread, seen: [OrgThreadAckSeen], now: String, held: Bool = false, keptForReply: Bool = false) -> OrgThread {
+    /// `seen` read on `t` and nothing else: no close, no state (the first half of
+    /// `afterAckAnswers`). `read`: anything was named there. Pure.
+    static func readingAcks(_ t: OrgThread, seen: [OrgThreadAckSeen], now: String, held: Bool = false) -> (thread: OrgThread, read: Bool) {
         var t = t
         var marked = false
         for s in seen {
@@ -468,8 +474,8 @@ enum OrgThreadEntries {
             t.messages[i].readAt = held ? answerAt : max(now, answerAt)
             marked = true
         }
-        let nodeSeen = seen.filter { $0.id == Entry.Kind.opener.rawValue || $0.id == Entry.Kind.description.rawValue }
-        guard marked || !nodeSeen.isEmpty else { return t }
+        let nodeSeen = nodeAcks(seen)
+        guard marked || !nodeSeen.isEmpty else { return (t, false) }
         // Named alone (a boxed card's box), each node entry is read on its own (server nodeEntriesAck).
         if !marked, nodeSeen.count == seen.count {
             var read = t.entriesRead ?? .init()
@@ -478,8 +484,26 @@ enum OrgThreadEntries {
             }
             t.entriesRead = read
         }
+        return (t, true)
+    }
+
+    private static func nodeAcks(_ seen: [OrgThreadAckSeen]) -> [OrgThreadAckSeen] {
+        seen.filter { $0.id == Entry.Kind.opener.rawValue || $0.id == Entry.Kind.description.rawValue }
+    }
+
+    /// What is left for him to read on `t` once `seen` is read (server cardView entries). Pure.
+    static func leftToRead(_ t: OrgThread, seen: [OrgThreadAckSeen], now: String) -> Body {
+        let nodeSeen = nodeAcks(seen)
         var left = body(t, shared: [], now: WalnutTask.parseISO(now) ?? Date())
         left.entries.removeAll { e in e.kind != .exchange && nodeSeen.contains { $0.id == e.kind.rawValue && $0.at == e.at } }
+        return left
+    }
+
+    static func afterAckAnswers(_ t: OrgThread, seen: [OrgThreadAckSeen], now: String, held: Bool = false, keptForReply: Bool = false) -> OrgThread {
+        let reading = readingAcks(t, seen: seen, now: now, held: held)
+        guard reading.read else { return t }
+        var t = reading.thread
+        let left = leftToRead(t, seen: seen, now: now)
         let nothingToRead = left.entries.isEmpty && !left.holding.contains(where: unreadReplyOf)
         // A press never closes a card that still waits on a message of his with no answer (server M4).
         let owesHim = owesHim(t, now: WalnutTask.parseISO(now) ?? Date())

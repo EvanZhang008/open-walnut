@@ -34,12 +34,26 @@ struct OrgThreadBoxStack: View {
     var stayedBoxes: Set<String> = []
     var fadingBoxes: Set<String> = []
     var quietBoxes: Set<String> = []
+    /// The greyed boxes his Follow up from their own field read: they say "Followed up".
+    var followedBoxes: Set<String> = []
+    /// Each live box's own Follow up field (threads_box_input), built by the card: the box, whether
+    /// it stands greyed (drawn, inert), a new focus request, and what to call once a send was taken.
+    /// Nil: the card keeps its one field.
+    var field: ((OrgThreadBoxes.Box, _ greyed: Bool, _ focus: Int, _ taken: @escaping () -> Void) -> AnyView)? = nil
 
     @State private var earlierOpen = false
     @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
     /// The box Acknowledge the reader's focus is on, by box key: after he greys one box alone it goes
     /// to the card's next box Acknowledge (its own is hidden, which would drop it to the page top).
     @AccessibilityFocusState private var keyFocus: String?
+    /// Focus requests for the box fields, by box key (`ReplyBox.focusRequest`).
+    @State private var fieldFocus: [String: Int] = [:]
+    /// After a send from a box's field: the boxes the card had then, the box he typed in, and how
+    /// long his new question's box is waited for (web KEEP_FIELD_MS).
+    @State private var afterSend: (before: Set<String>, typed: String, until: Date)?
+    /// Bumped by a taken send: the focus is placed on the next draw, from the boxes drawn then
+    /// (the send's closure holds the boxes of its own draw, which may lack his new question's).
+    @State private var afterSendCount = 0
     /// The boxes whose Acknowledge he pressed: their grey box says so (`OrgLeaveMotion.word`).
     @State private var acked: Set<String> = []
 
@@ -88,6 +102,34 @@ struct OrgThreadBoxStack: View {
         "Earlier, \(n) \(n == 1 ? "entry" : "entries")" + (unread > 0 ? ", \(unread) unread" : "")
     }
 
+    /// The keys of the live boxes that draw their own field (`OrgThreadBoxes.inputBoxes`).
+    private var inputKeys: [String] { field == nil ? [] : OrgThreadBoxes.inputBoxes(boxes).map(\.key) }
+
+    /// Box `b`'s own field, when it draws one: the card builds it, greyed with the box or card.
+    private func fieldOf(_ b: OrgThreadBoxes.Box, leaving: Bool) -> ((Bool) -> AnyView)? {
+        guard let field, !leaving, inputKeys.contains(b.key) else { return nil }
+        let key = b.key
+        return { greyed in field(b, greyed, fieldFocus[key] ?? 0, { sent(from: key) }) }
+    }
+
+    /// A send from box `typed`'s field was taken: the focus goes to his new question's box once it
+    /// is drawn, else stays in his own box while it still takes words, else nowhere (never a button,
+    /// never another box's field). `before`: the boxes of the draw he sent from.
+    private func sent(from typed: String) {
+        afterSend = (Set(openList.map(\.key)), typed, Date().addingTimeInterval(3))
+        afterSendCount += 1
+    }
+
+    private func placeFieldFocus() {
+        guard let a = afterSend else { return }
+        guard Date() < a.until else { afterSend = nil; return }
+        let live = OrgThreadBoxes.inputBoxes(boxes).filter { !stayed && !stayedBoxes.contains($0.ack?.id ?? "\u{0}") }.map(\.key)
+        guard let target = OrgThreadBoxes.fieldAfterWords(live, before: a.before, typed: a.typed) else { return }
+        fieldFocus[target, default: 0] += 1
+        // His new question's box has it: the wait is over.
+        if !a.before.contains(target) { afterSend = nil }
+    }
+
     var body: some View {
         let slot = liveSlot
         VStack(alignment: .leading, spacing: 8) {
@@ -95,9 +137,11 @@ struct OrgThreadBoxStack: View {
                 let key = d.row.key
                 OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: false,
                                 taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
-                                live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus)
+                                live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
+                                field: fieldOf(d.row, leaving: d.leave != nil))
                     .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(d.row.ack?.id ?? "\u{0}"),
-                                                fading: fadingBoxes.contains(d.row.ack?.id ?? "\u{0}")))
+                                                fading: fadingBoxes.contains(d.row.ack?.id ?? "\u{0}"),
+                                                followed: followedBoxes.contains(d.row.ack?.id ?? "\u{0}")))
                     .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
                 if d.row.kind == .decision, d.leave == nil, let choices {
                     // A decision box greyed alone: its choices take no touch either.
@@ -144,9 +188,13 @@ struct OrgThreadBoxStack: View {
         .background(stayed ? Color.clear : Color(uiColor: .systemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
         // A box inside a card has its title above it already: its grey box says the word alone.
+        .onChange(of: inputKeys) { _, _ in placeFieldFocus() }
+        .onChange(of: afterSendCount) { _, _ in placeFieldFocus() }
         .onChange(of: stayedBoxes) { old, new in
             // A box greyed alone: the focus goes to the next box he can still acknowledge, else the first.
-            guard let pressed = new.subtracting(old).first,
+            // Not for one his Follow up greyed: the focus stays in a field (a second tap must not
+            // acknowledge a box he may not have read).
+            guard let pressed = new.subtracting(old).first, !followedBoxes.contains(pressed),
                   let at = openList.firstIndex(where: { $0.ack?.id == pressed }) else { return }
             let open = { (b: OrgThreadBoxes.Box) in b.ack.map { !new.contains($0.id) } == true && OrgThreadBoxes.ackEdit(b) != nil }
             if let next = openList[(at + 1)...].first(where: open) ?? openList[..<at].first(where: open) { keyFocus = next.key }
@@ -184,6 +232,7 @@ func orgBoxClock(_ at: String?, now: Date) -> String {
 struct OrgThreadBoxRow: View {
     @Environment(\.orgAckStayed) private var stayed
     @Environment(\.orgAckStayedBox) private var boxStayed
+    @Environment(\.orgAckFollowedBox) private var boxFollowed
     let thread: OrgThread
     let box: OrgThreadBoxes.Box
     let name: String
@@ -197,6 +246,8 @@ struct OrgThreadBoxRow: View {
     var live: OrgCardStreamLive.BoxLive? = nil
     /// The reader's focus among the card's box Acknowledges (`OrgThreadBoxStack`).
     var focus: AccessibilityFocusState<String?>.Binding? = nil
+    /// Its own Follow up field (threads_box_input), drawn above its foot: given whether it stands greyed.
+    var field: ((Bool) -> AnyView)? = nil
 
     @State private var shownAt: Date?
     @State private var visible = false
@@ -273,6 +324,8 @@ struct OrgThreadBoxRow: View {
                     .handlingFilePathLinks()
                     .accessibilityIdentifier("org.thread.box.handed")
             }
+            // Its own Follow up field, above its time line: greyed and inert with a greyed box or card.
+            if !earlier, let field { field(stayed) }
             if showsFoot {
                 HStack(spacing: 8) {
                     Text(foot + (box.shared ? " \u{00B7} one reply to this and another thread" : ""))
@@ -283,7 +336,7 @@ struct OrgThreadBoxRow: View {
                     if !earlier, live == nil, boxStayed {
                         // Greyed after his Acknowledge of this box alone: the word in its key's place,
                         // in the key's room (the card keeps its height).
-                        OrgAckStayKeyRoom()
+                        OrgAckStayKeyRoom(word: boxFollowed ? "Followed up" : "Acknowledged")
                     } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
                         Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                             .buttonStyle(.walnut(.secondary, size: .small))

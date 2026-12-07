@@ -16,6 +16,14 @@
  */
 export const THREAD_BOX_CAP = 'thread-box-v1';
 
+/**
+ * What this server understands in a send beyond the oldest client's, said on both config reads
+ * (`GET /api/config`, and `GET /api/v1/config` for the phone) so a client built for a newer or
+ * older server asks before it sends one: THREAD_BOX_CAP, the box of a thread card a Follow up was
+ * typed in (web/src/utils/server-sends.ts; ios-native ServerClientSettings.sendCapabilities).
+ */
+export const SEND_CAPABILITIES: readonly string[] = [THREAD_BOX_CAP];
+
 /** Why a box send was not handed to a host whose daemon cannot carry the box (THREAD_BOX_CAP). */
 export function boxHopRefusal(hostName: string): string {
   // Read as it is on the box's "Not sent" line (web thread-card-answer.tsx FollowUp): short, and his words stay in the box.

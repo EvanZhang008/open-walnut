@@ -476,15 +476,52 @@ final class OrgThreadsStore {
     /// A Follow up into the node's chat, filed under the thread. True when the server took it.
     /// `marksCard`: a refusal is said on the card (a choice he tapped); the box says its own ("Not sent").
     func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false) async -> Bool {
+        await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard).went
+    }
+
+    /// What a box's "Not sent" line says when the server cannot take a box yet (no `thread-box-v1`).
+    nonisolated static let boxUpdatingWords = "Not sent: Walnut is updating. Try again in a minute."
+
+    /// How a Follow up went: taken, or not sent with the words its box's line says (nil: the plain line).
+    /// `queued`: the companion holds it for the Mac, which has not filed it yet (nothing is read).
+    enum FollowUpOutcome: Equatable {
+        case taken, queued, notSent(String?)
+        /// His words left the box (taken, or held by the companion for the Mac).
+        var went: Bool { if case .notSent = self { return false } else { return true } }
+    }
+
+    /// A Follow up from one box's own field (threads_box_input): it names the box (`box`), and
+    /// goes only to a server that says it takes one, asked right before this send (a server
+    /// rolled back since the last read would read the whole card). His words stay in the box
+    /// when it is not sent. `heard` runs the moment the server took it, before the box reads
+    /// (the web's boxWords then heard): the box greys where it stands, never gone and back.
+    func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, boxKey: String, text: String,
+                     images: [SelectedImage] = [], heard: @MainActor () -> Void = {}) async -> FollowUpOutcome {
+        let settings = ServerClientSettings.shared
+        await settings.refresh()
+        guard settings.takesBox else {
+            AppLog.info("org", "box follow-up held: the server does not take a box", ["taskId": taskId, "threadId": threadId])
+            return .notSent(Self.boxUpdatingWords)
+        }
+        return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, box: (box, boxKey), heard: heard)
+    }
+
+    /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
+    private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
+                              marksCard: Bool = false, box: (ref: OrgThreadBoxes.Ref, key: String)? = nil,
+                              heard: @MainActor () -> Void = {}) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty || !images.isEmpty else { return false }
+        guard !words.isEmpty || !images.isEmpty else { return .notSent(nil) }
         busyThreadId = threadId
         defer { busyThreadId = nil }
-        // His reply makes it the node's move: out of his view at once, the node's count with it.
-        let change = begin(threadId, .followUp)
+        // His reply makes it the node's move: out of his view at once, the node's count with it. A
+        // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
+        // place while it sends, as on the web.
+        let change = box == nil ? begin(threadId, .followUp) : nil
         if refusedThreadId == threadId { refusedThreadId = nil }
-        let unpredict = predictNode()
-        let draftKey = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
+        let unpredict = box == nil ? predictNode() : {}
+        let draftKey = box.map { OrgThreadFollowUpDraft.boxKey(nodeId: taskId, threadId: threadId, box: $0.key) }
+            ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
         let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
         // The same words and pictures sent again (Send after an answer that never came back) are the
         // same send, under the id the first try had: never a second message (`SendAttemptIds`).
@@ -503,28 +540,39 @@ final class OrgThreadsStore {
             HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey))
             receipt = try await WalnutAPI().sendThreadFollowUp(
                 sessionId: sessionId, threadId: threadId, text: words, images: payloads,
-                messageId: messageId)
+                messageId: messageId, box: box?.ref)
             SendAttemptIds.taken(draftKey, id: messageId)
         } catch {
             // A refusal for good spends the id; no answer keeps it for the retry (`settle`).
             SendAttemptIds.settle(draftKey, id: messageId, after: error)
-            settle(change, saved: false)
+            if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread follow-up failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
             if marksCard { refusedThreadId = threadId }
-            return false
+            return .notSent(Self.notSentWords(error))
         }
         followUpSentAt[threadId] = Date()
         // A send the companion holds has not reached the Mac yet, so the next read still shows it:
         // the card goes back to what the server keeps, and says the follow-up went.
         if receipt.queued {
-            settle(change, saved: false)
+            if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
-        } else {
+        } else if let box {
+            heard()
+            settle(begin(threadId, .boxFollowUp(box.ref.seen)), saved: true)
+            _ = predictNode()
+        } else if let change {
             settle(change, saved: true)
         }
         await load()
         tellWhereItWent(threadId)
-        return true
+        return receipt.queued ? .queued : .taken
+    }
+
+    /// A refusal that says why in the box's own words (`Not sent: <host> is updating Walnut ...`,
+    /// a picture refused): those words, as they are; any other failure: nil (the plain line).
+    nonisolated static func notSentWords(_ error: Error) -> String? {
+        guard let api = error as? APIError, case .server(_, _, let message, _, _) = api, message.hasPrefix("Not sent: ") else { return nil }
+        return message
     }
 }

@@ -45,6 +45,16 @@ struct ReplyBox: View {
     /// The box is put away (its thread card greyed, acknowledged): it lets go of the keyboard if
     /// it holds it, and its mic stops a take (kept). Another box he is typing in keeps both.
     var letsGo = false
+    /// One small line at rest (a thread card's box field, threads_box_input): its pictures key,
+    /// mic and Send show only while it has the focus or holds words or pictures.
+    var slim = false
+    /// Drawn but put away (its box greyed): no keys, no touch; the owner hides it from VoiceOver.
+    var inert = false
+    /// Why the last send was refused, in the owner's words (a "Not sent: ..." line); else
+    /// `failureNote`.
+    var failureWords: String? = nil
+    /// A new value asks for the focus (after a send, his new question's box): never by itself.
+    var focusRequest = 0
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -74,6 +84,14 @@ struct ReplyBox: View {
 
     private var blocked: Bool { sending || busy }
 
+    /// The keys beside the field show (always, unless `slim`: only while it is in use).
+    private var keysShown: Bool {
+        guard !inert else { return false }
+        guard slim else { return true }
+        return focused || sending || failed || gate.isDictating || gate.isWaiting
+            || !drafts.draft(draftKey).isEmpty || !drafts.images(draftKey).isEmpty
+    }
+
     /// What a Send takes: words, or (`requiresWords` off) pictures alone.
     private func sendable(words: String, pictures: [SelectedImage]) -> Bool {
         !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!requiresWords && !pictures.isEmpty)
@@ -92,17 +110,22 @@ struct ReplyBox: View {
                 ReplyPictureStrip(images: pictures, notice: $pictureNotice, idPrefix: idPrefix, size: 44)
             }
             HStack(alignment: .bottom, spacing: 2) {
+                // Slim at rest, the pictures key takes no room (the field runs the box's width), yet
+                // stays in the tree: its picker stays up when the field lets go of the focus for it.
                 if acceptsPictures {
                     ReplyPictureButton(
                         images: pictures, notice: $pictureNotice, idPrefix: idPrefix,
                         disabled: blocked, onWillPresent: { field.endEditing() }
                     )
+                    .modifier(ReplyBoxKeyShown(shown: keysShown))
                 }
                 fieldWithMic
-                LetterSendButton(
-                    enabled: canSend || sending, waiting: sending || gate.isWaiting,
-                    identifier: "\(idPrefix).send", action: { gate.send { waited in send(waited: waited) } }
-                )
+                if keysShown {
+                    LetterSendButton(
+                        enabled: canSend || sending, waiting: sending || gate.isWaiting,
+                        identifier: "\(idPrefix).send", action: { gate.send { waited in send(waited: waited) } }
+                    )
+                }
             }
             // The open list floats over what is above the field (drawn after it, so on top) and
             // takes no height: the field and its caret stay put, and the rows around never jump.
@@ -116,7 +139,8 @@ struct ReplyBox: View {
             if listOpensBelow {
                 ComposerSuggestList(controller: suggest, onPick: pick, maxHeight: 200)
             }
-            if failed, let failureNote {
+            // The owner's words for a refusal show also on a box drawn anew since (its own `failed` is gone).
+            if failed || failureWords != nil, let failureNote = failureWords ?? failureNote {
                 Text(failureNote)
                     .font(.footnote)
                     .foregroundStyle(Theme.needsText)
@@ -148,6 +172,7 @@ struct ReplyBox: View {
         // The `/` list is read once the box is used, never for every card on a board.
         .onChange(of: focused) { _, isFocused in if isFocused { suggest.prefetchCommands() } }
         .onChange(of: letsGo) { _, away in if away, focused { focused = false } }
+        .onChange(of: focusRequest) { _, _ in if !letsGo, !inert { focused = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(idPrefix)
     }
@@ -157,7 +182,7 @@ struct ReplyBox: View {
         if let voiceBox {
             VoiceDictationField(
                 text: draft, surface: draftKey, box: voiceBox, placement: .beside,
-                blocked: blocked, refocus: { if !letsGo { focused = true } }, away: letsGo
+                blocked: blocked, refocus: { if !letsGo { focused = true } }, away: letsGo, micShown: keysShown
             ) { replyField }
         } else {
             replyField
@@ -261,5 +286,18 @@ struct ReplyBox: View {
     private static func clip(_ words: String) -> String {
         let one = words.trimmingCharacters(in: .whitespacesAndNewlines)
         return one.count > 60 ? String(one.prefix(60)) + "\u{2026}" : one
+    }
+}
+
+/// A key beside the field, there or in the tree with no room: unseen, no touch, nothing for VoiceOver.
+private struct ReplyBoxKeyShown: ViewModifier {
+    let shown: Bool
+    func body(content: Content) -> some View {
+        content
+            .frame(width: shown ? nil : 0, height: shown ? nil : 0)
+            .clipped()
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
     }
 }

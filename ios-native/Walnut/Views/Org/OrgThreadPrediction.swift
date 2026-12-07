@@ -5,6 +5,9 @@ enum OrgThreadChange: Equatable {
     case edit(OrgThreadEdit)
     /// His Follow up went into the node's chat: the thread is the node's move again.
     case followUp
+    /// His Follow up from one box's own field (threads_box_input): that box reads as its
+    /// Acknowledge reads it (`seen`; nil: it drew none, nothing is read), nothing else on the card.
+    case boxFollowUp(OrgThreadAckSeen?)
 }
 
 /// What a thread and its node's count look like the moment he acts, before the server answers:
@@ -40,6 +43,19 @@ extension OrgThreadModel {
         switch change {
         case .followUp:
             return afterHisFollowUp(t)
+        case .boxFollowUp(let seen):
+            // Server boxFollowUpOn: the box reads as its Acknowledge would; with nothing left to read
+            // the card is the node's turn (his question now waits), never closed by his words.
+            let seen = seen.map { [$0] } ?? []
+            var next = OrgThreadEntries.readingAcks(thread, seen: seen, now: at).thread
+            // Nothing left for him to read: his question is the node's turn (answered, pending).
+            guard next.state == "answered" || next.state == "pending",
+                  OrgThreadEntries.leftToRead(next, seen: seen, now: at).entries.isEmpty else { return next }
+            next.state = "working"
+            next.updatedAt = at
+            next.shown = false
+            next.counted = false
+            return next
         case .edit(.acknowledge):
             t.closed = .init(how: "acked", at: at, by: "human")
             t.updatedAt = at
