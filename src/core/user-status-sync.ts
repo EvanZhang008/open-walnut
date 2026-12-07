@@ -429,8 +429,8 @@ async function readLetters(): Promise<StatusFacts['letters']> {
   const reviews = new Map<string, string>();
   const items = new Map<string, ActionItem[]>();
   await safely('inbox', async () => {
-    const { listLetters } = await import('./human-inbox/store.js');
-    const { letters: list } = await listLetters({ archived: false });
+    const { openLettersShared } = await import('./human-inbox/store.js');
+    const list = await openLettersShared();
     const now = Date.now();
     const open = [...list].sort((a, b) => a.createdAt - b.createdAt).filter((l) => {
       // A decision is answered by a pick or by words written back (open-decision.ts); a review by its pick.

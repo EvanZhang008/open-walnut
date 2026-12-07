@@ -99,9 +99,9 @@ export function treeAsksOf(
 }
 
 async function readOpenLetters(): Promise<OpenLetter[]> {
-  const { listLetters } = await import('./human-inbox/store.js');
+  const { openLettersShared } = await import('./human-inbox/store.js');
   const { awaitsUserDecision } = await import('./human-inbox/open-decision.js');
-  const { letters } = await listLetters({ archived: false });
+  const letters = await openLettersShared();
   return letters.filter(awaitsUserDecision).map((l) => ({ id: l.id, subject: l.subject, taskId: l.sender?.taskId, ...(Number.isFinite(l.createdAt) ? { at: new Date(l.createdAt).toISOString() } : {}) }));
 }
 

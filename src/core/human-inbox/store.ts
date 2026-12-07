@@ -860,6 +860,41 @@ export function sortLetters(letters: LetterRecord[]): LetterRecord[] {
   });
 }
 
+/** Freezes a letter made for sharing, all the way down: a reader that writes to one throws. */
+function frozenDeep<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const v of Object.values(value as Record<string, unknown>)) frozenDeep(v);
+    Object.freeze(value);
+  }
+  return value;
+}
+const openShared = new WeakMap<object, readonly LetterRecord[]>();
+
+/**
+ * The letters not archived, in listLetters' order, made once per version of the index and shared
+ * by every caller (frozen): for the readers that only read, run on every status pass. A version is
+ * the kept parse of the file (readIndexRaw), so a write is seen by the next read.
+ *
+ * 2026-12-07, the Mac: the status sync's letter read, its sign-in scan and the same-ask check
+ * listed the whole inbox about 440 times in 31 minutes (letterListsBy), each one making all 806
+ * letters afresh while the file changed a few times.
+ */
+export async function openLettersShared(): Promise<readonly LetterRecord[]> {
+  try {
+    const raw = await readIndexRaw(INDEX_FILE);
+    const key = raw && typeof raw === 'object' ? raw : null;
+    const hit = key ? openShared.get(key) : undefined;
+    if (hit) return hit;
+    noteInboxRead();
+    const open = frozenDeep(sortLetters(withOrigins(normalizeStore(raw)).letters.filter((l) => !l.archived)));
+    if (key) openShared.set(key, open);
+    return open;
+  } catch (err) {
+    log.notif.warn('human-inbox: failed to read index', { error: errMsg(err) });
+    return [];
+  }
+}
+
 /**
  * Envelopes only (the index carries no body content). `archived: true` returns
  * the archive instead of the feed; `unreadCount` always counts the LIVE feed, so
