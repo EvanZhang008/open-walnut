@@ -43,7 +43,7 @@ describe('bare credential lines', () => {
     'Fix the build', '2026', '2026-12-06', 'v2.3.1', 'notes.md', 'src/core/x.ts', 'https://example.com/a?b=1',
     'someone@example.com', 'mvil3n7t-5e42', 'th-20665f28b26e', 'a8dfb09df5', '42', '100', 'hello-world',
     '550e8400-e29b-41d4-a716-446655440000', '@someone', ZH_BUG, 'README', 'OK',
-    'ABC-1234', '555-123-4567', 'task-manager.ts:3478', 'Array<Int32>',
+    'ABC-1234', '555-123-4567', 'task-manager.ts:3478', 'Array<Int32>', "Walnut's", "Evan's", '@someone',
   ])('%s is not', (line) => {
     expect(isBareCredentialLine(line)).toBe(false)
   })
@@ -71,6 +71,12 @@ describe('named values are masked, the words around them stay', () => {
     ['pw: hunter2', 'pw: •••'],
     ['Your one-time password: 7d9fk2', 'Your one-time password: •••'],
     ['**Verification code**: 482913', '**Verification code**: •••'],
+    // A value a few words from its name (2026-12-07: the known miss of the second pass).
+    ['Use password hunter2 for the wifi', 'Use password ••• for the wifi'],
+    ['Pin code for the door is 4821', 'Pin code for the door is •••'],
+    ['the password for the staging box is hunter2', 'the password for the staging box is •••'],
+    ['my password for the office printer: Xy8kP2qz', 'my password for the office printer: •••'],
+    ['Use the passcode 482913 to enter', 'Use the passcode ••• to enter'],
   ])('%s', (input, want) => {
     expect(maskCredentials(input)).toBe(want)
   })
@@ -90,6 +96,21 @@ describe('named values are masked, the words around them stay', () => {
     'error code 10054 on connect',
     'exit code 12345 from the runner',
     'The secret santa 2024 list',
+    // Ordinary words in a line that names a credential (2026-12-07: a task's deliverable lost "Walnut's").
+    "Close the gap where Walnut's automatic title can carry a credential or verification code.",
+    'password reset fails on iPhone15 for some users',
+    'password policy for PR 1234 is done',
+    'the password for this box is long',
+    'password change in v2.3.1',
+    'Rotate the API key before 2026',
+    'the code for the door is in room 4021',
+    'error code from the API is 10054',
+    'password manager for @someone and #infra',
+    'OAuth2 password flow for IPv6 hosts',
+    'password field on line task-manager.ts:3478 is broken',
+    "don't share the password with Evan's team",
+    "The CEO's bar, relayed by the parent task fa125f9b: no title may carry a credential (a verification code, a password or a key).",
+    'Review task mvil3n7t-5e42 and commit a8dfb09df5 for the password leak',
     'the password is too short',
     '**Password reset** flow is done',
     ZH_BUG,
