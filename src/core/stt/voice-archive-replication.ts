@@ -1,5 +1,5 @@
 import { log } from '../../logging/index.js'
-import { voiceArchive, voiceAsr, voiceRecordingId, type VoiceArchiveStore } from './voice-archive.js'
+import { voiceArchive, voiceAsr, voiceRecordingId, type VoiceArchiveStore, type VoiceRecord } from './voice-archive.js'
 import { hasCapability } from '../capabilities.js'
 
 const HOP_TIMEOUT_MS = 10_000
@@ -66,11 +66,15 @@ export function replicateVoiceRecording(raw: string, store: VoiceArchiveStore = 
         if (typeof primary.text === 'string' && primary.text.trim()) {
           const saved = await store.saveText(id, primary.text, typeof primary.via === 'string' ? primary.via : undefined, voiceAsr(primary.asr))
           await store.markPrimarySaved(id, saved.text)
-        }
+          textAsks.delete(key)
+        } else noteTextAsk(key, false)
         return true
       } catch (error) {
-        if (removedThere(error)) return true
-        if ((error as { status?: number }).status !== 404) throw error
+        if (removedThere(error)) { noteTextAsk(key, true); return true }
+        // Not on the Mac: copied again from the start, and asked at once after. Any other
+        // failure (a mismatch, a refusal) is asked again no sooner than an empty answer.
+        if ((error as { status?: number }).status !== 404) { noteTextAsk(key, false); throw error }
+        textAsks.delete(key)
         await store.resetPrimaryChunks(id)
         return false
       }
@@ -144,6 +148,30 @@ export function deferVoiceReplication(id?: string): void {
     void work.catch(() => { log.web.warn('voice archive retry could not read storage') }).finally(resolve)
   })))
 }
+/**
+ * A pass asks the Mac for the transcript of a take both boxes hold without one less often the
+ * longer this box has been asking (a quarter of that time, 15 s to 6 h), and never again once
+ * the Mac removed it; a reconnect of the Mac starts every take over. 2026-12-06: every 15 s pass asked again for
+ * each such take (the Mac had five it never transcribed, plus the ones its retention removed),
+ * about 50 asks a minute, 64,288 that day, each a relay through the Mac's daemon and server for
+ * an answer that changes rarely or never. A copy asked for by name (a commit, a transcript
+ * saved) still asks at once.
+ */
+export const TEXT_ASK_MIN_MS = 15_000
+export const TEXT_ASK_MAX_MS = 6 * 60 * 60_000
+/** The Mac's last answer to a transcript ask, by copy key (only takes this archive holds). */
+const textAsks = new Map<string, { first: number; at: number; gone: boolean }>()
+function noteTextAsk(key: string, gone: boolean, now = Date.now()): void {
+  textAsks.set(key, { first: textAsks.get(key)?.first ?? now, at: now, gone })
+}
+function textAskDue(record: VoiceRecord, now = Date.now()): boolean {
+  if (record.primarySaved !== true || record.text !== undefined) return true
+  const asked = textAsks.get(`${voiceArchive.root}|${record.id}`)
+  if (!asked) return true
+  if (asked.gone) return false
+  const wait = Math.min(TEXT_ASK_MAX_MS, Math.max(TEXT_ASK_MIN_MS, (now - asked.first) / 4))
+  return now - asked.at >= wait
+}
 /** Copied already, or still being uploaded by the phone: nothing for a pass to do. */
 const settled = (record: { state: string; primarySaved?: boolean; text?: string }) =>
   record.state === 'uploading' || (record.primarySaved === true && record.text !== undefined)
@@ -152,8 +180,12 @@ function retryVoiceArchives(): Promise<void> {
     // A take being transcribed copies itself when its answer is in: a copy
     // beside a live hand-over's last hops can make the Mac look asleep.
     const { isTranscribing } = await import('./voice-archive-transcribe.js')
-    for (const record of await voiceArchive.all()) {
-      if (settled(record) || isTranscribing(record.id)) continue
+    const records = await voiceArchive.all()
+    // Takes this archive no longer holds (its retention removed them) leave the asks.
+    const held = new Set(records.map((record) => `${voiceArchive.root}|${record.id}`))
+    for (const key of textAsks.keys()) if (!held.has(key)) textAsks.delete(key)
+    for (const record of records) {
+      if (settled(record) || isTranscribing(record.id) || !textAskDue(record)) continue
       const { bridgeForHost } = await import('../../web/ws/bridge-registry.js')
       if (!bridgeForHost('__local__').connected) break
       await replicateVoiceRecording(record.id)
@@ -213,6 +245,8 @@ async function armFollowup(mine: number, n: number): Promise<void> {
   followup = handle
 }
 function onPrimaryConnected(): void {
+  // The Mac may have transcribed while it was away (a restart, a wake): ask about every take again.
+  textAsks.clear()
   epoch++
   clearFollowup()
   followupRound(epoch, 0, new Promise<void>((resolve) => setImmediate(resolve)), false)
@@ -247,7 +281,7 @@ export async function _voiceReplicationIdleForTest(): Promise<void> {
 }
 /** Forget copy work an earlier test left hanging on a Mac that never answers. */
 export function _forgetVoiceReplicationForTest(): void {
-  inFlight.clear(); active.clear(); answered.clear(); retrying = undefined
+  inFlight.clear(); active.clear(); answered.clear(); textAsks.clear(); retrying = undefined
 }
 export function _setFollowupClockForTest(next?: FollowupClock): void {
   clock = next ?? realClock

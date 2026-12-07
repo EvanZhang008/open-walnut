@@ -44,7 +44,7 @@ vi.mock('../../../src/core/stt/index.js', () => ({
   getOrCreateEngine: () => ({ isAvailable: async () => ({ available: localEngine.available }) }),
 }))
 import { voiceArchive, VoiceArchiveStore, VOICE_CHUNK_BYTES } from '../../../src/core/stt/voice-archive.js'
-import { isCopying, replicateVoiceRecording, startVoiceArchiveReplication, stopVoiceArchiveReplication, _setFollowupClockForTest, _followupStateForTest } from '../../../src/core/stt/voice-archive-replication.js'
+import { deferVoiceReplication, isCopying, replicateVoiceRecording, startVoiceArchiveReplication, stopVoiceArchiveReplication, _setFollowupClockForTest, _followupStateForTest, _voiceReplicationIdleForTest } from '../../../src/core/stt/voice-archive-replication.js'
 import { transcribeVoiceRecording, liveRole, probeMacForTake, _resetMacQuietForTest, MAC_SILENCE_MS } from '../../../src/core/stt/voice-archive-transcribe.js'
 import { appendLive, dropLive, hasLiveTake, _resetLiveTakesForTest } from '../../../src/core/stt/live-transcript.js'
 import { dropLiveForward, hasLiveForward, _resetLiveForwardsForTest } from '../../../src/core/stt/live-forward.js'
@@ -574,6 +574,93 @@ describe('durable voice cloud copies', () => {
     bridge.mockResolvedValue({ ok: true, result: { status: 200, body: { id: record.id, audioSha256: 'different', text: 'wrong text' } } })
     expect(await replicateVoiceRecording(record.id)).toBe(false)
     expect((await voiceArchive.get(record.id)).text).toBeUndefined()
+  })
+})
+// 2026-12-06: every 15 s pass asked the Mac again for each take both boxes held untranscribed
+// (64,288 asks that day). The class: a pass that asks again for an answer that cannot have changed.
+describe('transcript asks for a take both boxes hold without one', () => {
+  it('a pass asks less often the longer it has asked, never again once the Mac removed it, and stops once the text is in', async () => {
+    const quiet = await voiceArchive.ingestAudio({ audio: Buffer.from('speech'), format: 'caf' })
+    const gone = await voiceArchive.ingestAudio({ audio: Buffer.from('other speech'), format: 'caf' })
+    expect(await replicateVoiceRecording(quiet.id)).toBe(true)
+    expect(await replicateVoiceRecording(gone.id)).toBe(true)
+    const copied = await voiceArchive.get(quiet.id)
+    expect(copied.primarySaved).toBe(true)
+    expect(copied.text).toBeUndefined()
+    const real = bridge.getMockImplementation()!
+    bridge.mockImplementation(async (...args) => args[2].params.id === gone.id
+      ? { ok: true, result: { status: 410, body: { error: { code: 'removed' } } } }
+      : real(...args))
+    const start = Date.now()
+    let now = start
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const asksIn = async (): Promise<string[]> => {
+      bridge.mockClear()
+      deferVoiceReplication()
+      await _voiceReplicationIdleForTest()
+      return bridge.mock.calls.map((call) => `${call[2].params.operation} ${call[2].params.id === quiet.id ? 'quiet' : 'gone'}`)
+    }
+    try {
+      expect((await asksIn()).sort()).toEqual(['get gone', 'get quiet'])
+      // The next pass, and the next 14 s: no ask; the removed one never again.
+      expect(await asksIn()).toEqual([])
+      now += 14_000
+      expect(await asksIn()).toEqual([])
+      now += 2_000
+      expect(await asksIn()).toEqual(['get quiet'])
+      // Asking for 4 hours: the next ask a quarter of that later.
+      now = start + 4 * 60 * 60_000
+      expect(await asksIn()).toEqual(['get quiet'])
+      now += 59 * 60_000
+      expect(await asksIn()).toEqual([])
+      // Asking for days: at most every 6 hours.
+      now = start + 3 * 24 * 60 * 60_000
+      expect(await asksIn()).toEqual(['get quiet'])
+      now += 6 * 60 * 60_000 - 1
+      expect(await asksIn()).toEqual([])
+      // The Mac transcribed it meanwhile: the next ask brings the text, and the passes stop.
+      await primary.saveText(quiet.id, 'late transcript', 'primary')
+      now += 1
+      expect(await asksIn()).toEqual(['get quiet'])
+      expect((await voiceArchive.get(quiet.id)).text).toBe('late transcript')
+      now += 7 * 60 * 60_000
+      expect(await asksIn()).toEqual([])
+      // A copy asked for by name still asks at once.
+      bridge.mockClear()
+      expect(await replicateVoiceRecording(gone.id)).toBe(true)
+      expect(ops()).toEqual(['get'])
+    } finally { clock.mockRestore() }
+  })
+  it('a Mac that keeps refusing the ask is asked no more often, and a reconnect asks again at once', async () => {
+    const take = await voiceArchive.ingestAudio({ audio: Buffer.from('speech'), format: 'caf' })
+    expect(await replicateVoiceRecording(take.id)).toBe(true)
+    bridge.mockResolvedValue({ ok: true, result: { status: 500, body: { error: { code: 'broken' } } } })
+    // Follow-up timers never fire here: only the passes this test runs ask.
+    _setFollowupClockForTest({ set: () => ({}), clear: () => {} })
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const asksIn = async (): Promise<number> => {
+      bridge.mockClear()
+      deferVoiceReplication()
+      await _voiceReplicationIdleForTest()
+      return bridge.mock.calls.length
+    }
+    try {
+      bridge.mockClear()
+      await startVoiceArchiveReplication()
+      await _voiceReplicationIdleForTest()
+      expect(bridge.mock.calls.length).toBe(1)
+      expect(await asksIn()).toBe(0)
+      now += 16_000
+      expect(await asksIn()).toBe(1)
+      expect(await asksIn()).toBe(0)
+      // The Mac's bridge connects again: its first pass asks.
+      bridge.mockClear()
+      for (const handler of connected) handler()
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      await _voiceReplicationIdleForTest()
+      expect(bridge.mock.calls.length).toBe(1)
+    } finally { clock.mockRestore(); stopVoiceArchiveReplication(); _setFollowupClockForTest() }
   })
 })
 describe('follow-up passes after the Mac bridge connects', () => {
