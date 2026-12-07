@@ -35,7 +35,7 @@ export function StatusDot({ status }: { status: string }) {
   if (status === 'completed') return <span className="wf-task-dot wf-task-dot-done" title="Completed">{'✓'}</span>;
   if (status === 'failed') return <span className="wf-task-dot wf-task-dot-error" title="Failed">{'✗'}</span>;
   if (status === 'stopped' || status === 'killed') return <span className="wf-task-dot wf-task-dot-stopped" title="Stopped">{'■'}</span>;
-  if (status === 'paused') return <span className="wf-task-dot wf-task-dot-paused" title="Paused">{'⏸'}</span>;
+  if (status === 'paused') return <span className="wf-task-dot wf-task-dot-paused" title="Paused">{'⏸\uFE0E'}</span>;
   return <span className="wf-task-dot wf-task-dot-pending" title="Pending">{'○'}</span>;
 }
 

@@ -1,3 +1,4 @@
+import { ICON_FOLDER, ICON_INBOX } from '@/components/common/Icons';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
@@ -88,7 +89,7 @@ function SortableRailItem({ p, active, onSelect, onToggleFavorite, onProjectChan
       {...attributes}
       {...listeners}
     >
-      <span className="tp-ri-icon">📁</span>
+      <span className="tp-ri-icon wn-glyph">{ICON_FOLDER}</span>
       <span className="tp-ri-name wn-title">{projectDisplayName(p.name)}</span>
       <ProjectSourceBadge source={p.source} />
       {p.favorite && <span className="tp-ri-fav">★</span>}
@@ -271,7 +272,7 @@ export function TasksPageRail({
         </DndContext>
         {showInbox && (
           <button type="button" className={itemClass('')} onClick={() => onSelect('')}>
-            <span className="tp-ri-icon">📥</span>
+            <span className="tp-ri-icon wn-glyph">{ICON_INBOX}</span>
             <span className="tp-ri-name wn-title">Inbox</span>
             <span className="tp-ri-count">{inboxOpenCount}</span>
           </button>

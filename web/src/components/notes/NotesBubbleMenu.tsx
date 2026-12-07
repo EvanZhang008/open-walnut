@@ -7,6 +7,7 @@
  * surfaces. Hidden inside tables/code blocks (table ops are out of R1 scope).
  */
 
+import { ICON_LINK } from '@/components/common/Icons';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 // BubbleMenu lives under the `/menus` subpath in @tiptap/react 3.x (not the root export).
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -236,7 +237,7 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
         aria-pressed={editor.isActive('link')}
         onMouseDown={(e) => { e.preventDefault(); setLink(); }}
         title="Link"
-      >🔗</button>
+      >{ICON_LINK}</button>
 
       <span className="notes-bubble-sep" />
 

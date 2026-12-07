@@ -3892,7 +3892,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       {routinesVisible && !phoneLayout && (
         <div className="main-page-routines">
           <div className="routines-panel-header" data-fit-header="">
-            <span className="routines-panel-title" data-fit-title="">&#9889; Routines</span>
+            <span className="routines-panel-title" data-fit-title="">Routines</span>
             <button
               className="btn btn-sm"
               onClick={() => setRoutinesVisible(false)}

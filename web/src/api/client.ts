@@ -669,7 +669,7 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
       }
     } catch { /* resource timing unavailable — wall time only */ }
     const blockedHint = netMs !== undefined && elapsed - netMs > 1_000
-      ? ` ⚠ main-thread queued ${elapsed - netMs}ms`
+      ? ` main-thread queued ${elapsed - netMs}ms`
       : '';
     console.warn(`[api] ${method} ${path} → 200 in ${elapsed}ms (net: ${netMs ?? '?'}ms, json parse: ${jsonMs}ms, size: ${size})${blockedHint}`);
   }

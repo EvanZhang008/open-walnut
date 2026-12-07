@@ -1,3 +1,4 @@
+import { ICON_WARNING } from '@/components/common/Icons';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
@@ -1335,7 +1336,7 @@ export function ModelPicker({
               >
                 <span className="model-picker-row-name wn-title">
                   {catalogRowLabel(m)}
-                  {isRequestedNotApplied && <span className="model-picker-option-requested"> ⚠</span>}
+                  {isRequestedNotApplied && <>{' '}<span className="model-picker-option-requested wn-glyph">{ICON_WARNING}</span></>}
                 </span>
               </PickerRow>
             );
@@ -1382,7 +1383,7 @@ export function ModelPicker({
                   data-effort={e.id}
                   onClick={() => { if (!disabled && !active) onEffortSwitch(e.id); }}
                 >
-                  <span className="model-picker-row-name wn-title">{e.label}{requestedNotApplied ? ' ⚠' : ''}</span>
+                  <span className="model-picker-row-name wn-title">{e.label}{requestedNotApplied && <>{' '}<span className="model-picker-option-requested wn-glyph">{ICON_WARNING}</span></>}</span>
                 </PickerRow>
               );
             })}

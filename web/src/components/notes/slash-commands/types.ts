@@ -1,5 +1,7 @@
 /** Slash command system types for the Global Notes editor. */
 
+import type { ReactNode } from 'react';
+import { ICON_TEXT, ICON_CHECKBOX, ICON_CODE, ICON_BULB, ICON_TABLE, ICON_IMAGE, ICON_CLIPBOARD, ICON_LINK } from '@/components/common/Icons';
 import type { Editor, Range } from '@tiptap/core';
 import { insertBlock } from '../block-transforms';
 import type { BlockKind } from '../block-transforms';
@@ -19,7 +21,7 @@ export type SlashCommandGroup = 'basic' | 'lists' | 'blocks' | 'reference';
 export interface NoteSlashCommand {
   name: string;
   description: string;
-  icon: string;
+  icon: ReactNode;
   /** Extra fuzzy-match terms (e.g. 'h1' aliases ['heading','title']). */
   aliases: string[];
   group: SlashCommandGroup;
@@ -45,7 +47,7 @@ export type SlashCommandState =
 function blockCmd(
   name: string,
   description: string,
-  icon: string,
+  icon: ReactNode,
   kind: BlockKind,
   group: SlashCommandGroup,
   aliases: string[] = [],
@@ -69,26 +71,26 @@ function blockCmd(
  */
 export const NOTE_SLASH_COMMANDS: NoteSlashCommand[] = [
   // Basic
-  blockCmd('text', 'Plain paragraph', '\u{1F4C4}', 'paragraph', 'basic', ['paragraph', 'body', 'p']),
+  blockCmd('text', 'Plain paragraph', ICON_TEXT, 'paragraph', 'basic', ['paragraph', 'body', 'p']),
   blockCmd('h1', 'Big section heading', 'H1', 'h1', 'basic', ['heading', 'title', 'header']),
   blockCmd('h2', 'Medium section heading', 'H2', 'h2', 'basic', ['heading', 'subtitle']),
   blockCmd('h3', 'Small section heading', 'H3', 'h3', 'basic', ['heading', 'subheading']),
   // Lists
   blockCmd('bullet', 'Bulleted list', '•', 'bulletList', 'lists', ['ul', 'unordered', 'list']),
   blockCmd('numbered', 'Numbered list', '1.', 'orderedList', 'lists', ['ol', 'ordered', 'list']),
-  blockCmd('todo', 'Checklist / to-do', '☑️', 'taskList', 'lists', ['task', 'checkbox', 'check', 'ck']),
+  blockCmd('todo', 'Checklist / to-do', ICON_CHECKBOX, 'taskList', 'lists', ['task', 'checkbox', 'check', 'ck']),
   blockCmd('quote', 'Block quote', '❝', 'blockquote', 'lists', ['blockquote', 'citation']),
   // Blocks
   blockCmd('divider', 'Horizontal rule', '—', 'divider', 'blocks', ['hr', 'rule', 'separator', 'line']),
-  blockCmd('code', 'Code block', '\u{1F4BB}', 'codeBlock', 'blocks', ['pre', 'snippet', 'fence']),
-  blockCmd('callout', 'Highlighted callout', '\u{1F4A1}', 'callout', 'blocks', ['admonition', 'note', 'cl', 'warning', 'tip']),
-  blockCmd('table', 'Insert a table', '\u{1F4CA}', 'table', 'blocks', ['grid', 'spreadsheet']),
-  blockCmd('image', 'Upload or embed an image', '\u{1F5BC}️', 'image', 'blocks', ['img', 'picture', 'photo']),
+  blockCmd('code', 'Code block', ICON_CODE, 'codeBlock', 'blocks', ['pre', 'snippet', 'fence']),
+  blockCmd('callout', 'Highlighted callout', ICON_BULB, 'callout', 'blocks', ['admonition', 'note', 'cl', 'warning', 'tip']),
+  blockCmd('table', 'Insert a table', ICON_TABLE, 'table', 'blocks', ['grid', 'spreadsheet']),
+  blockCmd('image', 'Upload or embed an image', ICON_IMAGE, 'image', 'blocks', ['img', 'picture', 'photo']),
   // Reference (inline — fire mid-sentence)
   {
     name: 'task',
     description: 'Insert a task reference',
-    icon: '\u{1F4CB}',
+    icon: ICON_CLIPBOARD,
     aliases: ['todo-ref', 'reference'],
     group: 'reference',
     commandClass: 'reference',
@@ -97,7 +99,7 @@ export const NOTE_SLASH_COMMANDS: NoteSlashCommand[] = [
   {
     name: 'link',
     description: 'Link to another note',
-    icon: '\u{1F517}',
+    icon: ICON_LINK,
     aliases: ['note', 'wikilink', 'ref'],
     group: 'reference',
     commandClass: 'reference',

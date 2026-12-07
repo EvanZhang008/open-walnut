@@ -10,6 +10,7 @@
  * re-probes and upgrades to a persistent shell once dtach can be built.
  */
 
+import { ICON_WARNING } from '@/components/common/Icons';
 import { CopyButton } from '@/components/common/CopyButton';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useLineClose } from '@/utils/notice-dismiss';
@@ -87,7 +88,7 @@ export function TerminalSshFailedCard({ failed, onRetry }: { failed: TerminalSsh
   const hostName = useHostDisplayLabel(failed.host);
   return (
     <div className="session-terminal-error-card" data-testid="terminal-ssh-failed">
-      <div className="session-terminal-error-icon">&#x26A0;&#xFE0F;</div>
+      <div className="session-terminal-error-icon">{ICON_WARNING}</div>
       <div className="session-terminal-error-title">Can't start terminal: ssh to {hostName} failed</div>
       <p className="session-terminal-error-body">{failed.hint}</p>
       {failed.detail && <pre className="session-terminal-ssh-detail">{failed.detail}</pre>}

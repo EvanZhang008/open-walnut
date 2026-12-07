@@ -1,3 +1,4 @@
+import { ICON_HEART } from '@/components/common/Icons';
 import { matchIdRef } from '../../../../src/lib/id-ref';
 import { useMemo, useState, useCallback, memo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -999,7 +1000,7 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
     role === 'user' && !source &&
     (content.length > AUTO_COLLAPSE_CHARS || content.split('\n').length > AUTO_COLLAPSE_LINES);
   const roleLabel = isHeartbeat
-    ? '\u2764\uFE0F Heartbeat'
+    ? 'Heartbeat'
     : isCron
       ? `Scheduled \u2014 ${cronJobName ?? 'Job'}`
       : isTriage
@@ -1088,7 +1089,7 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
       // Show only the header line (no excerpt of the pasted body).
       const headerLine = content.split('\n')[0] ?? content;
       const cleaned = headerLine.replace(/`/g, '').replace(/:\s*$/, '');
-      return `⚡ ${cleaned}`;
+      return cleaned;
     }
     if (isTriage) {
       // Task label for the lane header: current title from the entity-label
@@ -1425,7 +1426,7 @@ function specialChatRow({ role, content, timestamp, source, notification }: Chat
     if (isHeartbeatOk || isHeartbeatTrigger) {
       return (
         <div className="chat-heartbeat-line">
-          <span className="chat-heartbeat-icon">{'\u2764\uFE0F'}</span>
+          <span className="chat-heartbeat-icon wn-glyph">{ICON_HEART}</span>
           <span className="chat-heartbeat-text">{isHeartbeatTrigger ? 'Heartbeat check' : 'All clear'}</span>
           {time && <span className="chat-heartbeat-time">{time}</span>}
         </div>

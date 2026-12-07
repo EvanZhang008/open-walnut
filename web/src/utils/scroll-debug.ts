@@ -79,7 +79,7 @@ export function scrollLog(tag: string, data: Record<string, unknown> = {}) {
   };
   // Console log for live debugging
   const isWarning = tag.includes('SKIP') || tag.includes('WARN') || tag.includes('MISS');
-  const prefix = isWarning ? '⚠️' : '📜';
+  const prefix = isWarning ? 'WARN' : 'scroll';
   // eslint-disable-next-line no-console
   console.log(`${prefix} [scroll] +${entry.t}ms ${tag}`, data);
 

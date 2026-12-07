@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, useLayoutEffect } from 'react';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
-import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS } from '@/components/common/Icons';
+import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS, ICON_LIGHTNING } from '@/components/common/Icons';
 import { returnInsertsNewline } from './touch-return';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { searchCommands, getCommand } from '@/commands/index';
@@ -2638,7 +2638,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                       role="menuitem"
                       title="Stop the running turn and send this message now"
                     >
-                      <span aria-hidden="true">⚡</span>
+                      <span aria-hidden="true" className="wn-glyph">{ICON_LIGHTNING}</span>
                       <span>Interrupt &amp; send</span>
                     </button>
                   )}

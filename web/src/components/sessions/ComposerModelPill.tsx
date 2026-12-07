@@ -15,6 +15,7 @@
  *    sent: picks are reported to the caller and the picker closes. The picker
  *    runs in its draft shape (an "Auto" row, no live get_settings pull).
  */
+import { ICON_WARNING } from '@/components/common/Icons';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { ModelPicker, acpModelDisplayName } from './ModelPicker';
 import { SessionSpeedReadout, SessionSpeedHeadline } from './SessionSpeedReadout';
@@ -471,7 +472,7 @@ export function ComposerModelPill({
         const label = SESSION_EFFORTS.find((e) => e.id === shown)?.label ?? shown;
         return (
           <span className="session-detail-effort-badge" title={badgeTitle}>
-            {' · '}{label}{overridden ? ' ⚠' : ''}
+            {' · '}{label}{overridden && <>{' '}<span className="wn-glyph">{ICON_WARNING}</span></>}
           </span>
         );
       })()}

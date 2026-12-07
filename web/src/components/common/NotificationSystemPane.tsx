@@ -139,7 +139,7 @@ export const NotificationSystemPane = memo(function NotificationSystemPane(
         <div className={`notification-card ${tone}`} data-testid="nfc-remote-hosts">
           <div className="notification-card-row">
             <span className={`notification-card-icon ${tone}`}>
-              {tone === 'warn' ? '⚠' : tone === 'ok' ? '✓' : '○'}
+              {tone === 'warn' ? '⚠\uFE0E' : tone === 'ok' ? '✓' : '○'}
             </span>
             <span className="notification-card-label">Remote hosts</span>
           </div>
@@ -157,7 +157,7 @@ export const NotificationSystemPane = memo(function NotificationSystemPane(
       {!gitSync.off && <div className={`notification-card ${gitOk ? 'ok' : 'warn'}`}>
         <div className="notification-card-row">
           <span className={`notification-card-icon ${gitOk ? 'ok' : 'warn'}`}>
-            {gitOk ? '✓' : '⚠'}
+            {gitOk ? '✓' : '⚠\uFE0E'}
           </span>
           <span className="notification-card-label">Data Backup</span>
         </div>

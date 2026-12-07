@@ -19,7 +19,7 @@ import type { HostListingLite } from './input-model';
 import { frecencyScore, type RankedItem, type Section } from './ranking';
 import { localHostLabel } from '@/utils/host-display-label';
 
-export const HOME_FOLDERS_LABEL = '🏠 home folders';
+export const HOME_FOLDERS_LABEL = 'home folders';
 
 interface HomeFolderOpts {
   word: string;

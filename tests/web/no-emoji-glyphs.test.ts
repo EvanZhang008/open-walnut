@@ -5,21 +5,25 @@
  * presentation), so the phone's buttons and status marks turned into
  * stickers. Icons come from components/common/Icons.tsx or PhoneIcons.tsx.
  *
- * Scans the JSX text and string literals of web/src/**\/*.tsx (comments are
- * skipped). A ratchet: files listed in BASELINE may keep the count they have
- * today and never grow it; every other file must have none. The six files
- * the spec names (session tool block, streaming prompt, session error banner,
- * side question drawer, task start button, notification problems) are not in
- * the baseline: this test stays red until their replacements land.
+ * Scans web/src: the JSX text and string literals of every .ts and .tsx file
+ * and every stylesheet (a `content` can type a glyph too), comments skipped,
+ * as the characters they render: literal, escaped (`\u{1F4C4}`, `\1F4C4` in
+ * CSS) or a numeric entity (`&#128274;`). A character followed by U+FE0F
+ * (emoji presentation) counts too: it asks for the sticker by name.
+ * No file may hold one. There is no baseline: it held 22 files until each
+ * got its icon, and three of its numbers had gone stale and would have let
+ * new emoji in.
  */
 import { describe, it, expect } from 'vitest'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { decodeEscapes, stripComments } from './source-text-scan'
+import { decodeEntities, decodeEscapes, stripComments } from './source-text-scan'
 
 const ROOT = join(__dirname, '..', '..')
 const WEB_SRC = join(ROOT, 'web', 'src')
 const TEXT_PRESENTATION = '\uFE0E'
+const EMOJI_PRESENTATION = '\uFE0F'
 
 /** The spec's list, drawn as emoji by iOS even though their default is text. */
 const IOS_EMOJI_GLYPHS = [0x25b6, 0x2753, 0x26a0, 0x23f8, 0x2934]
@@ -38,9 +42,23 @@ export function isEmojiProne(cp: number): boolean {
   return EMOJI_PRESENTATION_RANGES.some(([a, b]) => cp >= a && cp <= b)
 }
 
-/** Emoji-prone characters not followed by U+FE0E, with their line numbers. */
-export function findEmojiGlyphs(src: string): { line: number; cp: number }[] {
-  const text = decodeEscapes(stripComments(src))
+const isSelector = (ch: string) => ch === TEXT_PRESENTATION || ch === EMOJI_PRESENTATION
+
+/** A stylesheet's comments blanked out, line numbers kept. */
+const stripCssComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+/** `\1F512` in a stylesheet is the character it draws. */
+const decodeCssEscapes = (css: string) =>
+  css.replace(/\\([0-9a-fA-F]{1,6})[ \t]?/g, (m, h: string) => {
+    const cp = parseInt(h, 16)
+    return cp > 0x1f && cp <= 0x10ffff ? String.fromCodePoint(cp) : m
+  })
+
+/**
+ * Emoji-prone characters not followed by U+FE0E, and any other character
+ * followed by U+FE0F, with their line numbers.
+ */
+export function findEmojiGlyphs(src: string, kind: 'code' | 'css' = 'code'): { line: number; cp: number }[] {
+  const text = kind === 'css' ? decodeCssEscapes(stripCssComments(src)) : decodeEntities(decodeEscapes(stripComments(src)))
   const hits: { line: number; cp: number }[] = []
   let line = 1
   const chars = Array.from(text)
@@ -49,61 +67,33 @@ export function findEmojiGlyphs(src: string): { line: number; cp: number }[] {
     if (ch === '\n') { line += 1; continue }
     const cp = ch.codePointAt(0) ?? 0
     if (cp < 0x2000) continue
-    if (isEmojiProne(cp) && chars[i + 1] !== TEXT_PRESENTATION) hits.push({ line, cp })
+    const next = chars[i + 1]
+    if (isEmojiProne(cp) ? next !== TEXT_PRESENTATION : next === EMOJI_PRESENTATION && !isSelector(ch)) hits.push({ line, cp })
   }
   return hits
 }
 
-function tsxFiles(dir: string): string[] {
+function sourceFiles(dir: string): string[] {
   const out: string[] = []
   for (const name of readdirSync(dir)) {
     const p = join(dir, name)
-    if (statSync(p).isDirectory()) out.push(...tsxFiles(p))
-    else if (name.endsWith('.tsx')) out.push(p)
+    if (statSync(p).isDirectory()) out.push(...sourceFiles(p))
+    else if ((/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) || name.endsWith('.css')) out.push(p)
   }
   return out
 }
 
-/**
- * Today's count per file (relative to web/src). Lower a number when a glyph
- * goes; never raise one. The spec's six files keep only what is not on the
- * iOS list (the side question drawer's trash can).
- */
-const BASELINE: Record<string, number> = {
-  'components/chat/ChatInput.tsx': 1,
-  'components/chat/ChatMessage.tsx': 1,
-  'components/chat/FileMentionPopup.tsx': 4,
-  'components/common/MicButton.tsx': 1,
-  'components/common/NotificationSystemPane.tsx': 2,
-  'components/notes/NotesBubbleMenu.tsx': 1,
-  // Escaped in source ('\\u{1F4CE}'): counted since the ratchet decodes escapes.
-  'components/notes/WikiEmbedView.tsx': 1,
-  'components/routines/RoutineForm.tsx': 1,
-  'components/sessions/ComposerModelPill.tsx': 1,
-  'components/sessions/FileTreeEditRow.tsx': 2,
-  'components/sessions/ModelPicker.tsx': 3,
-  'components/sessions/SessionDiffView.tsx': 1,
-  'components/sessions/SessionFileExplorer.tsx': 4,
-  'components/sessions/SideQuestionDrawer.tsx': 1,
-  'components/sessions/WorkflowGraph.tsx': 1,
-  'components/sessions/path-selector/PathList.tsx': 1,
-  'components/tasks/ProjectHeaderMenus.tsx': 1,
-  'components/tasks/TasksPageRail.tsx': 2,
-  'components/tasks/TasksPageTable.tsx': 6,
-  'components/calendar/CalendarAlert.tsx': 1, // moved from pages/CalendarPage.tsx with the calendar alert
-}
-
-/** The files the spec names: none of the iOS list may remain in them. */
-const SPEC_FILES = [
-  'components/sessions/BashToolCall.tsx',
-  'components/sessions/StreamingBlockView.tsx',
-  'components/sessions/SessionPanel.tsx',
-  'components/sessions/SideQuestionDrawer.tsx',
-  'components/tasks/TaskStartButton.tsx',
-  'components/common/NotificationProblems.tsx',
-]
-
 const fmt = (cp: number) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`
+
+/** Every emoji-prone glyph under `dir`, as `file:line U+XXXX` (paths relative to `dir`). */
+export function emojiGlyphsUnder(dir: string): string[] {
+  const out: string[] = []
+  for (const f of sourceFiles(dir)) {
+    const rel = relative(dir, f).split('\\').join('/')
+    for (const h of findEmojiGlyphs(readFileSync(f, 'utf8'), f.endsWith('.css') ? 'css' : 'code')) out.push(`${rel}:${h.line} ${fmt(h.cp)}`)
+  }
+  return out.sort()
+}
 
 describe('no color emoji glyphs in UI code', () => {
   it('finds glyphs in text and strings, not in comments, and honors U+FE0E', () => {
@@ -127,27 +117,44 @@ describe('no color emoji glyphs in UI code', () => {
     expect(findEmojiGlyphs(src)).toEqual([{ line: 1, cp: 0x25b6 }, { line: 3, cp: 0x1f527 }])
   })
 
-  it('the six files the spec names carry none of the iOS list', () => {
-    const left: string[] = []
-    for (const rel of SPEC_FILES) {
-      const src = readFileSync(join(WEB_SRC, rel), 'utf8')
-      for (const h of findEmojiGlyphs(src)) {
-        if (IOS_EMOJI_GLYPHS.includes(h.cp)) left.push(`${rel}:${h.line} ${fmt(h.cp)}`)
-      }
-    }
-    expect(left).toEqual([])
+  it('counts a glyph written as a numeric entity, and a character that asks for its emoji form', () => {
+    const src = [
+      '<span>&#128274;</span>',
+      '<span>&#x1F4C4;</span>',
+      '<div>&#x26A0;&#xFE0F;</div>',
+      String.raw`const heart = '\u2764\uFE0F'`,
+      String.raw`const box = '\u2611\uFE0F'`,
+      String.raw`const text = '\u26A0\uFE0E'`,
+      String.raw`const run = /[\uFE0E\uFE0F]+/g`,
+      '<span>&amp; &#39;plain&#39; &#8594;</span>',
+    ].join('\n')
+    expect(findEmojiGlyphs(src)).toEqual([
+      { line: 1, cp: 0x1f512 }, { line: 2, cp: 0x1f4c4 }, { line: 3, cp: 0x26a0 },
+      { line: 4, cp: 0x2764 }, { line: 5, cp: 0x2611 },
+    ])
   })
 
-  it('no file has more emoji-prone glyphs than its baseline', () => {
-    const over: string[] = []
-    for (const f of tsxFiles(WEB_SRC)) {
-      const rel = relative(WEB_SRC, f).split('\\').join('/')
-      const hits = findEmojiGlyphs(readFileSync(f, 'utf8'))
-      const allowed = BASELINE[rel] ?? 0
-      if (hits.length > allowed) {
-        over.push(`${rel}: ${hits.length} > ${allowed} (${hits.map((h) => `${h.line}:${fmt(h.cp)}`).join(', ')})`)
-      }
+  it('reads .ts, .tsx and stylesheets, at any depth, and leaves type declarations alone', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'emoji-glyphs-'))
+    try {
+      mkdirSync(join(dir, 'deep', 'er'), { recursive: true })
+      writeFileSync(join(dir, 'labels.ts'), "export const LABEL = '\u2B50 Quick access'\n")
+      writeFileSync(join(dir, 'deep', 'Card.tsx'), 'export const Card = () => <span>&#128274;</span>\n')
+      writeFileSync(join(dir, 'deep', 'er', 'card.css'), [
+        '/* \u{1F4C1} in a comment */',
+        String.raw`.a::before { content: '\1F4C1'; }`,
+        ".b::before { content: '\u26A0\uFE0E'; }",
+        String.raw`.c::after { content: '\2713'; }`,
+      ].join('\n'))
+      writeFileSync(join(dir, 'deep', 'types.d.ts'), "declare const x: '\u{1F512}'\n")
+      writeFileSync(join(dir, 'notes.md'), '\u{1F512}\n')
+      expect(emojiGlyphsUnder(dir)).toEqual(['deep/Card.tsx:1 U+1F512', 'deep/er/card.css:2 U+1F4C1', 'labels.ts:1 U+2B50'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
-    expect(over).toEqual([])
+  })
+
+  it('no file of web/src types an emoji-prone glyph', () => {
+    expect(emojiGlyphsUnder(WEB_SRC)).toEqual([])
   })
 })

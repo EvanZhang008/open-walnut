@@ -443,6 +443,8 @@ html .tp-cols-head.wn-menu-heading {
 }
 /* The project cell is a `.badge` (TasksPageTable.tsx); only its width is here. */
 .tp-proj-pill { max-width: 120px; }
+/* A badge's icon is 11 px (badge.css); this one sits one level in. */
+.tp-proj-pill .wn-glyph > svg { width: 11px; height: 11px; }
 .tp-proj-pill .tp-proj-name {
   overflow: hidden;
   text-overflow: ellipsis; /* meta: a chip's label in the Project column, its whole name shown on hover */

@@ -8,6 +8,7 @@
  * typing out"). A rejected commit (bad name / server error) keeps the row so the
  * name can be fixed in place, which is why `error` is a prop and not a toast.
  */
+import { ICON_FOLDER, ICON_FILE } from '@/components/common/Icons';
 import { useEffect, useRef } from 'react';
 
 interface Props {
@@ -67,7 +68,7 @@ export function FileTreeEditRow({
         style={{ paddingLeft: indent }}
       >
         <span className="sfe-arrow" />
-        <span className="sfe-icon">{isDir ? '📁' : '📄'}</span>
+        <span className="sfe-icon" data-kind={isDir ? 'dir' : 'file'}>{isDir ? ICON_FOLDER : ICON_FILE}</span>
         <input data-no-draft="rename"
           ref={inputRef}
           className="sfe-edit-input"

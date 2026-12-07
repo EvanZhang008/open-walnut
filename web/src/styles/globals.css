@@ -11220,10 +11220,12 @@ body.walnut-dragging {
 }
 
 .notes-slash-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 16px;
   flex-shrink: 0;
   width: 22px;
-  text-align: center;
 }
 
 .notes-slash-item-text {
@@ -13455,9 +13457,19 @@ html .task-kebab-section-label.wn-menu-heading {
   color: var(--fg);
 }
 
+/* An icon from Icons.tsx standing in a line of words (where a typed emoji used to stand): it sits
+   on the middle of the line, at the size and colour of the words around it. */
+.wn-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  vertical-align: -2px;
+}
+.wn-glyph > svg { display: block; }
+
 .agent-card-lock {
-  font-size: var(--font-size-sm);
-  opacity: 0.5;
+  color: var(--fg-muted);
 }
 
 .agent-card-edited {
@@ -14172,7 +14184,8 @@ html .task-kebab-section-label.wn-menu-heading {
 .file-mention-item.selected { background: var(--accent-subtle); }
 .file-mention-item:hover { background: var(--bg-secondary); }
 
-.fmp-icon { flex-shrink: 0; }
+/* The row aligns to its top (a name can wrap): the icon takes the first line's height and centres in it. */
+.fmp-icon { flex-shrink: 0; height: 1lh; color: var(--fg-muted); }
 /* Long names wrap onto multiple lines instead of being truncated/hidden. */
 .fmp-name {
   flex: 1;
@@ -14617,10 +14630,9 @@ html .sps-section-label.wn-menu-heading {
 
 /* Marker on a live dir that's also in session history */
 .sps-hist-marker {
-  font-size: var(--font-size-xs);
-  color: var(--accent);
-  opacity: 0.9;
+  color: var(--fg-muted);
 }
+.sps-hist-marker > svg { width: 12px; height: 12px; }
 
 /* Host still connecting (first connect installs the daemon): say which step. */
 .sps-host-connecting {
@@ -15636,14 +15648,6 @@ html .model-picker-col-title.wn-menu-heading {
 /* Expand/collapse button */
 .cmd-expand-btn {
   margin-top: 6px;
-}
-.cmd-expand-chevron {
-  font-size: 8px;
-  display: inline-block;
-  transition: transform 0.2s;
-}
-.cmd-expand-chevron.rotated {
-  transform: rotate(180deg);
 }
 
 /* Kebab menu and its delete confirm: in place under the button, framed by the
@@ -20546,7 +20550,8 @@ a.file-link:hover {
   color: var(--fg);
   background: var(--bg);
 }
-.session-terminal-error-icon { font-size: 32px; }
+.session-terminal-error-icon { color: var(--warning); }
+.session-terminal-error-icon > svg { display: block; width: 32px; height: 32px; }
 .session-terminal-error-title { font-size: var(--font-size-lg); font-weight: 600; }
 .session-terminal-error-body { font-size: var(--font-size-md); color: var(--fg-muted); max-width: 480px; }
 .session-terminal-retry { margin-top: 4px; }

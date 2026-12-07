@@ -116,7 +116,7 @@ export function rankCandidates(state: InputState, candidates: Candidate[], now: 
 
 export interface Section {
   id: string;
-  /** Display label, e.g. "📁 subdirectories" or a host name for grouped mode. */
+  /** Display label, e.g. "subdirectories" or a host name for grouped mode. */
   label: string;
   /** Host key this section belongs to ('__local__' for local). */
   hostKey: string;
@@ -135,7 +135,7 @@ const hostKeyOf = (c: Candidate): string => c.host ?? '__local__';
 /**
  * Build display sections from ranked items.
  *  - hostGrouping: one section per host; local ALWAYS first, remotes by activity desc.
- *  - single host: "🕘 history" section (history-only entries) then "📁 subdirectories"
+ *  - single host: "🕘 history" section (history-only entries) then "subdirectories"
  *    (live entries — items also in history carry the marker via `history`).
  *  Items keep their ranked order within each section.
  */
@@ -167,7 +167,7 @@ export function buildSections(ranked: RankedItem[], opts: BuildSectionsOpts): Se
   if (historyItems.length > 0) {
     sections.push({
       id: 'history',
-      label: '🕘 history',
+      label: 'history',
       hostKey: hostKeyOf(historyItems[0]),
       items: historyItems,
     });
@@ -175,7 +175,7 @@ export function buildSections(ranked: RankedItem[], opts: BuildSectionsOpts): Se
   if (liveItems.length > 0) {
     sections.push({
       id: 'live',
-      label: '📁 subdirectories',
+      label: 'subdirectories',
       hostKey: hostKeyOf(liveItems[0]),
       items: liveItems,
     });

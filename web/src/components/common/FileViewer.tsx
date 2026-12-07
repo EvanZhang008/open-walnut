@@ -19,7 +19,7 @@ import { SessionFileExplorer } from '../sessions/SessionFileExplorer';
 import { useHostDisplayLabel, useHostRoute } from '@/hooks/useHostDisplayLabel';
 import { remoteHostTag } from '@/utils/host-display-label';
 import { locateClickedPath, missingPathLine, type ClickedPathTarget } from '@/hooks/useClickedPathOpener';
-import { ICON_CLOSE } from './Icons';
+import { ICON_CLOSE, ICON_FILE } from './Icons';
 import '@/styles/header-fit.css';
 
 const LOCAL = '__local__';
@@ -81,7 +81,7 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
       <div className="file-viewer-panel file-viewer-panel-explorer wn-dialog">
         <div className="file-viewer-header wn-dialog-head" data-fit-header="">
           <div className="file-viewer-title" data-fit-title="">
-            <span className="file-viewer-icon">&#x1F4C2;</span>
+            <span className="file-viewer-icon wn-glyph">{ICON_FILE}</span>
             <span className="file-viewer-path" title={filePath}>{filename}</span>
             {line && <span className="file-viewer-line">:{line}</span>}
           </div>

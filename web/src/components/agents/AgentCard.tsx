@@ -1,3 +1,4 @@
+import { ICON_LOCK } from '@/components/common/Icons';
 import { useRef, useState } from 'react';
 import type { AgentDefinition } from '@/api/agents';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
@@ -51,7 +52,7 @@ export function AgentCard({ agent, onEdit, onClone, onDelete, onReset }: AgentCa
           {badges.map((b) => <span key={b.label} className={b.className}>{b.label}</span>)}
           {/* The id is for an agent (its config key), never visible text; the hover keeps it findable. */}
           <span className="agent-card-name" data-fit-title="" title={`Agent id: ${agent.id}`}>{agent.name}</span>
-          {isBuiltin && <span className="agent-card-lock" title="Built-in: editing saves your own version, and Reset to Default brings the original back">&#128274;</span>}
+          {isBuiltin && <span className="agent-card-lock wn-glyph" title="Built-in: editing saves your own version, and Reset to Default brings the original back">{ICON_LOCK}</span>}
         </div>
         <div className="agent-card-actions" data-fit-actions="">
           <div className="agent-menu-wrapper" ref={wrapRef}>

@@ -1,3 +1,4 @@
+import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useMemo, useRef, useState } from 'react';
 import type { CommandDef } from '@/api/commands';
 import { stripMarkdown } from '../../../../src/core/boards/board-summary-text';
@@ -113,10 +114,9 @@ export function CommandCard({ command, onEdit, onDelete }: CommandCardProps) {
         <p className="cmd-card-summary">{summary.text}</p>
       )}
       {hasMore && (
-        <button className="btn btn-sm btn-ghost cmd-expand-btn" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
-          <span className={`cmd-expand-chevron${expanded ? ' rotated' : ''}`}>&#9660;</span>
+        <DisclosureButton className="cmd-expand-btn" expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? 'Hide the full prompt' : 'Show the full prompt'}
-        </button>
+        </DisclosureButton>
       )}
     </div>
   );

@@ -1670,7 +1670,7 @@ function CompareGraph({ base }: { base: SessionDiffBase }) {
       </ul>
       <div className="compare-graph-note">
         {base === 'session'
-          ? <>You’re viewing <b>What this session changed</b>. <span className="compare-graph-warn">⚠ If another process changed the same lines after an edit, that file is rebuilt best-effort and flagged.</span></>
+          ? <>You’re viewing <b>What this session changed</b>. <span className="compare-graph-warn"><span className="wn-glyph">{ICON_WARNING}</span> If another process changed the same lines after an edit, that file is rebuilt best-effort and flagged.</span></>
           : base === 'uncommitted'
             ? <>You’re viewing <b>Uncommitted changes</b> of the files this session edited.</>
             : base === 'remote'

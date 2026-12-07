@@ -224,6 +224,8 @@ test('live rows: relative segments when idle, full path when highlighted, icon-o
 
   const histRow = page.locator('.sps-path-item', { hasText: 'AcmeInsights' }).first()
   await expect(histRow.locator('.sps-path-cwd')).toHaveAttribute('title', `${parent}/src/AcmeInsights/`)
-  await expect(histRow.locator('.sps-hist-marker')).toHaveText('🕘')
+  // The mark is the app's own history icon, never a typed clock emoji.
+  await expect(histRow.locator('.sps-hist-marker svg')).toBeVisible()
+  await expect(histRow.locator('.sps-hist-marker')).toHaveText('')
   await expect(histRow.locator('.sps-hist-marker')).toHaveAttribute('title', 'In your session history')
 })

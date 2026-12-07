@@ -151,7 +151,7 @@ test('(iii) a user with no history sees Quick access first on the home listing',
 
   const quick = picker(page).locator('[data-section-id="quick:__local__"]')
   await expect(quick).toBeVisible({ timeout: 20_000 })
-  await expect(quick.locator('.sps-section-label')).toHaveText('⭐ Quick access')
+  await expect(quick.locator('.sps-section-label')).toHaveText('Quick access')
   // Quick access leads the list, before the home listing itself.
   await expect(picker(page).locator('.sps-section').first()).toHaveAttribute('data-section-id', 'quick:__local__')
   const rows = quick.locator('.sps-path-item')

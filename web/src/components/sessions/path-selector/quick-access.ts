@@ -18,7 +18,7 @@ import type { HostListingLite } from './input-model';
 import type { RankedItem, Section } from './ranking';
 import { localHostLabel } from '@/utils/host-display-label';
 
-export const QUICK_ACCESS_LABEL = '⭐ Quick access';
+export const QUICK_ACCESS_LABEL = 'Quick access';
 
 /** Home folder names offered when present, in display order. Exact names: a
  *  listing returns real casing, and a case-sensitive host can have both. */

@@ -135,7 +135,7 @@ function diagnoseOrdering(phase: string, sid: string, msgs: SessionHistoryMessag
   const bunched = usersAfterLastAsst > userIndices.length / 2;
   console.debug(
     `[session-history] ${phase} ${sid}: ${msgs.length} msgs, ${userIndices.length} user text, ` +
-    `lastAsst@${lastAsst}, usersAfterLast=${usersAfterLastAsst}${bunched ? ' ⚠️ BUNCHED' : ' ✓ interleaved'}`
+    `lastAsst@${lastAsst}, usersAfterLast=${usersAfterLastAsst}${bunched ? ' BUNCHED' : ' interleaved'}`
   );
 }
 

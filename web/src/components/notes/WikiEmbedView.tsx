@@ -14,6 +14,7 @@
  * visible, not a broken-image glyph).
  */
 
+import { ICON_PAPERCLIP } from '@/components/common/Icons';
 import { useEffect, useReducer, useState } from 'react';
 import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
 import { attachmentUrl } from '@/api/notes-v2';
@@ -145,8 +146,8 @@ export function WikiEmbedView({ node, editor }: ReactNodeViewProps) {
         </span>
       ) : (
         <a href={url} target="_blank" rel="noreferrer" className="notes-wikiembed-card">
-          <span className="notes-wikiembed-card-icon" aria-hidden>
-            {'\u{1F4CE}'}
+          <span className="notes-wikiembed-card-icon wn-glyph" aria-hidden>
+            {ICON_PAPERCLIP}
           </span>
           <span className="notes-wikiembed-card-name wn-title">{fileNameOf(target)}</span>
           <span className="notes-wikiembed-card-raw">{`![[${target}]]`}</span>

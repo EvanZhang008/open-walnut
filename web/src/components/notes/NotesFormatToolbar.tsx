@@ -16,6 +16,7 @@
  * costs nothing beyond the selector itself.
  */
 
+import { DRAW_IMAGE, DRAW_LINK, DRAW_TABLE } from '@/components/common/Icons';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorState } from '@tiptap/react';
@@ -296,8 +297,8 @@ const ICON_UNDO = <svg {...svgProps}><path d="M5.5 4.5 2.5 7.5l3 3" /><path d="M
 const ICON_REDO = <svg {...svgProps}><path d="m10.5 4.5 3 3-3 3" /><path d="M13.5 7.5H7a3.5 3.5 0 0 0 0 7h1" /></svg>;
 const ICON_INDENT = <svg {...svgProps}><path d="M2 3.5h12M7 8h7M2 12.5h12" /><path d="m2.5 6.5 2 1.5-2 1.5" /></svg>;
 const ICON_OUTDENT = <svg {...svgProps}><path d="M2 3.5h12M7 8h7M2 12.5h12" /><path d="m4.5 6.5-2 1.5 2 1.5" /></svg>;
-const ICON_LINK = <svg {...svgProps}><path d="M6.5 9.5a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-1 1" /><path d="M9.5 6.5a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l1-1" /></svg>;
-const ICON_IMAGE = <svg {...svgProps}><rect x="2" y="3" width="12" height="10" rx="1.5" /><circle cx="6" cy="6.5" r="1.2" /><path d="m2.5 12 3.5-3.5 2.5 2.5 2-2 3 3" /></svg>;
-const ICON_TABLE = <svg {...svgProps}><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2 7h12M2 10.5h12M7 3v10" /></svg>;
+const ICON_LINK = <svg {...svgProps}>{DRAW_LINK}</svg>;
+const ICON_IMAGE = <svg {...svgProps}>{DRAW_IMAGE}</svg>;
+const ICON_TABLE = <svg {...svgProps}>{DRAW_TABLE}</svg>;
 const ICON_DIVIDER = <svg {...svgProps}><path d="M2 8h12" /><path d="M4 4h8M4 12h8" opacity="0.4" /></svg>;
 const ICON_CLEAR = <svg {...svgProps}><path d="M4 12.5h8" /><path d="m9.5 3.5 3 3-5.5 5.5H4v-3z" /><path d="m3 3 10 10" opacity="0.6" /></svg>;

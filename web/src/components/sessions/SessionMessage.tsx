@@ -1,3 +1,4 @@
+import { ICON_FILE } from '@/components/common/Icons';
 import { Fragment, useState, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, memo, type ReactNode } from 'react';
 import { holdImageBoxesIn } from '@/utils/image-size-hold';
 import type { SessionHistoryMessage, SessionHistoryTool } from '@/types/session';
@@ -138,7 +139,7 @@ function EditDiffView({ filePath, oldString, newString, replaceAll, status, resu
             onClick={(e) => { e.stopPropagation(); onViewFile(filePath); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onViewFile(filePath); } }}
           >
-            &#x1F4C4;
+            <span className="wn-glyph">{ICON_FILE}</span>
           </span>
         )}
       </button>
@@ -1152,7 +1153,7 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
             onClick={(e) => { e.stopPropagation(); onFileOpen!(toolFilePath!); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onFileOpen!(toolFilePath!); } }}
           >
-            &#x1F4C4;
+            <span className="wn-glyph">{ICON_FILE}</span>
           </span>
         )}
       </button>

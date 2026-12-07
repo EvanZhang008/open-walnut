@@ -14,6 +14,7 @@
  * Navigation (into dir / go up) is internal; selection returns an absolute
  * path via onSelect (the chat input inserts it as an "@" ref).
  */
+import { ICON_HISTORY, ICON_FOLDER, ICON_FILE } from '@/components/common/Icons';
 import {
   useState,
   useEffect,
@@ -484,7 +485,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                     onMouseDown={(e) => { e.preventDefault(); chooseRecent(r); }}
                     title={`${r.path}${r.host ? ` (on ${hostName(r.host)})` : ''}`}
                   >
-                    <span className="fmp-icon">{allRecents.some((recent) => recent.path === r.path) ? '🕘' : '📁'}</span>
+                    <span className="fmp-icon wn-glyph">{allRecents.some((recent) => recent.path === r.path) ? ICON_HISTORY : ICON_FOLDER}</span>
                     <span className="fmp-recent">
                       <span className="fmp-recent-name">{name}</span>
                       <span className="fmp-recent-path">{r.path}</span>
@@ -521,7 +522,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                       }}
                       title={joinPath(browseDir, entry.name)}
                     >
-                      <span className="fmp-icon">{entry.type === 'dir' ? '📁' : '📄'}</span>
+                      <span className="fmp-icon wn-glyph">{entry.type === 'dir' ? ICON_FOLDER : ICON_FILE}</span>
                       <span className="fmp-name">{entry.name}</span>
                       {entry.type === 'dir' && <span className="fmp-into">→</span>}
                       {entry.type === 'file' && entry.size != null && (

@@ -196,7 +196,7 @@ function ProjectCell({ task, sourceByName, projectNames, onUpdate }: {
         onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
       >
         <span className="badge tp-proj-pill">
-          <span>{project ? '📁' : '📥'}</span>
+          <span className="wn-glyph">{project ? ICONS.ICON_FOLDER : ICONS.ICON_INBOX}</span>
           <span className="tp-proj-name">{projectDisplayName(project)}</span>
           <ProjectSourceBadge source={project ? sourceByName.get(project.toLowerCase()) : undefined} />
         </span>
@@ -220,7 +220,7 @@ function ProjectCell({ task, sourceByName, projectNames, onUpdate }: {
           )}
           {(!q || 'inbox'.includes(q)) && (
             <button type="button" className={`tp-pri-opt${project === '' ? ' active' : ''}`} onClick={() => pick('')}>
-              📥 Inbox
+              <span className="wn-glyph">{ICONS.ICON_INBOX}</span> Inbox
             </button>
           )}
           {shown.map((name) => (
@@ -230,7 +230,7 @@ function ProjectCell({ task, sourceByName, projectNames, onUpdate }: {
               className={`tp-pri-opt${project === name ? ' active' : ''}`}
               onClick={() => pick(name)}
             >
-              📁 {projectDisplayName(name)}
+              <span className="wn-glyph">{ICONS.ICON_FOLDER}</span> {projectDisplayName(name)}
             </button>
           ))}
           {q && shown.length === 0 && <EmptyState size="row" title="No matching project" />}
@@ -586,7 +586,7 @@ export function TasksPageTable({
             onClick={() => onToggleGroup(project)}
           >
             <DisclosureChevron open={!isCollapsed} className="tp-group-chevron" />
-            <span className="tp-group-icon">{project ? '📁' : '📥'}</span>
+            <span className="tp-group-icon wn-glyph">{project ? ICONS.ICON_FOLDER : ICONS.ICON_INBOX}</span>
             <span className="tp-group-name wn-title" data-fit-title="">{projectDisplayName(project)}</span>
             {project && <ProjectSourceBadge source={sourceByName.get(project.toLowerCase())} />}
             <span className="tp-group-count">{groupTasks.length}</span>

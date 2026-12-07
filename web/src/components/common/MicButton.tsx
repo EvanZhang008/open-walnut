@@ -21,7 +21,7 @@ import { draftKey } from '@/utils/drafts';
 import { KEEP_SELECTION_ATTR } from '@/utils/selection-guard';
 import { notifyDictationActivity, type DictationControl } from '@/hooks/useSendAfterDictation';
 import { DisclosureChevron, MenuCaret } from '@/components/controls';
-import { ICON_PLUS } from './Icons';
+import { ICON_PLUS, ICON_COPY } from './Icons';
 import { lineStart, pointInTime } from '@/utils/time';
 
 /** How long the mic may take to send its first sound before the button says so in words. */
@@ -790,7 +790,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
               <div className="mic-retry-divider" />
               <button className="mic-retry-item" onClick={handleCopyPath} type="button">
                 <span>Copy audio path</span>
-                <span className="mic-retry-model-size">📋</span>
+                <span className="mic-retry-model-size wn-glyph">{ICON_COPY}</span>
               </button>
             </>
           )}

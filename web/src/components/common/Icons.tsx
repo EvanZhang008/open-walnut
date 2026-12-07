@@ -286,3 +286,26 @@ export const ICON_PENCIL = rowIcon(<><path d="M10.5 2.5l3 3-8 8h-3v-3l8-8z" /><p
 export const ICON_SPARKLE = rowIcon(<path d="M8 2l1.4 3.9L13.5 7.3 9.4 8.7 8 12.8 6.6 8.7 2.5 7.3l4.1-1.4L8 2z" />);
 /** A filled dot (marked unread). */
 export const ICON_DOT = rowIcon(<circle cx="8" cy="8" r="3" fill="currentColor" stroke="none" />);
+
+// ── Icons that took the place of a typed colour emoji (tests/web/no-emoji-glyphs.test.ts) ──
+/** The Inbox: a tray. */
+export const ICON_INBOX = rowIcon(<><path d="M2 9.5l2-6h8l2 6v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" /><path d="M2 9.5h3.5a2.5 2.5 0 0 0 5 0H14" /></>);
+/** A link. The notes toolbar draws the same three (link, table, image) at its own size. */
+export const DRAW_LINK = <><path d="M6.5 9.5a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-1 1" /><path d="M9.5 6.5a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l1-1" /></>;
+export const ICON_LINK = rowIcon(DRAW_LINK);
+/** An attached file: a paperclip. */
+export const ICON_PAPERCLIP = rowIcon(<path d="M13 7.2l-5.3 5.3a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3L6.3 10.9a1.1 1.1 0 0 1-1.5-1.5l4.9-4.9" />);
+/** A heartbeat: a heart. */
+export const ICON_HEART = rowIcon(<path d="M8 13.5S2 10 2 5.9A3.1 3.1 0 0 1 8 4.8a3.1 3.1 0 0 1 6 1.1C14 10 8 13.5 8 13.5z" />);
+/** A paragraph of plain text. */
+export const ICON_TEXT = rowIcon(<path d="M2.5 4h11M2.5 8h11M2.5 12h7" />);
+/** A callout: a light bulb. */
+export const ICON_BULB = rowIcon(<><path d="M5.8 10.5a4 4 0 1 1 4.4 0v1.5H5.8z" /><path d="M6.3 14h3.4" /></>);
+/** A table. */
+export const DRAW_TABLE = <><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2 7h12M2 10.5h12M7 3v10" /></>;
+export const ICON_TABLE = rowIcon(DRAW_TABLE);
+/** An image. */
+export const DRAW_IMAGE = <><rect x="2" y="3" width="12" height="10" rx="1.5" /><circle cx="6" cy="6.5" r="1.2" /><path d="m2.5 12 3.5-3.5 2.5 2.5 2-2 3 3" /></>;
+export const ICON_IMAGE = rowIcon(DRAW_IMAGE);
+/** A checklist item: a ticked box. */
+export const ICON_CHECKBOX = rowIcon(<><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M5.2 8.2l2 2 3.6-4" /></>);

@@ -22,7 +22,7 @@ import { isMoreRow, moreRowText } from './history-cap';
 import { hostTagTitle } from './host-tag';
 import { localHostLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
-import { ICON_PLUS } from '@/components/common/Icons';
+import { ICON_PLUS, ICON_HISTORY } from '@/components/common/Icons';
 
 interface PathParts {
   parent: string;
@@ -258,7 +258,7 @@ export const PathList = forwardRef<HTMLDivElement, Props>(function PathList(
                       </span>
                     )}
                     {isLive && item.history && (
-                      <span className="sps-hist-marker" title="In your session history">🕘</span>
+                      <span className="sps-hist-marker wn-glyph" title="In your session history">{ICON_HISTORY}</span>
                     )}
                   </div>
                 )}
