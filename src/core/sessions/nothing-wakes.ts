@@ -23,6 +23,7 @@
  * never on every message.
  */
 import { log } from '../../logging/index.js';
+import { clause } from '../../utils/format.js';
 import type { StatusReport } from '../user-status.js';
 import type { NothingWakesRead } from '../user-status-sync.js';
 
@@ -52,7 +53,7 @@ export function nothingWakesBody(unwaking: NothingWakesRead['unwaking']): string
   if (!unwaking.length) return NOTHING_WAKES_BODY;
   const cut = (s: string) => (s.length > UNWAKING_NAME_MAX ? `${s.slice(0, UNWAKING_NAME_MAX - 3)}...` : s);
   const shown = unwaking.slice(0, UNWAKING_MAX);
-  const lines = shown.map((t) => `- ${t.id} ("${cut(t.name)}") is armed but does not count: ${t.why}.`);
+  const lines = shown.map((t) => `- ${t.id} ("${cut(t.name)}") is armed but does not count: ${clause(t.why)}.`);
   const more = unwaking.length > UNWAKING_MAX ? [`- And ${unwaking.length - UNWAKING_MAX} more (trigger_list).`] : [];
   const advice = shown.some((t) => t.advice)
     ? ['If its work is still going on, fix what its check reports (trigger_update), never arm a copy of it.'] : [];
