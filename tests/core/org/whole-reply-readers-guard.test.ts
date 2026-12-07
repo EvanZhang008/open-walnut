@@ -11,7 +11,7 @@
  *    under src of the doors that file words under his message (threads-store.ts setThreadAnswers,
  *    thread-answer-write.ts setAnswers and fileAnswer, the store's and the model's exports);
  *  - by what it reads: every call of answerOfRow (a transcript row as an answer), every read of
- *    transcript rows for threads (rowsSince, buildSessionTranscript under src/core/org), and the
+ *    transcript rows for threads (rowsSince, rowsSinceRead, buildSessionTranscript under src/core/org), and the
  *    turn's own fallback to its last message (reply-card-earlier.ts).
  * Each reader is run on a turn with his message in the middle of it (round 2, B1: that row cut the
  * walk back to the opening, and the words after it were filed whole on his other thread).
@@ -52,7 +52,7 @@ const SRC = walk('src')
 const READERS: Record<string, string> = {
   'answerOfRow src/core/org/thread-answer-rows.ts': 'answerAfter: the reply run after his message; answerOfRow refuses a turn whose rows hide an opening line',
   'answerOfRow src/core/org/thread-answered-check.ts': 'the answered check: answerOfRow refuses it, and the check writes nothing',
-  'rowsSince src/core/org/thread-answers.ts': 'answersIn: rows read rich (their hidden lines kept), then answersFromRows through answerOfRow',
+  'rowsSinceRead src/core/org/thread-answers.ts': 'answersIn (and rowsSince for the readers below): rows read rich (their hidden lines kept), then answersFromRows through answerOfRow',
   'rowsSince src/core/org/thread-answered-check.ts': 'the answered check reads rows the same way, then answerOfRow',
   'rowsSince src/core/topics/topic-replies.ts': 'a topic\'s replies, never a thread\'s answer or part',
   'buildSessionTranscript src/core/org/thread-answers.ts': 'rowsSince itself, with rich: true',
@@ -77,6 +77,7 @@ describe('every reader that may file a reply whole on a card is known', () => {
     const found = [
       ...callers('answerOfRow', SRC).map((f) => `answerOfRow ${f}`),
       ...callers('rowsSince', SRC).map((f) => `rowsSince ${f}`),
+      ...callers('rowsSinceRead', SRC).map((f) => `rowsSinceRead ${f}`),
       ...callers('buildSessionTranscript', SRC.filter((f) => f.startsWith('src/core/org/'))).map((f) => `buildSessionTranscript ${f}`),
       ...callers('partsFromTurn', SRC).map((f) => `partsFromTurn ${f}`),
     ].sort()

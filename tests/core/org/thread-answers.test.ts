@@ -6,7 +6,7 @@
  * messages answered by one reply, a reply still being written.
  */
 import { describe, it, expect } from 'vitest'
-import { answersFromRows, letterAnswerOf, pendingBySession, type AnswerRow, type LetterTurn } from '../../../src/core/org/thread-answers.js'
+import { answersFromRows, letterAnswerOf, messagesReadFrom, noteRowsReach, pendingBySession, rowsFromFor, _resetRowsReachForTesting, type AnswerRow, type LetterTurn } from '../../../src/core/org/thread-answers.js'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import { buildLetterDeliveryText } from '../../../src/core/human-inbox/letter-ops.js'
 
@@ -151,5 +151,87 @@ describe('a message sent from a Tree Mode page', () => {
       const got = answersFromRows([m('tm-9', 24, sent)], [row, says(25, 'It replays the log first.')], { wholeUntil: END })
       expect(got.get('tm-9')?.text).toBe('It replays the log first.')
     }
+  })
+})
+
+// 2026-12-07, the Mac: each turn end of a lead read its chat back from its oldest message of two
+// weeks (answered ones too), eight pages of up to 16 MB of a 1.3 GB transcript. The class: a read
+// that goes further back than any waiting message's answer can be.
+describe('how far back a turn end reads the chat', () => {
+  const HOUR = 60
+  it('reads from the oldest waiting message, never from an answered one days before it', () => {
+    _resetRowsReachForTesting()
+    const msgs = [
+      m('tm-old', 0, 'what is the small model?', { answer: { text: 'It is the fast one.', at: at(1) } as never }),
+      m('tm-new', 72 * HOUR, 'and the big one?'),
+    ]
+    const since = rowsFromFor('s-1', msgs)!
+    expect(Date.parse(at(72 * HOUR)) - Date.parse(since)).toBe(12 * 3600_000 + 4 * 60_000)
+    // Nothing waiting: no read.
+    expect(rowsFromFor('s-1', [msgs[0]])).toBeNull()
+  })
+
+  it('finds the same answers in the rows it reads as in the whole chat (duplicate words, answered neighbours)', () => {
+    _resetRowsReachForTesting()
+    const rows: AnswerRow[] = []
+    const msgs = []
+    // Two days of a lead's chat: his "yes" again and again, some answered, some still waiting.
+    for (let i = 0; i < 48; i++) {
+      const t = i * HOUR
+      const words = i % 3 === 0 ? 'yes' : `question ${i}`
+      rows.push(person(t, words), notice(t + 1), says(t + 2, `Answer ${i}.`))
+      const answered = i < 30 || (i < 40 && i % 5 !== 0)
+      msgs.push(m(`tm-${i}`, t, words, answered ? { answer: { text: `Answer ${i}.`, at: at(t + 2) } as never } : {}))
+    }
+    const end = at(48 * HOUR)
+    const whole = answersFromRows(msgs, rows, { wholeUntil: end })
+    const since = rowsFromFor('s-2', msgs)!
+    const read = rows.filter((r) => r.timestamp >= since)
+    expect(read.length).toBeLessThan(rows.length)
+    expect(answersFromRows(messagesReadFrom(msgs, since), read, { wholeUntil: end })).toEqual(whole)
+    expect(whole.size).toBeGreaterThan(0)
+  })
+
+  it('an answered message whose row came hours late keeps it: the newer one waiting takes its own', () => {
+    _resetRowsReachForTesting()
+    // An answered "yes" filed at 0 reached the chat 11 hours late (the node was away); a waiting
+    // "yes" filed at 11 h sits 4 minutes later; an older answered message keeps the span long.
+    const rows: AnswerRow[] = [person(-24 * HOUR, 'older'), says(-24 * HOUR + 1, 'Older answer.'),
+      person(11 * HOUR + 1, 'yes'), says(11 * HOUR + 2, 'Late answer.'), person(11 * HOUR + 5, 'yes'), says(11 * HOUR + 6, 'New answer.')]
+    const done = (text: string, min: number) => ({ answer: { text, at: at(min) } as never })
+    const msgs = [m('tm-o', -24 * HOUR, 'older', done('Older answer.', -24 * HOUR + 1)), m('tm-d', 0, 'yes', done('Late answer.', 11 * HOUR + 2)), m('tm-w', 11 * HOUR, 'yes')]
+    const end = at(12 * HOUR)
+    const since = rowsFromFor('s-4', msgs)!
+    const read = rows.filter((r) => r.timestamp >= since)
+    expect(read.length).toBeLessThan(rows.length)
+    const got = answersFromRows(messagesReadFrom(msgs, since), read, { wholeUntil: end })
+    expect(got).toEqual(answersFromRows(msgs, rows, { wholeUntil: end }))
+    expect(got.get('tm-w')?.text).toBe('New answer.')
+  })
+
+  it('a letter note waiting pulls no read back; a read its page limit cut leaves out answered ones whose row it missed', () => {
+    _resetRowsReachForTesting()
+    expect(rowsFromFor('s-5', [m('tm-l', 0, 'a note', { via: 'letter' })])).toBeNull()
+    const msgs = [m('tm-a', 0, 'yes', { answer: { text: 'A.', at: at(1) } as never }), m('tm-w', 30, 'yes')]
+    expect(messagesReadFrom(msgs, at(-5)).map((x) => x.id)).toEqual(['tm-a', 'tm-w'])
+    expect(messagesReadFrom(msgs, at(-5), at(10)).map((x) => x.id)).toEqual(['tm-w'])
+  })
+
+  it('a read that stopped short leaves out what it could not reach, for an hour', () => {
+    _resetRowsReachForTesting()
+    const msgs = [m('tm-a', 0, 'first?'), m('tm-b', 30 * HOUR, 'second?')]
+    const since = rowsFromFor('s-3', msgs, Date.parse(at(31 * HOUR)))!
+    // Its eight pages reached back to hour 20 only.
+    noteRowsReach('s-3', since, [person(20 * HOUR, 'older words'), says(31 * HOUR, 'x')], Date.parse(at(31 * HOUR)))
+    const next = rowsFromFor('s-3', msgs, Date.parse(at(31 * HOUR + 1)))!
+    expect(Date.parse(next)).toBeGreaterThan(Date.parse(at(17 * HOUR)))
+    // Only the unreachable one waits: no read at all.
+    expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(31 * HOUR + 1)))).toBeNull()
+    // An hour on, the whole span is read once more.
+    expect(rowsFromFor('s-3', [msgs[0]], Date.parse(at(32 * HOUR + 1)))).toBe(new Date(Date.parse(at(0)) - 2 * 60_000).toISOString())
+    // A read that reached what it asked for leaves no mark.
+    _resetRowsReachForTesting()
+    noteRowsReach('s-3', at(10), [person(5, 'w')])
+    expect(rowsFromFor('s-3', [msgs[0]])).not.toBeNull()
   })
 })

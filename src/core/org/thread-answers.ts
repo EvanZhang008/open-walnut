@@ -22,7 +22,7 @@ import { intermediateResult, type ResultOutliving } from '../sessions/outliving-
 import { keepsThreads } from './keeps-threads.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { answersFromRows, norm, ROW_BEFORE_MS, type AnswerRow } from './thread-answer-rows.js';
+import { answersFromRows, norm, ROW_AFTER_MS, ROW_BEFORE_MS, type AnswerRow } from './thread-answer-rows.js';
 
 /** Messages older than this are not looked for again. */
 const LOOK_BACK_MS = 14 * 24 * 3600_000;
@@ -132,9 +132,15 @@ const PAGES_MAX = 8;
 
 /** The session's transcript rows from `since` on (full text), paging back as far as it needs (also topics/topic-replies.ts). */
 export async function rowsSince(sid: string, since: string): Promise<AnswerRow[]> {
+  return (await rowsSinceRead(sid, since)).rows;
+}
+
+/** rowsSince, and whether its page limit stopped it with older rows after `since` still unread. */
+async function rowsSinceRead(sid: string, since: string): Promise<{ rows: AnswerRow[]; cut: boolean }> {
   const { buildSessionTranscript } = await import('../session-projection.js');
   const pages: AnswerRow[][] = [];
   let before: string | undefined;
+  let cut = false;
   for (let p = 0; p < PAGES_MAX; p++) {
     // `live` keeps each row whole up to the live budget (16K, the answer's own cap) and pages by time;
     // `rich` keeps the lines Walnut took out of a reply (`hidden`): one with an opening line is never filed whole.
@@ -146,8 +152,9 @@ export async function rowsSince(sid: string, since: string): Promise<AnswerRow[]
     const first = rows[0].timestamp;
     if (first <= since || !page.truncated || first === before) break;
     before = first;
+    if (p === PAGES_MAX - 1) cut = true;
   }
-  return pages.flat();
+  return { rows: pages.flat(), cut };
 }
 
 const running = new Map<string, Promise<number>>();
@@ -200,7 +207,8 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
       for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt)) found.set(id, a);
     }
     for (const [id, a] of await letterAnswers(taskId, messages)) found.set(id, a);
-    for (const m of messages) if ((!m.answer || letterAnswerMissing(m)) && !found.has(m.id)) tries.set(m.id, (tries.get(m.id) ?? 0) + 1);
+    // One a read could not reach was not looked for: it gives up only on reads that held its row.
+    for (const m of messages) if ((!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m)) tries.set(m.id, (tries.get(m.id) ?? 0) + 1);
   }
   if (!found.size) return 0;
   // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.
@@ -237,6 +245,62 @@ export async function transcriptSource(sid: string, record?: { host?: string } |
   return { sid, ...(rec ? { host: normalizeHost(rec.host) || '__local__' } : {}) };
 }
 
+/**
+ * How far back a session's chat is read for these messages: from the oldest one still waiting,
+ * back by the span any other message's row could share with it (an answered one there still holds
+ * its row), and never before what a read of this chat could reach. null: nothing to read.
+ *
+ * 2026-12-07, the Mac: every turn end of a lead read its chat back from its OLDEST message of
+ * two weeks, answered ones included, eight pages of up to 16 MB of a 1.3 GB transcript, three
+ * reads at a time; a lead with six messages waiting since 13 days did that on every turn. A
+ * message older than what such a read reaches can never be answered by one.
+ */
+export function rowsFromFor(sid: string, messages: readonly ThreadMessage[], nowMs = Date.now()): string | null {
+  // A letter's note is answered in the letter (letterAnswers), never by a chat row: it holds its row only.
+  const waiting = messages.filter((m) => !m.answer && m.via !== 'letter' && !outOfReach(sid, m, nowMs));
+  if (!waiting.length) return null;
+  const oldest = (ms: readonly ThreadMessage[]) => ms.reduce((a, m) => (m.at < a ? m.at : a), ms[0].at);
+  // A row of a message filed up to ROW_BEFORE + ROW_AFTER before the oldest waiting one may sit
+  // where that one's row may; its own row may sit ROW_BEFORE before it.
+  const from = Date.parse(oldest(waiting)) - 2 * ROW_BEFORE_MS - ROW_AFTER_MS;
+  const all = Date.parse(oldest(messages)) - ROW_BEFORE_MS;
+  return new Date(Math.max(from, all)).toISOString();
+}
+
+/**
+ * The messages whose own row a read from `since` holds: an older one would take the next row of
+ * its words instead (his "yes" again an hour later), and so on down the chat. `cutAt`: the read's
+ * page limit stopped it at this row, and only a waiting message older than that is still matched.
+ */
+export function messagesReadFrom(messages: readonly ThreadMessage[], since: string, cutAt?: string): ThreadMessage[] {
+  const from = Date.parse(since);
+  const cut = cutAt === undefined ? from : Math.max(from, Date.parse(cutAt));
+  return messages.filter((m) => Date.parse(m.at) - ROW_BEFORE_MS >= (m.answer ? cut : from));
+}
+
+/** Its row may sit up to ROW_AFTER after its filing: only a message whose row cannot reach the floor is out of reach. */
+function outOfReach(sid: string, m: ThreadMessage, nowMs = Date.now()): boolean {
+  const reach = rowsReach.get(sid);
+  if (!reach || nowMs - reach.atMs >= REACH_KEEP_MS) return false;
+  return Date.parse(m.at) + ROW_AFTER_MS < Date.parse(reach.floor);
+}
+
+/** The oldest row a read of each session's chat reached when its page limit stopped it short of what it was asked. */
+const rowsReach = new Map<string, { floor: string; atMs: number }>();
+/** A reach is read again this often: a rewritten transcript, a read cut by its deadline. */
+const REACH_KEEP_MS = 60 * 60_000;
+const REACH_SESSIONS_MAX = 200;
+export function noteRowsReach(sid: string, since: string, rows: readonly AnswerRow[], nowMs = Date.now()): void {
+  const first = rows[0]?.timestamp;
+  if (!first || first <= since) return;
+  // Kept from the first such read: the whole span is read again once the hour is out.
+  const kept = rowsReach.get(sid);
+  rowsReach.delete(sid);
+  rowsReach.set(sid, { floor: first, atMs: kept && nowMs - kept.atMs < REACH_KEEP_MS ? kept.atMs : nowMs });
+  if (rowsReach.size > REACH_SESSIONS_MAX) rowsReach.delete(rowsReach.keys().next().value!);
+}
+export function _resetRowsReachForTesting(): void { rowsReach.clear(); }
+
 /** The answers one session's chat holds for these messages. */
 async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null): Promise<Map<string, ThreadAnswer>> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
@@ -247,12 +311,14 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   const idleBefore = before?.process_status !== 'running';
   // The answers are this transcript's words (transcriptSource).
   const source = await transcriptSource(sid, before);
-  const earliest = messages.reduce((a, m) => (m.at < a ? m.at : a), messages[0].at);
-  const rows = await rowsSince(sid, new Date(Date.parse(earliest) - ROW_BEFORE_MS).toISOString());
+  const since = rowsFromFor(sid, messages);
+  if (since === null) return new Map();
+  const { rows, cut } = await rowsSinceRead(sid, since);
+  if (cut) noteRowsReach(sid, since, rows);
   if (!rows.length) return new Map();
   const idle = idleBefore && !(await runs());
   const wholeUntil = idle ? startedAt : endedAt;
-  return answersFromRows(messages, rows, { wholeUntil, source });
+  return answersFromRows(messagesReadFrom(messages, since, cut ? rows[0].timestamp : undefined), rows, { wholeUntil, source });
 }
 
 /** How long after the start the settled sweep runs: off the boot's busiest seconds. */

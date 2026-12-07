@@ -76,6 +76,8 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-answered-check.ts > readByNode': 'the node read his question when it wrote anything under it, holding words included',
   'src/core/org/thread-answers.ts > pendingBySession': 'which messages still wait for the chat\'s whole reply to be read: a holding part is a part, which the whole reply never replaces',
   'src/core/org/thread-answers.ts > resolveOnce': 'the same: the chat\'s whole reply is read only for messages with no answer',
+  'src/core/org/thread-answers.ts > rowsFromFor': 'how far back the chat is read: only for messages with no answer, as resolveOnce reads them; a holding part is never replaced by the whole reply',
+  'src/core/org/thread-answers.ts > messagesReadFrom': 'which messages are matched to rows: one with any answer only holds its own row there, holding words included',
   'src/core/org/thread-capture.ts > threadsTidyOf': 'he reacted to what the node said: holding words are words he could react to',
   'src/core/org/thread-ended.ts > answerUnread': 'an answer he has not read keeps a card open: unread holding words keep it too (the conservative side)',
   'src/core/org/thread-join-check.ts > nodeWord': 'the node\'s newest words on a thread, for the join check\'s reading',
