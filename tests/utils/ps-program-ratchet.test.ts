@@ -3,7 +3,7 @@
  * absolute path, nor a bare `ps` with a PATH pinned to the system folders. Under the leader-switch rehearsal's sandbox on a Mac,
  * macOS refuses every such exec (`deny(1) forbidden-exec-sugid`: Mac run 312589, five of them, from /bin/ps), and a caller that
  * swallows the error reads an empty process table. `ps` goes through src/utils/ps-program.ts (psProgram: the rehearsal points it
- * at its root's plain copy; psProgramOr('ps') where a caller pins a PATH and runs a bare ps, which it keeps unset) or by its bare
+ * at its root's ps, the ps broker's client; psProgramOr('ps') where a caller pins a PATH and runs a bare ps, which it keeps unset) or by its bare
  * name on the caller's own PATH, which the rehearsal starts with the root's bin.
  */
 import { describe, expect, it } from 'vitest'
@@ -21,6 +21,9 @@ const ALLOWED: Record<string, string[]> = {
   'src/utils/ps-program.ts': ['/bin/ps'],
   // The profile's own list of programs it denies (never run).
   'scripts/leader-switch/mac-sandbox.ts': ['/usr/bin/crontab', '/usr/bin/sudo'],
+  // The ps broker of the Mac rehearsal runs the real /bin/ps OUTSIDE the sandbox (a host_exec job of its own, the sheet's S4b),
+  // for the sandboxed side's ps client (mac-ps-broker.ts): the one program that execs it, never from under the sandbox.
+  'scripts/leader-switch/real/mac/ps-broker.ts': ['/bin/ps'],
   // `sudo -n pmset`: the rehearsal's profile denies sudo (mac-sandbox.ts DENIED_PROGRAMS); a keep-awake that cannot run is its answer.
   'src/core/keep-awake.ts': ['/usr/bin/sudo'],
 }
