@@ -577,7 +577,8 @@ for (const size of SIZES) {
       const line = page.getByTestId('cal-empty-day')
       if (chips === 0) {
         await expect(line).toBeVisible()
-        await expect(line).toHaveText(/^Nothing scheduled (today|on [A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2})$/)
+        // The day is written the way every screen writes one (dayDate): a word for today and tomorrow, else "Dec 9".
+        await expect(line).toHaveText(/^Nothing scheduled (today|tomorrow|on [A-Z][a-z]{2} \d{1,2}(, \d{4})?)$/)
         found = true
       } else {
         await expect(line).toHaveCount(0)

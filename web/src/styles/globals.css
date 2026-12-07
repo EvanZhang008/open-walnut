@@ -24057,48 +24057,15 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   text-overflow: ellipsis;
 }
 
-.cal-today-btn,
-.cal-nav-btns button,
-.cal-rail-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--card-bg);
-  color: var(--fg);
-  font-size: var(--font-size-md);
-  cursor: pointer;
-}
-
+/* Today, the two arrows, the task list key and Calendars are keys of the button family (.btn in
+   CalendarToolbar.tsx): nothing here draws them. */
 .cal-nav-btns {
   display: inline-flex;
   gap: 4px;
 }
 
-.cal-nav-btns button,
-.cal-rail-toggle {
-  width: 28px;
-  padding: 0;
-}
-
-.cal-nav-btns svg,
-.cal-rail-toggle svg {
-  width: 14px;
-  height: 14px;
-}
-
 .cal-rail-toggle.active {
   color: var(--accent);
-  border-color: var(--accent);
-}
-
-.cal-today-btn:hover,
-.cal-nav-btns button:hover,
-.cal-rail-toggle:hover {
-  background: var(--bg-secondary);
 }
 
 /* --- permission banner ----------------------------------------------------- */
@@ -25314,24 +25281,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   align-items: center;
   gap: 8px;
   margin-left: auto;
-}
-
-.cal-cals-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--card-bg);
-  color: var(--fg);
-  font-size: var(--font-size-md);
-  cursor: pointer;
-}
-
-.cal-cals-btn:hover {
-  background: var(--bg-hover);
 }
 
 .cal-cals-popover {

@@ -106,7 +106,8 @@ export const CalendarToolbar = memo(function CalendarToolbar({
     <div ref={barRef} className="cal-toolbar" data-fit-header="">
       <div ref={leftRef} className="cal-toolbar-left">
         <button
-          className={`cal-rail-toggle${railOpen ? ' active' : ''}`}
+          type="button"
+          className={`btn btn-icon cal-rail-toggle${railOpen ? ' active' : ''}`}
           onClick={onToggleRail}
           title={railOpen ? 'Hide task list' : 'Show task list'}
           aria-label={railOpen ? 'Hide task list' : 'Show task list'}
@@ -118,14 +119,14 @@ export const CalendarToolbar = memo(function CalendarToolbar({
             <line x1="14" y1="17" x2="21" y2="17" />
           </svg>
         </button>
-        <button className="cal-today-btn" onClick={() => onAnchorChange(formatDateOnly(new Date()))}>
+        <button type="button" className="btn btn-sm cal-today-btn" onClick={() => onAnchorChange(formatDateOnly(new Date()))}>
           Today
         </button>
         <div className="cal-nav-btns">
-          <button onClick={() => step(-1)} aria-label="Previous" title="Previous">
+          <button type="button" className="btn btn-icon" onClick={() => step(-1)} aria-label="Previous" title="Previous">
             {ICON_CHEVRON_LEFT}
           </button>
-          <button onClick={() => step(1)} aria-label="Next" title="Next">
+          <button type="button" className="btn btn-icon" onClick={() => step(1)} aria-label="Next" title="Next">
             {ICON_CHEVRON_RIGHT}
           </button>
         </div>
@@ -136,7 +137,8 @@ export const CalendarToolbar = memo(function CalendarToolbar({
         {view !== 'month' && <CalendarGridControls />}
         {onOpenCalendars && (
           <button
-            className="cal-cals-btn"
+            type="button"
+            className="btn btn-sm cal-cals-btn"
             onClick={(e) => onOpenCalendars(e.currentTarget)}
             title="Choose which calendars to show"
             aria-label="Calendars"
