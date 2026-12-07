@@ -1068,7 +1068,11 @@ describe('ci.yml', () => {
   })
 
   it('the browser suite runs in legs and reports through the tested summary script', () => {
-    expect(doc.jobs.browser!.strategy!.matrix.shard).toEqual(Array.from({ length: 24 }, (_, i) => i + 1))
+    // As many legs as the split check deals: the two never drift apart (2026-12-07: the legs went
+    // from 24 to 26 and this line still named 24).
+    const legs = Number(/browser-legs\.mjs check "\$RUNNER_TEMP\/browser-list\.json" (\d+)/.exec(text)?.[1])
+    expect(legs).toBeGreaterThanOrEqual(26)
+    expect(doc.jobs.browser!.strategy!.matrix.shard).toEqual(Array.from({ length: legs }, (_, i) => i + 1))
     // `bun x` starts the runner on the job's Node (playwright's own shebang); its servers run on bun.
     // Both projects run: specs that swap the host fixture go one at a time in their own. Each leg
     // runs the files scripts/browser-legs.mjs deals it (tests/scripts/browser-legs.test.ts).
