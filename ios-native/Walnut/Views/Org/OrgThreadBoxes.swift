@@ -96,23 +96,32 @@ enum OrgThreadBoxes {
         return m.at
     }
 
-    /// The node's newest reply: an answer filed under a message, or its summary (server replyStanding `repliedAt`).
-    static func repliedAt(_ t: OrgThread) -> String {
-        let answered = t.messages.reduce("") { last, m in (m.answer.map { $0.at > last ? $0.at : last }) ?? last }
-        let words = (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !words.isEmpty, let s = t.replyAt, t.reply_by != "human", s > answered { return s }
-        return answered
+    /// When he sent his newest message that has an answer of its own (holding words are none), "" when
+    /// none: a message of his sent after it with no answer still waits for its own. By his messages' own
+    /// times, never their place in the thread (one filed later with a past time) nor an answer's time (a
+    /// question queued while the turn ran was sent before that turn's answer to the one before it).
+    /// Server thread-answer-facts.ts answeredUpTo. Pure.
+    static func answeredUpTo(_ t: OrgThread) -> String {
+        t.messages.reduce("") { up, m in m.answer != nil && !OrgThreadEntries.heldOpen(t, m) && m.at > up ? m.at : up }
     }
 
-    /// His messages still asking the node for an answer: on holding words, or after the node's newest
-    /// reply with none yet, of which one asks an answer (not a plain "ok, thanks", not a letter's).
+    /// When the node's summary was written, as a reply: its words, its time, by the node, not him; ""
+    /// when none (server replyStanding `summaryRepliedAt`). Pure.
+    static func summaryRepliedAt(_ t: OrgThread) -> String {
+        let words = (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, let s = t.replyAt, t.reply_by != "human" else { return "" }
+        return s
+    }
+
+    /// His messages still asking the node for an answer: on holding words, or with none yet, sent after
+    /// his newest answered one and reaching the thread after the node's summary, of which one asks an
+    /// answer (not a plain "ok, thanks", not a letter's). Server thread-view.ts cardView `asks`. Pure.
     static func asks(_ t: OrgThread, exchanges xs: [OrgThreadModel.Exchange]) -> [OrgThreadModel.Exchange] {
-        let lastSaid = xs.lastIndex { ($0.answer != nil && !OrgThreadEntries.isInterim($0)) || $0.opener != nil } ?? -1
-        let replied = repliedAt(t)
-        let after = xs.indices.filter { i in
-            i > lastSaid && xs[i].answer == nil && xs[i].opener == nil && xs[i].messages.contains { reachedAt($0) > replied }
-        }.map { xs[$0].id }
-        let waiting = xs.filter { OrgThreadEntries.heldOpen(t, $0) || after.contains($0.id) }
+        let upTo = answeredUpTo(t), since = summaryRepliedAt(t)
+        let waiting = xs.filter { x in
+            OrgThreadEntries.heldOpen(t, x)
+                || (x.answer == nil && x.opener == nil && x.messages.contains { $0.at > upTo && reachedAt($0) > since })
+        }
         return waiting.filter { $0.answer != nil || $0.messages.contains(where: asksAnswer) }
     }
 

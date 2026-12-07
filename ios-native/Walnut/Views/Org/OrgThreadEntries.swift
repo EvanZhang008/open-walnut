@@ -277,7 +277,7 @@ enum OrgThreadEntries {
         // He acknowledged this description on its own (its box): read while it is still the one of that time.
         if t.entriesRead?.description == summary { return false }
         let reaction = reactionAt(t)
-        let reacted = readAfter(at: summary, text: t.reply, hisAt: reaction) ? reaction : ""
+        let reacted = readAfter(at: summary, text: summaryReadText(t), hisAt: reaction) ? reaction : ""
         var read = reacted
         if t.known?.by == "human", let at = t.known?.at, !at.isEmpty, at > reacted { read = at }
         return summary > read && (t.replyAt != nil || (t.known == nil && t.reactedAt == nil)) && !lineWordsSinceAck(t)
@@ -423,17 +423,28 @@ enum OrgThreadEntries {
 
     /// What the card's own Acknowledge sends (web OrgThreads.tsx ackPatch): with a question of his on
     /// holding words, the answers drawn (so the card stays, the question owed), or no key when none is
-    /// his message's; else every entry drawn when there are several ("Acknowledge all · N"), or the
-    /// card's close. `body`: the card's entries with threads_reply_is_card in force, nil with it off
-    /// (the close, as before).
-    static func cardAck(_ body: Body?) -> CardAck? {
+    /// his message's; with a question of his that has no answer yet (`owes`, owesHim), every entry
+    /// drawn, or no key when none is drawn (the server keeps the card and refuses a close with nothing
+    /// to read); else every entry drawn when there are several ("Acknowledge all · N"), or the card's
+    /// close. `body`: the card's entries with threads_reply_is_card in force, nil with it off (the
+    /// close, as before).
+    static func cardAck(_ body: Body?, owes: Bool = false) -> CardAck? {
         let entries = body?.entries ?? []
         if !(body?.holding ?? []).isEmpty {
             guard entries.contains(where: { $0.ackId != nil }) else { return nil }
             return CardAck(edit: .ackAnswers(entries.map(seen)), count: entries.count)
         }
+        if owes { return entries.isEmpty ? nil : CardAck(edit: .ackAnswers(entries.map(seen)), count: entries.count) }
         if entries.count > 1 { return CardAck(edit: .ackAnswers(entries.map(seen)), count: entries.count) }
         return CardAck(edit: .acknowledge, count: entries.count)
+    }
+
+    /// The card still owes him an answer: a question of his on holding words, or with none yet, as the
+    /// card draws its messages (server owesHim of cardView). Pure.
+    static func owesHim(_ t: OrgThread, now: Date) -> Bool {
+        var shown = t
+        shown.messages = cardMessages(t, now: now)
+        return !OrgThreadBoxes.asks(shown, exchanges: exchanges(shown)).isEmpty
     }
 
     /// The thread the moment he reads one answer, before the server answers: that message reads as
@@ -471,17 +482,15 @@ enum OrgThreadEntries {
         left.entries.removeAll { e in e.kind != .exchange && nodeSeen.contains { $0.id == e.kind.rawValue && $0.at == e.at } }
         let nothingToRead = left.entries.isEmpty && !left.holding.contains(where: unreadReplyOf)
         // A press never closes a card that still waits on a message of his with no answer (server M4).
-        var shownNow = t
-        shownNow.messages = cardMessages(t, now: WalnutTask.parseISO(now) ?? Date())
-        let owesHim = OrgThreadBoxes.asks(shownNow, exchanges: exchanges(shownNow)).contains { $0.answer == nil }
+        let owesHim = owesHim(t, now: WalnutTask.parseISO(now) ?? Date())
         if t.state == "answered", t.closed == nil, left.isEmpty, !owesHim {
             t.closed = .init(how: "acked", at: now, by: "human")
             t.updatedAt = now
             t.shown = false
             t.counted = false
-        } else if t.state == "answered", t.closed == nil, nothingToRead, !left.holding.isEmpty {
-            // Only a question on holding words left: it stays open, the node owes him, back to working
-            // in the same write (server ackLeavesOwed).
+        } else if t.state == "answered", t.closed == nil, nothingToRead, owesHim {
+            // Nothing left to read but a question of his the node owes (on holding words, or with no
+            // answer at all): it stays open, back to working in the same write (server ackLeavesOwed).
             t.state = "working"
             t.updatedAt = now
             t.shown = false

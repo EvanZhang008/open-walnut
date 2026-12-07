@@ -214,6 +214,11 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var replyWhole: String? = nil
     var replyEarlier: String? = nil
     var replyKey: String? = nil
+    /// The digest (`replyKeyOf`) of the stored `reply` whose earlier note a merge wrote from words he had
+    /// already read, or from progress: his reaction then reads the summary by the words above the note
+    /// alone (server thread-view.ts summaryReadText). A later write of the summary leaves it stale by
+    /// itself. Additive; absent on every card a merge did not write.
+    var seenNote: String? = nil
     /// When a session's own title was taken (later titles from a session are not written).
     var titleTaken: String? = nil
     /// The node's own entries he read on their own (a boxed card's box, threads_card_boxes): each

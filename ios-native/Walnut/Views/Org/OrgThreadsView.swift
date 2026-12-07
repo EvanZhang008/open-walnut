@@ -1065,6 +1065,11 @@ struct OrgThreadCard: View {
         let b = OrgThreadEntries.body(t, shared: shared, now: now)
         return b.isEmpty ? nil : b
     }
+    /// With it on and the card open: a question of his still waits for its answer (the card's own
+    /// Acknowledge then reads what it draws and keeps the card, as the server does).
+    private var owesHim: Bool {
+        replyIsCard && !closed && !known && t.askedIn == nil && OrgThreadEntries.owesHim(t, now: now)
+    }
     /// A stack of boxes, one per follow-up of his (experiment threads_card_boxes, with the reply as the card).
     private var boxed: Bool { replyIsCard && OrgThreadBoxes.inForce(ServerClientSettings.shared.isOn) }
     /// With it on: the card's boxes; nil when the card draws none (acknowledged, asked in a task, nothing to draw).
@@ -1570,7 +1575,7 @@ struct OrgThreadCard: View {
                     .accessibilityIdentifier("org.thread.reopen")
             }
         } else if !known && !waitsOnHim && OrgThreadTriage.showsAcknowledge(t) && boxes?.hasAck != true,
-                  let cardAck = OrgThreadEntries.cardAck(entries) {
+                  let cardAck = OrgThreadEntries.cardAck(entries, owes: owesHim) {
             // Acknowledged already: the AI places it (server thread-known.ts), no second button; a card on
             // its way has Follow up alone. Several answers read at once ("Acknowledge all · N"), a held
             // question keeps the card open; a done thread's key is the quiet one (web OrgThreads.tsx); boxed, one plain key.

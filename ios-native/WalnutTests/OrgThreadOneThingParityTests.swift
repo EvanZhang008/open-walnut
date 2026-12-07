@@ -11,6 +11,9 @@ final class OrgThreadOneThingParityTests: XCTestCase {
     private struct Entry: Decodable, Equatable { let kind: String; let key: String; var ackId: String? = nil }
     private struct Drawn: Decodable, Equatable { let reply: String?; let replyEarlier: String? }
     private struct BoxCount: Decodable, Equatable { let open: Int; let earlierNew: Int }
+    private struct Seen: Decodable { let id: String; let at: String }
+    /// His Acknowledge of what the card draws: the card closes, or stays and goes to `state`.
+    private struct Press: Decodable { let seen: [Seen]; let now: String; let closes: Bool; let state: String }
     private struct Expected: Decodable {
         let reply_of: String?
         let summaryUnread: Bool
@@ -21,6 +24,9 @@ final class OrgThreadOneThingParityTests: XCTestCase {
         let drawn: Drawn
         /// The boxed card: its open boxes (the decision box not counted) and the entries behind Earlier he has not read.
         let boxes: BoxCount
+        /// His messages still waiting for an answer, by their own times (server answeredUpTo), where a case gives them.
+        var asks: [String]? = nil
+        var press: Press? = nil
     }
     private struct Case: Decodable { let name: String; let thread: OrgThread; let expected: Expected }
     private struct File: Decodable { let now: String; let cases: [Case] }
@@ -33,7 +39,8 @@ final class OrgThreadOneThingParityTests: XCTestCase {
 
     func testTheSharedCases() throws {
         let f = try file()
-        XCTAssertGreaterThanOrEqual(f.cases.count, 15)
+        XCTAssertGreaterThanOrEqual(f.cases.count, 22)
+        XCTAssertGreaterThanOrEqual(f.cases.filter { $0.expected.press != nil }.count, 7)
         let now = try XCTUnwrap(WalnutTask.parseISO(f.now))
         for c in f.cases {
             let t = c.thread
@@ -53,6 +60,23 @@ final class OrgThreadOneThingParityTests: XCTestCase {
             let b = OrgThreadBoxes.of(t, shared: [], decision: false, now: now)
             XCTAssertEqual(BoxCount(open: b.open.count, earlierNew: b.earlierNew), e.boxes, "\(c.name): boxes")
             XCTAssertEqual(b.open.filter { $0.history && $0.ack == nil }.map(\.key), [], "\(c.name): a replaced summary is never a box with nothing to acknowledge")
+            if let asks = e.asks {
+                var shown = t
+                shown.messages = OrgThreadEntries.cardMessages(t, now: now)
+                XCTAssertEqual(OrgThreadBoxes.asks(shown, exchanges: OrgThreadEntries.exchanges(shown)).flatMap { $0.messages.map(\.id) }, asks, "\(c.name): asks")
+            }
+            if let p = e.press {
+                let after = OrgThreadEntries.afterAckAnswers(t, seen: p.seen.map { OrgThreadAckSeen(id: $0.id, at: $0.at) }, now: p.now)
+                XCTAssertEqual(after.closed != nil, p.closes, "\(c.name): the press closes the card")
+                XCTAssertEqual(after.state, p.state, "\(c.name): the card's state after the press")
+                // The card's own Acknowledge as the app sends it, through the app's prediction.
+                let pressNow = try XCTUnwrap(WalnutTask.parseISO(p.now))
+                let body = OrgThreadEntries.body(t, shared: [], now: pressNow)
+                let ack = try XCTUnwrap(OrgThreadEntries.cardAck(body.isEmpty ? nil : body, owes: OrgThreadEntries.owesHim(t, now: pressNow)), "\(c.name): no Acknowledge on the card")
+                let drawn = OrgThreadModel.optimistic(t, .edit(ack.edit), now: pressNow)
+                XCTAssertEqual(drawn.closed != nil, p.closes, "\(c.name): the card's Acknowledge closes the card")
+                XCTAssertEqual(drawn.state, p.state, "\(c.name): the card's state after its Acknowledge")
+            }
         }
     }
 

@@ -965,6 +965,623 @@
      "earlierNew": 0
     }
    }
+  },
+  {
+   "name": "owed: a question he sent after the answer was filed waits; his Acknowledge of the answer keeps the card, back to working",
+   "thread": {
+    "id": "th-00000000d0a",
+    "title": "Fence posts",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:06:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000da01",
+      "at": "2026-12-05T20:00:00.000Z",
+      "text": "Which wood for the fence posts?",
+      "via": "chat",
+      "answer": {
+       "text": "Cedar: it lasts twenty years in wet ground and needs no paint.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-00000da02",
+      "at": "2026-12-05T20:05:00.000Z",
+      "text": "And how far apart?",
+      "via": "chat",
+      "readsNothing": true
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000da01",
+      "ackId": "tm-00000da01"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     false,
+     false
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 2,
+     "earlierNew": 0
+    },
+    "asks": [
+     "tm-00000da02"
+    ],
+    "press": {
+     "seen": [
+      {
+       "id": "tm-00000da01",
+       "at": "2026-12-05T20:02:00.000Z"
+      }
+     ],
+     "now": "2026-12-05T20:10:00.000Z",
+     "closes": false,
+     "state": "working"
+    }
+   }
+  },
+  {
+   "name": "owed: a question he sent while the turn ran (queued, before the answer to the first was filed) waits; the press keeps the card",
+   "thread": {
+    "id": "th-00000000d0b",
+    "title": "Fence posts",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:06:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000db01",
+      "at": "2026-12-05T20:00:00.000Z",
+      "text": "Which wood for the fence posts?",
+      "via": "chat",
+      "answer": {
+       "text": "Cedar: it lasts twenty years in wet ground and needs no paint.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-00000db02",
+      "at": "2026-12-05T20:01:00.000Z",
+      "text": "And how far apart?",
+      "via": "chat",
+      "readsNothing": true
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000db01",
+      "ackId": "tm-00000db01"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     false,
+     false
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 2,
+     "earlierNew": 0
+    },
+    "asks": [
+     "tm-00000db02"
+    ],
+    "press": {
+     "seen": [
+      {
+       "id": "tm-00000db01",
+       "at": "2026-12-05T20:02:00.000Z"
+      }
+     ],
+     "now": "2026-12-05T20:10:00.000Z",
+     "closes": false,
+     "state": "working"
+    }
+   }
+  },
+  {
+   "name": "owed: two queued questions both wait; one press keeps the card",
+   "thread": {
+    "id": "th-00000000d0c",
+    "title": "Fence posts",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:06:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000dc01",
+      "at": "2026-12-05T20:00:00.000Z",
+      "text": "Which wood for the fence posts?",
+      "via": "chat",
+      "answer": {
+       "text": "Cedar: it lasts twenty years in wet ground and needs no paint.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-00000dc02",
+      "at": "2026-12-05T20:01:00.000Z",
+      "text": "And how far apart?",
+      "via": "chat",
+      "readsNothing": true
+     },
+     {
+      "id": "tm-00000dc03",
+      "at": "2026-12-05T20:01:30.000Z",
+      "text": "And how deep in the ground?",
+      "via": "chat",
+      "readsNothing": true
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000dc01",
+      "ackId": "tm-00000dc01"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false,
+     false
+    ],
+    "known": [
+     false,
+     false
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 2,
+     "earlierNew": 0
+    },
+    "asks": [
+     "tm-00000dc02",
+     "tm-00000dc03"
+    ],
+    "press": {
+     "seen": [
+      {
+       "id": "tm-00000dc01",
+       "at": "2026-12-05T20:02:00.000Z"
+      }
+     ],
+     "now": "2026-12-05T20:10:00.000Z",
+     "closes": false,
+     "state": "working"
+    }
+   }
+  },
+  {
+   "name": "owed: a queued plain remark asks nothing; the press closes the card",
+   "thread": {
+    "id": "th-00000000d0d",
+    "title": "Fence posts",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:06:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000dd01",
+      "at": "2026-12-05T20:00:00.000Z",
+      "text": "Which wood for the fence posts?",
+      "via": "chat",
+      "answer": {
+       "text": "Cedar: it lasts twenty years in wet ground and needs no paint.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-00000dd02",
+      "at": "2026-12-05T20:01:00.000Z",
+      "text": "thanks",
+      "via": "chat",
+      "readsNothing": true
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000dd01",
+      "ackId": "tm-00000dd01"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     false,
+     false
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
+    },
+    "asks": [],
+    "press": {
+     "seen": [
+      {
+       "id": "tm-00000dd01",
+       "at": "2026-12-05T20:02:00.000Z"
+      }
+     ],
+     "now": "2026-12-05T20:10:00.000Z",
+     "closes": true,
+     "state": "answered"
+    }
+   }
+  },
+  {
+   "name": "owed: a summary the node wrote after his queued question answers it; the press closes the card",
+   "thread": {
+    "id": "th-00000000d0e",
+    "title": "Fence posts",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:06:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000de01",
+      "at": "2026-12-05T20:00:00.000Z",
+      "text": "Which wood for the fence posts?",
+      "via": "chat",
+      "answer": {
+       "text": "Cedar: it lasts twenty years in wet ground and needs no paint.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-00000de02",
+      "at": "2026-12-05T20:01:00.000Z",
+      "text": "And how far apart?",
+      "via": "chat",
+      "readsNothing": true
+     }
+    ],
+    "reply": "Cedar posts, untreated, two metres apart.",
+    "replyAt": "2026-12-05T20:03:00.000Z",
+    "replyIs": "reply"
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000de01",
+      "ackId": "tm-00000de01"
+     },
+     {
+      "kind": "description",
+      "key": "description"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     false,
+     false
+    ],
+    "drawn": {
+     "reply": "Cedar posts, untreated, two metres apart.",
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 2,
+     "earlierNew": 0
+    },
+    "asks": [],
+    "press": {
+     "seen": [
+      {
+       "id": "tm-00000de01",
+       "at": "2026-12-05T20:02:00.000Z"
+      },
+      {
+       "id": "description",
+       "at": "2026-12-05T20:03:00.000Z"
+      }
+     ],
+     "now": "2026-12-05T20:10:00.000Z",
+     "closes": true,
+     "state": "answered"
+    }
+   }
+  },
+  {
+   "name": "owed: a message filed later with a past time, after the answered one in the store, is history; the press closes the card",
+   "thread": {
+    "id": "th-00000000d0f",
+    "title": "Fence posts",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:06:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000df01",
+      "at": "2026-12-05T20:00:00.000Z",
+      "text": "Which wood for the fence posts?",
+      "via": "chat",
+      "answer": {
+       "text": "Cedar: it lasts twenty years in wet ground and needs no paint.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-00000df03",
+      "at": "2026-12-05T19:55:00.000Z",
+      "text": "Should the gate swing in?",
+      "via": "chat",
+      "readsNothing": true
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000df01",
+      "ackId": "tm-00000df01"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     false,
+     false
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
+    },
+    "asks": [],
+    "press": {
+     "seen": [
+      {
+       "id": "tm-00000df01",
+       "at": "2026-12-05T20:02:00.000Z"
+      }
+     ],
+     "now": "2026-12-05T20:10:00.000Z",
+     "closes": true,
+     "state": "answered"
+    }
+   }
+  },
+  {
+   "name": "owed: an older message of his never answered, before the answered one, is history; the press closes the card",
+   "thread": {
+    "id": "th-00000000d0g",
+    "title": "Fence posts",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:06:00.000Z",
+    "messages": [
+     {
+      "id": "tm-00000dg00",
+      "at": "2026-12-05T19:59:00.000Z",
+      "text": "Is the old fence coming down?",
+      "via": "chat",
+      "readsNothing": true
+     },
+     {
+      "id": "tm-00000dg01",
+      "at": "2026-12-05T20:00:00.000Z",
+      "text": "Which wood for the fence posts?",
+      "via": "chat",
+      "answer": {
+       "text": "Cedar: it lasts twenty years in wet ground and needs no paint.",
+       "at": "2026-12-05T20:02:00.000Z",
+       "part": true
+      }
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-00000dg01",
+      "ackId": "tm-00000dg01"
+     }
+    ],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     false,
+     false
+    ],
+    "drawn": {
+     "reply": null,
+     "replyEarlier": null
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 0
+    },
+    "asks": [],
+    "press": {
+     "seen": [
+      {
+       "id": "tm-00000dg01",
+       "at": "2026-12-05T20:02:00.000Z"
+      }
+     ],
+     "now": "2026-12-05T20:10:00.000Z",
+     "closes": true,
+     "state": "answered"
+    }
+   }
+  },
+  {
+   "name": "merge keep: a note a merge wrote from words he had read (seenNote names this reply) is not counted in the reading time: 8 s covers the 130-character summary, read",
+   "thread": {
+    "id": "th-00000000d0h",
+    "title": "Soil test",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:01:00.000Z",
+    "opener": {
+     "text": "The soil kit was sent off.",
+     "at": "2026-12-05T20:00:00.000Z",
+     "from": "task"
+    },
+    "reply": "The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting, about two cups per square metre.\n\n**Earlier on this card:** Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil k",
+    "replyAt": "2026-12-05T20:10:00.000Z",
+    "reactedAt": "2026-12-05T20:10:08.000Z",
+    "messages": [
+     {
+      "id": "tm-00000dh01",
+      "at": "2026-12-05T20:10:08.000Z",
+      "text": "thanks",
+      "via": "chat"
+     }
+    ],
+    "seenNote": "4d23e3bb"
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true,
+     false
+    ],
+    "drawn": {
+     "reply": "The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting, about two cups per square metre.",
+     "replyEarlier": "Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil k"
+    },
+    "boxes": {
+     "open": 0,
+     "earlierNew": 0
+    }
+   }
+  },
+  {
+   "name": "merge keep: the same card with a stale mark (a later write of the summary): the whole text is measured, 8 s does not cover it, unread",
+   "thread": {
+    "id": "th-00000000d0i",
+    "title": "Soil test",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:00:00.000Z",
+    "updatedAt": "2026-12-05T20:01:00.000Z",
+    "opener": {
+     "text": "The soil kit was sent off.",
+     "at": "2026-12-05T20:00:00.000Z",
+     "from": "task"
+    },
+    "reply": "The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting, about two cups per square metre.\n\n**Earlier on this card:** Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil k",
+    "replyAt": "2026-12-05T20:10:00.000Z",
+    "reactedAt": "2026-12-05T20:10:08.000Z",
+    "messages": [
+     {
+      "id": "tm-00000di01",
+      "at": "2026-12-05T20:10:08.000Z",
+      "text": "thanks",
+      "via": "chat"
+     }
+    ],
+    "seenNote": "d75e729e"
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "description",
+      "key": "description"
+     }
+    ],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true,
+     false
+    ],
+    "drawn": {
+     "reply": "The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting, about two cups per square metre.",
+     "replyEarlier": "Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil kit was sent off and the lab said the result comes in a week. Older progress: the soil k"
+    },
+    "boxes": {
+     "open": 1,
+     "earlierNew": 1
+    }
+   }
   }
  ]
 }

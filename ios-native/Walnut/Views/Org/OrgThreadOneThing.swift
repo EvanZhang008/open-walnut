@@ -117,6 +117,14 @@ extension OrgThreadEntries {
         return writers ? split : ((t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines), nil)
     }
 
+    /// The words his reaction must have had time to read for the summary to read as read: the summary
+    /// above the note when a merge marked the note as one he had read (`seenNote` names this very
+    /// `reply`), else the whole `reply`, note included (server summaryReadText). Pure.
+    static func summaryReadText(_ t: OrgThread) -> String {
+        if let mark = t.seenNote, !mark.isEmpty, mark == replyKeyOf(t.reply) { return carriedNote(t).head }
+        return t.reply ?? ""
+    }
+
     /// The earlier note that goes with the summary: the one kept beside it, else the one in its end
     /// (server carriedNoteText). It has no read state of its own: it is read when the summary is. Pure.
     static func carriedNoteText(_ t: OrgThread) -> String? {
