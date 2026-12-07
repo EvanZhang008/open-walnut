@@ -23,7 +23,7 @@
  * broken code.
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { goToSessionFolder } from './todo-panel-helpers'
+import { goToSessionFolder, isolateUiPrefs } from './todo-panel-helpers'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -71,13 +71,13 @@ async function bodyDragState(page: Page) {
 }
 
 test.beforeEach(async ({ page, baseURL }) => {
-  // Pin the Files tree EXPANDED before first render: the collapse pref key
-  // syncs to the SHARED fixture server (ui-prefs), so a parallel run of
-  // file-explorer-tree-collapse.spec.ts would otherwise boot this page with
-  // no tree at all. A locally-written value wins the boot merge.
-  await page.addInitScript(() => {
-    try { localStorage.setItem('open-walnut-file-explorer-tree-collapsed', '0') } catch { /* off */ }
-  })
+  // Every width these tests drag is a ui-pref that syncs to the ONE fixture server all
+  // specs share. Off that server, each test starts from the default widths and leaves
+  // nothing behind. CI runs 47730415796, 47753775895, 47823519915: on a slow runner the
+  // first test's released tree width (320) reached the server, the next test (and its
+  // retry) booted with the tree at its 45% cap, and its drag could not widen it.
+  // The Files tree collapse pref is one of them too: the tree boots expanded.
+  await isolateUiPrefs(page)
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('networkidle')
