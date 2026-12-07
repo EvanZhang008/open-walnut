@@ -98,12 +98,19 @@ async function pageGet(page: Page, url: string): Promise<{ status: number; heade
 /** The next GET whose path starts with `prefix`, as the console makes it. */
 const nextGet = (page: Page, prefix: string) => page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.startsWith(prefix), { timeout: 30_000 })
 const offlineOf = (r: Response) => Number(r.headers()['x-walnut-offline'] ?? NaN)
-/** A response kept for later, its body read at once (Chromium drops a body it held a while). */
-interface KeptRead { response: Response; json(): Promise<unknown> }
+/**
+ * A response kept for later, its body read at once (Chromium drops a body it held a while). `body`
+ * is 'gone' when Chromium had no body to give even then: an answer to the page a reload replaced
+ * (2026-12-07, Nightly extra tests 47908994563: "response.text: ... No resource with given
+ * identifier found" at the read itself).
+ */
+interface KeptRead { response: Response; body: 'reading' | 'settled' | 'gone'; json(): Promise<unknown> }
 function keptRead(response: Response): KeptRead {
   const text = response.text()
-  text.catch(() => { /* read by json(), which rethrows */ })
-  return { response, json: async () => JSON.parse(await text) as unknown }
+  const kept: KeptRead = { response, body: 'reading', json: async () => JSON.parse(await text) as unknown }
+  // Settled with any other failure too: json() then throws it, where the spec reads it.
+  text.then(() => { kept.body = 'settled' }, (err: unknown) => { kept.body = BODY_GONE.test(String((err as Error)?.message ?? err)) ? 'gone' : 'settled' })
+  return kept
 }
 
 /**
@@ -585,18 +592,20 @@ test('a page loaded while the Mac sleeps shows Routines, Settings, its favorites
     if (drop) raw.remove.call(localStorage, key)
     return raw.get.call(localStorage, key)
   }, [theme.key, remove] as const)
-  // Every GET the page loaded away makes, by path: the first answer of each, its body read as it
-  // comes. Chromium keeps a response's body only for a while (its buffer is shared by every response
-  // after it): read later, the boot's /api/config was gone (2026-12-05, Nightly extra tests
-  // 47539087542, "Network.getResponseBody: No resource with given identifier found").
-  const reads = new Map<string, KeptRead>()
+  // Every GET the page loaded away makes, by path, each body read as it comes; a read takes the
+  // first answer whose body Chromium still had. Chromium keeps a body only for a while (its buffer
+  // is shared by every response after it): read later, the boot's /api/config was gone (2026-12-05,
+  // Nightly extra tests 47539087542); and an answer to the page the reload replaced has none at all.
+  const reads = new Map<string, KeptRead[]>()
   const keep = (r: Response) => {
     const url = new URL(r.url())
-    if (r.request().method() === 'GET' && url.pathname.startsWith('/api/') && !reads.has(url.pathname)) reads.set(url.pathname, keptRead(r))
+    if (r.request().method() !== 'GET' || !url.pathname.startsWith('/api/')) return
+    reads.set(url.pathname, [...(reads.get(url.pathname) ?? []), keptRead(r)])
   }
+  const firstRead = (pathname: string) => (reads.get(pathname) ?? []).find((k) => k.body === 'settled')
   const readOf = async (pathname: string) => {
-    await expect.poll(() => reads.has(pathname), { timeout: 30_000, message: `GET ${pathname}` }).toBe(true)
-    const kept = reads.get(pathname)!
+    await expect.poll(() => firstRead(pathname) !== undefined, { timeout: 30_000, message: `GET ${pathname}` }).toBe(true)
+    const kept = firstRead(pathname)!
     expect([pathname, kept.response.status()]).toEqual([pathname, 200])
     expect(offlineOf(kept.response)).toBeGreaterThan(0)
     return kept
