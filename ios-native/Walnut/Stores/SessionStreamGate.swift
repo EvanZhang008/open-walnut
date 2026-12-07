@@ -239,7 +239,7 @@ final class SessionStreamResumeIDs {
         let savedAt: TimeInterval
     }
 
-    private static let defaultsKey = "walnut.sessionStreamResumeIDs"
+    static let defaultsKey = "walnut.sessionStreamResumeIDs"
     /// Enough for every session a person keeps open; older entries only cost a
     /// full replay, which the gate and the refresh coalescing already make safe.
     static let maxEntries = 64

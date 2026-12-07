@@ -75,6 +75,21 @@ final class UITestCacheGenerationTests: XCTestCase {
         XCTAssertNotNil(locations.defaults.data(forKey: ChatPlace.openSessionKey), "a relaunch in the same test lost its chat place")
     }
 
+    /// CI run 47677519449: a Brief an earlier test read wore no dot in the next test.
+    func testANewTestForgetsTheMarksAnEarlierTestLeftInThePreferences() throws {
+        let (locations, defaults) = try scratch()
+        for key in LocalDataReset.perTestPreferenceKeys { locations.defaults.set("left by an earlier test", forKey: key) }
+        defaults.set("test-1", forKey: LocalDataReset.uiTestGenerationArgument)
+        _ = LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations)
+        for key in LocalDataReset.perTestPreferenceKeys {
+            XCTAssertNil(locations.defaults.object(forKey: key), "\(key) outlived the test that wrote it")
+        }
+        // A relaunch inside the test keeps what it marked.
+        locations.defaults.set(["vp": "2026-12-06T00:00:00.000Z"], forKey: OrgBriefSeen.key)
+        _ = LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations)
+        XCTAssertNotNil(locations.defaults.object(forKey: OrgBriefSeen.key), "a relaunch in the same test lost the Brief it read")
+    }
+
     func testALaunchOutsideAUITestErasesNothing() throws {
         let (locations, defaults) = try scratch()
         XCTAssertNil(LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations))

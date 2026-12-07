@@ -177,8 +177,20 @@ enum LocalDataReset {
         // 47130483839: a Threads test opened a session by push, and the next test's Chat tab
         // launched into it, with no chat menu where it looked.
         ChatPlace.saveOpenSession(nil, defaults: (explicit ?? defaultLocations).defaults)
+        // Nor on the marks an earlier test left in the preferences, which outlive a launch: the same
+        // fixture ids then read as seen already. CI run 47677519449: PreviewDockPlacementUITests
+        // opened the VP's Brief, and ThreadInstantUITests' Brief, written at the same fixture time,
+        // wore no dot. tests/web/ios-new-uitest-prefs-reset-guard.test.ts keeps the list whole.
+        let prefs = (explicit ?? defaultLocations).defaults
+        for key in perTestPreferenceKeys { prefs.removeObject(forKey: key) }
         defaults.set(generation, forKey: uiTestGenerationSeenKey)
         return removed
+    }
+
+    /// The preference keys a new UI test starts without: the marks of a pairing that a Disconnect
+    /// erases through their owners (`erase`), which the next test's same fixture ids would read.
+    static var perTestPreferenceKeys: [String] {
+        [OrgBriefSeen.key, LetterReplyStore.storageKey, SessionStreamResumeIDs.defaultsKey]
     }
     #endif
 
