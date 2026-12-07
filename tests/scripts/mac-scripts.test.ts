@@ -171,6 +171,10 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     for (const c of childrenOf(inRoot.pid!)) expect(pids).toContain(c)
     expect(pids).not.toContain(other.pid)
     expect(r.stdout).toMatch(/0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; [1-9]\d* with the root as cwd\)/)
+    // A short PATH without /usr/sbin, where lsof is on macOS and on this host (the fake Mac's C0 first ran so and listed none).
+    const short = spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: os.tmpdir() } })
+    expect(short.stdout).toMatch(/; [1-9]\d* with the root as cwd\)/)
+    expect(listed(out)).toContain(inRoot.pid)
   })
   it('a record with a null tick is listed and never followed', async () => {
     const { root, parent, out } = await world()

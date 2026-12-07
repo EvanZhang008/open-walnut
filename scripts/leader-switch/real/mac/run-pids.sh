@@ -25,8 +25,12 @@ awk '{ p = ""; t = "-"
 ps -ax -o pid= -o ppid= -o lstart= | perl -MTime::Local -ne '
   %m = (Jan,0,Feb,1,Mar,2,Apr,3,May,4,Jun,5,Jul,6,Aug,7,Sep,8,Oct,9,Nov,10,Dec,11);
   if (/^\s*(\d+)\s+(\d+)\s+\w+ (\w+)\s+(\d+) (\d+):(\d+):(\d+) (\d+)/) { print "$1 $2 ", timelocal($7,$6,$5,$4,$m{$3},$8), "\n" }' > "$OUT.ps"
-# The pids of this account whose cwd is the root or below it, now (lsof's cwd entries: `p<pid>` then `n<path>`).
-lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | awk -v r="${R%/}" '/^p/ { p = substr($0, 2) } /^n/ { n = substr($0, 2); if (n == r || index(n, r "/") == 1) print p }' | sort -u > "$OUT.cwd"
+# The pids of this account whose cwd is the root or below it, now (lsof's cwd entries: `p<pid>` then `n<path>`). lsof is in /usr/sbin
+# on macOS and on many Linux boxes, which a short PATH lacks: looked for there too, and its absence is said, never a silent 0.
+LSOF=$(command -v lsof 2>/dev/null) || LSOF=
+[ -n "$LSOF" ] || for c in /usr/sbin/lsof /usr/bin/lsof /sbin/lsof; do [ -x "$c" ] && { LSOF=$c; break; }; done
+[ -n "$LSOF" ] || echo "run-pids: no lsof here: the processes with the root as their cwd are not listed"
+{ [ -n "$LSOF" ] && "$LSOF" -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null; } | awk -v r="${R%/}" '/^p/ { p = substr($0, 2) } /^n/ { n = substr($0, 2); if (n == r || index(n, r "/") == 1) print p }' | sort -u > "$OUT.cwd"
 # Each file by its name, never by NR == FNR (an empty first file makes that true for the second file's rows).
 awk -v recf="$OUT.rec" -v cwdf="$OUT.cwd" 'FILENAME == recf { rec[$1] = 1; tick[$1] = $2; next } FILENAME == cwdf { cwd[$1] = 1; next } { par[$1] = $2; st[$1] = $3 }
   END {
