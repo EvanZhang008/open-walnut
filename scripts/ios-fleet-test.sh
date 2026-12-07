@@ -19,6 +19,18 @@
 #      (screenshots the tests attached), run.mp4 (with --video), and Test.xcresult (with
 #      --keep-xcresult). <run>/run.log is the whole run log.
 #
+# When the Macs keep refusing it, the run goes to a GitHub macOS runner instead (2026-12-07, the
+# Walnut VP: a task whose simulator run the Macs' gate held back for an hour waits no longer; one
+# recording waited 20 hours). That happens after --github-after minutes of refusals (60; earlier
+# tries of this task's runs that ended at most 20 minutes before count, so a task that tries again
+# keeps its time), at once with --github or --server, and at once for a run that touches audio,
+# which no Mac may play. A runner tests only what GitHub's main already holds: this checkout's
+# iOS sources must be those of one of its last 300 commits (unlanded or uncommitted iOS changes
+# are not, and are never pushed to be tested: land them first). It runs through
+# .github/workflows/ios-fleet.yml, dispatched by ios-native/tests/fleet/github-run.sh on the host
+# whose gh is signed in (IOS_FLEET_GH_HOST, this Walnut's own Mac by default), and its results
+# come back to the same <run>/out/ (screened first: a public repo's artifacts are anyone's).
+#
 # Usage:
 #   scripts/ios-fleet-test.sh [options] unit [-- XCODEBUILD ARGS]     # WalnutTests
 #   scripts/ios-fleet-test.sh [options] ui [-- RUN-UI-TESTS ARGS]     # WalnutUITests (paired runner)
@@ -44,10 +56,16 @@
 #   --udid U         drive that simulator on the Mac instead of the run's own one
 #   --clean          remove this task's build products on that Mac afterwards
 #   --audio WHY      the run touches voice, the microphone or audio (found from the tests or the
-#                    command it runs when not given): refused, since no Mac of the fleet may make a
-#                    sound; GitHub Actions' iOS UI job runs these tests
+#                    command it runs when not given): no Mac of the fleet may make a sound, so it
+#                    goes to a GitHub runner, or is refused when GitHub's main lacks its sources
 #   --here-because W keep the run on that Mac when its simulator queue says its lane runs on
 #                    another Mac now (SIM_LANE_B_HERE there; W says why)
+#   --github         run it on a GitHub macOS runner now, never on a Mac
+#   --github-after M go to a GitHub runner once the Macs have refused the run for M minutes
+#                    (default 60); without --wait the run waits that long for a Mac first
+#   --no-github      never a GitHub runner: wait for a Mac (up to --wait), as before
+#   --server F       for ui on a GitHub runner: pair the app to a throwaway Walnut running the
+#                    plugin fixture F (PW_PLUGIN_FIXTURE, tests/e2e/browser/plugin-mic-server.ts)
 #   --verbose        print the whole run log (default: the lines that matter; all of it
 #                    is in run.log)
 #
@@ -61,6 +79,7 @@
 #
 # Exit: the tests' own status; 75 no Mac could take the run within --wait; 74 the run ended but its
 # results did not come back (they stay on the Mac, and the line to fetch them is printed);
+# 76 --github or --server, and GitHub's main lacks this checkout's iOS sources;
 # 69 no host in the fleet is tagged ios; 64 a wrong option.
 set -uo pipefail
 
@@ -73,7 +92,8 @@ die() { printf 'ios-fleet: %s\n' "$1" >&2; exit "${2:-1}"; }
 say() { printf 'ios-fleet: %s\n' "$*" >&2; }
 
 HOST=""; AUDIO_WHY=${SIM_TEST_AUDIO:-}; MIN_IDLE=25; MAX_LOAD=2; FLAGS=(); CLEAN=0; VERBOSE=0; WAIT_MIN=30; HERE_BECAUSE=""
-KEY_LINES='^(remote-run:|FLEET_RESULT|\*\* (BUILD|TEST)|Test Case .* failed|.*: error: )'
+WAIT_SET=0; GITHUB=auto; GITHUB_AFTER_MIN=60; SERVER=""
+KEY_LINES='^(remote-run:|github-run:|FLEET_RESULT|\*\* (BUILD|TEST)|Test Case .* failed|.*: error: )'
 while [ $# -gt 0 ]; do
   case $1 in
     --host) HOST=$2; shift ;;
@@ -81,7 +101,11 @@ while [ $# -gt 0 ]; do
     --udid) FLAGS+=(--udid "$2"); shift ;;
     --max-load) MAX_LOAD=$2; shift ;;
     --min-idle) MIN_IDLE=$2; shift ;;
-    --wait) WAIT_MIN=$2; shift ;;
+    --wait) WAIT_MIN=$2; WAIT_SET=1; shift ;;
+    --github) GITHUB=now ;;
+    --no-github) GITHUB=never ;;
+    --github-after) GITHUB_AFTER_MIN=$2; shift ;;
+    --server) SERVER=$2; shift ;;
     --clean) CLEAN=1 ;;
     --audio) AUDIO_WHY=$2; shift ;;
     --here-because) HERE_BECAUSE=$2; [ -n "$2" ] || die "--here-because takes a reason" 64; shift ;;
@@ -111,6 +135,20 @@ shift
 ARGS=("$@")
 [ "$MODE" != run ] || [ ${#ARGS[@]} -gt 0 ] || die "run needs a command after --" 64
 case " ${FLAGS[*]-} " in *" --stub "*) [ "$MODE" = ui ] || die "--stub pairs a ui run to the stub: use it with ui" 64 ;; esac
+case $GITHUB_AFTER_MIN in ''|*[!0-9]*) die "--github-after takes whole minutes" 64 ;; esac
+[ ${#GITHUB_AFTER_MIN} -le 4 ] || die "--github-after takes at most 9999 minutes" 64
+GITHUB_AFTER_SECS=${IOS_FLEET_GITHUB_AFTER_SECS:-$(( 10#$GITHUB_AFTER_MIN * 60 ))}
+case $GITHUB_AFTER_SECS in ''|*[!0-9]*) die "IOS_FLEET_GITHUB_AFTER_SECS takes whole seconds" 64 ;; esac
+if [ -n "$SERVER" ]; then
+  [[ "$SERVER" =~ ^[a-z][a-z-]*$ ]] || die "--server takes a plugin fixture name (lower-case letters and dashes)" 64
+  [ "$MODE" = ui ] || die "--server pairs a ui run to a throwaway Walnut: use it with ui" 64
+  [ "$GITHUB" != never ] || die "--server runs on a GitHub runner, which --no-github rules out" 64
+  [ -z "$HOST" ] || [ "$HOST" = "@ios" ] || die "--server runs on a GitHub runner, never on the Mac --host names" 64
+  GITHUB=now
+fi
+[ "$MODE" != run ] || [ "$GITHUB" != now ] || die "a command run (run mode) never goes to a GitHub runner: the command is not GitHub main's code" 64
+# A Mac named with --host is the one asked for: no GitHub runner instead, unless --github says so.
+[ -z "$HOST" ] || [ "$HOST" = "@ios" ] || [ "$GITHUB" != auto ] || GITHUB=never
 case " ${FLAGS[*]-} " in *" --video "*) [ "$MODE" != unit ] || say "--video with unit records the app idle (unit tests do not drive the screen); use it with ui to see a run" ;; esac
 
 command -v walnut >/dev/null || die "the walnut command is not on PATH (this runs from a Walnut task session)"
@@ -138,13 +176,14 @@ js() { python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 # it selects and what their sources call, or the command it runs. Never by the words of its task:
 # a board test was refused because its task quoted the user's "voice" message (2026-11-11).
 # No Mac of the fleet takes one (2026-11-26, the Walnut VP: the user's Macs, a colleague's and any
-# home computer never make a sound, so no Mac is one that may): it is refused here, and the Mac
-# half refuses it too for an older caller (remote-run.sh --audio). Such tests run in GitHub
-# Actions' iOS UI job, on a runner nobody sits at.
+# home computer never make a sound, so no Mac is one that may): it goes to a GitHub runner, where
+# nobody sits, once its sources are known to be on GitHub's main (below), else it is refused; the
+# Mac half refuses it too for an older caller (remote-run.sh --audio).
 if [ -z "$AUDIO_WHY" ]; then
   AUDIO_WHY=$(python3 "$(dirname "${BASH_SOURCE[0]}")/lib/ios-run-audio.py" "$ROOT/ios-native" "$MODE" ${ARGS[@]+"${ARGS[@]}"} 2>/dev/null) || AUDIO_WHY=
 fi
-[ -z "$AUDIO_WHY" ] || die "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" 64
+AUDIO_REFUSED="this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests"
+[ -z "$AUDIO_WHY" ] || [ "$GITHUB" != never ] || die "$AUDIO_REFUSED" 64
 # A call Walnut may drop while the Mac it runs on is loaded (hub_timeout, hub_unreachable,
 # throttled), that found no Walnut to take it (the server or this host's daemon restarting: a
 # deploy), or that this host's replica refused before passing it on because the Mac's Walnut
@@ -352,19 +391,38 @@ keep_places() {
   done
   ASKED_NOW=" "
 }
-# No Mac can take the run now ($1 says why): wait a turn, or give up once --wait is spent.
+# No Mac can take the run now ($1 says why): wait a turn, go to GitHub once the Macs have refused it
+# for GITHUB_AFTER_SECS (GO_GITHUB set, nothing slept), or give up once --wait is spent. When GitHub
+# can take it and no --wait was given, the wait lasts until it goes there.
 wait_turn() {
-  local waited=$(( $(date +%s) - WAIT_START ))
-  if [ "$waited" -ge "$WAIT_SECS" ]; then
+  local now waited refused left
+  twin_once
+  now=$(date +%s); waited=$(( now - WAIT_START )); refused=$(( now - BLOCK_START ))
+  if [ -n "$GH_SHA" ] && [ "$refused" -ge "$GITHUB_AFTER_SECS" ]; then
+    GO_GITHUB="$1, for $(dur "$refused")"
+    return 0
+  fi
+  clock_keep "$now"
+  if [ "$waited" -ge "$WAIT_SECS" ] && { [ -z "$GH_SHA" ] || [ "$WAIT_SET" = 1 ]; }; then
+    [ -z "$GH_NOT" ] || say "a GitHub macOS runner cannot take it instead: $GH_NOT"
     [ "$WAIT_SECS" -gt 0 ] && die "$1, and none could take it in the $(dur "$WAIT_SECS") this run waited; try again later, or pass --wait, --min-idle or --max-load" 75
     die "$1; try again later, or pass --wait, --min-idle or --max-load" 75
   fi
   keep_places
+  left=$(( WAIT_SECS - waited ))
+  if [ -n "$GH_SHA" ]; then
+    [ "$WAIT_SET" = 1 ] && [ "$left" -lt $(( GITHUB_AFTER_SECS - refused )) ] || left=$(( GITHUB_AFTER_SECS - refused ))
+  fi
   if [ "$WAIT_SAID" = 0 ]; then
-    say "$1; waiting for one (up to $(dur "$WAIT_SECS"), asking again every ${WAIT_POLL} s; --wait 0 does not wait)"; WAIT_SAID=1
+    if [ -n "$GH_SHA" ] && [ "$left" = $(( GITHUB_AFTER_SECS - refused )) ]; then
+      say "$1; waiting for one (up to $(dur "$left") more, then a GitHub macOS runner takes it; asking again every ${WAIT_POLL} s)"
+    else
+      say "$1; waiting for one (up to $(dur "$WAIT_SECS"), asking again every ${WAIT_POLL} s; --wait 0 does not wait)"
+    fi
+    WAIT_SAID=1
   fi
   # Never past the end of the wait (the poll may be a fraction of a second in the tests).
-  sleep "$(awk -v p="$WAIT_POLL" -v l=$(( WAIT_SECS - waited )) 'BEGIN { print (p < l ? p : l) }')"
+  sleep "$(awk -v p="$WAIT_POLL" -v l="$left" 'BEGIN { print (p < l ? p : l) }')"
 }
 # On the way out: this run's folder goes from every Mac the sources went to but that did not
 # run it to the end (a busy one, a stopped run), and the scratch files here go.
@@ -387,13 +445,24 @@ LEAVE_SH='f="$D/queued"; if [ -f "$f" ]; then { read -r q; read -r l; read -r n;
 # the run gives up or runs elsewhere (2026-12-04: runs that never joined were refused "QUEUED:
 # <name> is next" at every try, and tasks joined by hand and kept a trigger asking for them).
 QUEUED_ON=" "; KEPT_AT=0; ASKED_NOW=" "
+# The Macs where this run's folder there IS its folder here: this computer, for a task of its own
+# (its task directory is ~/.local/state/open-walnut/tasks/<id> on both sides). That folder holds what
+# the run brings back, so only its queue place and its sources ever go from it.
+HERE_DIR=" "
+# Give this run's place in Mac $1's queue back and remove its folder there.
+drop_folder() {
+  case "$HERE_DIR" in
+    *" $1 "*) mac_sh "$1" "D=\"\$HOME/$REMOTE_REL\"; $LEAVE_SH; rm -rf \"\$D/src\"" || true ;;
+    *) mac_sh "$1" "D=\"\$HOME/$REMOTE_REL\"; $LEAVE_SH; rm -rf \"\$D\"" || true ;;
+  esac
+}
 leave() {
   local h
   for h in $SENT; do
     [ "$h" != "$DONE_ON" ] || continue
-    mac_sh "$h" "D=\"\$HOME/$REMOTE_REL\"; $LEAVE_SH; rm -rf \"\$D\"" || true
+    drop_folder "$h"
   done
-  rm -f "$LOCAL/src.tgz" "$LOCAL/.op-args.json" "$LOCAL/.op-err" "$LOCAL/.read-err" "$LOCAL/.skips" "$LOCAL/.copy-err"
+  rm -f "$LOCAL/src.tgz" "$LOCAL/.packed" "$LOCAL/.gh-err" "$LOCAL/.op-args.json" "$LOCAL/.op-err" "$LOCAL/.read-err" "$LOCAL/.skips" "$LOCAL/.copy-err"
   rmdir "$LOCAL" 2>/dev/null || true
 }
 trap leave EXIT
@@ -410,18 +479,181 @@ repo_refs() {
 REFS=()
 while IFS= read -r p; do REFS+=("$p"); done < <(repo_refs)
 # Only the files the tree has now: a tracked file deleted in the working tree (not committed yet)
-# is left out, as the build there would not see it either; tar would refuse the whole pack.
+# is left out, as the build there would not see it either; tar would refuse the whole pack. The list
+# (.packed) is what a GitHub runner must hold to take the run (github_twin).
 ( cd "$ROOT" && git ls-files -co --exclude-standard -z -- ios-native native/walnut-connect scripts/lib ${REFS[@]+"${REFS[@]}"} \
-    | while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done | tar --null -T - -czf "$LOCAL/src.tgz" ) \
+    | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done > "$LOCAL/.packed" \
+    && tar --null -T "$LOCAL/.packed" -czf "$LOCAL/src.tgz" ) \
   || die "could not pack the sources"
 say "packed $(du -h "$LOCAL/src.tgz" | cut -f1) of sources ($(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" status --porcelain -- ios-native | grep -q . && echo ', with uncommitted changes'))"
 
-pick
-while [ -z "$PICKS" ]; do
-  wait_turn "no iOS Mac can take a run now (each is busy, offline, or has no simulator runtime)"
+# A GitHub macOS runner takes the run when the Macs keep refusing it, but only for sources GitHub's
+# main already holds (2026-12-07, the Walnut VP: never a push of a task's unlanded work to test it,
+# which would publish it): GH_SHA is the newest of main's last IOS_FLEET_GITHUB_DEPTH commits that
+# holds exactly the files packed here (uncommitted and new ones included; with --server, which builds
+# a Walnut from that commit too, the whole checkout), else empty. Looked up once, when first needed.
+GH_REPO=${IOS_FLEET_GITHUB_REPO:-EvanZhang008/open-walnut}
+GH_URL=${IOS_FLEET_GITHUB_URL:-https://github.com/$GH_REPO.git}
+# The host whose gh dispatches the run and fetches its results: this Walnut's own Mac by default.
+GH_HOST=${IOS_FLEET_GH_HOST:-__local__}
+GH_DEPTH=${IOS_FLEET_GITHUB_DEPTH:-300}
+# GitHub's main, fetched into a ref of its own: never FETCH_HEAD, which another agent's fetch in the
+# same clone may be about to read, and each later fetch brings only what is new.
+GH_REF=refs/ios-fleet/github-main
+PACK_PATHS=(ios-native native/walnut-connect scripts/lib ${REFS[@]+"${REFS[@]}"})
+# A command with a deadline (its whole process group): a fetch that hangs never holds the run.
+deadline() {
+  perl -e '$t = shift; $pid = fork; if (!$pid) { setpgrp(0, 0); exec @ARGV; exit 127 }
+    $SIG{ALRM} = sub { kill "TERM", -$pid; exit 124 }; alarm $t; waitpid($pid, 0); exit($? >> 8)' "$@"
+}
+# The packed paths of a tree or commit, as git lists them: the same list is the same sources.
+paths_of() { git -C "$ROOT" ls-tree "$1" -- "${PACK_PATHS[@]}" 2>/dev/null; }
+# What a GitHub run would have to test, as a tree of a throwaway index: exactly the packed files, or
+# with --server the whole checkout as `git add -A` sees it (from a fresh index: a copy of the
+# checkout's own would keep its skip-worktree and assume-unchanged files out of the add). Any git
+# failure is no tree, never the committed one
+# taken for the files. Made right after the pack, from the files as they were packed: an edit while
+# the run waits for a Mac changes neither what goes to a Mac nor what a GitHub runner must hold.
+checkout_tree() {
+  local tmp idx tree=""
+  tmp=$(mktemp -d) || return 1
+  idx="$tmp/index"
+  if [ -n "$SERVER" ]; then
+    GIT_INDEX_FILE=$idx git -C "$ROOT" read-tree HEAD >/dev/null 2>&1 \
+      && GIT_INDEX_FILE=$idx git -C "$ROOT" add -A >/dev/null 2>&1 \
+      && tree=$(GIT_INDEX_FILE=$idx git -C "$ROOT" write-tree 2>/dev/null)
+  else
+    GIT_INDEX_FILE=$idx git -C "$ROOT" read-tree --empty >/dev/null 2>&1 \
+      && ( cd "$ROOT" && GIT_INDEX_FILE=$idx git update-index --add -z --stdin < "$LOCAL/.packed" ) >/dev/null 2>&1 \
+      && tree=$(GIT_INDEX_FILE=$idx git -C "$ROOT" write-tree 2>/dev/null)
+  fi
+  rm -rf "$tmp"
+  [ -n "$tree" ] && printf '%s' "$tree"
+}
+PACKED_TREE=""
+if [ "$GITHUB" != never ] && [ "$MODE" != run ]; then PACKED_TREE=$(checkout_tree) || PACKED_TREE=""; fi
+github_twin() {
+  local want c
+  [ -n "$PACKED_TREE" ] || return 1
+  # No FETCH_HEAD written (git 2.29 and later), which another agent's pull in the same clone may be
+  # about to read.
+  local nofh=()
+  case "$(git fetch -h 2>&1)" in *write-fetch-head*) nofh=(--no-write-fetch-head) ;; esac
+  deadline "${IOS_FLEET_GITHUB_FETCH_SECS:-120}" env GIT_TERMINAL_PROMPT=0 \
+    git -C "$ROOT" fetch -q --no-tags ${nofh[@]+"${nofh[@]}"} "$GH_URL" "+main:$GH_REF" >/dev/null 2>&1 || return 1
+  [ -n "$SERVER" ] || { want=$(paths_of "$PACKED_TREE"); [ -n "$want" ] || return 1; }
+  for c in $(git -C "$ROOT" rev-list --first-parent -n "$GH_DEPTH" "$GH_REF" 2>/dev/null); do
+    if [ -n "$SERVER" ]; then
+      [ "$(git -C "$ROOT" rev-parse "$c^{tree}" 2>/dev/null)" = "$PACKED_TREE" ] && { printf '%s' "$c"; return 0; }
+    else
+      [ "$(paths_of "$c")" = "$want" ] && { printf '%s' "$c"; return 0; }
+    fi
+  done
+  return 1
+}
+# A GitHub run's inputs are public (its page shows them): only plain test selectors and options go
+# there, never a path of this machine or free text. (No {m,n} bound over 255 here: macOS's regex
+# library refuses it.)
+gh_args_ok() {
+  local a
+  for a in ${ARGS[@]+"${ARGS[@]}"}; do
+    if [ ${#a} -gt 300 ] || ! [[ "$a" =~ ^[A-Za-z0-9_.:/=,+-]+$ ]] || [[ "$a" == /* || "$a" == *..* || "$a" == *//* ]]; then
+      GH_BAD=$a; return 1
+    fi
+  done
+}
+# The host that dispatches the run has gh, signed in to github.com: asked before the run is promised
+# to GitHub. GH_READY_WHY says what stood in the way.
+GH_READY_WHY=""
+gh_ready() {
+  local got
+  if ! got=$(op_again host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", "command -v \"${GH:-gh}\" >/dev/null || exit 3; \"${GH:-gh}\" auth status -h github.com >/dev/null 2>&1 || exit 4"], "timeout_ms": 30000}))' "$GH_HOST")" 2>"$LOCAL/.gh-err"); then
+    GH_READY_WHY="could not ask $GH_HOST whether gh is signed in ($(grep -v '^ *$' "$LOCAL/.gh-err" | tail -1 | cut -c1-200))"
+    rm -f "$LOCAL/.gh-err"; return 1
+  fi
+  rm -f "$LOCAL/.gh-err"
+  case $(printf '%s' "$got" | js 'print(d.get("exitCode"))') in
+    0) return 0 ;;
+    3) GH_READY_WHY="gh is not installed on $GH_HOST, which dispatches GitHub runs (IOS_FLEET_GH_HOST)" ;;
+    4) GH_READY_WHY="gh is not signed in to github.com on $GH_HOST, which dispatches GitHub runs (gh auth login there, or IOS_FLEET_GH_HOST)" ;;
+    *) GH_READY_WHY="the gh check on $GH_HOST did not finish" ;;
+  esac
+  return 1
+}
+GH_SHA=""; GH_NOT=""; GH_CHECKED=0; GH_BAD=""
+twin_once() {
+  local what="iOS sources"
+  [ "$GH_CHECKED" = 0 ] || return 0
+  GH_CHECKED=1
+  [ "$GITHUB" != never ] || return 0
+  if [ "$MODE" = run ]; then
+    GH_NOT="a command run (run mode) never goes to a GitHub runner: the command is not GitHub main's code"; return 0
+  fi
+  if ! gh_args_ok; then
+    GH_NOT="its arguments are not all plain test selectors (\"$GH_BAD\"), and a GitHub run's inputs are public"; return 0
+  fi
+  [ -z "$SERVER" ] || what="sources (with --server, the whole checkout)"
+  if GH_SHA=$(github_twin); then
+    if gh_ready; then
+      say "these $what are GitHub main's ${GH_SHA:0:12} too: a GitHub macOS runner can take this run"
+    else
+      GH_SHA=""; GH_NOT=$GH_READY_WHY
+    fi
+  else
+    GH_SHA=""
+    GH_NOT="its $what are none of GitHub main's last $GH_DEPTH commits (unlanded or uncommitted changes, or GitHub unreadable from here), and a runner tests only what GitHub's main holds: land them, then run again"
+  fi
+}
+if [ -n "$AUDIO_WHY" ]; then
+  twin_once
+  [ -n "$GH_SHA" ] || die "$AUDIO_REFUSED; a GitHub runner cannot take it either: $GH_NOT" 64
+  GITHUB=now
+fi
+if [ "$GITHUB" = now ]; then
+  twin_once
+  [ -n "$GH_SHA" ] || die "a GitHub runner cannot take this run: $GH_NOT" 76
+fi
+
+# Since when the Macs have refused this task's runs: this run's start, or an earlier try's when that
+# one ended refused at most 20 minutes before (a task that tries again keeps its time). Cleared when
+# a run starts on a Mac or on GitHub.
+CLOCK="$WALNUT_TASK_DIR/ios-fleet/.macs-refused"
+BLOCK_START=$WAIT_START
+if [ -f "$CLOCK" ] && read -r since last < "$CLOCK" && [[ "$since" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ ]] \
+    && [ $(( WAIT_START - last )) -le "${IOS_FLEET_CLOCK_KEEP_SECS:-1200}" ] && [ "$since" -lt "$WAIT_START" ]; then
+  BLOCK_START=$since
+  say "the Macs have refused this task's iOS runs for $(dur $(( WAIT_START - since ))) already (earlier tries)"
+fi
+clock_keep() { printf '%s %s\n' "$BLOCK_START" "$1" > "$CLOCK" 2>/dev/null || true; }
+clock_clear() { rm -f "$CLOCK"; }
+# Set (to why) once the run goes to GitHub instead of a Mac.
+GO_GITHUB=""; RUN_KIND=mac
+[ "$GITHUB" != now ] || GO_GITHUB=$([ -n "$AUDIO_WHY" ] && echo "no Mac may play its audio" || echo "asked for (${SERVER:+--server, }--github)")
+# Off to GitHub: the Macs it was sent to give its places back and lose its folder (as leave() does
+# on the way out), and the GitHub run is the one pick left.
+to_github() {
+  local h
+  say "$GO_GITHUB: it runs on a GitHub macOS runner instead, at GitHub main ${GH_SHA:0:12} (the same sources)"
+  case " ${FLAGS[*]-} " in *" --udid "*|*" --keep-xcresult "*) say "--udid and --keep-xcresult do not go to GitHub: the runner makes its own simulator, and the result bundle is never public" ;; esac
+  for h in $SENT; do drop_folder "$h"; done
+  SENT=" "; QUEUED_ON=" "; BUSY_LAST=" "; RUN_KIND=github
+  PICKS=$(printf '%s\tGitHub Actions (%s), dispatched with gh on %s' "$GH_HOST" "$GH_REPO" "$GH_HOST")
+  clock_clear
+}
+GH_FLAGS=()
+for f in ${FLAGS[@]+"${FLAGS[@]}"}; do case $f in --video|--stub) GH_FLAGS+=("$f") ;; esac; done
+[ -z "$SERVER" ] || GH_FLAGS+=(--server "$SERVER")
+
+if [ -z "$GO_GITHUB" ]; then
   pick
-done
-[ "$WAIT_SAID" = 0 ] || say "a Mac is free after $(( $(date +%s) - WAIT_START )) s of waiting"
+  while [ -z "$PICKS" ]; do
+    wait_turn "no iOS Mac can take a run now (each is busy, offline, or has no simulator runtime)"
+    [ -z "$GO_GITHUB" ] || break
+    pick
+  done
+fi
+if [ -n "$GO_GITHUB" ]; then to_github
+elif [ "$WAIT_SAID" != 0 ]; then say "a Mac is free after $(( $(date +%s) - WAIT_START )) s of waiting"; fi
 
 q() { printf '%q ' "$@"; }
 STATUS=1; FETCHED=1; RAN=0
@@ -448,9 +680,15 @@ while IFS=$'\t' read -r H NOTE; do
         die "could not send the sources to $H"
       fi
       cat "$LOCAL/.copy-err" >&2
-      say "$(printf '%s' "$sent" | js 'print(d.get("outcome") or "sent")')" ;;
+      say "$(printf '%s' "$sent" | js 'print(d.get("outcome") or "sent")')"
+      case $sent in *"Copied on this computer"*) [ ! "$HOME/$REMOTE_REL" -ef "$LOCAL" ] || HERE_DIR="$HERE_DIR$H " ;; esac ;;
   esac
-  SCRIPT="${HERE_BECAUSE:+export SIM_LANE_B_HERE=$(q "$HERE_BECAUSE"); }D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" && exec /bin/bash \"\$D/src/ios-native/tests/fleet/remote-run.sh\" \"\$D\" $(q "$MODE" ${FLAGS[@]+"${FLAGS[@]}"} --min-idle "$MIN_IDLE" --max-load "$MAX_LOAD" -- ${ARGS[@]+"${ARGS[@]}"})"
+  if [ "$RUN_KIND" = github ]; then
+    # The GitHub half needs only its own script from the sources there.
+    SCRIPT="D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" ios-native/tests/fleet/github-run.sh && exec /bin/bash \"\$D/src/ios-native/tests/fleet/github-run.sh\" \"\$D\" $(q "$GH_SHA" "$MODE" ${GH_FLAGS[@]+"${GH_FLAGS[@]}"} -- ${ARGS[@]+"${ARGS[@]}"})"
+  else
+    SCRIPT="${HERE_BECAUSE:+export SIM_LANE_B_HERE=$(q "$HERE_BECAUSE"); }D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" && exec /bin/bash \"\$D/src/ios-native/tests/fleet/remote-run.sh\" \"\$D\" $(q "$MODE" ${FLAGS[@]+"${FLAGS[@]}"} --min-idle "$MIN_IDLE" --max-load "$MAX_LOAD" -- ${ARGS[@]+"${ARGS[@]}"})"
+  fi
   START_ARGS=$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "background": True, "timeout_ms": 7200000}))' "$H" "$SCRIPT")
   # A start Walnut never received (hub_unreachable: "nothing ran"; needs_leader: this host's
   # replica refused it while the Mac's Walnut was away, so nothing reached the Mac) is asked
@@ -541,7 +779,9 @@ while IFS=$'\t' read -r H NOTE; do
     fi
     continue
   fi
-  RAN=1; DONE_ON=$H; QUEUED_ON=${QUEUED_ON/ $H / }
+  RAN=1; DONE_ON=$H; QUEUED_ON=${QUEUED_ON/ $H / }; clock_clear
+  GH_RUN_URL=$(printf '%s' "$RES" | js 'print(d.get("url") or "")')
+  [ -z "$GH_RUN_URL" ] || say "ran on a GitHub macOS runner: $GH_RUN_URL"
   VERSIONS=$(printf '%s' "$RES" | js 'print(" and ".join(x for x in (("Xcode " + d["xcode"]) if d.get("xcode") else "", d.get("runtime") or "") if x))')
   [ -z "$VERSIONS" ] || say "ran with $VERSIONS on $H"
   TIMES=$(printf '%s' "$RES" | js 'print("%s s there, %s to %s%s" % (d["secs"], d.get("startedAt", "?"), d.get("endedAt", "?"), (" (xcodebuild %s s)" % d["xcodeSecs"]) if "xcodeSecs" in d else "") if "secs" in d else "")')
@@ -556,17 +796,29 @@ while IFS=$'\t' read -r H NOTE; do
   fi
   # The run's folder on the Mac goes only once its results are here.
   if [ "$FETCHED" = 1 ]; then
-    CLEANUP="rm -rf \"\$HOME/$REMOTE_REL\""
+    case "$HERE_DIR" in
+      *" $H "*) CLEANUP="rm -rf \"\$HOME/$REMOTE_REL/src\"" ;;
+      *) CLEANUP="rm -rf \"\$HOME/$REMOTE_REL\"" ;;
+    esac
     [ "$CLEAN" = 1 ] && CLEANUP="$CLEANUP \"\$HOME/.local/state/open-walnut/tasks/$TASK_ID/ios-fleet/DerivedData\""
     op host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": 60000}))' "$H" "$CLEANUP")" >/dev/null || true
   fi
   break
 done <<< "$PICKS"
 [ "$RAN" = 0 ] || break
+# A GitHub run never answers busy: its start failed (its words above).
+[ "$RUN_KIND" = mac ] || die "the GitHub run did not start through $GH_HOST" 1
 BUSY_LAST=$BUSY_NOW
 wait_turn "every iOS Mac that could take it is busy$(self_note)"
-pick
-while [ -z "$PICKS" ]; do wait_turn "no iOS Mac can take a run now (each is busy, offline, or has no simulator runtime)$(self_note)"; pick; done
+if [ -z "$GO_GITHUB" ]; then
+  pick
+  while [ -z "$PICKS" ]; do
+    wait_turn "no iOS Mac can take a run now (each is busy, offline, or has no simulator runtime)$(self_note)"
+    [ -z "$GO_GITHUB" ] || break
+    pick
+  done
+fi
+[ -z "$GO_GITHUB" ] || to_github
 done
 
 if [ -f "$LOCAL/out/summary.json" ]; then

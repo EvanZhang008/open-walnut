@@ -22,7 +22,7 @@ run-name: ${{ inputs.run_id && format('Leak audit of run {0} attempt {1}', input
 
 on:
   workflow_run:
-    workflows: [CI, CI start, Leak gate, Release, Components, Mac app, Release archives, Binary matrix, Speech runtime, Host network connector, Flake hunt, Push gate, Push gate sweep, Update star history, Fresh Mac join, Windows join, Windows app, macOS WebKit trial, Nightly extra tests]
+    workflows: [CI, CI start, Leak gate, Release, Components, Mac app, Release archives, Binary matrix, Speech runtime, Host network connector, Flake hunt, Push gate, Push gate sweep, Update star history, Fresh Mac join, Windows join, Windows app, macOS WebKit trial, Nightly extra tests, iOS fleet run]
     types: [completed]
   release:
     types: [published, prereleased]

@@ -31,6 +31,33 @@ const VETTED: Record<string, string> = {
   'ios-ui-failure-evidence-${{ matrix.shard }}-attempt-${{ github.run_attempt }}': 'a failed iOS UI test\'s screenshots, element tree and step log, screened',
 }
 
+/**
+ * ios-fleet.yml (an iOS fleet run on a GitHub macOS runner) uploads one artifact: what
+ * ios-native/tests/fleet/screen-out.py copied out of the run's out/, screened (the summary, the
+ * attached images and text, the screen recording of the test data), for 3 days at most. Never
+ * the run's out/ itself, nor the result bundle.
+ */
+describe('the artifact ios-fleet.yml uploads', () => {
+  type FleetStep = Step & { run?: string; if?: string; with?: { name?: string; path?: string; 'retention-days'?: number } }
+  const fleet = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ios-fleet.yml'), 'utf8')) as { jobs: Record<string, { steps: FleetStep[] }> }
+  const steps = Object.values(fleet.jobs).flatMap((j) => j.steps ?? [])
+  const uploads = steps.filter((s) => s.uses?.startsWith('actions/upload-artifact'))
+
+  it('is the screened copy alone, kept 3 days at most, whatever the run did', () => {
+    expect(uploads).toHaveLength(1)
+    const up = uploads[0]!
+    expect(up.with?.name).toBe('ios-fleet-out')
+    expect(up.with?.path).toBe('${{ runner.temp }}/ios-fleet-out')
+    expect(Number(up.with?.['retention-days'])).toBeLessThanOrEqual(3)
+    expect(up.if).toBe('always()')
+    // The step before it writes that directory, and only screen-out.py writes it.
+    const screen = steps[steps.indexOf(up) - 1]!
+    expect(screen.run).toMatch(/screen-out\.py "\$RUNNER_TEMP\/fleet\/out" "\$RUNNER_TEMP\/fleet-result\.json" "\$RUNNER_TEMP\/ios-fleet-out"$/)
+    expect(screen.if).toBe('always()')
+    expect(steps.filter((s) => (s.run ?? '').includes('ios-fleet-out'))).toEqual([screen])
+  })
+})
+
 describe('the artifacts ci.yml uploads', () => {
   it('are only the vetted ones', () => {
     const uploaded = Object.entries(doc.jobs).flatMap(([job, j]) =>

@@ -1,0 +1,358 @@
+/**
+ * The GitHub half of the iOS fleet (2026-12-07, the Walnut VP: a task whose simulator run the
+ * Macs' gate held back for an hour goes to a GitHub macOS runner; only commits GitHub's main
+ * holds run there):
+ *   - ios-native/tests/fleet/github-run.sh, run for real against a fake `gh`: what it dispatches,
+ *     how it finds and follows the run, what it brings back, how it fails;
+ *   - .github/workflows/ios-fleet.yml: started by hand only, its inputs only through the
+ *     environment, only a commit of main, the fleet's own scripts from main's head;
+ *   - ios-native/tests/fleet/screen-out.py: what of a run's out/ may go public as its artifact.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import { parse as parseYaml } from 'yaml'
+import { guardedPath } from '../setup/exec-guard.js'
+
+const ROOT = path.resolve(__dirname, '../..')
+const GH_RUN = path.join(ROOT, 'ios-native/tests/fleet/github-run.sh')
+const SCREEN = path.join(ROOT, 'ios-native/tests/fleet/screen-out.py')
+const WORKFLOW = path.join(ROOT, '.github/workflows/ios-fleet.yml')
+const SHA = 'a'.repeat(39) + 'b'
+let dir = ''
+let runDir = ''
+
+interface Gh {
+  /** `gh auth status` fails: not signed in. */
+  signedOut?: boolean
+  /** The dispatch is refused. */
+  dispatchFails?: boolean
+  /** `gh run list` shows the dispatched run from this look on (0: the first). */
+  listAfter?: number
+  /** It never shows it. */
+  neverListed?: boolean
+  /** What each `gh run view` answers in turn (the last one repeats). */
+  views?: { status: string; conclusion?: string; step?: string }[]
+  /** The run left no artifact. */
+  noArtifact?: boolean
+  /** The artifact's result.json (null: none). */
+  result?: Record<string, unknown> | null
+}
+
+/** A fake `gh` that answers from gh.json and logs each call's arguments to gh-calls.jsonl. */
+function fakeGh(sc: Gh = {}): string {
+  fs.writeFileSync(path.join(dir, 'gh.json'), JSON.stringify(sc))
+  const gh = path.join(dir, 'bin', 'gh')
+  fs.mkdirSync(path.dirname(gh), { recursive: true })
+  fs.writeFileSync(gh, `#!/usr/bin/env node
+const fs = require('fs'), path = require('path')
+const dir = ${JSON.stringify(dir)}
+const sc = JSON.parse(fs.readFileSync(path.join(dir, 'gh.json'), 'utf8'))
+const a = process.argv.slice(2)
+fs.appendFileSync(path.join(dir, 'gh-calls.jsonl'), JSON.stringify(a) + '\\n')
+const turn = (name) => { const f = path.join(dir, 'turn-' + name); const n = fs.existsSync(f) ? Number(fs.readFileSync(f, 'utf8')) : 0; fs.writeFileSync(f, String(n + 1)); return n }
+const out = (o) => { process.stdout.write(JSON.stringify(o)); process.exit(0) }
+if (a[0] === 'auth') process.exit(sc.signedOut ? 1 : 0)
+if (a[0] === 'workflow' && a[1] === 'run') {
+  if (sc.dispatchFails) { process.stderr.write('HTTP 422: Workflow does not have workflow_dispatch trigger\\n'); process.exit(1) }
+  const f = a.find((x) => x.startsWith('name='))
+  fs.writeFileSync(path.join(dir, 'dispatched-name'), f ? f.slice(5) : '')
+  process.stderr.write('Created workflow_dispatch event for ios-fleet.yml at main\\n'); process.exit(0)
+}
+if (a[0] === 'run' && a[1] === 'list') {
+  const n = turn('list')
+  const name = fs.existsSync(path.join(dir, 'dispatched-name')) ? fs.readFileSync(path.join(dir, 'dispatched-name'), 'utf8') : ''
+  const ours = !sc.neverListed && n >= (sc.listAfter || 0) ? [{ databaseId: 7, displayTitle: 'iOS fleet run ' + name }] : []
+  out([{ databaseId: 6, displayTitle: 'iOS fleet run another-task-run' }, ...ours])
+}
+if (a[0] === 'run' && a[1] === 'view') {
+  const seq = sc.views || [{ status: 'queued' }, { status: 'in_progress', step: 'Run' }, { status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }]
+  const v = seq[Math.min(turn('view'), seq.length - 1)]
+  out({ status: v.status, conclusion: v.conclusion || '', jobs: [{ steps: [{ name: 'Set up job', status: 'completed' }, ...(v.step ? [{ name: v.step, status: 'in_progress' }] : [])] }] })
+}
+if (a[0] === 'run' && a[1] === 'download') {
+  if (sc.noArtifact) { process.stderr.write('no artifact matches any of the names or patterns provided\\n'); process.exit(1) }
+  const d = a[a.indexOf('-D') + 1]
+  fs.mkdirSync(path.join(d, 'out'), { recursive: true })
+  fs.writeFileSync(path.join(d, 'out/summary.json'), JSON.stringify({ result: 'Passed', passedTests: 3, failedTests: 0, totalTestCount: 3 }))
+  fs.writeFileSync(path.join(d, 'out/run.mp4'), 'mp4')
+  const r = sc.result === undefined ? { exit: 0, state: 'passed', udid: 'U', xcode: '26.0', runtime: 'iOS 26.0', passed: 3, failed: 0, skipped: 0, xcodeSecs: 300 } : sc.result
+  if (r) fs.writeFileSync(path.join(d, 'result.json'), JSON.stringify(r) + '\\n')
+  process.exit(0)
+}
+if (a[0] === 'run' && a[1] === 'cancel') process.exit(0)
+process.stderr.write('fake gh: unknown call ' + a.join(' ')); process.exit(2)
+`, { mode: 0o755 })
+  return gh
+}
+
+const ghEnv = (gh: string, env: Record<string, string> = {}) => ({
+  HOME: dir, PATH: guardedPath([path.dirname(gh)], process.env.PATH ?? '/usr/bin:/bin'), GH: gh,
+  IOS_FLEET_GITHUB_REPO: 'o/r', IOS_FLEET_GH_POLL_SECS: '0', IOS_FLEET_GH_FIND_POLL_SECS: '0', ...env,
+})
+
+function ghRun(args: string[], gh: string, env: Record<string, string> = {}) {
+  const r = spawnSync('bash', [GH_RUN, runDir, ...args], { encoding: 'utf8', env: ghEnv(gh, env) })
+  const calls = fs.existsSync(path.join(dir, 'gh-calls.jsonl'))
+    ? fs.readFileSync(path.join(dir, 'gh-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[])
+    : []
+  const line = r.stdout.trim().split('\n').filter((l) => l.startsWith('FLEET_RESULT ')).at(-1)
+  const result = line ? JSON.parse(line.slice('FLEET_RESULT '.length)) as Record<string, unknown> : undefined
+  return { ...r, calls, result }
+}
+
+const listTgz = (f: string) => spawnSync('tar', ['-tzf', f], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map((l) => l.replace(/\/$/, '')).sort()
+
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ios-fleet-gh-')))
+  // As ios-fleet-test.sh makes it on the gh host: <task dir>/ios-fleet/<UTC time>-<pid>.
+  runDir = path.join(dir, '.local/state/open-walnut/tasks/task-1/ios-fleet/20261207T170000Z-123')
+  fs.mkdirSync(runDir, { recursive: true })
+})
+afterEach(async () => {
+  fs.rmSync(dir, { recursive: true, force: true })
+  await new Promise((r) => setTimeout(r, 0))
+})
+
+describe('github-run.sh', () => {
+  it('dispatches ios-fleet.yml at the commit, finds the run by its name, follows it and brings the screened results back', () => {
+    const r = ghRun([SHA, 'ui', '--video', '--server', 'drawing', '--', '-only-testing:WalnutUITests/PluginAppsRealServerUITests', 'two words'], fakeGh({ listAfter: 1 }))
+    expect(r.status, r.stderr).toBe(0)
+    const dispatch = r.calls.find((c) => c[0] === 'workflow')!
+    expect(dispatch).toEqual(['workflow', 'run', 'ios-fleet.yml', '-R', 'o/r', '--ref', 'main',
+      '-f', `sha=${SHA}`, '-f', 'mode=ui', '-f', 'args=["-only-testing:WalnutUITests/PluginAppsRealServerUITests", "two words"]',
+      '-f', 'video=true', '-f', 'stub=false', '-f', 'server=drawing', '-f', 'name=task-1-20261207T170000Z-123'])
+    // The run is the one with its own name (another run of the workflow is listed first), found on the second look.
+    expect(r.calls.filter((c) => c[0] === 'run' && c[1] === 'list')).toHaveLength(2)
+    expect(r.calls.filter((c) => c[0] === 'run' && c[1] === 'view').every((c) => c[2] === '7')).toBe(true)
+    expect(r.stderr).toContain('github-run: run https://github.com/o/r/actions/runs/7')
+    // Each state once, however often it was read.
+    expect(r.stderr.match(/github-run: in_progress: Run\n/g)).toHaveLength(1)
+    expect(r.stderr).toContain('github-run: queued\n')
+    expect(r.stderr).toContain('github-run: completed (success)\n')
+    expect(r.calls.find((c) => c[1] === 'download')).toEqual(['run', 'download', '7', '-R', 'o/r', '-n', 'ios-fleet-out', '-D', path.join(runDir, 'art')])
+    // The result line as remote-run.sh's, with where it ran.
+    expect(r.result).toMatchObject({ exit: 0, state: 'passed', out: path.join(runDir, 'out.tgz'), udid: 'U', xcode: '26.0', runtime: 'iOS 26.0',
+      place: '', where: 'github', url: 'https://github.com/o/r/actions/runs/7', passed: 3, failed: 0, skipped: 0, xcodeSecs: 300 })
+    expect(Number(r.result!.bytes)).toBeGreaterThan(0)
+    expect(listTgz(path.join(runDir, 'out.tgz'))).toEqual(['out', 'out/run.mp4', 'out/summary.json'])
+    expect(fs.existsSync(path.join(runDir, 'art'))).toBe(false)
+    expect(r.calls.some((c) => c[1] === 'cancel')).toBe(false)
+  })
+
+  it("passes the tests' own failure on, and reads a run that left no result of its own by its conclusion", () => {
+    const failed = ghRun([SHA, 'unit'], fakeGh({ result: { exit: 65, state: 'failed', passed: 2, failed: 1 } }))
+    expect(failed.status).toBe(65)
+    expect(failed.result).toMatchObject({ exit: 65, state: 'failed', failed: 1, where: 'github' })
+    expect(failed.calls.find((c) => c[0] === 'workflow')).toContain('args=[]')
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl') fs.rmSync(path.join(dir, f))
+    const none = ghRun([SHA, 'build'], fakeGh({ result: null, views: [{ status: 'completed', conclusion: 'failure' }] }))
+    expect(none.status).toBe(1)
+    expect(none.stderr).toContain('the run left no result line of its own; read as failure')
+    expect(none.result).toMatchObject({ exit: 1, state: 'failed', url: 'https://github.com/o/r/actions/runs/7' })
+  })
+
+  it('fails with the address and the way to fetch it when the run left no artifact or outlasts its time', () => {
+    const lost = ghRun([SHA, 'unit'], fakeGh({ noArtifact: true }))
+    expect(lost.status).toBe(1)
+    expect(lost.stderr).toContain('the run ended (success) with no results to fetch: https://github.com/o/r/actions/runs/7')
+    expect(lost.result).toMatchObject({ exit: 1, state: 'failed', bytes: 0 })
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl') fs.rmSync(path.join(dir, f))
+    const long = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'in_progress', step: 'Run' }] }), { IOS_FLEET_GH_MAX_SECS: '0' })
+    expect(long.status).toBe(1)
+    expect(long.stderr).toContain('it goes on at https://github.com/o/r/actions/runs/7')
+    expect(long.stderr).toContain('gh run download 7 -R o/r -n ios-fleet-out')
+    // Still running: never cancelled for being slow.
+    expect(long.calls.some((c) => c[1] === 'cancel')).toBe(false)
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl') fs.rmSync(path.join(dir, f))
+    const unseen = ghRun([SHA, 'unit'], fakeGh({ neverListed: true }), { IOS_FLEET_GH_FIND_SECS: '0' })
+    expect(unseen.status).toBe(1)
+    expect(unseen.stderr).toContain('GitHub listed no run named "iOS fleet run task-1-20261207T170000Z-123" in 0 s after the dispatch; a run of that name is cancelled if one shows up')
+    const refused = ghRun([SHA, 'unit'], fakeGh({ dispatchFails: true }))
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain('HTTP 422')
+    expect(refused.stderr).toContain('GitHub did not take the dispatch of ios-fleet.yml')
+  })
+
+  it('refuses a wrong option, and says so when gh is missing or not signed in', () => {
+    const gh = fakeGh()
+    for (const args of [[SHA, 'all'], ['abc123', 'unit'], [SHA, 'unit', '--server', 'drawing'], [SHA, 'ui', '--server', 'Drawing!'], [SHA, 'ui', '--nope']]) {
+      const r = ghRun(args, gh)
+      expect(r.status, args.join(' ')).toBe(64)
+    }
+    expect(fs.existsSync(path.join(dir, 'gh-calls.jsonl'))).toBe(false)
+    const missing = ghRun([SHA, 'unit'], gh, { GH: path.join(dir, 'no-such-gh') })
+    expect(missing.status).toBe(69)
+    expect(missing.result).toMatchObject({ exit: 69, state: 'missing', where: 'github' })
+    const out = ghRun([SHA, 'unit'], fakeGh({ signedOut: true }))
+    expect(out.status).toBe(69)
+    expect(out.stderr).toContain('gh is not signed in to github.com on this host')
+    expect(out.calls[0]).toEqual(['auth', 'status', '-h', 'github.com'])
+    expect(out.calls.some((c) => c[0] === 'workflow')).toBe(false)
+  })
+
+  /** Start github-run.sh, send it TERM once its stderr shows `when`, and wait for the cancel it leaves behind. */
+  async function stopWhen(gh: string, when: string, env: Record<string, string>) {
+    const p = spawn('bash', [GH_RUN, runDir, SHA, 'unit'], { env: ghEnv(gh, env) })
+    let err = ''
+    p.stderr.on('data', (b) => { err += String(b) })
+    const code = await new Promise<number | null>((resolve) => {
+      const t = setInterval(() => { if (err.includes(when)) { clearInterval(t); p.kill('SIGTERM') } }, 20)
+      p.on('exit', (c) => { clearInterval(t); resolve(c) })
+    })
+    // The cancel runs in a session of its own, after the job is gone.
+    const callsOf = () => fs.readFileSync(path.join(dir, 'gh-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[])
+    for (let i = 0; i < 100 && !callsOf().some((c) => c[1] === 'cancel'); i++) await new Promise((r) => setTimeout(r, 100))
+    return { code, err, calls: callsOf() }
+  }
+
+  it('a stop of the job cancels the run on GitHub, at once and from outside the job', async () => {
+    // A long poll: the stop is handled during the wait, not after it.
+    const r = await stopWhen(fakeGh({ views: [{ status: 'in_progress', step: 'Run' }] }), 'in_progress: Run', { IOS_FLEET_GH_POLL_SECS: '30' })
+    expect(r.code).toBe(143)
+    expect(r.err).toContain('stopped; cancelling the run 7 on GitHub')
+    expect(r.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '7', '-R', 'o/r']])
+  })
+
+  it('a stop before the run was found still cancels it, found by its name', async () => {
+    const r = await stopWhen(fakeGh({ listAfter: 2 }), 'asked GitHub for a macOS runner', { IOS_FLEET_GH_FIND_POLL_SECS: '0.5' })
+    expect(r.code).toBe(143)
+    expect(r.err).toContain('stopped; cancelling the run named "iOS fleet run task-1-20261207T170000Z-123" on GitHub')
+    expect(r.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '7', '-R', 'o/r']])
+  })
+})
+
+describe('ios-fleet.yml', () => {
+  type Step = { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown>; 'working-directory'?: string }
+  const text = fs.readFileSync(WORKFLOW, 'utf8')
+  const wf = parseYaml(text) as {
+    name: string; 'run-name': string; on: Record<string, { inputs: Record<string, unknown> }>; permissions: Record<string, string>
+    jobs: Record<string, { 'runs-on': string; env: Record<string, string>; steps: Step[] }>
+  }
+  const job = Object.values(wf.jobs)[0]!
+  const steps = job.steps
+  const script = fs.readFileSync(GH_RUN, 'utf8')
+
+  it('is started by hand only, reads nothing but the repo, and takes the inputs github-run.sh dispatches', () => {
+    expect(Object.keys(wf.on)).toEqual(['workflow_dispatch'])
+    expect(wf.permissions).toEqual({ contents: 'read' })
+    expect(Object.keys(wf.jobs)).toHaveLength(1)
+    expect(job['runs-on']).toMatch(/^macos-/)
+    const dispatched = [...script.matchAll(/-f (\w+)=/g)].map((m) => m[1]).sort()
+    expect(Object.keys(wf.on.workflow_dispatch.inputs).sort()).toEqual(dispatched)
+    // github-run.sh finds its run by this name.
+    expect(wf['run-name']).toBe('iOS fleet run ${{ inputs.name }}')
+    expect(script).toContain('TITLE="iOS fleet run $NAME"')
+    expect(script).toMatch(/WORKFLOW=ios-fleet\.yml\n/)
+  })
+
+  it('splices no input into a script: they reach the steps through the environment, checked first', () => {
+    for (const s of steps) expect(s.run ?? '', s.name ?? s.uses).not.toMatch(/\$\{\{\s*(inputs|github\.event)\./)
+    for (const k of Object.keys(wf.on.workflow_dispatch.inputs)) expect(Object.values(job.env)).toContain(`\${{ inputs.${k} }}`)
+    expect(steps[0]!.name).toBe('The inputs')
+    expect(steps[0]!.run).toContain('^[0-9a-f]{40}$')
+    expect(steps[0]!.run).toContain('^[A-Za-z0-9._-]{1,100}$')
+  })
+
+  it('runs only a commit of main, with the fleet scripts of main\'s head', () => {
+    const src = steps.findIndex((s) => s.uses?.startsWith('actions/checkout') && s.with?.path === undefined)
+    const tools = steps.findIndex((s) => s.uses?.startsWith('actions/checkout') && s.with?.path === '.fleet-tools')
+    const onMain = steps.findIndex((s) => s.name === 'The commit is on main')
+    const run = steps.findIndex((s) => s.name === 'Run')
+    expect(steps[src]!.with?.ref).toBe('${{ inputs.sha }}')
+    expect(steps[tools]!.with?.ref).toBeUndefined()
+    expect(src).toBeGreaterThan(0)
+    expect(steps.filter((s) => s.uses?.startsWith('actions/checkout'))).toHaveLength(2)
+    for (const s of steps.filter((x) => x.uses?.startsWith('actions/checkout'))) expect(s.with?.['persist-credentials']).toBe(false)
+    // Dispatched at another ref, the workflow and .fleet-tools would be that ref's: it runs from main only.
+    expect((job as { if?: string }).if).toBe("github.ref == 'refs/heads/main'")
+    expect(onMain).toBeGreaterThan(Math.max(src, tools))
+    expect(steps[onMain]!.run).toContain('git merge-base --is-ancestor "$FLEET_SHA" FETCH_HEAD')
+    expect(run).toBeGreaterThan(onMain)
+    // The run is remote-run.sh from .fleet-tools/, as on a Mac of the fleet but with no person to protect.
+    expect(steps[run]!.run).toContain('bash "$GITHUB_WORKSPACE/.fleet-tools/ios-native/tests/fleet/remote-run.sh" "$dir" "$FLEET_MODE" "${flags[@]}"')
+    expect(steps[run]!.run).toContain('flags=(--runner)')
+    for (const s of steps) if (s.run?.includes('.py')) expect(s.run).toMatch(/python3 \.fleet-tools\//)
+  })
+
+  it('starts the throwaway Walnut only for a server fixture, and masks its token', () => {
+    const start = steps.find((s) => s.name === 'Start the throwaway Walnut')!
+    expect(start.if).toBe("inputs.server != ''")
+    expect(start.run).toContain('PW_PLUGIN_FIXTURE="$FLEET_SERVER"')
+    expect(start.run).toContain('echo "::add-mask::$token"')
+    expect(start.run!.indexOf('::add-mask::')).toBeLessThan(start.run!.indexOf('WALNUT_UITEST_TOKEN='))
+    for (const s of steps) if (s.uses?.startsWith('oven-sh/') || s.run?.startsWith('bun ')) expect(s.if).toBe("inputs.server != ''")
+  })
+})
+
+describe('screen-out.py', () => {
+  const png = (extra: Buffer) => {
+    const chunk = (type: string, data: Buffer) => {
+      const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+      return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)])
+    }
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', Buffer.alloc(13)), extra, chunk('IDAT', Buffer.from('pixels')), chunk('IEND', Buffer.alloc(0))])
+  }
+  const pngText = (t: string) => { const len = Buffer.alloc(4); len.writeUInt32BE(t.length); return Buffer.concat([len, Buffer.from('tEXt'), Buffer.from(t), Buffer.alloc(4)]) }
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(200, 7)])
+  // Built here, never written out whole in this file: a token-shaped literal would trip the leak gate.
+  const token = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5)
+
+  function screen(files: Record<string, string | Buffer>, result: string | null, env: Record<string, string> = {}) {
+    const out = path.join(dir, 'fleet/out'), dest = path.join(dir, 'ios-fleet-out'), res = path.join(dir, 'fleet-result.json')
+    for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(out, rel)), { recursive: true }); fs.writeFileSync(path.join(out, rel), body) }
+    if (result !== null) fs.writeFileSync(res, result)
+    const r = spawnSync('python3', [SCREEN, out, res, dest], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', ...env } })
+    const got: Record<string, Buffer> = {}
+    const walk = (d: string) => { for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else got[path.relative(dest, p)] = fs.readFileSync(p) } }
+    walk(dest)
+    return { ...r, got, notes: got['out/SCREENED.txt']?.toString() ?? '' }
+  }
+
+  it('keeps the summary, the attachments and the recording, screened, and never the result bundle', () => {
+    const r = screen({
+      'summary.json': JSON.stringify({ result: 'Failed', note: 'built in /Users/runner/work/open-walnut/src' }),
+      'attachments/manifest.json': JSON.stringify([{ file: 'shot.png' }]),
+      'attachments/shot.png': png(pngText('Comment\0taken on /Users/runner')),
+      'attachments/tree.txt': "Button, label: 'Send', reached at 203.0.113.9 by ci@example.com",
+      'attachments/creds.txt': `the key is ${token}`,
+      'attachments/env.txt': 'HOME=/Users/runner\nPATH=/usr/bin\nCI=true\nTZ=UTC\nUSER=runner\nLANG=C\n',
+      'attachments/blob.bin': Buffer.from([0, 1, 2, 3]),
+      'run.mp4': mp4,
+      'Test.xcresult/Info.plist': '<plist>the runner environment</plist>',
+    }, JSON.stringify({ exit: 1, state: 'failed', out: '/Users/runner/work/_temp/fleet/out.tgz', passed: 2, failed: 1 }))
+    expect(r.status, r.stderr).toBe(0)
+    expect(Object.keys(r.got).sort()).toEqual(['out/SCREENED.txt', 'out/attachments/manifest.json', 'out/attachments/shot.png', 'out/attachments/tree.txt', 'out/run.mp4', 'out/summary.json', 'result.json'])
+    expect(r.got['out/summary.json']!.toString()).toContain('built in /Users/<user>/work/open-walnut/src')
+    expect(r.got['out/attachments/tree.txt']!.toString()).toBe("Button, label: 'Send', reached at <ip> by <email>")
+    // The image without its text chunk; the recording as recorded.
+    expect(r.got['out/attachments/shot.png']!.includes(Buffer.from('tEXt'))).toBe(false)
+    expect(r.got['out/attachments/shot.png']!.includes(Buffer.from('IDAT'))).toBe(true)
+    expect(r.got['out/run.mp4']!.equals(mp4)).toBe(true)
+    expect(JSON.parse(r.got['result.json']!.toString())).toEqual({ exit: 1, state: 'failed', out: '/Users/<user>/work/_temp/fleet/out.tgz', passed: 2, failed: 1 })
+    // What was left out, by rule, never the text that matched.
+    expect(r.notes).toContain('left out attachments/creds.txt: secret-shaped text (github-token)')
+    expect(r.notes).toMatch(/left out attachments\/env\.txt: environment dump/)
+    expect(r.notes).toContain('left out attachments/blob.bin: neither an image nor plain text')
+    expect(r.notes).toContain('redacted 1 (email)')
+    expect(r.notes).not.toContain(token)
+    expect(r.stdout).not.toContain(token)
+  })
+
+  it('keeps the recording last when the whole is over the cap', () => {
+    const r = screen({ 'summary.json': '{"result":"Passed"}', 'attachments/shot.png': png(Buffer.alloc(0)), 'run.mp4': mp4 }, '{"exit":0}', { IOS_FLEET_SCREEN_MAX_BYTES: String(mp4.length + 10) })
+    expect(Object.keys(r.got).sort()).toEqual(['out/SCREENED.txt', 'out/run.mp4', 'result.json'])
+    expect(r.notes).toMatch(/left out attachments\/shot\.png: over the/)
+    expect(r.notes).toMatch(/left out summary\.json: over the/)
+  })
+
+  it('a run that left nothing is a note, never a second failure', () => {
+    const r = screen({}, null)
+    expect(r.status).toBe(0)
+    expect(Object.keys(r.got)).toEqual(['out/SCREENED.txt'])
+    expect(r.notes).toContain('no out/ directory: the run ended before it wrote one')
+    expect(r.notes).toContain('no readable result line')
+  })
+})

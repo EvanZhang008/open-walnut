@@ -60,7 +60,7 @@ await fs.writeFile(path.join(tmpBase, 'config.yaml'), JSON.stringify({
     triage: { debounce_minutes: 0 },
   },
   providers: { 'plugin-mic-cli': { api: 'claude-cli', claude_cli_command: mockMainAgent } },
-  ...(drawingFixture ? { experimental: { drawing_app: true, apps_stay_open: true }, plugins: { 'walnut-drawing': { enabled: true } } } : {}),
+  ...(drawingFixture ? { experimental: { drawing_app: true, apps_stay_open: true, phone_plugin_apps: true }, plugins: { 'walnut-drawing': { enabled: true } } } : {}),
 }, null, 2))
 const paneFixture = process.env.PW_PLUGIN_FIXTURE === 'session-pane'
 const sessionFixture = process.env.PW_PLUGIN_FIXTURE === 'session' || paneFixture

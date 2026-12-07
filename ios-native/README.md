@@ -119,6 +119,33 @@ end; while the queue lends nothing (someone holds the lane or is next, or the
 queue says the Mac must wait), the Mac counts as busy and the run tries the next
 Mac or waits its turn.
 
+### When no Mac takes the run: a GitHub macOS runner
+
+When the Macs keep refusing a run (each busy, its simulator queue full, its memory tight)
+for an hour (`--github-after`, in minutes; earlier tries of the same task that ended at most
+20 minutes before count too), the run goes to a GitHub macOS runner instead, through
+`.github/workflows/ios-fleet.yml`. A run that touches audio, which no Mac of the fleet may
+play, goes there at once, and `--github` (or `--server`) sends one there now; `--no-github`
+waits for a Mac only, as before.
+
+The runner tests only what GitHub's `main` already holds: this checkout's iOS sources must be
+those of one of main's last 300 commits, matched file for file, so uncommitted or unlanded iOS
+changes never go there and are never pushed to be tested. The script says so ("land them,
+then run again") and waits for a Mac instead. With `--server`, whose throwaway Walnut is built
+from the same commit, the whole checkout must match. A command run (`run`) and arguments that are
+not plain test selectors never go there: a GitHub run's inputs are public. The host whose `gh` is
+signed in dispatches the run (`IOS_FLEET_GH_HOST`, this Walnut's own Mac by default), and its
+results come back to the same `<run>/out/`, screened first (`tests/fleet/screen-out.py`: a public repository's artifacts
+are anyone's to download): the summary, the attached screenshots and text, and the recording,
+never the result bundle.
+
+```bash
+scripts/ios-fleet-test.sh --github --video ui -- -only-testing:WalnutUITests/BoardRingTapUITests
+# The UI tests paired to a throwaway Walnut on the runner, running a Playwright plugin
+# fixture (tests/e2e/browser/plugin-mic-server.ts; test data only):
+scripts/ios-fleet-test.sh --server drawing --video ui -- -only-testing:WalnutUITests/PluginAppsRealServerUITests
+```
+
 ## Architecture
 
 ```

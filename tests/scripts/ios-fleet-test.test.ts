@@ -27,7 +27,7 @@ interface Mac {
   ownThreads?: { ours: number; others: number }
   /** Its CPU busy share at each host_load call in turn (the last one repeats). */
   busySeq?: (number | null)[]
-  result?: { exit: number; state: string; xcode?: string; runtime?: string; place?: string }
+  result?: { exit: number; state: string; xcode?: string; runtime?: string; place?: string; url?: string }
   /** The fetch of out.tgz fails this many times first (a dropped answer from a loaded Mac), with this error. */
   fetchFails?: number; fetchError?: string
   /** The Mac's daemon was replaced after the first read: it no longer holds the job (unknown_job). */
@@ -43,7 +43,9 @@ interface Mac {
   /** The background start fails this many times first, with this error (default: Walnut never took it). */
   startFails?: number; startError?: string
   /** Each run started there in turn ends with these (the last one repeats): busy, then free. */
-  resultSeq?: { exit: number; state: string }[]
+  resultSeq?: { exit: number; state: string; place?: string; url?: string }[]
+  /** Its gh is missing or not signed in (the check before a GitHub run). */
+  noGh?: boolean
 }
 
 /** A fake `walnut tools call <op> @args.json`: answers from scenario.json, logs every call.
@@ -104,17 +106,21 @@ if (op === 'host_exec') {
     const f = fs.readFileSync(edit, 'utf8')
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('\\nset -uo pipefail\\n', '\\n# ' + 'an inserted comment that moves every later line '.repeat(8) + '\\nset -uo pipefail\\n'))
   }
+  // A file the task writes in its checkout while the run is on that Mac (late-file names it).
+  const late = path.join(dir, 'late-file')
+  if (args.background && fs.existsSync(late)) fs.writeFileSync(fs.readFileSync(late, 'utf8'), 'struct Late {}\\n')
   if (args.background) fs.writeFileSync(path.join(dir, 'run-' + args.host), String(turn('runs-' + args.host)))
   // On this computer the run really leaves its results in the task's folder under HOME (the test's dir).
   const home = args.background && args.host === '__local__' && (args.argv[2].split('D="$HOME/')[1] || '').split('"')[0]
   if (home) { fs.mkdirSync(path.join(dir, home), { recursive: true }); fs.copyFileSync(outTgz, path.join(dir, home, 'out.tgz')) }
+  if (!args.background && (mac(args.host) || {}).noGh && args.argv[2].includes(' auth status')) out({ exitCode: 4, running: false })
   out(args.background ? { jobId: 'hx-' + args.host, running: true } : { exitCode: 0, running: false })
 }
 if (op === 'host_exec_read') {
   const m = mac(args.host)
   const runNo = fs.existsSync(path.join(dir, 'run-' + args.host)) ? Number(fs.readFileSync(path.join(dir, 'run-' + args.host), 'utf8')) : 0
   const r = (m.resultSeq ? at(m.resultSeq, runNo) : m.result) || { exit: 0, state: 'passed' }
-  const tail = '** TEST ' + (r.exit ? 'FAILED' : 'SUCCEEDED') + ' **\\nFLEET_RESULT ' + JSON.stringify({ exit: r.exit, state: r.state, out: '/r/out.tgz', bytes: r.state === 'busy' ? 0 : 99, udid: 'U', xcode: r.xcode || '', runtime: r.runtime || '', startedAt: '2026-11-04T05:53:58Z', endedAt: '2026-11-04T06:00:56Z', secs: 418, ...(r.place ? { place: r.place } : {}), ...(r.state === 'busy' ? {} : { passed: 41, failed: 0, skipped: 2, xcodeSecs: 397 }) }) + '\\n'
+  const tail = '** TEST ' + (r.exit ? 'FAILED' : 'SUCCEEDED') + ' **\\nFLEET_RESULT ' + JSON.stringify({ exit: r.exit, state: r.state, out: '/r/out.tgz', bytes: r.state === 'busy' ? 0 : 99, udid: 'U', xcode: r.xcode || '', runtime: r.runtime || '', startedAt: '2026-11-04T05:53:58Z', endedAt: '2026-11-04T06:00:56Z', secs: 418, ...(r.place ? { place: r.place } : {}), ...(r.url ? { where: 'github', url: r.url } : {}), ...(r.state === 'busy' ? {} : { passed: 41, failed: 0, skipped: 2, xcodeSecs: 397 }) }) + '\\n'
   // The run ends while 2 more chunks of its log are still unread.
   if (args.offset === 0) out({ output: 'remote-run: simulator X\\n', nextOffset: 24, outputBytes: 24, running: true })
   if (m.jobGone) { process.stderr.write('walnut: unknown_job: no job ' + args.job_id + ' on this host (finished jobs are kept for an hour; the log file stays)'); process.exit(1) }
@@ -132,11 +138,42 @@ function git(...a: string[]): void {
   if (r.status !== 0) throw new Error(r.stderr)
 }
 
+function gitOut(...a: string[]): string {
+  const r = spawnSync('git', a, { cwd: repo, encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return r.stdout.trim()
+}
+
+/**
+ * A bare repo standing in for GitHub, whose main holds the test repo's iOS sources as they are now
+ * (committed here first). GitHub's copy of a commit has a sha of its own (its history is
+ * rewritten) and the same tree, as GitHub's main and the Mac's main do. `ahead`: GitHub's main has
+ * a newer commit on top that changes the iOS sources, so the match is the commit before it.
+ */
+function github(opts: { ahead?: boolean } = {}): { url: string; sha: string } {
+  git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'ios work')
+  const url = path.join(dir, 'github.git')
+  spawnSync('git', ['init', '-q', '--bare', url])
+  const id = ['-c', 'user.name=g', '-c', 'user.email=g@example.com']
+  const sha = gitOut(...id, 'commit-tree', gitOut('rev-parse', 'HEAD^{tree}'), '-m', 'the same commit on GitHub')
+  let main = sha
+  if (opts.ahead) {
+    fs.writeFileSync(path.join(repo, 'ios-native/Walnut/Newer.swift'), 'struct Newer {}\n')
+    git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'newer ios work')
+    main = gitOut(...id, 'commit-tree', gitOut('rev-parse', 'HEAD^{tree}'), '-p', sha, '-m', 'newer on GitHub')
+    // This checkout goes back to the older sources: GitHub's main holds them one commit back.
+    git('reset', '-q', '--hard', 'HEAD~1')
+  }
+  git('push', '-q', url, `${main}:refs/heads/main`)
+  return { url, sha }
+}
+
 function run(args: string[], bin: string, script = SCRIPT, env: Record<string, string> = {}) {
   const r = spawnSync('bash', [script, ...args], {
     cwd: repo, encoding: 'utf8',
     // No wait for a free Mac unless a test asks for one (the script's own default is 30 min).
-    env: { HOME: dir, PATH: guardedPath([bin], process.env.PATH ?? '/usr/bin:/bin'), WALNUT_TASK_DIR: taskDir, IOS_FLEET_RETRY_SECS: '0', IOS_FLEET_AGAIN_TRIES: '9', IOS_FLEET_LOG_POLL_SECS: '0', IOS_FLEET_WAIT_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', ...env },
+    // No GitHub to fetch from unless a test makes one (a bare repo standing in for GitHub's main).
+    env: { HOME: dir, PATH: guardedPath([bin], process.env.PATH ?? '/usr/bin:/bin'), WALNUT_TASK_DIR: taskDir, IOS_FLEET_RETRY_SECS: '0', IOS_FLEET_AGAIN_TRIES: '9', IOS_FLEET_LOG_POLL_SECS: '0', IOS_FLEET_WAIT_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', IOS_FLEET_GITHUB_URL: path.join(dir, 'no-github.git'), IOS_FLEET_GH_HOST: 'gh-box', ...env },
   })
   const calls = fs.existsSync(path.join(dir, 'calls.jsonl'))
     ? fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { op: string; args: Record<string, unknown> })
@@ -305,6 +342,10 @@ describe('ios-fleet-test.sh', () => {
     expect(r3.status, r3.stderr).toBe(0)
     expect(r3.stderr).not.toContain('SameFileError')
     expect(r3.stderr).toContain('Passed: 41 passed')
+    // That folder there is this run's folder here, which holds the results: only its sources go.
+    const local = r3.calls.filter((c) => c.op === 'host_exec' && !c.args.background && c.args.host === '__local__').map((c) => (c.args.argv as string[])[2])
+    expect(local.some((l) => l.includes('/src"'))).toBe(true)
+    expect(local.filter((l) => /rm -rf "(\$D|\$HOME\/\.local\/state\/open-walnut\/tasks\/task-own\/ios-fleet\/[^"/]+)"/.test(l))).toEqual([])
   })
 
   it('a start Walnut never took is asked again; one that may have reached the Mac is not', () => {
@@ -1181,7 +1222,14 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
   it('the Mac half refuses an audio run on every Mac, and a Mac on hold or in its quiet nights', () => {
     const src = fs.readFileSync(REMOTE, 'utf8')
     // Every Mac, marked or not, and as failed: a busy refusal would send it on to the next Mac.
-    expect(src).toMatch(/\nif \[ -n "\$AUDIO_WHY" \]; then\n  refuse 64 "this run touches voice, the microphone or audio \(\$AUDIO_WHY\): no Mac of the fleet runs one/)
+    expect(src).toMatch(/\n  if \[ -n "\$AUDIO_WHY" \]; then\n    refuse 64 "this run touches voice, the microphone or audio \(\$AUDIO_WHY\): no Mac of the fleet runs one/)
+    // Every refusal that keeps a person's Mac theirs is skipped only on a CI runner nobody sits at
+    // (--runner, .github/workflows/ios-fleet.yml), and all of them are in that one block.
+    const block = src.slice(src.indexOf('if [ "$RUNNER" = 0 ]; then\n'), src.indexOf('\nfi\nexport SIM_TEST_AUDIO='))
+    for (const s of ['fleet_lent_lane "$HOME', 'refuse 64 "this run touches voice', 'for hf in "$HOME/.config/walnut/hold"', 'NIGHT-QUIET',
+      'fleet_keep_place', 'WHY=$(fleet_cpu_busy', 'pgrep -x Simulator', 'DEPLOY=$(fleet_deploy_now)', 'CALL=$(fleet_call_now)']) expect(block, s).toContain(s)
+    expect(src.match(/RUNNER=1/g)?.length, 'only --runner sets it').toBe(1)
+    expect(src).toContain('    --runner) RUNNER=1 ;;')
     expect(src).not.toMatch(/AUDIO_WHY[^\n]*no-audio|refuse 75 "BUSY: this run touches voice/)
     // A run judged no audio run says so to the lent queue, which must not guess from the task's words.
     expect(src).toContain('[ -n "$AUDIO_WHY" ] || export SIM_TEST_NOT_AUDIO=')
@@ -1247,5 +1295,188 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(at('simctl create')).toBeGreaterThan(at('elif [ -n "$FLEET_LENT_LANE" ]; then'))
     expect(src).toContain('if [ -z "$LENT" ] && /usr/bin/xcrun simctl boot "$UDID"')
     expect(src).toContain('ui) WALNUT_UITEST_LEASE_HELD=1 ')
+  })
+})
+
+// 2026-12-07, the Walnut VP: a task whose simulator run the Macs' gate held back for an hour (one
+// recording waited 20 hours) goes to a GitHub macOS runner, but only with sources GitHub's main
+// holds: a task's unlanded work is never pushed to be tested.
+describe('a GitHub macOS runner', () => {
+  const ghBox = (url = 'https://github.com/o/r/actions/runs/7') => ({ host: 'gh-box', tags: ['linux'], result: { exit: 0, state: 'passed', url } })
+  const starts = (r: ReturnType<typeof run>) => r.calls.filter((c) => c.op === 'host_exec' && c.args.background)
+  const line = (c: { args: Record<string, unknown> }) => (c.args.argv as string[])[2]
+  const clock = () => path.join(taskDir, 'ios-fleet', '.macs-refused')
+
+  it('takes the run once the Macs have refused it for --github-after, at the commit of GitHub main that holds its sources', () => {
+    const gh = github({ ahead: true })
+    const bin = fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy', place: 'lane b: 2nd in line' } }, ghBox()], outTgz())
+    steppingClock(bin)
+    // The wait (5 s) ends before the hour (here 6 s); with no --wait given it lasts until GitHub takes the run.
+    const r = run(['--video', 'ui', '--', '-only-testing:WalnutUITests/BoardRingTapUITests'], bin, SCRIPT,
+      { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_WAIT_SECS: '5', IOS_FLEET_GITHUB_AFTER_SECS: '6', IOS_FLEET_WAIT_POLL_SECS: '0', IOS_FLEET_KEEP_SECS: '0' })
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).toContain(`these iOS sources are GitHub main's ${gh.sha.slice(0, 12)} too`)
+    expect(r.stderr).toMatch(/then a GitHub macOS runner takes it/)
+    expect(r.stderr).toMatch(/every iOS Mac that could take it is busy, for \d+ s: it runs on a GitHub macOS runner instead, at GitHub main /)
+    const s = starts(r)
+    expect(s.length).toBeGreaterThan(1)
+    expect(s.slice(0, -1).every((c) => c.args.host === 'mac-mini')).toBe(true)
+    const last = s.at(-1)!
+    expect(last.args.host).toBe('gh-box')
+    // Only its own script comes out of the sources there; the run is the matched commit, never this checkout.
+    expect(line(last)).toContain('-C "$D/src" ios-native/tests/fleet/github-run.sh && exec /bin/bash "$D/src/ios-native/tests/fleet/github-run.sh" "$D" ')
+    expect(line(last)).toContain(`github-run.sh" "$D" ${gh.sha} ui --video -- -only-testing:WalnutUITests/BoardRingTapUITests`)
+    // The Mac whose queue kept its place gives it back and loses the run's folder, before GitHub starts.
+    const ops = r.calls.map((c) => c)
+    const give = ops.findIndex((c) => c.op === 'host_exec' && !c.args.background && c.args.host === 'mac-mini' && line(c).includes(' leave ') && line(c).includes('rm -rf'))
+    expect(give).toBeGreaterThan(-1)
+    expect(give).toBeLessThan(ops.indexOf(last))
+    expect(r.stderr).toContain('ran on a GitHub macOS runner: https://github.com/o/r/actions/runs/7')
+    const fetch = r.calls.find((c) => c.op === 'host_copy' && c.args.from_host === 'gh-box')!
+    expect(fs.readFileSync(path.join(path.dirname(String(fetch.args.to)), 'out/run.mp4'), 'utf8')).toBe('mp4')
+    expect(fs.existsSync(clock())).toBe(false)
+  })
+
+  it('waits for a Mac as before when GitHub main lacks the sources, and says to land them first', () => {
+    const gh = github()
+    fs.writeFileSync(path.join(repo, 'ios-native/Walnut/Later.swift'), 'struct Later {}\n')
+    const bin = fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy' } }, ghBox()], outTgz())
+    steppingClock(bin)
+    const r = run(['unit'], bin, SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_WAIT_SECS: '3', IOS_FLEET_GITHUB_AFTER_SECS: '1', IOS_FLEET_WAIT_POLL_SECS: '0' })
+    expect(r.status, r.stderr).toBe(75)
+    expect(r.stderr).toContain("a GitHub macOS runner cannot take it instead: its iOS sources are none of GitHub main's last 300 commits")
+    expect(r.stderr).toContain('land them, then run again')
+    expect(starts(r).some((c) => c.args.host === 'gh-box')).toBe(false)
+    // A later try keeps this one's time.
+    expect(fs.readFileSync(clock(), 'utf8')).toMatch(/^\d+ \d+\n$/)
+  })
+
+  it('holds GitHub to the sources as they were packed, whatever the checkout became while the run waited', () => {
+    const gh = github()
+    fs.writeFileSync(path.join(dir, 'late-file'), path.join(repo, 'ios-native/Walnut/Late.swift'))
+    const r = run(['unit'], fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy' } }, ghBox()], outTgz()), SCRIPT,
+      { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_GITHUB_AFTER_SECS: '0' })
+    expect(r.status, r.stderr).toBe(0)
+    expect(fs.existsSync(path.join(repo, 'ios-native/Walnut/Late.swift'))).toBe(true)
+    expect(r.stderr).toContain(`these iOS sources are GitHub main's ${gh.sha.slice(0, 12)} too`)
+    expect(starts(r).at(-1)!.args.host).toBe('gh-box')
+  })
+
+  it('--github goes there at once, --no-github never, and --github without the sources on GitHub exits 76', () => {
+    const gh = github()
+    const macs = [{ host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy' } }, ghBox()]
+    const now = run(['--github', 'unit'], fakeWalnut(macs, outTgz()), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
+    expect(now.status, now.stderr).toBe(0)
+    expect(starts(now).map((c) => c.args.host)).toEqual(['gh-box'])
+    expect(now.stderr).toContain('asked for (--github): it runs on a GitHub macOS runner instead')
+    fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true })
+    const never = run(['--no-github', 'unit'], fakeWalnut(macs, outTgz()), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_GITHUB_AFTER_SECS: '0' })
+    expect(never.status).toBe(75)
+    expect(never.stderr).not.toContain('GitHub main')
+    expect(starts(never).some((c) => c.args.host === 'gh-box')).toBe(false)
+    fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true })
+    fs.writeFileSync(path.join(repo, 'ios-native/Walnut/Later.swift'), 'struct Later {}\n')
+    const lacking = run(['--github', 'unit'], fakeWalnut(macs, outTgz()), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
+    expect(lacking.status).toBe(76)
+    expect(lacking.stderr).toContain('a GitHub runner cannot take this run: its iOS sources are none of')
+    expect(lacking.calls.some((c) => c.op === 'host_exec')).toBe(false)
+  })
+
+  it('an audio run goes to GitHub at once, since no Mac may play it', () => {
+    const gh = github()
+    const r = run(['--audio', 'records a memo', 'unit'], fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2 }, ghBox()], outTgz()), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
+    expect(r.status, r.stderr).toBe(0)
+    expect(starts(r).map((c) => c.args.host)).toEqual(['gh-box'])
+    expect(r.stderr).toContain('no Mac may play its audio: it runs on a GitHub macOS runner instead')
+  })
+
+  it("an earlier try's refusals count toward the hour; one that ended long ago does not", () => {
+    const gh = github()
+    const macs = [{ host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy' } }, ghBox()]
+    fs.mkdirSync(path.dirname(clock()), { recursive: true })
+    // The stepping clock starts at 1700000000: a try refused for 1000 s that ended a minute ago.
+    fs.writeFileSync(clock(), `${1700000000 - 1000} ${1700000000 - 60}\n`)
+    let bin = fakeWalnut(macs, outTgz())
+    steppingClock(bin)
+    const soon = run(['unit'], bin, SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_GITHUB_AFTER_SECS: '900' })
+    expect(soon.status, soon.stderr).toBe(0)
+    expect(soon.stderr).toMatch(/the Macs have refused this task's iOS runs for 1[67] min already \(earlier tries\)/)
+    expect(starts(soon).map((c) => c.args.host)).toEqual(['mac-mini', 'gh-box'])
+    fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true }); fs.rmSync(path.join(dir, 'clock'), { force: true })
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f.startsWith('run-')) fs.rmSync(path.join(dir, f))
+    // Ended 50 minutes before: a new wait, which --wait ends here first.
+    fs.writeFileSync(clock(), `${1700000000 - 5000} ${1700000000 - 3000}\n`)
+    bin = fakeWalnut(macs, outTgz())
+    steppingClock(bin)
+    const late = run(['--wait', '1', 'unit'], bin, SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_GITHUB_AFTER_SECS: '900' })
+    expect(late.status).toBe(75)
+    expect(late.stderr).not.toContain('earlier tries')
+    expect(starts(late).some((c) => c.args.host === 'gh-box')).toBe(false)
+  })
+
+  it('--server pairs a ui run to a throwaway Walnut on the runner, and is refused for anything else', () => {
+    const gh = github()
+    const r = run(['--server', 'drawing', 'ui', '--', '-only-testing:WalnutUITests/PluginAppsRealServerUITests'], fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2 }, ghBox()], outTgz()), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
+    expect(r.status, r.stderr).toBe(0)
+    expect(line(starts(r).at(-1)!)).toContain(`"$D" ${gh.sha} ui --server drawing -- -only-testing:WalnutUITests/PluginAppsRealServerUITests`)
+    const w = fakeWalnut([ghBox()], outTgz())
+    expect(run(['--server', 'drawing', 'unit'], w).status).toBe(64)
+    expect(run(['--server', 'Drawing!', 'ui'], w).status).toBe(64)
+    expect(run(['--no-github', '--server', 'drawing', 'ui'], w).status).toBe(64)
+    expect(run(['--host', 'mac-mini', '--server', 'drawing', 'ui'], w).stderr).toContain('never on the Mac --host names')
+  })
+
+  it('with --server the whole checkout must be on GitHub, since the throwaway Walnut is built from that commit', () => {
+    const gh = github()
+    fs.writeFileSync(path.join(repo, 'src/server.ts'), 'export const changed = 1\n')
+    const macs = [{ host: 'mac-mini', loadPerCpu: 0.2 }, ghBox()]
+    const srv = run(['--server', 'drawing', 'ui'], fakeWalnut(macs, outTgz()), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
+    expect(srv.status).toBe(76)
+    expect(srv.stderr).toContain('its sources (with --server, the whole checkout) are none of')
+    // The iOS sources alone are still GitHub's.
+    fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true })
+    const ios = run(['--github', 'ui'], fakeWalnut(macs, outTgz()), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
+    expect(ios.status, ios.stderr).toBe(0)
+    expect(starts(ios).map((c) => c.args.host)).toEqual(['gh-box'])
+  })
+
+  it('never takes a command run, arguments that are not plain selectors, or a host whose gh is not signed in', () => {
+    const gh = github()
+    const busy = { host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy' } }
+    const env = { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_GITHUB_AFTER_SECS: '0' }
+    expect(run(['--github', 'run', '--', 'echo', 'hi'], fakeWalnut([busy, ghBox()], outTgz()), SCRIPT, env).status).toBe(64)
+    const cmd = run(['run', '--', 'echo', 'hi'], fakeWalnut([busy, ghBox()], outTgz()), SCRIPT, env)
+    expect(cmd.status).toBe(75)
+    expect(cmd.stderr).toContain('a command run (run mode) never goes to a GitHub runner')
+    expect(starts(cmd).some((c) => c.args.host === 'gh-box')).toBe(false)
+    fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true })
+    const args = run(['ui', '--', '-destination', 'platform=iOS Simulator,name=iPhone 17'], fakeWalnut([busy, ghBox()], outTgz()), SCRIPT, env)
+    expect(args.status).toBe(75)
+    expect(args.stderr).toContain('its arguments are not all plain test selectors ("platform=iOS Simulator,name=iPhone 17"), and a GitHub run\'s inputs are public')
+    fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true })
+    const noGh = run(['unit'], fakeWalnut([busy, { ...ghBox(), noGh: true }], outTgz()), SCRIPT, env)
+    expect(noGh.status).toBe(75)
+    expect(noGh.stderr).toContain('gh is not signed in to github.com on gh-box')
+    expect(starts(noGh).some((c) => c.args.host === 'gh-box')).toBe(false)
+  })
+
+  it("from this Walnut's own Mac, a run that goes to GitHub keeps its own folder there", () => {
+    // A task on that Mac: its task directory is the run's folder on __local__, and gh is there too.
+    const ownTask = path.join(dir, '.local', 'state', 'open-walnut', 'tasks', 'task-own')
+    fs.mkdirSync(ownTask, { recursive: true })
+    const gh = github()
+    const bin = fakeWalnut([{ host: '__local__', loadPerCpu: 0.2, resultSeq: [{ exit: 75, state: 'busy', place: 'lane b: 2nd in line' }, { exit: 75, state: 'busy', place: 'lane b: 2nd in line' }, { exit: 0, state: 'passed', url: 'https://github.com/o/r/actions/runs/9' }] }], outTgz())
+    steppingClock(bin)
+    const r = run(['--video', 'ui'], bin, SCRIPT, { WALNUT_TASK_DIR: ownTask, IOS_FLEET_GH_HOST: '__local__', IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_GITHUB_AFTER_SECS: '3', IOS_FLEET_KEEP_SECS: '0' })
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).toContain('ran on a GitHub macOS runner: https://github.com/o/r/actions/runs/9')
+    // Two tries on that Mac, refused, then the GitHub half there.
+    const s = starts(r).map((c) => line(c))
+    expect(s.map((l) => (l.includes('github-run.sh') ? 'github' : 'mac'))).toEqual(['mac', 'mac', 'github'])
+    const local = r.calls.filter((c) => c.op === 'host_exec' && !c.args.background).map((c) => (c.args.argv as string[])[2])
+    // The queue place was given back, and only the sources left the folder.
+    expect(local.some((l) => l.includes(' leave ') && l.endsWith('rm -rf "$D/src"'))).toBe(true)
+    expect(local.filter((l) => /rm -rf "(\$D|\$HOME\/\.local\/state\/open-walnut\/tasks\/task-own\/ios-fleet\/[^"/]+)"/.test(l))).toEqual([])
+    expect(r.stderr).toMatch(/results: .*task-own\/ios-fleet\/[^ ]+ \(video: /)
   })
 })

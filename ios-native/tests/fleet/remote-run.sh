@@ -3,13 +3,19 @@
 # task that runs on another host. The caller sends the sources (src.tgz, unpacked into
 # <run-dir>/src), runs this through host_exec, and fetches <run-dir>/out.tgz back.
 #
-#   remote-run.sh <run-dir> <unit|ui|build|run> [--video] [--keep-xcresult] [--stub] [--min-idle P] [--max-load N] [--udid U] [-- ARGS...]
+#   remote-run.sh <run-dir> <unit|ui|build|run> [--video] [--keep-xcresult] [--stub] [--min-idle P] [--max-load N] [--udid U] [--runner] [-- ARGS...]
 #
 #   unit   xcodebuild test -only-testing:WalnutTests ARGS
 #   ui     tests/ui/run-ui-tests.sh ARGS (the pairing-aware XCUITest runner); with --stub, paired
-#          to tests/ui/mid-turn-stub-server.mjs (tests/ui/with-ui-stub.sh, its log out/stub.log)
+#          to tests/ui/mid-turn-stub-server.mjs (tests/ui/with-ui-stub.sh, its log out/stub.log);
+#          with --video it builds first and records only the tests
 #   build  xcodebuild build-for-testing ARGS
 #   run    ARGS is a command, run in ios-native with WALNUT_SIM_UDID set
+#
+# --runner: this is a CI runner nobody sits at (.github/workflows/ios-fleet.yml), so none of the
+# refusals below that keep a person's Mac theirs apply (a hold, the night, audio, load, memory, a
+# call, a deploy, Simulator open); it waits until xcodebuild sees the simulator it booted
+# (tests/wait-sim-visible.sh), as CI's own iOS job does.
 #
 # The Mac may be someone else's computer in use, so the run stays out of their way:
 #   - it refuses to start (exit 75, "BUSY") while the load per CPU is over --max-load (default 2,
@@ -33,10 +39,11 @@
 set -uo pipefail
 
 RUN_DIR=${1:?run dir}; MODE=${2:?mode}; shift 2
-VIDEO=0; KEEP_XCRESULT=0; STUB=0; MIN_IDLE=25; MAX_LOAD=2; ASKED_UDID=""; AUDIO_WHY=""
+VIDEO=0; KEEP_XCRESULT=0; STUB=0; MIN_IDLE=25; MAX_LOAD=2; ASKED_UDID=""; AUDIO_WHY=""; RUNNER=0
 while [ $# -gt 0 ]; do
   case $1 in
     --video) VIDEO=1 ;;
+    --runner) RUNNER=1 ;;
     --udid) ASKED_UDID=$2; shift ;;
     --keep-xcresult) KEEP_XCRESULT=1 ;;
     --stub) STUB=1 ;;
@@ -110,59 +117,63 @@ SIM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/scripts/lib/sim-
 . "$SIM_LIB"
 . "$(dirname "${BASH_SOURCE[0]}")/mac-share.sh" || refuse 69 "the sent sources have no ios-native/tests/fleet/mac-share.sh" missing
 
-fleet_lent_lane "$HOME/.config/walnut/fleet.env" || refuse 64 "$FLEET_LENT_ERROR" failed
-# A voice, microphone or audio run runs on no Mac (2026-11-08, the CEO's rule: never where a person
-# sits; 2026-11-26, the Walnut VP: the user's Macs, a colleague's and any home computer never make a
-# sound, so no Mac is one that may, ~/.config/walnut/no-audio or not). Refused as failed, not busy:
-# no other Mac takes it either. GitHub Actions' iOS UI job runs these tests.
-if [ -n "$AUDIO_WHY" ]; then
-  refuse 64 "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" failed
-fi
-# A Mac on hold starts no run, and one that keeps its nights quiet none from 22:00 to 08:00 Pacific
-# (2026-11-08, the user: a computer at home made sound at night): HOLD (its first line says why)
-# or NIGHT-QUIET beside its lent simulator queue, or ~/.config/walnut/hold and night-quiet.
-# FLEET_TEST_PACIFIC_HOUR stands for the clock in tests. Before the queue place below: a hold or the
-# night is no turn to wait in line for, and a run kept queued through it would hold the lane's head.
-HOLD_DIR=${FLEET_LENT_QUEUE:+$(dirname "$FLEET_LENT_QUEUE")}
-for hf in "$HOME/.config/walnut/hold" ${HOLD_DIR:+"$HOLD_DIR/HOLD"}; do
-  [ -f "$hf" ] && refuse 75 "BUSY: this Mac is on hold ($(head -1 "$hf" 2>/dev/null)); try another Mac" busy
-done
-if [ -f "$HOME/.config/walnut/night-quiet" ] || { [ -n "$HOLD_DIR" ] && [ -f "$HOLD_DIR/NIGHT-QUIET" ]; }; then
-  case ${FLEET_TEST_PACIFIC_HOUR:-$(TZ=America/Los_Angeles date +%H)} in
-    22|23|00|01|02|03|04|05|06|07) refuse 75 "BUSY: this Mac runs nothing from 22:00 to 08:00 Pacific; try another Mac or later" busy ;;
-  esac
-fi
-# A run that will ask the owner's queue for its lane keeps a place in that queue before the
-# checks that only make it wait (load, memory, a call, a deploy, another run), so every try until
-# its turn is one the queue sees (mac-share.sh fleet_keep_place); the caller takes the place back
-# when the run gives up or runs elsewhere. From the join on, a stop gives the place back too.
-if [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
-  trap place_gone EXIT
-  trap 'exit 143' HUP INT TERM
-  fleet_keep_place "$(basename "$RUN_DIR")" "$RUN_DIR"; PLACE=$FLEET_PLACE
-  [ -z "$PLACE" ] || echo "remote-run: lane $FLEET_LENT_LANE of this Mac's simulator queue: $PLACE" >&2
-fi
 CPUS=$(sysctl -n hw.ncpu)
 LOAD1=$(sysctl -n vm.loadavg | awk '{print $2}')
-# The load line is our own work's share of the load (scripts/lib/own-load.sh): processes we
-# neither own nor can stop (a call app, security agents) held it at 40 to 80 for hours.
-OWN_LOAD_NOTE=
-if [ -f "$(dirname "$SIM_LIB")/own-load.sh" ]; then
-  . "$(dirname "$SIM_LIB")/own-load.sh"
-  own_load "$LOAD1" "$CPUS" "$MAX_LOAD"; LOAD1=$OWN_LOAD
+FLEET_LENT_LANE=""
+# A CI runner nobody sits at (--runner) has no person to keep its Mac for: none of these apply.
+if [ "$RUNNER" = 0 ]; then
+  fleet_lent_lane "$HOME/.config/walnut/fleet.env" || refuse 64 "$FLEET_LENT_ERROR" failed
+  # A voice, microphone or audio run runs on no Mac (2026-11-08, the CEO's rule: never where a person
+  # sits; 2026-11-26, the Walnut VP: the user's Macs, a colleague's and any home computer never make a
+  # sound, so no Mac is one that may, ~/.config/walnut/no-audio or not). Refused as failed, not busy:
+  # no other Mac takes it either. GitHub Actions' iOS UI job runs these tests.
+  if [ -n "$AUDIO_WHY" ]; then
+    refuse 64 "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" failed
+  fi
+  # A Mac on hold starts no run, and one that keeps its nights quiet none from 22:00 to 08:00 Pacific
+  # (2026-11-08, the user: a computer at home made sound at night): HOLD (its first line says why)
+  # or NIGHT-QUIET beside its lent simulator queue, or ~/.config/walnut/hold and night-quiet.
+  # FLEET_TEST_PACIFIC_HOUR stands for the clock in tests. Before the queue place below: a hold or the
+  # night is no turn to wait in line for, and a run kept queued through it would hold the lane's head.
+  HOLD_DIR=${FLEET_LENT_QUEUE:+$(dirname "$FLEET_LENT_QUEUE")}
+  for hf in "$HOME/.config/walnut/hold" ${HOLD_DIR:+"$HOLD_DIR/HOLD"}; do
+    [ -f "$hf" ] && refuse 75 "BUSY: this Mac is on hold ($(head -1 "$hf" 2>/dev/null)); try another Mac" busy
+  done
+  if [ -f "$HOME/.config/walnut/night-quiet" ] || { [ -n "$HOLD_DIR" ] && [ -f "$HOLD_DIR/NIGHT-QUIET" ]; }; then
+    case ${FLEET_TEST_PACIFIC_HOUR:-$(TZ=America/Los_Angeles date +%H)} in
+      22|23|00|01|02|03|04|05|06|07) refuse 75 "BUSY: this Mac runs nothing from 22:00 to 08:00 Pacific; try another Mac or later" busy ;;
+    esac
+  fi
+  # A run that will ask the owner's queue for its lane keeps a place in that queue before the
+  # checks that only make it wait (load, memory, a call, a deploy, another run), so every try until
+  # its turn is one the queue sees (mac-share.sh fleet_keep_place); the caller takes the place back
+  # when the run gives up or runs elsewhere. From the join on, a stop gives the place back too.
+  if [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
+    trap place_gone EXIT
+    trap 'exit 143' HUP INT TERM
+    fleet_keep_place "$(basename "$RUN_DIR")" "$RUN_DIR"; PLACE=$FLEET_PLACE
+    [ -z "$PLACE" ] || echo "remote-run: lane $FLEET_LENT_LANE of this Mac's simulator queue: $PLACE" >&2
+  fi
+  # The load line is our own work's share of the load (scripts/lib/own-load.sh): processes we
+  # neither own nor can stop (a call app, security agents) held it at 40 to 80 for hours.
+  OWN_LOAD_NOTE=
+  if [ -f "$(dirname "$SIM_LIB")/own-load.sh" ]; then
+    . "$(dirname "$SIM_LIB")/own-load.sh"
+    own_load "$LOAD1" "$CPUS" "$MAX_LOAD"; LOAD1=$OWN_LOAD
+  fi
+  WHY=$(fleet_cpu_busy "$(fleet_idle_pct 5)" "$LOAD1" "$CPUS" "$MIN_IDLE" "$MAX_LOAD" "$(fleet_mem)")
+  [ -z "$WHY" ] || refuse 75 "BUSY: $WHY${OWN_LOAD_NOTE:+ ($OWN_LOAD_NOTE)}; try another Mac or later" busy
+  # Simulator open = someone uses simulators here, and a device booted now would open its window.
+  if pgrep -x Simulator >/dev/null 2>&1; then
+    refuse 75 "BUSY: Simulator is open on this Mac; try another Mac or later" busy
+  fi
+  # A production deploy builds here now: a build and a booting simulator beside it starve both.
+  DEPLOY=$(fleet_deploy_now)
+  [ -z "$DEPLOY" ] || refuse 75 "BUSY: a Walnut production deploy of $DEPLOY is building on this Mac; try another Mac or later" busy
+  # Its person is on a call: a build and a booting simulator would compete with it.
+  CALL=$(fleet_call_now)
+  [ -z "$CALL" ] || refuse 75 "BUSY: a call is on this Mac ($CALL); try another Mac or later" busy
 fi
-WHY=$(fleet_cpu_busy "$(fleet_idle_pct 5)" "$LOAD1" "$CPUS" "$MIN_IDLE" "$MAX_LOAD" "$(fleet_mem)")
-[ -z "$WHY" ] || refuse 75 "BUSY: $WHY${OWN_LOAD_NOTE:+ ($OWN_LOAD_NOTE)}; try another Mac or later" busy
-# Simulator open = someone uses simulators here, and a device booted now would open its window.
-if pgrep -x Simulator >/dev/null 2>&1; then
-  refuse 75 "BUSY: Simulator is open on this Mac; try another Mac or later" busy
-fi
-# A production deploy builds here now: a build and a booting simulator beside it starve both.
-DEPLOY=$(fleet_deploy_now)
-[ -z "$DEPLOY" ] || refuse 75 "BUSY: a Walnut production deploy of $DEPLOY is building on this Mac; try another Mac or later" busy
-# Its person is on a call: a build and a booting simulator would compete with it.
-CALL=$(fleet_call_now)
-[ -z "$CALL" ] || refuse 75 "BUSY: a call is on this Mac ($CALL); try another Mac or later" busy
 export SIM_TEST_AUDIO=${AUDIO_WHY:-}
 # The caller judged the run by what it does (scripts/lib/ios-run-audio.py). With no reason it is no
 # audio run, and the lent queue must not guess again from the words of the task.
@@ -258,15 +269,33 @@ fi
 
 cd "$RUN_DIR/src/ios-native" || refuse 1 "no ios-native in the sent sources" failed
 xcodegen generate --quiet || refuse 1 "xcodegen generate failed" failed
+# A runner's first boot can take minutes before xcodebuild lists the simulator (CI's iOS job).
+if [ "$RUNNER" = 1 ] && [ -f tests/wait-sim-visible.sh ]; then
+  bash tests/wait-sim-visible.sh "$UDID" || refuse 1 "xcodebuild never listed the simulator $UDID" failed
+fi
+
+export WALNUT_SIM_UDID=$UDID
+POLITE=(nice -n 10 /usr/sbin/taskpolicy -c utility)
+JOBS=$(( CPUS > 3 ? CPUS / 2 : 1 ))
+# A runner is this run's alone: every core, at full speed.
+[ "$RUNNER" = 0 ] || { POLITE=(env); JOBS=$CPUS; }
+# A recorded UI run builds first, outside the recording, so the video shows the tests alone (a
+# build is minutes of an idle home screen); the tests then run that build (WALNUT_UITEST_PREBUILT).
+UI_PREBUILT=""
+# (Sources older than the runner's build-only pass, 2026-12-04, build and record in one go, as before.)
+if [ "$VIDEO" = 1 ] && [ "$MODE" = ui ] && grep -q WALNUT_UITEST_BUILD_ONLY tests/ui/run-ui-tests.sh 2>/dev/null; then
+  echo "remote-run: building the app and its UI tests before the recording starts"
+  WALNUT_UITEST_LEASE_HELD=1 WALNUT_UITEST_DD="$DERIVED" WALNUT_UITEST_BUILD_ONLY=1 \
+    "${POLITE[@]}" bash tests/ui/run-ui-tests.sh "$@" &
+  wait $! || refuse 1 "the build for the UI tests failed (see above)" failed
+  UI_PREBUILT=1
+fi
 
 if [ "$VIDEO" = 1 ]; then
   /usr/bin/xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/run.mp4" >/dev/null 2>&1 &
   REC_PID=$!
 fi
 
-export WALNUT_SIM_UDID=$UDID
-POLITE=(nice -n 10 /usr/sbin/taskpolicy -c utility)
-JOBS=$(( CPUS > 3 ? CPUS / 2 : 1 ))
 XCB=(-project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulator,id=$UDID"
      -derivedDataPath "$DERIVED" -jobs "$JOBS")
 # In the background with a wait, so a stop's SIGTERM runs the trap at once (bash defers it
@@ -280,7 +309,7 @@ case $MODE in
   build) "${POLITE[@]}" xcodebuild build-for-testing "${XCB[@]}" "$@" & ;;
   # This run holds its simulator alone (its own lock, or the queue's lease): the UI runner takes
   # no lane lock of the machine's on top (one would be the owner's own lane a).
-  ui) WALNUT_UITEST_LEASE_HELD=1 WALNUT_UITEST_DD="$DERIVED" WALNUT_UITEST_RESULT_BUNDLE="$OUT/Test.xcresult" "${POLITE[@]}" "${UI_RUN[@]}" & ;;
+  ui) WALNUT_UITEST_LEASE_HELD=1 WALNUT_UITEST_DD="$DERIVED" WALNUT_UITEST_PREBUILT=$UI_PREBUILT WALNUT_UITEST_RESULT_BUNDLE="$OUT/Test.xcresult" "${POLITE[@]}" "${UI_RUN[@]}" & ;;
   run) "${POLITE[@]}" "$@" & ;;
   *) refuse 64 "unknown mode $MODE (unit, ui, build, run)" failed ;;
 esac
