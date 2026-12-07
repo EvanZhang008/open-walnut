@@ -1,0 +1,125 @@
+name: iOS share proof video
+run-name: iOS share proof video ${{ inputs.sha }}
+
+# The iOS Share extension's proof video, on demand: its UI test (ios-native/tests/ui/run-share-ui.sh,
+# against the isolated share harness, test data only) on a GitHub macOS runner's simulator, recorded
+# with `simctl io recordVideo`. That test covers the share sheet's dictation, and no Mac of the
+# fleet runs a test that touches voice (ios-native/tests/fleet/remote-run.sh), so the recording of
+# every share path is made here. Nothing listens or speaks: the harness stands in for the speech
+# engine and the extension opens no audio hardware under a test.
+#
+# Started by hand: `gh workflow run` naming this file, with -f sha=<a whole commit of main>; then
+# `gh run download` the artifact. Only a commit of main runs (what is public already). Its one
+# artifact is public (leak-audit.yml scans it): the screen recording and the harness's record of the
+# shares it took (test data), kept 3 days; never a build log or a result bundle.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'The commit of main to build and record (a whole sha)'
+        required: true
+
+concurrency:
+  group: ios-share-video
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # No CUDA provider download on bun install (tests/scripts/ci-bun-store.test.ts).
+  ONNXRUNTIME_NODE_INSTALL: skip
+
+jobs:
+  share-video:
+    name: iOS share (proof video)
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 90
+    # The input reaches the steps only through the environment, never spliced into a script.
+    env:
+      SHARE_SHA: ${{ inputs.sha }}
+    steps:
+      - name: The input
+        shell: bash
+        run: '[[ "$SHARE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a whole commit sha"; exit 1; }'
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit is on main
+        shell: bash
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$SHARE_SHA" FETCH_HEAD || { echo "::error::$SHARE_SHA is not a commit of main"; exit 1; }
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      # bun's package store, shared by every job's install (tests/scripts/ci-bun-store.test.ts).
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/bun-store
+          key: bun-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'web/bun.lock') }}
+          restore-keys: bun-store-${{ runner.os }}-${{ runner.arch }}-
+      # The share harness is a real Walnut in a throwaway home (ios-native/tests/ui/share-server.ts).
+      - run: bun install --frozen-lockfile
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-store
+      - name: XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Boot an iPhone simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          # The newest iOS runtime's first available iPhone, picked as ci.yml's iOS legs pick it.
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          rt = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in rt if ".SimRuntime.iOS-" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[1].split("-")])
+          for k in reversed(ios):
+              for d in rt[k]:
+                  if d["name"].startswith("iPhone") and d.get("isAvailable", True):
+                      print(d["udid"]); sys.exit(0)
+          sys.exit("no available iPhone simulator")
+          ')
+          echo "simulator: $udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+      - name: Build the app and its tests
+        working-directory: ios-native
+        timeout-minutes: 45
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodegen generate --quiet
+          xcodebuild build-for-testing -project Walnut.xcodeproj -scheme Walnut \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$RUNNER_TEMP/dd" -quiet
+      - name: Record the share UI test
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set -uo pipefail
+          OUT="$RUNNER_TEMP/share"
+          mkdir -p "$OUT" "$RUNNER_TEMP/proof"
+          xcrun simctl io "$SIM_UDID" recordVideo --codec=h264 --force "$RUNNER_TEMP/proof/share.mp4" > "$RUNNER_TEMP/record.log" 2>&1 &
+          rec=$!
+          sleep 2
+          SIM_UDID="$SIM_UDID" DD="$RUNNER_TEMP/dd" OUT="$OUT" bash ios-native/tests/ui/run-share-ui.sh
+          status=$?
+          kill -INT "$rec" 2>/dev/null || true
+          wait "$rec" 2>/dev/null || true
+          cp "$OUT/share-server.jsonl" "$RUNNER_TEMP/proof/" 2>/dev/null || true
+          ls -la "$RUNNER_TEMP/proof"
+          exit "$status"
+      - name: Upload the recording
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-share-video
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: ignore
+          retention-days: 3

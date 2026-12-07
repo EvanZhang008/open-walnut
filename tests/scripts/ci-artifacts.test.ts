@@ -58,6 +58,31 @@ describe('the artifact ios-fleet.yml uploads', () => {
   })
 })
 
+/**
+ * ios-share-video.yml (the iOS share proof video, on a GitHub macOS runner) uploads one artifact:
+ * the proof/ folder its record step fills with the screen recording and the share harness's record
+ * of the shares it took (test data, no token), for 3 days at most. Never a build log or result bundle.
+ */
+describe('the artifact ios-share-video.yml uploads', () => {
+  type ShareStep = Step & { run?: string; if?: string; with?: { name?: string; path?: string; 'retention-days'?: number } }
+  const share = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ios-share-video.yml'), 'utf8')) as { jobs: Record<string, { steps: ShareStep[] }> }
+  const steps = Object.values(share.jobs).flatMap((j) => j.steps ?? [])
+  const uploads = steps.filter((s) => s.uses?.startsWith('actions/upload-artifact'))
+
+  it('is the recording and the harness record alone, kept 3 days at most', () => {
+    expect(uploads).toHaveLength(1)
+    const up = uploads[0]!
+    expect(up.with?.path).toBe('${{ runner.temp }}/proof')
+    expect(Number(up.with?.['retention-days'])).toBeLessThanOrEqual(3)
+    // Only the record step writes proof/, and only the video and the harness's jsonl go in it.
+    const writers = steps.filter((s) => (s.run ?? '').includes('/proof'))
+    expect(writers).toHaveLength(1)
+    const into = [...writers[0]!.run!.matchAll(/(?:"\$RUNNER_TEMP\/proof\/([^"]+)"|"\$RUNNER_TEMP\/proof\/")/g)].map((m) => m[1] ?? '(copy)')
+    expect(into.sort()).toEqual(['(copy)', 'share.mp4'])
+    expect(writers[0]!.run).toContain('cp "$OUT/share-server.jsonl" "$RUNNER_TEMP/proof/"')
+  })
+})
+
 describe('the artifacts ci.yml uploads', () => {
   it('are only the vetted ones', () => {
     const uploaded = Object.entries(doc.jobs).flatMap(([job, j]) =>
