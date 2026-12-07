@@ -106,7 +106,9 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
  * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
  * each with its class; `abort` names the ones that end the run (every class but the log-only ones).
  */
-export function compareSnapshots(before: string, after: string, o: ClassifyOptions & { logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string } } = {}): { lines: string[]; abort: string[] } {
+/** One process that ends the run (compareSnapshots `aborted`): came (`+`) or went (`-`), by pid and start tick, with its program and class. */
+export interface ProcChange { sign: '+' | '-'; pid: number; tick: string; program: string; cls: ProcClass }
+export function compareSnapshots(before: string, after: string, o: ClassifyOptions & { logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string } } = {}): { lines: string[]; abort: string[]; aborted: ProcChange[] } {
   const a = parseSnapshot(before)
   const b = parseSnapshot(after)
   const ca = classifyProcs(a, o)
@@ -122,7 +124,8 @@ export function compareSnapshots(before: string, after: string, o: ClassifyOptio
   const excused = (c: (typeof changes)[number]) => (c.sign === '-' ? o.logOnly?.gone : o.logOnly?.added)?.has(key(c.p)) === true
   const quiet = (c: (typeof changes)[number]) => LOG_ONLY.has(c.cls) || excused(c)
   const line = (c: (typeof changes)[number]) => `${c.sign} ${c.p.pid} ${c.p.tick} [${c.cls}${excused(c) ? `, logged only: ${o.logOnly!.why}` : LOG_ONLY.has(c.cls) ? ', logged only' : ', ABORT'}] ${c.p.cmd}`
-  return { lines: changes.map(line), abort: changes.filter((c) => !quiet(c)).map(line) }
+  const aborting = changes.filter((c) => !quiet(c))
+  return { lines: changes.map(line), abort: aborting.map(line), aborted: aborting.map((c) => ({ sign: c.sign as '+' | '-', pid: c.p.pid, tick: c.p.tick, program: c.p.program || c.p.cmd.split(' ')[0] || '?', cls: c.cls })) }
 }
 
 /**

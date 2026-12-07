@@ -94,6 +94,15 @@ describe('judgeMacEvidence', () => {
     expect(c.ok).toBe(false)
     expect(c.void).toBeUndefined()
   })
+  it('red: the FAIL names each production process that came or went (pid, start, program), compactly (run 31b55c printed none)', () => {
+    const after = gateText({ ps: `${PS_PROD.replace(/\n.*walnut-net serve/, '')}\n  130     1 Thu Dec  4 11:00:00 2026   501 ??       /Applications/Walnut.app/Contents/MacOS/walnut-server --port 3457` })
+    const c = get(judgeMacEvidence(files({ 'post.txt': after })), /production processes are the same/)
+    expect(c.ok).toBe(false)
+    expect(c.detail).toMatch(/no production-deploy shape was given/)
+    expect(c.detail).toMatch(/went: pid 102 started \S+ \/Users\/sam\/\.local\/share\/open-walnut\/net\/bin\/walnut-net/)
+    expect(c.detail).toMatch(/came: pid 130 started \S+ \/Applications\/Walnut\.app\/Contents\/MacOS\/walnut-server/)
+    expect(c.detail.length).toBeLessThan(900)
+  })
   it('a deploy of the production is VOID (never a pass, never a plain fail) when the shape file says so', () => {
     const shape = parseDeployShape('replaces {home}/.local/share/open-walnut/daemon/versions/*/daemon\nreplaces {home}/.local/share/open-walnut/net/bin/walnut-net\nreplaces /Applications/Walnut.app/Contents/MacOS/walnut-server')
     const swapped = PS_PROD.replace(/aaa111/g, 'bbb222').replace(/Thu Dec  3 08:00:00/, 'Thu Dec  4 11:00:00').replace(/Thu Dec  3 08:00:05/, 'Thu Dec  4 11:00:05').replace(/Thu Dec  3 08:01:00/, 'Thu Dec  4 11:00:10')

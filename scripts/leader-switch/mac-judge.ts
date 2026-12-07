@@ -12,7 +12,7 @@
  *                                 else that changed is an ABORT (cleanup, stop, report); neither is run again (Evan: once)
  *   judgeHostExecAnswer           what a host_exec answer means to the operator: only Allow is a person's, the rest stops
  */
-import { classifyProcs, compareSnapshots, isDeployRootCmd, LOG_ONLY, parseSnapshot, productionShapedWords, type ProcClass } from './production-watch.js'
+import { classifyProcs, compareSnapshots, isDeployRootCmd, LOG_ONLY, parseSnapshot, productionShapedWords, type ProcChange, type ProcClass } from './production-watch.js'
 import { isUnder, parseLsofListen, parseLsofPaths, parsePs, type ProcRow } from './mac-proc.js'
 
 const GIB = 1024 ** 3
@@ -393,7 +393,8 @@ const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<st
 /** The deploy tool's deploy processes (classifyProcs `deploy`) in a Mac snapshot, one line each. */
 export const deployLines = (snap: string): string[] => { const procs = parseSnapshot(snap); const c = classifyProcs(procs, { mac: true }); return procs.filter((p) => c.get(p.pid) === 'deploy').map((p) => `${p.pid} ${p.tick} ${p.cmd}`) }
 
-export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: string[]; why: string[] }
+/** `changed`: every production process that came or went and is not logged only, in any later snapshot (once each), for the detail. */
+export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: string[]; why: string[]; changed?: ProcChange[] }
 
 /**
  * The decision a changed production process leads to: `same` (only logged-only changes), `void` (every change has the
@@ -442,6 +443,16 @@ export function waitingDeployKeys(snap: string): Set<string> {
  */
 export interface FreezeHeld { before?: boolean; later?: boolean[] }
 
+/**
+ * The production processes that came or went, compact, for a FAIL's detail: `went: pid 102 started 2026-12-03T08:00:05Z <program> [class]`,
+ * at most `max`, then how many more.
+ */
+export function describeChanged(changed: readonly ProcChange[], max = 6): string {
+  const when = (t: string) => (/^\d+$/.test(t) ? new Date(Number(t) * 1000).toISOString().replace(/\.000Z$/, 'Z') : t)
+  const one = (c: ProcChange) => `${c.sign === '+' ? 'came' : 'went'}: pid ${c.pid} started ${when(c.tick)} ${c.program.slice(0, 120)} [${c.cls}]`
+  return [...changed.slice(0, max).map(one), ...(changed.length > max ? [`${changed.length - max} more`] : [])].join(' | ')
+}
+
 export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false, held: FreezeHeld = {}): ProductionVerdict {
   const last = later[later.length - 1] ?? before
   const none = new Set<string>()
@@ -461,9 +472,11 @@ export function productionVerdict(before: string, later: string[], shape: Deploy
   const waiting = [...new Set(all.filter((l) => l.startsWith('w ')).map((l) => l.slice(2)))].filter((l) => !deploying.includes(l)).map((l) => `deploy waits under this run's freeze (logged only): ${l}`)
   if (!d.abort.length && !everChanged && !deploying.length) return { kind: 'same', lines: [...d.lines, ...waiting], why: [] }
   const lines = [...d.lines, ...waiting, ...deploying.map((l) => `deploy under way: ${l}`)]
-  if (!shape) return { kind: 'abort', lines, why: ['no production-deploy shape was given, so every change of a production process is an abort', ...(deploying.length ? ['the Mac\'s deploy tool ran a deploy during the run'] : [])] }
+  const seen = new Set<string>()
+  const changed = later.flatMap((_, i) => diff(i).aborted).filter((c) => { const k = `${c.sign} ${c.pid} ${c.tick}`; return seen.has(k) ? false : (seen.add(k), true) })
+  if (!shape) return { kind: 'abort', lines, changed, why: ['no production-deploy shape was given, so every change of a production process is an abort', ...(deploying.length ? ['the Mac\'s deploy tool ran a deploy during the run'] : [])] }
   const j = judgeDeploy(before, later, shape, ctx, final)
-  return j.shape ? { kind: 'void', lines, why: [] } : { kind: 'abort', lines, why: j.why }
+  return j.shape ? { kind: 'void', lines, why: [], changed } : { kind: 'abort', lines, why: j.why, changed }
 }
 
 // ---------------------------------------------------------------- host_exec answers

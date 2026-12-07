@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, runOfRoot, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
+import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, runOfRoot, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
 import { sortWritten } from './production-watch.js'
 import { judgeSelfTest } from './mac-sandbox.js'
 import { MAC_USER_TEMP, macPipelinePatterns, splitPipelineCounts } from './mac-written.js'
@@ -158,7 +158,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {})
   if (v.kind === 'same') add(`mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
   else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
-  else add('mac: the production processes are the same before and after', false, `${v.why.slice(0, 3).join(' | ') || v.lines.slice(0, 3).join(' | ')}`)
+  else add('mac: the production processes are the same before and after', false, [v.why.slice(0, 3).join(' | '), v.changed?.length ? `changed: ${describeChanged(v.changed)}` : v.lines.slice(0, 3).join(' | ')].filter(Boolean).join('; '))
 
   const lc = compareLaunchctl(before.launchctl, after.launchctl)
   const agentsSame = before.launchAgents === after.launchAgents
