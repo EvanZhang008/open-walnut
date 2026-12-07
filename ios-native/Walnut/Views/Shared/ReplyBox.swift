@@ -283,8 +283,9 @@ struct ReplyBox: View {
         return (trimmed, pictures, !trimmed.isEmpty)
     }
 
-    private static func clip(_ words: String) -> String {
-        let one = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The sent words the receipt quotes, never a code or a password (CredentialText).
+    static func clip(_ words: String) -> String {
+        let one = CredentialText.credentialFreeHead(words).trimmingCharacters(in: .whitespacesAndNewlines)
         return one.count > 60 ? String(one.prefix(60)) + "\u{2026}" : one
     }
 }

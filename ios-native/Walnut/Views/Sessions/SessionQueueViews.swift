@@ -86,7 +86,7 @@ struct SessionQueueStrip: View {
                     // Squeezed to one line: the first message in words, and the way to the rest.
                     HStack(spacing: 8) {
                         Button { onOpen(QueueRowRef(id: first.id)) } label: {
-                            Text(first.shownText)
+                            Text(first.rowText)
                                 .font(.subheadline)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
@@ -95,7 +95,7 @@ struct SessionQueueStrip: View {
                                 .walnutTouchTarget()
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(first.shownText)
+                        .accessibilityLabel(first.rowText)
                         .accessibilityHint("Opens it to edit, send now or withdraw")
                         .accessibilityIdentifier("session.queue.row.\(first.id)")
                         showAllButton
@@ -245,7 +245,7 @@ struct SessionQueueStrip: View {
                 HStack(alignment: .center, spacing: 8) {
                     QueuedRowThumbnails(paths: row.shownImagePaths)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.shownText)
+                        Text(row.rowText)
                             .font(.subheadline)
                             .foregroundStyle(.primary)
                             .lineLimit(2)
@@ -270,7 +270,7 @@ struct SessionQueueStrip: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(row.shownText)
+            .accessibilityLabel(row.rowText)
             .accessibilityHint("Opens it to edit, send now or withdraw")
             .accessibilityIdentifier("session.queue.row.\(row.id)")
 

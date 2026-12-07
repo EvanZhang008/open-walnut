@@ -873,9 +873,10 @@ final class TalkSession {
     /// Set while a dictation records or is transcribed.
     static let clipboardTakeKey = "walnut.talk.clipboardTake"
 
-    /// A Live Activity holds little: the first words are enough to recognise it.
+    /// A Live Activity holds little: the first words are enough to recognise it. It shows on the
+    /// lock screen, so never a code or a password (CredentialText); the words sent stay whole.
     static func preview(_ text: String) -> String {
-        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let flat = CredentialText.credentialFreeHead(text).split(whereSeparator: \.isNewline).joined(separator: " ")
         return flat.count <= 120 ? flat : String(flat.prefix(117)) + "..."
     }
 

@@ -420,9 +420,9 @@ struct SavedMessagesStrip: View {
 
     // MARK: Words
 
-    /// The words on one line, for the collapsed row.
+    /// The words on one line, for the collapsed row, never a code or a password (CredentialText).
     static func oneLine(_ text: String) -> String {
-        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        CredentialText.credentialFreeHead(text).split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

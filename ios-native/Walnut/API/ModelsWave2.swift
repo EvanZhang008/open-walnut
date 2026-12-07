@@ -498,6 +498,10 @@ struct SessionQueuedMessage: Codable, Identifiable, Equatable {
             .map { named[$0] ?? ($0 as NSString).lastPathComponent }
     }
 
+    /// What a queued row's line shows: `shownText` without a code or a password (CredentialText).
+    /// The row is a preview of the message; the message itself (its bubble, its edit box) keeps every word.
+    var rowText: String { CredentialText.credentialFreeHead(shownText) }
+
     /// What a queued row shows: the words the person wrote, without the Walnut
     /// notes that ride in front of them (a changed-instructions notice, a peer's
     /// envelope) and without the attachment headers. A row of Walnut notes alone

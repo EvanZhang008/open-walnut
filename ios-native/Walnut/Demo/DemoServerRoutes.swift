@@ -930,9 +930,10 @@ extension DemoServer {
         r.method == method && s == pattern
     }
 
-    /// A short conversation title from its first message.
+    /// A short conversation title from its first message, never a code or a password, as the
+    /// server's own title (CredentialText).
     static func titleFrom(_ text: String) -> String {
-        let oneLine = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let oneLine = CredentialText.credentialFreeHead(text).replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         guard oneLine.count > 40 else { return oneLine }
         let cut = oneLine.prefix(40)
         if let space = cut.lastIndex(of: " ") { return String(cut[..<space]) }

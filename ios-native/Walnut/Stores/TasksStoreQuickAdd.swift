@@ -42,7 +42,9 @@ extension TasksStore {
         let placeholderId = "quickadd-\(UUID().uuidString)"
         let nowISO = ISO8601DateFormatter().string(from: AppClock.now())
         insertPlaceholder(WalnutTask(
-            id: placeholderId, title: raw, status: "todo", phase: "TODO",
+            // The server keeps a code or a password out of the title it stores (addTask); the
+            // placeholder shows what that row will read (CredentialText).
+            id: placeholderId, title: CredentialText.writtenTitleWithoutCredentials(raw), status: "todo", phase: "TODO",
             priority: "none", project: seed.project, dueDate: nil,
             createdAt: nowISO, updatedAt: nowISO, completedAt: nil,
             starred: nil, pinned: seed.pin.optimisticPinned, tags: nil, summary: nil

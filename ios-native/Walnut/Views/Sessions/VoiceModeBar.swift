@@ -141,10 +141,11 @@ struct VoiceModeBar: View {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    /// What was said but not sent: the words, Send again, Discard.
+    /// What was said but not sent: the words (never a code or a password, CredentialText; Send again
+    /// sends them whole), Send again, Discard.
     private func unsentRow(_ text: String) -> some View {
         VStack(spacing: 6) {
-            Text("Not sent: \u{201C}\(text)\u{201D}")
+            Text("Not sent: \u{201C}\(CredentialText.credentialFreeHead(text))\u{201D}")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(3)

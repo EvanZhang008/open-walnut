@@ -117,7 +117,7 @@ struct SessionQueueSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 QueuedRowThumbnails(paths: message.shownImagePaths)
-                Text(message.shownText)
+                Text(message.rowText)
                     .font(.subheadline)
                     .foregroundStyle(.primary)
                     .lineLimit(4)

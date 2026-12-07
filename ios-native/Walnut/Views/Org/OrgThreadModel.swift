@@ -527,9 +527,15 @@ enum OrgThreadModel {
         return o.ref.map { "\(base): \($0)" } ?? base
     }
 
-    /// His words an answer replies to, one line.
+    /// His words an answer replies to, one line. Never a code or a password (CredentialText), judged
+    /// message by message: a message of nothing but a code stays a bare line.
     static func quote(_ x: Exchange, max: Int = 72) -> String {
-        "\u{201C}" + oneLine(x.messages.map { $0.text.isEmpty ? "A picture" : $0.text }.joined(separator: " / "), max: max) + "\u{201D}"
+        // Tags off first, so a code inside one (`<b>482913</b>`) is still a bare line.
+        let words = x.messages.map { m in
+            m.text.isEmpty ? "A picture"
+                : CredentialText.credentialFreeHead(m.text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression))
+        }
+        return "\u{201C}" + oneLine(words.joined(separator: " / "), max: max) + "\u{201D}"
     }
 
     static func oneLine(_ text: String, max: Int) -> String {
