@@ -4256,7 +4256,10 @@ an id outside `[A-Za-z0-9_-]`.
   it differs from `text`; every other read leaves it off assistant rows.
   Any row (additive, 2026-12-05): `asides` lists the transcript's lines no chat draws that
   stand before the row (`after: true`: after the last row), each `{ who, kind, text, cut?,
-  count?, after? }`: a note Walnut wrote for the model alone, the engine's own bookkeeping.
+  count?, after?, lines? }`: a note Walnut wrote for the model alone, the engine's own bookkeeping.
+  `lines` (2026-12-07), on a count of the engine's state lines (`kind: "lines"`): what the first
+  few hold, each `{ name, text, more?, size?, count? }`: `text` the start of its own fields as
+  JSON (`more`: there is more), or `size` alone for a line nothing is kept of.
   Present only on a read that says `raw=1` while the experiment `chat_hidden_parts` is on;
   every other read, and every `/api/v1` read, leaves it off.
   Assistant rows (additive, 2026-10-31): `about` (optional) lists the task ids

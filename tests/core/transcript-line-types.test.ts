@@ -92,7 +92,7 @@ describe('transcript format canary', () => {
     // The rows a chat draws are the same; the line is only counted beside the row after it
     // (`asides`, a raw field no chat's read carries: lib/raw-reply.ts).
     expect(withUnknown.map(({ asides, ...row }) => { void asides; return row; })).toEqual(plain);
-    expect(withUnknown.flatMap((row) => row.asides ?? [])).toEqual([{ who: 'engine', kind: 'lines', text: 'made-up-kind' }]);
+    expect(withUnknown.flatMap((row) => row.asides ?? [])).toEqual([{ who: 'engine', kind: 'lines', text: 'made-up-kind', lines: [{ name: 'made-up-kind', text: JSON.stringify({ message: { role: 'user', content: 'not a row' } }) }] }]);
     expect(canaryWarns()).toHaveLength(1);
   });
 

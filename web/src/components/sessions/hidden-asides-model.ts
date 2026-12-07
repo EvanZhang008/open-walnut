@@ -3,7 +3,7 @@
  * that shows hidden parts draws beside a row (hidden-asides.tsx, experiment chat_hidden_parts).
  * Pure, so the words have their own test (tests/web/hidden-asides.test.ts).
  */
-import type { HistoryAside } from '@/types/session';
+import type { AsideLineDetail, HistoryAside } from '@/types/session';
 
 /** One drawn line: who wrote the hidden line, its name, a few words after it, and its text when it has one (it opens to it). */
 export interface AsideLine {
@@ -27,6 +27,30 @@ const CLI_LINE_NAMES: Record<string, string> = {
   'system-reminder': 'system reminder',
 };
 
+/**
+ * What a state line of the engine is, in a few words: the ones read in real transcripts
+ * (2026-12-07, the user: "not sure what are these"). Another one shows by its name alone.
+ */
+const STATE_LINE_WORDS: Record<string, string> = {
+  'api-request': 'one request to the model: its parameters',
+  'api-request-blob': 'a copy of a message as it was sent to the model',
+  'api-request-shape': 'the system prompt and tools that requests share',
+  'last-prompt': "the transcript's newest line by its id, or the last prompt's first words",
+  mode: "the session's mode",
+  'cost-state': 'cost and token totals so far',
+  'tools-used': 'the tools the session has used so far',
+  'file-history-snapshot': 'the files kept for undo at this message',
+  'file-history-delta': 'a file kept for undo',
+  'queue-operation:enqueue': 'a message put in the queue',
+  'queue-operation:dequeue': 'a message taken from the queue',
+  'queue-operation:remove': 'a message that left the queue: delivered mid-turn, or dropped',
+};
+const stateLineWords = (name: string): string | undefined =>
+  STATE_LINE_WORDS[name] ?? (name.startsWith('attachment:') ? 'an attachment the engine wrote into the transcript' : undefined);
+
+/** A fold of state lines opens to at most this many; the rest are counted. */
+export const STATE_LINES_SHOWN_MAX = 60;
+
 /** 136000 -> "2m 16s"; under a minute "16s"; under a second "0.4s". */
 export function asideDuration(ms: number): string {
   if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
@@ -44,10 +68,33 @@ const numberIn = (text: string, key: string): number | undefined => {
 
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** The text an aside opens to: its own, with a last line saying how much of it was kept when it was cut. */
+/** A text with a last line saying how much of it was kept when it was cut. */
+const withCutNote = (text: string, cut: number | undefined): string =>
+  (cut && cut > text.length ? `${text}\n[cut: the first ${text.length.toLocaleString('en-US')} of ${cut.toLocaleString('en-US')} characters]` : text);
+
+/** The text an aside opens to: its own. */
 function asideBody(a: HistoryAside): readonly string[] | undefined {
-  if (!a.text) return undefined;
-  return [a.cut && a.cut > a.text.length ? `${a.text}\n[cut: the first ${a.text.length.toLocaleString('en-US')} of ${a.cut.toLocaleString('en-US')} characters]` : a.text];
+  return a.text ? [withCutNote(a.text, a.cut)] : undefined;
+}
+
+/** One state line as the item its fold opens to: its name, what it is, then its own fields. */
+function stateLineItem(d: AsideLineDetail): string {
+  const words = stateLineWords(d.name);
+  const head = `${d.name}${d.count && d.count > 1 ? ` \u00d7${d.count}` : ''}${words ? ` (${words})` : ''}`;
+  if (!d.text) return d.size ? `${head}\n[not kept: ${d.size.toLocaleString('en-US')} characters]` : head;
+  return d.more ? `${head}\n${d.text}\n[cut: the first ${d.text.length.toLocaleString('en-US')} characters]` : `${head}\n${d.text}`;
+}
+
+/**
+ * What a count of state lines opens to: each line the parse kept, then how many it only counted.
+ * None when the parse kept no line's fields (an older parse, or a host not yet updated): the
+ * count stays a plain line.
+ */
+function stateLineItems(a: HistoryAside): readonly string[] | null {
+  if (!a.lines?.length) return null;
+  const shown = a.lines.slice(0, STATE_LINES_SHOWN_MAX);
+  const rest = (a.count ?? 1) - shown.reduce((n, d) => n + (d.count ?? 1), 0);
+  return [...shown.map(stateLineItem), ...(rest > 0 ? [`${plural(rest, 'more line')}: named above, not shown`] : [])];
 }
 
 /** One aside as its drawn line. */
@@ -61,8 +108,8 @@ export function asideLine(a: HistoryAside): AsideLine {
     if (a.kind === 'cache-warm-up-reply') return line('Walnut: cache warm-up reply');
     return line(`Walnut: ${a.kind}`);
   }
-  // The engine's state lines at this place: named and counted in the text, nothing to open.
-  if (a.kind === 'lines') return line(`Engine: ${plural(a.count ?? 1, 'state line')}`, a.text, null);
+  // The engine's state lines at this place: named and counted in the text, opening to what each holds.
+  if (a.kind === 'lines') return line(`Engine: ${plural(a.count ?? 1, 'state line')}`, a.text, stateLineItems(a));
   // Past the server's cap on one row: counted, not kept.
   if (a.kind === 'more') return line(`Engine: ${plural(a.count ?? 1, 'more line')} not kept`, undefined, null);
   if (a.kind === 'rewound') return line('Engine: rewound branch', plural(a.count ?? 1, 'line'));
@@ -106,10 +153,18 @@ function joinedStateLines(a: HistoryAside, b: HistoryAside): HistoryAside {
     const name = m ? m[1]! : part;
     if (name) tally.set(name, (tally.get(name) ?? 0) + (m ? Number(m[2]) : 1));
   }
+  // Their kept lines one after the other; a line written the same as the one before it is counted with it (never one cut short: it may differ past its start).
+  const lines: AsideLineDetail[] = [];
+  for (const d of [...(a.lines ?? []), ...(b.lines ?? [])]) {
+    const last = lines[lines.length - 1];
+    if (last && !d.more && !last.more && last.name === d.name && last.text === d.text && last.size === d.size) lines[lines.length - 1] = { ...last, count: (last.count ?? 1) + (d.count ?? 1) };
+    else lines.push(d);
+  }
   return {
     ...a,
     text: [...tally].map(([name, n]) => (n > 1 ? `${name} \u00d7${n}` : name)).join(', '),
     count: (a.count ?? 1) + (b.count ?? 1),
+    ...(lines.length ? { lines } : {}),
   };
 }
 

@@ -462,6 +462,57 @@ test('on: the lines no chat draws stand beside the row they were written by, the
   expect(errors).toEqual([]);
 });
 
+test('on: a count of the engine\'s state lines opens in place to each line: its name, what it is, its own fields', async ({ page }) => {
+  // 2026-12-07, the user, of the count: "can u acutally show the detail line? ot sur ehwat are tehse", then "not clickable. fix".
+  await pinExperiment(page, true);
+  const kept = [
+    { name: 'attachment:output_style', text: '{"attachment":{"type":"output_style","style":"HP_STYLE"}}', count: 2 },
+    { name: 'last-prompt', text: '{"leafUuid":"HP_LEAF"}' },
+    { name: 'api-request', text: '{"id":"HP_REQ","params":{"model":"m', more: true },
+    { name: 'api-request-blob', text: '', size: 1501 },
+  ];
+  const { hist, errors } = await openChat(page, ASIDE_ROWS, {}, {}, {
+    'hp-1': [{ who: 'engine', kind: 'lines', text: 'attachment:output_style \u00d72, last-prompt, api-request, api-request-blob', count: 5, lines: kept }],
+    // A parse that kept no line's fields (a host not yet updated): the count stays a plain line.
+    'hp-2': [{ who: 'engine', kind: 'lines', text: 'last-prompt, atis-latch', count: 2 }],
+  });
+  await expect(hist).toContainText('HP_A_TWO', { timeout: 30_000 });
+  const first = hist.locator('[data-message-id="hp-1"]').getByTestId('hidden-asides');
+  await expect(first).toHaveCount(1, { timeout: 30_000 });
+  expect(await asideWords(first)).toEqual(['engine | Engine: 5 state lines | \u00b7 attachment:output_style \u00d72, last-prompt, api-request, api-request-blob']);
+  // Closed: nothing a line holds is on screen.
+  for (const hidden of ['HP_STYLE', 'HP_LEAF', 'HP_REQ']) await expect(hist).not.toContainText(hidden);
+  const fold = first.getByTestId('hidden-aside-fold');
+  const button = fold.getByRole('button');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(fold.getByTestId('hidden-mark')).toHaveText([
+    'attachment:output_style \u00d72 (an attachment the engine wrote into the transcript)\n{"attachment":{"type":"output_style","style":"HP_STYLE"}}',
+    `last-prompt (the transcript's newest line by its id, or the last prompt's first words)\n{"leafUuid":"HP_LEAF"}`,
+    'api-request (one request to the model: its parameters)\n{"id":"HP_REQ","params":{"model":"m\n[cut: the first 35 characters]',
+    'api-request-blob (a copy of a message as it was sent to the model)\n[not kept: 1,501 characters]',
+  ], { useInnerText: true });
+  expect(await fold.getByTestId('hidden-mark').first().evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
+  // The reply under it stays where it is read: below the opened lines.
+  const [foldBox, replyBox] = await hist.locator('[data-message-id="hp-1"]').evaluate((row) => {
+    const box = (el: Element | null) => { const r = el!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+    return [box(row.querySelector('[data-testid="hidden-asides"]')), box(row.querySelector('.session-msg'))];
+  });
+  expect(foldBox.bottom).toBeLessThanOrEqual(replyBox.top);
+  await page.screenshot({ path: `${SHOTS}/hidden-state-lines-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  // By the keyboard too, and it closes again.
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(hist).not.toContainText('HP_LEAF');
+  // The older parse's count: a plain line, nothing to open.
+  const plain = hist.locator('[data-message-id="hp-2"]').getByTestId('hidden-asides');
+  expect(await asideWords(plain)).toEqual(['engine | Engine: 2 state lines \u00b7 last-prompt, atis-latch']);
+  await expect(plain.getByRole('button')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('on: a reply drawn in two pieces (its words, then its calls in a run) shows its lines once, above its words', async ({ page }) => {
   // Review 2026-12-05: the words and the run of calls both asked for the row's lines, by the id they share.
   await pinExperiment(page, true);

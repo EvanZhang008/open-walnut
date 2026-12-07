@@ -96,6 +96,10 @@ import { HISTORY_CACHE_SCHEMA } from './history-parse.js';
  * draws hidden parts (experiment chat_hidden_parts). A version-19 parse lacks them, so such a chat
  * showed none on a session parsed before the deploy.
  *
+ * 21 (2026-12-07): `lines` on an aside of the engine's state lines, what each line holds (its own
+ * fields, cut short), so the chat opens the count to them. A version-20 parse names and counts
+ * them only, so the count stayed a line that does not open.
+ *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.
  */

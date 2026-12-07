@@ -321,6 +321,17 @@ export interface HistoryAside {
   /** How many such lines in a row it stands for. */
   count?: number;
   after?: true;
+  /** `lines` only: what each of the engine's state lines there holds (the first few different ones). */
+  lines?: AsideLineDetail[];
+}
+
+/** One of the engine's state lines: its name and the start of its own fields as JSON (`more`: there is more; '' with `size`: only its size is kept). */
+export interface AsideLineDetail {
+  name: string;
+  text: string;
+  more?: true;
+  size?: number;
+  count?: number;
 }
 
 export interface SessionHistoryMessage {

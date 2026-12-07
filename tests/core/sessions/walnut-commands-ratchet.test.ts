@@ -192,9 +192,10 @@ describe('every listed command reads as Walnut\'s notice', () => {
     // LEGACY_CONTEXT_COMPACT_HISTORY_TEXTS (LEGACY_IDLE_COMPACT_HISTORY_TEXTS for the idle one), then
     // update this pin. (18: a reply sent back for its language left the rows, the notices unchanged.
     // 19: an assistant row keeps its reply as written for the raw view, the notices unchanged.
-    // 20: a row keeps the lines no chat draws that stand before it, the notices unchanged.)
+    // 20: a row keeps the lines no chat draws that stand before it, the notices unchanged.
+    // 21: a count of the engine's state lines keeps what each holds, the notices unchanged.)
     expect({ schema: HISTORY_CACHE_SCHEMA, notices: [...WALNUT_COMMANDS.map((c) => c.notice), WALNUT_COMMAND_HISTORY_TEXT] }).toEqual({
-      schema: 20,
+      schema: 21,
       notices: [
         'Walnut sent /compact while the session was idle, before its prompt cache would expire, so the next message reads a summary instead of the whole conversation.',
         'Claude Code answered "Prompt is too long", so Walnut asked it to compact this conversation.',

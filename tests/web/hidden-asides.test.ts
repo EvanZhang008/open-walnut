@@ -5,7 +5,7 @@
  * everything or only Walnut's, everything by default).
  */
 import { describe, expect, it } from 'vitest'
-import { asideDuration, asideLine, asideLines, sentBackPlace } from '../../web/src/components/sessions/hidden-asides-model'
+import { STATE_LINES_SHOWN_MAX, asideDuration, asideLine, asideLines, sentBackPlace } from '../../web/src/components/sessions/hidden-asides-model'
 import type { HistoryAside } from '../../web/src/types/session'
 
 const note: HistoryAside = { who: 'walnut', kind: 'note', text: '[Walnut note for you only: the user never sees it] Write it again.' }
@@ -18,9 +18,43 @@ describe('asideLine', () => {
     expect(asideLine(note)).toEqual({ who: 'walnut', kind: 'note', label: 'Walnut: note for the agent only', items: [note.text] })
   })
 
-  it('the engine\'s state lines are one plain line that counts and names them', () => {
+  it('the engine\'s state lines from a parse that kept no line\'s fields are one plain line that counts and names them', () => {
     expect(asideLine(lines)).toEqual({ who: 'engine', kind: 'lines', label: 'Engine: 4 state lines', detail: lines.text })
     expect(asideLine({ ...lines, count: 1, text: 'last-prompt' }).label).toBe('Engine: 1 state line')
+  })
+
+  it('the engine\'s state lines open to each line: its name, what it is, its own fields', () => {
+    // 2026-12-07, the user, of the count: "can u acutally show the detail line? ot sur ehwat are tehse", then "not clickable. fix".
+    const kept: HistoryAside = {
+      ...lines, count: 7,
+      lines: [
+        { name: 'attachment:output_style', text: '{"attachment":{"type":"output_style","style":"Concise"}}', count: 2 },
+        { name: 'last-prompt', text: '{"leafUuid":"u-9"}' },
+        { name: 'api-request', text: '{"id":"r-1","params":{"model":"m', more: true },
+        { name: 'api-request-blob', text: '', size: 1501 },
+        { name: 'atis-latch', text: '{"atis":""}' },
+      ],
+    }
+    expect(asideLine(kept)).toEqual({
+      who: 'engine', kind: 'lines', label: 'Engine: 7 state lines', detail: lines.text,
+      items: [
+        'attachment:output_style \u00d72 (an attachment the engine wrote into the transcript)\n{"attachment":{"type":"output_style","style":"Concise"}}',
+        `last-prompt (the transcript's newest line by its id, or the last prompt's first words)\n{"leafUuid":"u-9"}`,
+        'api-request (one request to the model: its parameters)\n{"id":"r-1","params":{"model":"m\n[cut: the first 32 characters]',
+        'api-request-blob (a copy of a message as it was sent to the model)\n[not kept: 1,501 characters]',
+        // A line with no words for it shows by its name.
+        'atis-latch\n{"atis":""}',
+        // Counted by the parse past what it kept.
+        '1 more line: named above, not shown',
+      ],
+    })
+  })
+
+  it('a fold of state lines opens to a bounded number of them', () => {
+    const many: HistoryAside = { ...lines, count: STATE_LINES_SHOWN_MAX + 5, lines: Array.from({ length: STATE_LINES_SHOWN_MAX + 5 }, (_, n) => ({ name: 'tools-used', text: `{"tools":["t${n}"]}` })) }
+    const items = asideLine(many).items!
+    expect(items).toHaveLength(STATE_LINES_SHOWN_MAX + 1)
+    expect(items.at(-1)).toBe('5 more lines: named above, not shown')
   })
 
   it('a system line is named by its subtype, with what it measured', () => {
@@ -83,6 +117,13 @@ describe('asideLines', () => {
     expect(asideLines(run, { after: false, engine: true })).toEqual([
       { at: 's-1:0', who: 'engine', kind: 'lines', label: 'Engine: 6 state lines', detail: 'api-request-blob \u00d74, last-prompt, atis-latch' },
     ])
+    // Their kept lines follow each other; the same line again right after is counted with it.
+    const kept = (id: string, name: string, n: number) => ({ id, asides: [{ who: 'engine' as const, kind: 'lines', text: name, lines: Array.from({ length: n }, () => ({ name, text: '{}' })) , ...(n > 1 ? { count: n } : {}) }] })
+    const [joined] = asideLines([kept('s-1', 'mode', 1), kept('s-2', 'mode', 1), kept('s-3', 'last-prompt', 1)], { after: false, engine: true })
+    expect(joined).toMatchObject({ label: 'Engine: 3 state lines', detail: 'mode \u00d72, last-prompt', items: ["mode \u00d72 (the session's mode)\n{}", "last-prompt (the transcript's newest line by its id, or the last prompt's first words)\n{}"] })
+    // One of them from a parse that kept no line's fields: the joined count opens to the other's, and counts the rest.
+    const [mixed] = asideLines([kept('s-1', 'mode', 1), step('s-2', 'atis-latch \u00d72', 2)], { after: false, engine: true })
+    expect(mixed).toMatchObject({ label: 'Engine: 3 state lines', detail: 'mode, atis-latch \u00d72', items: ["mode (the session's mode)\n{}", '2 more lines: named above, not shown'] })
     // Another line between them keeps them apart, in the order written.
     const apart = [step('s-1', 'last-prompt'), { id: 's-2', asides: [note, { who: 'engine' as const, kind: 'lines', text: 'atis-latch' }] }]
     expect(asideLines(apart, { after: false, engine: true }).map((l) => l.label)).toEqual(['Engine: 1 state line', 'Walnut: note for the agent only', 'Engine: 1 state line'])

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { KNOWN_TRANSCRIPT_LINE_TYPES } from '../../src/core/transcript-line-types.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
-import { ASIDES_PER_ROW_MAX, ASIDE_KIND_MAX, ASIDE_SYSTEM_TEXT_MAX, ASIDE_TEXT_MAX, findLeakedRawField, withWholeAssistantRawText, withoutAssistantRawText, withoutRowAsides } from '../../src/lib/raw-reply.js'
+import { ASIDES_PER_ROW_MAX, ASIDE_KIND_MAX, ASIDE_LINES_DETAIL_MAX, ASIDE_LINE_TEXT_MAX, ASIDE_SYSTEM_TEXT_MAX, ASIDE_TEXT_MAX, findLeakedRawField, withWholeAssistantRawText, withoutAssistantRawText, withoutRowAsides } from '../../src/lib/raw-reply.js'
 import { HIDDEN_FROM_CHAT_MARK } from '../../src/lib/hidden-from-chat.js'
 
 const base = { sessionId: 's-asides', cwd: '/w', version: '2.1.300' }
@@ -18,7 +18,7 @@ const system = (uuid: string, n: number, parent: string, subtype: string, more: 
 const parse = (lines: Array<object | string>) => parseSessionMessages(lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n') + '\n')
 const REQUEST_COPY = '{"type":"api-request-blob","message":{"role":"user","content":"a copy of the request"}}'
 
-describe('the engine\'s other lines are counted by kind, never kept', () => {
+describe('the engine\'s other lines are counted by kind, with what each holds', () => {
   const rows = parse([
     user('u-1', 0, null, 'how are the beds?'),
     { type: 'attachment', attachment: { type: 'output_style', content: 'a long instruction the model reads' } },
@@ -28,9 +28,107 @@ describe('the engine\'s other lines are counted by kind, never kept', () => {
     reply('a-1', 1, 'u-1', 'msg_1', 'Both settled.'),
   ])
 
-  it('one aside names each kind with its count, in the order first met, with no content', () => {
-    expect(rows[1]!.asides).toEqual([{ who: 'engine', kind: 'lines', text: 'attachment:output_style \u00d72, last-prompt, api-request-blob', count: 4 }])
-    expect(JSON.stringify(rows)).not.toContain('a long instruction')
+  it('one aside names each kind with its count, in the order first met, and keeps each line\'s own fields', () => {
+    // 2026-12-07, the user, of a count that did not open: "can u acutally show the detail line?"
+    expect(rows[1]!.asides).toEqual([{
+      who: 'engine', kind: 'lines', text: 'attachment:output_style \u00d72, last-prompt, api-request-blob', count: 4,
+      lines: [
+        { name: 'attachment:output_style', text: JSON.stringify({ attachment: { type: 'output_style', content: 'a long instruction the model reads' } }) },
+        { name: 'attachment:output_style', text: JSON.stringify({ attachment: { type: 'output_style', content: 'again' } }) },
+        { name: 'last-prompt', text: JSON.stringify({ lastPrompt: 'how are the beds?' }) },
+        // A request copy is never parsed: its size, nothing of it.
+        { name: 'api-request-blob', text: '', size: REQUEST_COPY.length },
+      ],
+    }])
+    expect(JSON.stringify(rows)).not.toContain('a copy of the request')
+  })
+
+  it('only the raw read\'s rows hold them', () => {
+    expect(JSON.stringify(withoutAssistantRawText(rows))).not.toContain('a long instruction')
+    expect(JSON.stringify(withWholeAssistantRawText(rows))).not.toContain('a long instruction')
+    expect(JSON.stringify(withWholeAssistantRawText(rows, { asides: true }))).toContain('a long instruction')
+  })
+})
+
+describe('what a state line keeps is bounded', () => {
+  const around = (lines: Array<object | string>) => parse([user('u-1', 0, null, 'hi'), ...lines, reply('a-1', 1, 'u-1', 'msg_1', 'Hello.')])[1]!.asides![0]!
+
+  it('a long line keeps its start, and says there is more', () => {
+    const long = { attachment: { type: 'instructions', files: [{ path: '/w/RULES.md', content: 'i'.repeat(ASIDE_LINE_TEXT_MAX * 3) }, { path: '/w/MORE.md', content: 'never read' }] } }
+    const [line] = around([{ type: 'attachment', ...long }]).lines!
+    expect(line).toEqual({ name: 'attachment:instructions', text: JSON.stringify(long).slice(0, ASIDE_LINE_TEXT_MAX), more: true })
+    // A line that ends exactly at the cap is whole.
+    const exact = { type: 'tools-used', note: 'n'.repeat(ASIDE_LINE_TEXT_MAX - '{"note":""}'.length) }
+    expect(around([exact]).lines).toEqual([{ name: 'tools-used', text: JSON.stringify({ note: exact.note }) }])
+  })
+
+  it('what is kept of a line is what its JSON starts with, whatever it holds', () => {
+    const odd = { type: 'cost-state', total: 1.5, done: false, none: null, list: [1, 'two', null, { deep: ['x', { y: 'quote " and \\ slash \n line' }] }], empty: {}, blank: [] }
+    const { type, none, ...own } = odd
+    void type; void none
+    expect(around([odd]).lines).toEqual([{ name: 'cost-state', text: JSON.stringify(own) }])
+  })
+
+  it('what every line carries, and an attachment\'s words a second time, are left out', () => {
+    const [line] = around([{ type: 'attachment', ...base, uuid: 'x-1', parentUuid: 'u-1', timestamp: at(1), attachment: { type: 'date', date: '2026-12-05' }, rendered: [{ content: 'Today is 2026-12-05.' }], renderedRole: 'system' }]).lines!
+    expect(line).toEqual({ name: 'attachment:date', text: JSON.stringify({ attachment: { type: 'date', date: '2026-12-05' } }) })
+  })
+
+  it('lines written the same one after the other are one, counted', () => {
+    const aside = around([{ type: 'mode', mode: 'normal' }, { type: 'mode', mode: 'normal' }, { type: 'mode', mode: 'plan' }, REQUEST_COPY, REQUEST_COPY])
+    expect(aside.lines).toEqual([
+      { name: 'mode', text: '{"mode":"normal"}', count: 2 },
+      { name: 'mode', text: '{"mode":"plan"}' },
+      { name: 'api-request-blob', text: '', size: REQUEST_COPY.length, count: 2 },
+    ])
+  })
+
+  it('one place keeps the fields of the first few different lines and still counts them all', () => {
+    const aside = around(Array.from({ length: ASIDE_LINES_DETAIL_MAX + 4 }, (_, n) => ({ type: 'tools-used', tools: [`tool-${n}`] })))
+    expect(aside.count).toBe(ASIDE_LINES_DETAIL_MAX + 4)
+    expect(aside.text).toBe(`tools-used \u00d7${ASIDE_LINES_DETAIL_MAX + 4}`)
+    expect(aside.lines).toHaveLength(ASIDE_LINES_DETAIL_MAX)
+    expect(aside.lines!.at(-1)!.text).toBe(JSON.stringify({ tools: [`tool-${ASIDE_LINES_DETAIL_MAX - 1}`] }))
+  })
+
+  it('past the cap a line is only named and counted: another name, or the same line again later', () => {
+    const tools = Array.from({ length: ASIDE_LINES_DETAIL_MAX }, (_, n) => ({ type: 'tools-used', tools: [`tool-${n}`] }))
+    const last = tools.at(-1)!
+    // A repeat right after the last kept line is still counted with it; one after another line is not.
+    const aside = around([...tools, last, { type: 'mode', mode: 'plan' }, last])
+    expect(aside.text).toBe(`tools-used \u00d7${ASIDE_LINES_DETAIL_MAX + 2}, mode`)
+    expect(aside.count).toBe(ASIDE_LINES_DETAIL_MAX + 3)
+    expect(aside.lines).toHaveLength(ASIDE_LINES_DETAIL_MAX)
+    expect(aside.lines!.at(-1)).toEqual({ name: 'tools-used', text: JSON.stringify({ tools: last.tools }), count: 2 })
+    expect(aside.lines!.some((l) => l.name === 'mode')).toBe(false)
+  })
+
+  it('a field that holds an envelope for the AI alone cut short, or further in, is not kept', () => {
+    // An older `last-prompt` keeps a prompt's first 200 characters: the envelope never closes.
+    const cut = '<walnut-message kind="app-brief" from="Garden" ai-only="true">\nthe secret brief for the mod\u2026'
+    const [prompt, wrapped] = around([{ type: 'last-prompt', lastPrompt: cut }, { type: 'tools-used', note: `<system-reminder>\n${cut}\n</walnut-message>\n</system-reminder>` }]).lines!
+    expect(prompt).toEqual({ name: 'last-prompt', text: JSON.stringify({ lastPrompt: '[not kept: it names an envelope for the AI only]' }) })
+    expect(wrapped!.text).not.toContain('the secret brief')
+    // One whole envelope at the head, then a second one cut short: the first alone losing its body is not enough.
+    const whole = '<walnut-message kind="app-brief" from="Garden" ai-only="true">\nthe first brief\n</walnut-message>'
+    const [two] = around([{ type: 'last-prompt', lastPrompt: `${whole}\n${cut}` }]).lines!
+    expect(two!.text).not.toContain('brief')
+    // Inside JSON written into a text (a hook echoing its input), the quotes are escaped.
+    const [echoed] = around([{ type: 'attachment', attachment: { type: 'hook_success', stdout: JSON.stringify({ prompt: `${whole}\nwater the beds` }) } }]).lines!
+    expect(echoed!.text).not.toContain('the first brief')
+  })
+
+  it('a line cut short is never counted with the one before it: they may differ past their start', () => {
+    const long = (end: string) => ({ type: 'queue-operation', operation: 'remove', content: `${'q'.repeat(ASIDE_LINE_TEXT_MAX)}${end}` })
+    expect(around([long('one'), long('two')]).lines!.map((l) => [l.more, l.count])).toEqual([[true, undefined], [true, undefined]])
+  })
+
+  it('the body of an envelope for the AI alone is never kept', () => {
+    const queued = '<walnut-message kind="app-brief" from="Garden" ai-only="true">\nthe secret brief for the model\n</walnut-message>\nwater the beds'
+    const [line] = around([{ type: 'queue-operation', operation: 'remove', content: queued }]).lines!
+    expect(line!.name).toBe('queue-operation:remove')
+    expect(line!.text).not.toContain('the secret brief')
+    expect(line!.text).toContain('water the beds')
   })
 })
 
@@ -51,7 +149,7 @@ describe('the lines no chat draws stand beside the row after them', () => {
   })
 
   it('the copies of a request are one aside that counts them, before the reply they were sent for', () => {
-    expect(rows[1]!.asides).toEqual([{ who: 'engine', kind: 'lines', text: 'api-request-blob \u00d73', count: 3 }])
+    expect(rows[1]!.asides).toEqual([{ who: 'engine', kind: 'lines', text: 'api-request-blob \u00d73', count: 3, lines: [{ name: 'api-request-blob', text: '', size: REQUEST_COPY.length, count: 3 }] }])
   })
 
   it('a turn\'s end lines stand before the next message, as their own fields, in order', () => {

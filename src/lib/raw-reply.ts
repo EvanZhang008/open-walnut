@@ -38,6 +38,24 @@ export interface HistoryAside {
   /** It stands after its row, not before it: no row came after it in the stretch that was parsed
    *  (the transcript's end, or the end of a window of it). */
   after?: true;
+  /** `lines` only: what each state line holds, in the order written (the first
+   *  ASIDE_LINES_DETAIL_MAX different ones; `text` names and counts them all). */
+  lines?: AsideLineDetail[];
+}
+
+/** One of the engine's state lines at a place: its name and its own fields as JSON. */
+export interface AsideLineDetail {
+  /** The engine's own name for it (`last-prompt`, `attachment:output_style`). */
+  name: string;
+  /** Its own fields as one line of JSON, the first ASIDE_LINE_TEXT_MAX characters; '' when nothing
+   *  of it is kept (a request copy). */
+  text: string;
+  /** `text` is only the start of it (how much more there is was not read). */
+  more?: true;
+  /** The line's size, where nothing of it is kept. */
+  size?: number;
+  /** How many times it stands there in a row, written the same. */
+  count?: number;
 }
 
 /** An aside keeps this much of its line: a background task's notice runs to tens of kilobytes. */
@@ -45,6 +63,15 @@ export const ASIDE_TEXT_MAX = 2000;
 /** ...and this much of one of the engine's system lines, which every turn writes (a hook summary
  *  repeats each hook's command): measured on a day-long session the asides add about 4% to the parse. */
 export const ASIDE_SYSTEM_TEXT_MAX = 600;
+
+/** ...and this much of one of its state lines (a request's parameters, an attachment), several
+ *  before every reply: measured on a day-long session (a 33 MB transcript, 2,300 such lines) they
+ *  are 0.46 MB, 15% of its parsed rows. Only this much of a line is read (history-parse.ts
+ *  ownFieldsHead): writing each line out whole first made that parse take half as long again;
+ *  read this way it took 8% and 30% longer in two rounds of 16 runs on a busy host (78 ms without). */
+export const ASIDE_LINE_TEXT_MAX = 300;
+/** One place keeps the fields of this many different state lines; the rest are only named and counted. */
+export const ASIDE_LINES_DETAIL_MAX = 12;
 
 /** A kind is a short name: one taken from a transcript line (a system line's subtype) is cut to this. */
 export const ASIDE_KIND_MAX = 80;
@@ -61,6 +88,15 @@ export function historyAside(who: HistoryAside['who'], kind: string, text: strin
     ...(whole.length > max ? { cut: whole.length } : {}),
     ...(count !== undefined && count > 1 ? { count } : {}),
   };
+}
+
+/**
+ * One state line's detail: the start of its own fields (`more`: there is more of it), or its size
+ * alone. The text is given as written out for this (never a slice of the line), so it is kept as it is.
+ */
+export function asideLineDetail(name: string, kept: { text: string; more?: boolean } | { size: number }): AsideLineDetail {
+  if ('size' in kept) return { name, text: '', size: kept.size };
+  return { name, text: kept.text, ...(kept.more ? { more: true as const } : {}) };
 }
 
 /** A copy that owns its characters: a slice of a long reply would keep the whole reply alive. */

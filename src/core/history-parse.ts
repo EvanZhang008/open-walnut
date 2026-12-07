@@ -16,7 +16,7 @@
  */
 
 import { hiddenFromChat, sentBackForLanguage } from '../lib/hidden-from-chat.js';
-import { redactAiOnly } from '../lib/ai-only-envelope.js';
+import { AI_ONLY_PLACEHOLDER, hasAiOnly, redactAiOnly } from '../lib/ai-only-envelope.js';
 import { hookContextText } from '../lib/walnut-added.js';
 import { NATIVE_PEER_TAGS, nonHumanOrigin, opensTurnLine } from '../lib/history-session-envelope.js';
 import { drainedSendIsAgent, joinedRun, joinedSendGroups, mergedSendUuidsOf } from './drained-sends.js';
@@ -35,7 +35,7 @@ import { commandTagLine, isWalnutCommandNotice, settingChangeNotice, walnutComma
 import { messageAbout, readAboutTag } from './org/message-about.js';
 import { splitInternalLines } from '../lib/internal-lines.js';
 import { hasCardLine } from '../lib/card-tag.js';
-import { ASIDES_PER_ROW_MAX, ASIDE_TEXT_MAX, historyAside, keepRaw, rawFields, rawTextOf, withoutRawFields, type HistoryAside } from '../lib/raw-reply.js';
+import { ASIDES_PER_ROW_MAX, ASIDE_LINES_DETAIL_MAX, ASIDE_LINE_TEXT_MAX, ASIDE_TEXT_MAX, asideLineDetail, historyAside, keepRaw, rawFields, rawTextOf, withoutRawFields, type HistoryAside } from '../lib/raw-reply.js';
 import { CLI_ERROR_PREFIX, isCliErrorReply } from './sessions/cli-error-reply.js';
 import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions/side-thread-digest.js';
 
@@ -44,7 +44,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 20;
+export const HISTORY_CACHE_SCHEMA = 21;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -310,6 +310,8 @@ export interface PaginationMeta {
 
 export interface RawJsonlLine {
   type: string;
+  /** A request copy's stub only (isRequestCopyLine): the size of the line it stands for. */
+  copyChars?: number;
   subtype?: string;
   /** Where the CLI says a user line came from (`{kind: "human" | "peer" | "task-notification" | …}`). */
   origin?: { kind?: string } | null;
@@ -772,7 +774,7 @@ function parseLines(lines: string[]): RawJsonlLine[] {
 function parseLinesInto(lines: string[], from: number, to: number, into: RawJsonlLine[]): void {
   for (let i = from; i < to; i++) {
     const line = lines[i]!;
-    if (isRequestCopyLine(line)) { into.push({ type: 'api-request-blob' }); continue; }
+    if (isRequestCopyLine(line)) { into.push({ type: 'api-request-blob', copyChars: line.length }); continue; }
     try {
       into.push(JSON.parse(line));
     } catch (err) {
@@ -788,7 +790,8 @@ function parseLinesInto(lines: string[], from: number, to: number, into: RawJson
  * (`api-request-blob`: instruction files and memory merged in). It is never a row (the type check
  * in the row loop below drops it), and no pass reads more than its type: it carries no uuid, no
  * parent, no version. So it is not JSON-parsed: its first bytes, which the CLI writes as the type
- * key, name it, and a stub with only the type takes its place, so every pass that counts lines
+ * key, name it, and a stub with only the type (and the line's size, for a chat that draws hidden
+ * parts) takes its place, so every pass that counts lines
  * (PATTERN_A_LOOKAHEAD and the windows near a queue remove) counts it as before. A copy written with
  * another key order is parsed as before and dropped by the same type check. 2026-11-23: in a long
  * session these lines were three quarters of the bytes a history read parsed (the 1 GB transcript's
@@ -811,8 +814,7 @@ function asideTextOf(content: unknown): string {
 
 /**
  * What a line that is no message is, by the engine's own name for it: its type, an attachment's
- * with its own (`api-request-blob`, `attachment:output_style`, `last-prompt`). Only the name is
- * kept, never the line's content.
+ * with its own (`api-request-blob`, `attachment:output_style`, `last-prompt`).
  */
 function engineLineName(raw: RawJsonlLine): string {
   const type = typeof raw.type === 'string' && raw.type ? raw.type : 'untyped';
@@ -821,15 +823,78 @@ function engineLineName(raw: RawJsonlLine): string {
   return `${type}${sub}`.slice(0, 80);
 }
 
-/** What every line carries and says nothing about this one. */
-const ASIDE_SKIPPED_KEYS = new Set(['type', 'uuid', 'parentUuid', 'logicalParentUuid', 'sessionId', 'cwd', 'version', 'gitBranch', 'userType', 'isSidechain', 'slug', 'entrypoint', 'timestamp']);
+/** What every line carries and says nothing about this one, and an attachment's words a second time (as the model got them). */
+const ASIDE_SKIPPED_KEYS = new Set(['type', 'uuid', 'parentUuid', 'logicalParentUuid', 'sessionId', 'cwd', 'version', 'gitBranch', 'userType', 'isSidechain', 'slug', 'entrypoint', 'timestamp', 'rendered', 'renderedRole']);
 
-/** A system line the chat does not show (a turn's duration, a hook summary), as its own fields on one line. */
-function systemAsideText(raw: RawJsonlLine): string {
+/**
+ * A field's text with no AI-only body in it. The envelope's own redaction takes each whole
+ * envelope at the head of a text; a field may hold one cut short (an older `last-prompt` keeps a
+ * prompt's first 200 characters), further in, or inside JSON written into the text (a hook that
+ * echoes its input), which that leaves as it is: a text with any such one is not kept at all.
+ */
+function withoutAiOnly(text: string): string {
+  if (!text.includes('ai-only=')) return text;
+  if (text.includes('ai-only=\\"true\\"')) return AI_ONLY_FIELD_WITHHELD;
+  if (!hasAiOnly(text)) return text;
+  const redacted = redactAiOnly(text);
+  // Every envelope that names the flag must have lost its body.
+  const flagged = text.split('ai-only="true"').length - 1;
+  const taken = redacted.split(AI_ONLY_PLACEHOLDER).length - 1;
+  return taken < flagged ? AI_ONLY_FIELD_WITHHELD : redacted;
+}
+const AI_ONLY_FIELD_WITHHELD = '[not kept: it names an envelope for the AI only]';
+
+/** A line's own fields: all but what every line carries. */
+function ownFields(raw: RawJsonlLine): Record<string, unknown> {
   const own: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw as unknown as Record<string, unknown>)) if (!ASIDE_SKIPPED_KEYS.has(k) && v !== undefined && v !== null) own[k] = v;
+  return own;
+}
+
+/**
+ * The first `max` characters of a line's own fields as JSON (what JSON.stringify gives, for a
+ * parsed line), and whether there is more. It stops reading once it has them: a state line runs
+ * to 90 KB (a prompt snapshot, a skill listing), and writing every one out whole to keep 300
+ * characters made a day-long session's parse take half as long again (2026-12-07, measured).
+ */
+function ownFieldsHead(raw: RawJsonlLine, max: number): { text: string; more: boolean } {
+  let out = '';
+  let more = false;
+  // False once enough is written: nothing after it is read.
+  const write = (v: unknown): boolean => {
+    if (typeof v === 'string') {
+      const safe = withoutAiOnly(v);
+      if (safe.length > max) more = true;
+      out += JSON.stringify(safe.length > max ? safe.slice(0, max) : safe);
+    } else if (Array.isArray(v)) {
+      out += '[';
+      for (let i = 0; i < v.length; i++) {
+        if (i > 0) out += ',';
+        if (!write(v[i] === undefined ? null : v[i])) return false;
+      }
+      out += ']';
+    } else if (v && typeof v === 'object') {
+      out += '{';
+      let first = true;
+      for (const [k, item] of Object.entries(v)) {
+        if (item === undefined) continue;
+        out += `${first ? '' : ','}${JSON.stringify(k)}:`;
+        first = false;
+        if (!write(item)) return false;
+      }
+      out += '}';
+    } else out += JSON.stringify(v ?? null);
+    return out.length <= max;
+  };
+  if (!write(ownFields(raw)) || out.length > max) more = true;
+  return { text: out.length > max ? out.slice(0, max) : out, more };
+}
+
+/** A line the chat does not show (a turn's duration, a hook summary), as its own fields on one line. */
+function ownFieldsText(raw: RawJsonlLine): string {
+  const own = ownFields(raw);
   // Each string on its own: an AI-only envelope inside a field is not at the start of the JSON, where the aside's own redaction looks.
-  return JSON.stringify(own, (_key, v: unknown) => (typeof v === 'string' ? redactAiOnly(v) : v));
+  return JSON.stringify(own, (_key, v: unknown) => (typeof v === 'string' ? withoutAiOnly(v) : v));
 }
 
 /**
@@ -1427,18 +1492,33 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // The engine's own state lines (a copy of each request, an attachment, a latch) come several
   // before every reply: one aside per place names them and counts each (`lines`), in the order
   // first met. A line per line was 8% of a long session's parse; this is under 3%.
+  // It also keeps what the first few different lines hold (`lines`: each one's own fields, cut
+  // short), so the chat can open the count to them (2026-12-07, the user: show the detail). A
+  // request copy is never parsed, so only its size is kept.
   const lineTallies = new Map<HistoryAside, Map<string, number>>();
+  const pastDetailCap = new WeakSet<HistoryAside>();
   const noteEngineLine = (raw: RawJsonlLine) => {
     const at = messageMap.size;
     const last = asides[asides.length - 1];
-    let tally = last && last.at === at ? lineTallies.get(last.aside) : undefined;
-    if (!tally) {
-      const aside = historyAside('engine', 'lines', '');
+    let aside = last && last.at === at && lineTallies.has(last.aside) ? last.aside : undefined;
+    if (!aside) {
+      aside = historyAside('engine', 'lines', '');
       asides.push({ at, aside });
-      lineTallies.set(aside, tally = new Map());
+      lineTallies.set(aside, new Map());
     }
+    const tally = lineTallies.get(aside)!;
     const name = engineLineName(raw);
     tally.set(name, (tally.get(name) ?? 0) + 1);
+    const details = (aside.lines ??= []);
+    // Past the cap a line is named and counted above and its fields are not read at all.
+    if (details.length >= ASIDE_LINES_DETAIL_MAX && pastDetailCap.has(aside)) return;
+    const before = details[details.length - 1];
+    // A request copy keeps its size alone, parsed (another key order) or not: it is the message again.
+    const detail = raw.type === 'api-request-blob' ? asideLineDetail(name, { size: raw.copyChars ?? JSON.stringify(raw).length }) : asideLineDetail(name, ownFieldsHead(raw, ASIDE_LINE_TEXT_MAX));
+    // Written the same as the line before it: counted with it. A line cut short may differ past its start, so it never is.
+    if (before && !detail.more && !before.more && before.name === detail.name && before.text === detail.text && before.size === detail.size) before.count = (before.count ?? 1) + 1;
+    else if (details.length < ASIDE_LINES_DETAIL_MAX) details.push(detail);
+    else pastDetailCap.add(aside);
   };
   const noteDeadRun = (i: number) => {
     const run = deadRuns.get(i);
@@ -1540,7 +1620,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
           ...(sysDetail ? { systemDetail: sysDetail } : {}),
           contentBlocks: [{ type: 'text' as const, text: sysText }],
         });
-      } else noteAside('engine', `system:${sub ?? 'line'}`, systemAsideText(raw));
+      } else noteAside('engine', `system:${sub ?? 'line'}`, ownFieldsText(raw));
       continue;
     }
 
