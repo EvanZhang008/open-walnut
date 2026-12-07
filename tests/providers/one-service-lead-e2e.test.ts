@@ -10,7 +10,7 @@
  *   2. a session starts on a fake CLI through that runtime and answers once;
  *   3. SIGTERM is the server's planned stop: well inside the launcher's 60 s, with the leaving mark;
  *      the same file started again leads again and the session is still the same process;
- *   4. not ready in time (a ready deadline of 1 s, shorter than a real boot): the fallback marker,
+ *   4. not ready in time (a ready deadline of 1 ms, which passes before the server loads): the fallback marker,
  *      the planned stop, and the next start runs the session daemon only; an idempotent setServiceRole
  *      keeps the marker (a hook calls it every start), a real mode write clears it, and it leads again;
  *   5. a home that handed the leader over (its hand-over marker) boots as the standby, which counts as
@@ -177,11 +177,12 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a machine that leads as i
     second.child.kill('SIGTERM')
     expect((await second.exited).code).toBe(0)
 
-    // 4. Not ready in time: a deadline of 1 s, shorter than the boot of a real leader server.
-    const late = start({ ...env, WALNUT_SERVICE_LEAD_READY_SECONDS: '1' })
+    // 4. Not ready in time: a deadline of 1 ms, which passes before the server even loads. A deadline of 1 s was
+    // a race with the boot: a fast runner served in under a second and the leader rightly stayed up (CI, 2026-12-07).
+    const late = start({ ...env, WALNUT_SERVICE_LEAD_READY_SECONDS: '0.001' })
     const lateEnd = await Promise.race([late.exited, new Promise<null>((r) => setTimeout(() => r(null), 60_000))])
     expect(lateEnd, `the late leader did not stop\n${tail(late)}`).not.toBeNull()
-    expect(late.out()).toMatch(/was not ready within 1 s/)
+    expect(late.out()).toMatch(/was not ready within 0\.001 s/)
     // The planned stop: the server's SIGTERM handler (exit 0), or SIGTERM itself when it came before the server had one.
     expect([{ code: 0, signal: null }, { code: null, signal: 'SIGTERM' }]).toContainEqual(lateEnd)
     expect(readOr(readyFile).split('\n')).not.toContain(`pid=${late.child.pid}`)
