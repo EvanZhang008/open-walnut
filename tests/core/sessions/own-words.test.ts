@@ -77,7 +77,7 @@ describe('every context block Walnut writes comes off', () => {
 // Ratchet: the readers that name a session from a message go through ownWordsOf.
 describe('every session titler reads the person\'s words', () => {
   it.each([
-    ['src/core/session-hooks/builtins.ts', /async function askAndApplyTitle[\s\S]{0,600}ownWordsOf\(message\)/],
+    ['src/core/session-hooks/builtins.ts', /async function askAndApplyTitle[\s\S]{0,900}ownWordsOf\(message\)/],
     ['src/core/session-hooks/builtins.ts', /export async function autoTitleFromObservedMessage[\s\S]{0,1400}ownWordsOf\(rawMessage\)/],
     ['src/core/session-title-reconciler.ts', /function pickTitleSource[\s\S]{0,500}ownWordsOf\(t\)/],
     // A new task's title from its first words (quick-start), and the brief its refine reads.

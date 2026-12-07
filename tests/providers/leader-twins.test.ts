@@ -199,7 +199,7 @@ describe('leader protocol: the daemon', () => {
   })
 
   it(`search goes to the companion first while it leads, and is answered from this host's copy when it cannot`, () => {
-    expect(src).toMatch(/search: (createOfflineSearch\(\)|\(__CREATE_OFFLINE_SEARCH__\)\(\))/)
+    expect(src).toMatch(/search: createOfflineSearch\(\{ clean: withoutCredentials \}\)/)
     const send = fnBody(src, 'sendGatewayRequest')
     const guard = send.indexOf("payload.name === 'search'")
     const forward = send.indexOf('forwardToBackup(home, capability, callerSid, payload, ', guard)
