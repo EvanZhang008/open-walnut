@@ -372,7 +372,8 @@ async function expectComposerQuoted(page: Page, panel: Locator, words: string, n
   const input = mainComposer(panel)
   await expect(input, `${name}: the composer takes the keyboard`).toBeFocused({ timeout: 5_000 })
   await expect(input).toHaveValue(new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  expect(await seen(input), `${name}: the composer is on screen and on top`).toEqual({ inViewport: true, topmost: true })
+  // Read once the panel has laid the quote out (the box grows with it), not in the frame the value landed in.
+  await expect.poll(() => seen(input), { message: `${name}: the composer is on screen and on top` }).toEqual({ inViewport: true, topmost: true })
   await shot(page, name)
   await input.fill('')
 }
@@ -1003,7 +1004,7 @@ test.describe('Ask here on every Files and Changed selection toolbar responds, a
       await diff.getByRole('radio', { name: 'Auto', exact: true }).click({ timeout: 10_000 }).catch(() => undefined)
     })
 
-    test('Changed: a rendered markdown diff: Ask here, the card stays on screen while the diff scrolls, Quote in chat', async ({ page, request }) => {
+    test('Changed: a rendered markdown diff: Ask here, the card leaves with its passage scrolled off and comes back with it, Quote in chat', async ({ page, request }) => {
       const panel = await openSession(page)
       const diff = await openChanged(panel, MD_FILE)
       await diff.getByRole('button', { name: 'Rendered', exact: true }).click()
@@ -1039,12 +1040,21 @@ test.describe('Ask here on every Files and Changed selection toolbar responds, a
         expect(cardBox.y).toBeGreaterThanOrEqual(lastBottom - 1)
       }
       const openSide = await cardSide(card)
-      // The passage scrolled away: the card stays docked inside the diff, on screen.
-      await main.evaluate((el) => { el.scrollTop = el.scrollHeight })
-      await page.waitForTimeout(200)
-      expect(await seen(card), 'the card stays on screen with the passage scrolled off').toEqual({ inViewport: true, topmost: true })
-      await main.evaluate((el) => { el.scrollTop = 0 })
-      await page.waitForTimeout(200)
+      // The reader scrolls the passage away (the wheel, which also ends the hold that keeps a new
+      // card's passage in place): the card is not drawn meanwhile, never docked over other lines
+      // (web/src/AGENTS.md: the card is not drawn while its passage is out of the view), and it
+      // is back on screen with its passage. This used to set scrollTop by script, which the
+      // hold put back while it lasted (1.5 s), and expect the card on screen: it passed only
+      // when the scroll came inside the hold (CI runs 47730415796, 47753775895, 47784752749).
+      const mainBox = (await main.boundingBox())!
+      await page.mouse.move(mainBox.x + mainBox.width / 2, mainBox.y + mainBox.height / 3)
+      await page.mouse.wheel(0, 5_000)
+      await expect(card, 'the card is not drawn while its passage is scrolled off').toHaveAttribute('data-away', 'true')
+      await expect(card, 'nothing of the card shows').toBeHidden()
+      await page.mouse.wheel(0, -5_000)
+      await expect(card, 'the card comes back with its passage').not.toHaveAttribute('data-away', 'true')
+      await expect.poll(() => seen(card), { message: 'the card is on screen again' }).toEqual({ inViewport: true, topmost: true })
+      await expectCardBesidePassage(card, () => textRects(main, MD_PASSAGE, 0, false), 'changed-rendered-md-back')
       const sideBeforeSend = await cardSide(card)
       await sendAndCheckRecord(request, card, 'What does the ledger keep?', `${cwd}/${MD_FILE}`, MD_PASSAGE, {
         // Every frame from the send on: the draft becomes a question (its key
