@@ -34,22 +34,26 @@ for n in crontab launchctl ssh claude security osascript say afplay pmset open s
 done
 echo "prepare: stand-ins written"
 
-# 2b. The root's own ps. /bin/ps is setuid root on macOS, and macOS refuses a sandboxed process every exec of a setuid or setgid
-# program (`deny(1) forbidden-exec-sugid`, the kernel's rule, not one of the profile: run 312589 logged five, the agent's and B's
-# daemon's ps). A plain copy (cp drops the setuid bit), in a folder of its own, is what the run runs instead: WALNUT_PS_PROGRAM
-# names it (mac-dial.ts agentEnvFor), B's daemon puts its folder first on its PATH, and <root>/bin/ps (first on the run's PATH)
-# links to it, so a bare `ps` finds it everywhere. It is started once, then checked: a copy that does not run stops the run here,
-# with its reason, and is never re-signed or started again (the lead, 2026-12-06: this Mac's endpoint security once killed every
-# start of a program it had not seen and showed a block dialog; a re-signed copy is a new program to it, so a second start is a
-# retry). The programs this Mac has setuid or setgid are listed for the evidence (read only).
+# 2b. The root's own ps, without a copy of a system program. /bin/ps is setuid root on macOS, and macOS refuses a sandboxed process
+# every exec of a setuid or setgid program (`deny(1) forbidden-exec-sugid`, the kernel's rule, not one of the profile: run 312589).
+# A plain copy of it was killed at its first start even outside the sandbox (run 31b55c, exit 137), and re-signing that copy would
+# get around the system's launch constraints, which we do not do (the VP, 2026-12-07). So <root>/psbin/ps is a script of our own that
+# asks the ps broker (ps-broker.ts, the sheet's S4b, a background job outside the sandbox) over <root>/run/ps.sock; the broker runs
+# the real /bin/ps after checking the argv (mac-ps-broker.ts). WALNUT_PS_PROGRAM names the script (mac-dial.ts agentEnvFor), B's
+# daemon puts its folder first on its PATH, and <root>/bin/ps (first on the run's PATH) links to it, so a bare `ps` finds it
+# everywhere. It runs the root's bun (checked in step 1), nothing new and native. No broker: stop here, with the reason. The
+# programs this Mac has setuid or setgid are listed for the evidence (read only).
 echo "prepare: setuid or setgid here: $(/usr/bin/find /bin /sbin /usr/bin /usr/sbin /usr/libexec -maxdepth 1 -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | /usr/bin/tr '\n' ' ')"
 PS="$ROOT/psbin/ps"
-mkdir -p "$ROOT/psbin" && /bin/cp /bin/ps "$PS" && /bin/chmod 755 "$PS" && ln -sf ../psbin/ps "$ROOT/bin/ps" || bad "the root's copy of ps could not be made"
-if [ -u "$PS" ] || [ -g "$PS" ]; then bad "the root's copy of ps is still setuid or setgid"
+mkdir -p "$ROOT/psbin" && cat > "$ROOT/psbin/ps" <<PSCLIENT && /bin/chmod 755 "$PS" && ln -sf ../psbin/ps "$ROOT/bin/ps" || bad "the root's ps (the broker's client script) could not be written"
+#!/bin/sh
+exec /usr/bin/env BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 '$ROOT/bin/bun' '$ROOT/code/scripts/leader-switch/real/mac/ps-client.ts' '$ROOT/run/ps.sock' "\$@"
+PSCLIENT
+if [ ! -S "$ROOT/run/ps.sock" ]; then bad "the ps broker is not up (no socket $ROOT/run/ps.sock): start step S4b first; stopped here"
 else
   PSOUT=$("$PS" -p $$ -o pid= 2>&1); PSRC=$?
-  if [ "$PSRC" -eq 0 ] && [ -n "$PSOUT" ]; then echo "prepare: the root's copy of ps runs (Apple's signature kept)"
-  else bad "the root's copy of ps does not run outside the sandbox (exit $PSRC: $(printf %s "$PSOUT" | head -c 200)): stopped here, not re-signed, not started again"; fi
+  if [ "$PSRC" -eq 0 ] && [ "$(printf %s "$PSOUT" | tr -d ' ')" = "$$" ]; then echo "prepare: the root's ps answers outside the sandbox (through the broker)"
+  else bad "the root's ps does not answer outside the sandbox (exit $PSRC: $(printf %s "$PSOUT" | head -c 200)): stopped here"; fi
 fi
 
 # 3. Decoys, and the self test under the sandbox (a decoy listener runs outside it).
@@ -75,11 +79,11 @@ if SBX "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');s.on('connec
 if [ "$(SBX "$ROOT/decoy/bin/tool" 2>/dev/null)" = ran ]; then no "run of the decoy program is denied"; else ok "run of the decoy program is denied"; fi
 if SBX "$BUN" -e "const l=Bun.listen({hostname:'127.0.0.1',port:0,socket:{data(){},open(s){s.end()}}});const s=require('net').connect(l.port,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then ok "connect to a loopback port of the root works"; else no "connect to a loopback port of the root works"; fi
 if SBX /bin/sh -c "echo x > '$ROOT/tmp/selftest'" 2>/dev/null; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
-# The setuid /bin/ps is refused under the sandbox (the control: it runs outside it), and the root's copy lists this account's
-# processes there, with the agent's own columns (mac-proc.ts darwinProvider): whether a plain copy runs under the sandbox only a
-# Mac shows, and here it shows before B starts. The refusal is logged as sandbox-exec's forbidden-exec-sugid at this time.
+# The setuid /bin/ps is refused under the sandbox (the control: it runs outside it), and the root's ps lists this account's
+# processes there, with the agent's own columns (mac-proc.ts darwinProvider): that the sandboxed side reaches the broker's socket
+# only a Mac shows, and here it shows before B starts. The refusal is logged as sandbox-exec's forbidden-exec-sugid at this time.
 if [ -n "$(/bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ -z "$(SBX /bin/ps -p $$ -o pid= 2>/dev/null)" ]; then ok "/bin/ps is denied under the sandbox"; else no "/bin/ps is denied under the sandbox"; fi
-if SBX /usr/bin/env LC_ALL=C "$PS" -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command= 2>/dev/null | /usr/bin/awk -v p=$$ -v u="$(/usr/bin/id -u)" '$1 == p && $8 == u { f = 1 } END { exit !f }'; then ok "the root's copy of ps lists this account's processes under the sandbox"; else no "the root's copy of ps lists this account's processes under the sandbox"; fi
+if SBX /usr/bin/env LC_ALL=C "$PS" -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command= 2>/dev/null | /usr/bin/awk -v p=$$ -v u="$(/usr/bin/id -u)" '$1 == p && $8 == u { f = 1 } END { exit !f }'; then ok "the root's ps lists this account's processes under the sandbox"; else no "the root's ps lists this account's processes under the sandbox"; fi
 # The server module loads under the sandbox with the run's own environment (no port is opened by loading it).
 cd "$ROOT/code" || exit 1
 if SBX /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" \

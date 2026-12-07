@@ -37,7 +37,7 @@ import { shq, type ShResult, type Transport } from './transport.js'
 import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
-import { fakeMacDenials, fakeMacPrepare, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
+import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
 import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
@@ -315,6 +315,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   if (!op) log((await must(t.sh(script('make-root.sh'), { args: [R, runId], timeoutMs: 60_000 }), 'make-root there')).out.trim())
   else log(`the root ${R} is the operator's (gate, root, staging, agent start: design/mac-step-commands.md)`)
   let agent: AgentIO | null = null
+  // The fake Mac's ps broker (its S4b), stopped after the cleanup.
+  let psBroker: { stop: () => void } | null = null
   let unregister = () => {}
   let watcher: NodeJS.Timeout | null = null
   let follower: NodeJS.Timeout | null = null
@@ -367,6 +369,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const c = await t.sh(script('cleanup.sh'), { args: [R, ...(opts.keepRoot ? ['--keep-root'] : [])], timeoutMs: 180_000 }).catch((err: Error) => ({ code: -1, out: '', err: err.message }))
     cleanupOut = `${c.out}${c.err ? `\n[stderr] ${c.err}` : ''}\n[exit ${c.code}]\n`
     evidence('cleanup.txt', cleanupOut)
+    // The fake Mac's ps broker job (S4b), as C1 stops it on the Mac: the cleanup above already ended it by its cwd.
+    psBroker?.stop()
     log(`cleanup on ${t.label}: exit ${c.code}`)
     if (dialT?.inner) sandboxChecks.push(await fakeMacDenials(dialT.inner, R, evidence).catch((err: Error) => ({ name: 'real-fake: the sandbox stand-in denied nothing to the run\'s own processes', ok: false, detail: err.message })))
     const snap = () => t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).catch(() => null)
@@ -453,7 +457,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const bDir = bMachineDir(R)
     const agentEnv = agentEnvFor(R, op, !!dialT)
     // The fake Mac: its S5 (the sandbox stand-in, proved), and the agent reads processes the Mac's way (ps, lsof) under it.
-    if (dialT?.inner) { await fakeMacPrepare(dialT.inner, R, evidence); agentEnv.WALNUT_REHEARSAL_PROC = 'darwin' }
+    if (dialT?.inner) { psBroker = await fakeMacPsBroker(dialT.inner, R, evidence); await fakeMacPrepare(dialT.inner, R, evidence); agentEnv.WALNUT_REHEARSAL_PROC = 'darwin' }
     const envWords = Object.entries(agentEnv).map(([k, v]) => shq(`${k}=${v}`)).join(' ')
     // The fake dial world starts its agent through the inner transport, with the dial arguments; on a Mac the operator starts it.
     let dialArgs = ''

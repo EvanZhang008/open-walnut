@@ -3,8 +3,9 @@
  *
  * Only the leader-switch rehearsal on a Mac sets it (scripts/leader-switch/mac-dial.ts agentEnvFor): its processes run under
  * `sandbox-exec`, where macOS refuses to run a setuid program (`deny(1) forbidden-exec-sugid`), and `/bin/ps` is setuid root
- * there. The rehearsal's root holds a plain copy in a folder of its own (real/mac/prepare.sh: `<root>/psbin/ps`). A caller that
- * pins `/bin/ps` (or a PATH of `/bin:/usr/bin`) asks here; a bare `ps` finds the copy because the daemon puts its folder first
+ * there. The rehearsal's root holds its own ps in a folder of its own (real/mac/prepare.sh: `<root>/psbin/ps`, a script that asks
+ * a ps broker outside the sandbox: scripts/leader-switch/mac-ps-broker.ts; no system program is copied). A caller that
+ * pins `/bin/ps` (or a PATH of `/bin:/usr/bin`) asks here; a bare `ps` finds it because the daemon puts its folder first
  * on its PATH (psFolderFirst). A value that is not an absolute path is ignored. tests/utils/ps-program-ratchet.test.ts keeps
  * every absolute `/bin/ps` of src behind this.
  */

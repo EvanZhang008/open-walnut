@@ -148,6 +148,14 @@ describe('the sheet', () => {
     expect(sheet.indexOf('\nS0 ')).toBeLessThan(sheet.indexOf('\nF1 '))
     expect(sheet).toMatch(/started BEFORE S2,\s+and S2 waits for its line "DIAL  dial: listening on \/home\/u\/.local\/state\/open-walnut\/tasks\/t\/s\/ag-ab12cd\.sock, waiting for the agent"/)
   })
+  it('S4b starts the ps broker outside the sandbox before S5, with this run\'s paths, and C1 stops its job (no system program is copied)', () => {
+    expect(sheet).toMatch(/^S4b the ps broker, as its own background job OUTSIDE the sandbox \(wait_for file \/private\/tmp\/wrb-ab12cd\/run\/ps\.sock\), cwd \/private\/tmp\/wrb-ab12cd\/run/m)
+    expect(sheet).toContain('\n    cd /private/tmp/wrb-ab12cd/run && exec /private/tmp/wrb-ab12cd/bin/bun /private/tmp/wrb-ab12cd/code/scripts/leader-switch/real/mac/ps-broker.ts /private/tmp/wrb-ab12cd\n')
+    expect(sheet.indexOf('\nS4b ')).toBeGreaterThan(sheet.indexOf('\nS4 '))
+    expect(sheet.indexOf('\nS4b ')).toBeLessThan(sheet.indexOf('\nS5 '))
+    expect(sheet).toContain('host_exec_stop the ps broker job, the master job and the caffeinate job')
+    expect(sheet).not.toMatch(/\bcp \/bin\/ps\b/)
+  })
   it('S5 and S7 give their sandboxed processes files of the root as stdout and stderr, not the job\'s own log (go4 sandbox denials)', () => {
     const line = (s: string) => sheet.split('\n').slice(sheet.split('\n').findIndex((l) => l.startsWith(`${s} `))).find((l) => /prepare\.sh|sandbox-exec/.test(l))!
     expect(line('S5')).toContain('prepare.sh /private/tmp/wrb-ab12cd </dev/null >/private/tmp/wrb-ab12cd/run/selftest.out 2>&1 ; rc=$? ; cat /private/tmp/wrb-ab12cd/run/selftest.out ; exit $rc')

@@ -6,7 +6,7 @@
  * either, and judges the same way afterwards: real/mac/run-pids.sh (C0) before the cleanup, real/mac/sandbox-denials.sh (C2) after it
  * over the stand-in of the Mac's `log show`, mac-evidence.ts judgeSandboxDenials on its output.
  *
- * Steps, as the Mac's: S5 is real/fake-mac/prepare.sh (the stubs, the stand-in log, its self test), S7 runs the agent through
+ * Steps, as the Mac's: S4b is the ps broker (fakeMacPsBroker), S5 is real/fake-mac/prepare.sh (the stubs, the stand-in log, its self test), S7 runs the agent through
  * `fakeSandboxed`, C0 and C2 are `fakeSandboxDenials`.
  *
  * Fidelity, what the stand-in does not do as the Mac does:
@@ -32,7 +32,7 @@ const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 export const fakeKernelDir = (R: string): string => path.join(path.dirname(R), 'fake-kernel')
 
 /** prepare.sh's self test (`selftest: PASS <name>`): each one must pass before the agent starts. */
-export const FAKE_SELFTEST_CHECKS = ['the stand-in runs the program as this account', '/bin/ps is denied under the sandbox', 'the stand-in log holds the decoy program\'s denial', 'the root\'s copy of ps lists this account\'s processes under the sandbox'] as const
+export const FAKE_SELFTEST_CHECKS = ['the stand-in runs the program as this account', '/bin/ps is denied under the sandbox', 'the stand-in log holds the decoy program\'s denial', 'the root\'s ps lists this account\'s processes under the sandbox'] as const
 
 export function judgeFakeSelfTest(out: string): { ok: boolean; missing: string[]; failed: string[] } {
   const pass = new Set<string>()
@@ -43,6 +43,28 @@ export function judgeFakeSelfTest(out: string): { ok: boolean; missing: string[]
   }
   const missing = FAKE_SELFTEST_CHECKS.filter((c) => !pass.has(c))
   return { ok: !failed.length && !missing.length, missing, failed }
+}
+
+/**
+ * S4b, as the Mac's: the ps broker (real/mac/ps-broker.ts) started through the operator's transport, outside the stand-in, before S5
+ * (whose prepare.sh writes <root>/psbin/ps as its client and stops without it). Resolves once it listens; `stop` ends it (SIGTERM, as
+ * C1's host_exec_stop) and keeps what it printed as ps-broker.txt. The cleanup ends it too (its cwd is the root's run folder).
+ */
+export async function fakeMacPsBroker(inner: Transport, R: string, evidence: (name: string, text: string) => void): Promise<{ stop: () => void }> {
+  const child = inner.spawn(`mkdir -p ${shq(`${R}/run`)} && cd ${shq(`${R}/run`)} && exec ${shq(`${R}/bin/bun`)} ${shq(`${R}/code/scripts/leader-switch/real/mac/ps-broker.ts`)} ${shq(R)}`)
+  let out = ''
+  child.stdout.on('data', (d: Buffer) => { out += d.toString('utf8') })
+  child.stderr.on('data', (d: Buffer) => { out += d.toString('utf8') })
+  child.stdin.end()
+  let stopped = false
+  const stop = () => { if (!stopped) { stopped = true; try { child.kill('SIGTERM') } catch { /* gone */ } } evidence('ps-broker.txt', out || '(nothing printed)\n') }
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { stop(); reject(new Error(`the fake Mac's ps broker did not listen within 60 s: ${out.trim().slice(0, 300)}`)) }, 60_000)
+    const look = () => { if (/^ps-broker: listening on /m.test(out)) { clearTimeout(timer); child.stdout.off('data', look); resolve() } }
+    child.stdout.on('data', look)
+    child.once('exit', (c) => { clearTimeout(timer); evidence('ps-broker.txt', out || '(nothing printed)\n'); reject(new Error(`the fake Mac's ps broker exited ${c} before it listened: ${out.trim().slice(0, 300)}`)) })
+  })
+  return { stop }
 }
 
 /** S5: the stand-in made and proved (through the operator's transport: the driver writes nothing of B's itself). Throws when it does not hold. */

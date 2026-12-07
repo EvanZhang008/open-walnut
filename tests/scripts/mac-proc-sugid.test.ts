@@ -2,15 +2,16 @@
  * The agent's process list on a Mac under the sandbox (scripts/leader-switch/mac-proc.ts darwinProvider), run here under the fake
  * Mac's stand-in of it (real/fake-mac/sandbox.sh): `/bin/ps` is setuid root on macOS, and the sandbox refuses it
  * (`forbidden-exec-sugid`, five of them in Mac run 312589). A refused ps must be an error, never an empty process list (an empty list
- * made the run's recorded start keys null, so C0 followed none of its pids); the root's own copy of ps (WALNUT_PS_PROGRAM, made by
- * prepare.sh) lists this account's processes under the same sandbox. Whether such a copy runs on macOS is the Mac's self test's.
+ * made the run's recorded start keys null, so C0 followed none of its pids); the root's own ps (WALNUT_PS_PROGRAM, the ps broker's
+ * client script prepare.sh writes; the broker runs /bin/ps outside the stand-in) lists this account's processes under the same sandbox. Whether such a copy runs on macOS is the Mac's self test's.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { standInKnownMissing, standInSkipTitle, standInSupport } from '../helpers/fake-mac-stand-in.js'
+import { psSocketOf } from '../../scripts/leader-switch/mac-ps-broker.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const FAKE = path.join(REPO, 'scripts/leader-switch/real/fake-mac')
@@ -20,17 +21,27 @@ const canUnshare = support.ok
 let base = ''
 let R = ''
 let K = ''
-beforeAll(() => {
+let broker: ChildProcess | null = null
+beforeAll(async () => {
   if (!canUnshare) return
   base = fs.mkdtempSync(path.join(os.tmpdir(), 'sugid-'))
-  R = path.join(base, 'root')
+  R = path.join(base, 'b2b-real')
   K = path.join(base, 'fake-kernel')
   fs.mkdirSync(path.join(R, 'bin'), { recursive: true })
+  fs.mkdirSync(path.join(R, 'run'), { recursive: true })
   fs.symlinkSync(process.execPath, path.join(R, 'bin', 'bun'))
+  fs.symlinkSync(REPO, path.join(R, 'code'))
+  // The broker outside the stand-in, its own process, as the driver starts it before the fake Mac's S5 (the Mac's S4b).
+  broker = spawn(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/ps-broker.ts'), R], { cwd: path.join(R, 'run'), stdio: 'ignore' })
+  await new Promise<void>((resolve, reject) => {
+    broker!.once('exit', (c) => reject(new Error(`the ps broker exited ${c}`)))
+    const look = () => (fs.existsSync(psSocketOf(R)) ? resolve() : setTimeout(look, 50))
+    look()
+  })
   const out = execFileSync('sh', [path.join(FAKE, 'prepare.sh'), R, K], { encoding: 'utf8' })
   expect(out).toMatch(/^prepare: all passed$/m)
 })
-afterAll(() => { if (base) fs.rmSync(base, { recursive: true, force: true }) })
+afterAll(() => { broker?.kill('SIGTERM'); if (base) fs.rmSync(base, { recursive: true, force: true }) })
 
 /** darwinProvider().list() in a bun under the stand-in: its row count and own row, or its error. */
 function listUnderStandIn(env: Record<string, string> = {}): { rows?: number; self?: boolean; error?: string } {
@@ -57,9 +68,7 @@ describe('mac-proc under the sandbox stand-in (a setuid ps is refused)', () => {
     expect(r.rows, `the provider answered ${JSON.stringify(r)}`).toBeUndefined()
     expect(r.error).toMatch(/\/bin\/ps/)
   })
-  it('the root\'s copy of ps (WALNUT_PS_PROGRAM) lists this account\'s processes under the stand-in', () => {
-    fs.copyFileSync('/bin/ps', path.join(R, 'bin', 'ps'))
-    fs.chmodSync(path.join(R, 'bin', 'ps'), 0o755)
+  it('the root\'s ps (WALNUT_PS_PROGRAM, the broker\'s client) lists this account\'s processes under the stand-in', () => {
     const before = sugidLines()
     const r = listUnderStandIn({ WALNUT_PS_PROGRAM: path.join(R, 'bin', 'ps') })
     expect(r.error).toBeUndefined()

@@ -748,7 +748,7 @@ const bootPath = hostRuntime.computeDaemonPath()
 // A test server's isolated daemon installs Claude Code and dtach under its own HOME
 // (host-fix-core.ts): its sessions find them there. The CLI's daemon commands get the same PATH.
 // WALNUT_PS_PROGRAM (the leader-switch rehearsal on a Mac, src/utils/ps-program.ts): its folder first, so this runtime's bare
-// `ps` runs that plain copy and not the setuid /bin/ps its sandbox refuses.
+// `ps` runs the rehearsal root's ps (the ps broker's client) and not the setuid /bin/ps its sandbox refuses.
 daemonEnv.PATH = psFolderFirst(withInstallHomeBin(bootPath.path, daemonEnv), daemonEnv)
 const INSTALL_HOME_BIN = installHomeBin(daemonEnv)
 // 'hostfix-v1': the named, idempotent fixes host.fix runs (host-fix-core.ts).

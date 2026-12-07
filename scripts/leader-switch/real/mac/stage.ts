@@ -5,6 +5,7 @@
  */
 import { agentEnvFor, agentSocket, masterArgs, judgePlan, type DialPlan } from '../../mac-dial.js'
 import { renderSandboxProfile } from '../../mac-sandbox.js'
+import { psSocketOf } from '../../mac-ps-broker.js'
 
 export interface StageInput {
   run: string
@@ -118,6 +119,11 @@ S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${
     cd ${R}/run && exec ${master}
 S4  pull and verify (background job or foreground under 10 minutes):
     cd ${R}/stage && for n in ${files.join(' ')}; do ${ssh} ${i.cd} "cat ${stg}/$n" > $n || exit 1; done && shasum -a 256 -c manifest.txt && tar -xzf code.tgz -C ${R}/code && tar -xzf dist.tgz -C ${R}/code && tar -xzf nm.tgz -C ${R}/code && tar -xzf run.tgz -C ${R}/run && cp bun ${R}/bin/bun && chmod 755 ${R}/bin/bun && rm -f code.tgz dist.tgz nm.tgz run.tgz bun
+S4b the ps broker, as its own background job OUTSIDE the sandbox (wait_for file ${psSocketOf(R)}), cwd ${R}/run: the root's ps
+    (S5 writes it as ${R}/psbin/ps) asks it, and it runs the real /bin/ps with that argv once it passed its check (mac-ps-broker.ts);
+    no system program is copied. It writes nothing but its socket and ends when the root is gone (C1) or when its job is stopped:
+    cd ${R}/run && exec ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/ps-broker.ts ${R}
+    The job ended, or no socket: stop here (C1, then report; nothing of the run has started).
 S5  prepare (a staged file; it and its sandboxed children write to a file of the root and read /dev/null, never this job's own log,
     which the sandbox denies): sh ${R}/code/scripts/leader-switch/real/mac/prepare.sh ${R} </dev/null >${R}/run/selftest.out 2>&1 ; rc=$? ; cat ${R}/run/selftest.out ; exit $rc
     save the output as ${i.evidence}/selftest.txt
@@ -136,7 +142,7 @@ C0  first, while the root is still there (also after a VOID or an ABORT): the ru
 C1  host_exec_stop the agent job; then (inline, short):
     ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/cleanup.ts ${R} --spare=<pid of the ssh master job> ; echo "[exit $?]" ; test ! -e ${R} && echo root_gone
     if ${R}/code is gone: sh <scripts/leader-switch/real/mac/cleanup-recorded.sh text> ${R}   (then remove the root by hand once ps shows none of the run)
-    host_exec_stop the master job and the caffeinate job; save the output as ${i.evidence}/cleanup.txt
+    host_exec_stop the ps broker job, the master job and the caffeinate job; save the output as ${i.evidence}/cleanup.txt
 C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/post.txt;
     sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt
     sh <scripts/leader-switch/real/mac/sandbox-denials.sh text> /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids ${R} ${i.decoyPort} > ${i.evidence}/sandbox-denials.txt   (the denials of the run since S2, and S5's own as the check that the log is read; it must run before the next line removes the marker)

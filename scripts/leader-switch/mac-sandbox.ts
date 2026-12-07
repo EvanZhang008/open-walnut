@@ -13,6 +13,7 @@
  * Only a Mac shows whether the SBPL below does what it says (rule order: the last matching rule wins). The self test is
  * the gate: it fails the run before B starts when the profile does not hold.
  */
+import { psSocketOf } from './mac-ps-broker.js'
 export interface SandboxOptions {
   /** The run root, resolved (/private/tmp/wrb-<run>). */
   root: string
@@ -58,6 +59,8 @@ export function renderSandboxProfile(o: SandboxOptions): string {
     '(deny network-outbound)',
     `(allow network-outbound (remote ip "localhost:*") (remote unix-socket (subpath ${quote(o.root)})) (remote unix-socket (path-literal "/private/var/run/mDNSResponder")) (remote unix-socket (path-literal "/private/var/run/syslog")))`,
     ...ports.map((p) => `(deny network-outbound (remote ip "localhost:${p}"))`),
+    '; the ps broker outside the sandbox (mac-ps-broker.ts): the root\'s ps asks it, by this one path (the root\'s rule above holds it too; named so a narrower root rule keeps it)',
+    `(allow network-outbound (remote unix-socket (path-literal ${quote(psSocketOf(o.root))})))`,
     '(deny network-bind)',
     `(allow network-bind (local ip "localhost:*") (local unix-socket (subpath ${quote(o.root)})))`,
     ...ports.map((p) => `(deny network-bind (local ip "localhost:${p}"))`),
@@ -69,7 +72,7 @@ export function renderSandboxProfile(o: SandboxOptions): string {
 }
 
 /** The self test's output lines (real/mac/prepare.sh prints `selftest: PASS|FAIL <name>`): every wanted check passed. */
-export const SELFTEST_CHECKS = ['control: the decoy data folder reads outside the sandbox', 'control: the decoy port accepts outside the sandbox', 'control: the decoy program runs outside the sandbox', 'read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment', '/bin/ps is denied under the sandbox', 'the root\'s copy of ps lists this account\'s processes under the sandbox'] as const
+export const SELFTEST_CHECKS = ['control: the decoy data folder reads outside the sandbox', 'control: the decoy port accepts outside the sandbox', 'control: the decoy program runs outside the sandbox', 'read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment', '/bin/ps is denied under the sandbox', 'the root\'s ps lists this account\'s processes under the sandbox'] as const
 export function judgeSelfTest(out: string): { ok: boolean; missing: string[]; failed: string[] } {
   const pass = new Set<string>()
   const failed: string[] = []

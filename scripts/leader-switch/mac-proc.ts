@@ -103,7 +103,7 @@ const realRun: Run = (file, args, o) => {
   }
 }
 
-/** The process list's program: psProgram (the rehearsal's root copy of ps on a Mac, WALNUT_PS_PROGRAM; else /bin/ps). */
+/** The process list's program: psProgram (the rehearsal root's ps on a Mac, the ps broker's client: WALNUT_PS_PROGRAM; else /bin/ps). */
 export function darwinProvider(run: Run = realRun): ProcProvider {
   const lsof = (args: string[]) => run(lsofProgram(), args, { maxBuffer: 64 << 20, okCodes: [0, 1] })
   return {

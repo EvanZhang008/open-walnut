@@ -15,6 +15,7 @@ import crypto from 'node:crypto'
 import { RELAY_SOCKET_MAX_BYTES, leaderRelaySocketPath } from '../../src/lib/leader-relay-names.js'
 import { hostCallSocketPath } from '../../src/providers/host-call-token-core.js'
 import { GATEWAY_SOCKET_FILENAME } from '../../src/providers/gateway-core.js'
+import { psSocketOf } from './mac-ps-broker.js'
 
 export const SOCKET_MAX_BYTES = RELAY_SOCKET_MAX_BYTES
 /** What a work dir the driver picks leaves free under SOCKET_MAX_BYTES for the longest socket of the run. */
@@ -44,7 +45,7 @@ const HERE = ['a', 'h'] as const
 /** Every socket of a Mac-shaped run: `here` under its run folder `work` (A's side), `there` under B's root. */
 export function macRunSockets(work: string, bRoot: string): { here: string[]; there: string[] } {
   const machines = path.join(path.resolve(work), REMOTE_DIR, MAC_WORLD_DIR, MACHINES_DIR)
-  return { here: HERE.flatMap((k) => daemonSockets(machineDaemonDir(path.join(machines, k)))), there: daemonSockets(machineDaemonDir(bMachineDir(bRoot))) }
+  return { here: HERE.flatMap((k) => daemonSockets(machineDaemonDir(path.join(machines, k)))), there: [...daemonSockets(machineDaemonDir(bMachineDir(bRoot))), psSocketOf(bRoot)] }
 }
 
 export const longest = (paths: readonly string[]): { path: string; bytes: number } =>

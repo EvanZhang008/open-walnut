@@ -445,8 +445,8 @@ export async function dialDriver(addr: string, token: string, o: { waitMs?: numb
 /** The environment of the agent on the other machine (the operator's start command and the driver's world both use it). */
 /**
  * `macShape` (the Mac, and the fake Mac that stands in for it): the run's processes run under a sandbox that refuses setuid programs,
- * so `ps` is the root's plain copy in a folder of its own (`<root>/psbin/ps`, linked as `<root>/bin/ps`: real/mac/prepare.sh,
- * real/fake-mac/prepare.sh; src/utils/ps-program.ts), and the server's stall
+ * so `ps` is the root's own in a folder of its own (`<root>/psbin/ps`, linked as `<root>/bin/ps`: the ps broker's client script,
+ * written by real/mac/prepare.sh and real/fake-mac/prepare.sh; mac-ps-broker.ts; src/utils/ps-program.ts), and the server's stall
  * recorder, whose memory sample runs the setuid `top` on a Mac, is off.
  */
 export function agentEnvFor(R: string, mac: boolean, macShape = mac): Record<string, string> {
