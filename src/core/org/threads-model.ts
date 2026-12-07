@@ -62,6 +62,7 @@ import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-op
 import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
+import { keepMasked } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
@@ -694,21 +695,28 @@ export function fallbackTitle(text: string, lang: LetterLang = 'en'): string {
  * the stand-in of the thread's first words (`firstText`). Every read (normalizeThreads) and write
  * (mutateThreads, updateThread, openThread) goes through it.
  */
-export function credentialFreeTitle(title: string, firstText: string | undefined, lang: LetterLang = 'en', derived = false): string {
+export function credentialFreeTitle(
+  title: string, firstText: string | undefined, lang: LetterLang = 'en', derived = false,
+  /** The thread it names (`<task>:<thread>`): a written title's original is kept for a better rule (credential-originals.ts). */
+  key?: string,
+): string {
   const standIn = (): string => (firstText?.trim() ? fallbackTitle(firstText, lang) : CREDENTIAL_TITLE_WORDS[lang]());
   if (derived) {
+    // Walnut's stand-in is its first message's first words: cut again from them, so a better rule redoes it.
+    if (firstText?.trim()) return fallbackTitle(firstText, lang);
     const cleaned = withoutCredentials(title);
     return title.trim() && nothingLeft(cleaned) ? standIn() : cleaned;
   }
-  return writtenTitleWithoutCredentials(title, standIn);
+  return key ? keepMasked({ kind: 'thread', key, field: 'title' }, title, 'written', standIn) : writtenTitleWithoutCredentials(title, standIn);
 }
 
 /** The file with every title through credentialFreeTitle (the held one and a merged record's too); the same file when none changes. */
 export function credentialFreeTitles(file: ThreadsFile, lang: LetterLang = 'en'): ThreadsFile {
   let changed = false;
   const threads = file.threads.map((t) => {
-    const first = t.opener?.text ?? t.messages[0]?.text;
-    let title = t.title ? credentialFreeTitle(t.title, first, lang, !t.titled) : t.title;
+    // Its first lines are all a stand-in title reads (a long first message is not walked whole on every read).
+    const first = (t.opener?.text ?? t.messages[0]?.text)?.slice(0, 4000);
+    let title = t.title ? credentialFreeTitle(t.title, first, lang, !t.titled, `${file.taskId}:${t.id}`) : t.title;
     // A write that knew no language (updateThread, openThread) named it in English: his language here.
     if (lang !== 'en' && title === CREDENTIAL_TITLE_WORDS.en()) title = CREDENTIAL_TITLE_WORDS[lang]();
     const held = t.titleHeld ? credentialFreeTitle(t.titleHeld.title, first, lang) : undefined;

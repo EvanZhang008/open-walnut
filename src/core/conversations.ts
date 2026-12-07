@@ -19,7 +19,8 @@
  */
 
 import { archivePathOf } from './chat-archive.js';
-import { withoutCredentials, writtenTitleWithoutCredentials } from './credential-text.js';
+import { withoutCredentials } from './credential-text.js';
+import { keepMasked, type MaskedStore } from './credential-originals.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import type { ChatHistoryStore, ConversationIndex, ConversationMeta, ChatEntry } from './types.js';
@@ -29,6 +30,8 @@ import {
   conversationFile,
   chatHistoryFile,
   validateConversationId,
+  CONVERSATIONS_DIR,
+  agentIdFromPathSegment,
 } from '../constants.js';
 import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { noteStoreWrite } from './replication/store-writes.js';
@@ -155,12 +158,41 @@ async function readIndex(agentId: string): Promise<ConversationIndex> {
   return raw;
 }
 
+/** The chat lists' masked titles, for credential-originals.ts to redo when the rule changes. */
+export const conversationMaskedStore: MaskedStore = {
+  kind: 'conversation',
+  fields: { title: 'written' },
+  async *scan() {
+    let segments: string[] = [];
+    try { segments = await fsp.readdir(CONVERSATIONS_DIR); } catch { return; }
+    for (const seg of segments) {
+      const agentId = agentIdFromPathSegment(seg);
+      if (!agentId) continue;
+      let index: ConversationIndex;
+      try { index = await readIndex(agentId); } catch { continue; }
+      for (const c of index.conversations ?? []) if (c.title) yield { key: `${agentId}\u0000${c.id}`, field: 'title', live: c.title };
+    }
+  },
+  async write(key, _field, expected, next) {
+    const [agentId, id] = key.split('\u0000');
+    return withIndexLock(agentId, async () => {
+      const index = await readIndex(agentId);
+      const row = index.conversations.find((c) => c.id === id);
+      if (!row || row.title !== expected) return false;
+      row.title = next;
+      await writeIndex(agentId, index);
+      return true;
+    });
+  },
+};
+
 async function writeIndex(agentId: string, index: ConversationIndex): Promise<void> {
   // The copy is the Mac's (copiedIndex): a list change made here waits for it.
   if (isHostReplicaProgram()) throw new NeedsLeaderError('conversation_writes_need_mac');
   // A code or a password never names a chat, whoever wrote the title (credential-text.ts): the
   // one write of a list, so every title path (derived, model, renamed) goes through it.
-  for (const c of index.conversations ?? []) if (c.title) c.title = writtenTitleWithoutCredentials(c.title);
+  // Each original is kept for a better rule (credential-originals.ts).
+  for (const c of index.conversations ?? []) if (c.title) c.title = keepMasked({ kind: 'conversation', key: `${agentId}\u0000${c.id}`, field: 'title' }, c.title, 'written');
   await writeJsonFile(conversationIndexFile(agentId), index);
   // The conversations copy kind's watch (replication/store-writes.ts): the one write of a list.
   noteStoreWrite('conversations');

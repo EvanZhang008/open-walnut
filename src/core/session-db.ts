@@ -15,7 +15,7 @@
  */
 
 import Database, { type Database as DatabaseType } from '../lib/sqlite.js';
-import { writtenTitleWithoutCredentials } from './credential-text.js';
+import { keepMasked } from './credential-originals.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
@@ -1491,7 +1491,8 @@ export function putSessionRow(
   const t0 = performance.now();
   // A code or a password never names a session, whoever wrote the title (credential-text.ts). The
   // record itself takes the masked title, so what the writer returns and broadcasts agrees with the row.
-  if (session.title) session.title = writtenTitleWithoutCredentials(session.title);
+  // Its original is kept for a better rule (credential-originals.ts).
+  if (session.title) session.title = keepMasked({ kind: 'session', key: session.claudeSessionId, field: 'title' }, session.title, 'written');
   const sid = session.claudeSessionId;
   const source = opts.from ?? sid;
   // `stored`: the writer's own read of this row in this transaction (decodeSessionRow's `out`).

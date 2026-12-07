@@ -10,6 +10,7 @@
 import { credentialFreeText, isBareCredentialLine, maskCredentials, withoutCredentials } from '../credential-text.js';
 import { LETTER_PREVIEW_MAX_CHARS } from './types.js';
 import { findAgentTextRefs } from '../../lib/agent-text-refs.js';
+import { defineMaskHow } from '../credential-originals.js';
 
 /** Enough source to fill 300 chars even after markup is stripped. */
 const PREVIEW_SOURCE_CHARS = 8_000;
@@ -100,24 +101,49 @@ function markdownSummary(markdown: string): string {
 /** Derive a short envelope summary from explicit text or the first prose block. */
 export function derivePreview(
   opts: { text?: string; html?: string; markdown?: string },
+  /** The same derivation with nothing masked: what credential-originals.ts keeps the preview's source against. */
+  raw = false,
 ): string {
+  const free = raw ? (t: string) => t : credentialFreeText;
+  const without = raw ? (t: string) => t : withoutCredentials;
+  const bare = raw ? () => false : isBareCredentialLine;
+  const cut = (t: string) => truncatePreview(t, LETTER_PREVIEW_MAX_CHARS, raw);
   // A code or a password never reaches an envelope (credential-text.ts): a line of one alone goes before the lines are joined.
-  const explicit = opts.text ? collapse(credentialFreeText(opts.text.slice(0, PREVIEW_SOURCE_CHARS))) : '';
-  if (explicit) return truncatePreview(explicit);
+  const explicit = opts.text ? collapse(free(opts.text.slice(0, PREVIEW_SOURCE_CHARS))) : '';
+  if (explicit) return cut(explicit);
   if (opts.html) {
     const source = opts.html.slice(0, PREVIEW_SOURCE_CHARS).replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     // A block that is only a code or a password is passed over like an empty one (credential-text.ts).
     const prose = source.replace(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]>/gi, '')
-      .split(/<\/?(?:br|p|div|li|tr|td)\b[^>]*>/i).map(stripHtml).find((block) => block && !isBareCredentialLine(block));
-    return truncatePreview(prose || withoutCredentials(stripHtml(source)));
+      .split(/<\/?(?:br|p|div|li|tr|td)\b[^>]*>/i).map(stripHtml).find((block) => block && !bare(block));
+    return cut(prose || without(stripHtml(source)));
   }
-  if (opts.markdown) return truncatePreview(markdownSummary(withoutCredentials(opts.markdown.slice(0, PREVIEW_SOURCE_CHARS))));
+  if (opts.markdown) return cut(markdownSummary(without(opts.markdown.slice(0, PREVIEW_SOURCE_CHARS))));
   return '';
 }
 
+/**
+ * A letter's preview kept with its source (credential-originals.ts): the source is the sender's preview text, else the
+ * head of the body, and a better rule derives the preview from it again.
+ */
+const PREVIEW_KINDS = ['text', 'html', 'markdown'] as const;
+for (const kind of PREVIEW_KINDS) {
+  defineMaskHow(`letter-preview:${kind}`, (src) => derivePreview({ [kind]: src }), (src) => derivePreview({ [kind]: src }, true));
+}
+defineMaskHow('letter-subject', (t) => truncatePreview(t, 200), (t) => truncatePreview(t, 200, true));
+
+/** The source a letter's preview is derived from, and the derivation that names it. */
+export function previewSourceOf(opts: { text?: string; html?: string; markdown?: string }): { how: string; source: string } | null {
+  const text = opts.text ? opts.text.slice(0, PREVIEW_SOURCE_CHARS) : '';
+  if (text && collapse(credentialFreeText(text))) return { how: 'letter-preview:text', source: text };
+  if (opts.html) return { how: 'letter-preview:html', source: opts.html.slice(0, PREVIEW_SOURCE_CHARS) };
+  if (opts.markdown) return { how: 'letter-preview:markdown', source: opts.markdown.slice(0, PREVIEW_SOURCE_CHARS) };
+  return null;
+}
+
 /** Hard-bound a preview string, cutting on a word edge when one is close. */
-export function truncatePreview(text: string, max = LETTER_PREVIEW_MAX_CHARS): string {
-  const clean = collapse(maskCredentials(text));
+export function truncatePreview(text: string, max = LETTER_PREVIEW_MAX_CHARS, raw = false): string {
+  const clean = collapse(raw ? text : maskCredentials(text));
   if (clean.length <= max) return clean;
   const crossing = findAgentTextRefs(clean.slice(0, PREVIEW_SOURCE_CHARS)).find((ref) => ref.start < max && ref.end > max);
   if (crossing) return clean.slice(0, crossing.start).replace(/[\s"'(\[]+$/, '').trimEnd();

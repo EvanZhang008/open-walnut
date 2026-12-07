@@ -24,7 +24,8 @@ import { readJsonFileKept } from '../../utils/json-kept.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { ensureLetterBridge, mirrorLetterReadState } from '../notifications/letter-bridge.js';
-import { derivePreview, truncatePreview } from './preview.js';
+import { previewSourceOf, truncatePreview } from './preview.js';
+import { keepMasked, type MaskedStore } from '../credential-originals.js';
 import { createLetterCheck } from './letter-check.js';
 import {
   BODY_FILE_RE,
@@ -504,6 +505,27 @@ function missingBodyNote(format: 'html' | 'markdown'): string {
     : '_This letter\'s body file is missing._';
 }
 
+/** The letters' masked subjects and previews, for credential-originals.ts to redo when the rule changes. */
+export const letterMaskedStore: MaskedStore = {
+  kind: 'letter',
+  fields: { subject: 'letter-subject', textPreview: 'free' },
+  async *scan() {
+    for (const l of (await readStore()).letters) {
+      if (l.subject) yield { key: l.id, field: 'subject', live: l.subject };
+      if (l.textPreview) yield { key: l.id, field: 'textPreview', live: l.textPreview };
+    }
+  },
+  async write(key, field, expected, next) {
+    return withStore((store) => {
+      const l = store.letters.find((r) => r.id === key);
+      const f = field as 'subject' | 'textPreview';
+      if (!l || l[f] !== expected) return false;
+      l[f] = next;
+      return true;
+    });
+  },
+};
+
 // ── Events ──
 
 function emitLetterEvent(
@@ -750,15 +772,14 @@ export async function sendLetterOnce(
     ? Math.min(Math.round(opts.createdAt), Date.now())
     : Date.now();
   const refs = letterCheck.taskRefs(input.taskRefs ?? input.task_refs);
+  // Both kept with their source for a better rule (credential-originals.ts); derivePreview's answer.
+  const previewSrc = previewSourceOf({ text: input.text, ...(bodyFormat === 'html' ? { html: previewSource } : { markdown: previewSource }) });
   const record: LetterRecord = {
     id,
-    subject: truncatePreview(subject, 200),
+    subject: keepMasked({ kind: 'letter', key: id, field: 'subject' }, subject, 'letter-subject'),
     type: input.type,
     bodyFormat,
-    textPreview: derivePreview({
-      text: input.text,
-      ...(bodyFormat === 'html' ? { html: previewSource } : { markdown: previewSource }),
-    }),
+    textPreview: previewSrc ? keepMasked({ kind: 'letter', key: id, field: 'textPreview' }, previewSrc.source, previewSrc.how) : '',
     sender: normalizeSender(input.sender),
     createdAt,
     read: false,

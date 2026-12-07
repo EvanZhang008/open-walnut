@@ -12,7 +12,7 @@
  * errors) never reach this store — they live only in the frontend toaster.
  */
 
-import { credentialFreeText } from '../credential-text.js';
+import { keepMasked, type MaskedStore } from '../credential-originals.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
@@ -460,10 +460,34 @@ function generateId(): string {
  * every other card's body (a preview of a letter, a reply, an error) are masked.
  */
 function withoutCredentialWords(input: NewNotification): NewNotification {
-  const title = credentialFreeText(input.title);
-  const body = input.body === undefined || input.kind === 'cron' ? input.body : credentialFreeText(input.body);
+  // Each original is kept for a better rule (credential-originals.ts), by the card's dedup key.
+  const ref = (field: string) => ({ kind: 'notification', key: input.dedupKey, field });
+  const title = keepMasked(ref('title'), input.title, 'free');
+  const body = input.body === undefined || input.kind === 'cron' ? input.body : keepMasked(ref('body'), input.body, 'free');
   return title === input.title && body === input.body ? input : { ...input, title, ...(body !== undefined ? { body } : {}) };
 }
+
+/** The cards' masked words, for credential-originals.ts to redo when the rule changes (a routine's body stays whole). */
+export const notificationMaskedStore: MaskedStore = {
+  kind: 'notification',
+  fields: { title: 'free', body: 'free' },
+  async *scan() {
+    for (const n of (await readStore()).notifications) {
+      if (!n.dedupKey) continue;
+      if (n.title) yield { key: n.dedupKey, field: 'title', live: n.title };
+      if (n.body && n.kind !== 'cron') yield { key: n.dedupKey, field: 'body', live: n.body };
+    }
+  },
+  async write(key, field, expected, next) {
+    return mutateNotificationStore((store) => {
+      const n = store.notifications.find((r) => r.dedupKey === key);
+      const f = field as 'title' | 'body';
+      if (!n || n[f] !== expected) return false;
+      n[f] = next;
+      return true;
+    });
+  },
+};
 
 export async function addNotification(given: NewNotification): Promise<NotificationRecord> {
   const input = withoutCredentialWords(given);

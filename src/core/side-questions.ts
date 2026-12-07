@@ -10,7 +10,7 @@
  * session, read-modify-written under a per-process lock (mirrors conversations.ts).
  */
 
-import { writtenTitleWithoutCredentials } from './credential-text.js';
+import { keepMasked } from './credential-originals.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
@@ -73,8 +73,20 @@ function fileFor(sessionId: string): string {
   return path.join(DIR, `${safe}.json`);
 }
 
+/**
+ * A side thread's title kept masked with its original (credential-originals.ts): written through it, and read
+ * through it too, so a better rule redoes a stored title on its next read.
+ */
+function maskedTitle(q: Pick<SideQuestion, 'sessionId' | 'id'>, title: string): string {
+  return keepMasked({ kind: 'side-thread', key: `${q.sessionId}:${q.id}`, field: 'title' }, title, 'written');
+}
+
+function withMaskedTitles(list: SideQuestion[]): SideQuestion[] {
+  return list.map((q) => (q.title ? { ...q, title: maskedTitle(q, q.title) } : q));
+}
+
 export async function listSideQuestions(sessionId: string): Promise<SideQuestion[]> {
-  return readJsonFile<SideQuestion[]>(fileFor(sessionId), []);
+  return withMaskedTitles(await readJsonFile<SideQuestion[]>(fileFor(sessionId), []));
 }
 
 export async function addSideQuestion(
@@ -115,7 +127,7 @@ export async function addSideThread(
       question: input.question,
       threadSessionId: input.threadSessionId,
       // A code or a password never names a side thread (credential-text.ts).
-      ...(input.title ? { title: writtenTitleWithoutCredentials(input.title) } : {}),
+      ...(input.title ? { title: maskedTitle({ sessionId, id: input.id }, input.title) } : {}),
       createdAt: new Date().toISOString(),
     };
     list.push(entry);
@@ -175,7 +187,7 @@ export async function setSideThreadTitle(
     const list = await readJsonFile<SideQuestion[]>(fileFor(sessionId), []);
     const entry = list.find((q) => q.id === id);
     if (!entry) return undefined;
-    entry.title = writtenTitleWithoutCredentials(clean);
+    entry.title = maskedTitle(entry, clean);
     await writeJsonFile(fileFor(sessionId), list);
     return entry;
   });
@@ -196,7 +208,7 @@ export async function getSideQuestion(
   sessionId: string,
   id: string,
 ): Promise<SideQuestion | undefined> {
-  const list = await readJsonFile<SideQuestion[]>(fileFor(sessionId), []);
+  const list = withMaskedTitles(await readJsonFile<SideQuestion[]>(fileFor(sessionId), []));
   return list.find((q) => q.id === id);
 }
 

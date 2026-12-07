@@ -125,6 +125,7 @@ export const BOOT_POLICY = [
   { job: 'session-reconcile', leader: true, replica: false, trial: false, why: OWN_ROWS_ON_HOST },
   { job: 'completed-task-session-migration', leader: true, replica: false, trial: true, companionUntil: '2c', why: 'the session copy is written by the apply connection only' },
   { job: 'one-session-per-task', leader: true, replica: false, trial: false, why: 'the session copy is written by the apply connection only' },
+  { job: 'credential-mask-regeneration', leader: true, replica: false, trial: false, why: 'masked text and its kept originals are the leader\'s; a replica stores what it is sent' },
   { job: 'stream-file-cleanup', leader: true, replica: false, trial: false, why: 'a host replica keeps no session streams' },
   { job: 'session-integrity-check', leader: true, replica: false, trial: false, why: OFF_HOST_DATA },
   // Stage 4d: the companion reads its copy of the Mac's notes too, so it watches and indexes no vault of its own.

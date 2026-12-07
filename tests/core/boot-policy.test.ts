@@ -54,6 +54,7 @@ const OLD_TRUTH: Record<BootJob, (cloud: boolean) => boolean> = {
   'session-reconcile': leaderOnly,
   'completed-task-session-migration': always,
   'one-session-per-task': leaderOnly, // new 2026-10-21: the companion's session copy is the apply connection's
+  'credential-mask-regeneration': leaderOnly, // new 2026-12-07: kept originals are the leader's (credential-originals.ts)
   'stream-file-cleanup': always,
   'session-integrity-check': leaderOnly,
   'notes-watcher': leaderOnly, // 4d: the companion reads its copy of the Mac's notes, no vault of its own
@@ -301,6 +302,7 @@ const BEFORE_TRIAL: Array<[string, boolean, boolean, string?]> = [
   ['session-reconcile', true, false],
   ['completed-task-session-migration', true, false, '2c'],
   ['one-session-per-task', true, false],
+  ['credential-mask-regeneration', true, false],
   ['stream-file-cleanup', true, false],
   ['session-integrity-check', true, false],
   ['notes-watcher', true, false],

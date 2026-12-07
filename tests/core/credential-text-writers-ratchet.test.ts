@@ -23,7 +23,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants())
 
 const ROOT = path.resolve(__dirname, '../..')
-const RULE = /\b(?:writtenTitleWithoutCredentials|credentialFreeTitle|withoutCredentialWords|credentialFreeText|credentialFreeTitles?|withoutCredentials|maskCredentials|maskValuesIn|onlyCredentials|fallbackTitle|screenTitle|cleanTitleAnswer)\(/
+const RULE = /\b(?:keepMasked|maskTaskText|maskedTitle|maskRemembering|free|without|writtenTitleWithoutCredentials|credentialFreeTitle|withoutCredentialWords|credentialFreeText|credentialFreeTitles?|withoutCredentials|maskCredentials|maskValuesIn|onlyCredentials|fallbackTitle|screenTitle|cleanTitleAnswer)\(/
 
 /** The store or send each derived text passes, and the function there that applies the rule. */
 const CHOKE_POINTS: Array<[file: string, fn: string]> = [
@@ -81,7 +81,7 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
 /** Places a choke point cannot name by function: each must hold its line. */
 const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
   // The self-report feeds the note, the task and session summaries, the overview, the recap and notification words.
-  ['src/core/session-hooks/builtins.ts', /selfReport = maskCredentials\(selfReport\)/],
+  ['src/core/session-hooks/builtins.ts', /selfReport = maskRemembering\(selfReport\)/],
   // The daemon's offline search cuts its snippets through the rule it is given.
   ['src/providers/daemon-standalone.ts', /createOfflineSearch\(\{ clean: withoutCredentials \}\)/],
   ['src/providers/offline-search-core.ts', /const flat = clean\(text\)/],

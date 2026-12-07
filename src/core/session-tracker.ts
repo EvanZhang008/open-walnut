@@ -70,6 +70,7 @@ import { prepared } from '../lib/sqlite-prepared.js';
 import { OrgError } from './org/org-store.js';
 import { hasUnstoredRows, unstoredSessions } from './unstored-rows.js';
 import { copyCallerCounter, registerBurstContext, registerMemoryHolder, registerSampleNote, sampledStringChars } from './observability/memory-ledger.js';
+import type { MaskedStore } from './credential-originals.js';
 import {
   assertOutsideHistoryImport, assertSessionHistoryWrite, isHistoryRefusal, sessionHistoryWriteNeedsCheck,
   taskDbHandle, type SessionHistoryFields,
@@ -893,6 +894,18 @@ export function isAwaySession(sid: string): boolean {
   if (!awayRows().some((r) => r.claudeSessionId === sid)) return false;
   return !getDb()?.prepare('SELECT 1 FROM sessions WHERE claude_session_id = ?').get(sid);
 }
+
+/** The session store's masked title, for credential-originals.ts to redo when the rule changes. */
+export const sessionMaskedStore: MaskedStore = {
+  kind: 'session',
+  fields: { title: 'written' },
+  async *scan() {
+    for (const s of (await readStore()).sessions) if (s.title) yield { key: s.claudeSessionId, field: 'title', live: s.title };
+  },
+  async write(key, _field, expected, next) {
+    return !!(await updateSessionRecordConditionally(key, { title: next }, (c) => c.title === expected, { preserveLastActiveAt: true }));
+  },
+};
 
 export async function listSessions(): Promise<SessionRecord[]> {
   const store = await readStore();

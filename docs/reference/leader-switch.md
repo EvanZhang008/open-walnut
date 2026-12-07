@@ -935,6 +935,7 @@ is listed with where the program comes from.
 | `session-reconcile` | off | sessions are the old leader's until the commit: the trial starts, wakes, recovers and reconciles none (it would mark the old leader's sessions dead) |
 | `completed-task-session-migration` | on | a data migration, as the databases' own; idempotent, the commit start finds it done |
 | `one-session-per-task` | off | sessions are the old leader's until the commit: the trial starts, wakes, recovers and reconciles none (it detaches sessions and makes daemon triggers) |
+| `credential-mask-regeneration` | off | masked text and its kept originals are the old leader's until the commit: the trial redoes none |
 | `stream-file-cleanup` | off | sessions are the old leader's until the commit: the trial starts, wakes, recovers and reconciles none |
 | `session-integrity-check` | off | sessions are the old leader's until the commit: the trial starts, wakes, recovers and reconciles none |
 | `notes-watcher` | off | a timer or watcher that acts on the data: the trial only reads back; the commit start runs it |

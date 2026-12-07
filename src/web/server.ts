@@ -4367,6 +4367,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     })
   }
 
+  // -- Masked text redone when the credential rule changed (core/credential-stores.ts) --
+  // In the background, a minute after the start: every store's masked fields from their kept originals.
+  if (bootPolicy('credential-mask-regeneration') && !IS_EPHEMERAL) setTimeout(() => {
+    void import('../core/credential-stores.js').then((m) => m.regenerateMaskedTextAtStart()).catch((err: unknown) => {
+      log.web.warn('masked text regeneration failed', { error: err instanceof Error ? err.message : String(err) })
+    })
+  }, 60_000).unref?.()
+
   // -- One session per task (core/sessions/one-session-per-task.ts) --
   // Detaches the extra sessions legacy tasks collected, then creates the guard
   // triggers. Idempotent; the in-code guard holds the rule even while it fails.

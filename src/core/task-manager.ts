@@ -1,4 +1,4 @@
-import { writtenTitleWithoutCredentials } from './credential-text.js';
+import { keepMasked, type MaskedStore } from './credential-originals.js';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
@@ -3481,8 +3481,9 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
     const newTask: Task = {
       id: input.explicitId ?? generateId(),
       ...(input.createdByOp ? { created_by_op: input.createdByOp } : {}),
-      // A code or a password never names a task, whoever wrote the title (credential-text.ts).
-      title: writtenTitleWithoutCredentials(input.title),
+      // A code or a password never names a task, whoever wrote the title (credential-text.ts); its
+      // original is kept for a better rule (credential-originals.ts).
+      title: input.title,
       status: 'todo',
       phase: 'TODO',
       priority: sanitizePriority(input.priority ?? config.defaults.priority),
@@ -3524,6 +3525,7 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
         }
         : {}),
     };
+    newTask.title = maskTaskText(newTask.id, 'title', newTask.title);
 
     // Validate and attach depends_on before pushing to store
     if (input.depends_on?.length) {
@@ -4994,7 +4996,7 @@ export async function updateTask(
 
   if (updates.title !== undefined) {
     runPluginContentValidation(task, 'title', updates.title);
-    task.title = writtenTitleWithoutCredentials(updates.title);
+    task.title = maskTaskText(task.id, 'title', updates.title);
   }
   if (updates.priority !== undefined) task.priority = sanitizePriority(updates.priority);
   // Project move. '' = Inbox (structurally local-only, never claimed), so a
@@ -5563,7 +5565,7 @@ export async function addNote(idPrefix: string, content: string): Promise<{ task
 
     const t = matches[0];
     runPluginContentValidation(t, 'note', content);
-    t.note = t.note ? t.note + '\n\n' + content : content;
+    t.note = maskTaskText(t.id, 'note', t.note ? t.note + '\n\n' + content : content);
     t.updated_at = new Date().toISOString();
 
     await writeStore(store);
@@ -5652,7 +5654,7 @@ export async function updateNote(idPrefix: string, content: string): Promise<{ t
   // one row. Push stays outside the lock to avoid self-deadlock.
   const target = await getTask(idPrefix);
   runPluginContentValidation(target, 'note', content);
-  const { task: written } = await updateTaskRaw(target.id, { note: content, updated_at: new Date().toISOString() });
+  const { task: written } = await updateTaskRaw(target.id, { note: maskTaskText(target.id, 'note', content), updated_at: new Date().toISOString() });
   if (!written) throw new Error(missingIdMessage(idPrefix));
   const task = written;
 
@@ -5689,7 +5691,7 @@ export async function compareAndSetNote(
       stale = cloneTask(current);
       return null;
     }
-    return { note: content, updated_at: new Date().toISOString() };
+    return { note: maskTaskText(current.id, 'note', content), updated_at: new Date().toISOString() };
   });
   if (stale) return { updated: false, task: stale };
   if (!written) throw new Error(missingIdMessage(idPrefix));
@@ -5758,6 +5760,7 @@ export async function updateSummary(idPrefix: string, content: string, source: {
     const t = matches[0];
     runPluginContentValidation(t, 'summary', content);
     // Only a real text change names a writer (or clears one): the same words keep their author.
+    content = maskTaskText(t.id, 'summary', content);
     if (t.summary !== content) {
       const sid = source.sessionId?.trim();
       if (sid) t.summary_session_id = sid;
@@ -7159,7 +7162,7 @@ function fileTasksLocked(
     // null is the raw path's explicit-clear marker for a payload field.
     if (unfiling) patch.group_id = null as unknown as undefined;
     if (adds.length || removes.size) patch.tags = [...new Set([...(task.tags ?? []).filter((tag) => !removes.has(tag)), ...adds])];
-    if (title) patch.title = writtenTitleWithoutCredentials(title);
+    if (title) patch.title = maskTaskText(task.id, 'title', title);
     if (createdAt && createdAt !== task.created_at) patch.created_at = createdAt;
     // Pin state is the board's, not the task's content: a synced task may take it too.
     if (item.pin_tier === null && task.pinned) {
@@ -9329,6 +9332,33 @@ function prepareRawUpdate(
   }
   return safeUpdates as Partial<Task>;
 }
+
+/** A task's text kept masked (credential-originals.ts): its title as written titles are, its note and summary as summaries are. */
+const TASK_MASKED_FIELDS = { title: 'written', note: 'mask', summary: 'mask' } as const;
+
+function maskTaskText(id: string, field: keyof typeof TASK_MASKED_FIELDS, text: string): string {
+  return keepMasked({ kind: 'task', key: id, field }, text, TASK_MASKED_FIELDS[field]);
+}
+
+/** The task store's masked fields, for credential-originals.ts to redo when the rule changes. */
+export const taskMaskedStore: MaskedStore = {
+  kind: 'task',
+  fields: TASK_MASKED_FIELDS,
+  async *scan() {
+    const store = await readStoreView();
+    for (const t of store.tasks) {
+      for (const field of Object.keys(TASK_MASKED_FIELDS) as Array<keyof typeof TASK_MASKED_FIELDS>) {
+        const live = t[field];
+        if (typeof live === 'string' && live) yield { key: t.id, field, live };
+      }
+    }
+  },
+  async write(key, field, expected, next) {
+    const f = field as keyof typeof TASK_MASKED_FIELDS;
+    const { changed } = await updateTaskRaw(key, (current) => (current[f] === expected ? { [f]: next } : null), { emitEvent: true });
+    return changed;
+  },
+};
 
 /**
  * Update a task by exact ID with raw partial fields. O(1) single-row UPDATE —

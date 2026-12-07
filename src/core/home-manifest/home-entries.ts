@@ -33,6 +33,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   mach('kept-asks', 'kept-asks', 'dir', 'Asks a person answers (sign-ins, uploads, confirmations, password requests) kept across a restart; never synced', { sensitive: true }),
   lead('offline-conflicts', 'offline-conflicts', 'dir', 'Logs of offline edits merged with a conflict'),
   lead('usage-db', 'usage.sqlite', 'sqlite', 'Model usage and cost records'),
+  mach('credential-originals', 'credential-originals.sqlite', 'sqlite', 'The original words of text kept masked (a code or a password), so a better rule can redo them; never synced', { sensitive: true }),
   // Org, inbox, boards, topics.
   lead('org', 'org', 'dir', 'Org tree, threads database, team notes and asks, report schedule'),
   lead('org-reflection', 'org-reflection', 'dir', 'Reflection duty state per org node'),
