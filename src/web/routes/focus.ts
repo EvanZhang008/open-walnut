@@ -33,13 +33,14 @@ focusRouter.get('/tasks', async (_req: Request, res: Response, next: NextFunctio
 })
 
 // POST /api/focus/batch — pin/retier (tier string) or unpin (tier null) many
-// tasks in ONE store write. Body: { task_ids: string[], tier: string | null }.
+// tasks in ONE store write. Body: { task_ids: string[], tier: string | null, family?: false }.
+// Each task's family follows it (core/pin-family.ts); family:false moves exactly these tasks.
 // The folder/project menu's "Pinned" row acts on every open task inside, which
 // would otherwise be two requests per task. Partial success: always 200 with
 // { changed: ids, failed, ...tier split } once the request itself is valid.
 focusRouter.post('/batch', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { task_ids: taskIds, tier } = (req.body ?? {}) as { task_ids?: unknown; tier?: unknown }
+    const { task_ids: taskIds, tier, family } = (req.body ?? {}) as { task_ids?: unknown; tier?: unknown; family?: unknown }
     if (!Array.isArray(taskIds) || taskIds.length === 0 || !taskIds.every((id) => typeof id === 'string')) {
       res.status(400).json({ error: 'task_ids must be a non-empty array of strings' })
       return
@@ -52,7 +53,11 @@ focusRouter.post('/batch', async (req: Request, res: Response, next: NextFunctio
       res.status(400).json({ error: 'tier must be a tier id string, or null to unpin' })
       return
     }
-    const { changed, failed, split } = await setPinTierBulk(taskIds as string[], tier)
+    if (family !== undefined && typeof family !== 'boolean') {
+      res.status(400).json({ error: 'family must be a boolean (false moves only the tasks named)' })
+      return
+    }
+    const { changed, failed, split } = await setPinTierBulk(taskIds as string[], tier, { family })
     if (changed.length > 0) bus.emit(EventNames.CONFIG_CHANGED, { key: 'focus_bar' }, ['web-ui'])
     log.web.info('focus batch via REST', { count: taskIds.length, changed: changed.length, failed: failed.length, tier })
     res.json({ changed: changed.map((t) => t.id), failed, ...split })

@@ -92,8 +92,10 @@ export interface PinBatchFailure { id: string; ok: false; error: string }
 export async function setTierBulk(
   taskIds: string[],
   tier: FocusTier | null,
+  opts: { exact?: boolean } = {},
 ): Promise<FocusBarData & { changed: string[]; failed: PinBatchFailure[] }> {
-  return apiPost('/api/focus/batch', { task_ids: taskIds, tier });
+  // Each task's subtasks in its tier go with it (core/pin-family.ts); `exact` moves only these.
+  return apiPost('/api/focus/batch', { task_ids: taskIds, tier, ...(opts.exact ? { family: false } : {}) });
 }
 
 // ── Custom tier registry ──

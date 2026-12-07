@@ -34,14 +34,18 @@ vi.mock('../../web/node_modules/react', () => ({
   useRef: <T,>(initial: T) => ({ current: initial }),
   useEffect: () => {},
   useLayoutEffect: () => {},
+  useSyncExternalStore: <T,>(_subscribe: unknown, read: () => T) => read(),
 }))
 vi.mock('@/hooks/useCommittedRef', () => ({ useCommittedRef: <T,>(value: T) => ({ current: value }) }))
+/** The `pin_family_moves` experiment as the hook reads it: off unless a test turns it on. */
+const experiment = { familyMoves: false }
+vi.mock('@/hooks/useExperimental', () => ({ useExperimental: (id: string) => id === 'pin_family_moves' && experiment.familyMoves }))
 /** The socket events the hook listens to, so a test can deliver one. */
 const socketHandlers = new Map<string, (data: unknown) => void>()
 vi.mock('@/hooks/useWebSocket', () => ({ useEvent: (name: string, cb: (data: unknown) => void) => { socketHandlers.set(name, cb) } }))
 vi.mock('@/utils/fetch-retry', () => ({ fetchWithRetry: () => new Promise(() => {}) }))
 
-interface Row { id: string; title: string; status: string; phase: string; pinned?: boolean; pin_order?: number; focus_tier?: string }
+interface Row { id: string; title: string; status: string; phase: string; pinned?: boolean; pin_order?: number; focus_tier?: string; parent_task_id?: string }
 type PinFields = Pick<Row, 'pinned' | 'pin_order' | 'focus_tier'>
 interface Snapshot { pinned_tasks: string[]; focus_tasks?: string[]; wait_tasks?: string[]; satellite_tasks?: string[]; custom_tier_tasks?: Record<string, string[]> }
 
@@ -180,6 +184,7 @@ function expectEachHeldSettledOnce() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  experiment.familyMoves = false
   order.length = 0
   settles = []
   out = []
@@ -600,5 +605,144 @@ describe('quick-add pins', () => {
     await flush()
     expect(row('d2')).toMatchObject({ pinned: true, focus_tier: 'focus' })
     expect(api.fetchPinnedTasks).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * A task's pinned subtasks go where it goes (src/core/pin-family.ts, the `pin_family_moves`
+ * experiment): the server takes them along in the same write, and the page draws the same
+ * move in the held patch, so a leader never leaves a tier a frame before its workers.
+ * 2026-12-07: a leader unpinned from the task menu left its workers in Focus.
+ */
+describe('the family of a pin', () => {
+  beforeEach(() => {
+    // a (Focus) leads kid (Focus), whose own subtask deep is in Focus too, placed (Satellite)
+    // and finished (Focus, done). d (off the board) leads dkid (Focus) and idle (off the board).
+    const family: Row[] = [
+      { id: 'kid', title: 'Kid', status: 'todo', phase: 'TODO', pinned: true, pin_order: 3, focus_tier: 'focus', parent_task_id: 'a' },
+      { id: 'deep', title: 'Deep', status: 'todo', phase: 'TODO', pinned: true, pin_order: 4, focus_tier: 'focus', parent_task_id: 'kid' },
+      { id: 'placed', title: 'Placed', status: 'todo', phase: 'TODO', pinned: true, pin_order: 5, parent_task_id: 'a' },
+      { id: 'finished', title: 'Finished', status: 'done', phase: 'COMPLETE', pinned: true, pin_order: 6, focus_tier: 'focus', parent_task_id: 'a' },
+      { id: 'dkid', title: 'D kid', status: 'todo', phase: 'TODO', pinned: true, pin_order: 7, focus_tier: 'focus', parent_task_id: 'd' },
+      { id: 'idle', title: 'Idle', status: 'todo', phase: 'TODO', parent_task_id: 'd' },
+    ]
+    for (const t of family) {
+      rows.push({ ...t })
+      server.set(t.id, { pinned: t.pinned, pin_order: t.pin_order, focus_tier: t.focus_tier })
+    }
+  })
+  const firstHold = () => order.find((l) => l.startsWith('hold '))
+  const OFF = '{pinned=false,focus_tier=undefined,pin_order=undefined}'
+
+  it('experiment off: every write holds only the task named', async () => {
+    const bar = useFocusBar()
+    expect(bar.familyOf(['a'])).toEqual([])
+    const done = bar.unpin('a')
+    expect(firstHold()).toBe(`hold a${OFF}`)
+    await land('unpin:a')
+    await done
+    expect(row('kid')).toMatchObject({ pinned: true, focus_tier: 'focus' })
+  })
+
+  it('familyOf: every pinned subtask at every depth, whatever its tier, a done one too; never one off the board', () => {
+    experiment.familyMoves = true
+    const bar = useFocusBar()
+    expect(bar.familyOf(['a'])).toEqual(['kid', 'deep', 'placed', 'finished'])
+    expect(bar.familyOf(['kid'])).toEqual(['deep'])
+    expect(bar.familyOf(['d'])).toEqual(['dkid'])
+  })
+
+  it('unpin: the family leaves the board in the same held patch', async () => {
+    experiment.familyMoves = true
+    const bar = useFocusBar()
+    const done = bar.unpin('a')
+    expect(firstHold()).toBe(`hold a${OFF} kid${OFF} deep${OFF} placed${OFF} finished${OFF}`)
+    // The server unpins the family in the same write.
+    for (const id of ['kid', 'deep', 'placed', 'finished']) tierOnServer(id, null)
+    await land('unpin:a')
+    await done
+    expect(drawnOrder()).toEqual(['b', 'c', 'dkid'])
+    expectEachHeldSettledOnce()
+  })
+
+  it('pin (the state the user was in): a leader off the board lands in Satellite and its Focus subtask comes along', async () => {
+    experiment.familyMoves = true
+    const bar = useFocusBar()
+    const done = bar.pin('d')
+    // idle is off the board: a move never pins it.
+    expect(firstHold()).toBe('hold d{pinned=true,pin_order=8,focus_tier=undefined} dkid{focus_tier=undefined}')
+    await fail('pin:d')
+    await done
+    // The rollback takes the family back too.
+    expect(row('d').pinned).toBe(false)
+    expect(row('dkid')).toMatchObject({ pinned: true, focus_tier: 'focus' })
+    expect(row('idle').pinned).toBeFalsy()
+  })
+
+  it('setTier: every pinned subtask goes to the new tier', async () => {
+    experiment.familyMoves = true
+    rows.push({ id: 'later', title: 'Later', status: 'todo', phase: 'TODO', pinned: true, pin_order: 8, focus_tier: 'wait', parent_task_id: 'a' })
+    server.set('later', { pinned: true, pin_order: 8, focus_tier: 'wait' })
+    const bar = useFocusBar()
+    const done = bar.setTier('a', 'satellite')
+    expect(firstHold()).toBe('hold a{focus_tier=undefined} kid{focus_tier=undefined} deep{focus_tier=undefined} placed{focus_tier=undefined} finished{focus_tier=undefined} later{focus_tier=undefined}')
+    for (const id of ['kid', 'deep', 'finished', 'later']) tierOnServer(id, 'satellite')
+    await land('tier:a')
+    await done
+    expect(rows.filter((t) => t.focus_tier === 'focus').map((t) => t.id)).toEqual(['b', 'dkid'])
+    expect(row('later')).toMatchObject({ pinned: true, focus_tier: undefined })
+  })
+
+  it('a write that leaves the task in its tier holds nobody else: a drag inside the tier, the same tier again', async () => {
+    experiment.familyMoves = true
+    const bar = useFocusBar()
+    // placed sits in Satellite under a (Focus): a reorder of a inside Focus must not pull it in.
+    const drag = bar.setTier('a', 'focus', ['b', 'a', 'c'])
+    expect(firstHold()).toBe('hold a{focus_tier=focus,pin_order=1} b{pin_order=0} c{pin_order=2}')
+    await land('reorder:bac')
+    await land('tier:a')
+    await drag
+    order.length = 0
+    const again = bar.setTierBulk(['a'], 'focus')
+    expect(firstHold()).toBe('hold a{focus_tier=focus}')
+    await land('bulk:a')
+    await again
+    expect(row('placed').focus_tier).toBeUndefined()
+  })
+
+  it('setTierBulk: draws the family and names only the task to the server', async () => {
+    experiment.familyMoves = true
+    const bar = useFocusBar()
+    const done = bar.setTierBulk(['a'], null)
+    expect(firstHold()).toBe(`hold a${OFF} kid${OFF} deep${OFF} placed${OFF} finished${OFF}`)
+    expect(api.setTierBulk).toHaveBeenCalledWith(['a'], null, undefined)
+    for (const id of ['kid', 'deep', 'placed', 'finished']) tierOnServer(id, null)
+    await land('bulk:a')
+    await done
+  })
+
+  it('setTierBulk exact (an Undo): only the tasks named move, and the server is told so', async () => {
+    experiment.familyMoves = true
+    const bar = useFocusBar()
+    const done = bar.setTierBulk(['a'], 'satellite', undefined, { exact: true })
+    expect(firstHold()).toBe('hold a{focus_tier=undefined}')
+    expect(api.setTierBulk).toHaveBeenCalledWith(['a'], 'satellite', { exact: true })
+    await land('bulk:a')
+    await done
+    expect(row('kid')).toMatchObject({ pinned: true, focus_tier: 'focus' })
+  })
+})
+
+describe('an unpin of a task that is off the board', () => {
+  it('holds nothing of its family: the route does nothing for it', async () => {
+    experiment.familyMoves = true
+    rows.push({ id: 'dkid', title: 'D kid', status: 'todo', phase: 'TODO', pinned: true, pin_order: 3, focus_tier: 'focus', parent_task_id: 'd' })
+    server.set('dkid', { pinned: true, pin_order: 3, focus_tier: 'focus' })
+    const bar = useFocusBar()
+    const done = bar.unpin('d')
+    expect(order.find((l) => l.startsWith('hold '))).toBe('hold d{pinned=false,focus_tier=undefined,pin_order=undefined}')
+    await land('unpin:d')
+    await done
+    expect(row('dkid')).toMatchObject({ pinned: true, focus_tier: 'focus' })
   })
 })

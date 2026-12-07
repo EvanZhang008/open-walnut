@@ -14,6 +14,8 @@ import { withFileLock } from '../utils/file-lock.js';
 import { log } from '../logging/index.js';
 import { generateId, isLegacyInboxGroup, isRetiredQuickStartGroup } from '../utils/format.js';
 import { ambiguousIdMessage, matchIdRef, missingIdMessage } from '../lib/id-ref.js';
+import { pinFollowers } from './pin-family.js';
+import { experimentCache } from './experimental-cache.js';
 import { dependsOnThrough } from '../lib/dependency-loop.js';
 import { initDirectories } from './init.js';
 import { getConfig, updateConfig } from './config-manager.js';
@@ -7959,10 +7961,12 @@ export async function getDashboardData(): Promise<DashboardData> {
  * When unpinning: clears pinned & pin_order, compacts remaining orders.
  */
 export async function togglePin(taskId: string): Promise<{ pinned: boolean; pinned_tasks: string[] }> {
+  const family = await pinFamilySwitch.on();
   return withWriteLock(async () => {
     const store = await readStore();
     const task = store.tasks.find((t) => t.id === taskId);
     if (!task) throw new Error(`Task not found: ${taskId}`);
+    const moves = pinMoves(store);
 
     // Reject NEW pins on completed tasks (the tier view hides done pins outside
     // search, so a fresh pin would be invisible); an EXISTING pin now survives
@@ -7978,9 +7982,6 @@ export async function togglePin(taskId: string): Promise<{ pinned: boolean; pinn
       delete task.pin_order;
       delete task.focus_tier;
       task.updated_at = now;
-      // Compact remaining pin orders
-      const pinned = store.tasks.filter((t) => t.pinned).sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0));
-      pinned.forEach((t, i) => { t.pin_order = i; });
     } else {
       // Pin — new pins land at the BOTTOM (highest pin_order sorts last).
       //
@@ -7998,11 +7999,16 @@ export async function togglePin(taskId: string): Promise<{ pinned: boolean; pinn
       task.pin_order = nextPinOrder(store.tasks);
       task.updated_at = now;
     }
+    const followers = family ? moves.follow([task]) : [];
+    // After an unpin (the task's and its family's): the remaining pin orders, 0..n-1.
+    if (!task.pinned) moves.compact();
 
     await writeStore(store);
     // fields (additive): scopes the replica→primary op to the pin state so an
     // unpin's DELETED pin_order/focus_tier travel as explicit clears.
-    bus.emit(EventNames.TASK_UPDATED, { task, fields: ['pinned', 'pin_order', 'focus_tier'] }, ['web-ui'], { source: 'internal' });
+    for (const moved of [task, ...followers]) {
+      bus.emit(EventNames.TASK_UPDATED, { task: moved, fields: ['pinned', 'pin_order', 'focus_tier'] }, ['web-ui'], { source: 'internal' });
+    }
     const ordered = store.tasks.filter((t) => t.pinned).sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0));
     return { pinned: !!task.pinned, pinned_tasks: ordered.map((t) => t.id) };
   });
@@ -8090,6 +8096,67 @@ export interface TierResult {
 
 // Non-default built-in focus_tier values (satellite = the undefined default).
 const BUILTIN_TIER_VALUES = ['focus', 'wait'];
+
+// ── A pin's family moves with it (pin-family.ts) ──
+
+const pinFamilySwitch = experimentCache('pin_family_moves');
+
+/**
+ * One store's pin moves, inside a write: the per-task rules togglePin, setFocusTier,
+ * setPinTierBulk and followPinMove share, and the family that follows a moved task.
+ */
+function pinMoves(store: TaskStore) {
+  const customIds = new Set((store.custom_tiers ?? []).map((t) => t.id));
+  const now = new Date().toISOString();
+  /** What a pinned task's tier is stored as today, by splitTiers' rule (undefined = Satellite). */
+  const storedTier = (t: Task): string | undefined => {
+    const stored = migrateFocusTier(t.focus_tier);
+    return stored && (BUILTIN_TIER_VALUES.includes(stored) || customIds.has(stored)) ? stored : undefined;
+  };
+  /** `null` unpins; a stored tier (undefined = Satellite) pins at the bottom or moves the pin. */
+  const move = (task: Task, target: string | undefined | null): 'changed' | 'same' | 'complete' => {
+    if (target === null) {
+      if (!task.pinned) return 'same';
+      task.pinned = false;
+      delete task.pin_order;
+      delete task.focus_tier;
+      task.updated_at = now;
+      return 'changed';
+    }
+    if (task.pinned) {
+      if (storedTier(task) === target) return 'same';
+    } else {
+      // Same rule as togglePin: no NEW pin on a completed task.
+      if (task.phase === 'COMPLETE' || task.status === 'done') return 'complete';
+      task.pinned = true;
+      task.pin_order = nextPinOrder(store.tasks);
+    }
+    if (target === undefined) delete task.focus_tier;
+    else task.focus_tier = target;
+    task.updated_at = now;
+    return 'changed';
+  };
+  /**
+   * The family of `roots`, which this write already moved, taken to where they are now (one
+   * place: a write moves every task it names to the same tier). Returns the followers that
+   * changed. Followers are pinned already, so none is a new pin and none is refused (a
+   * completed one keeps moving with its parent; unpinned, it cannot be pinned again).
+   */
+  const follow = (roots: readonly Task[]): Task[] => {
+    if (roots.length === 0) return [];
+    const target = roots[0].pinned ? storedTier(roots[0]) : null;
+    const followers = pinFollowers(store.tasks, roots.map((t) => t.id));
+    const changed = followers.filter((follower) => move(follower, target) === 'changed');
+    if (changed.length > 0) log.task.info('pin family moved', { roots: roots.map((t) => t.id), followers: changed.length });
+    return changed;
+  };
+  /** After an unpin: the remaining pin orders, 0..n-1. */
+  const compact = (): void => {
+    const pinned = store.tasks.filter((t) => t.pinned).sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0));
+    pinned.forEach((t, i) => { t.pin_order = i; });
+  };
+  return { customIds, storedTier, move, follow, compact };
+}
 
 /** Helper: split pinned tasks into tier arrays (includes pinned_tasks for full state sync).
  *  Completed pins are included — completion no longer unpins (2026-08-26). */
@@ -8559,11 +8626,14 @@ export async function deleteCustomTier(id: string): Promise<{ tiers: CustomTierR
  * fork pass through stale values and must not throw).
  */
 export async function setFocusTier(taskId: string, requestedTier: string): Promise<TierResult> {
+  const family = await pinFamilySwitch.on();
   return withWriteLock(async () => {
     const store = await readStore();
     const task = store.tasks.find((t) => t.id === taskId);
     if (!task) throw new Error(`Task not found: ${taskId}`);
     if (!task.pinned) throw new Error(`Task is not pinned: ${task.title}`);
+    const moves = pinMoves(store);
+    const tierBefore = moves.storedTier(task);
 
     const isCustom = (store.custom_tiers ?? []).some((t) => t.id === requestedTier);
     const tier = isCustom ? requestedTier : migrateFocusTier(requestedTier);
@@ -8578,9 +8648,14 @@ export async function setFocusTier(taskId: string, requestedTier: string): Promi
       delete task.focus_tier;
     }
     task.updated_at = new Date().toISOString();
+    // A write that leaves the task in its tier (a reorder's tier write) moves no family.
+    const followers = family && moves.storedTier(task) !== tierBefore ? moves.follow([task]) : [];
 
     await writeStore(store);
     bus.emit(EventNames.TASK_UPDATED, { task, fields: ['focus_tier'] }, ['web-ui'], { source: 'internal' });
+    for (const moved of followers) {
+      bus.emit(EventNames.TASK_UPDATED, { task: moved, fields: ['pinned', 'pin_order', 'focus_tier'] }, ['web-ui'], { source: 'internal' });
+    }
     bus.emit(EventNames.CONFIG_CHANGED, { key: 'focus_bar' }, ['web-ui']);
 
     return splitTiers(store);
@@ -8617,37 +8692,39 @@ export interface PinTierBulkResult {
  *
  * Partial success by design: a missing id or a new pin on a completed task is
  * reported in `failed` and the rest still apply. A task already in the target
- * state is neither changed nor failed. Emits one TASK_UPDATED per changed task
+ * state is neither changed nor failed. Each named task's family follows it
+ * (pin-family.ts) unless `family: false` asks for exactly these tasks (an Undo
+ * putting back what one move took). Emits one TASK_UPDATED per changed task
  * (the replica outbox relays each as a pin-scoped op); CONFIG_CHANGED
  * 'focus_bar' is the route's job, once per batch.
  */
 export async function setPinTierBulk(
   taskIds: string[],
   tier: string | null,
+  opts: { family?: boolean } = {},
 ): Promise<PinTierBulkResult> {
   const ids = [...new Set(taskIds)];
+  const family = opts.family !== false && await pinFamilySwitch.on();
   const result = await withWriteLock(async () => {
     const store = await readStore();
-    const customIds = new Set((store.custom_tiers ?? []).map((t) => t.id));
+    const moves = pinMoves(store);
+    const { customIds } = moves;
 
     // Resolve the stored value first: undefined = satellite (the default).
-    let target: string | undefined;
+    let target: string | undefined | null = null;
     if (tier !== null) {
       const resolved = customIds.has(tier) ? tier : migrateFocusTier(tier);
       const known = customIds.has(resolved) || PIN_TIER_POLICY.some((entry) => entry.tier === resolved);
       if (!known) throw new Error(`Unknown tier "${tier}"`);
       target = BUILTIN_TIER_VALUES.includes(resolved) || customIds.has(resolved) ? resolved : undefined;
     }
-    // What a pinned task's tier reads as today, by splitTiers' rule.
-    const effectiveTier = (t: Task): string | undefined => {
-      const stored = migrateFocusTier(t.focus_tier);
-      return stored && (BUILTIN_TIER_VALUES.includes(stored) || customIds.has(stored)) ? stored : undefined;
-    };
 
     const byId = new Map(store.tasks.map((t) => [t.id, t]));
     const changed: Task[] = [];
     const failed: PinTierBulkFailure[] = [];
-    const now = new Date().toISOString();
+    // The named tasks this write moved: their families follow. One that was already where
+    // the write wants it did not move, so its subtasks stay where they are.
+    const roots: Task[] = [];
 
     for (const id of ids) {
       const task = byId.get(id);
@@ -8655,37 +8732,17 @@ export async function setPinTierBulk(
         failed.push({ id, ok: false, error: 'not_found' });
         continue;
       }
-      if (tier === null) {
-        if (!task.pinned) continue;
-        task.pinned = false;
-        delete task.pin_order;
-        delete task.focus_tier;
-        task.updated_at = now;
-        changed.push(task);
+      const outcome = moves.move(task, target);
+      if (outcome === 'complete') {
+        failed.push({ id, ok: false, error: 'complete' });
         continue;
       }
-      if (task.pinned) {
-        if (effectiveTier(task) === target) continue;
-      } else {
-        // Same rule as togglePin: no NEW pin on a completed task.
-        if (task.phase === 'COMPLETE' || task.status === 'done') {
-          failed.push({ id, ok: false, error: 'complete' });
-          continue;
-        }
-        task.pinned = true;
-        task.pin_order = nextPinOrder(store.tasks);
-      }
-      if (target === undefined) delete task.focus_tier;
-      else task.focus_tier = target;
-      task.updated_at = now;
-      changed.push(task);
+      if (outcome === 'changed') { roots.push(task); changed.push(task); }
     }
+    if (family) changed.push(...moves.follow(roots));
 
-    if (tier === null && changed.length > 0) {
-      // Compact remaining pin orders, as togglePin's unpin does.
-      const pinned = store.tasks.filter((t) => t.pinned).sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0));
-      pinned.forEach((t, i) => { t.pin_order = i; });
-    }
+    // Compact remaining pin orders, as togglePin's unpin does.
+    if (tier === null && changed.length > 0) moves.compact();
     if (changed.length > 0) await writeStore(store);
     return { changed, failed, split: splitTiers(store) };
   });
@@ -8696,6 +8753,30 @@ export async function setPinTierBulk(
     bus.emit(EventNames.TASK_UPDATED, { task, fields: ['pinned', 'pin_order', 'focus_tier'] }, ['web-ui'], { source: 'internal' });
   }
   return result;
+}
+
+/**
+ * A pin write that is not one of the three above (a queued write drained into its own row,
+ * offline-merge/apply-fields.ts) moved `rootId`: its family follows it now. Returns the
+ * followers that changed; the caller announces the board.
+ */
+export async function followPinMove(rootId: string): Promise<Task[]> {
+  if (!await pinFamilySwitch.on()) return [];
+  const followers = await withWriteLock(async () => {
+    const store = await readStore();
+    const root = store.tasks.find((t) => t.id === rootId);
+    if (!root) return [];
+    const moves = pinMoves(store);
+    const changed = moves.follow([root]);
+    if (changed.length === 0) return [];
+    if (!root.pinned) moves.compact();
+    await writeStore(store);
+    return changed;
+  });
+  for (const task of followers) {
+    bus.emit(EventNames.TASK_UPDATED, { task, fields: ['pinned', 'pin_order', 'focus_tier'] }, ['web-ui'], { source: 'internal' });
+  }
+  return followers;
 }
 
 // ── Tag helpers ──

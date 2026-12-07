@@ -775,6 +775,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'The Walnut app on a paired phone gets an Apps row in its Settings. It lists every app a plugin added to this Walnut, and a tap opens that app on the phone, signed in as the phone, doing what it does in the console: the same plugin, the same data. Back returns to the list and Done closes it. A plugin added or turned off on the computer shows up or leaves the list by itself. Off: the phone has no Apps row; plugin apps open only in the console.',
     default: false,
   },
+  {
+    id: 'pin_family_moves',
+    name: 'Subtasks move with their parent\'s pin',
+    summary: 'Pin, unpin or move a task to another tier and its pinned subtasks go with it.',
+    description: 'When you pin a task, unpin it or move it to another tier (Focus, Satellite, a tier of your own), every pinned subtask of it goes to the same place, and so do theirs: from the task menu, a drag, the board, an agent or the phone. A subtask that is not pinned stays unpinned, and moving a subtask never moves its parent. Undo puts each task back where it was. Off: only the task you picked moves, except on the Home board, which moves the subtasks drawn in its card.',
+    default: false,
+  },
 ] as const;
 
 /**

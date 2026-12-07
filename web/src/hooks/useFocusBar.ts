@@ -6,6 +6,9 @@ import * as focusApi from '@/api/focus';
 import type { FocusTier, CustomTierDef } from '@/api/focus';
 import type { Task } from '@open-walnut/core';
 import { useTasksContext } from '@/contexts/TasksContext';
+import { useExperimental } from './useExperimental';
+import { useLeanCallback } from './useLeanCallback';
+import { pinFollowers } from '../../../src/core/pin-family';
 
 export interface UseFocusBarReturn {
   pinnedIds: string[];
@@ -33,7 +36,14 @@ export interface UseFocusBarReturn {
    * `tier`, the unpinned ones pinned at the bottom in the order given; `null`
    * unpins them all. One request; a completed task is never newly pinned.
    */
-  setTierBulk: (taskIds: string[], tier: FocusTier | null, onError?: (message: string, failedIds?: string[]) => void) => Promise<void>;
+  setTierBulk: (taskIds: string[], tier: FocusTier | null, onError?: (message: string, failedIds?: string[]) => void, opts?: { exact?: boolean }) => Promise<void>;
+  /**
+   * The subtasks that move with these tasks when their pin or tier changes: every pinned one
+   * under them (core/pin-family.ts). Every write above takes them along, on this page at once
+   * and on the server; `setTierBulk` with `exact` moves only the tasks named (an Undo).
+   * Empty while the experiment is off.
+   */
+  familyOf: (taskIds: string[]) => string[];
   /**
    * Local-only optimistic pin into a tier (no server call). Used by quick-add so a
    * newly-created task shows up in its Focus tier the instant the user hits Enter,
@@ -86,6 +96,16 @@ async function heldWrite<T>(settle: () => void, write: () => Promise<T>): Promis
   } finally {
     settle();
   }
+}
+
+/** The subtasks that move with `taskIds` (core/pin-family.ts): none while the experiment is off. */
+function followersIn(tasks: readonly Task[], on: boolean, taskIds: string[]): Task[] {
+  return on ? pinFollowers(tasks, taskIds) : [];
+}
+
+/** The tier a pinned task is drawn in: Focus, a registered custom tier, else Satellite. */
+function drawnTier(task: Task, customIds: ReadonlySet<string>): FocusTier {
+  return task.focus_tier && (task.focus_tier === 'focus' || customIds.has(task.focus_tier)) ? task.focus_tier : 'satellite';
 }
 
 /** Normalize a tier for storage on the task object: satellite = undefined (default). */
@@ -187,6 +207,12 @@ export function useFocusBar(): UseFocusBarReturn {
   // Refs for async closures (event handlers): always-current values
   // without re-creating the callbacks each render.
   const tasksRef = useCommittedRef<Task[]>(tasks);
+
+  // ── The family of a pin (core/pin-family.ts), read by the writes below when they run ──
+  const familyMoves = useExperimental('pin_family_moves');
+  const familyRef = useCommittedRef(familyMoves);
+  const customIdsRef = useCommittedRef(customIdSet);
+  const familyOf = useLeanCallback((taskIds: string[]) => followersIn(tasksRef.current, familyRef.current, taskIds).map((t) => t.id), []);
 
   const setVisible = useCallback((v: boolean) => {
     setVisibleState(v);
@@ -347,14 +373,23 @@ export function useFocusBar(): UseFocusBarReturn {
     // the row visibly jumps.
     const orders = tasksRef.current.filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
     const maxOrder = orders.length ? Math.max(...orders) : -1;
+    // A new pin lands in Satellite, and its pinned subtasks come to Satellite with it.
+    const family = task && !task.pinned ? followersIn(tasksRef.current, familyRef.current, [taskId]) : [];
+    const patches: Record<string, Partial<Task>> = { [taskId]: { pinned: true, pin_order: maxOrder + 1, focus_tier: undefined } };
+    for (const follower of family) patches[follower.id] = { focus_tier: undefined };
     beginWrite();
     // The answer carries pinned ids only, so it never touches a tier.
     let answer: Partial<focusApi.FocusBarData> | null = null;
     try {
-      const settle = patchTasksLocal({ [taskId]: { pinned: true, pin_order: maxOrder + 1, focus_tier: undefined } }, { pending: true });
+      const settle = patchTasksLocal(patches, { pending: true });
       const written = await heldWrite(settle, () => focusApi.pinTask(taskId));
       if (written.ok) answer = written.value;
-      else patchTasksLocal({ [taskId]: { pinned: false, focus_tier: undefined, pin_order: undefined } });
+      else {
+        patchTasksLocal({
+          [taskId]: { pinned: false, focus_tier: undefined, pin_order: undefined },
+          ...Object.fromEntries(family.map((follower) => [follower.id, { focus_tier: follower.focus_tier }])),
+        });
+      }
     } finally {
       endWrite(answer);
     }
@@ -364,7 +399,13 @@ export function useFocusBar(): UseFocusBarReturn {
     beginWrite();
     let answer: Partial<focusApi.FocusBarData> | null = null;
     try {
-      const settle = patchTasksLocal({ [taskId]: { pinned: false, focus_tier: undefined, pin_order: undefined } }, { pending: true });
+      // The route does nothing for a task that is not pinned, so nothing follows it either.
+      const pinnedNow = tasksRef.current.find((t) => t.id === taskId)?.pinned;
+      const ids = [taskId, ...(pinnedNow ? followersIn(tasksRef.current, familyRef.current, [taskId]).map((t) => t.id) : [])];
+      const settle = patchTasksLocal(
+        Object.fromEntries(ids.map((id) => [id, { pinned: false, focus_tier: undefined, pin_order: undefined }])),
+        { pending: true },
+      );
       const written = await heldWrite(settle, () => focusApi.unpinTask(taskId));
       if (written.ok) answer = written.value;
     } finally {
@@ -393,6 +434,14 @@ export function useFocusBar(): UseFocusBarReturn {
     const patches: Record<string, Partial<Task>> = {
       [taskId]: { focus_tier: tierField(tier) },
     };
+    // Its pinned subtasks go to the same tier, when the task itself changes tier (a drag
+    // inside its tier writes the same tier again, and moves nobody).
+    const root = tasksRef.current.find((t) => t.id === taskId);
+    if (root?.pinned && drawnTier(root, customIdsRef.current) !== tier) {
+      for (const follower of followersIn(tasksRef.current, familyRef.current, [taskId])) {
+        patches[follower.id] = { focus_tier: tierField(tier) };
+      }
+    }
     if (newPinnedOrder) {
       newPinnedOrder.forEach((id, i) => {
         patches[id] = { ...(patches[id] ?? {}), pin_order: i };
@@ -417,14 +466,24 @@ export function useFocusBar(): UseFocusBarReturn {
     }
   }, [patchTasksLocal, showOperationError, beginWrite, endWrite]);
 
-  const setTierBulk = useCallback(async (taskIds: string[], tier: FocusTier | null, onError?: (message: string, failedIds?: string[]) => void) => {
+  const setTierBulk = useCallback(async (taskIds: string[], tier: FocusTier | null, onError?: (message: string, failedIds?: string[]) => void, opts?: { exact?: boolean }) => {
     if (taskIds.length === 0) return;
     const reportError = onError ?? showOperationError;
     const byId = new Map(tasksRef.current.map((t) => [t.id, t]));
     const orders = tasksRef.current.filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
     let nextOrder = orders.length ? Math.max(...orders) + 1 : 0;
     const patches: Record<string, Partial<Task>> = {};
-    for (const id of taskIds) {
+    // The server takes the family of each task it moves; the page draws the same move now.
+    // A task already where the write wants it does not move, so its subtasks stay.
+    const moving = taskIds.filter((id) => {
+      const task = byId.get(id);
+      if (!task) return false;
+      if (tier === null) return !!task.pinned;
+      if (!task.pinned) return !(task.status === 'done' || task.phase === 'COMPLETE');
+      return drawnTier(task, customIdsRef.current) !== tier;
+    });
+    const family = opts?.exact ? [] : followersIn(tasksRef.current, familyRef.current, moving).map((t) => t.id);
+    for (const id of [...taskIds, ...family]) {
       const task = byId.get(id);
       if (!task) continue;
       if (tier === null) {
@@ -439,12 +498,12 @@ export function useFocusBar(): UseFocusBarReturn {
     }
     const ids = [...new Set(taskIds)];
     // The server echoes one task:updated per changed task; the answer (or the pull) is the truth.
-    for (const id of ids) guardEcho(`update:${id}`);
+    for (const id of new Set([...ids, ...family])) guardEcho(`update:${id}`);
     beginWrite();
     let answer: Partial<focusApi.FocusBarData> | null = null;
     try {
       const settle = patchTasksLocal(patches, { pending: true });
-      const written = await heldWrite(settle, () => focusApi.setTierBulk(ids, tier));
+      const written = await heldWrite(settle, () => focusApi.setTierBulk(ids, tier, opts));
       if (written.ok) {
         // The snapshot puts the failed rows back where the server kept them.
         const result = answer = written.value;
@@ -533,7 +592,7 @@ export function useFocusBar(): UseFocusBarReturn {
     focusIds, satelliteIds,
     focusTasks, satelliteTasks,
     customTiers, customTiersLoaded, customTierIds,
-    pin, unpin, reorder, setTier, setTierBulk,
+    pin, unpin, reorder, setTier, setTierBulk, familyOf,
     addLocalPin, replaceLocalPinId, removeLocalPin,
     isPinned, tierOf,
     visible, setVisible,

@@ -346,6 +346,12 @@ async function applyFieldsOnce(
   if (st.outcome === 'applied') {
     // The board moved: the same notice applyPinPatch gives the focus bar online.
     if (pinChanged) {
+      // The task's family follows it, as the online pin write takes it along (pin-family.ts).
+      // The row write above is applied and keyed: a family that could not follow is logged,
+      // never a reason to fail a record the drain would then skip as done.
+      try { await tm.followPinMove(taskId); } catch (err) {
+        log.session.warn('offline handover: the pin moved, its family did not follow', { host: ctx.hostKey, taskId, error: err instanceof Error ? err.message : String(err) });
+      }
       const { bus, EventNames } = await import('../event-bus.js');
       bus.emit(EventNames.CONFIG_CHANGED, { key: 'focus_bar' }, ['web-ui']);
     }

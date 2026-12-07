@@ -23,6 +23,7 @@ import { startDateMs } from '@open-walnut/user-status';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
 import { useNotifications, type NotificationInput } from '@/contexts/notifications';
 import type { FocusTier } from '@/api/focus';
+import { pinRestoreOrder, pinRestoreWrites, type PinSnapshot } from './pin-restore';
 import { tierLabelOf } from '@/components/sessions/task-meta-constants';
 import { createUndoStack, UNDO_WINDOW_MS, type Settled, type UndoStack } from './undo-stack';
 import { historyKeyApplies, undoKeyLabel } from './undo-key';
@@ -323,35 +324,57 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
   }, [push]);
 
   // ── Pin ──
-  /** Where the pin was: unpinned, or its tier and the whole pinned order. */
-  const pinSnapshot = (id: string) => {
+  /**
+   * Where the pin was: unpinned, or its tier, and the whole pinned order. `family`: the pinned
+   * subtasks about to go where the task goes (core/pin-family.ts), each with the tier it sits
+   * in, so the Undo puts every one of them back where it was.
+   */
+  const pinSnapshot = (id: string): PinSnapshot => {
     const fb = latest.current.focusBar;
-    return fb.isPinned(id) ? { pinned: true as const, tier: fb.tierOf(id), order: [...fb.pinnedIds] } : { pinned: false as const };
+    const family = fb.familyOf([id]).map((other) => ({ id: other, tier: fb.tierOf(other) }));
+    return fb.isPinned(id) ? { pinned: true, tier: fb.tierOf(id), order: [...fb.pinnedIds], family } : { pinned: false, family };
   };
-  const restorePin = (id: string, snap: ReturnType<typeof pinSnapshot>) => {
-    const fb = latest.current.focusBar;
-    if (!snap.pinned) { void fb.unpin(id).catch(() => {}); return; }
+  /** "Title", or "Title and 3 subtasks" when subtasks move with it to `to` (null: off the board). */
+  const pinBody = (t: Task | undefined, snap: PinSnapshot, to: FocusTier | null) => {
+    if (!t) return {};
+    const n = (snap.family ?? []).filter((member) => member.tier !== to).length;
+    return { body: n > 0 ? `${t.title} and ${n} ${n === 1 ? 'subtask' : 'subtasks'}` : t.title };
+  };
+  /** The pin write still out for a task: its Undo waits for it, since the server applies
+   *  writes in the order they reach it and an Undo that got there first would undo nothing. */
+  const pinWrites = useRef(new Map<string, Promise<unknown>>());
+  const trackPinWrite = (id: string, write: Promise<unknown>) => {
+    pinWrites.current.set(id, write);
+    const clear = () => { if (pinWrites.current.get(id) === write) pinWrites.current.delete(id); };
+    write.then(clear, clear);
+  };
+  // Exactly the tasks that moved go back, each to its own place (pin-restore.ts).
+  const restorePin = (id: string, snap: PinSnapshot) => {
     void (async () => {
-      if (!fb.isPinned(id)) await fb.pin(id);
-      // Back in its old place among the pins as they are now (others may have moved since).
-      const now = latest.current.focusBar.pinnedIds.filter((x) => x !== id);
-      now.splice(Math.min(Math.max(snap.order.indexOf(id), 0), now.length), 0, id);
-      await latest.current.focusBar.setTier(id, snap.tier, now);
+      await pinWrites.current.get(id)?.catch(() => {});
+      // A completed task that is off the board now is never pinned again: left where it is.
+      const canRestore = (taskId: string) => { const t = row(taskId); return latest.current.focusBar.isPinned(taskId) || !t || !isDone(t); };
+      for (const write of pinRestoreWrites(id, snap, canRestore)) {
+        await latest.current.focusBar.setTierBulk(write.ids, write.tier, undefined, { exact: true });
+      }
+      const order = snap.pinned ? pinRestoreOrder(id, snap, latest.current.focusBar.pinnedIds) : null;
+      if (order) await latest.current.focusBar.reorder(order);
     })().catch(() => {});
   };
   const tierName = (tier: string) => tierLabelOf(tier, latest.current.focusBar.customTiers);
   /** Tasks pinned a moment ago: the tier picked right after ("Pin to Focus" is a pin, then a
    *  tier, TaskKebabMenu) still reads as that pin. Once only: a later tier pick is a move. */
   const PIN_THEN_TIER_MS = 1500;
-  const freshPins = useRef(new Map<string, { until: number; snap: ReturnType<typeof pinSnapshot> }>());
+  const freshPins = useRef(new Map<string, { until: number; snap: PinSnapshot }>());
 
   const pin = useCallback(async (id: string) => {
     const snap = pinSnapshot(id);
     const t = row(id);
     const done = latest.current.focusBar.pin(id);
+    trackPinWrite(id, done);
     if (!snap.pinned && t && !isDone(t)) {
       freshPins.current.set(id, { until: Date.now() + PIN_THEN_TIER_MS, snap });
-      withdrawIfRefused(done, push({ key: `pin:${id}`, result: 'visible', title: 'Pinned', body: t.title, undo: () => restorePin(id, snap), redo: () => { void again.current?.pin(id); }, revive: { kind: 'pin', data: { id, snap } } }));
+      withdrawIfRefused(done, push({ key: `pin:${id}`, result: 'visible', title: 'Pinned', ...pinBody(t, snap, 'satellite'), undo: () => restorePin(id, snap), redo: () => { void again.current?.pin(id); }, revive: { kind: 'pin', data: { id, snap } } }));
     }
     await done;
     // The tier pick follows the pin's answer: its moment starts now, however slow that was.
@@ -370,10 +393,12 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
     let settleUndo = () => {};
     const withdraw = push({
       key: `pin:${id}`, result: 'visible', title: `${snap.pinned ? 'Moved to' : 'Pinned to'} ${tierName(tier)}`,
-      ...(t ? { body: t.title } : {}), undo: () => {
+      ...pinBody(t, snap, tier), undo: () => {
         if (pending) {
           undone = true;
-          settleUndo = latest.current.store.patchTasksLocal({ [id]: { pinned: snap.pinned, focus_tier: snap.pinned ? snap.tier : undefined } }, { pending: true });
+          const back: Record<string, Partial<Task>> = { [id]: { pinned: snap.pinned, focus_tier: snap.pinned ? snap.tier : undefined } };
+          for (const member of snap.family ?? []) back[member.id] = { focus_tier: member.tier };
+          settleUndo = latest.current.store.patchTasksLocal(back, { pending: true });
         } else restorePin(id, snap);
       },
       redo: () => { void again.current?.pinToTier(id, tier); },
@@ -398,10 +423,11 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
     const snap = pinSnapshot(id);
     const t = row(id);
     const done = latest.current.focusBar.unpin(id);
+    trackPinWrite(id, done);
     freshPins.current.delete(id);
     if (snap.pinned) {
       // An unpinned task leaves the pinned list and the Focus views it sat in: its Undo stays on a toast.
-      withdrawIfRefused(done, push({ key: `pin:${id}`, result: 'hidden', title: 'Unpinned', ...(t ? { body: t.title } : {}), undo: () => restorePin(id, snap), redo: () => { void again.current?.unpin(id); }, revive: { kind: 'pin', data: { id, snap } } }));
+      withdrawIfRefused(done, push({ key: `pin:${id}`, result: 'hidden', title: 'Unpinned', ...pinBody(t, snap, null), undo: () => restorePin(id, snap), redo: () => { void again.current?.unpin(id); }, revive: { kind: 'pin', data: { id, snap } } }));
     }
     await done;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -411,6 +437,7 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
     const snap = pinSnapshot(id);
     const t = row(id);
     const done = latest.current.focusBar.setTier(id, tier, newPinnedOrder);
+    trackPinWrite(id, done);
     // A reorder inside the same tier is a drag, not an action to announce.
     if (!snap.pinned || snap.tier !== tier) {
       const pinned = freshPins.current.get(id);
@@ -422,7 +449,7 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
         // Picking the group of a task just pinned is one gesture with the pin (TaskKebabMenu).
         merge: fresh,
         title: `${!snap.pinned || fresh ? 'Pinned to' : 'Moved to'} ${tierName(tier)}`,
-        ...(t ? { body: t.title } : {}),
+        ...pinBody(t, snap, tier),
         undo: () => restorePin(id, snap),
         // A merged entry was a pin and its group: its redo is both again.
         // The pins' order as it is now, not as it was then (others may have moved since).
@@ -539,7 +566,7 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
         return d.id && typeof d.before === 'string' ? { undo: () => { void latest.current.store.update(d.id!, { start_date: d.before! }); } } : null;
       }],
       ['pin', (data) => {
-        const d = data as { id?: string; snap?: ReturnType<typeof pinSnapshot> };
+        const d = data as { id?: string; snap?: PinSnapshot };
         return d.id && d.snap ? { undo: () => restorePin(d.id!, d.snap!) } : null;
       }],
       // A delete the page before handed to the server as it went: hidden again, the Undo takes
