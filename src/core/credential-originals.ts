@@ -192,13 +192,15 @@ function dropRow(ref: MaskedRef): void {
 
 /**
  * Lines the rule masked a moment ago, with their originals (credential-text.ts tells each one): a store handed a text
- * masked upstream (a title the model wrote, the self-report's lines in a note) finds its original here. Bounded and
- * short-lived; a masked line that two different originals gave is used for neither.
+ * masked upstream (a title the model wrote, the self-report's lines in a note) finds its original here, on a write only
+ * (a regeneration reads each field's own row). Bounded and short-lived (30 s); a masked line that two different
+ * originals gave is used for neither, and a line put back is used only when the store's own rule masks every value
+ * in it again (a title cut short may have lost the words that named its value).
  */
 interface Remembered { o: string; m: string; at: number }
 const remembered: Remembered[] = [];
-const REMEMBER_MAX = 4000;
-const REMEMBER_MS = 120_000;
+const REMEMBER_MAX = 1000;
+const REMEMBER_MS = 30_000;
 
 function remember(o: string, m: string): void {
   if (disabled || m.length > 4000 || !m.includes(CREDENTIAL_MASK)) return;
@@ -265,8 +267,11 @@ function restoreLine(t: string, o: string, m: string): string | null {
 function restoreFrom(line: string, pairs: ReadonlyArray<readonly [o: string, m: string]>, needWords: boolean): string | null {
   // A line of masks and signs alone (`•••`) fits any pair: only its own row may restore it.
   if (needWords && line.split(CREDENTIAL_MASK).join('').replace(/[^\p{L}\p{N}]/gu, '').length < 3) return null;
+  // A cheap first look: some of the line's words between masks are in the pair's masked line.
+  const keys = line.split(CREDENTIAL_MASK).map((p) => collapse(p).replace(/(?:…|\.\.\.)$/, '')).filter((p) => p.length >= 3);
   let found: string | null = null;
   for (const [o, m] of pairs) {
+    if (keys.length && !keys.some((k) => m.includes(k) || collapse(m).includes(k))) continue;
     const r = line === m ? o : restoreLine(line, o, m);
     if (r === null) continue;
     if (found !== null && found !== r) return null;
@@ -275,8 +280,15 @@ function restoreFrom(line: string, pairs: ReadonlyArray<readonly [o: string, m: 
   return found;
 }
 
-/** The original of a text handed to a store: the field's kept original, or its masked lines put back. */
-function originalOf(incoming: string, row: Row | null): string {
+/** The strength a restored line is checked with: the field's own, or the full rule for a store's own derivation. */
+const CHECK_HOW = new Set(['written', 'mask', 'free', 'without']);
+
+/**
+ * The original of a text handed to a store: the field's kept original, or its masked lines put back. `how`: the
+ * field's strength, when lines may come from the rule's recent memory (a write); a regeneration passes none and reads
+ * only the field's own row.
+ */
+function originalOf(incoming: string, row: Row | null, how?: MaskHow): string {
   if (row && formsOf(row).includes(incoming)) return row.original;
   if (!incoming.includes(CREDENTIAL_MASK)) return incoming;
   const own: Array<[string, string]> = [];
@@ -289,11 +301,24 @@ function originalOf(incoming: string, row: Row | null): string {
     }
   }
   const now = Date.now();
-  const recent = remembered.filter((r) => now - r.at <= REMEMBER_MS).map((r) => [r.o, r.m] as const);
+  const recent = how === undefined ? [] : remembered.filter((r) => now - r.at <= REMEMBER_MS).map((r) => [r.o, r.m] as const);
+  const check = how !== undefined && CHECK_HOW.has(how) ? how : 'mask';
   return incoming.split('\n').map((line) => {
     if (!line.includes(CREDENTIAL_MASK)) return line;
-    return restoreFrom(line, own, false) ?? restoreFrom(line, recent, true) ?? line;
+    const mine = restoreFrom(line, own, false);
+    if (mine !== null) return mine;
+    const back = recent.length ? restoreFrom(line, recent, true) : null;
+    // Only when the store's own rule hides every value put back: a cut that lost the naming words keeps its mask.
+    return back !== null && maskedAgain(line, back, check) ? back : line;
   }).join('\n');
+}
+
+/** True when `how` masks every value `back` put into the masked `line`. */
+function maskedAgain(line: string, back: string, how: MaskHow): boolean {
+  const values = valuesOf(back, line);
+  if (!values) return false;
+  const again = applyMask(how, back);
+  return values.every((v) => !v.trim() || !again.includes(v));
 }
 
 /** For `upstream`: the original lines that came in masked (the self-report's), as the field's stand-in. */
@@ -330,7 +355,7 @@ export function keepMasked(ref: MaskedRef, text: string, how: MaskHow, standInGi
       if (masked === rawOf(how, text)) return masked;
     }
     const row = rowOf(ref);
-    const original = originalOf(text, row);
+    const original = originalOf(text, row, how);
     const standIn = how === 'upstream' ? upstreamLines(text, original, row) : standInOf();
     const masked = masked0(original, standIn);
     if (masked !== rawOf(how, original)) putRow(ref, original, masked, how, standIn, row);
@@ -480,6 +505,8 @@ export async function revertLastRegeneration(stores: readonly MaskedStore[]): Pr
 export async function sweepOriginals(stores: readonly MaskedStore[]): Promise<number> {
   const d = db();
   if (!d || !kept.size) return 0;
+  // Only what was kept before the scan: a field kept while it ran is not judged by a scan that missed it.
+  const before = [...kept];
   const seen = new Set<string>();
   let n = 0;
   for (const store of stores) {
@@ -489,7 +516,7 @@ export async function sweepOriginals(stores: readonly MaskedStore[]): Promise<nu
     }
   }
   const kinds = new Set(stores.map((s) => s.kind));
-  const gone = [...kept].filter((k) => kinds.has(k.split('\u0000')[0]) && !seen.has(k));
+  const gone = before.filter((k) => kept.has(k) && kinds.has(k.split('\u0000')[0]) && !seen.has(k));
   const del = d.prepare('DELETE FROM originals WHERE kind = ? AND key = ? AND field = ?');
   for (const k of gone) {
     const [kind, key, field] = k.split('\u0000');

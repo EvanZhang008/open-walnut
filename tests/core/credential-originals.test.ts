@@ -206,6 +206,33 @@ describe('a change of the rule reaches every store (the guard)', () => {
     expect((await tracker.listSessions()).find((s) => s.claudeSessionId === 'sess-up-1')?.title).toBe(`password: ${PASSWORD} retry`)
   })
 
+  it("a regeneration puts back only a field's own original, never a line the rule masked elsewhere", async () => {
+    const { maskCredentials } = await import('../../src/core/credential-text.js')
+    // Another record's value, masked a moment ago (a card, the fingerprint's probes).
+    maskCredentials(['deploy pass', 'word: ', 'Qz7#vR2!mk'].join(''))
+    const live = new Map([['n1', 'steps\ndeploy password: •••\nend']])
+    const store = {
+      kind: 'test', fields: { note: 'upstream' },
+      async *scan() { for (const [key, v] of live) yield { key, field: 'note', live: v } },
+      async write(key: string, _f: string, expected: string, next: string) { if (live.get(key) !== expected) return false; live.set(key, next); return true },
+    }
+    const { regenerateMaskedText } = await import('../../src/core/credential-originals.js')
+    await regenerateMaskedText([store], { force: true })
+    expect(live.get('n1')).toBe('steps\ndeploy password: •••\nend')
+  })
+
+  it('a title cut short after its value keeps the mask its cut lost the words for', async () => {
+    const { maskCredentials } = await import('../../src/core/credential-text.js')
+    const first = maskCredentials('please look: the text said 48291377 is your verification code')
+    expect(first).toBe('please look: the text said ••• is your verification code')
+    // The session's title is the first 40 characters of the masked words.
+    const cut = first.slice(0, 40)
+    const tracker = await import('../../src/core/session-tracker.js')
+    await tracker.createSessionRecord('sess-cut-1', 'task-x', '', undefined, { title: cut })
+    const title = (await tracker.listSessions()).find((s) => s.claudeSessionId === 'sess-cut-1')?.title
+    expect(title).not.toContain('48291377')
+  })
+
   it('a masked line two originals gave is restored for neither', async () => {
     const { maskRemembering, keepMasked, _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
     maskRemembering('login password: hunterAA1')
