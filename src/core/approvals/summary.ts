@@ -10,6 +10,7 @@
  * a model; the dialog shows the request's own line until it arrives, and keeps it if writing fails.
  * Display only: what is approved (the request's line and detail, in its digest) never changes.
  */
+import { withoutCredentials } from '../credential-text.js'
 import { EventEmitter } from 'node:events'
 import { log } from '../../logging/index.js'
 import { contextSummary, cutTo } from './asker-context.js'
@@ -99,7 +100,8 @@ export async function summaryText(rec: Pick<ApprovalRecord, 'what' | 'requester'
     refreshReplyLanguage().catch(() => null),
     new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 2_000); timer.unref?.() }),
   ]).finally(() => clearTimeout(timer))
-  return cleanSummary(await (override ?? modelWrite)({ system: SYSTEM, user: summaryPrompt(rec, language) }))
+  // A code or a password never stays in the summary (credential-text.ts).
+  return withoutCredentials(cleanSummary(await (override ?? modelWrite)({ system: SYSTEM, user: summaryPrompt(rec, language) })))
 }
 
 /** Write the summary of one request and keep it on the record. Best effort: never throws. */

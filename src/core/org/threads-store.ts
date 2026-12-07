@@ -22,7 +22,7 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
@@ -233,6 +233,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // it (thread-latest-write.ts latestFollowsState): run on what every mutation made, the wrappers' too.
   const made = mutate;
   mutate = (cur) => { const r = made(cur); return { ...r, file: latestFollowsState(cur, r.file) }; };
+  // A code or a password never stays in a title, whoever wrote it (threads-model.ts credentialFreeTitle).
+  const latestKept = mutate;
+  mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file) }; };
   const step = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.

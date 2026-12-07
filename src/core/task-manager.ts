@@ -1,3 +1,4 @@
+import { credentialFreeText } from './credential-text.js';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
@@ -3478,7 +3479,8 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
     const newTask: Task = {
       id: input.explicitId ?? generateId(),
       ...(input.createdByOp ? { created_by_op: input.createdByOp } : {}),
-      title: input.title,
+      // A code or a password never names a task, whoever wrote the title (credential-text.ts).
+      title: credentialFreeText(input.title),
       status: 'todo',
       phase: 'TODO',
       priority: sanitizePriority(input.priority ?? config.defaults.priority),
@@ -4990,7 +4992,7 @@ export async function updateTask(
 
   if (updates.title !== undefined) {
     runPluginContentValidation(task, 'title', updates.title);
-    task.title = updates.title;
+    task.title = credentialFreeText(updates.title);
   }
   if (updates.priority !== undefined) task.priority = sanitizePriority(updates.priority);
   // Project move. '' = Inbox (structurally local-only, never claimed), so a
@@ -7155,7 +7157,7 @@ function fileTasksLocked(
     // null is the raw path's explicit-clear marker for a payload field.
     if (unfiling) patch.group_id = null as unknown as undefined;
     if (adds.length || removes.size) patch.tags = [...new Set([...(task.tags ?? []).filter((tag) => !removes.has(tag)), ...adds])];
-    if (title) patch.title = title;
+    if (title) patch.title = credentialFreeText(title);
     if (createdAt && createdAt !== task.created_at) patch.created_at = createdAt;
     // Pin state is the board's, not the task's content: a synced task may take it too.
     if (item.pin_tier === null && task.pinned) {

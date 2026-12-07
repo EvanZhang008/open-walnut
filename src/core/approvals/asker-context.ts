@@ -8,6 +8,7 @@
  * stays absent, and the screen says so ("Session: unknown"), never a blank (2026-11-07, the user:
  * "if some is missing at least we know some info, it will still work, but will show xx is unknown").
  */
+import { withoutCredentials } from '../credential-text.js'
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js'
 import { readsOffScript, type Script } from '../../lib/reply-language.js'
 
@@ -56,7 +57,8 @@ export function cutTo(s: string, max: number): string {
 
 /** The end of a message, where a turn says what it is about to do. Pure. */
 function lastWordsOf(text: string): string {
-  const t = oneLine(text)
+  // A code or a password never becomes the why (credential-text.ts).
+  const t = oneLine(withoutCredentials(text))
   if (t.length <= WHY_MAX) return t
   // The last sentences that fit, so the line starts at a sentence, not mid-word.
   const tail = t.slice(-WHY_MAX)

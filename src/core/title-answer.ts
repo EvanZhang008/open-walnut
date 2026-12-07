@@ -13,13 +13,17 @@
  *   - the title question echoed back, a refusal, the `Session: …` placeholder shape,
  *   - text sharing no content with the words it names (`words`): a title is read off those
  *     words, so one with none of them came from somewhere else. A title in another script
- *     (a translation the task system asked for) is not compared.
+ *     (a translation the task system asked for) is not compared,
+ *   - nothing but a code or a password (credential-text.ts). One named inside a title is masked
+ *     there, so a title that passes never carries one (2026-12-06: a one-time code became a
+ *     thread title).
  *
  * tests/core/title-answer-paths-guard.test.ts lists every source file that writes a model's
  * title and fails on one that does not call this rule.
  */
 
 import { isCliErrorText } from './sessions/cli-error-reply.js';
+import { maskCredentials, onlyCredentials } from './credential-text.js';
 
 export interface TitleSource {
   /** The words the title names (the person's message, a question). Absent: no overlap check. */
@@ -93,6 +97,7 @@ export function sharesUserContent(title: string, words: string): boolean {
 export function titleRefusal(candidate: string, source: TitleSource = {}): string | null {
   const text = candidate.trim();
   if (text.length < 2) return 'empty';
+  if (onlyCredentials(text)) return 'credential';
   if (isCliErrorText(text)) return 'cli_error';
   if (REFUSAL_RE.test(text)) return 'refusal';
   if (/^session:\s/i.test(text)) return 'placeholder';
@@ -108,10 +113,10 @@ export function titleRefusal(candidate: string, source: TitleSource = {}): strin
   return null;
 }
 
-/** `candidate` when it passes the rule, else null (the caller keeps the title it has). */
+/** `candidate` when it passes the rule, any code or password in it masked; else null (the caller keeps the title it has). */
 export function screenTitle(candidate: string | null | undefined, source: TitleSource = {}): string | null {
   if (!candidate) return null;
-  return titleRefusal(candidate, source) ? null : candidate;
+  return titleRefusal(candidate, source) ? null : maskCredentials(candidate);
 }
 
 /**

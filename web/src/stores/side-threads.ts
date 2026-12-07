@@ -18,6 +18,7 @@
  * SessionPanel.tsx:195-199).
  */
 
+import { withoutCredentials } from '../../../src/core/credential-text';
 import {
   listSideThreads,
   createSideThread as apiCreateSideThread,
@@ -139,7 +140,8 @@ export function findSideThread(state: SideThreadsState, threadId: string | null)
 /** Chip-sized label from a question. Also what we SEND as the thread's `title`,
  *  so the server record carries the same label the chip shows. */
 export function deriveThreadTitle(question: string): string {
-  const one = question.replace(/\s+/g, ' ').trim();
+  // A code or a password never names a thread (src/core/credential-text.ts).
+  const one = withoutCredentials(question).replace(/\s+/g, ' ').trim();
   if (one.length <= 48) return one || SIDE_CHAT_LABEL;
   const cut = one.slice(0, 48);
   const lastSpace = cut.lastIndexOf(' ');

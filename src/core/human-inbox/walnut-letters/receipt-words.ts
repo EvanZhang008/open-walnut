@@ -62,3 +62,9 @@ export const PICTURE_TITLE_WORDS: ByLang<() => string> = {
   en: () => 'A picture',
   zh: () => '一张图片',
 };
+
+/** The stand-in title of a thread whose first message holds nothing but a code or a password (core/credential-text.ts). */
+export const CREDENTIAL_TITLE_WORDS: ByLang<() => string> = {
+  en: () => 'A code or password (hidden)',
+  zh: () => '一条验证码或密码（已隐藏）',
+};

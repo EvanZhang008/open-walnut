@@ -10,6 +10,7 @@
  * session, read-modify-written under a per-process lock (mirrors conversations.ts).
  */
 
+import { credentialFreeText } from './credential-text.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
@@ -113,7 +114,8 @@ export async function addSideThread(
       sessionId,
       question: input.question,
       threadSessionId: input.threadSessionId,
-      ...(input.title ? { title: input.title } : {}),
+      // A code or a password never names a side thread (credential-text.ts).
+      ...(input.title ? { title: credentialFreeText(input.title) } : {}),
       createdAt: new Date().toISOString(),
     };
     list.push(entry);
@@ -173,7 +175,7 @@ export async function setSideThreadTitle(
     const list = await readJsonFile<SideQuestion[]>(fileFor(sessionId), []);
     const entry = list.find((q) => q.id === id);
     if (!entry) return undefined;
-    entry.title = clean;
+    entry.title = credentialFreeText(clean);
     await writeJsonFile(fileFor(sessionId), list);
     return entry;
   });

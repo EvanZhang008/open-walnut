@@ -20,6 +20,7 @@
  * renamed meanwhile.
  */
 
+import { withoutCredentials } from '../credential-text.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { turnUserUuid } from '../../providers/batch-uuid.js';
@@ -61,14 +62,14 @@ const keyOf = (sessionId: string, headId: string) => `${sessionId}:${headId}`;
  *  or when it is no title of `words` (the passage and question): title-answer.ts. */
 export function cleanThreadTitle(raw: string | null | undefined, words?: string): string | null {
   const line = (raw ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
-  const text = line
+  const text = screenTitle(line
     .replace(/^[#>*`_\s]+|[*`_\s]+$/g, '')
     .replace(/^title\s*:\s*/i, '')
     .replace(/^["'“”]+|["'“”]+$/g, '')
     .replace(/[\s.;:,|]+$/, '')
     .replace(/\s+/g, ' ')
-    .trim();
-  if (!screenTitle(text, { words })) return null;
+    .trim(), { words });
+  if (!text) return null;
   if (text.length <= MAX_THREAD_TITLE_CHARS) return text;
   const cut = text.slice(0, MAX_THREAD_TITLE_CHARS);
   const space = cut.lastIndexOf(' ');
@@ -90,7 +91,8 @@ export function parseRefineAnswer(raw: string | null | undefined, words?: string
 
 /** What the model sees as the current label: the client's fallback rule. */
 export function placeholderTitle(passage: string, question: string): string {
-  const firstLine = (t: string) => t.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+  // The client's rule, a code or a password left out (credential-text.ts; web/src/utils/thread-meta.ts).
+  const firstLine = (t: string) => withoutCredentials(t).split('\n').map((l) => l.trim()).find(Boolean) ?? '';
   const line = firstLine(passage) || firstLine(question);
   if (!line) return 'Untitled question';
   if (line.length <= PLACEHOLDER_CHARS) return line;

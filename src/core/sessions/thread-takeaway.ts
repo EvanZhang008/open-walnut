@@ -19,6 +19,7 @@
  * transcript for this.
  */
 
+import { withoutCredentials } from '../credential-text.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { turnUserUuid } from '../../providers/batch-uuid.js';
@@ -87,7 +88,8 @@ function lastParagraph(markdown: string): string {
 /** First sentence of the last paragraph of the last answer, skipping short and
  *  preamble sentences; the paragraph's first sentence as-is when all are skipped. */
 export function fallbackTakeaway(lastAnswerMarkdown: string | undefined): string {
-  const para = lastParagraph(lastAnswerMarkdown ?? '');
+  // A code or a password never becomes the takeaway (credential-text.ts).
+  const para = lastParagraph(withoutCredentials(lastAnswerMarkdown ?? ''));
   if (!para) return '';
   const sentences = sentencesOf(para);
   if (sentences.length === 0) return '';

@@ -62,7 +62,8 @@ import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-op
 import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
-import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
+import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
+import { maskCredentials, onlyCredentials, withoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
@@ -658,10 +659,47 @@ function clip(s: string, max: number): string {
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** Walnut's stand-in title: the first line with words in it, cut to a readable length; a picture alone is named in the letter language. */
+/**
+ * Walnut's stand-in title: the first line with words in it, cut to a readable length; a picture
+ * alone is named in the letter language. A code or a password is never its words (credential-text.ts):
+ * a line that is only one is skipped, one named in a line is masked, and a message of nothing else
+ * is named as one.
+ */
 export function fallbackTitle(text: string, lang: LetterLang = 'en'): string {
-  const line = text.split('\n').map((l) => l.replace(/^[>#*\-\s]+/, '').trim()).find(Boolean) ?? '';
+  if (onlyCredentials(text)) return CREDENTIAL_TITLE_WORDS[lang]();
+  const line = withoutCredentials(text).split('\n').map((l) => l.replace(/^[>#*\-\s]+/, '').trim()).find(Boolean) ?? '';
   return clip(line || PICTURE_TITLE_WORDS[lang](), 80);
+}
+
+/**
+ * A thread title as written, whoever wrote it (Walnut's stand-in, the node's line, an op): a code or
+ * a password in it is masked, and a title of nothing else gives way to the stand-in of the thread's
+ * first words (`firstText`). Every title write and every read goes through it (normalizeThread), so
+ * a title from before this rule reads masked too.
+ */
+export function credentialFreeTitle(title: string, firstText: string | undefined, lang: LetterLang = 'en'): string {
+  if (onlyCredentials(title)) return firstText?.trim() ? fallbackTitle(firstText, lang) : CREDENTIAL_TITLE_WORDS[lang]();
+  return maskCredentials(title);
+}
+
+/** The file with every title through credentialFreeTitle (the held one too); the same file when none changes. */
+export function credentialFreeTitles(file: ThreadsFile): ThreadsFile {
+  let changed = false;
+  const threads = file.threads.map((t) => {
+    const first = t.opener?.text ?? t.messages[0]?.text;
+    const title = t.title ? credentialFreeTitle(t.title, first) : t.title;
+    const held = t.titleHeld ? credentialFreeTitle(t.titleHeld.title, first) : undefined;
+    // A merged thread's record keeps the title of the thread it went into, as it was then.
+    const into = t.mergedInto ? credentialFreeTitle(t.mergedInto.title, undefined) : undefined;
+    if (title === t.title && held === t.titleHeld?.title && into === t.mergedInto?.title) return t;
+    changed = true;
+    return {
+      ...t, title,
+      ...(t.titleHeld && held !== undefined ? { titleHeld: { ...t.titleHeld, title: held } } : {}),
+      ...(t.mergedInto && into !== undefined ? { mergedInto: { ...t.mergedInto, title: into } } : {}),
+    };
+  });
+  return changed ? { ...file, threads } : file;
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
@@ -922,7 +960,8 @@ function legacySummaryAt(t: OrgThread): string {
 export function normalizeThreads(raw: unknown, taskId: string): ThreadsFile {
   const f = raw && typeof raw === 'object' ? raw as Partial<ThreadsFile> : {};
   const threads = Array.isArray(f.threads) ? f.threads.map(normalizeThread).filter((t): t is OrgThread => !!t) : [];
-  return { version: 1, taskId, threads };
+  // Every title the file holds as it is read, a merged or moved thread's record and one written before the rule too.
+  return credentialFreeTitles({ version: 1, taskId, threads });
 }
 
 export function isOpen(t: OrgThread): boolean { return !t.closed; }
@@ -1790,7 +1829,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     next.messages = off;
   }
   // threads_reply_is_card: a session's subject is taken once (thread-latest-write.ts); its caller tells a second one.
-  if (patch.title !== undefined && !titleKept(cur, by)) { next.title = clip(patch.title, THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; noteTitleTaken(next, by, at); }
+  if (patch.title !== undefined && !titleKept(cur, by)) { next.title = clip(credentialFreeTitle(patch.title, cur.opener?.text ?? cur.messages[0]?.text), THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; noteTitleTaken(next, by, at); }
   if (patch.ask !== undefined) { if (patch.ask.trim()) next.ask = clip(patch.ask, THREAD_ASK_MAX); else delete next.ask; }
   // The summary's writer moves only with its words: the same words sent again (a state move that
   // repeats the reply) keep the writer they had, so a path in them still opens where it was written.
@@ -2399,7 +2438,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   const s = by === 'human' ? undefined : verifiedSource(source);
   const thread: OrgThread = {
     id: input.id && THREAD_ID_RE.test(input.id) ? input.id : newThreadId(),
-    title: clip(input.title, THREAD_TITLE_MAX), titled: true, state: quiet ? 'pending' : input.state ?? 'needs', messages: [],
+    title: clip(credentialFreeTitle(input.title, input.text), THREAD_TITLE_MAX), titled: true, state: quiet ? 'pending' : input.state ?? 'needs', messages: [],
     opener: {
       text: clip(input.text, THREAD_ANSWER_MAX), at, from: input.from, by,
       ...(input.ref?.trim() ? { ref: clip(input.ref, THREAD_TITLE_MAX) } : {}),

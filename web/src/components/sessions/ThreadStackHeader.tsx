@@ -20,6 +20,7 @@
  *   (or Alt+click) offers `Archive, back to start`. The word is never Done
  *   (2026-10-08, the user: "let's not have it done, just archived").
  */
+import { withoutCredentials } from '../../../../src/core/credential-text';
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useSubtitleIndent } from '@/hooks/useSubtitleIndent';
 import type { ThreadStackHeaderProps } from '@/components/sessions/thread-ui-contract';
@@ -163,7 +164,7 @@ export function ThreadStackHeader(p: ThreadStackHeaderProps) {
   // letter (N42), so the chevron stands alone; its aria-label and tooltip name
   // the parent, and a long press or right click still opens the path.
   const backIconOnly = narrow && !!key && status === 'suggested';
-  const subtitle = panelWidth >= SUBTITLE_MIN_WIDTH && question ? question.split('\n').find((l) => l.trim()) : undefined;
+  const subtitle = panelWidth >= SUBTITLE_MIN_WIDTH && question ? withoutCredentials(question).split('\n').find((l) => l.trim()) : undefined;
   const overlays = (
     <>
       {menu?.kind === 'path' && (

@@ -16,6 +16,7 @@
  * the notifications.json pattern: one bounded JSON file under WALNUT_HOME.
  */
 
+import { credentialFreeText } from './credential-text.js';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
@@ -475,7 +476,8 @@ export async function createSessionRequest(input: {
     fromSessionId: input.fromSessionId,
     ...(input.toSessionId ? { toSessionId: input.toSessionId } : {}),
     ...(input.toTaskId ? { toTaskId: input.toTaskId } : {}),
-    preview: kit.requestPreview(input.text),
+    // A code or a password never reaches the request's one-line preview (credential-text.ts).
+    preview: kit.requestPreview(credentialFreeText(input.text)),
     ...(input.text.length > 160 ? { askText: input.text.replace(/\s+/g, ' ').trim().slice(0, REQUEST_ASK_TEXT_MAX) } : {}),
     status: 'pending',
     createdAt: new Date().toISOString(),

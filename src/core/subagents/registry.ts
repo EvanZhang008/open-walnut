@@ -20,6 +20,7 @@
  * caller never polls (T3 Code's delegate_task: "Completion wakes this thread. Do not wait on it
  * or poll it.").
  */
+import { credentialFreeText, withoutCredentials } from '../credential-text.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -312,7 +313,8 @@ export async function startLightSubagent(parentSid: string | undefined, req: Sta
     ...(record.mode && !req.callerUnproven ? { parentMode: record.mode } : {}),
     ...(req.model ? { model: req.model } : {}),
     ...(req.effort ? { effort: req.effort } : {}),
-    description: (req.description?.trim() || firstLine(prompt)).slice(0, 120),
+    // A code or a password never names the run (credential-text.ts).
+    description: credentialFreeText(req.description?.trim() || firstLine(withoutCredentials(prompt))).slice(0, 120),
     prompt,
     ...(req.toolUseId ? { toolUseId: req.toolUseId } : {}),
     // The parent's real posture: its Walnut mode, or the preset it picked in its engine's own controls.

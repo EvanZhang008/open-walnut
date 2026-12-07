@@ -13,6 +13,7 @@
  *  - a question resolved in the drawer stays in place, faded (`sticky`),
  *    until the filter or search changes or the drawer closes.
  */
+import { withoutCredentials } from '../../../src/core/credential-text';
 import type { SessionPinnedMessage } from '@/types/session';
 import type { ThreadDraftRow, ThreadDrawerFilter, ThreadPendingPage } from '@/components/sessions/thread-ui-contract';
 import { pathToRoot, ROOT_THREAD_KEY, type ThreadNode, type ThreadTree } from '@/utils/thread-tree';
@@ -129,7 +130,8 @@ export function clipPinText(text: string): string {
 /** The question as typed (first line), when known. */
 function questionLine(node: ThreadNode, index: ThreadMetaIndex): string {
   const q = metaOf(node, index)?.question ?? (node.quote ? '' : node.label);
-  return (q ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+  // A code or a password never names a row (src/core/credential-text.ts).
+  return withoutCredentials(q ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
 }
 
 /** Second line per status (spec 6.4). */

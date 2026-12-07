@@ -7,6 +7,7 @@
  * PREVIEW_SOURCE_CHARS characters — bounded work regardless of body size.
  */
 
+import { maskCredentials, withoutCredentials } from '../credential-text.js';
 import { LETTER_PREVIEW_MAX_CHARS } from './types.js';
 import { findAgentTextRefs } from '../../lib/agent-text-refs.js';
 
@@ -62,7 +63,7 @@ function stripMarkdown(md: string): string {
 
 /** Clean old router envelopes at read time without reading or rewriting their bodies. */
 export function cleanLegacyPreview(text: string): string {
-  const clean = collapse(text.slice(0, PREVIEW_SOURCE_CHARS));
+  const clean = collapse(withoutCredentials(text.slice(0, PREVIEW_SOURCE_CHARS)));
   const reason = /^From: .*? Subject: .*? Why it is yours:\s*(.+)$/i.exec(clean);
   return truncatePreview(reason?.[1] ?? clean.replace(/^From: .*? Subject:\s*/i, ''));
 }
@@ -100,7 +101,8 @@ function markdownSummary(markdown: string): string {
 export function derivePreview(
   opts: { text?: string; html?: string; markdown?: string },
 ): string {
-  const explicit = opts.text ? collapse(opts.text) : '';
+  // A code or a password never reaches an envelope (credential-text.ts): a line of one alone goes before the lines are joined.
+  const explicit = opts.text ? collapse(withoutCredentials(opts.text.slice(0, PREVIEW_SOURCE_CHARS))) : '';
   if (explicit) return truncatePreview(explicit);
   if (opts.html) {
     const source = opts.html.slice(0, PREVIEW_SOURCE_CHARS).replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
@@ -108,13 +110,13 @@ export function derivePreview(
       .split(/<\/?(?:br|p|div|li|tr|td)\b[^>]*>/i).map(stripHtml).find(Boolean);
     return truncatePreview(prose || stripHtml(source));
   }
-  if (opts.markdown) return truncatePreview(markdownSummary(opts.markdown));
+  if (opts.markdown) return truncatePreview(markdownSummary(withoutCredentials(opts.markdown.slice(0, PREVIEW_SOURCE_CHARS))));
   return '';
 }
 
 /** Hard-bound a preview string, cutting on a word edge when one is close. */
 export function truncatePreview(text: string, max = LETTER_PREVIEW_MAX_CHARS): string {
-  const clean = collapse(text);
+  const clean = collapse(maskCredentials(text));
   if (clean.length <= max) return clean;
   const crossing = findAgentTextRefs(clean.slice(0, PREVIEW_SOURCE_CHARS)).find((ref) => ref.start < max && ref.end > max);
   if (crossing) return clean.slice(0, crossing.start).replace(/[\s"'(\[]+$/, '').trimEnd();

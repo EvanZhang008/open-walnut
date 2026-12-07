@@ -90,6 +90,7 @@
  *   with no session at all; `keepSource` skips it).
  */
 
+import { withoutCredentials } from '../credential-text.js';
 import { randomUUID } from 'node:crypto';
 import { SessionControlError } from './session-controls.js';
 import { readProviderSessionHistory } from './session-lifecycle.js';
@@ -204,7 +205,8 @@ function promptOf(message: SessionHistoryMessage | undefined): string | undefine
 
 /** First line of a message, trimmed to a label length. */
 function labelOf(message: SessionHistoryMessage | undefined): string | undefined {
-  const line = (message?.text ?? '').split('\n').find((l) => l.trim());
+  // A code or a password never becomes the label (credential-text.ts).
+  const line = withoutCredentials(message?.text ?? '').split('\n').find((l) => l.trim());
   if (!line) return undefined;
   const trimmed = line.trim();
   return trimmed.length > 120 ? `${trimmed.slice(0, 120)}…` : trimmed;

@@ -19,6 +19,7 @@
  */
 
 import { archivePathOf } from './chat-archive.js';
+import { credentialFreeText, withoutCredentials } from './credential-text.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import type { ChatHistoryStore, ConversationIndex, ConversationMeta, ChatEntry } from './types.js';
@@ -109,7 +110,7 @@ export function deriveTitle(text: string): string {
   // First non-empty line that isn't a standalone bracketed banner line
   // (e.g. "[Current: Sun, Jun 7, 2026, 05:26 PM]" prefixed onto triage/heartbeat
   // turns — these have no closing tag so the [/..] strip above misses them).
-  const firstLine = t.split('\n')
+  const firstLine = withoutCredentials(t).split('\n')
     .map(s => s.trim())
     .find(s => s.length > 0 && !/^\[[^\]]*\]$/.test(s)) ?? '';
   const clean = firstLine.replace(/\s+/g, ' ').trim();
@@ -157,6 +158,9 @@ async function readIndex(agentId: string): Promise<ConversationIndex> {
 async function writeIndex(agentId: string, index: ConversationIndex): Promise<void> {
   // The copy is the Mac's (copiedIndex): a list change made here waits for it.
   if (isHostReplicaProgram()) throw new NeedsLeaderError('conversation_writes_need_mac');
+  // A code or a password never names a chat, whoever wrote the title (credential-text.ts): the
+  // one write of a list, so every title path (derived, model, renamed) goes through it.
+  for (const c of index.conversations ?? []) if (c.title) c.title = credentialFreeText(c.title);
   await writeJsonFile(conversationIndexFile(agentId), index);
   // The conversations copy kind's watch (replication/store-writes.ts): the one write of a list.
   noteStoreWrite('conversations');

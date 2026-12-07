@@ -11,6 +11,7 @@
  * no meta entry reads as `older` (created before meta existed): shown, never
  * counted as open.
  */
+import { withoutCredentials } from '../../../src/core/credential-text';
 import type { SessionThreadMeta, SessionThreadMetaPatch, SessionThreadStatus, SessionThreadAnchor } from '@/types/session';
 import { ROOT_THREAD_KEY, type ThreadNode, type ThreadTree } from '@/utils/thread-tree';
 
@@ -223,7 +224,8 @@ const FALLBACK_TITLE_MAX = 48;
 export const UNTITLED_QUESTION = 'Untitled question';
 
 function firstLine(text: string | undefined): string {
-  const line = (text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+  // A code or a password never names a thread (src/core/credential-text.ts).
+  const line = withoutCredentials(text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
   return line.replace(/^>\s?/, '').replace(/^#{1,6}\s+/, '').replace(/^[-*+]\s+/, '').replace(/[*_`]/g, '').trim();
 }
 

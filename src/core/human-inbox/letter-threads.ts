@@ -19,6 +19,7 @@
  * him: answered, news; settled or archived: dropped). The experiment going off closes the open ones
  * (marked `off`); coming back on opens them again. Leader only: a replica keeps no Threads.
  */
+import { credentialFreeText } from '../credential-text.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import type { Task } from '../types.js';
@@ -54,7 +55,8 @@ export function letterThreadSkip(l: Pick<LetterRecord, 'type' | 'sender' | 'item
   return null;
 }
 
-const clip = (s: string, max: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`; };
+// A code or a password never reaches the thread's outcome line (credential-text.ts).
+const clip = (s: string, max: number) => { const t = credentialFreeText(s).replace(/\s+/g, ' ').trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`; };
 
 /** How the letter ended, as its thread says it; null while it still waits on him. Pure. */
 export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutcome | null {

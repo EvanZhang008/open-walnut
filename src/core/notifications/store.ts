@@ -12,6 +12,7 @@
  * errors) never reach this store — they live only in the frontend toaster.
  */
 
+import { credentialFreeText } from '../credential-text.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
@@ -453,7 +454,19 @@ function generateId(): string {
  * bump) — the re-emit timers upstream (permission re-asks every 60s) rely on this.
  * Returns the stored record (existing or new).
  */
-export async function addNotification(input: NewNotification): Promise<NotificationRecord> {
+/**
+ * A card's words as stored and shown: never a code or a password (credential-text.ts). A routine's
+ * card body is the routine's output itself, kept nowhere else, so it stays whole; its title and
+ * every other card's body (a preview of a letter, a reply, an error) are masked.
+ */
+function withoutCredentialWords(input: NewNotification): NewNotification {
+  const title = credentialFreeText(input.title);
+  const body = input.body === undefined || input.kind === 'cron' ? input.body : credentialFreeText(input.body);
+  return title === input.title && body === input.body ? input : { ...input, title, ...(body !== undefined ? { body } : {}) };
+}
+
+export async function addNotification(given: NewNotification): Promise<NotificationRecord> {
+  const input = withoutCredentialWords(given);
   let inserted = false;
   const out = await withWriteLock(() => withStore((store) => {
     const existing = store.notifications.find(n => n.dedupKey === input.dedupKey);
@@ -527,7 +540,7 @@ export const REFRESHABLE_DETAIL_KEYS = [
  * something that happened once. The permission path stays on addNotification.
  */
 export async function upsertNotification(
-  input: NewNotification,
+  given: NewNotification,
   /**
    * `once`: the item is one event that happened at one time (its dedupKey names that time or
    * that run), never a cause that can stand or come back. A record of it already in the store,
@@ -538,6 +551,7 @@ export async function upsertNotification(
    */
   opts: { once?: boolean } = {},
 ): Promise<{ record: NotificationRecord; outcome: UpsertOutcome }> {
+  const input = withoutCredentialWords(given);
   if (input.kind === 'permission') {
     throw new Error(
       'upsertNotification does not accept kind:"permission" — a permission re-ask is not a '

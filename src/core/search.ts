@@ -1,4 +1,5 @@
 import { log } from '../logging/index.js';
+import { credentialValuesIn, maskValuesIn, withoutCredentials } from './credential-text.js';
 import { count, observe, timed } from './observability/metrics.js';
 import { companionSearchReady } from './search/companion-ready.js';
 import { isFollower } from './server-role.js';
@@ -42,6 +43,15 @@ export interface SearchOptions {
   semanticDeadlineMs?: number;
 }
 
+/** The values of the lines around content[start, end), for maskValuesIn: a label may sit just outside the cut. */
+function valuesAround(content: string, start: number, end: number): string[] {
+  const from = Math.max(0, content.lastIndexOf('\n', start - 1) + 1, start - 400);
+  const nl = content.indexOf('\n', end);
+  const to = Math.min(content.length, nl === -1 ? content.length : nl, end + 400);
+  return credentialValuesIn(content.slice(from, to));
+}
+
+/** A search hit's snippet: the densest window of the query's terms, never a code or a password in it (credential-text.ts). */
 export function extractSnippet(
   content: string,
   query: string,
@@ -76,7 +86,7 @@ export function extractSnippet(
     // No query term is present at all: fall back to the head, at the same width
     // the matched path emits (focus +/- contextChars).
     const budget = contextChars * 2;
-    const plain = content.replace(/\n/g, ' ').trim();
+    const plain = withoutCredentials(content.slice(0, budget * 4)).replace(/\n/g, ' ').trim();
     return plain.length > budget ? plain.slice(0, budget) + '...' : plain;
   }
 
@@ -146,7 +156,7 @@ export function extractSnippet(
   if (trimmedStart > 0) snippet = '...' + snippet;
   if (end < content.length) snippet = snippet + '...';
 
-  return snippet;
+  return maskValuesIn(snippet, valuesAround(content, trimmedStart, end));
 }
 
 /**

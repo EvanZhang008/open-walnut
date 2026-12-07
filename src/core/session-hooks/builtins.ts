@@ -788,10 +788,10 @@ export async function applyTitleDirective(taskId: string, directive: string, exp
     const m = /^(topic|prefix|rewrite)\s*:\s*(.+)$/is.exec(d);
     if (!m) return; // malformed → treat as unchanged (never guess)
     const kind = m[1].toLowerCase() === 'rewrite' ? 'rewrite' : 'topic';
-    const value = m[2].replace(/\s+/g, ' ').trim();
     // A rewrite names what the work turned out to be, so it is not held to the first words;
-    // it is still never an error line or reply prose (title-answer.ts).
-    if (!value || !screenTitle(value)) return;
+    // it is still never an error line or reply prose (title-answer.ts), and its masked words are the ones written.
+    const value = screenTitle(m[2].replace(/\s+/g, ' ').trim());
+    if (!value) return;
 
     const { getTask, updateTask } = await import('../task-manager.js');
     const fresh = await getTask(taskId);

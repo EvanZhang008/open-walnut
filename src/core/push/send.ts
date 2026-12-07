@@ -15,6 +15,7 @@
  * content there. Delivery lives in deliver.ts; this file only shapes.
  */
 
+import { credentialFreeText } from '../credential-text.js'
 import { createHash } from 'node:crypto'
 import type { PushTokenEntry } from '../types.js'
 
@@ -149,7 +150,8 @@ export function apnsPayload(content: PushContent): Record<string, unknown> {
   const data = content.data ?? {}
   return {
     aps: {
-      alert: { title: content.title, body: content.body },
+      // A lock screen shows it to anyone near the phone: never a code or a password (credential-text.ts).
+      alert: { title: credentialFreeText(content.title), body: credentialFreeText(content.body) },
       sound: 'default',
       // Wakes the app on delivery so the inbox list/badge refreshes even when
       // the banner is never tapped.
@@ -184,8 +186,8 @@ const EXPO_BODY_MAX = 200
 export function expoMessages(tokens: string[], content: PushContent): ExpoPushMessage[] {
   return tokens.filter(isExpoPushToken).map((to) => ({
     to,
-    title: content.title,
-    body: content.body.slice(0, EXPO_BODY_MAX),
+    title: credentialFreeText(content.title),
+    body: credentialFreeText(content.body).slice(0, EXPO_BODY_MAX),
     ...(content.data ? { data: content.data } : {}),
     sound: 'default' as const,
     priority: 'high' as const,

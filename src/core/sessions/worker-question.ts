@@ -18,6 +18,7 @@
  * reconnect) answers with the first result instead of asking the leader twice.
  */
 
+import { credentialFreeText } from '../credential-text.js';
 import { log } from '../../logging/index.js';
 import { OWN_WAIT_TURN_END } from '../../lib/turn-end-marker.js';
 
@@ -58,7 +59,8 @@ export function formatWorkerQuestion(input: AskUserQuestionInput | undefined): {
   });
   const first = questions[0];
   return {
-    title: `Question: ${clean(first.header) ? `${clean(first.header)}: ` : ''}${clean(first.question)}`,
+    // A code or a password never names the request (credential-text.ts).
+    title: credentialFreeText(`Question: ${clean(first.header) ? `${clean(first.header)}: ` : ''}${clean(first.question)}`),
     text: [
       'I was about to ask the user this; in our team my questions come to you.',
       ...blocks,

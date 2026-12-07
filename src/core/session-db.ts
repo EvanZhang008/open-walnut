@@ -15,6 +15,7 @@
  */
 
 import Database, { type Database as DatabaseType } from '../lib/sqlite.js';
+import { credentialFreeText } from './credential-text.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
@@ -1488,6 +1489,9 @@ export function putSessionRow(
   opts: { from?: string; insert?: boolean; stored?: StoredPromptState } = {},
 ): void {
   const t0 = performance.now();
+  // A code or a password never names a session, whoever wrote the title (credential-text.ts). The
+  // record itself takes the masked title, so what the writer returns and broadcasts agrees with the row.
+  if (session.title) session.title = credentialFreeText(session.title);
   const sid = session.claudeSessionId;
   const source = opts.from ?? sid;
   // `stored`: the writer's own read of this row in this transaction (decodeSessionRow's `out`).

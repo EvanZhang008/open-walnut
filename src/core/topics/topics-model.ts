@@ -8,6 +8,7 @@
  *
  * This file is pure: the types, the ids, the @mention parser and the summary the list shows.
  */
+import { credentialFreeText } from '../credential-text.js';
 import { randomBytes } from 'node:crypto';
 import { parseMentions as parseMentionsOf } from './topic-mentions.js';
 
@@ -252,7 +253,7 @@ export function summarize(topic: Topic, userName?: string): TopicSummary {
     ...(host ? { host: host.id } : {}),
     ...(last ? {
       last: {
-        author: authorName(topic, last.author, userName), text: last.text.slice(0, 200), at: last.at,
+        author: authorName(topic, last.author, userName), text: credentialFreeText(last.text.slice(0, 400)).slice(0, 200), at: last.at,
         ...(messageWords(topic, last) === 'outside' ? { outside: true as const } : {}),
       },
     } : {}),
