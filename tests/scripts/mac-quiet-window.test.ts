@@ -69,7 +69,7 @@ describe('judgeMacGate: a hold file that is a quiet window', () => {
     ['a hold the person wrote by hand', 'Evan: hold the Mac', { quietBy: TASK }, /hold exists: Evan: hold the Mac$/],
     ['a window edited: a bad date', WINDOW.replace('2026-12-07', '2026-13-07'), { quietBy: TASK }, /starts like a quiet window but cannot be read/],
     ['a window edited: no "opened by"', 'walnut-cloud quiet window until 2026-12-07 20:00Z: leader rehearsal', { quietBy: TASK }, /cannot be read/],
-    ['a window edited: trailing junk', `${WINDOW}\nand also this`, { quietBy: TASK }, /cannot be read/],
+    ['a window with a line added after it (gate.sh prints the first line only; holdlines counts them)', `${WINDOW}\nEvan: and also keep off`, { quietBy: TASK }, /the hold file has 2 lines/],
     ['a window edited: an id under 8 characters', WINDOW.replace(/0a1b2c3d:/, '0a1b2c:'), { quietBy: TASK }, /cannot be read/],
     ['a valid window when the plan names no task (an old plan)', WINDOW, {}, /names no task of its own/],
     ['a valid window when the task id is not an id', WINDOW, { quietBy: 'rehearsal' }, /names no task of its own/],
@@ -83,6 +83,25 @@ describe('judgeMacGate: a hold file that is a quiet window', () => {
   })
   it('an unreadable clock is never inside a window', () => {
     expect(judge(WINDOW, { quietBy: TASK, nowMs: NaN }).refuse.join(' ')).toMatch(/gate's clock: unreadable/)
+  })
+  // Review 2026-12-07: Number('') is 0, so an empty or missing now_ms read as a clock at 1970 and an expired window as open.
+  it.each([
+    ['empty', (t: string) => t.replace(/@@ now_ms\n\d+/, '@@ now_ms\n')],
+    ['missing', (t: string) => t.replace(/@@ now_ms\n\d+\n?/, '')],
+    ['not a number', (t: string) => t.replace(/@@ now_ms\n\d+/, '@@ now_ms\nCan\'t locate Time/HiRes.pm')],
+  ])('a now_ms that is %s refuses the gate and never makes a window open', (_n, edit) => {
+    const v = judgeMacGate(parseGate(edit(gateText({ hold: WINDOW, nowMs: AT_END + 2 * 86_400_000 }))), { quietBy: TASK })
+    expect(v.verdict).toBe('refuse')
+    expect(v.refuse.join(' ')).toMatch(/clock \(now_ms\) could not be read/)
+    expect(v.notes.join(' ')).not.toMatch(/own quiet window/)
+  })
+  it('a hold whose line count the gate did not print (an older gate.sh) is not taken as a window', () => {
+    const v = judgeMacGate(parseGate(gateText({ hold: WINDOW, holdLines: null, nowMs: IN })), { quietBy: TASK })
+    expect(v.refuse.join(' ')).toMatch(/did not count the hold file's lines/)
+  })
+  it('gate.sh prints the hold file\'s line count beside its first line', () => {
+    const gate = fs.readFileSync(path.join(REPO, 'scripts/leader-switch/real/mac/gate.sh'), 'utf8')
+    expect(gate).toMatch(/^sec holdlines; if \[ -e "\$HOME\/\.config\/walnut\/hold" \]; then awk 'END \{ print NR \}' "\$HOME\/\.config\/walnut\/hold"; fi$/m)
   })
 })
 

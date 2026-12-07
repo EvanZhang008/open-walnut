@@ -7,7 +7,10 @@ export const GIB = 1024 ** 3
 
 export interface GateSpec {
   os?: string; arch?: string; ncpu?: number; load?: number; freePages?: number; pressure?: number; idle?: number; diskKb?: number
-  hold?: string | null; night?: boolean; hour?: number; clt?: boolean; tools?: Record<string, boolean>; hostkey?: number; agentKeys?: number
+  hold?: string | null
+  /** The hold file's line count (gate.sh `holdlines`): default the hold text's own; null leaves the section out (an older gate). */
+  holdLines?: number | null
+  night?: boolean; hour?: number; clt?: boolean; tools?: Record<string, boolean>; hostkey?: number; agentKeys?: number
   home?: string; uid?: number; rootExists?: boolean; listeners?: string; ps?: string; comm?: string; launchctl?: string; launchagents?: string
   pwlease?: string; simlock?: string; paths?: string
   /** The reach part: `rc <exit>` then ssh's last line; null leaves the part out (a gate from before it). */
@@ -42,7 +45,8 @@ export function gateText(g: GateSpec = {}): string {
     '@@ pressure', String(g.pressure ?? 1),
     '@@ cpu', `CPU usage: 4.10% user, 3.20% sys, ${(g.idle ?? 92.7).toFixed(2)}% idle`,
     '@@ df', `Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 971350180 400000000 ${g.diskKb ?? 300000000} 58% /System/Volumes/Data`,
-    '@@ hold', g.hold === undefined || g.hold === null ? 'no' : `yes\n${g.hold}`,
+    '@@ hold', g.hold === undefined || g.hold === null ? 'no' : `yes\n${g.hold.split('\n')[0]}`,
+    ...(g.hold === undefined || g.hold === null || g.holdLines === null ? [] : ['@@ holdlines', String(g.holdLines ?? g.hold.split('\n').length)]),
     '@@ night', g.night ? 'yes' : 'no',
     '@@ hour', String(g.hour ?? 14),
     '@@ clt', g.clt === false ? 'none' : '/Library/Developer/CommandLineTools',

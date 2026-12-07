@@ -60,6 +60,9 @@ describe('the rehearsal\'s task id (the quiet window\'s opener)', () => {
       expect(r.status).toBe(2)
       expect(r.stderr).toMatch(/no task id: pass --task/)
       expect(run({ ...env, WALNUT_TASK_DIR: '/x/tasks/not-a-task' }).stderr).toMatch(/no task id/)
+      // A --task with no id after it (the last argument, or another flag next) is refused, never read as the folder's id.
+      const bare = (...extra: string[]) => spawnSync(process.execPath, [path.join(MAC, 'make-mac-stage.ts'), sd, '--gate', '/nope/gate.txt', '--cd', 'clouddev', '--evidence', path.join(sd, 'ev'), '--freeze-repo', '/Users/sam/src/walnut', ...extra], { encoding: 'utf8', env: { ...env, WALNUT_TASK_DIR: '/x/tasks/0a1b2c3d-1111-2222-3333-444455556666' } })
+      for (const r2 of [bare('--task'), bare('--task', '--no-node-modules')]) { expect(r2.status).toBe(2); expect(r2.stderr).toMatch(/--task names no task id/) }
       expect(fs.readdirSync(sd)).toEqual([])
     } finally { fs.rmSync(sd, { recursive: true, force: true }) }
   })

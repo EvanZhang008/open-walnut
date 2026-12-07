@@ -26,6 +26,7 @@ sec pressure; sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 
 sec cpu; top -l 2 -s 1 -n 0 2>/dev/null | grep 'CPU usage' | tail -1
 sec df; df -Pk /private/tmp
 sec hold; if [ -e "$HOME/.config/walnut/hold" ]; then echo yes; head -1 "$HOME/.config/walnut/hold"; else echo no; fi
+sec holdlines; if [ -e "$HOME/.config/walnut/hold" ]; then awk 'END { print NR }' "$HOME/.config/walnut/hold"; fi
 sec night; if [ -e "$HOME/.config/walnut/night-quiet" ]; then echo yes; else echo no; fi
 sec hour; date +%H
 sec clt; xcode-select -p 2>/dev/null || echo none

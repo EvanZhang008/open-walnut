@@ -26,6 +26,7 @@ const sd = path.resolve(args.find((a) => !a.startsWith('--') && a !== flag('--ga
 if (!flag('--gate') || !flag('--cd') || !flag('--evidence') || !flag('--freeze-repo') || !fs.existsSync(sd)) { console.error('usage: make-mac-stage.ts <the shared folder (0700), the stage is made in it as mac-<run>> --gate <file> --cd <alias> --evidence <dir> --freeze-repo <the Mac\'s production checkout> [--task <id>] [--ports lo-hi] [--no-node-modules]'); process.exit(2) }
 if ((fs.statSync(sd).mode & 0o077) !== 0) { console.error(`${sd} is open to other users: the shared folder must be 0700 (it holds the run token)`); process.exit(2) }
 // The rehearsal's own task id: the gate takes a quiet window that task opened as the run's own (mac-judge.ts); never a default made up here.
+if (args.includes('--task') && (!flag('--task') || flag('--task')!.startsWith('--'))) { console.error('--task names no task id (it must be followed by one)'); process.exit(2) }
 const task = taskIdFor(flag('--task'), process.env.WALNUT_TASK_DIR)
 if (!task) { console.error('no task id: pass --task <the rehearsal\'s task id> (or run where $WALNUT_TASK_DIR is the task\'s folder named by its id)'); process.exit(2) }
 const inRepo = evidenceInRepo(path.resolve(flag('--evidence')!))
