@@ -36,5 +36,5 @@ export function releaseRunsInFlight(gh) {
 /** `releaseInFlight` asked of GitHub for this workflow run; null outside one (a person trying it). */
 export function releaseInFlightNow(gh, shape, selfRunId = process.env.GITHUB_RUN_ID) {
   if (!selfRunId) return null
-  return releaseInFlight(releaseRunsInFlight(gh), (id) => allJobs((n) => gh(jobsPage(id, n))), selfRunId, shape)
+  return releaseInFlight(releaseRunsInFlight(gh), (id) => allJobs((n, size) => gh(jobsPage(id, n, undefined, size))), selfRunId, shape)
 }

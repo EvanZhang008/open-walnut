@@ -7,11 +7,14 @@
  * 47116849441: "running a leg of CI run 47072312819 again failed: gh: Server Error (HTTP 502)").
  * A page of 50 took 8 s, a page of 30 took 6 s. The class: a jobs page bigger than 30, or a script
  * that builds its own jobs URL (ci-red-range.mjs had its own, at 100 a page).
+ * 2026-12-07: CI run 47784752749 (101 jobs) answered 502 at 30 a page every time and at 10 at once,
+ * and the Release check's nightly pick failed on it (run 47874158997): a page GitHub cannot build
+ * is read again smaller, and every reader passes the size on.
  */
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { JOBS_PER_PAGE, MAX_PAGES, allJobs, jobsPage } from '../../scripts/lib/run-jobs.mjs'
+import { JOBS_PER_PAGE, MAX_PAGES, PAGE_SIZES, allJobs, jobsPage, resetPageSize } from '../../scripts/lib/run-jobs.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const HELPER = 'scripts/lib/run-jobs.mjs'
@@ -35,6 +38,8 @@ export function jobsUrls(src: string): number[] {
 }
 
 describe('a run\'s jobs are read 30 a page, through the one helper', () => {
+  beforeEach(() => resetPageSize())
+
   it('a page holds at most 30 jobs, and the bound still reads about 1000', () => {
     expect(JOBS_PER_PAGE).toBeLessThanOrEqual(30)
     expect(JOBS_PER_PAGE * MAX_PAGES).toBeGreaterThanOrEqual(1000)
@@ -64,5 +69,52 @@ describe('a run\'s jobs are read 30 a page, through the one helper', () => {
       .flatMap((f) => jobsUrls(fs.readFileSync(path.join(ROOT, f), 'utf8')).map((n) => `${f}:${n}`))
     expect(offenders, `read a run's jobs with allJobs and jobsPage (${HELPER})`).toEqual([])
     expect(jobsUrls(fs.readFileSync(path.join(ROOT, HELPER), 'utf8')).length).toBe(1)
+  })
+
+  const BAD_GATEWAY = Object.assign(new Error('Command failed: gh api repos/o/r/actions/runs/47784752749/jobs?per_page=30&page=1'), { stderr: 'gh: Server Error (HTTP 502)\n' })
+  /** 101 jobs that GitHub answers only `fits` or fewer a page; every call recorded as [page, size]. */
+  const slowRun = (fits: number, err: Error = BAD_GATEWAY) => {
+    const jobs = Array.from({ length: 101 }, (_, i) => ({ name: `job ${i}` }))
+    const calls: Array<[number, number]> = []
+    const page = (n: number, size: number) => {
+      calls.push([n, size])
+      if (size > fits) throw err
+      return { total_count: 101, jobs: jobs.slice((n - 1) * size, n * size) }
+    }
+    return { page, calls }
+  }
+
+  it('a run whose page of 30 GitHub cannot build is read whole again at a smaller size', () => {
+    const { page, calls } = slowRun(10)
+    const got = allJobs(page)
+    expect(got.map((j: { name: string }) => j.name)).toEqual(Array.from({ length: 101 }, (_, i) => `job ${i}`))
+    expect(calls.slice(0, 2)).toEqual([[1, 30], [1, 15]])
+    expect(calls.slice(2).every(([, size]) => size === 10)).toBe(true)
+    expect(calls.slice(2).map(([n]) => n)).toEqual(Array.from({ length: 11 }, (_, i) => i + 1))
+  })
+
+  it('the next list starts at the size that worked, not at 30 again', () => {
+    allJobs(slowRun(10).page)
+    const next = slowRun(10)
+    expect(allJobs(next.page)).toHaveLength(101)
+    expect(next.calls.every(([, size]) => size === 10)).toBe(true)
+  })
+
+  it('a failure that is not GitHub building the page is thrown at once, and so is the smallest size\'s', () => {
+    const denied = Object.assign(new Error('Command failed'), { stderr: 'gh: Not Found (HTTP 404)\n' })
+    const notFound = slowRun(0, denied)
+    expect(() => allJobs(notFound.page)).toThrow('Command failed')
+    expect(notFound.calls).toEqual([[1, 30]])
+    const never = slowRun(0)
+    expect(() => allJobs(never.page)).toThrow(BAD_GATEWAY)
+    expect(never.calls.map(([, size]) => size)).toEqual(PAGE_SIZES)
+  })
+
+  it('every reader hands allJobs\'s size to jobsPage', () => {
+    const calls = scriptFiles('scripts').filter((f) => f !== HELPER).flatMap((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n')
+      .map((line, i) => ({ line, at: `${f}:${i + 1}` })).filter(({ line }) => /\ballJobs\(/.test(line) && !/^\s*(\*|\/\/|import )/.test(line)))
+    expect(calls.length).toBeGreaterThanOrEqual(5)
+    const sized = /allJobs\(\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*=>.*jobsPage\([^)]*,\s*\2\s*\)/
+    expect(calls.filter(({ line }) => !sized.test(line)).map(({ at, line }) => `${at}: ${line.trim()}`)).toEqual([])
   })
 })

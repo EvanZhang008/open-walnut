@@ -137,7 +137,7 @@ export function gh(endpoint) {
   }
 }
 
-const jobsOf = (runId) => allJobs((n) => gh(jobsPage(runId, n)))
+const jobsOf = (runId) => allJobs((n, size) => gh(jobsPage(runId, n, undefined, size)))
 
 /**
  * One verdict from CI's and the binary matrix's: green only when both are, and

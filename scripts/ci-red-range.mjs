@@ -63,7 +63,7 @@ function mainRuns(repo) {
 const jobsCache = new Map()
 function jobsOf(repo, runId) {
   if (!jobsCache.has(runId)) {
-    jobsCache.set(runId, allJobs((page) => gh(jobsPage(runId, page, repo))))
+    jobsCache.set(runId, allJobs((page, size) => gh(jobsPage(runId, page, repo, size))))
   }
   return jobsCache.get(runId)
 }

@@ -298,7 +298,7 @@ function retry(run, plan, dryRun) {
 function retryPlan(run) {
   if (!run || run.conclusion === 'success') return null
   const patterns = requiredLegPatterns(fs.readFileSync(path.join(ROOT, '.github/workflows', CI_WORKFLOW), 'utf8'))
-  return planRetry(allJobs((n) => gh([jobsPage(run.id, n)])), patterns, run.run_attempt ?? 1)
+  return planRetry(allJobs((n, size) => gh([jobsPage(run.id, n, undefined, size)])), patterns, run.run_attempt ?? 1)
 }
 
 /**

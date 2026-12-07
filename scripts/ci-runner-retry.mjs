@@ -172,7 +172,7 @@ function main() {
   if (!file) { console.log(`Nothing to run again: ${workflow} is not a workflow this runs again.`); return }
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const patterns = requiredLegPatterns(fs.readFileSync(path.join(root, '.github/workflows', file), 'utf8'))
-  const jobs = allJobs((n) => JSON.parse(gh(['api', jobsPage(runId, n)])))
+  const jobs = allJobs((n, size) => JSON.parse(gh(['api', jobsPage(runId, n, undefined, size)])))
   const plan = planRetry(jobs, patterns, attempt)
   if (plan.action === 'none') { console.log(`Nothing to run again: ${plan.why}.`); return }
   startRetry(gh, runId, plan)
