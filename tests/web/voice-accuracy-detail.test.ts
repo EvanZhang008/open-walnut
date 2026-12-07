@@ -318,7 +318,8 @@ describe('Voice Accuracy: the matrix', () => {
       document.dispatchEvent(Object.assign(new win.Event('keydown', { bubbles: true, cancelable: true }), { key: 'Escape' }))
     })
     await vi.waitFor(() => expect(dialog()).toBeNull())
-    expect(focus).toHaveBeenCalled()
+    // The row takes the focus in the next frame (VoiceAccuracyTakes `close`), once it is on the page again.
+    await vi.waitFor(() => expect(focus).toHaveBeenCalled())
   })
 
   it('shows a Retry that could not start on that recording\'s row', async () => {
