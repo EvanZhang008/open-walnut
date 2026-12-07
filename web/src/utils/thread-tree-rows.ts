@@ -292,7 +292,7 @@ function pushPinRow(c: Ctx, pin: SessionPinnedMessage, threadKey: string, depth:
   const title = clipPinText(full);
   const pass = c.keepPins === undefined || c.keepPins.has(pinKeyOf(pin));
   c.rows.push({
-    id: `p:${pinKeyOf(pin)}`, kind: 'pin', key: threadKey, depth, parentRowId, hue, title, tooltip: full,
+    id: `p:${pinKeyOf(pin)}`, kind: 'pin', key: threadKey, depth, parentRowId, hue, title, tooltip: withoutCredentials(full),
     titleMatches: c.q ? matchRanges(title, c.q) : undefined,
     hasChildren: false, expanded: false, disclosureDisabled: true, matched: pass, ancestorOnly: false,
     current: false, openBelow: 0, pinKey: pinKeyOf(pin),

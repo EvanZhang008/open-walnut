@@ -482,7 +482,7 @@ export async function parseQuickTask(
 
     // The person's own words stand unless the model's cleanup is still a title of them.
     const parsedTitle = typeof parsed.title === 'string' ? screenTitle(parsed.title.trim(), { words: trimmed }) ?? '' : '';
-    const output: QuickTaskParse = { title: parsedTitle || trimmed.slice(0, 200) };
+    const output: QuickTaskParse = { title: parsedTitle || credentialFreeText(trimmed).slice(0, 200) };
 
     // Weekday backstop: if the note names exactly one weekday, model dates on a
     // different weekday get snapped to it (closest occurrence, never past).
@@ -549,7 +549,7 @@ export async function parseQuickTask(
       errorKind: err instanceof Error ? err.name : typeof err,
     });
     // A dead LLM doesn't waste a live Jev answer (jevClassify never throws).
-    const parse: QuickTaskParse = { title: trimmed };
+    const parse: QuickTaskParse = { title: credentialFreeText(trimmed) };
     const jevFields = jevPromise ? await jevPromise : undefined;
     if (jevFields) applyJevFields(parse, jevFields);
     // The catch covers the timeout too: the abort surfaces as a thrown AbortError.

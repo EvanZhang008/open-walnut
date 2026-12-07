@@ -67,7 +67,9 @@ const STRONG_GLUED_RE = new RegExp(`((?:${LATIN(SECRET_WORDS_LATIN)}|${SECRET_WO
 /** A run of printable ASCII: the unit a value is judged in (Chinese words around a code are left out of it). */
 const ASCII_RUN_RE = /[\x21-\x7e]+/g
 const SHORT_RE = new RegExp(`(${LATIN(SHORT_WORDS)}${HARD_GLUE})(${RUN})`, 'giu')
-const CODE_RE = new RegExp(`((?:${LATIN(CODE_WORDS)}|\\u7801)${GLUE})(${RUN})`, 'giu')
+/** `error code 10054`, `exit code 12345`, `status code 4040`: a code a program returns, no secret. */
+const NOT_SECRET_CODE = '(?<!(?:error|exit|status|return|response|http|reason|zip|postal|country|area)\\s)'
+const CODE_RE = new RegExp(`((?:${NOT_SECRET_CODE}${LATIN(CODE_WORDS)}|\\u7801)${GLUE})(${RUN})`, 'giu')
 const TOKEN_RE = new RegExp(`((?:${LATIN(['token', 'access\\s+token', 'auth\\s+token', 'refresh\\s+token'])}|\\u4ee4\\u724c)${GLUE})(${RUN})`, 'giu')
 
 /** A code: 4 to 12 digits with an optional short letter prefix (`G-482913`), or 6 to 10 capitals and digits mixed (`A7K9Q2`). */
@@ -256,6 +258,8 @@ function namedValue(v: string): boolean {
 function secretValue(v: string): boolean {
   if (v.includes('/') || (/^[a-z][a-z0-9+.-]*:/i.test(v) && v.includes('//'))) return false
   if (/^\d{1,3}$/.test(v)) return false
+  // A year (`secret santa 2024`, `pass: 2024 results`).
+  if (/^(?:19|20)\d{2}$/.test(v)) return false
   // A file name or a dotted version (`notes.md`, `v2.3.1`).
   if (/^[\w-]+(?:\.[\w-]+)+$/.test(v) && !/\d{4,}/.test(v)) return false
   if (/\d{4,}/.test(v) || charClasses(v) >= 3) return true

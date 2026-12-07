@@ -93,11 +93,17 @@ const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
   ['web/src/hooks/useChat.ts', /body: withoutCredentials\(firstQ\)/],
   ['web/src/popout/PopoutExtTasks.tsx', /const echoed = withoutCredentials\(message\)/],
   // Excerpts of the user's words an agent reads back (owed asks, handed asks, a thread's last word) and status words its followers hear.
-  ['src/core/sessions/user-asks-model.ts', /flat\(withoutCredentials\(a\.text\)\)/],
+  ['src/core/sessions/user-asks-model.ts', /const cleaned = withoutCredentials\(a\.text\)/],
   ['src/core/handed-asks.ts', /withoutCredentials\(r\.askText \|\| r\.preview\)/],
   ['src/core/org/thread-return.ts', /withoutCredentials\(his\.text\)/],
   ['src/core/sessions/status-push.ts', /withoutCredentials\(s \?\? ''\)/],
   ['src/core/task-deliverable.ts', /const flat = withoutCredentials\(text\)/],
+  // The auto-title funnel: every channel (side question, backend, CLI titler) reads the cleaned copy.
+  ['src/core/session-hooks/builtins.ts', /message = withoutCredentials\(ownWordsOf\(message\)\)/],
+  // The quick-add parse's fallbacks: a rejected model title, a timeout or a parse error.
+  ['src/core/quick-task-parse.ts', /parsedTitle \|\| credentialFreeText\(trimmed\)/],
+  ['src/core/quick-task-parse.ts', /\{ title: credentialFreeText\(trimmed\) \}/],
+  ['web/src/utils/thread-tree-rows.ts', /tooltip: withoutCredentials\(full\)/],
 ]
 
 /**
@@ -315,5 +321,17 @@ describe('a synthetic credential message through the stores', () => {
     const { addNotification } = await import('../../src/core/notifications/store.js')
     const card = await addNotification({ kind: 'hook', severity: 'info', title: CODE, body: MESSAGE, dedupKey: 'credential-guard-1' } as never)
     expect(leaks([card.title, card.body])).toEqual([])
+  })
+})
+
+describe('a readback of the user\'s words to an agent', () => {
+  it('hides the value and says where the original is', async () => {
+    const { owedStopReason } = await import('../../src/core/sessions/user-asks-model.js')
+    const at = new Date().toISOString()
+    const out = owedStopReason([{ id: 'ua-1', at, text: `log in with password: ${PASSWORD} please`, via: 'chat' } as never], Date.now())
+    expect(out).not.toContain(PASSWORD)
+    expect(out).toContain('the original is in task_history')
+    const plain = owedStopReason([{ id: 'ua-2', at, text: 'fix the build please', via: 'chat' } as never], Date.now())
+    expect(plain).not.toContain('task_history')
   })
 })

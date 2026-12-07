@@ -185,10 +185,13 @@ export function ago(iso: string, nowMs: number): string {
 }
 
 function preview(a: UserAsk, max = PREVIEW_CHARS): string {
-  const words = flat(withoutCredentials(a.text));
+  const cleaned = withoutCredentials(a.text);
+  // Say a value was hidden, so an agent that lost it in a compaction knows where to read it again.
+  const hid = cleaned !== a.text ? ' (a code or password hidden here; the original is in task_history)' : '';
+  const words = flat(cleaned);
   const pics = a.images?.length ? ` [${a.images.length} picture${a.images.length > 1 ? 's' : ''}]` : '';
   const cut = words.length > max ? `${words.slice(0, max)}...` : words;
-  return `${cut || '(a picture only)'}${pics}`;
+  return `${cut || '(a picture only)'}${hid}${pics}`;
 }
 
 /** The asks the status question lists: the newest open ones. */

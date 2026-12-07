@@ -5,7 +5,7 @@
  * They can be overridden or disabled via config.
  */
 
-import { maskCredentials } from '../credential-text.js';
+import { maskCredentials, withoutCredentials } from '../credential-text.js';
 import fs from 'node:fs';
 import { isSupersededSession } from '../sessions/engine-switch-marker.js';
 import path from 'node:path';
@@ -1693,7 +1693,8 @@ async function askAndApplyTitle(
   // Every trigger funnels here: the title is read off the person's words, never
   // off what Walnut put around them (an Ask agent's profile, a recap, hints).
   const { ownWordsOf } = await import('../sessions/own-words.js');
-  message = ownWordsOf(message);
+  // Nor off a code or a password in them: every channel below (the CLI titler too) reads this copy (credential-text.ts).
+  message = withoutCredentials(ownWordsOf(message));
   if (!message) return false;
   if (autoTitleInFlight.has(sessionId)) return false;
   if (autoTitleAttemptCount(sessionId) >= maxAttempts) return false;
