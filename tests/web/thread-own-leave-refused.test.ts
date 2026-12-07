@@ -1,0 +1,60 @@
+/**
+ * Only an accepted write makes a card's leave his (web/src/components/org/useLeaveCard.ts patchCard,
+ * leave-motion-parts.ts noteOwnLeave / noteOwnEntryAcks). 2026-12-07, a production log: his three
+ * presses on a box's Acknowledge were refused; the node moved the card a few seconds later and its
+ * leave was logged and drawn as his own (`kind: "his"`), because each press was noted as his before
+ * its write and never taken back. A refused press now takes its note back; an accepted one keeps it;
+ * a newer press of his on the same card is never undone by an older refusal.
+ */
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+import { patchCard } from '../../web/src/components/org/useLeaveCard'
+import { entryLeftByHimAt, leftByHimAt, noteOwnLeave } from '../../web/src/components/org/leave-motion-parts'
+import type { OrgThreadsState } from '../../web/src/components/org/useOrgThreads'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const at = (min: number) => new Date(Date.UTC(2026, 11, 7, 9, min)).toISOString()
+const row = (id: string): OrgThread => ({
+  id, title: 'The pea sticks', titled: true, state: 'answered', createdAt: at(0), updatedAt: at(9), reply: 'The sticks are cut.', replyAt: at(9),
+  messages: [{ id: `tm-${id.slice(3)}01`, at: at(2), text: 'Are the peas up?', via: 'chat', answer: { text: 'Yes, an inch tall.', at: at(4) } }],
+} as unknown as OrgThread)
+
+function stateOf(t: OrgThread, ok: boolean): OrgThreadsState {
+  return { threads: [t], error: null, update: async () => ok, split: async () => true, heard: () => {} }
+}
+
+describe('a press noted as his is taken back when its write is refused', () => {
+  it('a box\'s Acknowledge refused: the box is not his any more', async () => {
+    const t = row('th-00000000aa01')
+    expect(await patchCard(stateOf(t, false), t.id, { ack_answers: [{ id: 'description', at: at(9) }] }, true)).toBe(false)
+    expect(entryLeftByHimAt(t.id, 'description')).toBeNull()
+  })
+
+  it('a box\'s Acknowledge accepted: it stays his', async () => {
+    const t = row('th-00000000aa02')
+    expect(await patchCard(stateOf(t, true), t.id, { ack_answers: [{ id: 'description', at: at(9) }] }, true)).toBe(true)
+    expect(entryLeftByHimAt(t.id, 'description')).not.toBeNull()
+  })
+
+  it('the card\'s Acknowledge refused: its leave is not his', async () => {
+    const t = row('th-00000000aa03')
+    expect(await patchCard(stateOf(t, false), t.id, { close: 'acked' }, true)).toBe(false)
+    expect(leftByHimAt([t.id])).toBeNull()
+  })
+
+  it('a newer press of his on the card is never undone by an older refusal', async () => {
+    const t = row('th-00000000aa04')
+    let refuse: (ok: boolean) => void = () => {}
+    const state: OrgThreadsState = { ...stateOf(t, false), update: () => new Promise<boolean>((r) => { refuse = r }) }
+    const first = patchCard(state, t.id, { close: 'acked' }, true)
+    // His second press, while the first is out (a stamp of its own).
+    await new Promise((r) => setTimeout(r, 5))
+    noteOwnLeave(t.id, true)
+    const second = leftByHimAt([t.id])
+    refuse(false)
+    await first
+    expect(leftByHimAt([t.id])).toBe(second)
+  })
+})

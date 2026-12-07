@@ -55,7 +55,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
   return {
     words: async (how, words, send) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
-      noteOwnLeave(threadId, motion);
+      const undo = noteOwnLeave(threadId, motion);
       noteAcked(threadId, null, motion);
       const settle = on ? state.leave!(threadId, how, words, card) : null;
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
@@ -63,23 +63,14 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       const r = await send().catch((): WordsSent => false);
       const ok = typeof r === 'boolean' ? r : r.ok;
       const saved = typeof r === 'boolean' ? undefined : r.saved;
+      // Not sent: no leave of the card is his (noteOwnLeave).
+      if (!ok) undo();
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
       // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);
       return ok;
     },
-    patch: (patch) => {
-      const row = state.threads?.find((t) => t.id === threadId);
-      const how = patchLeaves(patch, row, state.threads ?? undefined);
-      if (how) {
-        noteOwnLeave(threadId, motion);
-        // His Acknowledge: its grey box says so, with the card's title (ack-box.ts); a drop or a snooze does not.
-        noteAcked(threadId, how === 'ack' && patch.close !== 'dropped' ? row?.title ?? '' : null, motion);
-      }
-      // One answer read alone, the card staying: that answer leaves the card with the close motion.
-      else if (patch.ack_answers) noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
-      return state.update(threadId, patch, card);
-    },
+    patch: (patch) => patchCard(state, threadId, patch, motion, card),
     boxWords: async (box, words, send) => {
       // A refusal that says why goes on to the box's "Not sent" line (thread-follow-up-send.ts FollowUpRefused).
       const ok = await send().catch((e: unknown) => { if (e instanceof FollowUpRefused) throw e; return false; });
@@ -104,6 +95,28 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
     },
     failure: on ? failure : null,
   };
+}
+
+/**
+ * His press on a card's own control (Acknowledge, Snooze, a box's Acknowledge): noted as his own leave
+ * for the close motion, then written. A write the server refuses takes the note back: only an accepted
+ * write makes a leave his (leave-motion-parts.ts noteOwnLeave). The hook's `patch`.
+ */
+export async function patchCard(state: OrgThreadsState, threadId: string, patch: OrgThreadPatch, motion: boolean, card?: string): Promise<boolean> {
+  const row = state.threads?.find((t) => t.id === threadId);
+  const how = patchLeaves(patch, row, state.threads ?? undefined);
+  let undo: () => void = () => {};
+  if (how) {
+    undo = noteOwnLeave(threadId, motion);
+    // His Acknowledge: its grey box says so, with the card's title (ack-box.ts); a drop or a snooze does not.
+    noteAcked(threadId, how === 'ack' && patch.close !== 'dropped' ? row?.title ?? '' : null, motion);
+  }
+  // One answer read alone, the card staying: that answer leaves the card with the close motion.
+  else if (patch.ack_answers) undo = noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
+  const ok = await state.update(threadId, patch, card);
+  // Refused: whatever leaves next is not his (the node's move a moment later is the node's).
+  if (!ok) undo();
+  return ok;
 }
 
 const NOOP_SUBSCRIBE = (): (() => void) => () => {};

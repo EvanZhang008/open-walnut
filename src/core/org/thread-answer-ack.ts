@@ -154,9 +154,22 @@ function previousEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[]
  * "description", with the time drawn): named beside answers of his (his Acknowledge of the card,
  * "Acknowledge all"), they are read by that Acknowledge only: `last` when every entry left is one of
  * them as he saw it and the card owes him no answer (owesHim; else `owed`). Named alone (a boxed card's box,
- * threads_card_boxes), each is read on its own (nodeEntriesOn, `entriesRead`). Pure.
+ * threads_card_boxes), each is read on its own (nodeEntriesOn, `entriesRead`).
+ *
+ * One box's own press (one entry named) is about that box only: when what he saw there was filed anew
+ * since (`thread_changed`), the press is taken and reads nothing, so what replaced it stays unread as
+ * its own box and the card stays (2026-12-07: three presses on an update box were refused as changed,
+ * none counted and nothing told him why). The guard holds for a press that names several entries (the
+ * card's "Acknowledge all"): a stale one is skipped, and with nothing left to read it is refused, so
+ * no press reads words he never saw. Pure.
  */
 export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string> = NONE): AnswersAck<M> {
+  const acked = answersRead(t, seen, at, shared);
+  if (acked.ok || acked.code !== 'thread_changed' || seen.length !== 1) return acked;
+  return { ok: true, messages: t.messages, answers: [], last: false, skipped: [{ id: seen[0]!.id, code: 'thread_changed' }] };
+}
+
+function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string>): AnswersAck<M> {
   let cur = t;
   const answers: Array<{ text: string; at: string }> = [];
   const skipped: Array<{ id: string; code: AckRefusal }> = [];

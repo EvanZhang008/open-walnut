@@ -259,7 +259,10 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(code.match(/noteOwnLeave\(/g)?.length).toBe(4)
     // The card's row and the node's rows go with the patch: answers read leave only when they take the
     // card from where it is drawn (thread-left.ts patchLeaves, answersTakeCard).
-    expect(code).toMatch(/const row = state\.threads\?\.find\(\(t\) => t\.id === threadId\);\s*const how = patchLeaves\(patch, row, state\.threads \?\? undefined\);\s*if \(how\) \{\s*noteOwnLeave\(threadId, motion\);/)
+    expect(code).toMatch(/const row = state\.threads\?\.find\(\(t\) => t\.id === threadId\);\s*const how = patchLeaves\(patch, row, state\.threads \?\? undefined\);\s*let undo: \(\) => void = \(\) => \{\};\s*if \(how\) \{\s*undo = noteOwnLeave\(threadId, motion\);/)
+    // Each own note returns its undo, which a write the server refuses calls (patchCard, words).
+    expect(code).toMatch(/const undo = noteOwnLeave\(threadId, motion\);/)
+    expect(code).toMatch(/if \(!ok\) undo\(\);/)
     // Each own leave says whether it was his Acknowledge, for its grey box's label (ack-box.ts): only
     // an Acknowledge carries the card's title; a drop, a snooze and his words carry none.
     expect(code.match(/noteAcked\(threadId, /g)?.length).toBe(4)
@@ -285,7 +288,7 @@ describe('every surface that draws thread cards runs the shared close motion', (
       for (const r of rows) expect(r.tag, `${f}: ${r.testid}`).toMatch(/\sdata-entry=[\s\S]*\sdata-ack-id=|\sdata-ack-id=[\s\S]*\sdata-entry=/)
     }
     // His press tells it the answer is his (the card staying): through the card's one leave path.
-    expect(codeOf('web/src/components/org/useLeaveCard.ts')).toMatch(/else if \(patch\.ack_answers\) noteOwnEntryAcks\(threadId, patch\.ack_answers\.map\(\(a\) => a\.id\), motion\)/)
+    expect(codeOf('web/src/components/org/useLeaveCard.ts')).toMatch(/else if \(patch\.ack_answers\) undo = noteOwnEntryAcks\(threadId, patch\.ack_answers\.map\(\(a\) => a\.id\), motion\)/)
   })
 
   it('stays behind its own switch, off by default and never turned on by every experiment', () => {

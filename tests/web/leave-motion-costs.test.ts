@@ -267,6 +267,24 @@ describe('what a close says in real use (leave-motion-report.ts)', () => {
     run.stop()
   })
 
+  // 2026-12-07: a card the node moved while his focus was still in it was logged as his own leave.
+  it('a card the node takes while his focus is in it is not his: its row says agent', async () => {
+    const ul = list(5, 'focuslog-')
+    const run = motion.attachLeaveMotion(ul)
+    const card = ul.children[1]!
+    const button = document.createElement('button')
+    card.appendChild(button)
+    ul.dispatchEvent(Object.assign(new window.Event('focusin'), { target: button }))
+    button.dispatchEvent(new window.Event('focusin', { bubbles: true }))
+    card.remove()
+    await flush()
+    await endAll()
+    const rows = logged.filter((r) => r.msg === 'card left with the close motion')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.data).toMatchObject({ threadId: 'focuslog-1', kind: 'agent' })
+    run.stop()
+  })
+
   it('his own leave says it to his row once, and a skip says why', async () => {
     const ul = list(5, 'ownlog-')
     const run = motion.attachLeaveMotion(ul)

@@ -49,15 +49,23 @@ const ownLeaves = new Map<string, number>();
 
 /**
  * He took this thread's card away himself (useLeaveCard): its close is his, never held for the
- * pointer. With the switch off (`on` false) nothing is written: nothing would read it.
+ * pointer. With the switch off (`on` false) nothing is written: nothing would read it. Returns the
+ * undo his write's refusal calls: only an accepted write makes a leave his (2026-12-07: a press the
+ * server refused was still his when the node moved the card a few seconds later, so its leave was
+ * logged and drawn as his Acknowledge).
  */
-export function noteOwnLeave(threadId: string, on: boolean): void {
-  if (!on) return;
+export function noteOwnLeave(threadId: string, on: boolean): () => void {
+  if (!on) return NO_UNDO;
   const now = performance.now();
   pruneOwnLeaves(now);
   // Timed from the press itself when this runs in its handler (the event reached the page a moment before).
-  ownLeaves.set(threadId, input && now - input.at < INPUT_MS ? input.at : now);
+  const at = input && now - input.at < INPUT_MS ? input.at : now;
+  const was = ownLeaves.get(threadId);
+  ownLeaves.set(threadId, at);
+  return () => { if (ownLeaves.get(threadId) !== at) return; if (was === undefined) ownLeaves.delete(threadId); else ownLeaves.set(threadId, was); };
 }
+
+const NO_UNDO = (): void => {};
 
 function pruneOwnLeaves(now: number): void {
   for (const [id, at] of ownLeaves) if (now - at > OWN_LEAVE_MS) ownLeaves.delete(id);
@@ -70,12 +78,20 @@ export const ownLeaveCount = (): number => ownLeaves.size + ownEntries.size;
 const ownEntries = new Map<string, number>();
 const entryKey = (threadId: string, ackId: string) => `${threadId}\n${ackId}`;
 
-/** He acknowledged these answers of the card alone (the card stays): each leaves with the close motion. Off: nothing is written. */
-export function noteOwnEntryAcks(threadId: string, ackIds: readonly string[], on: boolean): void {
-  if (!on) return;
+/** He acknowledged these answers of the card alone (the card stays): each leaves with the close motion. Off: nothing is written. Returns the undo of a refused write (noteOwnLeave). */
+export function noteOwnEntryAcks(threadId: string, ackIds: readonly string[], on: boolean): () => void {
+  if (!on) return NO_UNDO;
   const now = performance.now();
   for (const [k, at] of ownEntries) if (now - at > OWN_LEAVE_MS) ownEntries.delete(k);
-  for (const id of ackIds) ownEntries.set(entryKey(threadId, id), input && now - input.at < INPUT_MS ? input.at : now);
+  const at = input && now - input.at < INPUT_MS ? input.at : now;
+  const was = new Map(ackIds.map((id) => [entryKey(threadId, id), ownEntries.get(entryKey(threadId, id))] as const));
+  for (const k of was.keys()) ownEntries.set(k, at);
+  return () => {
+    for (const [k, before] of was) {
+      if (ownEntries.get(k) !== at) continue;
+      if (before === undefined) ownEntries.delete(k); else ownEntries.set(k, before);
+    }
+  };
 }
 
 /**

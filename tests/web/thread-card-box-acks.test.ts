@@ -81,12 +81,23 @@ describe('every Acknowledge a box draws is one the server reads alone', () => {
     })
   }
 
-  it('a box read at a stale time is refused, nothing read', () => {
+  // A box's own Acknowledge is about the words that box showed: taken, nothing newer read (thread-answer-ack.ts ackAnswersOn).
+  it('a box read at a stale time is taken with nothing read: its newer words stay an open box', () => {
     for (const kind of BOX_KINDS.filter((k) => CARDS[k].ack)) {
-      const box = ofKind(CARDS[kind].t, kind)!
-      const a = ackAnswersOn(CARDS[kind].t, [{ ...box.ack!, at: at(90) }], at(0))
-      expect(a.ok, kind).toBe(false)
+      const { t } = CARDS[kind]
+      const box = ofKind(t, kind)!
+      const a = ackAnswersOn(t, [{ ...box.ack!, at: at(90) }], at(0))
+      expect(a.ok, kind).toBe(true)
+      expect(boxesOf(after(t, a)).open.map((x) => x.key), kind).toEqual(boxesOf(t).open.map((x) => x.key))
     }
+  })
+
+  it('several boxes read at stale times at once (Acknowledge all) are refused, nothing read', () => {
+    const t = thread({ messages: [msg('tm-0000e1', 30, 'Which gates need hinges?', { text: 'The north gate.', minAgo: 28 }), msg('tm-0000e2', 20, 'And the latches?', { text: 'Two, for the barn.', minAgo: 18 })] })
+    const acks = boxesOf(t).open.map((b) => b.ack).filter((x) => x !== null)
+    expect(acks.length).toBe(2)
+    const a = ackAnswersOn(t, acks.map((k) => ({ ...k!, at: at(90) })), at(0))
+    expect(a.ok).toBe(false)
   })
 })
 

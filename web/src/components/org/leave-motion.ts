@@ -293,7 +293,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (!g.plan) { g.why = `motion ${mode}`; finish(g); return; }
     // Nothing moves the copy from here to its end: a leave's release waits for it (SCROLL_STAY_ATTR).
     g.stay = stayBox(boxNow());
-    g.kind = g.acted ? 'his' : g.swap ? 'swap' : held ? 'held' : 'agent';
+    // His only by his own action: a focus left in the card is not one (2026-12-07: a card the node moved was logged as his).
+    g.kind = g.own ? 'his' : g.swap ? 'swap' : held ? 'held' : 'agent';
     // A held card counts its frames from its closing up: a hold for his pointer draws nothing that moves.
     if (held) g.why = 'held, let go before it closed up';
     else { g.countAt = g.at; g.count = countFrames(g.at); }

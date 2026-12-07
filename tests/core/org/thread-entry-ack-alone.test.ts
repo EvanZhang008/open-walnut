@@ -54,11 +54,18 @@ describe('the node update, acknowledged alone', () => {
     expect(ackClosesCard(t, a as AnswersAck<ViewMessage>)).toBe(true)
   })
 
-  it('a stale time (the update was rewritten since he saw it): refused, nothing read', () => {
+  it('a stale time (the update was rewritten since he saw it): his box press is taken, nothing read, the newer one stays', () => {
     const t = thread([answered(0)], { reply: 'The posts are set; the paint comes Monday instead.', replyAt: at(7) })
     const a = ackAnswersOn(t, [{ id: 'description', at: at(5) }], at(10))
+    expect(a).toMatchObject({ ok: true, answers: [], last: false, skipped: [{ id: 'description', code: 'thread_changed' }] })
+    expect(a.ok && a.entriesRead).toBeFalsy()
+    expect(kinds({ ...t, ...(a.ok ? { messages: a.messages } : {}) })).toEqual(['tm-0000aa', 'description'])
+  })
+
+  it('a stale time named beside another stale entry (the card\'s Acknowledge all): refused as changed', () => {
+    const t = thread([answered(0)], { reply: 'The posts are set; the paint comes Monday instead.', replyAt: at(7) })
+    const a = ackAnswersOn(t, [{ id: 'description', at: at(5) }, { id: 'tm-0000aa', at: at(0) }], at(10))
     expect(a).toMatchObject({ ok: false, code: 'thread_changed', status: 409 })
-    expect(kinds(t)).toEqual(['tm-0000aa', 'description'])
   })
 
   it('an update read that way is news again once the node rewrites it', () => {
@@ -87,9 +94,11 @@ describe('the opener, acknowledged alone', () => {
     expect(kinds(after(t, a))).toEqual(['tm-0000aa'])
   })
 
-  it('a stale time: refused, nothing read', () => {
+  it('a stale time: his box press is taken, nothing read', () => {
     const t = thread([], { opener: { ...opener.opener, at: at(1) }, state: 'working' })
-    expect(ackAnswersOn(t, [{ id: 'opener', at: at(0) }], at(10))).toMatchObject({ ok: false, code: 'thread_changed' })
+    const a = ackAnswersOn(t, [{ id: 'opener', at: at(0) }], at(10))
+    expect(a).toMatchObject({ ok: true, answers: [], last: false, skipped: [{ id: 'opener', code: 'thread_changed' }] })
+    expect(a.ok && a.entriesRead).toBeFalsy()
   })
 
   it('one already read: refused as read, nothing written', () => {
