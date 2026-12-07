@@ -220,8 +220,8 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const note = checks.find((c) => c.note)!
       expect(note).toMatchObject({ ok: true, name: 'mac: 3 sandbox denial(s) of processes outside the run\'s pid list on production paths (a person reads them: unattributed.txt)' })
       expect(judgeSandboxDenials(text({ loose: 3 }))).toMatchObject({ ok: true, unattributed: 3 })
-      // No unattributed denial, no note.
-      expect(judgeMacEvidence(files({ 'sandbox-denials.txt': text({}) })).some((c) => c.note)).toBe(false)
+      // No unattributed denial, no note of them (the other programs' count has its own note).
+      expect(judgeMacEvidence(files({ 'sandbox-denials.txt': text({}) })).some((c) => c.note && /production paths/.test(c.name))).toBe(false)
     })
     it('red: a denial of the run\'s own pid stays a failure, with or without unattributed ones beside it', () => {
       expect(sb(text({ run: 1 })).ok).toBe(false)
@@ -264,6 +264,15 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     it('red: a count of 0 over an empty pid list means nothing', () => {
       expect(sb(text({ procs: 0 })).ok).toBe(false)
       expect(sb('run denials: 0\n').ok).toBe(false)
+    })
+  })
+
+  describe('the sandbox denials of other programs are a note, never the run\'s', () => {
+    it('counts the other sandboxed processes\' denials in a NOTE', () => {
+      const t = 'run denials: 0\nrun processes: 4\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-07 13:10:41\nother sandboxed processes: 109 denial(s) (not counted)\n'
+      const c = judgeMacEvidence(files({ 'sandbox-denials.txt': t }))
+      expect(get(c, /sandbox denied nothing/).ok).toBe(true)
+      expect(c.find((x) => x.note && /109 sandbox denial\(s\) of other programs/.test(x.name))).toBeDefined()
     })
   })
 

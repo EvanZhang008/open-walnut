@@ -210,6 +210,9 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     const d = judgeSandboxDenials(f['sandbox-denials.txt'])
     add('mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh; an attempt is a finding)', d.ok, d.detail)
     if (d.unattributed > 0) out.push({ name: `mac: ${d.unattributed} sandbox denial(s) of processes outside the run's pid list on production paths (a person reads them: unattributed.txt)`, ok: true, detail: '', note: true })
+    // Every other program's own sandbox in the window (run 31b55c: ecosystemd, logd_helper): not the run's processes, never a finding.
+    const others = /^other sandboxed processes:\s*(\d+)/m.exec(f['sandbox-denials.txt'])
+    if (others && Number(others[1]) > 0) out.push({ name: `mac: ${others[1]} sandbox denial(s) of other programs in the window (not processes of the run's pid list: counted apart in sandbox-denials.txt, never a finding)`, ok: true, detail: '', note: true })
   }
   if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
   const gate = judgeMacGate(before, o.task ? { quietBy: o.task } : {})
