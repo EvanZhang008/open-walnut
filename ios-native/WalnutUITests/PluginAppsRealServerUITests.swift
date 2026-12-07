@@ -63,23 +63,25 @@ final class PluginAppsRealServerUITests: XCTestCase {
         ])
         app.tab(.settings).tap()
         let row = element(app, "settings.pluginApps")
-        // The row shows once Settings has read the server's experiments.
-        if !film("settings", seconds: 20, until: { row.exists }) {
-            XCTFail("Settings has no Apps row: is phone_plugin_apps on for this server?")
-            return
-        }
-        // The row sits low in Settings, and the list grows above it once the server's info
-        // arrives (GitHub runner run 47910431699: a tap on it under the tab bar missed): scroll
-        // the way a person does until it can really be tapped.
+        // The row shows once Settings has read the server's experiments, low in the list. Settings
+        // is a List, which makes no row that is off screen, and the server's info grows the list
+        // above it once it arrives: on GitHub runner runs 47910106277 and 47910431699 the row was
+        // never made, or showed under the floating tab bar and then went below the fold. So it
+        // scrolls the way a person does until the row is on screen, clear of the tab bar.
         let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
         let tabBar = app.tabBars.firstMatch
-        // Clear of the floating tab bar too: a row under it is hittable to XCTest yet takes no tap.
-        let clear = { row.isHittable && (!tabBar.exists || row.frame.maxY < tabBar.frame.minY - 4) }
-        XCTAssertTrue(film("settings-scroll", seconds: 20, until: {
+        let clear = { row.exists && row.isHittable && (!tabBar.exists || row.frame.maxY < tabBar.frame.minY - 4) }
+        var looks = 0
+        if !film("settings", seconds: 30, until: {
             if clear() { return true }
-            list.swipeUp()
+            looks += 1
+            // A moment for the read first, then down the list.
+            if looks > 2 { list.swipeUp() }
             return clear()
-        }), "the Apps row never came on screen")
+        }) {
+            XCTFail("Settings shows no Apps row: is phone_plugin_apps on for this server?")
+            return
+        }
         row.tap()
 
         let web = app.webViews.firstMatch
