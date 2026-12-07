@@ -6,6 +6,85 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.44] - 2026-12-07
+
+### Added
+
+- Every group of a Threads list folds, Pending triage last
+- The card read tells a list of bare ids, and a result card that asks the user is found by a read of its own
+- Every Threads group folds under its head, Pending triage last (threads_fold_by_state)
+- One reply is one thing on the phone's thread cards, as the server reads it
+- The live card joins a thread's words across a turn's messages, as the server does
+
+### Fixed
+
+- In a switch stop the home's final batch is the last thing before the mark
+- A first post that is the card's summary is one box, read once
+- A replica's stop of a session nothing runs for is answered as done, so its respawn delivers
+- The nothing-wakes note decides again on triggers read now, by the status's own filters
+- Nothing-wakes never fires while a trigger of the task is armed, read right before the note
+- A lookup of one message or a waiting state reads every kept day, so a note held for days is never nowhere
+- A folded group's unread dot counts only cards the server shows him
+- /api/health names the web app served and counts the windows on an older one
+- A busy call resent under its own job_id logs one warn line, not one per resend
+- Only a disproved identity holds an idle stop for hours
+- A CLI started with argv files proves its identity, and a refused idle stop keeps its interval
+- An earlier update a newer summary replaced is never a box of its own on the phone
+- An earlier update a newer summary replaced is never a box of its own
+- The live card's queue list goes on its own event, told only when it changed, and lists only what certainly waits
+- Live words go to the box of the message the running turn answers
+- A workflow's stages read in one row or stack, never a row with one left under it
+- The HTTP close's step budget follows its cut drain, and a server that never listened closes quietly
+- The HTTP close's drain fits what the bail leaves, and a bail names where it landed
+- ListNonTerminalSessions hands out the store's own rows, read only
+- Without WALNUT_PS_PROGRAM the daemon's two pinned-PATH ps runs stay a bare ps, and the Mac's S5 starts the root's ps copy once and stops when it does not run (never re-signed, never started again)
+- A file in the Mac's per-user temp folder is listed for a person, never taken as known: the sandbox does not deny writes there, so no known-written glob may name it
+- The Mac judge still fails a kept launchd job that ended with a new error or is named Walnut, and names every file only the operator's known-written list let through
+- The sandbox stand-in is proven by a bind mount, and CI skips it by name as a walnut-dev container does
+- Review r1 of the sugid fix: lsof found where Linux keeps it, a stand-in that cannot run said so, starts recorded when ps fails
+- The Mac judge takes a link relay call file gone before its type was read as the pipeline's, known-written globs under /var/folders, and the sheet's judge step reads the operator's private known-written list
+- The Mac rehearsal runs a plain copy of ps, never the setuid /bin/ps its sandbox refuses
+- The rehearsal agent and S5's load check name a daemon dir in the run's root, so loading the server module never looks at the production's /tmp/open-walnut
+- Sandbox-denials.sh groups every unattributed denial with its count, so a person can say whose all of them were (run 312589 kept 50 of 227)
+- The Mac judge compares launchd jobs by label (a job the system restarted is listed, not a change) and knows every folder the Mac's pipeline wrote in run 312589
+- The thread routes' answer shaping is its own function, so the wrapper stays the short deadline wrapper its ratchet reads
+- The compact card opens on the newest update, the earlier one right below it
+- The earlier update's box goes with its summary's box in the compact card and in the close
+- The earlier note is read with its summary and drawn beside its box, never on its own
+- Nothing he never read turns read or folds away; the list read costs what it did
+- The summary a newer one replaced is the node's earlier update behind Earlier, never a part of a box
+- The earlier note a write carried into a summary is no part of its words in any compare
+- One reply is one thing on a card, read once, and a card he read whole leaves
+- Words on a red, amber or green fill read 4.5:1 or more
+- Evidence bundles read only the log window and decode only lines that name the session
+- No nothing-wakes note during a machine wait, and a host's loss is held and resumed by one side to the end
+- One side recovers a restart across releases, and unknown outliving work is never read as none
+- A claim of own work is judged by the status pass on the leader, never while a reply is due or its outliving work is unknown
+- An attach adopts by the ids the daemon's live snapshot names, and never ends the turn it did not see
+- A host's own rows keep their restart hold through a clean shutdown, read as this machine's, and hand back through the leader's own hand-back
+- A host that runs its sessions resumes its own rows a reboot or a service restart killed
+- A claim of own work with nothing armed to wake the session reads no Working, and Walnut tells the session once
+- An attach adopts the background work the daemon still runs, so work started before a restart outlives the turn for every reader
+- The live card reads card lines as the server does, and a long message is cut only above its end lines
+- The keeper's release never waits for good, nor runs as a copy changes lists
+- The lower card first, then the upper one: the row he reads still keeps its place
+- Every grey copy keeps its place as a close's scroll takes the gap
+- The keeper's release waits while a grey copy holds in the box
+- The leaving box's label is hidden from screen readers
+- A scroll input drops what was under a still pointer at his last move
+- His own close keeps the row he reads where it is, the scroll taking the gap
+- Stages share one copy of the plugin dependencies per install
+- A later message replaces an earlier answer only when it repeats it whole
+- A turn's later words never take an earlier answer off the card
+- A later message of a turn adds to a thread's answer instead of replacing it
+- ListSessionsForTasks hands out the store's own rows, read only, instead of a copy per row
+- A held hand-back gated by a switch stop stays armed, and two more event-armed timers ask the gate
+- The switch stop's ratchet sees every module the server starts, and three writers it had missed ask the gate
+- The person's answer on a sign-in wakes its task: each notice has an outcome that starts a turn
+- The timer that notices a page stopped waiting writes nothing once a leader switch's stop began
+- The person's late yes is for the site its card named, and reaches an older client too
+- A sign-in hand-off outlives its page: the card says when the page stopped waiting, the person's late yes wakes the task, and the tab goes to them as the page asks again
+
 ## [0.6.43] - 2026-12-06
 
 ### Added
