@@ -7,6 +7,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinTaskbarConfig } from './taskbar-settings-helpers'
+import { serveProductionBundle } from './production-bundle'
 
 const RECENT_KEY = 'open-walnut-layout:home-recent'
 const CHIPS_KEY = 'open-walnut-layout:home-minimized'
@@ -38,6 +39,11 @@ const menu = (page: Page) => page.getByTestId('session-taskbar-recent-more-menu'
 test('Recent shows at most two pills, the rest behind "N more": 0, 1, 2, 3 and 10 sessions', async ({ page }) => {
   // Six page loads, each read through the config pin.
   test.setTimeout(150_000)
+  // Recent is read from storage once, when the app starts: each count is a page load. In the
+  // fixture's development mode a load is ~1,700 module requests, 15 to 20 s on a busy runner, and
+  // seven of them ran past the test's 150 s (CI runs 47753775895, 47784752749, 47823519915, in
+  // page.reload and the networkidle after it). The bundle users run loads in a few requests.
+  await serveProductionBundle(page)
   await isolateUiPrefs(page)
   // Recent alone draws a bar only with that switch off (default on: session-taskbar-settings.spec.ts).
   await pinTaskbarConfig(page, { taskbar_hide_recent_only: false })
