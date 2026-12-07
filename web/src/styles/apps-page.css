@@ -453,6 +453,9 @@
   padding: 10px 14px;
   border-radius: var(--radius-md);
   background: rgba(0, 0, 0, 0.18);
+  /* The card writes in white on blue, so its quiet marks (the fold's chevron, drawn in --fg-muted by
+     choice-controls.css) are that white, softened: the page's grey cannot be read on the blue. */
+  --fg-muted: color-mix(in srgb, var(--on-accent) 72%, transparent);
 }
 .apps-make-manual summary { font-weight: 500; }
 .apps-make-manual p { margin: 8px 0 0; font-size: var(--font-size-md); opacity: 0.92; }

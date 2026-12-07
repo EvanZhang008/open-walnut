@@ -417,6 +417,11 @@ test('Make your own: Build it waits for a description, and the by-hand command r
   const manual = page.getByTestId('apps-make-manual')
   const command = page.getByTestId('apps-make-command')
   await expect(command).not.toBeVisible()
+  // The fold's chevron is the card's own white, softened: the page's grey cannot be read on the blue.
+  const mark = await manual.locator('summary').evaluate((s) => getComputedStyle(s, '::before').backgroundColor)
+  const parts = (mark.match(/[\d.]+/g) ?? []).map(Number)
+  const rgb = mark.startsWith('color(') ? parts.slice(0, 3).map((n) => n * 255) : parts.slice(0, 3)
+  expect(rgb.length === 3 ? Math.min(...rgb) : 0, `the chevron's colour on the blue card: ${mark}`).toBeGreaterThan(200)
   await manual.locator('summary').click()
   await expect(command).toBeVisible()
   await expect(command).toContainText('bun packages/plugin-cli/dist/cli.js new my-plugin')
