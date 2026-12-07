@@ -515,7 +515,9 @@ ordinary planned stop). In order (`server.ts` `stopServer`, `final-stop.ts`):
 1. It takes the stop (`beginSwitchStop`: the handover of this switch stands and no stop or
    take-back began before; the two are decided synchronously, so they never both run) and answers 202;
    the stop starts whether or not the caller reads the answer. `walnut web` gives it its usual bail plus
-   the commit window. A take-back (a cancel by hand, the stop wait) is refused while the stop runs; one
+   the commit window: the teardown's steps stay inside the usual bail, the window is the final batch's,
+   and the one step after the batch (the permit's release) is budgeted against the widened bail
+   (`extendShutdownBail`, `shutdown-steps.ts`). A take-back (a cancel by hand, the stop wait) is refused while the stop runs; one
    that could not reach the witnesses lets the switch wait for its stop again, and the stop wait tries
    again every 5 s.
    Before it takes the stop the server holds the copy link (`peer.hold`, within 10 s, never past the commit

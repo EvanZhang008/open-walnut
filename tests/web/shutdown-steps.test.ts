@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
-  beginShutdownSteps, shutdownStep, shutdownStepNow, shutdownStepSuffix, shutdownGraceMs,
+  beginShutdownSteps, extendShutdownBail, shutdownStep, shutdownStepNow, shutdownStepSuffix, shutdownGraceMs,
   SHUTDOWN_STEPS_RESERVE_MS, SHUTDOWN_STEP_DEFAULT_MS, SHUTDOWN_AFTER_CLOSE_KEEP_MS, SHUTDOWN_EXIT_MARGIN_MS,
 } from '../../src/web/shutdown-steps.js'
 import { HTTP_DRAIN_GRACE_MS } from '../../src/web/http-close.js'
@@ -138,5 +138,72 @@ describe('the time between steps and the HTTP close', () => {
     expect(closed).toBe(true)
     // Room is left for the steps after the close and the exit.
     expect(t0 + SHUTDOWN_BAIL_MS - Date.now()).toBeGreaterThanOrEqual(SHUTDOWN_EXIT_MARGIN_MS) // wall-clock-ok: vi.useFakeTimers fakes Date.now
+  })
+})
+
+/**
+ * A leader switch's stop: `walnut web` widens its bail by the commit window for the
+ * final batch, which runs after the HTTP close. The steps' clock was told the usual
+ * bail only, so a step after the batch (the permit's release) was budgeted against a
+ * bail that had passed: 0 ms, however much of the widened bail was left.
+ */
+describe('a switch stop, whose bail is widened by the commit window', () => {
+  const WINDOW_MS = 60_000
+
+  it('a step after a final batch that ran past the usual bail still gets its budget', async () => {
+    vi.useFakeTimers()
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    // The steps and the HTTP close, inside the usual bail.
+    await vi.advanceTimersByTimeAsync(SHUTDOWN_BAIL_MS - 500)
+    extendShutdownBail(WINDOW_MS)
+    // The final batch: 20 s, well past the usual bail and well inside the window.
+    await vi.advanceTimersByTimeAsync(20_000)
+    let released = false
+    let ended = false
+    const step = shutdownStep('leader permit release', () => new Promise<void>((r) => setTimeout(() => { released = true; r() }, 1_000)),
+      { budgetMs: 3_500, afterClose: true }).then(() => { ended = true })
+    // The step waits for the release: against the bail that passed it ended here, at once, with the release undone.
+    await vi.advanceTimersByTimeAsync(999)
+    expect(ended).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await step
+    expect(released).toBe(true)
+  })
+
+  it('the widened bail still bounds it: a batch that used the whole window leaves the step only what is left', async () => {
+    vi.useFakeTimers()
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    extendShutdownBail(WINDOW_MS)
+    // 800 ms before the widened bail.
+    await vi.advanceTimersByTimeAsync(SHUTDOWN_BAIL_MS + WINDOW_MS - 800)
+    let done = false
+    const step = shutdownStep('leader permit release', () => new Promise(() => {}), { budgetMs: 3_500, afterClose: true }).then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(800 - SHUTDOWN_EXIT_MARGIN_MS - 1)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await step
+    expect(done).toBe(true)
+  })
+
+  it('the steps\' shared budget does not grow with the bail: the window stays the final batch\'s', async () => {
+    vi.useFakeTimers()
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    extendShutdownBail(WINDOW_MS)
+    // A step that is not after the close still shares the usual steps' budget.
+    await vi.advanceTimersByTimeAsync(SHUTDOWN_BAIL_MS - SHUTDOWN_STEPS_RESERVE_MS)
+    let done = false
+    const step = shutdownStep('late', () => new Promise(() => {})).then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(0)
+    await step
+    expect(done).toBe(true)
+  })
+
+  it('with no bail nothing is widened: every step is awaited to its end', async () => {
+    beginShutdownSteps()
+    extendShutdownBail(WINDOW_MS)
+    expect(shutdownGraceMs(HTTP_DRAIN_GRACE_MS)).toBe(HTTP_DRAIN_GRACE_MS)
+    let wrote = false
+    await shutdownStep('write', async () => { await new Promise((r) => setTimeout(r, 20)); wrote = true }, { afterClose: true })
+    expect(wrote).toBe(true)
   })
 })

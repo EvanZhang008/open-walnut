@@ -68,6 +68,20 @@ export function beginShutdownSteps(opts: { bailMs?: number; now?: number } = {})
 }
 
 /**
+ * The caller's bail fires `ms` later than these steps were told: a leader switch's
+ * stop, whose bail `walnut web` widens by the commit window for the final batch
+ * (commands/web.ts). stopServer calls it where that batch begins, so the steps
+ * before it stay inside the usual bail and a step after it (the permit's release)
+ * is budgeted against the bail that really waits, not one that already passed.
+ * Called once per stop (a second call adds again). Nothing changes when no bail
+ * waits. A signal that aborts the batch re-arms the caller's bail on its own
+ * (SWITCH_ABORT_BAIL_MS); this clock is not told, and the batch ends at the abort.
+ */
+export function extendShutdownBail(ms: number): void {
+  if (bailAt !== null && ms > 0) bailAt += ms
+}
+
+/**
  * A wait's own grace, cut to what the bail leaves after `keepMs` (never below 0);
  * `wantMs` itself when no bail waits. For a bounded wait that is no step's
  * budget (the HTTP close's drain), so it ends before the bail, not in it.

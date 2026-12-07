@@ -101,6 +101,28 @@ describe('stopServer waits only through bounded steps', () => {
     expect(body.indexOf('beginShutdownSteps(')).toBeLessThan(body.search(/\bawait\s/))
   })
 
+  // A leader switch's stop: walnut web widens its bail by the commit window, and the final batch runs past the
+  // usual bail. The 2026-12-07 member: the steps' clock was never told, so the step after the batch (the permit's
+  // release) had a budget of 0 ms. The clock learns of the same stretch where the batch begins.
+  it('a switch stop tells the steps of its widened bail before the final batch, by the amount walnut web adds', () => {
+    const body = functionBody(stripComments(src), 'stopServer')
+    const widened = body.indexOf('extendShutdownBail(finalStop.windowMs)')
+    const batch = body.indexOf('finalStop.run(')
+    expect(widened, 'stopServer must call extendShutdownBail(finalStop.windowMs)').toBeGreaterThanOrEqual(0)
+    expect(batch).toBeGreaterThanOrEqual(0)
+    expect(widened).toBeLessThan(batch)
+    // Not before the HTTP close and the last writes: they stay inside the usual bail, and the window stays the batch's.
+    expect(widened).toBeGreaterThan(body.indexOf("shutdownStep('held notices, last'"))
+    expect(body.match(/extendShutdownBail\(/g)).toHaveLength(1)
+    // At least one step runs after the batch (the permit's release): the reason the clock must know.
+    expect(body.slice(batch)).toMatch(/shutdownStep\('leader permit release'/)
+    // The other half: what walnut web arms for this stop, and what it tells stopServer. Matched as text on purpose:
+    // a change of either line fails here until the amount stopServer adds is checked against it.
+    const web = stripComments(fs.readFileSync(path.join(root, 'src/commands/web.ts'), 'utf-8'))
+    expect(web).toMatch(/armBail\(SHUTDOWN_BAIL_MS \+ \(forSwitch \? forSwitch\.windowMs : 0\)\)/)
+    expect(web).toMatch(/stopServer\(\{ reason: forSwitch \? 'leader-switch'[^}]*bailMs: SHUTDOWN_BAIL_MS \}\)/)
+  })
+
   it('the scan finds a new unbounded wait (the 2026-11-12 importer stop, as it was)', () => {
     const before = `export async function stopServer(opts = {}) {
   beginShutdownSteps()

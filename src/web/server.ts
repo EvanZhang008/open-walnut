@@ -7,7 +7,7 @@
 
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../core/server-stopping.js'
 import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from './http-close.js'
-import { beginShutdownSteps, HTTP_CLOSE_AFTER_CUT_MS, shutdownGraceMs, shutdownStep } from './shutdown-steps.js'
+import { beginShutdownSteps, extendShutdownBail, HTTP_CLOSE_AFTER_CUT_MS, shutdownGraceMs, shutdownStep } from './shutdown-steps.js'
 // The bail's line names the step it caught (commands/web.ts).
 export { shutdownStepSuffix } from './shutdown-steps.js'
 import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
@@ -9016,15 +9016,19 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     await shutdownStep('held notices, last', async () => (await import('../core/sessions/held-notices-sweep.js')).stopHeldNotices(), { budgetMs: 800, afterClose: true })
     // A switch's stop: every store and door is closed now, and this server's long-running writers of the home (stopped
     // at the entry) are waited for, so its final batch is the home's last state. As long as it takes, bounded by the
-    // commit window (commands/web.ts stretched its bail); never throws.
+    // commit window (commands/web.ts stretched its bail); never throws. The steps' clock learns of that stretch here,
+    // where the batch begins: every step above stayed inside the usual bail, and a step after the batch (the permit's
+    // release, below) is budgeted against the bail that waits, not one the batch already ran past.
     if (finalStop) {
+      extendShutdownBail(finalStop.windowMs)
       const writers = await settleWritersForSwitch(switchWriters, settleMs)
       await finalStop.run(writers).catch((err: unknown) => { log.web.warn('leader switch: the switch stop failed', { error: err instanceof Error ? err.message : String(err) }) })
     }
   } finally {
     serverStopping = false
     releaseSelfApiRoot()
-    // Started before the HTTP close; the release caps itself at 3 s (RELEASE_CAP_MS).
+    // Started before the HTTP close; the release itself is capped at 3 s (RELEASE_CAP_MS), its lock's release after
+    // it is not. After a switch's final batch the step's budget is what the widened bail leaves (extendShutdownBail above).
     await shutdownStep('leader permit release', () => permitReleased, { budgetMs: 3_500, afterClose: true })
   }
 }
