@@ -98,6 +98,10 @@ enum OrgAckStay {
         /// The boxes among them his Follow up from the box's own field read, not its Acknowledge
         /// (threads_box_input): they say "Followed up".
         var followed: Set<String> = []
+        /// Such words read the card's last unread box: the card is the node's turn now and the server
+        /// moves it, but it keeps its place (its place fields as at the press, `inPlace`) until the
+        /// one timer lets it go with the rest (web ack-stay.ts `kept`).
+        var kept = false
     }
 
     /// The greyed cards and boxes of one list, and the presses that set its timer.
@@ -122,10 +126,11 @@ enum OrgAckStay {
         /// His Acknowledge of `row` (as the list drew it), reading `read`, that takes the card from
         /// `place`: it greys whole at once, and the one timer starts again. Returns the press's key.
         @discardableResult
-        mutating func press(_ row: OrgThread, place: String? = nil, read: [String] = [], followed: Bool = false, at: Date) -> String {
+        mutating func press(_ row: OrgThread, place: String? = nil, read: [String] = [], at: Date) -> String {
             var s = stays[row.id] ?? Stay(row: row, base: OrgAckStay.readBase(row), place: place, pressed: at)
-            // Kept for a card the server keeps after all: the boxes it read then say "Followed up".
-            if followed { s.followed.formUnion(read) } else { s.followed.subtract(read) }
+            // His Acknowledge: what it reads says "Acknowledged", whatever words read it before.
+            s.followed.subtract(read)
+            s.kept = false
             if !s.whole || stays[row.id] == nil {
                 s.row = row; s.base = OrgAckStay.readBase(row); s.place = place; s.pressed = at; s.out = false
             }
@@ -150,6 +155,26 @@ enum OrgAckStay {
             return counted(row.id, at: at)
         }
 
+        /// His Follow up from the box `id`'s own field (threads_box_input) read that box: it greys in
+        /// the card with "Followed up", never the card whole, his words being no Acknowledge of it.
+        /// `last`: it was the card's last unread box, so the card keeps its place till the timer
+        /// (web stayFollowed). Returns the press's key.
+        @discardableResult
+        mutating func pressFollowed(_ row: OrgThread, id: String, place: String? = nil, last: Bool, at: Date) -> String? {
+            let key = pressBoxes(row, ids: [id], place: place, followed: true, at: at)
+            if last, var s = stays[row.id], !s.whole { keep(&s, row, place: place); stays[row.id] = s }
+            return key
+        }
+
+        /// The card keeps the place it has now (`row`, as the list draws it: boxes greyed before stay
+        /// undone in it) and what he read on it now is the base news is measured from.
+        private func keep(_ s: inout Stay, _ row: OrgThread, place: String?) {
+            s.kept = true
+            s.row = row
+            s.base = OrgAckStay.readBase(row)
+            s.place = place
+        }
+
         /// His press `key` on `id` landed (the list has read the server since). A whole press shown
         /// gone from where it stood stays greyed; kept for him after all (the server owed him more),
         /// what it read greys as boxes in the card, its press still counting. A box press that took
@@ -158,7 +183,11 @@ enum OrgAckStay {
         mutating func landed(_ id: String, press key: String, live: OrgThread?, place: String?) {
             guard var s = stays[id] else { return }
             if !s.whole {
-                guard let live, s.place != nil, OrgAckStay.gone(live, s, place) else { return }
+                // Kept in its place by his words: the server moving it is what his words did, no grey.
+                guard !s.kept, let live, s.place != nil, OrgAckStay.gone(live, s, place) else { return }
+                // Moved after his words from a box (the server owed him nothing more on it): it is
+                // the node's turn, never his Acknowledge: kept in its place, never greyed whole.
+                if !s.followed.isEmpty { keep(&s, s.row, place: s.place); stays[id] = s; return }
                 s.whole = true
                 s.out = true
                 stays[id] = s
@@ -214,12 +243,18 @@ enum OrgAckStay {
             return live.map { t in
                 guard let s = stays[t.id] else { return t }
                 if s.whole { return s.row }
-                return s.boxes.isEmpty ? t : OrgAckStay.asAtPress(t, s.row, boxes: s.boxes)
+                if s.boxes.isEmpty { return t }
+                let drawn = OrgAckStay.asAtPress(t, s.row, boxes: s.boxes)
+                return s.kept ? OrgAckStay.inPlace(drawn, was: s.row) : drawn
             }
         }
 
         /// The ids greyed whole. Pure.
         var greyedIDs: Set<String> { Set(stays.filter { $0.value.whole }.keys) }
+
+        /// The cards that leave their place when the timer runs out: greyed whole, or kept by his
+        /// words (web releaseIds). Pure.
+        var releasedIDs: Set<String> { Set(stays.filter { $0.value.whole || $0.value.kept }.keys) }
 
         /// The boxes that leave at the timer, of cards not greyed whole: `"<thread id>\n<ack id>"`. Pure.
         var greyedBoxKeys: Set<String> {
@@ -233,7 +268,8 @@ enum OrgAckStay {
         /// its way, whose refusal puts it back first). On a card with greyed boxes only news on a
         /// greyed box's own question takes that box out, and his own reply on the card all of them;
         /// the rest of the card is drawn live.
-        mutating func settle(_ live: [OrgThread], place: (String) -> String? = { _ in nil }) {
+        mutating func settle(_ live: [OrgThread], place: (String) -> String? = { _ in nil },
+                             listed: (OrgThread) -> Bool = { $0.shown == true }) {
             for (id, var s) in stays {
                 guard let row = live.first(where: { $0.id == id }) else { stays[id] = nil; continue }
                 if s.whole {
@@ -246,6 +282,9 @@ enum OrgAckStay {
                     }
                     if gone { s.out = true }
                 } else {
+                    // Kept in its place by his words: his again only once the list holds something new
+                    // for him on it; listed before the server filed his words is no news (web settleStays).
+                    if s.kept, listed(row), OrgAckStay.readBase(row) != s.base { stays[id] = nil; continue }
                     // His own reply on the card reads every answer on it: every greyed box of it ends
                     // (the card moves to Working, its answers drawn as Earlier history).
                     let had = Set(s.row.messages.map(\.id))
@@ -264,6 +303,24 @@ enum OrgAckStay {
     static func gone(_ live: OrgThread, _ s: Stay, _ place: String?) -> Bool {
         if let was = s.place { return place != was }
         return acked(live, since: s.row)
+    }
+
+    /// `drawn` in the group and place `was` (the row at his press) had: the fields that place a card
+    /// as they were then (web inPlace's PLACE_FIELDS, with the phone's own: the server's group,
+    /// stands and shown, which its groups read, and the keys its orders read). Pure.
+    static func inPlace(_ drawn: OrgThread, was: OrgThread) -> OrgThread {
+        var t = drawn
+        t.state = was.state
+        t.snoozed = was.snoozed
+        t.group = was.group
+        t.stands = was.stands
+        t.entered = was.entered
+        // The phone reads the server's `shown` for his view and orders a group by `updatedAt` with
+        // the stable feed off: both move with his words (server and prediction), so both stay.
+        t.shown = was.shown
+        t.counted = was.counted
+        t.updatedAt = was.updatedAt
+        return t
     }
 
     /// News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry

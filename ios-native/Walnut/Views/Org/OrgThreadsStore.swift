@@ -495,21 +495,24 @@ final class OrgThreadsStore {
     /// rolled back since the last read would read the whole card). His words stay in the box
     /// when it is not sent. `heard` runs the moment the server took it, before the box reads
     /// (the web's boxWords then heard): the box greys where it stands, never gone and back.
+    /// `staysInPlace`: the list keeps the card where it stands (threads_ack_stays), so no line says
+    /// it moved.
     func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, boxKey: String, text: String,
-                     images: [SelectedImage] = [], heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+                     images: [SelectedImage] = [], staysInPlace: Bool = false, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let settings = ServerClientSettings.shared
         await settings.refresh()
         guard settings.takesBox else {
             AppLog.info("org", "box follow-up held: the server does not take a box", ["taskId": taskId, "threadId": threadId])
             return .notSent(Self.boxUpdatingWords)
         }
-        return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, box: (box, boxKey), heard: heard)
+        return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, box: (box, boxKey),
+                                  tells: !staysInPlace, heard: heard)
     }
 
     /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
                               marksCard: Bool = false, box: (ref: OrgThreadBoxes.Ref, key: String)? = nil,
-                              heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+                              tells: Bool = true, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { return .notSent(nil) }
         busyThreadId = threadId
@@ -565,7 +568,7 @@ final class OrgThreadsStore {
             settle(change, saved: true)
         }
         await load()
-        tellWhereItWent(threadId)
+        if tells { tellWhereItWent(threadId) }
         return receipt.queued ? .queued : .taken
     }
 

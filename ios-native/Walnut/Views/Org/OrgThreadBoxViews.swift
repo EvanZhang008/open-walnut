@@ -39,7 +39,7 @@ struct OrgThreadBoxStack: View {
     /// Each live box's own Follow up field (threads_box_input), built by the card: the box, whether
     /// it stands greyed (drawn, inert), a new focus request, and what to call once a send was taken.
     /// Nil: the card keeps its one field.
-    var field: ((OrgThreadBoxes.Box, _ greyed: Bool, _ focus: Int, _ taken: @escaping () -> Void) -> AnyView)? = nil
+    var field: ((OrgThreadBoxes.Box, _ greyed: Bool, _ focus: Int, _ send: @escaping (OrgThreadBoxSend) -> Void) -> AnyView)? = nil
 
     @State private var earlierOpen = false
     @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
@@ -56,9 +56,15 @@ struct OrgThreadBoxStack: View {
     @State private var afterSendCount = 0
     /// The boxes whose Acknowledge he pressed: their grey box says so (`OrgLeaveMotion.word`).
     @State private var acked: Set<String> = []
+    /// The boxes his words from their own field are reading (sent, or on their way): their grey box
+    /// says "Followed up". Marked as the send starts, since the box leaves at the store's prediction,
+    /// before the send's answer; unmarked when it read nothing.
+    @State private var followed: Set<String> = []
 
     private func label(_ b: OrgThreadBoxes.Box) -> String {
-        OrgLeaveMotion.word(after: acked.contains(b.key) ? .ackAnswers([]) : nil)
+        if acked.contains(b.key) { return OrgLeaveMotion.word(after: .ackAnswers([])) }
+        if followed.contains(b.key) { return OrgLeaveMotion.followedWord }
+        return OrgLeaveMotion.word(after: nil)
     }
 
     private var openList: [OrgThreadBoxes.Box] { [boxes.decision].compactMap { $0 } + boxes.open }
@@ -109,7 +115,15 @@ struct OrgThreadBoxStack: View {
     private func fieldOf(_ b: OrgThreadBoxes.Box, leaving: Bool) -> ((Bool) -> AnyView)? {
         guard let field, !leaving, inputKeys.contains(b.key) else { return nil }
         let key = b.key
-        return { greyed in field(b, greyed, fieldFocus[key] ?? 0, { sent(from: key) }) }
+        return { greyed in
+            field(b, greyed, fieldFocus[key] ?? 0, { phase in
+                switch phase {
+                case .started: followed.insert(key)
+                case .notRead: followed.remove(key)
+                case .taken: sent(from: key)
+                }
+            })
+        }
     }
 
     /// A send from box `typed`'s field was taken: the focus goes to his new question's box once it
@@ -336,7 +350,7 @@ struct OrgThreadBoxRow: View {
                     if !earlier, live == nil, boxStayed {
                         // Greyed after his Acknowledge of this box alone: the word in its key's place,
                         // in the key's room (the card keeps its height).
-                        (boxFollowed ? OrgAckStayKeyRoom(word: "Followed up") : OrgAckStayKeyRoom())
+                        (boxFollowed ? OrgAckStayKeyRoom(word: OrgLeaveMotion.followedWord) : OrgAckStayKeyRoom())
                     } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
                         Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                             .buttonStyle(.walnut(.secondary, size: .small))
@@ -408,4 +422,11 @@ struct OrgUnreadDot: View {
     var body: some View {
         Circle().fill(stayed ? Color.primary.opacity(OrgAckStayLook.ink) : Theme.danger).frame(width: Self.size, height: Self.size)
     }
+}
+
+/// How a send from a box's own field goes, told to the boxes (threads_box_input): it started (the box
+/// may leave at once, read by the store's prediction), it read nothing (refused, or held by the
+/// companion), or the server took it.
+enum OrgThreadBoxSend {
+    case started, notRead, taken
 }

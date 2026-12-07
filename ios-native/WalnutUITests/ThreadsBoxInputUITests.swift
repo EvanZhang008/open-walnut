@@ -32,6 +32,8 @@ final class ThreadsBoxInputUITests: XCTestCase {
         private let lock = NSLock()
         private var sends: [[String: Any]] = []
         var takesBox = true
+        /// The card has one box only: his words read its last unread box (the node's turn then).
+        var oneBox = false
         func add(_ json: [String: Any]) { lock.lock(); defer { lock.unlock() }; sends.append(json) }
         func all() -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return sends }
     }
@@ -43,15 +45,20 @@ final class ThreadsBoxInputUITests: XCTestCase {
         var m1 = message("tm-e10101", "q1", "How long a hose for the back beds?", "a1", "Twenty-five metres reaches the far bed.")
         var m2 = message("tm-e10202", "q2", "Which reel holds it?", "a2", "The wall reel by the shed takes thirty metres.")
         m2["readsNothing"] = true
-        var messages = [m1, m2]
+        var messages = state.oneBox ? [m1] : [m1, m2]
+        var row: [String: Any] = ["id": Self.boxed, "title": "Garden hose", "state": "answered",
+                                  "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a2"]!, "shown": true, "counted": true]
         // His Follow up from the first box, filed as the server files it: that box read, his question waiting.
         if let sent = state.all().first(where: { $0["threadRe"] as? String == "tm-e10101" }) {
             m1["readAt"] = (sent["threadReAt"] as? String) ?? Self.times["a1"]!
-            messages = [m1, m2, ["id": "tm-e1f000", "at": Self.iso(0), "text": sent["text"] as? String ?? "", "via": "chat",
-                                 "re": "tm-e10101", "inBox": true, "notLive": true, "readsNothing": true]]
+            let words: [String: Any] = ["id": "tm-e1f000", "at": Self.iso(0), "text": sent["text"] as? String ?? "", "via": "chat",
+                                        "re": "tm-e10101", "inBox": true, "notLive": true, "readsNothing": true]
+            messages = state.oneBox ? [m1, words] : [m1, m2, words]
+            // Its last unread box read by his words: the node's turn (server boxFollowUpOn), not his.
+            if state.oneBox { row["state"] = "working"; row["group"] = "working"; row["shown"] = false }
         }
-        return [["id": Self.boxed, "title": "Garden hose", "state": "answered", "messages": messages,
-                 "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a2"]!, "shown": true, "counted": true]]
+        row["messages"] = messages
+        return [row]
     }
 
     private static func taskRow() -> [String: Any] {
@@ -200,6 +207,43 @@ final class ThreadsBoxInputUITests: XCTestCase {
         XCTAssertTrue(newField.waitForExistence(timeout: 8), "his new question has no box with its own field")
         XCTAssertTrue(poll { self.hasFocus(newField) }, "the focus did not go to his new question's field")
         shot(app, "11-box-followed-up")
+    }
+
+    func testWordsFromTheLastBoxGreyThatBoxAloneAndTheCardKeepsItsPlaceWithHisNewQuestionLive() throws {
+        state.oneBox = true
+        try startFixture()
+        let app = try launchPaired()
+        self.app = app
+        XCTAssertTrue(element(app, "org.thread.\(Self.boxed)").waitForExistence(timeout: 45), "no card for the garden hose")
+        XCTAssertTrue(poll { (try? self.moment()).map { $0.fields.count == 1 && $0.keys == 1 } == true }, "the card's one box has no field of its own")
+        let input = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e10101.input")
+        XCTAssertTrue(bringAboveKeyboard(app, input), "the box's field is not in sight")
+        input.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard for the box's field")
+        input.typeText("Is it rated for hot water?")
+        XCTAssertTrue(waitForValue(input, "Is it rated for hot water?"), "his words are not in the box's field")
+        let send = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e10101.send")
+        XCTAssertTrue(bringAboveKeyboard(app, send, avoiding: input), "the box's Send is not in sight above the keyboard")
+        send.tap()
+        XCTAssertTrue(poll { !self.state.all().isEmpty }, "the box's Follow up was not sent")
+
+        // That box greys saying "Followed up"; the card is never greyed whole, never "Acknowledged".
+        XCTAssertTrue(poll { (try? self.moment()).map { $0.pills == ["Followed up"] } == true },
+                      "the last box he followed up did not grey alone saying \"Followed up\": \((try? self.moment())?.pills ?? [])")
+        // His new question is a live box with its own field and the focus, at once.
+        let newField = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e1f000.input")
+        XCTAssertTrue(newField.waitForExistence(timeout: 8), "his new question has no live box with its own field")
+        XCTAssertTrue(poll { self.hasFocus(newField) }, "the focus did not go to his new question's field")
+        // The server made it the node's turn: the card still stands in To review, Working has nothing.
+        let held = try moment()
+        XCTAssertEqual(held.pills, ["Followed up"], "the card greyed whole as the list read the server's move")
+        let readHead = try XCTUnwrap(held.root.first(id: "org.threads.group.read"), "the card left To review at his words")
+        let card = try XCTUnwrap(held.card)
+        XCTAssertGreaterThan(card.frame.minY, readHead.frame.minY, "the card is not under To review's head")
+        XCTAssertNil(held.root.first(id: "org.threads.fold.working"), "the card went to Working before the timer")
+        XCTAssertNil(held.root.first(id: "org.threads.fold.waiting"), "the card went to Waiting before the timer")
+        XCTAssertFalse(held.root.allNodes.contains { $0.label.contains("Moved to") }, "a notice says the card moved while it stands in its place")
+        shot(app, "12-last-box-followed-up")
     }
 
     func testAServerThatTakesNoBoxIsNeverSentOneAndTheBoxSaysWhy() throws {

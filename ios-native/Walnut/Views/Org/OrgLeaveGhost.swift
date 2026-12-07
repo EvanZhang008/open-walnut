@@ -19,6 +19,9 @@ enum OrgLeaveMotion {
     /// The cards below gliding up into its place.
     static let glideSeconds: Double = 0.35
 
+    /// A box his Follow up from its own field read (threads_box_input): never "Acknowledged".
+    static let followedWord = "Followed up"
+
     /// What a leave's label says, from his own act on it a moment before (none: the agent or the
     /// state moved it).
     static func word(after edit: OrgThreadEdit?) -> String {

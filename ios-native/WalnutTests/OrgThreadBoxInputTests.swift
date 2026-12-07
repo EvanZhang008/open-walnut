@@ -158,6 +158,60 @@ final class OrgThreadBoxInputTests: XCTestCase {
         XCTAssertTrue(s.stays[t.id]?.followed.isEmpty == true)
     }
 
+    func testWordsFromTheLastUnreadBoxGreyThatBoxAloneAndTheCardKeepsItsPlaceTillTheTimer() throws {
+        let t = try thread(second: false)
+        var s = OrgAckStay.Stays()
+        let k = try XCTUnwrap(s.pressFollowed(t, id: "tm-aaaa01", place: "open", last: true, at: now))
+        XCTAssertFalse(s.greyed(t.id), "his words are no Acknowledge of the card: never greyed whole")
+        XCTAssertEqual(s.followedBoxes(t.id), ["tm-aaaa01"], "the box he typed in says Followed up")
+        // The server made it the node's turn (Working): drawn live, in the place it had at his words.
+        var live = try thread(state: "working", second: false)
+        live.group = "working"
+        live.shown = false
+        live.counted = false
+        live.updatedAt = "2026-12-04T10:00:00.000Z"
+        s.landed(t.id, press: k, live: live, place: "working")
+        XCTAssertFalse(s.greyed(t.id), "its move is what his words did: still no whole grey")
+        let drawn = try XCTUnwrap(s.drawn([live]).first)
+        XCTAssertEqual(drawn.state, "answered")
+        XCTAssertNil(drawn.group)
+        XCTAssertNil(drawn.shown, "out of his view by the server's word: drawn in it as at his words")
+        XCTAssertEqual(drawn.updatedAt, t.updatedAt, "nor first in its group by its newest change")
+        XCTAssertEqual(OrgAckStay.place(t.id, in: OrgThreadModel.sections(s.drawn([live]), now: now)), OrgAckStay.place(t.id, in: OrgThreadModel.sections([t], now: now)),
+                       "the card stands where it stood")
+        // Listed for him before the server filed his words, nothing new to read: it stays.
+        live.shown = true
+        s.settle([live])
+        XCTAssertNotNil(s.stays[t.id])
+        XCTAssertEqual(s.releasedIDs, [t.id], "it leaves its place with the timer, with the greyed cards")
+        // Something new for him on it: his again, at once.
+        live.replyAt = "2026-12-04T10:00:00.000Z"
+        s.settle([live])
+        XCTAssertNil(s.stays[t.id])
+    }
+
+    func testACardTheServerMovesAfterHisWordsFromABoxKeepsItsPlaceNeverGreyedWhole() throws {
+        let t = try thread()
+        var s = OrgAckStay.Stays()
+        // The phone thought another box was left; the server owed him nothing more and moved it.
+        let k = try XCTUnwrap(s.pressFollowed(t, id: "tm-aaaa01", place: "open", last: false, at: now))
+        var live = try thread(state: "working")
+        live.group = "working"
+        s.landed(t.id, press: k, live: live, place: "working")
+        XCTAssertFalse(s.greyed(t.id), "his words are never an Acknowledge of the card")
+        XCTAssertEqual(s.releasedIDs, [t.id], "kept in its place till the timer")
+        XCTAssertEqual(s.drawn([live]).first?.state, "answered")
+    }
+
+    func testWordsFromABoxThatIsNotTheLastKeepNoPlace() throws {
+        let t = try thread()
+        var s = OrgAckStay.Stays()
+        s.pressFollowed(t, id: "tm-aaaa01", place: "open", last: false, at: now)
+        XCTAssertFalse(s.greyed(t.id))
+        XCTAssertTrue(s.releasedIDs.isEmpty, "only its box leaves at the timer")
+        XCTAssertEqual(s.greyedBoxKeys, ["th-1\ntm-aaaa01"])
+    }
+
     func testARefusalSaysWhyOnlyInItsOwnNotSentWords() {
         let updating = APIError.server(status: 409, code: "host_updating", message: "Not sent: Mac is updating Walnut. Try again in a minute.", serverHash: nil, serverContent: nil)
         XCTAssertEqual(OrgThreadsStore.notSentWords(updating), "Not sent: Mac is updating Walnut. Try again in a minute.")

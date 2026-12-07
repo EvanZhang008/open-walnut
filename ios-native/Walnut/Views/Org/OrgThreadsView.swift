@@ -421,7 +421,10 @@ struct OrgThreadsView: View {
             // draws it as the list holds it (`OrgAckStay.Stays.settle`).
             .onChange(of: ackStaysOn ? store.threads ?? [] : []) { _, threads in
                 guard !ackStays.isEmpty else { return }
-                ackStays.settle(threads, place: placeOf(threads))
+                // Listed for him as the list reads it (inView), not only the server's own word.
+                let shared = OrgThreadModel.sharedAnswers(threads)
+                let kinds = doneKinds
+                ackStays.settle(threads, place: placeOf(threads)) { OrgThreadModel.inView($0, shared: shared, now: Date(), doneKinds: kinds) }
             }
             // The list's one timer: when it runs out every greyed card leaves together, in one motion.
             // A press while they fade restarts it (this task is cancelled) and they stay.
@@ -524,12 +527,14 @@ struct OrgThreadsView: View {
             onBoxFollowUp: { ref, boxKey, text, images in
                 guard let sessionId else { return .notSent(nil) }
                 noteAct(t.id, nil)
-                // Once the server took it, a box it reads greys as its Acknowledge would grey it, saying
-                // "Followed up" (the card whole when it was its last box), as the web's boxWords: it
-                // keeps its place while it sends, and a send not sent greys nothing.
+                // Once the server took it, the box it reads greys saying "Followed up", never the card
+                // whole, also from its last box: then the card keeps its place till the timer, his new
+                // question live in it (web stayFollowed). It keeps its place while it sends, and a
+                // send not sent greys nothing.
                 var press: (whole: Bool, ids: [String], key: String?)?
-                let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, boxKey: boxKey, text: text, images: images) {
-                    if ackStaysOn, let seen = ref.seen { press = pressStay(t, .ackAnswers([seen]), followed: true) }
+                let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, boxKey: boxKey, text: text, images: images,
+                                                      staysInPlace: ackStaysOn) {
+                    if ackStaysOn, let seen = ref.seen { press = pressFollowed(t, seen) }
                 }
                 if outcome == .taken, let key = press?.key {
                     let threads = store.threads ?? []
@@ -931,13 +936,34 @@ struct OrgThreadsView: View {
     /// His Acknowledge on `t` (as the list draws it): it greys the card whole when it takes the card
     /// from where it stands (closed, or moved to another group: the list's own prediction), else the
     /// boxes it read grey in the card, which stays for him. Either restarts the list's one timer.
-    private func pressStay(_ t: OrgThread, _ edit: OrgThreadEdit, followed: Bool = false) -> (whole: Bool, ids: [String], key: String?) {
+    private func pressStay(_ t: OrgThread, _ edit: OrgThreadEdit) -> (whole: Bool, ids: [String], key: String?) {
         let threads = store.threads ?? []
-        let live = threads.first { $0.id == t.id } ?? t
         let now = Date()
         let ids = OrgAckStay.ackIDs(edit)
-        let after = OrgThreadModel.optimistic(live, .edit(edit), now: now)
         let before = placeOf(threads)(t.id)
+        if takesAway(t, .edit(edit), threads: threads, now: now) {
+            focusAfter(t, in: threads)
+            return (true, ids, ackStays.press(t, place: before, read: ids, at: now))
+        }
+        return (false, ids, ackStays.pressBoxes(t, ids: ids, place: before, at: now))
+    }
+
+    /// His words from box `seen`'s own field were taken: that box greys "Followed up", the card never
+    /// whole; when his words take the card away (its last unread box: the node's turn, the store's
+    /// own prediction of them) the card keeps its place till the timer. The focus stays in a field
+    /// (onward is his Acknowledge's only).
+    private func pressFollowed(_ t: OrgThread, _ seen: OrgThreadAckSeen) -> (whole: Bool, ids: [String], key: String?) {
+        let threads = store.threads ?? []
+        let now = Date()
+        let last = takesAway(t, .boxFollowUp(seen), threads: threads, now: now)
+        return (false, [seen.id], ackStays.pressFollowed(t, id: seen.id, place: placeOf(threads)(t.id), last: last, at: now))
+    }
+
+    /// His `change` takes `t` from where it stands: it closes it, or moves it to another group by the
+    /// list's own prediction (`OrgThreadModel.optimistic`).
+    private func takesAway(_ t: OrgThread, _ change: OrgThreadChange, threads: [OrgThread], now: Date) -> Bool {
+        let live = threads.first { $0.id == t.id } ?? t
+        let after = OrgThreadModel.optimistic(live, change, now: now)
         // Moved by the phone's own rule against itself: the prediction drops the server's group, so
         // the card's place before is read without it too (a card the server keeps for a reply is
         // no move).
@@ -945,12 +971,7 @@ struct OrgThreadsView: View {
         bare.group = nil
         bare.stands = nil
         let moved = placeOf(threads.map { $0.id == t.id ? after : $0 })(t.id) != placeOf(threads.map { $0.id == t.id ? bare : $0 })(t.id)
-        if (after.closed != nil && live.closed == nil) || moved {
-            // Onward to the next card is his Acknowledge's only: after his words the focus stays in a field.
-            if !followed { focusAfter(t, in: threads) }
-            return (true, ids, ackStays.press(t, place: before, read: ids, followed: followed, at: now))
-        }
-        return (false, ids, ackStays.pressBoxes(t, ids: ids, place: before, followed: followed, at: now))
+        return (after.closed != nil && live.closed == nil) || moved
     }
 
     /// His press greyed `t` whole (its controls hidden): the reader's focus goes to the next card of
@@ -973,10 +994,13 @@ struct OrgThreadsView: View {
     /// Reduce Motion): they go at once. A press meanwhile cancels the task: they stay, faded back in.
     private func releaseAckStays(animated: Bool) async {
         let ids = Set(ackStays.stays.keys)
+        // Greyed whole: these fade. One kept in its place by his words holds his new question and
+        // maybe his focus: it goes from its place with them, unfaded.
         let whole = ackStays.greyedIDs
+        let released = ackStays.releasedIDs
         let boxes = ackStays.greyedBoxKeys
         let go = {
-            leaves.forget(whole)
+            leaves.forget(released)
             ackQuietBoxes = boxes
             ackStays.release(ids)
             ackFading = []
@@ -1415,7 +1439,7 @@ struct OrgThreadCard: View {
                                   choices: b.decision != nil ? AnyView(optionButtons) : nil, live: live,
                                   stayedBoxes: ackStayedBoxes, fadingBoxes: ackFadingBoxes, quietBoxes: ackQuietBoxes,
                                   followedBoxes: ackFollowedBoxes,
-                                  field: fields.isEmpty ? nil : { boxField($0, greyed: $1, focus: $2, taken: $3, newest: $0.key == fields.last) })
+                                  field: fields.isEmpty ? nil : { boxField($0, greyed: $1, focus: $2, send: $3, newest: $0.key == fields.last) })
                 .onChange(of: fields) { was, now in
                     // A box that draws its field no more (read, behind Earlier) hands his unsent words
                     // to the newest box, never hides them; with no box field left they stay in their
@@ -1930,7 +1954,7 @@ struct OrgThreadCard: View {
     /// One live box's own Follow up field: slim, its own draft (the card's one field's words carried
     /// into the newest box once), named by the question it follows; greyed with its box or card it
     /// stays drawn, greyed and inert, so the card keeps its height. A send names the box.
-    private func boxField(_ b: OrgThreadBoxes.Box, greyed: Bool, focus: Int, taken: @escaping () -> Void, newest: Bool) -> AnyView {
+    private func boxField(_ b: OrgThreadBoxes.Box, greyed: Bool, focus: Int, send: @escaping (OrgThreadBoxSend) -> Void, newest: Bool) -> AnyView {
         let key = OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: b.key)
         let card = followUpKey
         return AnyView(
@@ -1951,13 +1975,15 @@ struct OrgThreadCard: View {
                 guard let ref = OrgThreadBoxes.ref(b), OrgThreadFollowUpSends.shared.begin(card) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }
                 boxRefusals[b.key] = nil
+                send(.started)
                 let outcome = await onBoxFollowUp(ref, b.key, text, images)
                 if case .notSent(let words) = outcome {
                     boxRefusals[b.key] = words
+                    send(.notRead)
                     return false
                 }
                 // Held by the companion: nothing is read yet, so no new box takes the focus.
-                if outcome == .taken { taken() }
+                send(outcome == .taken ? .taken : .notRead)
                 return true
             }
             // Never the words of a card send still on its way: they would show as unsent (a second Send, a second message).
