@@ -106,6 +106,8 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   },
   'src/providers/daemon-connection.ts': {
     'drainJournalForMove timer': 'call', 'relinkForServiceSet timer': 'call',
+    // The stop's wait for a link's answer to its notice: cleared before the call returns, and it sends nothing.
+    'noticeLeaderStoppingToAllHosts timer': 'call',
     'setConnected interval': 'no-send', 'pushBridgeConfig timer': 'no-send',
     'pushHostSlice timer': 'no-send', 'pushHostSlice timer #2': 'no-send', 'pushHostSlice timer #3': 'no-send',
     // pushHostSliceOnChange: the churn round's wait, which only calls pushHostSlice (no person-only command).

@@ -10,8 +10,8 @@
  *   1. the leader says it stops: a call made while its link is still open is not sent to it, and a
  *      call made after the link dropped is not answered here; both go to the next run once it binds,
  *      and that run's answer is the caller's
- *   2. a leader that drops WITHOUT saying it stops while it took calls (2026-12-06: a deploy ended the
- *      server's tunnels in the instant it signalled the server, so the notice reached a host only by
+ *   2. a leader that drops WITHOUT saying it stops while it took calls (2026-12-06: at a deploy the
+ *      server's links closed 1 to 10 ms after the stop's signal, so the notice reached a host only by
  *      luck, and three calls made in such restarts came back `needs_leader`): a call made within the
  *      grace of the drop is held and goes to the next run; when none comes back it ends as it does
  *      today once the grace ran out (not the window); with the grace off it is answered at once

@@ -8351,17 +8351,20 @@ function startPluginSyncPolling(): void {
 }
 
 /**
- * stopServer's notice to each host's daemon that this server restarts (core/leader/stop-notice.ts),
- * started and never awaited: stopServer itself waits only through bounded steps
- * (tests/web/shutdown-steps-ratchet.test.ts).
+ * stopServer's notice to each host's daemon that this server restarts (core/leader/stop-notice.ts): sent
+ * and answered within STOP_NOTICE_ACK_MS, as the stop's first awaited step (a shutdownStep, bounded).
  */
-function startRestartNotice(reason: string | undefined): void {
-  void import('../core/leader/stop-notice.js').then((m) => m.noticeHostsOfRestart({
+async function noticeHostsOfThisRestart(reason: string | undefined): Promise<void> {
+  const { noticeHostsOfRestart, STOP_NOTICE_ACK_MS } = await import('../core/leader/stop-notice.js')
+  const out = await noticeHostsOfRestart({
     follower: isFollower(),
     reason,
     plannedReason: async () => (await (await import('../core/planned-restart.js')).peekPlannedRestart(WALNUT_HOME))?.reason,
-    notice: async () => (await import('../providers/daemon-connection.js')).noticeLeaderStoppingToAllHosts(),
-  })).catch(() => {})
+    notice: async () => (await import('../providers/daemon-connection.js')).noticeLeaderStoppingToAllHosts(STOP_NOTICE_ACK_MS),
+  })
+  // Every stop says what it did, so a deploy that read no marker shows too. Read after a deploy: a host
+  // under `unanswered` was not told in time (its calls then wait only the link drop's grace).
+  log.web.info('leader stop notice', { ...out, ...(reason ? { reason } : {}) })
 }
 
 /**
@@ -8388,10 +8391,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   setBootMode('normal')
   // A session that dies from here on died with this computer's shutdown (sessions/shutdown-death.ts).
   markServerStopping()
-  // A planned restart (a deploy, an update): each host's daemon hears it before any link closes, and
-  // holds its sessions' calls that need this server for the next run (core/leader/stop-notice.ts).
-  // Started here, before the first await; a standby that handed its home over leads nothing.
-  if (!handedOverServer) startRestartNotice(opts.reason)
   // A handed-over home's standby started nothing else: it only stops listening, within a bounded step.
   if (handedOverServer) {
     const s = handedOverServer
@@ -8428,6 +8427,12 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // Before the first await: every awaited step below runs through shutdownStep (shutdown-steps.ts),
   // named for the bail and bounded to fit inside the caller's bail when it has one.
   beginShutdownSteps({ bailMs: opts.bailMs })
+  // A planned restart (a deploy, an update): each host's daemon hears it and answers before anything of this
+  // stop may close a link, and holds its sessions' calls that need this server for the next run
+  // (core/leader/stop-notice.ts). The first awaited step, on purpose: the in-process daemon's stop below ends
+  // the host network program that carries the `transport: net` host links, and a notice sent unawaited beside
+  // it lost that race at most deploys (2026-12-06). A standby that handed its home over returned above.
+  await shutdownStep('leader stop notice', () => noticeHostsOfThisRestart(opts.reason), { budgetMs: 1_500 })
   // A daemon run in this process (experiment in_process_daemon) stops as a daemon program does on
   // SIGTERM: drained, its registry saved, its dir's lock released. The production dir's sessions keep
   // running for the next start; an isolated dir's agents end with it. Its drain starts now and runs

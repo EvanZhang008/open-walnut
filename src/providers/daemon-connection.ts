@@ -22,7 +22,7 @@
 
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
 import { HOOK_FILES_CAPABILITY, startParamsFor } from './hook-files.js'
-import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY } from './leader-restart-hold.js'
+import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY, stopNoticeGoesOn } from './leader-restart-hold.js'
 import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js'
 
 /** triggers.configure answers a probe for the set it holds (daemon-capabilities.ts). */
@@ -1846,13 +1846,22 @@ export class DaemonConnection {
 
   /**
    * This leader's server stops (leader-restart-hold.ts): the daemon takes no new call to it, and holds
-   * its sessions' calls that need it for the next run. Sent once, at the stop's entry, before any link
-   * closes, never awaited; a link that pushes no leader state, or a daemon without the
-   * capability, is sent nothing (it answers as before).
+   * its sessions' calls that need it for the next run. Sent once, as the stop's first awaited step, before
+   * any link closes, and answered: 'held' once the daemon said it holds them, 'unanswered' when it said
+   * otherwise or nothing within `timeoutMs`, 'none' for a link that is sent nothing (stopNoticeGoesOn: a
+   * link that is down or pushes no leader state, a daemon without the capability or in this process).
+   * Never throws.
    */
-  noticeLeaderStopping(): void {
-    if (!this._connected || this.pushesNoLeaderState || !this.hasCapability(LEADER_STOP_NOTICE_CAPABILITY)) return
-    this.send(LEADER_STOPPING_COMMAND, {}, 2_000).catch(() => { /* the link closes with the stop anyway */ })
+  async noticeLeaderStopping(timeoutMs: number): Promise<'held' | 'unanswered' | 'none'> {
+    const goes = stopNoticeGoesOn({
+      connected: this._connected, pushesNoLeaderState: this.pushesNoLeaderState,
+      takesNotice: this.hasCapability(LEADER_STOP_NOTICE_CAPABILITY), inProcess: isInProcessDaemonSocket(this.ws),
+    })
+    if (!goes) return 'none'
+    try {
+      const r = await this.send(LEADER_STOPPING_COMMAND, {}, timeoutMs) as { held?: unknown }
+      return r?.held === true ? 'held' : 'unanswered'
+    } catch { return 'unanswered' }
   }
   /** Every capability the last `hello` advertised (empty before one): what a host's door says its daemon has (door-daemon.ts). */
   capabilityList(): readonly string[] { return [...(this._capabilities ?? [])] }
@@ -11933,11 +11942,25 @@ export function keepThroughStop(conn: DaemonConnection): () => void {
   }
 }
 
-/** This leader's server begins its stop: every daemon linked to it hears so first (noticeLeaderStopping). */
-export function noticeLeaderStoppingToAllHosts(): void {
-  for (const conn of connectionPool.values()) {
-    try { conn.noticeLeaderStopping() } catch { /* best effort: the stop goes on */ }
-  }
+/**
+ * This leader's server begins its stop: every daemon linked to it hears so first, while its link is
+ * still up, and answers (noticeLeaderStopping). `held`: the hosts whose daemon said it holds its calls
+ * for the next run; `unanswered`: the hosts told that did not say so in time. All links are asked at
+ * once, and each is given up after `timeoutMs` whatever its send waits on (a send's own timer starts
+ * only after the link's gates), so the stop never waits longer than that for all of them.
+ */
+export async function noticeLeaderStoppingToAllHosts(timeoutMs: number): Promise<{ held: string[]; unanswered: string[] }> {
+  const held: string[] = []
+  const unanswered: string[] = []
+  await Promise.all([...new Set(connectionPool.values())].map(async (conn) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<'unanswered'>((resolve) => { timer = setTimeout(() => resolve('unanswered'), timeoutMs) })
+    const answer = await Promise.race([conn.noticeLeaderStopping(timeoutMs).catch(() => 'unanswered' as const), late])
+    clearTimeout(timer)
+    if (answer === 'held') held.push(conn.host)
+    else if (answer === 'unanswered') unanswered.push(conn.host)
+  }))
+  return { held: held.sort(), unanswered: unanswered.sort() }
 }
 
 /**

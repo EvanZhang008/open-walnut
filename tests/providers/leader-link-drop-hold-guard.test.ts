@@ -6,7 +6,7 @@
  * session's call that needs it, made in that gap, is answered `needs_leader` "This needs your Mac",
  * marked final. Members so far: 2026-11-30, no signal at all (14 calls in 48 h; the stop notice);
  * 2026-12-02, the daemon's own restart (the leader links file); 2026-12-06, the notice lost with the
- * tunnel it travelled on (a deploy ends the tunnels in the instant it signals the server: one host got
+ * link it travelled on (at a deploy the links closed 1 to 10 ms after the stop's signal: one host got
  * no notice for 21 hours of deploys, three calls failed). The hold no longer depends on the notice
  * arriving: a link that closes while its leader took calls arms a short grace by itself.
  *

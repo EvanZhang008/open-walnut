@@ -332,16 +332,21 @@ and stalled again and again beside a second Walnut: `tests/providers/daemon-gate
 capability `leader-stop-notice-v1`; 2026-11-30: 14 calls from clouddev sessions in 48 h came back
 `needs_leader` "This needs your Mac", every one at a deploy's restart). A leader's server that stops
 for a planned restart (a deploy or an update: the planned-restart marker, or `self-update`) sends
-`leader.stopping` on each daemon link at the entry of its stop, before any link closes
-(`src/core/leader/stop-notice.ts`); a quit or a shutdown sends nothing. The daemon
+`leader.stopping` on each daemon link as the first awaited step of its stop, and waits for each
+daemon's answer (at most 1 s) before anything of the stop that may close a link runs
+(`src/core/leader/stop-notice.ts`; every stop logs `leader stop notice` with its outcome, the hosts
+that hold, the hosts that did not answer and how long it took; a leader switch's stop sends none; guard `tests/web/stop-notice-first-guard.test.ts`, E2E
+`tests/e2e/leader-stop-notice-e2e.test.ts`); a quit or a shutdown sends nothing, and a daemon in the
+server's own process is never told (it ends with the server). The daemon
 then sends no new call to that run, and a call of that Walnut whose answer on the host means it needs
 the leader (nothing ran: `needs_leader`, or `hub_unreachable` with no server) waits for the leader's
 next run, at most 90 s and within the call's own time, and goes to it once it binds and its handover
 of the journal is over (or at once to the companion, when it leads). A read the copy
 answers, a write the host journals, a client that chose not to wait (`waitMs: 0`) are answered as before.
-The hold does not depend on the notice arriving (2026-12-06: a deploy ends the server's tunnels in
-the instant it signals the server, so the notice reached a host only by luck; one host got none for
-21 hours of deploys, and three calls on two hosts failed): a leader's link that closes with no notice while the
+The hold does not depend on the notice arriving (2026-12-06: the notice was sent unawaited beside the
+stop of the daemon run in the server's process, which ends the host network program that carries the
+`transport: net` host links, so those links closed 1 to 10 ms after the stop's signal and it reached a
+host only by luck; one host got none for 21 hours of deploys, and three calls on two hosts failed): a leader's link that closes with no notice while the
 gateway still relayed to it arms a 30 s grace by itself (`linkDropHoldMs`; `WALNUT_LEADER_DROP_GRACE_MS`,
 0 turns it off), so a crash or a kill is covered too. The cost: when the leader really left, a call
 made within 30 s of the drop that needs it waits out the rest of the grace (a quit too). A link the

@@ -1,72 +1,56 @@
 /**
- * A leader's server tells the hosts' daemons it stops only for a planned restart, and before any link
- * closes (src/core/leader/stop-notice.ts, src/web/server.ts stopServer; the daemon's side:
- * tests/providers/leader-restart-hold-twins-e2e.test.ts, the link's: leader-stop-notice-link.test.ts).
+ * A leader's server tells the hosts' daemons it stops only for a planned restart, and reports what they
+ * answered (src/core/leader/stop-notice.ts). Where the stop sends it: tests/web/stop-notice-first-guard.test.ts
+ * and tests/e2e/leader-stop-notice-e2e.test.ts; the link's side: tests/providers/leader-stop-notice-link.test.ts;
+ * the daemon's: tests/providers/leader-restart-hold-twins-e2e.test.ts.
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { noticeHostsOfRestart } from '../../../src/core/leader/stop-notice.js'
+import { noticeHostsOfRestart, SWITCH_STOP_REASON } from '../../../src/core/leader/stop-notice.js'
 
-const REPO = path.resolve(__dirname, '../../..')
-const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8')
+type Told = { held: string[]; unanswered: string[] }
 
-async function run(o: { follower?: boolean; reason?: string; planned?: string; plannedFails?: boolean }) {
-  let sent = 0
+async function run(o: { follower?: boolean; reason?: string; planned?: string; plannedFails?: boolean; told?: Told; noticeFails?: boolean }) {
+  let asked = 0
+  let clock = 1_000
   const result = await noticeHostsOfRestart({
     follower: o.follower ?? false,
     reason: o.reason,
     plannedReason: async () => { if (o.plannedFails) throw new Error('unreadable'); return o.planned },
-    notice: () => { sent++ },
+    notice: async () => { asked++; clock += 40; if (o.noticeFails) throw new Error('pool gone'); return o.told ?? { held: ['east', 'west'], unanswered: [] } },
+    now: () => clock,
   })
-  return { result, sent }
+  return { result, asked }
 }
 
 describe('noticeHostsOfRestart: only a leader, only for a restart', () => {
-  it('a deploy\'s or an update\'s marker, or the server\'s own self-update, sends the notice once', async () => {
-    for (const planned of ['deploy', 'companion-update', 'app-update']) expect(await run({ reason: 'SIGTERM', planned }), planned).toEqual({ result: 'sent', sent: 1 })
-    expect(await run({ reason: 'self-update' })).toEqual({ result: 'sent', sent: 1 })
+  const sent = { outcome: 'sent', held: ['east', 'west'], unanswered: [], ms: 40 }
+  const none = { outcome: 'not_a_restart', held: [], unanswered: [], ms: 0 }
+
+  it('a deploy\'s or an update\'s marker, or the server\'s own self-update, sends the notice once and reports who holds, and how long it took', async () => {
+    for (const planned of ['deploy', 'companion-update', 'app-update']) {
+      expect(await run({ reason: 'SIGTERM', planned }), planned).toEqual({ result: sent, asked: 1 })
+    }
+    expect(await run({ reason: 'self-update' })).toEqual({ result: sent, asked: 1 })
+  })
+  it('a host that did not answer in time is named as unanswered, not held', async () => {
+    expect(await run({ planned: 'deploy', told: { held: ['east'], unanswered: ['west'] } }))
+      .toEqual({ result: { outcome: 'sent', held: ['east'], unanswered: ['west'], ms: 40 }, asked: 1 })
   })
   it('a quit, a shutdown or a bare signal (no marker) sends nothing, so no host holds calls for a server not coming back', async () => {
-    expect(await run({})).toEqual({ result: 'not_a_restart', sent: 0 })
-    expect(await run({ reason: 'SIGTERM' })).toEqual({ result: 'not_a_restart', sent: 0 })
-    expect(await run({ reason: 'SIGINT', planned: 'something-else' })).toEqual({ result: 'not_a_restart', sent: 0 })
-    expect(await run({ reason: 'SIGTERM', plannedFails: true })).toEqual({ result: 'not_a_restart', sent: 0 })
+    expect(await run({})).toEqual({ result: none, asked: 0 })
+    expect(await run({ reason: 'SIGTERM' })).toEqual({ result: none, asked: 0 })
+    expect(await run({ reason: 'SIGINT', planned: 'something-else' })).toEqual({ result: none, asked: 0 })
+    expect(await run({ reason: 'SIGTERM', plannedFails: true })).toEqual({ result: none, asked: 0 })
+  })
+  it('a leader switch\'s stop sends none, a fresh deploy marker lying around or not: its hosts follow the switch', async () => {
+    expect(SWITCH_STOP_REASON).toBe('leader-switch')
+    expect(await run({ reason: SWITCH_STOP_REASON })).toEqual({ result: none, asked: 0 })
+    expect(await run({ reason: SWITCH_STOP_REASON, planned: 'deploy' })).toEqual({ result: none, asked: 0 })
   })
   it('a follower leads nothing: it never sends one, a restart or not', async () => {
-    expect(await run({ follower: true, planned: 'deploy' })).toEqual({ result: 'follower', sent: 0 })
+    expect(await run({ follower: true, planned: 'deploy' })).toEqual({ result: { outcome: 'follower', held: [], unanswered: [], ms: 0 }, asked: 0 })
   })
-})
-
-describe('stopServer starts the notice at its entry', () => {
-  const server = read('src/web/server.ts')
-  const start = server.indexOf('export async function stopServer(')
-  const body = server.slice(start, server.indexOf('\n}\n', start))
-  const hs = server.indexOf('function startRestartNotice(')
-  const helper = hs < 0 ? '' : server.slice(hs, server.indexOf('\n}\n', hs))
-
-  it('right after markServerStopping, before its first await (so before any daemon link closes), never for a standby', () => {
-    const notice = body.indexOf('startRestartNotice(')
-    expect(helper).toContain('noticeHostsOfRestart(')
-    expect(notice).toBeGreaterThan(body.indexOf('markServerStopping()'))
-    expect(notice).toBeLessThan(body.search(/\n\s+await /))
-    // The links close much later: disconnectAllDaemons runs from the session runner's teardown.
-    expect(notice).toBeLessThan(body.indexOf("shutdownStep('session channel doors'"))
-    expect(body.slice(body.lastIndexOf('if (', notice), notice)).toContain('!handedOverServer')
-  })
-
-  it('the notice goes out through the restart gate only: nothing else in src/ sends it', () => {
-    const callers: string[] = []
-    const walk = (dir: string) => {
-      for (const e of fs.readdirSync(path.join(REPO, dir), { withFileTypes: true })) {
-        const rel = path.join(dir, e.name)
-        if (e.isDirectory()) walk(rel)
-        else if (rel.endsWith('.ts') && read(rel).includes('noticeLeaderStoppingToAllHosts(')) callers.push(rel)
-      }
-    }
-    walk('src')
-    // Its definition, and the one call the gate makes from stopServer.
-    expect(callers.sort()).toEqual(['src/providers/daemon-connection.ts', 'src/web/server.ts'])
-    expect(helper).toContain('noticeLeaderStoppingToAllHosts()')
+  it('a notice that fails never fails the stop: it reads as nobody told', async () => {
+    expect(await run({ planned: 'deploy', noticeFails: true })).toEqual({ result: { outcome: 'sent', held: [], unanswered: [], ms: 40 }, asked: 1 })
   })
 })

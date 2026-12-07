@@ -12,6 +12,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { takeExitOnOrphanRequest, watchForOrphan } from '../lib/exit-on-orphan.js'
 import { SESSION_IDENTITY_KEYS } from '../providers/session-env.js'
+import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
 
 /** How long a SIGTERMed server may spend in stopServer() before it exits anyway. */
 export const SHUTDOWN_BAIL_MS = 7_000
@@ -232,7 +233,7 @@ export async function runWeb(options: {
     switchStop = forSwitch ?? null
     armBail(SHUTDOWN_BAIL_MS + (forSwitch ? forSwitch.windowMs : 0))
     try {
-      await stopServer({ reason: forSwitch ? 'leader-switch' : typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true })
+      await stopServer({ reason: forSwitch ? SWITCH_STOP_REASON : typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true })
     } catch {
       // A failed teardown must still terminate — never leave an immune process.
     } finally {

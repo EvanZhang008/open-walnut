@@ -110,7 +110,7 @@ describe('createLeaderStopMarks', () => {
 })
 
 /**
- * 2026-12-06: a deploy ended the server's tunnels in the instant it signalled the server, so the
+ * 2026-12-06: at a deploy the server's links closed 1 to 10 ms after the stop's signal, so the
  * notice reached a host only by luck (none for 21 hours of deploys on one host), and a call made in
  * such a restart came back `needs_leader`. A link that drops with no notice while its leader took
  * calls is held for a short grace.

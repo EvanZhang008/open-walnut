@@ -12,7 +12,7 @@
  * server closed its link with a bare close (daemon-connection.ts disconnect), and the daemon's close
  * handler reads no code (daemon-standalone.ts handleDisconnect).
  *
- * The signal: the stopping server, at the entry of its stop and before any daemon link closes, sends
+ * The signal: the stopping server, as the first awaited step of its stop and before any daemon link closes, sends
  * `leader.stopping` on each link whose daemon advertises LEADER_STOP_NOTICE_CAPABILITY (an older
  * daemon is never sent it; a follower's or a host replica's own link sends none). The server sends it
  * only for a planned restart (a deploy, an update: the reasons of planned-restart.ts and
@@ -27,9 +27,10 @@
  *     as it does today and that answer is the caller's.
  * A leader whose link drops without the notice while it was taking calls is marked too, for a short
  * grace (LEADER_DROP_GRACE_MS): its calls wait that long for it to come back, then get today's answer.
- * 2026-12-06: a deploy ends the server's tunnels to its hosts in the same instant it signals the
- * server, so the notice, sent a few ms after the signal, reached a host only when the tunnel happened
- * to outlive it. One host got none for 21 hours of deploys (each sent, by the server's own log, 1 to
+ * 2026-12-06: at a deploy every `transport: net` link from the server to its hosts closed 1 to 10 ms
+ * after the stop's signal (the stop of the daemon run in the server's process ends the host network
+ * program those links ride on, net-core.ts), so the notice, then sent unawaited beside that stop,
+ * reached a host only when its link happened to outlive it. One host got none for 21 hours of deploys (each sent, by the server's own log, 1 to
  * 10 ms before every link closed), and three calls on two hosts made in such restarts came back
  * `needs_leader`.
  * A restart nobody announced (a crash, a kill, a launcher's restart) is the same gap. The cost: when
@@ -40,6 +41,10 @@
  * one still taking this host's journal over, one quiet beside a linked follower, one never bound.
  * A grace mark is not handed to the next daemon (leaderLinksText): a daemon that restarts within the
  * grace holds nothing for it, where the window from its start would be three times the grace.
+ *
+ * The notice itself is the stop's first awaited step now and waits for each daemon's answer
+ * (src/core/leader/stop-notice.ts), so a planned restart is held for the whole window; the grace stays
+ * for every stop that sends none (a crash, a kill, a quit) and for a notice that still does not arrive.
  *
  * The daemon's own restart (its update) is the same gap from the other side: the leader was linked,
  * and the new daemon has no link until the leader dials in again, seconds later. The stopping daemon
@@ -96,6 +101,15 @@ export function linkDropHoldMs(o: { saidStops: boolean; tookCalls: boolean; lead
   if (o.leaderTakes) return null
   if (o.saidStops) return o.windowMs
   return o.tookCalls && o.graceMs > 0 ? o.graceMs : null
+}
+
+/**
+ * Whether the stopping leader's notice goes on a link (daemon-connection.ts noticeLeaderStopping): one
+ * that is up, pushes leader state and whose daemon takes it, never a daemon in the server's own process.
+ * That daemon ends with the server: a call it held from the notice on would die with it.
+ */
+export function stopNoticeGoesOn(o: { connected: boolean; pushesNoLeaderState: boolean; takesNotice: boolean; inProcess: boolean }): boolean {
+  return o.connected && !o.pushesNoLeaderState && o.takesNotice && !o.inProcess
 }
 
 interface AnswerShape { ok: boolean; error?: { code?: string; api?: unknown; detail?: unknown } }
