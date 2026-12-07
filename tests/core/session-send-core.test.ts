@@ -78,7 +78,7 @@ import {
   resolveCaller,
   resolveSendTarget,
 } from '../../src/core/sessions/session-send-core.js';
-import { PEER_PENDING_CAP } from '../../src/core/peers/peer-throttle.js';
+import { PEER_PENDING_CAP, PEER_REPEAT_REFUSAL, isRepeatRefusal, isSameMessageRefusal } from '../../src/core/peers/peer-throttle.js';
 import { parseWalnutMessage } from '../../src/core/peers/walnut-message-tag.js';
 import { notePluginName } from '../../src/core/plugins/plugin-caller.js';
 import { parseSessionEnvelopes } from '../../src/lib/history-session-envelope.js';
@@ -591,6 +591,40 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
     expect(err.detail?.retryAfterMs).toBeTypeOf('number');
     expect(err.detail?.retryAfterMs as number).toBeGreaterThan(0);
     expect(err.message).toContain('do not retry in a loop');
+    // A repeat of the words says so, apart from a refusal for the sender's rate; with no id it is not "the very message".
+    expect(err.message).toContain(PEER_REPEAT_REFUSAL);
+    expect(err.detail?.repeat).toBe(true);
+    expect(err.detail?.duplicate).toBeUndefined();
+    const asTheExecutorWordsIt = `Walnut API error (throttled): ${err.message}`;
+    expect(isRepeatRefusal(asTheExecutorWordsIt)).toBe(true);
+    expect(isSameMessageRefusal(asTheExecutorWordsIt)).toBe(false);
+    expect(sendMessageToSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second copy of the very message (the same id and words) is refused as that; the same words under another id as a repeat', async () => {
+    sessions = [
+      rec('sess-caller-4', { title: 'Caller' }),
+      rec('sess-target-1', { title: 'Target' }),
+    ];
+    await performSessionSend({ to: 'sess-target-1', text: 'the numbers are in', callerSid: 'sess-caller-4', messageId: 'qm-numbers-1' });
+    const copy = await expectSendError(
+      performSessionSend({ to: 'sess-target-1', text: 'the numbers are in', callerSid: 'sess-caller-4', messageId: 'qm-numbers-1' }),
+      'throttled', 429,
+    );
+    expect(copy.detail).toMatchObject({ repeat: true, duplicate: true });
+    // What a held journal's replay reads (offline-handover.ts), through the executor's wording of the answer.
+    expect(isSameMessageRefusal(`Walnut API error (throttled): ${copy.message}`)).toBe(true);
+    expect(isRepeatRefusal(`Walnut API error (throttled): ${copy.message}`)).toBe(false);
+    const other = await expectSendError(
+      performSessionSend({ to: 'sess-target-1', text: 'the numbers are in', callerSid: 'sess-caller-4', messageId: 'qm-numbers-2' }),
+      'throttled', 429,
+    );
+    expect(other.detail?.duplicate).toBeUndefined();
+    expect(isSameMessageRefusal(`Walnut API error (throttled): ${other.message}`)).toBe(false);
+    expect(isRepeatRefusal(`Walnut API error (throttled): ${other.message}`)).toBe(true);
+    // Neither wording on another code, or outside the executor's opening, counts.
+    expect(isSameMessageRefusal(`Walnut API error (conflict): ${copy.message}`)).toBe(false);
+    expect(isSameMessageRefusal(copy.message)).toBe(false);
     expect(sendMessageToSession).toHaveBeenCalledTimes(1);
   });
 });

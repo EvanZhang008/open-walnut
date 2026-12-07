@@ -12,6 +12,7 @@
 
 import { VALID_PHASES } from '../phase.js';
 import { taskPatchRefusal, type TaskPatchRules } from './patch-rules-core.js';
+import { isRepeatRefusal } from '../peers/peer-throttle.js';
 import { PIN_TIER_POLICY, VALID_PRIORITIES, type Task } from '../types.js';
 import type { FieldWrite } from './task-fields.js';
 
@@ -34,8 +35,13 @@ export class WaitsApart extends Error {}
  * under the record's own call id, which meets an earlier try's writes instead of running them twice.
  * 2026-11-21: a held task_send that timed out on a busy server was lettered "refused" and its
  * session told the message did not land, though a timed-out send may have been delivered.
+ * One 429 is the server's own answer all the same: a send refused because the same words just went
+ * to that session (peers/peer-throttle.ts). It is refused for the whole repeat window, longer than
+ * every retry of a drain, so trying again only makes the records behind it wait (2026-12-07: three
+ * minutes) before the same letter.
  */
 export function replayFailure(r: { message: string; unreachable?: true; lost?: true; retry?: true }): Error {
+  if (isRepeatRefusal(r.message)) return new RefusedWrite(r.message);
   return r.unreachable || r.lost || r.retry ? new Error(r.message) : new RefusedWrite(r.message);
 }
 

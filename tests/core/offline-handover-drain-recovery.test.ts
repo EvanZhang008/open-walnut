@@ -27,6 +27,7 @@ import { _resetDrainRecoveryForTesting, drainRecoveryKey, noteDrainSettled } fro
 import { installLogErrorNotifications, uninstallLogErrorNotifications } from '../../src/core/notifications/log-error-bridge.js'
 import { listNotifications } from '../../src/core/notifications/store.js'
 import { RefusedWrite, replayFailure } from '../../src/core/offline-merge/patch-check.js'
+import { PEER_REPEAT_REFUSAL } from '../../src/core/peers/peer-throttle.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
 
 const SID = 'eeeeeeee-7777-4777-8777-777777777777'
@@ -167,6 +168,11 @@ describe('offline handover: which failed answers are refusals', () => {
     expect(replayFailure({ message: msg, unreachable: true })).not.toBeInstanceOf(RefusedWrite)
     expect(replayFailure({ message: 'Walnut API error (503): busy', retry: true })).not.toBeInstanceOf(RefusedWrite)
     expect(replayFailure({ message: 'Walnut API error (validation_error): bad phase' })).toBeInstanceOf(RefusedWrite)
+    // A 429 is tried again, but for a send refused as a repeat of words just sent: refused for the whole
+    // repeat window, longer than every retry (2026-12-07: retried for three minutes, then the same letter).
+    expect(replayFailure({ message: 'Walnut API error (throttled): peer send throttled — do not retry in a loop', retry: true })).not.toBeInstanceOf(RefusedWrite)
+    expect(replayFailure({ message: `Walnut API error (throttled): peer send throttled: ${PEER_REPEAT_REFUSAL} — do not retry in a loop`, retry: true })).toBeInstanceOf(RefusedWrite)
+    expect(replayFailure({ message: `Walnut API error (503): ${PEER_REPEAT_REFUSAL}`, retry: true })).not.toBeInstanceOf(RefusedWrite)
   })
 
   it('a held task_send that timed out is retried, not lettered refused', async () => {

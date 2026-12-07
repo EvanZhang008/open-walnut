@@ -29,6 +29,7 @@ import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
 import { APPLIED_V2_KINDS, RefusedWrite, replayFailure, applyV2, devicePaired, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
 import { WaitsApart } from './offline-merge/patch-check.js';
+import { isSameMessageRefusal } from './peers/peer-throttle.js';
 import { journalNamesOf, noteSameJournal, recordRemap } from './offline-merge/ledger.js';
 import { endRefusedRun, refusedRunWords } from './offline-merge/apply-session.js';
 import { isCallId, journalCallId } from '../lib/op-call-id.js';
@@ -1147,6 +1148,18 @@ async function applyRecord(
         const { executeOp } = await import('../ops/index.js');
         const { hostOrigin } = await import('../lib/caller-origin.js');
         const r = await executeOp(record.op, record.args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...recordCall(host, record) });
+        // A held send the server refuses as the very message it took moments ago (the same caller, target,
+        // words and message id: its earlier copy in this journal, held twice while the leader was away).
+        // That copy was admitted, so this one is taken as done: never tried again or lettered
+        // (2026-12-07: retried inside the repeat window until given up, a letter to the user for a
+        // message that had arrived, and nine later records waiting three minutes behind it).
+        const send = record.op === 'task_send' || record.op === 'session_send';
+        if (!r.ok && send && isSameMessageRefusal(r.message)) {
+          result.skipped++;
+          log.session.info('offline handover: a held send is a second copy of one already sent; dropped', { host, op: record.op, callerSid: record.callerSid, seq: record.seq });
+          return;
+        }
+        // The same words under another id are another message: the server's refusal of it stands (replayFailure).
         // A create needs the host's daemon and the routines engine right now: an answer that
         // says either is away (a 5xx, a timeout) is tried again, never taken as a refusal that
         // would lift the hold of a trigger the host has run for hours.

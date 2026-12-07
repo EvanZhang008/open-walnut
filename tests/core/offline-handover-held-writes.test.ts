@@ -18,6 +18,7 @@ vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSessio
 
 import { log } from '../../src/logging/index.js'
 import { runOfflineHandover } from '../../src/core/offline-handover.js'
+import { PEER_REPEAT_REFUSAL, PEER_SAME_MESSAGE_REFUSAL } from '../../src/core/peers/peer-throttle.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
 
 const SID = 'eeeeeeee-6666-4666-8666-666666666666'
@@ -75,6 +76,64 @@ describe('offline handover: writes a host held for the server', () => {
     executeOp.mockClear()
     await replay([{ ...held(7, 'board_edit', { task: 'mtaskaaa-0001' }), callId: 'oc-abcdef12_3456' } as OfflineRecord])
     expect(executeOp.mock.calls[0][2].callId).not.toBe('oc-abcdef12_3456')
+  })
+
+  const throttled = (words: string) => ({ ok: false as const, retry: true as const, status: 429, code: 'throttled', retryAfterMs: 299_000,
+    message: `Walnut API error (throttled): peer send throttled${words} — do not retry in a loop` })
+
+  it('a held send the server refuses as the very message it already took (same id) is taken as done: no retry, no letter, and what follows it goes on', async () => {
+    // 2026-12-07: a session's same message was held twice while the leader slept. The first copy was
+    // delivered; the second was refused "throttled" (a repeat), retried inside the repeat window until
+    // given up, lettered to the user, and nine later records waited three minutes behind it.
+    // The first copy is taken; the second, the same id again, gets the server's "this very message" refusal.
+    let copies = 0
+    executeOp.mockImplementation(async (_op: string, args: Record<string, unknown>) =>
+      (args.messageId === 'qm-numbers' && ++copies > 1 ? throttled(`: ${PEER_SAME_MESSAGE_REFUSAL}`) : { ok: true, result: {} }))
+    const errors = vi.spyOn(log.session, 'error')
+    const warns = vi.spyOn(log.session, 'warn')
+    const infos = vi.spyOn(log.session, 'info')
+    try {
+      const { result, acks } = await replay([
+        held(11, 'task_send', { to: 'mleadaaa-0001', text: 'the numbers are in', messageId: 'qm-numbers' }),
+        held(12, 'task_send', { to: 'mleadaaa-0001', text: 'the numbers are in', messageId: 'qm-numbers' }),
+        held(13, 'agent_memory_write', { content: 'told the lead', task: 'mtaskaaa-0001' }),
+      ])
+      expect(result).toMatchObject({ records: 3, replayed: 2, failed: 0 })
+      // Each tried once, the one after the copy in the same round; all three acked.
+      expect(executeOp.mock.calls.map(([name, args]) => [name, (args as Record<string, unknown>).messageId ?? null])).toEqual([
+        ['task_send', 'qm-numbers'], ['task_send', 'qm-numbers'], ['agent_memory_write', null],
+      ])
+      expect(acks).toEqual([13])
+      expect(errors.mock.calls.filter(([m]) => String(m) === 'offline handover: record failed')).toEqual([])
+      expect(warns.mock.calls.filter(([m]) => String(m) === 'offline handover: queued write refused')).toEqual([])
+      expect(infos.mock.calls.find(([m]) => String(m) === 'offline handover: a held send is a second copy of one already sent; dropped')?.[1])
+        .toMatchObject({ op: 'task_send', seq: 12, callerSid: SID })
+    } finally { errors.mockRestore(); warns.mockRestore(); infos.mockRestore() }
+  })
+
+  it('the same words under another id are another message: refused at once as online (the sender told), never retried, and what follows goes on', async () => {
+    executeOp.mockImplementation(async (_op: string, args: Record<string, unknown>) => (args.messageId === 'qm-nudge-2' ? throttled(`: ${PEER_REPEAT_REFUSAL}`) : { ok: true, result: {} }))
+    const warns = vi.spyOn(log.session, 'warn')
+    try {
+      const { result, acks } = await replay([
+        held(21, 'session_send', { to: 'mleadaaa-0001', text: 'continue', messageId: 'qm-nudge-1' }),
+        held(22, 'session_send', { to: 'mleadaaa-0001', text: 'continue', messageId: 'qm-nudge-2' }),
+        held(23, 'agent_memory_write', { content: 'nudged twice', task: 'mtaskaaa-0001' }),
+      ])
+      expect(result).toMatchObject({ records: 3, replayed: 2, failed: 1 })
+      expect(executeOp).toHaveBeenCalledTimes(3)
+      expect(acks).toEqual([23])
+      expect(warns.mock.calls.find(([m]) => String(m) === 'offline handover: queued write refused')?.[1]).toMatchObject({ op: 'session_send', seq: 22, callerSid: SID })
+      expect(warns.mock.calls.filter(([m]) => String(m) === 'drain record failed')).toEqual([])
+    } finally { warns.mockRestore() }
+  })
+
+  it('a send refused for the sender\'s rate, or another op answered with a repeat\'s words, is still tried again', async () => {
+    executeOp.mockResolvedValue(throttled(''))
+    expect((await replay([held(14, 'task_send', { to: 'mleadaaa-0001', text: 'one of many' })])).acks).toEqual([])
+    // The same words on an op that is no send say nothing was sent.
+    executeOp.mockResolvedValue(throttled(`: ${PEER_SAME_MESSAGE_REFUSAL}`))
+    expect((await replay([held(15, 'agent_memory_write', { content: 'x', task: 'mtaskaaa-0001' })])).acks).toEqual([])
   })
 
   it('a server that cannot take it now keeps it for a retry; a refusal is told to the caller and names no target task', async () => {

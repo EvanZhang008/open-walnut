@@ -29,7 +29,7 @@ import { jobAppSender, pluginCallerName } from '../plugins/plugin-caller.js';
 import { senderTitleOf } from '../peers/sender-name.js';
 import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import { addToEnvelopeBody, buildWalnutNote, sessionHandle } from '../peers/walnut-message-tag.js';
-import { PeerThrottle, PEER_PENDING_CAP } from '../peers/peer-throttle.js';
+import { PeerThrottle, PEER_PENDING_CAP, PEER_REPEAT_REFUSAL, PEER_SAME_MESSAGE_REFUSAL } from '../peers/peer-throttle.js';
 import { isSideThreadLane } from './side-thread-fork.js';
 import {
   buildReplyDeliveryText,
@@ -1091,10 +1091,13 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     const senderKey = caller.kind === 'session'
       ? caller.record.claudeSessionId
       : `external@${input.callerHost?.trim().slice(0, 64) || 'local'}`;
-    const decision = sharedThrottle.admit(senderKey, targetSid, text);
+    const decision = sharedThrottle.admit(senderKey, targetSid, text, input.messageId);
     if (!decision.allowed) {
-      throw new SendError('throttled', 'peer send throttled — do not retry in a loop', 429,
-        { retryAfterMs: decision.retryAfterMs });
+      // A repeat says what it is, apart from the sender's rate; a second copy of the very message (same id)
+      // says that: a held journal's replay drops the copy and never retries a repeat (offline-handover.ts).
+      const why = decision.duplicate ? `: ${PEER_SAME_MESSAGE_REFUSAL}` : decision.repeat ? `: ${PEER_REPEAT_REFUSAL}` : '';
+      throw new SendError('throttled', `peer send throttled${why} — do not retry in a loop`, 429,
+        { retryAfterMs: decision.retryAfterMs, ...(decision.repeat ? { repeat: true } : {}), ...(decision.duplicate ? { duplicate: true } : {}) });
     }
     const at = sharedThrottle.admittedAt(senderKey, targetSid, text);
     throttled.undo = () => sharedThrottle.forget(senderKey, targetSid, text, at);
