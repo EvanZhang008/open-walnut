@@ -70,6 +70,7 @@ import { writeJsonFile } from '../utils/fs.js'
 import { rowPlace } from './transcript-row-place.js'
 import { bus } from './event-bus.js'
 import { log } from '../logging/index.js'
+import { copyCallerCounter } from './observability/memory-ledger.js'
 import {
   legacyProjectionFilesEnabled,
   pickFresherEnvelope,
@@ -838,6 +839,9 @@ export async function buildSessionTranscript(
   opts?: BuildTranscriptOptions,
 ): Promise<SessionTranscript> {
   if (opts?.before === undefined) return buildSessionTranscriptNow(sessionId, opts)
+  // Before any await: the frames above are the reader that asked (the range read note below the
+  // page builder loses them across its awaits).
+  noteOlderPage()
   // An older page: one build per page, kept a short while, so a read that missed its
   // deadline leaves its answer to the retry (transcript-page-share.ts).
   const { sharedPageBuild, pageKey, pageIsSettled } = await import('./transcript-page-share.js')
@@ -845,6 +849,9 @@ export async function buildSessionTranscript(
   const page = await sharedPageBuild(pageKey(sessionId, { ...opts }), () => buildSessionTranscriptNow(sessionId, opts), transcriptChars)
   return { ...page, messages: page.messages.slice() }
 }
+
+/** Who asks for older pages (memory-ledger.ts copyCallerCounter, the `olderPagesBy` note): each reads up to 16 MB of transcript. */
+const noteOlderPage = copyCallerCounter('olderPages', 1, 3)
 
 /** About how much text a transcript holds: its rows' string fields. */
 function transcriptChars(t: SessionTranscript): number {
