@@ -96,7 +96,8 @@ async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
   const file = threadsFile(taskId);
   if (await useThreadsDb()) return dbReadThreads(taskId);
   await jsonReady(taskId);
-  return readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId)), { keepMs: VIEW_KEEP_MS });
+  const lang = await letterLang();
+  return readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS });
 }
 
 /**
@@ -235,7 +236,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   mutate = (cur) => { const r = made(cur); return { ...r, file: latestFollowsState(cur, r.file) }; };
   // A code or a password never stays in a title, whoever wrote it (threads-model.ts credentialFreeTitle).
   const latestKept = mutate;
-  mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file) }; };
+  const titleLang = await letterLang();
+  mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
   const step = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.
@@ -255,7 +257,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   if (!((await useThreadsDb()) && (await dbMutateThreads(taskId, step, threadsDbOnNow)))) {
     await jsonReady(taskId);
     try {
-      await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId)));
+      await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)));
     } finally {
       // The shared read goes now, not at the next stamp check.
       forgetKeptJson(file);

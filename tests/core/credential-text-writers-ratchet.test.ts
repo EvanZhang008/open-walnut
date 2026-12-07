@@ -23,7 +23,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants())
 
 const ROOT = path.resolve(__dirname, '../..')
-const RULE = /\b(?:withoutCredentialWords|credentialFreeText|credentialFreeTitles?|withoutCredentials|maskCredentials|maskValuesIn|onlyCredentials|fallbackTitle|screenTitle|cleanTitleAnswer)\(/
+const RULE = /\b(?:writtenTitleWithoutCredentials|withoutCredentialWords|credentialFreeText|credentialFreeTitles?|withoutCredentials|maskCredentials|maskValuesIn|onlyCredentials|fallbackTitle|screenTitle|cleanTitleAnswer)\(/
 
 /** The store or send each derived text passes, and the function there that applies the rule. */
 const CHOKE_POINTS: Array<[file: string, fn: string]> = [
@@ -151,6 +151,12 @@ describe('a synthetic credential message through every pure writer', () => {
     expect(leaks(credentialFreeTitle(CODE, MESSAGE))).toEqual([])
     const file = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000001', title: CODE, state: 'new', messages: [{ id: 'tm-1', at: '2026-12-06T17:00:00Z', text: MESSAGE, via: 'chat' }], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'human' } as never] })
     expect(leaks(file.threads[0]!.title)).toEqual([])
+    // His language for the stand-in, whoever wrote the title first.
+    const zh = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000005', title: CODE, titled: true, state: 'new', messages: [{ id: 'tm-5', at: '2026-12-06T17:00:00Z', text: CODE, via: 'chat' }], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'human' } as never] }, 'zh')
+    expect(zh.threads[0]!.title).toBe('\u4e00\u6761\u9a8c\u8bc1\u7801\u6216\u5bc6\u7801\uff08\u5df2\u9690\u85cf\uff09')
+    // A ticket number a node wrote as the title stays.
+    const ticket = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000006', title: 'ABC-1234', titled: true, state: 'new', messages: [{ id: 'tm-6', at: '2026-12-06T17:00:00Z', text: 'look at ABC-1234', via: 'chat' }], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'node' } as never] })
+    expect(ticket.threads[0]!.title).toBe('ABC-1234')
   })
 
   it('a thread file read back masks a title stored before the rule', async () => {
@@ -183,6 +189,7 @@ describe('a synthetic credential message through every pure writer', () => {
     const { apnsPayload, expoMessages } = await import('../../src/core/push/send.js')
     expect(leaks(derivePreview({ text: MESSAGE }))).toEqual([])
     expect(leaks(derivePreview({ markdown: MESSAGE }))).toEqual([])
+    expect(derivePreview({ html: `<p>${CODE}</p><p>Use it to sign in</p>` })).toBe('Use it to sign in')
     expect(leaks(truncatePreview(`the staging password is ${PASSWORD}`))).toEqual([])
     expect(leaks(cleanLegacyPreview(MESSAGE))).toEqual([])
     expect(leaks(extractSnippet(MESSAGE, 'staging'))).toEqual([])
@@ -215,6 +222,12 @@ describe('a synthetic credential message through the stores', () => {
     const { task: updated } = await updateTask(task.id, { title: `staging password ${PASSWORD}` })
     expect(leaks(updated.title)).toEqual([])
     expect(updated.title).toContain('staging password')
+  })
+
+  it('a title a person wrote keeps its ticket number', async () => {
+    const { addTask } = await import('../../src/core/task-manager.js')
+    const { task } = await addTask({ title: 'ABC-1234' })
+    expect(task.title).toBe('ABC-1234')
   })
 
   it('a session title', async () => {

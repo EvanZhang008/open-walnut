@@ -63,7 +63,7 @@ import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
-import { maskCredentials, onlyCredentials, withoutCredentials } from '../credential-text.js';
+import { nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
@@ -666,31 +666,39 @@ function clip(s: string, max: number): string {
  * is named as one.
  */
 export function fallbackTitle(text: string, lang: LetterLang = 'en'): string {
-  if (onlyCredentials(text)) return CREDENTIAL_TITLE_WORDS[lang]();
-  const line = withoutCredentials(text).split('\n').map((l) => l.replace(/^[>#*\-\s]+/, '').trim()).find(Boolean) ?? '';
+  const cleaned = withoutCredentials(text);
+  if (text.trim() && nothingLeft(cleaned)) return CREDENTIAL_TITLE_WORDS[lang]();
+  const line = cleaned.split('\n').map((l) => l.replace(/^[>#*\-\s]+/, '').trim()).find(Boolean) ?? '';
   return clip(line || PICTURE_TITLE_WORDS[lang](), 80);
 }
 
 /**
- * A thread title as written, whoever wrote it (Walnut's stand-in, the node's line, an op): a code or
- * a password in it is masked, and a title of nothing else gives way to the stand-in of the thread's
- * first words (`firstText`). Every title write and every read goes through it (normalizeThread), so
- * a title from before this rule reads masked too.
+ * A thread title as stored, whoever wrote it: Walnut's own stand-in (`derived`, the thread not yet
+ * `titled`) by the whole rule, so one cut before the rule existed reads clean; a title the node or he
+ * wrote by the rule for written titles (a ticket number stays). A title of nothing else gives way to
+ * the stand-in of the thread's first words (`firstText`). Every read (normalizeThreads) and write
+ * (mutateThreads, updateThread, openThread) goes through it.
  */
-export function credentialFreeTitle(title: string, firstText: string | undefined, lang: LetterLang = 'en'): string {
-  if (onlyCredentials(title)) return firstText?.trim() ? fallbackTitle(firstText, lang) : CREDENTIAL_TITLE_WORDS[lang]();
-  return maskCredentials(title);
+export function credentialFreeTitle(title: string, firstText: string | undefined, lang: LetterLang = 'en', derived = false): string {
+  const standIn = (): string => (firstText?.trim() ? fallbackTitle(firstText, lang) : CREDENTIAL_TITLE_WORDS[lang]());
+  if (derived) {
+    const cleaned = withoutCredentials(title);
+    return title.trim() && nothingLeft(cleaned) ? standIn() : cleaned;
+  }
+  return writtenTitleWithoutCredentials(title, standIn);
 }
 
-/** The file with every title through credentialFreeTitle (the held one too); the same file when none changes. */
-export function credentialFreeTitles(file: ThreadsFile): ThreadsFile {
+/** The file with every title through credentialFreeTitle (the held one and a merged record's too); the same file when none changes. */
+export function credentialFreeTitles(file: ThreadsFile, lang: LetterLang = 'en'): ThreadsFile {
   let changed = false;
   const threads = file.threads.map((t) => {
     const first = t.opener?.text ?? t.messages[0]?.text;
-    const title = t.title ? credentialFreeTitle(t.title, first) : t.title;
-    const held = t.titleHeld ? credentialFreeTitle(t.titleHeld.title, first) : undefined;
+    let title = t.title ? credentialFreeTitle(t.title, first, lang, !t.titled) : t.title;
+    // A write that knew no language (updateThread, openThread) named it in English: his language here.
+    if (lang !== 'en' && title === CREDENTIAL_TITLE_WORDS.en()) title = CREDENTIAL_TITLE_WORDS[lang]();
+    const held = t.titleHeld ? credentialFreeTitle(t.titleHeld.title, first, lang) : undefined;
     // A merged thread's record keeps the title of the thread it went into, as it was then.
-    const into = t.mergedInto ? credentialFreeTitle(t.mergedInto.title, undefined) : undefined;
+    const into = t.mergedInto ? credentialFreeTitle(t.mergedInto.title, undefined, lang) : undefined;
     if (title === t.title && held === t.titleHeld?.title && into === t.mergedInto?.title) return t;
     changed = true;
     return {
@@ -957,11 +965,11 @@ function legacySummaryAt(t: OrgThread): string {
   return said.reduce((a, at) => (at > a ? at : a), '') || t.createdAt;
 }
 
-export function normalizeThreads(raw: unknown, taskId: string): ThreadsFile {
+export function normalizeThreads(raw: unknown, taskId: string, lang: LetterLang = 'en'): ThreadsFile {
   const f = raw && typeof raw === 'object' ? raw as Partial<ThreadsFile> : {};
   const threads = Array.isArray(f.threads) ? f.threads.map(normalizeThread).filter((t): t is OrgThread => !!t) : [];
   // Every title the file holds as it is read, a merged or moved thread's record and one written before the rule too.
-  return credentialFreeTitles({ version: 1, taskId, threads });
+  return credentialFreeTitles({ version: 1, taskId, threads }, lang);
 }
 
 export function isOpen(t: OrgThread): boolean { return !t.closed; }

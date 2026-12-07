@@ -4,7 +4,7 @@
  * built at run time so the file itself holds no key-shaped text.
  */
 import { describe, it, expect } from 'vitest'
-import { CREDENTIAL_MASK, isBareCredentialLine, maskCredentials, onlyCredentials, withoutCredentials } from '../../src/core/credential-text.js'
+import { CREDENTIAL_MASK, CREDENTIAL_STAND_IN, isBareCredentialLine, maskCredentials, onlyCredentials, withoutCredentials, writtenTitleWithoutCredentials } from '../../src/core/credential-text.js'
 
 // Chinese test data as escapes: "verification code is", "password", "valid for 5 minutes", "please look at this bug".
 const ZH_CODE_IS = '验证码是'
@@ -40,6 +40,7 @@ describe('bare credential lines', () => {
     'Fix the build', '2026', '2026-12-06', 'v2.3.1', 'notes.md', 'src/core/x.ts', 'https://example.com/a?b=1',
     'someone@example.com', 'mvil3n7t-5e42', 'th-20665f28b26e', 'a8dfb09df5', '42', '100', 'hello-world',
     '550e8400-e29b-41d4-a716-446655440000', '@someone', ZH_BUG, 'README', 'OK',
+    'ABC-1234', '555-123-4567', 'task-manager.ts:3478', 'Array<Int32>',
   ])('%s is not', (line) => {
     expect(isBareCredentialLine(line)).toBe(false)
   })
@@ -61,6 +62,12 @@ describe('named values are masked, the words around them stay', () => {
     [`${ZH_PASSWORD} Xy8#kP2!q`, `${ZH_PASSWORD} •••`],
     [`use key ${KEYS.openai} in the env`, `use key ${CREDENTIAL_MASK} in the env`],
     [`touch gave ${KEYS.modhex} just now`, `touch gave ${CREDENTIAL_MASK} just now`],
+    // A weak value right after a word that names it (2026-12-07 review).
+    ['password is hunter2', 'password is •••'],
+    ['my password is sunshine', 'my password is •••'],
+    ['pw: hunter2', 'pw: •••'],
+    ['Your one-time password: 7d9fk2', 'Your one-time password: •••'],
+    ['**Verification code**: 482913', '**Verification code**: •••'],
   ])('%s', (input, want) => {
     expect(maskCredentials(input)).toBe(want)
   })
@@ -76,6 +83,9 @@ describe('named values are masked, the words around them stay', () => {
     'password policy page at docs/security.md',
     'Fix the build on v2.3.1',
     'Review task mvil3n7t-5e42 and thread th-20665f28b26e',
+    'password is required',
+    'the password is too short',
+    '**Password reset** flow is done',
     ZH_BUG,
   ])('%s is left as it is', (input) => {
     expect(maskCredentials(input)).toBe(input)
@@ -102,5 +112,33 @@ describe('withoutCredentials and onlyCredentials', () => {
     const out = withoutCredentials(text)
     for (const v of values) expect(out).not.toContain(v)
     expect(out).toContain('thanks')
+  })
+})
+
+describe('a title someone wrote keeps its words', () => {
+  it.each(['ABC-1234', '555-123-4567', '12000', 'task-manager.ts:3478', 'Array<Int32>', 'iPhone15 layout', 'Fix login bug in v2'])('%s stays', (title) => {
+    expect(writtenTitleWithoutCredentials(title)).toBe(title)
+  })
+
+  it('a key, a hardware key password or a six-digit code alone still goes', () => {
+    expect(writtenTitleWithoutCredentials(KEYS.modhex)).toBe(CREDENTIAL_STAND_IN)
+    expect(writtenTitleWithoutCredentials('739204')).toBe(CREDENTIAL_STAND_IN)
+    expect(writtenTitleWithoutCredentials(KEYS.github)).toBe(CREDENTIAL_STAND_IN)
+    expect(writtenTitleWithoutCredentials('Reset password: hunter2')).toBe('Reset password: •••')
+  })
+})
+
+describe('the rule stays linear on long text (it runs on whole messages)', () => {
+  it.each([
+    ['digits with spaces', Array.from({ length: 20_000 }, () => '1').join(' ')],
+    ['one long digit run', '7'.repeat(40_000)],
+    ['a long run of letters and plus signs', 'a+'.repeat(20_000)],
+    ['"is your" again and again', '1234 is your '.repeat(5_000)],
+    ['a long modhex run', 'cbdefghijklnrtuv'.repeat(3_000)],
+  ])('%s', (_name, text) => {
+    const t0 = performance.now()
+    withoutCredentials(text)
+    maskCredentials(text)
+    expect(performance.now() - t0).toBeLessThan(500)
   })
 })

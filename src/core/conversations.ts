@@ -19,7 +19,7 @@
  */
 
 import { archivePathOf } from './chat-archive.js';
-import { credentialFreeText, withoutCredentials } from './credential-text.js';
+import { withoutCredentials, writtenTitleWithoutCredentials } from './credential-text.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import type { ChatHistoryStore, ConversationIndex, ConversationMeta, ChatEntry } from './types.js';
@@ -160,7 +160,7 @@ async function writeIndex(agentId: string, index: ConversationIndex): Promise<vo
   if (isHostReplicaProgram()) throw new NeedsLeaderError('conversation_writes_need_mac');
   // A code or a password never names a chat, whoever wrote the title (credential-text.ts): the
   // one write of a list, so every title path (derived, model, renamed) goes through it.
-  for (const c of index.conversations ?? []) if (c.title) c.title = credentialFreeText(c.title);
+  for (const c of index.conversations ?? []) if (c.title) c.title = writtenTitleWithoutCredentials(c.title);
   await writeJsonFile(conversationIndexFile(agentId), index);
   // The conversations copy kind's watch (replication/store-writes.ts): the one write of a list.
   noteStoreWrite('conversations');

@@ -7,7 +7,7 @@
  * PREVIEW_SOURCE_CHARS characters — bounded work regardless of body size.
  */
 
-import { maskCredentials, withoutCredentials } from '../credential-text.js';
+import { credentialFreeText, isBareCredentialLine, maskCredentials, withoutCredentials } from '../credential-text.js';
 import { LETTER_PREVIEW_MAX_CHARS } from './types.js';
 import { findAgentTextRefs } from '../../lib/agent-text-refs.js';
 
@@ -102,13 +102,14 @@ export function derivePreview(
   opts: { text?: string; html?: string; markdown?: string },
 ): string {
   // A code or a password never reaches an envelope (credential-text.ts): a line of one alone goes before the lines are joined.
-  const explicit = opts.text ? collapse(withoutCredentials(opts.text.slice(0, PREVIEW_SOURCE_CHARS))) : '';
+  const explicit = opts.text ? collapse(credentialFreeText(opts.text.slice(0, PREVIEW_SOURCE_CHARS))) : '';
   if (explicit) return truncatePreview(explicit);
   if (opts.html) {
     const source = opts.html.slice(0, PREVIEW_SOURCE_CHARS).replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+    // A block that is only a code or a password is passed over like an empty one (credential-text.ts).
     const prose = source.replace(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]>/gi, '')
-      .split(/<\/?(?:br|p|div|li|tr|td)\b[^>]*>/i).map(stripHtml).find(Boolean);
-    return truncatePreview(prose || stripHtml(source));
+      .split(/<\/?(?:br|p|div|li|tr|td)\b[^>]*>/i).map(stripHtml).find((block) => block && !isBareCredentialLine(block));
+    return truncatePreview(prose || withoutCredentials(stripHtml(source)));
   }
   if (opts.markdown) return truncatePreview(markdownSummary(withoutCredentials(opts.markdown.slice(0, PREVIEW_SOURCE_CHARS))));
   return '';

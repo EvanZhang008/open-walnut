@@ -62,6 +62,8 @@ const RUN = '[^\\s,;\\uff0c\\uff1b\\u3002]+'
 
 /** A line that names a secret: every value-shaped ASCII run in it is masked, wherever it stands (`the wifi password for the office is X`). */
 const STRONG_LINE_RE = new RegExp(`${LATIN(SECRET_WORDS_LATIN)}|${SECRET_WORDS_CJK.join('|')}`, 'iu')
+/** A word that names a secret, then its colon, equals sign or "is", then the value. */
+const STRONG_GLUED_RE = new RegExp(`((?:${LATIN(SECRET_WORDS_LATIN)}|${SECRET_WORDS_CJK.join('|')})(?:\\s*\\([^)\\n]{0,40}\\))?\\s*(?::|=|\\uff1a|\\u662f|\\u4e3a|\\bis\\b|\\bwas\\b)\\s*)([\\x21-\\x7e]+)`, 'giu')
 /** A run of printable ASCII: the unit a value is judged in (Chinese words around a code are left out of it). */
 const ASCII_RUN_RE = /[\x21-\x7e]+/g
 const SHORT_RE = new RegExp(`(${LATIN(SHORT_WORDS)}${HARD_GLUE})(${RUN})`, 'giu')
@@ -72,7 +74,7 @@ const TOKEN_RE = new RegExp(`((?:${LATIN(['token', 'access\\s+token', 'auth\\s+t
 const CODE_SHAPE_RE = /^(?:[A-Za-z]{1,3}-)?\d{4,12}$|^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,10}$/
 
 /** "482913 is your verification code", "G-482913 is your code": the value comes first. */
-const VALUE_FIRST_RE = /(^|\s)([A-Za-z]{0,3}-?\d[\d\s-]{2,}\d)(\s+(?:is|was)\s+(?:your|the)\b[^\n]*\b(?:code|password|passcode|pin|otp)\b)/giu
+const VALUE_FIRST_RE = /(^|\s)((?:[A-Za-z]-)?\d[\d\s-]{2,14}\d)(\s+(?:is|was)\s+(?:your|the)\b[^\n]{0,80}?\b(?:code|password|passcode|pin|otp)\b)/giu
 
 /** Shapes that are a key wherever they stand. */
 const KEY_SHAPES: RegExp[] = [
@@ -89,12 +91,17 @@ const KEY_SHAPES: RegExp[] = [
   /\b[Bb]earer\s+[A-Za-z0-9._~+/-]{16,}=*/g,
   // A hardware key's one-time password: 32 to 64 letters of its own alphabet (modhex), no English word.
   /(?<![A-Za-z])[cbdefghijklnrtuv]{32,64}(?![A-Za-z])/g,
-  // A long random token: upper, lower and digits mixed, 24 or more characters, no path or dot in it.
-  /(?<![A-Za-z0-9_/.-])(?=[A-Za-z0-9_+-]*[A-Z])(?=[A-Za-z0-9_+-]*[a-z])(?=[A-Za-z0-9_+-]*\d)[A-Za-z0-9_+-]{24,}(?![A-Za-z0-9_/.-])/g,
 ]
 
-/** A code alone: 4 to 12 digits, in groups at most, with an optional short letter prefix (`G-482913`). */
-const BARE_CODE_RE = /^(?:[A-Za-z]{1,3}-)?\d(?:[\d\s-]{2,14})\d$/
+/**
+ * A long random token: a run of 24 or more characters, no path or dot in it, upper, lower and digits
+ * mixed (judged in the callback: lookaheads at every start made the match quadratic on a long run).
+ */
+const LONG_RUN_RE = /(?<![A-Za-z0-9_+/.-])[A-Za-z0-9_+-]{24,}(?![A-Za-z0-9_+/.-])/g
+const isRandomRun = (r: string): boolean => /[A-Z]/.test(r) && /[a-z]/.test(r) && /\d/.test(r)
+
+/** A code alone: 4 to 8 digits, in groups at most, with an optional one-letter prefix (`G-482913`; `ABC-1234` is a ticket). */
+const BARE_CODE_RE = /^(?:[A-Za-z]-)?\d(?:[\d\s-]{2,10})\d$/
 
 /** A year or a date on its own line is not a code. */
 const NOT_A_CODE_RE = /^(?:19|20)\d{2}$|^\d{4}-\d{1,2}-\d{1,2}$/
@@ -113,6 +120,8 @@ function passwordShaped(s: string): boolean {
   if (s.length < 8 || s.length > 128 || /\s/.test(s)) return false
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s)) return false
   if (s.includes('/') || /^[~.@]/.test(s)) return false
+  // A place in a file (`task-manager.ts:3478`) and a type or a call (`Array<Int32>`, `f(x1)`) are code.
+  if (/:\d+$/.test(s) || /[<>()[\]{}]/.test(s)) return false
   // A file name, a dotted version or a qualified name (`foo.test.ts`, `v1.2.3`, `a.b.c`).
   if (/^[\w-]+(?:\.[\w-]+)+$/.test(s) && !/[^\w.-]/.test(s)) return false
   if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(s)) return false
@@ -132,17 +141,23 @@ function mayHoldCredential(text: string): boolean {
   return text.split('\n').some((l) => { const t = l.trim(); return t.length >= 8 && !/\s/.test(t) })
 }
 
-/** True when the line, its markdown marks set aside, is nothing but a credential value. */
-export function isBareCredentialLine(line: string): boolean {
+/**
+ * True when the line, its markdown marks set aside, is nothing but a credential value. `sure`: only
+ * the shapes no title a person writes has (a key, a hardware key's one-time password, a run of 24,
+ * a code of 6 to 8 digits), for a title someone wrote rather than one Walnut cut from a message: a
+ * ticket number, a phone number, a file place or a short number stays.
+ */
+export function isBareCredentialLine(line: string, sure = false): boolean {
   const t = line.replace(/^[>#*\-\s]+/, '').replace(/[`*_]+/g, '').trim()
   if (!t) return false
   if (BARE_CODE_RE.test(t) && !NOT_A_CODE_RE.test(t)) {
     const digits = t.replace(/\D/g, '').length
-    if (digits >= 4 && digits <= 12) return true
+    if (digits >= (sure ? 6 : 4) && digits <= 8) return true
   }
-  if (passwordShaped(t)) return true
+  if (!sure && passwordShaped(t)) return true
   // One unbroken run of 24 letters or digits or more is no word or sentence: a code, a key or a one-time password.
   if (/^[A-Za-z0-9]{24,}$/.test(t)) return true
+  if (/^[A-Za-z0-9_+-]{24,}$/.test(t) && isRandomRun(t)) return true
   return KEY_SHAPES.some((re) => { re.lastIndex = 0; const m = re.exec(t); re.lastIndex = 0; return !!m && m[0].length >= t.length - 2 })
 }
 
@@ -155,15 +170,22 @@ export function maskCredentials(text: string, found?: string[]): string {
   const hide = (v: string): string => { found?.push(v); return CREDENTIAL_MASK }
   let out = text
   for (const re of KEY_SHAPES) out = out.replace(re, hide)
+  out = out.replace(LONG_RUN_RE, (r) => (isRandomRun(r) ? hide(r) : r))
+  // A value right after a word that names a secret and its colon or "is" (`password is hunter2`): any
+  // value that is not an ordinary word of a sentence about it (`password is required`).
+  out = out.replace(STRONG_GLUED_RE, (whole, lead: string, value: string) => {
+    const v = trimTail(value.replace(/^[("'<[*_`]+/, ''))
+    return v && v !== CREDENTIAL_MASK && namedValue(v) ? `${lead}${value.replace(v, hide(v))}` : whole
+  })
   const masked = (test: (v: string) => boolean) => (whole: string, lead: string, value: string): string => {
     const v = trimTail(value)
     return v && v !== CREDENTIAL_MASK && test(v) ? `${lead}${hide(v)}${value.slice(v.length)}` : whole
   }
   out = out.split('\n').map((line) => (STRONG_LINE_RE.test(line) ? line.replace(ASCII_RUN_RE, (run) => {
-    const v = trimTail(run.replace(/^[("'<[]+/, ''))
+    const v = trimTail(run.replace(/^[("'<[*_`]+/, ''))
     return v && v !== CREDENTIAL_MASK && secretValue(v) ? run.replace(v, hide(v)) : run
   }) : line)).join('\n')
-  out = out.replace(SHORT_RE, masked(secretValue))
+  out = out.replace(SHORT_RE, masked(namedValue))
   out = out.replace(CODE_RE, masked((v) => CODE_SHAPE_RE.test(v)))
   out = out.replace(TOKEN_RE, masked((v) => v.length >= 16 && /\d/.test(v) && /[A-Za-z]/.test(v) && !v.includes('/')))
   out = out.replace(VALUE_FIRST_RE, (_w, pre: string, v: string, rest: string) => `${pre}${hide(v)}${rest}`)
@@ -202,7 +224,26 @@ export function maskValuesIn(cut: string, values: readonly string[]): string {
 }
 
 /** Sentence punctuation after a value is not part of it. */
-function trimTail(v: string): string { return v.replace(/[.,;:!?)\]>"'\u3001\uff01\uff1f\uff09]+$/u, '') }
+function trimTail(v: string): string { return v.replace(/[.,;:!?)\]>"'*_`\u3001\uff01\uff1f\uff09]+$/u, '') }
+
+/** Words a sentence about a password puts after its "is" or colon, never a password itself. */
+const STATUS_WORDS = new Set([
+  'required', 'incorrect', 'invalid', 'wrong', 'correct', 'expired', 'expiring', 'changed', 'reset', 'set',
+  'missing', 'empty', 'blank', 'needed', 'optional', 'hidden', 'shown', 'saved', 'stored', 'protected',
+  'weak', 'strong', 'secure', 'insecure', 'too', 'not', 'the', 'same', 'different', 'locked', 'disabled',
+  'enabled', 'here', 'there', 'below', 'above', 'attached', 'unknown', 'none', 'null', 'undefined', 'true',
+  'false', 'yes', 'no', 'ok', 'okay', 'fine', 'good', 'bad', 'new', 'old', 'in', 'on', 'at', 'for', 'from',
+  'with', 'still', 'now', 'also', 'being', 'been', 'manager', 'policy', 'field', 'page', 'flow', 'form',
+  'prompt', 'dialog', 'screen', 'rules', 'length', 'strength', 'vault', 'redacted', 'masked',
+])
+
+/** A value glued to a word that names a secret: anything with a digit or a sign, or a word of 4 letters or more that is no status word. */
+function namedValue(v: string): boolean {
+  if (v.includes('/') || /^\d{1,3}$/.test(v)) return false
+  if (/[\p{Script=Han}]/u.test(v)) return false
+  if (/[^A-Za-z]/.test(v)) return v.length >= 4
+  return v.length >= 4 && !STATUS_WORDS.has(v.toLowerCase())
+}
 
 /**
  * A word after a word that names a secret is its value when it has four digits or more, or is
@@ -215,7 +256,8 @@ function secretValue(v: string): boolean {
   if (/^[\w-]+(?:\.[\w-]+)+$/.test(v) && !/\d{4,}/.test(v)) return false
   if (/\d{4,}/.test(v) || charClasses(v) >= 3) return true
   if (/\d/.test(v) && /[A-Za-z]/.test(v)) return v.length >= 8
-  return v.length >= 12 && charClasses(v) >= 2
+  // Letters alone (`Verification`, `MyPassword`) are words; a weak password glued to its name is STRONG_GLUED_RE's.
+  return false
 }
 
 /**
@@ -227,8 +269,8 @@ export function withoutCredentials(text: string): string {
   return maskCredentials(text.split('\n').filter((l) => !isBareCredentialLine(l)).join('\n'))
 }
 
-/** Nothing with letters or digits is left once the credentials are out. */
-const nothingLeft = (cleaned: string): boolean => !/[\p{L}\p{N}]/u.test(cleaned.split(CREDENTIAL_MASK).join(''))
+/** Nothing with letters or digits is left once the credentials are out (`cleaned` is withoutCredentials' answer). */
+export const nothingLeft = (cleaned: string): boolean => !/[\p{L}\p{N}]/u.test(cleaned.split(CREDENTIAL_MASK).join(''))
 
 /** True when nothing but credentials and masks is left of the text: its title should be a stand-in. */
 export function onlyCredentials(text: string): boolean {
@@ -244,3 +286,16 @@ export function credentialFreeText(text: string, standIn: string = CREDENTIAL_ST
   const cleaned = withoutCredentials(text)
   return text.trim() && nothingLeft(cleaned) ? standIn : cleaned
 }
+
+/**
+ * A title someone wrote (a person, an agent, a sync), as a store keeps it: only the shapes no title
+ * has are dropped (isBareCredentialLine `sure`), a named value is masked, and `standIn` when nothing
+ * else was there. A ticket number, a phone number or a file place stays as written.
+ */
+export function writtenTitleWithoutCredentials(title: string, standIn: string | (() => string) = CREDENTIAL_STAND_IN): string {
+  if (!title || !mayHoldCredential(title)) return title
+  const cleaned = maskCredentials(title.split('\n').filter((l) => !isBareCredentialLine(l, true)).join('\n'))
+  if (!title.trim() || !nothingLeft(cleaned)) return cleaned
+  return typeof standIn === 'function' ? standIn() : standIn
+}
+
