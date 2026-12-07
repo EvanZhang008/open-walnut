@@ -21,7 +21,8 @@ const PASSWORD = ['Qz7', '#vR2', '!mk'].join('')
 /** The older rule: masks the word FALSEHIT (a word the current rule leaves) and what the current rule masks. */
 async function olderRule() {
   const { applyCurrentRule, _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
-  _setMaskRuleForTesting((how, t, s) => applyCurrentRule(how, t, s).split('FALSEHIT').join('•••'))
+  // An upstream field masks only its upstream lines, each through this rule's 'mask'.
+  _setMaskRuleForTesting((how, t, s) => (how === 'upstream' ? applyCurrentRule(how, t, s) : applyCurrentRule(how, t, s).split('FALSEHIT').join('•••')))
 }
 
 async function currentRule() {
@@ -120,6 +121,38 @@ describe('keepMasked', () => {
     expect(live.get('e2')).toBe('FALSEHIT words')
   })
 
+  it('a revert keeps the originals: a later run redoes the field again', async () => {
+    const { keepMasked, regenerateMaskedText, revertLastRegeneration } = await import('../../src/core/credential-originals.js')
+    await olderRule()
+    const live = new Map([['r1', keepMasked({ kind: 'test', key: 'r1', field: 'note' }, 'FALSEHIT note', 'mask')]])
+    expect(live.get('r1')).toBe('••• note')
+    const store = {
+      kind: 'test', fields: { note: 'mask' },
+      async *scan() { for (const [key, v] of live) yield { key, field: 'note', live: v } },
+      async write(key: string, _f: string, expected: string, next: string) { if (live.get(key) !== expected) return false; live.set(key, next); return true },
+    }
+    await currentRule()
+    await regenerateMaskedText([store], { force: true })
+    expect(live.get('r1')).toBe('FALSEHIT note')
+    await revertLastRegeneration([store])
+    expect(live.get('r1')).toBe('••• note')
+    await regenerateMaskedText([store], { force: true })
+    expect(live.get('r1')).toBe('FALSEHIT note')
+  })
+
+  it("a deleted record's original is forgotten at the next start", async () => {
+    const tm = await import('../../src/core/task-manager.js')
+    const { task } = await tm.addTask({ title: `password: ${PASSWORD}` })
+    const { WALNUT_HOME } = await import('../../src/constants.js')
+    const { default: Database } = await import('../../src/lib/sqlite.js')
+    const count = () => { const raw = new Database(path.join(WALNUT_HOME, 'credential-originals.sqlite')); const n = (raw.prepare("SELECT count(*) AS n FROM originals WHERE kind = 'task'").get() as { n: number }).n; raw.close(); return n }
+    expect(count()).toBe(1)
+    await tm.deleteTask(task.id)
+    const { regenerateMaskedTextAtStart } = await import('../../src/core/credential-stores.js')
+    await regenerateMaskedTextAtStart()
+    expect(count()).toBe(0)
+  })
+
   it('runs once per rule: the same fingerprint redoes nothing', async () => {
     const { regenerateMaskedText } = await import('../../src/core/credential-originals.js')
     const store = { kind: 'test', fields: {}, async *scan() {}, async write() { return false } }
@@ -130,20 +163,65 @@ describe('keepMasked', () => {
 })
 
 describe('a change of the rule reaches every store (the guard)', () => {
-  it('task title, note and summary', async () => {
+  it("task title, and the self-report's lines in its note and summary", async () => {
     await olderRule()
     const tm = await import('../../src/core/task-manager.js')
+    const { maskRemembering } = await import('../../src/core/credential-originals.js')
     const { task } = await tm.addTask({ title: "FALSEHIT plan for Walnut's title" })
-    await tm.updateNote(task.id, 'Note: FALSEHIT kept here')
-    await tm.updateSummary(task.id, 'Summary FALSEHIT')
+    // The self-report is masked before its parts reach the note and the summary (session-hooks/builtins.ts).
+    const report = maskRemembering('Done: FALSEHIT step\nSummary FALSEHIT words')
+    const [doneLine, summaryLine] = report.split('\n')
+    await tm.updateNote(task.id, `Note: FALSEHIT kept here\n${doneLine}`)
+    await tm.updateSummary(task.id, summaryLine)
     const before = await tm.getTask(task.id)
-    expect([before.title, before.note, before.summary].join(' ')).not.toContain('FALSEHIT')
+    expect(before.title).not.toContain('FALSEHIT')
+    // Words written into the note itself stay as written; only the self-report's line came masked.
+    expect(before.note).toBe('Note: FALSEHIT kept here\nDone: ••• step')
+    expect(before.summary).toBe('Summary ••• words')
     await currentRule()
     await regenerate()
     const after = await tm.getTask(task.id)
     expect(after.title).toBe("FALSEHIT plan for Walnut's title")
-    expect(after.note).toBe('Note: FALSEHIT kept here')
-    expect(after.summary).toBe('Summary FALSEHIT')
+    expect(after.note).toBe('Note: FALSEHIT kept here\nDone: FALSEHIT step')
+    expect(after.summary).toBe('Summary FALSEHIT words')
+  })
+
+  it('a note keeps the words a person wrote, a credential too', async () => {
+    const tm = await import('../../src/core/task-manager.js')
+    const { task } = await tm.addTask({ title: 'Wifi' })
+    await tm.updateNote(task.id, `wifi password: ${PASSWORD}`)
+    expect((await tm.getTask(task.id)).note).toBe(`wifi password: ${PASSWORD}`)
+  })
+
+  it('a title masked upstream (a model wrote it) keeps its original for a later rule', async () => {
+    const { maskCredentials } = await import('../../src/core/credential-text.js')
+    const masked = maskCredentials(`password: ${PASSWORD} retry`)
+    expect(masked).toBe('password: ••• retry')
+    const tracker = await import('../../src/core/session-tracker.js')
+    await tracker.createSessionRecord('sess-up-1', 'task-x', '', undefined, { title: masked })
+    // A later rule that masks nothing here gives the words back: the original was kept.
+    const { _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
+    _setMaskRuleForTesting((_h, t) => t)
+    await regenerate()
+    expect((await tracker.listSessions()).find((s) => s.claudeSessionId === 'sess-up-1')?.title).toBe(`password: ${PASSWORD} retry`)
+  })
+
+  it('a masked line two originals gave is restored for neither', async () => {
+    const { maskRemembering, keepMasked, _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
+    maskRemembering('login password: hunterAA1')
+    maskRemembering('login password: s3cretBB2')
+    const stored = keepMasked({ kind: 'test', key: 'amb', field: 'note' }, 'login password: •••', 'mask')
+    expect(stored).toBe('login password: •••')
+    const live = new Map([['amb', stored]])
+    const store = {
+      kind: 'test', fields: { note: 'mask' },
+      async *scan() { for (const [key, v] of live) yield { key, field: 'note', live: v } },
+      async write(key: string, _f: string, expected: string, next: string) { if (live.get(key) !== expected) return false; live.set(key, next); return true },
+    }
+    _setMaskRuleForTesting((_h, t) => t)
+    const { regenerateMaskedText } = await import('../../src/core/credential-originals.js')
+    await regenerateMaskedText([store], { force: true })
+    expect(live.get('amb')).toBe('login password: •••')
   })
 
   it('a revert asked for by hand backs the last run out at the next start', async () => {
@@ -170,12 +248,21 @@ describe('a change of the rule reaches every store (the guard)', () => {
     const { _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
     _setMaskRuleForTesting((_h, t) => t)
     const tm = await import('../../src/core/task-manager.js')
-    const { task } = await tm.addTask({ title: 'Reset staging' })
-    await tm.updateNote(task.id, `staging password: ${PASSWORD}`)
-    expect((await tm.getTask(task.id)).note).toContain(PASSWORD)
+    const { task } = await tm.addTask({ title: `staging password: ${PASSWORD}` })
+    expect((await tm.getTask(task.id)).title).toContain(PASSWORD)
     await currentRule()
     await regenerate()
-    expect((await tm.getTask(task.id)).note).toBe('staging password: •••')
+    expect((await tm.getTask(task.id)).title).toBe('staging password: •••')
+  })
+
+  it('a duplicate card the store dropped gives the kept card no words', async () => {
+    const { addNotification, listNotifications } = await import('../../src/core/notifications/store.js')
+    await addNotification({ kind: 'hook', severity: 'info', title: `first password: ${PASSWORD}`, dedupKey: 'dup-1' } as never)
+    await addNotification({ kind: 'hook', severity: 'info', title: 'second password: Zz9#other!', dedupKey: 'dup-1' } as never)
+    const { _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
+    _setMaskRuleForTesting((_h, t) => t)
+    await regenerate()
+    expect((await listNotifications()).feed.find((n) => n.dedupKey === 'dup-1')?.title).toBe(`first password: ${PASSWORD}`)
   })
 
   it('a notification card', async () => {
@@ -209,16 +296,18 @@ describe('a change of the rule reaches every store (the guard)', () => {
     expect(back?.textPreview).toBe('FALSEHIT preview words.')
   })
 
-  it("a node's memory", async () => {
+  it("a node's memory: the self-report's lines", async () => {
     await olderRule()
     const tm = await import('../../src/core/task-manager.js')
     const { task } = await tm.addTask({ title: 'Lead' })
+    const { maskRemembering } = await import('../../src/core/credential-originals.js')
+    const line = maskRemembering('Remember FALSEHIT here')
     const { changeNodeMemory, readNodeMemory } = await import('../../src/core/artifacts/node-memory.js')
-    await changeNodeMemory(task.id, () => ({ text: 'Remember FALSEHIT', at: new Date().toISOString() }))
-    expect((await readNodeMemory(task.id))?.text).not.toContain('FALSEHIT')
+    await changeNodeMemory(task.id, () => ({ text: `Own words FALSEHIT\n${line}`, at: new Date().toISOString() }))
+    expect((await readNodeMemory(task.id))?.text).toBe('Own words FALSEHIT\nRemember ••• here')
     await currentRule()
     await regenerate()
-    expect((await readNodeMemory(task.id))?.text).toBe('Remember FALSEHIT')
+    expect((await readNodeMemory(task.id))?.text).toBe('Own words FALSEHIT\nRemember FALSEHIT here')
   })
 
   it('a session title', async () => {
@@ -236,12 +325,86 @@ describe('a change of the rule reaches every store (the guard)', () => {
     const stored = credentialFreeTitle('FALSEHIT thread', undefined, 'en', false, 'task-1:th-1')
     expect(stored).not.toContain('FALSEHIT')
     await currentRule()
-    expect(credentialFreeTitle(stored, undefined, 'en', false, 'task-1:th-1')).toBe('FALSEHIT thread')
+    // Every read, not only the first (a read writes nothing back).
+    for (let i = 0; i < 3; i++) expect(credentialFreeTitle(stored, undefined, 'en', false, 'task-1:th-1')).toBe('FALSEHIT thread')
     await olderRule()
     const sq = await import('../../src/core/side-questions.js')
     await sq.addSideThread('sess-side-1', { id: 'side-1', question: 'q', threadSessionId: 'sess-side-2', title: 'FALSEHIT side' })
     await currentRule()
-    expect((await sq.listSideQuestions('sess-side-1'))[0]?.title).toBe('FALSEHIT side')
+    for (let i = 0; i < 3; i++) expect((await sq.listSideQuestions('sess-side-1'))[0]?.title).toBe('FALSEHIT side')
+  })
+})
+
+/**
+ * Every server file that masks with the rule, by where its masked text goes. A new one fails until it is listed: a text
+ * that is stored must reach a registered store (whose keepMasked finds the original among the lines the rule masked a
+ * moment ago) or say why a better rule need not redo it.
+ */
+const MASKERS: Record<string, string> = {
+  // Stores: they keep the original themselves (keepMasked, maskedView, defineMaskHow).
+  'src/core/conversations.ts': 'store',
+  'src/core/human-inbox/preview.ts': 'store',
+  'src/core/org/threads-model.ts': 'store',
+  // Feeds a registered store: the masked text goes into a task, session, thread or side-thread title, a note or a card.
+  'src/core/title-answer.ts': 'feeds: model titles of sessions and threads',
+  'src/core/sessions/launch-naming.ts': 'feeds: a session title',
+  'src/core/sessions/session-record-recovery.ts': 'feeds: a recovered session title',
+  'src/core/sessions/session-extras.ts': 'feeds: a promoted task title',
+  'src/core/sessions/side-thread-promote.ts': 'feeds: a promoted task title',
+  'src/core/quick-task-parse.ts': 'feeds: a quick-add task title',
+  'src/core/sessions/quick-start.ts': 'feeds: a quick-start task title',
+  'src/core/sessions/adopt-search-session.ts': 'feeds: a search session title',
+  'src/core/sessions/thread-title.ts': 'feeds: a side thread title; and what its titling model reads',
+  'src/core/session-hooks/builtins.ts': "feeds: the self-report's lines in a note, a summary, a memory; the auto-title funnel",
+  'src/providers/subagent-runner.ts': 'feeds: a subagent session title',
+  'src/web/routes/sessions.ts': 'feeds: a bug report task title',
+  // What a model reads: its answer never held the value.
+  'src/core/session-title-backend.ts': 'model input',
+  'src/core/conversation-title.ts': 'model input',
+  'src/core/fork-title.ts': 'model input',
+  'src/web/routes/private-tasks-v1.ts': 'model input: the privacy judge',
+  // Read or sent at once, never stored: each read masks again with the rule of the day.
+  'src/core/push/send.ts': 'exit: a phone push',
+  'src/core/search.ts': 'exit: a search snippet',
+  'src/core/handed-asks.ts': 'exit: an agent readback',
+  'src/core/org/thread-return.ts': 'exit: an agent readback',
+  'src/core/sessions/matter-news.ts': 'exit: an agent readback',
+  'src/core/sessions/user-asks-model.ts': 'exit: an agent readback',
+  'src/core/sessions/status-push.ts': 'exit: status words a follower hears',
+  'src/core/task-deliverable.ts': 'exit: an agent readback',
+  'src/core/org/recent-work.ts': 'exit: a team digest',
+  'src/core/org/team-asks.ts': 'exit: a team digest',
+  'src/core/sessions/last-words.ts': 'exit: a session list line',
+  'src/core/approvals/asker-context.ts': 'exit: an approval card line',
+  'src/core/human-inbox/letter-threads.ts': 'exit: a letter thread line',
+  'src/core/topics/topics-model.ts': 'exit: a topic list line',
+  'src/core/sessions/session-rewind.ts': 'exit: a rewind label',
+  // Stored beside the raw text it is cut from, or only until it is answered: not redone, the source stays whole.
+  'src/core/subagents/registry.ts': 'kept with its source: a run description beside its prompt',
+  'src/core/session-requests.ts': 'short-lived: a request preview until it is answered',
+  'src/core/sessions/worker-question.ts': 'short-lived: a request title until it is answered',
+  'src/core/approvals/summary.ts': 'short-lived: an approval summary until it is decided',
+  'src/core/team-reader.ts': 'kept with its source: a team inbox gist beside the message',
+  'src/core/sessions/thread-takeaway.ts': "kept with its source: a side thread's takeaway beside its answer",
+  // On a host, where no original is kept: the host masks before the server sees the text.
+  'src/providers/daemon-agent-subs.ts': 'host: an activity gist beside its message',
+  'src/providers/daemon-standalone.ts': 'host: offline search snippets',
+  'src/providers/external-session-scan-core.ts': 'host: titles of sessions found on the host; not redone',
+}
+
+describe('every server file that masks says where its text goes', () => {
+  it('a new masking file is listed, and a listed one still masks', () => {
+    const files = (function walk(dir: string): string[] {
+      return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const p = path.join(dir, e.name)
+        return e.isDirectory() ? walk(p) : /\.tsx?$/.test(e.name) ? [p] : []
+      })
+    })(path.join(ROOT, 'src'))
+    const maskers = files.map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
+      .filter((rel) => !rel.endsWith('credential-text.ts') && !rel.endsWith('credential-originals.ts'))
+      .filter((rel) => /from '[./]*(?:core\/)?credential-text\.js'/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
+    expect(maskers.filter((r) => !(r in MASKERS)), 'list the file in MASKERS with where its masked text goes').toEqual([])
+    expect(Object.keys(MASKERS).filter((r) => !maskers.includes(r)), 'drop the file from MASKERS').toEqual([])
   })
 })
 

@@ -62,9 +62,9 @@ import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-op
 import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
-import { keepMasked } from '../credential-originals.js';
+import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
-import { nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
+import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
@@ -702,12 +702,13 @@ export function credentialFreeTitle(
 ): string {
   const standIn = (): string => (firstText?.trim() ? fallbackTitle(firstText, lang) : CREDENTIAL_TITLE_WORDS[lang]());
   if (derived) {
-    // Walnut's stand-in is its first message's first words: cut again from them, so a better rule redoes it.
-    if (firstText?.trim()) return fallbackTitle(firstText, lang);
+    // Walnut's stand-in with a mask in it is cut again from the first message's words, so a better rule redoes it;
+    // one with none stays as it is (another writer may have set it).
+    if (firstText?.trim() && title.includes(CREDENTIAL_MASK)) return fallbackTitle(firstText, lang);
     const cleaned = withoutCredentials(title);
     return title.trim() && nothingLeft(cleaned) ? standIn() : cleaned;
   }
-  return key ? keepMasked({ kind: 'thread', key, field: 'title' }, title, 'written', standIn) : writtenTitleWithoutCredentials(title, standIn);
+  return key ? maskedView({ kind: 'thread', key, field: 'title' }, title, 'written', standIn) : writtenTitleWithoutCredentials(title, standIn);
 }
 
 /** The file with every title through credentialFreeTitle (the held one and a merged record's too); the same file when none changes. */

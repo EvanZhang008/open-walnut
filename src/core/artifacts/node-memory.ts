@@ -133,8 +133,9 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
     const current = taken ? taken.memory : base;
     const asked = opts.shouldWrite && !(await opts.shouldWrite()) ? null : change(current);
     const kept = asked && !asked.ops && current?.ops ? { ...asked, ops: current.ops } : asked;
-    // A code or a password is never in a memory's words; its original is kept for a better rule (credential-originals.ts).
-    const next = kept && kept.text ? { ...kept, text: keepMasked({ kind: 'agent-memory', key: taskId, field: 'text' }, kept.text.trim(), 'mask') } : kept;
+    // The lines masked before they came (the self-report's) keep their originals for a better rule (credential-originals.ts);
+    // the words an agent wrote stay as written.
+    const next = kept && kept.text ? { ...kept, text: keepMasked({ kind: 'agent-memory', key: taskId, field: 'text' }, kept.text.trim(), 'upstream') } : kept;
     // Durable: the file is the memory's only copy.
     if (next && next.text.trim()) await writeTextFile(file, renderMemoryFile(next), { durable: true });
     else if (taken || read.format === 'copy') {
@@ -153,7 +154,7 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
 /** The nodes' memories, for credential-originals.ts to redo when the rule changes. */
 export const memoryMaskedStore: MaskedStore = {
   kind: 'agent-memory',
-  fields: { text: 'mask' },
+  fields: { text: 'upstream' },
   async *scan() {
     const nodes = path.join(artifactsDir(), 'nodes');
     for (const id of await fsp.readdir(nodes).catch(() => [] as string[])) {

@@ -12,7 +12,7 @@
  * errors) never reach this store — they live only in the frontend toaster.
  */
 
-import { keepMasked, type MaskedStore } from '../credential-originals.js';
+import { applyMask, keepMasked, type MaskedStore } from '../credential-originals.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
@@ -460,11 +460,19 @@ function generateId(): string {
  * every other card's body (a preview of a letter, a reply, an error) are masked.
  */
 function withoutCredentialWords(input: NewNotification): NewNotification {
-  // Each original is kept for a better rule (credential-originals.ts), by the card's dedup key.
-  const ref = (field: string) => ({ kind: 'notification', key: input.dedupKey, field });
-  const title = keepMasked(ref('title'), input.title, 'free');
-  const body = input.body === undefined || input.kind === 'cron' ? input.body : keepMasked(ref('body'), input.body, 'free');
+  const title = applyMask('free', input.title);
+  const body = input.body === undefined || input.kind === 'cron' ? input.body : applyMask('free', input.body);
   return title === input.title && body === input.body ? input : { ...input, title, ...(body !== undefined ? { body } : {}) };
+}
+
+/**
+ * The originals of a card's words, kept for a better rule (credential-originals.ts) by its dedup key, once the card
+ * was written: a duplicate the store dropped keeps nothing.
+ */
+function keepCardOriginals(given: NewNotification): void {
+  const ref = (field: string) => ({ kind: 'notification', key: given.dedupKey, field });
+  keepMasked(ref('title'), given.title, 'free');
+  if (given.body !== undefined && given.kind !== 'cron') keepMasked(ref('body'), given.body, 'free');
 }
 
 /** The cards' masked words, for credential-originals.ts to redo when the rule changes (a routine's body stays whole). */
@@ -510,6 +518,7 @@ export async function addNotification(given: NewNotification): Promise<Notificat
     store.notifications.push(record);
     return record;
   }));
+  if (inserted) keepCardOriginals(given);
   if (inserted) reportOwnCards([{ mode: 'add', key: out.dedupKey, record: { ...out } }]);
   return out;
 }
@@ -664,6 +673,7 @@ export async function upsertNotification(
     return { record: { ...existing }, outcome: reopening ? 'reopened' as const : 'refreshed' as const };
   }));
   if (out.outcome !== 'suppressed') {
+    keepCardOriginals(given);
     reportOwnCards([{ mode: 'upsert', key: out.record.dedupKey, record: { ...out.record } }]);
   }
   return out;

@@ -10,7 +10,7 @@
  * session, read-modify-written under a per-process lock (mirrors conversations.ts).
  */
 
-import { keepMasked } from './credential-originals.js';
+import { keepMasked, maskedView } from './credential-originals.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
@@ -82,7 +82,8 @@ function maskedTitle(q: Pick<SideQuestion, 'sessionId' | 'id'>, title: string): 
 }
 
 function withMaskedTitles(list: SideQuestion[]): SideQuestion[] {
-  return list.map((q) => (q.title ? { ...q, title: maskedTitle(q, q.title) } : q));
+  // A read redoes the title from its kept original and moves nothing (credential-originals.ts maskedView).
+  return list.map((q) => (q.title ? { ...q, title: maskedView({ kind: 'side-thread', key: `${q.sessionId}:${q.id}`, field: 'title' }, q.title, 'written') } : q));
 }
 
 export async function listSideQuestions(sessionId: string): Promise<SideQuestion[]> {

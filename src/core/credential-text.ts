@@ -73,7 +73,7 @@ const CODE_RE = new RegExp(`((?:${NOT_SECRET_CODE}${LATIN(CODE_WORDS)}|\\u7801)$
 const TOKEN_RE = new RegExp(`((?:${LATIN(['token', 'access\\s+token', 'auth\\s+token', 'refresh\\s+token'])}|\\u4ee4\\u724c)${GLUE})(${RUN})`, 'giu')
 
 /** A code: 4 to 12 digits with an optional short letter prefix (`G-482913`), or 6 to 10 capitals and digits mixed (`A7K9Q2`). */
-const CODE_SHAPE_RE = /^(?:[A-Za-z]{1,3}-)?\d{4,8}$|^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,10}$/
+const CODE_SHAPE_RE = /^(?:[A-Za-z]{1,3}-\d{4,8}|\d{4,12})$|^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,10}$/
 
 /** "482913 is your verification code", "G-482913 is your code": the value comes first. */
 const VALUE_FIRST_RE = /(^|\s)((?:[A-Za-z]-)?\d[\d\s-]{2,14}\d)(\s+(?:is|was)\s+(?:your|the)\b[^\n]{0,80}?\b(?:code|password|passcode|pin|otp)\b)/giu
@@ -101,7 +101,7 @@ const KEY_SHAPES: RegExp[] = [
  */
 const LONG_RUN_RE = /(?<![A-Za-z0-9_+/.%-])[A-Za-z0-9_+-]{24,}(?![A-Za-z0-9_+/.%-])/g
 /**
- * A run is random when one of its parts (split at `-`, `_` and `+`) is: 20 characters or more, upper, lower and
+ * A run is random when it, its signs set aside, or one of its parts (split at `-`, `_` and `+`) is: 20 characters or more, upper, lower and
  * digits mixed, and few words in it: less than two fifths in lower-case stretches of four or more, and less than
  * three quarters in words of a capital and two lower-case letters or more. A name made of words (an alarm, a stack, a
  * resource: `AcmeOrdersService-Prod-HighErrorRate-2A`, `AcmeBillingServiceStack2024`, `getUserByIdV2FromCache`) is
@@ -109,7 +109,7 @@ const LONG_RUN_RE = /(?<![A-Za-z0-9_+/.%-])[A-Za-z0-9_+-]{24,}(?![A-Za-z0-9_+/.%
  * and resource names). About one or two random tokens of 28 characters in a hundred read as words by chance
  * (measured on generated ones); they are found only next to their name.
  */
-const isRandomRun = (r: string): boolean => r.split(/[-_+]/).some((part) => {
+const isRandomRun = (r: string): boolean => [...wholeRun(r), ...r.split(/[-_+]/)].some((part) => {
   if (part.length < 20 || !/[a-z]/.test(part) || !/\d/.test(part)) return false
   if (!/[A-Z]/.test(part)) {
     // Lower case and digits: random when not hex (a commit, a hash) and its letters have few vowels (words have
@@ -122,11 +122,28 @@ const isRandomRun = (r: string): boolean => r.split(/[-_+]/).some((part) => {
   return share(/[a-z]{4,}/g) < 0.4 && share(/[A-Z]?[a-z]{2,}/g) < 0.75
 })
 
+/**
+ * A run split by signs is judged whole too when each of its parts of six or more mixes upper and lower case (a
+ * base64url token split by its signs); an id of words, numbers and a time is not
+ * (`20261207T183000Z-task-abcdefgh-12345`).
+ */
+function wholeRun(r: string): string[] {
+  const parts = r.split(/[-_+]/)
+  if (parts.length < 2 || parts.some((p) => p.length >= 6 && !(/[A-Z]/.test(p) && /[a-z]/.test(p)))) return []
+  return [parts.join('')]
+}
+
 /** A run inside a link (a document's id in its path or anchor) is an address, not a key, unless it is a query's value. */
 function inLink(text: string, at: number): boolean {
   if (text[at - 1] === '=') return false
-  const start = text.lastIndexOf(' ', at) + 1
-  return /[a-z][a-z0-9+.-]*:\/\/|^www\./i.test(text.slice(start, at))
+  // At most 2,048 characters back: a link is shorter, and a long line stays linear.
+  const floor = Math.max(0, at - 2048)
+  let start = at
+  while (start > floor && !/\s/.test(text[start - 1])) start--
+  const head = text.slice(start, at)
+  // A password in the link's own sign-in part (`https://user:<key>@host`) is a key.
+  if (/:\/\/[^/@]*:$/.test(head)) return false
+  return /[a-z][a-z0-9+.-]*:\/\/|^www\./i.test(head)
 }
 
 /** A code alone: 4 to 8 digits, in groups at most, with an optional one-letter prefix (`G-482913`; `ABC-1234` is a ticket). */
@@ -198,8 +215,24 @@ export function isBareCredentialLine(line: string, sure = false): boolean {
  * The text with every named value and every key shape replaced by the mask. Lines stay where they
  * are. `found` collects each value masked (credentialValuesIn).
  */
+/**
+ * Told each line the rule changed, with its original (credential-originals.ts sets it on the server, so a store
+ * that is handed a text masked upstream finds its original). Unset here: this file has no state of its own.
+ */
+let maskObserver: ((original: string, masked: string) => void) | null = null
+export function setMaskObserver(fn: typeof maskObserver): void { maskObserver = fn }
+
 export function maskCredentials(text: string, found?: string[]): string {
   if (!text || !mayHoldCredential(text)) return text
+  const out = maskAll(text, found)
+  if (maskObserver && out !== text) {
+    const o = text.split('\n')
+    out.split('\n').forEach((line, i) => { if (line !== o[i]) maskObserver!(o[i], line) })
+  }
+  return out
+}
+
+function maskAll(text: string, found?: string[]): string {
   const hide = (v: string): string => { found?.push(v); return CREDENTIAL_MASK }
   let out = text
   for (const re of KEY_SHAPES) out = out.replace(re, (m: string) => hide(m))
@@ -225,9 +258,9 @@ export function maskCredentials(text: string, found?: string[]): string {
   out = out.split('\n').map((line) => maskNear(line, hide)).join('\n')
   const short = masked((v) => namedValue(v) && !PROSE_WORD_RE.test(v))
   const code = masked((v) => CODE_SHAPE_RE.test(v))
-  const token = masked((v) => v.length >= 16 && /\d/.test(v) && (/[a-z]/.test(v) || /^[0-9A-F]+$/.test(v)) && !v.includes('/'))
-  // `PASS:` and `Pass:` head a test's result (`PASS: 4/4`); only `pass:` and `pw:` name a password.
-  out = out.replace(SHORT_RE, (w: string, l: string, v: string) => (/^pass/i.test(l) && !l.startsWith('pass') ? w : short(w, l, v)))
+  const token = masked((v) => v.length >= 16 && /\d/.test(v) && (/[a-z]/.test(v) || /^[0-9A-Z]+$/.test(v)) && !v.includes('/'))
+  // `PASS:` and `Pass:` head a test's result (`PASS: 4/4`): a value after them only when it is password-shaped.
+  out = out.replace(SHORT_RE, (w: string, l: string, v: string) => (/^pass/i.test(l) && !l.startsWith('pass') ? masked(secretValue)(w, l, v) : short(w, l, v)))
   out = out.replace(CODE_RE, (w: string, l: string, v: string) => code(w, l, v))
   out = out.replace(TOKEN_RE, (w: string, l: string, v: string) => token(w, l, v))
   out = out.replace(VALUE_FIRST_RE, (_w, pre: string, v: string, rest: string) => `${pre}${hide(v)}${rest}`)
@@ -481,28 +514,13 @@ export function credentialRuleFingerprint(): string {
     CODE_SHAPE_RE.source, BARE_CODE_RE.source, NOT_A_CODE_RE.source, LONG_RUN_RE.source, PROSE_WORD_RE.source, ID_RE.source,
     NUMBERED_RE.source, NEAR_STRONG_RE.source, NEAR_CODE_RE.source, String(NEAR_WORDS), ...KEY_SHAPES.map((r) => r.source),
     [...STATUS_WORDS].join(','),
+    // The functions themselves: an edit to a judge (isRandomRun, inLink, secretValue) changes the rule too.
+    ...[isRandomRun, wholeRun, inLink, charClasses, passwordShaped, mayHoldCredential, isBareCredentialLine, maskCredentials, maskAll, maskNear,
+      nearValue, wordyName, trimTail, namedValue, secretValue, withoutCredentials, onlyCredentials, credentialFreeText,
+      writtenTitleWithoutCredentials].map(String),
     ...PROBES.flatMap((p) => [maskCredentials(p), withoutCredentials(p), writtenTitleWithoutCredentials(p)]),
   ]
   let h = 0x811c9dc5
   for (const ch of parts.join('\u0000')) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 0x01000193) >>> 0 }
   return h.toString(16).padStart(8, '0')
-}
-
-/**
- * The text a writer sends back after reading a masked copy (an agent rewrites a note it read, the self-report merges
- * into the note as stored), with each line it kept unchanged from a masked copy put back as its original. `pairs`: a
- * masked text and its original, line for line.
- */
-export function unmaskLines(text: string, pairs: ReadonlyArray<readonly [masked: string, original: string]>): string {
-  if (!text.includes(CREDENTIAL_MASK)) return text
-  const back = new Map<string, string>()
-  for (const [masked, original] of pairs) {
-    if (masked === text) return original
-    const m = masked.split('\n')
-    const o = original.split('\n')
-    if (m.length !== o.length) continue
-    m.forEach((line, i) => { if (line !== o[i] && line.includes(CREDENTIAL_MASK)) back.set(line, o[i]) })
-  }
-  if (!back.size) return text
-  return text.split('\n').map((line) => back.get(line) ?? line).join('\n')
 }

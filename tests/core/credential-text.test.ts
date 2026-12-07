@@ -87,6 +87,13 @@ describe('named values are masked, the words around them stay', () => {
     ['Password hunter2 for the old build was build42.', 'Password ••• for the old build was build42.'],
     // A random key in a link's query, and a code far from its name.
     [`login link https://example.com/cb?sig=${KEYS.random}`, 'login link https://example.com/cb?sig=•••'],
+    // What the review of the tightened rule (2026-12-07) found it leaving: each is masked again.
+    ['Pass: Xy8#kP2!q', 'Pass: •••'],
+    ['the token ABCD1234EFGH5678IJKL works', 'the token ••• works'],
+    ['aB3dE9fG7hIq-jK9lM2nO1pQr_S3tU8vW5xY6zA0bC1', '•••'],
+    [`sign in at https://deploy:${KEYS.random}@example.com/x`, 'sign in at https://deploy:•••@example.com/x'],
+    [`Docs: https://example.com/a\n${KEYS.random}`, 'Docs: https://example.com/a\n•••'],
+    ['code 123456789', 'code •••'],
     ['your password reset finished; the new one-time code we sent earlier today is in the mail: 739201', 'your password reset finished; the new one-time code we sent earlier today is in the mail: •••'],
   ])('%s', (input, want) => {
     expect(maskCredentials(input)).toBe(want)
@@ -150,6 +157,7 @@ describe('named values are masked, the words around them stay', () => {
     'password field: getUserByIdV2FromCacheAndStoreItBack',
     'token budget for `ACMEX-AB12CDE3-1` is 4096',
     'password role 123456789012-AdminRole in Acme-Prod-Ops2 and ab12-cd-ef:Gh',
+    'password run 20261207T183000Z-task-abcdefgh-a123-12345 is done',
     'PASS: test-1 ok, Pass: Cmd+K opens it, 4/4 green',
     `I do not know the ${ZH_PASSWORD}\uff1aWalnut Passwords has none`,
     'password: Apple Keychain holds it',
@@ -218,6 +226,7 @@ describe('the rule stays linear on long text (it runs on whole messages)', () =>
     ['a long modhex run', (n: number) => 'cbdefghijklnrtuv'.repeat(n)],
     ['a password named again and again', (n: number) => 'password: hunter2 '.repeat(n)],
     ['a value a few words from its name again and again', (n: number) => 'password for the x is hunter2; '.repeat(n)],
+    ['long random runs on one line with no space', (n: number) => `${KEYS.random}!`.repeat(n)],
   ])('%s', async (_name, input) => {
     expect(await growth(input, (text) => withoutCredentials(text), 400)).toBeLessThan(3)
   })

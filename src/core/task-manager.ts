@@ -9334,7 +9334,11 @@ function prepareRawUpdate(
 }
 
 /** A task's text kept masked (credential-originals.ts): its title as written titles are, its note and summary as summaries are. */
-const TASK_MASKED_FIELDS = { title: 'written', note: 'mask', summary: 'mask' } as const;
+/**
+ * A title by the rule for written titles; a note and a summary keep the words a person or an agent wrote, and only
+ * the lines masked before they came (the self-report's) stay masked, redone by a better rule (credential-originals.ts).
+ */
+const TASK_MASKED_FIELDS = { title: 'written', note: 'upstream', summary: 'upstream' } as const;
 
 function maskTaskText(id: string, field: keyof typeof TASK_MASKED_FIELDS, text: string): string {
   return keepMasked({ kind: 'task', key: id, field }, text, TASK_MASKED_FIELDS[field]);

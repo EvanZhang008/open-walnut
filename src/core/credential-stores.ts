@@ -5,7 +5,7 @@
  */
 import type { MaskedStore } from './credential-originals.js';
 import { log } from '../logging/index.js';
-import { regenerateMaskedText, revertLastRegeneration, takeRevertRequest, type RegenerationReport } from './credential-originals.js';
+import { regenerateMaskedText, revertLastRegeneration, sweepOriginals, takeRevertRequest, type RegenerationReport } from './credential-originals.js';
 
 /** The stores, loaded when asked (each is a big module). */
 export async function maskedStores(): Promise<MaskedStore[]> {
@@ -37,7 +37,12 @@ export async function regenerateMaskedTextAtStart(): Promise<RegenerationReport 
     log.task.info('credential originals: last regeneration backed out', { ...back });
     return back;
   }
-  return regenerateMaskedText(await maskedStores());
+  const stores = await maskedStores();
+  const report = await regenerateMaskedText(stores);
+  // The originals of what was deleted since are forgotten at every start.
+  const forgotten = await sweepOriginals(stores);
+  if (forgotten) log.task.info('credential originals: forgot the originals of fields no store holds', { forgotten });
+  return report;
 }
 
 /** Back out the last regeneration (each field it changed and that still holds what it wrote). */

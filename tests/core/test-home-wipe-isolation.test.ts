@@ -203,6 +203,7 @@ const OPENS_SQLITE = /\bnew Database\(/
  */
 const KEEPS_A_HANDLE: Record<string, string> = {
   'src/core/session-db.ts': 'src/core/session-db.ts',
+  'src/core/credential-originals.ts': 'src/core/credential-originals.ts',
   'src/core/task-db.ts': 'src/core/task-db.ts',
   'src/core/notes-index.ts': 'src/core/notes-index.ts',
   'src/core/health/db.ts': 'src/core/health/db.ts',
