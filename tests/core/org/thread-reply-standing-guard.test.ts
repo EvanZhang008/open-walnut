@@ -74,6 +74,7 @@ const HELD_READERS: Record<string, string> = {
   'web/src/components/org/card-stream-model.ts': 'answeredByLive: the words being written go under his newest message still owed its answer',
   'src/core/org/thread-handed-result.ts': 'heldAsks and withResultOf: only the requests of holding words still owed are read and linked',
   'src/core/org/thread-recheck.ts': 'threadRecheckBody: the reminder quotes only the held questions still owed',
+  'src/core/sessions/user-asks-threads.ts': 'threadWordsOf: an ask whose message on a thread holds only holding words is still owed to the lead\'s note, the Stop hook and the wake',
 }
 
 /** The readers of the verdict, each with the call that takes it from the rule. */
