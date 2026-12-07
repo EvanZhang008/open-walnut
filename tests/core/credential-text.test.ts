@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { growth } from '../helpers/wall-clock-cures.js'
-import { CREDENTIAL_MASK, CREDENTIAL_STAND_IN, isBareCredentialLine, maskCredentials, onlyCredentials, withoutCredentials, writtenTitleWithoutCredentials } from '../../src/core/credential-text.js'
+import { CREDENTIAL_MASK, CREDENTIAL_STAND_IN, credentialValuesIn, isBareCredentialLine, maskCredentials, onlyCredentials, withoutCredentials, writtenTitleWithoutCredentials } from '../../src/core/credential-text.js'
 
 // Chinese test data as escapes: "verification code is", "password", "valid for 5 minutes", "please look at this bug".
 const ZH_CODE_IS = '验证码是'
@@ -77,6 +77,14 @@ describe('named values are masked, the words around them stay', () => {
     ['the password for the staging box is hunter2', 'the password for the staging box is •••'],
     ['my password for the office printer: Xy8kP2qz', 'my password for the office printer: •••'],
     ['Use the passcode 482913 to enter', 'Use the passcode ••• to enter'],
+    // The review of the near rule (2026-12-07): a colon on the word before, quotes, signs inside, Chinese names, one place once.
+    ['The password for the guest wifi is hunter22', 'The password for the guest wifi is •••'],
+    ['Pin code for the door: 4821', 'Pin code for the door: •••'],
+    ['Pin code for the door is "4821"', 'Pin code for the door is "•••"'],
+    [`Wifi ${ZH_PASSWORD} abcdefg1`, `Wifi ${ZH_PASSWORD} •••`],
+    ['The password for staging is 7!okay', 'The password for staging is •••'],
+    ['Pin code for the door is 482913 today.', 'Pin code for the door is ••• today.'],
+    ['Password hunter2 for the old build was build42.', 'Password ••• for the old build was build42.'],
   ])('%s', (input, want) => {
     expect(maskCredentials(input)).toBe(want)
   })
@@ -111,6 +119,10 @@ describe('named values are masked, the words around them stay', () => {
     "don't share the password with Evan's team",
     "The CEO's bar, relayed by the parent task fa125f9b: no title may carry a credential (a verification code, a password or a key).",
     'Review task mvil3n7t-5e42 and commit a8dfb09df5 for the password leak',
+    'error  code from the API is 10054',
+    'password reset for PR #1234',
+    'the password manager costs $1250 a year',
+    'password rotated on 2026-12-07',
     'the password is too short',
     '**Password reset** flow is done',
     ZH_BUG,
@@ -142,6 +154,19 @@ describe('withoutCredentials and onlyCredentials', () => {
   })
 })
 
+describe('a second pass changes nothing and a search cut knows every value', () => {
+  it.each([
+    'Password hunter2 for the old build was build42.', 'Pin code for the door is 482913 today.',
+    'The password for the guest wifi is hunter22', 'password: hunter2, code 482913',
+  ])('%s', (text) => {
+    const once = withoutCredentials(text)
+    expect(withoutCredentials(once)).toBe(once)
+    // The values a search snippet masks (search.ts extractSnippet) are the ones the full rule masks.
+    for (const v of credentialValuesIn(text)) expect(once).not.toContain(v)
+    expect(credentialValuesIn(text).length).toBeGreaterThan(0)
+  })
+})
+
 describe('a title someone wrote keeps its words', () => {
   it.each(['ABC-1234', '555-123-4567', '12000', 'task-manager.ts:3478', 'Array<Int32>', 'iPhone15 layout', 'Fix login bug in v2'])('%s stays', (title) => {
     expect(writtenTitleWithoutCredentials(title)).toBe(title)
@@ -164,6 +189,7 @@ describe('the rule stays linear on long text (it runs on whole messages)', () =>
     ['"is your" again and again', (n: number) => '1234 is your '.repeat(n)],
     ['a long modhex run', (n: number) => 'cbdefghijklnrtuv'.repeat(n)],
     ['a password named again and again', (n: number) => 'password: hunter2 '.repeat(n)],
+    ['a value a few words from its name again and again', (n: number) => 'password for the x is hunter2; '.repeat(n)],
   ])('%s', async (_name, input) => {
     expect(await growth(input, (text) => withoutCredentials(text), 400)).toBeLessThan(3)
   })

@@ -68,7 +68,7 @@ const STRONG_GLUED_RE = new RegExp(`((?:${LATIN(SECRET_WORDS_LATIN)}|${SECRET_WO
 const ASCII_RUN_RE = /[\x21-\x7e]+/g
 const SHORT_RE = new RegExp(`(${LATIN(SHORT_WORDS)}${HARD_GLUE})(${RUN})`, 'giu')
 /** `error code 10054`, `exit code 12345`, `status code 4040`: a code a program returns, no secret. */
-const NOT_SECRET_CODE = '(?<!(?:error|exit|status|return|response|http|reason|zip|postal|country|area)\\s)'
+const NOT_SECRET_CODE = '(?<!(?:error|exit|status|return|response|http|reason|zip|postal|country|area)\\s+)'
 const CODE_RE = new RegExp(`((?:${NOT_SECRET_CODE}${LATIN(CODE_WORDS)}|\\u7801)${GLUE})(${RUN})`, 'giu')
 const TOKEN_RE = new RegExp(`((?:${LATIN(['token', 'access\\s+token', 'auth\\s+token', 'refresh\\s+token'])}|\\u4ee4\\u724c)${GLUE})(${RUN})`, 'giu')
 
@@ -194,7 +194,7 @@ export function maskCredentials(text: string, found?: string[]): string {
     if (/^\d+$/.test(v) && NUMBERED_RE.test(line.slice(Math.max(0, at - 12), at))) return run
     return v && v !== CREDENTIAL_MASK && secretValue(v) ? run.replace(v, () => hide(v)) : run
   }) : line)).join('\n')
-  out = out.split('\n').map(maskNear).join('\n')
+  out = out.split('\n').map((line) => maskNear(line, hide)).join('\n')
   const short = masked(namedValue)
   const code = masked((v) => CODE_SHAPE_RE.test(v))
   const token = masked((v) => v.length >= 16 && /\d/.test(v) && /[A-Za-z]/.test(v) && !v.includes('/'))
@@ -239,7 +239,7 @@ export function maskValuesIn(cut: string, values: readonly string[]): string {
 /** Words that count a number after them: a pull request, an issue, a line, a port, a room. */
 const NUMBERED_RE = /(?:^|[^A-Za-z])(?:pr|issue|ticket|bug|line|port|room|build|step|page|item|version|release|floor|no\.?|#)\s*$/i
 
-const NEAR_STRONG_RE = new RegExp(LATIN(SECRET_WORDS_LATIN), 'giu')
+const NEAR_STRONG_RE = new RegExp(`${LATIN(SECRET_WORDS_LATIN)}|${SECRET_WORDS_CJK.join('|')}`, 'giu')
 const NEAR_CODE_RE = new RegExp(`${NOT_SECRET_CODE}${LATIN(CODE_WORDS)}`, 'giu')
 /** Words between a credential's name and an "is" before its value: at most this many (`pin code for the door is 4821`). */
 const NEAR_WORDS = 6
@@ -250,45 +250,65 @@ const NEAR_WORDS = 6
  * the door is 4821`). Only a value with a digit counts (nearValue), and for `code` and `pin` only a
  * code's shape: a word (`the password for this box is long`) stays.
  */
-function maskNear(line: string): string {
+function maskNear(line: string, hide: (v: string) => string): string {
   if (!/\d/.test(line)) return line
-  const spans: Array<[number, number]> = []
+  const spans: Array<[number, string]> = []
+  const value = (w: string): string => trimTail(w.replace(/^[("'<[*_`\u201c\u2018]+/, ''))
   const scan = (re: RegExp, strong: boolean) => {
     re.lastIndex = 0
     for (let m = re.exec(line); m; m = re.exec(line)) {
+      const base = m.index + m[0].length
       // A bounded window: NEAR_WORDS words fit in it, and a long line stays linear.
-      const rest = line.slice(m.index + m[0].length, m.index + m[0].length + 240)
-      // The clause the name stands in: up to a comma, a semicolon or a sentence's end.
-      const clause = rest.slice(0, rest.search(/[,;!?\uff0c\uff1b\u3002]|\.(?:\s|$)|$/))
+      const rest = line.slice(base, base + 240)
+      // The clause the name stands in: up to a comma, a semicolon or a sentence's end (a sign inside a value is no end).
+      const clause = rest.slice(0, rest.search(/[,;!?.](?:\s|$)|[\uff0c\uff1b\u3002]|$/))
       const words = [...clause.matchAll(/\S+/g)].slice(0, NEAR_WORDS + 2)
-      const at = (i: number) => m!.index + m![0].length + words[i].index!
-      const test = (w: string) => (strong ? nearValue(w) : CODE_SHAPE_RE.test(w))
-      if (strong && words[0] && test(trimTail(words[0][0]))) { spans.push([at(0), trimTail(words[0][0]).length]); continue }
+      if (!words.length) continue
+      const push = (i: number, test: (v: string) => boolean): boolean => {
+        const w = words[i]
+        if (!w) return false
+        const v = value(w[0])
+        if (!v || !test(v)) return false
+        spans.push([base + w.index! + w[0].indexOf(v), v])
+        return true
+      }
+      // Already masked once: this name is done, and the words after it stay (a second pass is stable).
+      if (value(words[0][0]) === CREDENTIAL_MASK) continue
+      if (strong && push(0, (v) => nearValue(v, false))) continue
       const glue = words.findIndex((w, i) => i <= NEAR_WORDS && /^(?:is|was)$|:$/i.test(w[0]))
       if (glue < 0) continue
-      const own = words[glue][0].endsWith(':') && words[glue][0].length > 1 ? null : words[glue + 1]
-      if (own && test(trimTail(own[0]))) spans.push([at(glue + 1), trimTail(own[0]).length])
+      if (glue + 1 < words.length && value(words[glue + 1][0]) === CREDENTIAL_MASK) continue
+      push(glue + 1, strong ? (v) => nearValue(v, true) : (v) => CODE_SHAPE_RE.test(v))
     }
   }
   scan(NEAR_STRONG_RE, true)
   scan(NEAR_CODE_RE, false)
   if (!spans.length) return line
-  let out = line
-  for (const [from, len] of spans.sort((a, b) => b[0] - a[0])) {
-    if (out.slice(from, from + len) === CREDENTIAL_MASK) continue
-    out = out.slice(0, from) + CREDENTIAL_MASK + out.slice(from + len)
+  // One pass, left to right, each place once (`pin` and `code` of `pin code` name the same value).
+  const parts: string[] = []
+  let from = 0
+  for (const [at, v] of spans.sort((a, b) => a[0] - b[0])) {
+    if (at < from) continue
+    parts.push(line.slice(from, at), hide(v))
+    from = at + v.length
   }
-  return out
+  parts.push(line.slice(from))
+  return parts.join('')
 }
 
-/** A value near its name has a digit: 4 to 8 digits, letters and digits from 6, or three kinds of character from 8. */
-function nearValue(v: string): boolean {
+/**
+ * A value near its name has a digit: 4 to 8 digits, letters and digits from 6, or three kinds of
+ * character from 8; after an "is" or a colon (`glued`), any of 4 characters or more with a digit.
+ */
+function nearValue(v: string, glued: boolean): boolean {
   if (!v || v === CREDENTIAL_MASK || !/\d/.test(v) || v.length > 128) return false
   if (v.includes('/') || /^\d{1,3}$/.test(v) || /^(?:19|20)\d{2}$/.test(v)) return false
   // A version, a file, a date, a ticket or a place in a file (`v2.3.1`, `notes2.md`, `ABC-1234`, `x.ts:12`).
   if (/^v?\d+(?:\.\d+)+$/i.test(v) || /^[\w-]+(?:\.[\w-]+)+$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) return false
   if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^#\d+$/.test(v)) return false
+  if (/^[$\u20ac\u00a3]\d/.test(v) || /^\d+(?:[.,]\d+)?(?:%|ms|s|kb|mb|gb|px)$/i.test(v)) return false
   if (/^\d{4,8}$/.test(v)) return true
+  if (glued) return v.length >= 4
   if (/[A-Za-z]/.test(v) && /^[A-Za-z0-9]+$/.test(v)) return v.length >= 6
   return v.length >= 8 && charClasses(v) >= 3
 }
@@ -328,6 +348,8 @@ function secretValue(v: string): boolean {
   // A ticket, a place in a file, a name with a number (`ABC-1234`, `x.ts:3478`, `iPhone15`): a value
   // that shape is found next to its name only (maskNear).
   if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^[A-Za-z]+\d{1,3}$/.test(v)) return false
+  // A pull request, money or a date (`#1234`, `$1250`, `2026-12-07`).
+  if (/^#\d+$/.test(v) || /^[$\u20ac\u00a3]\d[\d,.]*$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) return false
   // A file name or a dotted version (`notes.md`, `v2.3.1`).
   if (/^[\w-]+(?:\.[\w-]+)+$/.test(v) && !/\d{4,}/.test(v)) return false
   // Three kinds of character make a value from 8 on (`IPv6`, `OAuth2` are names).
