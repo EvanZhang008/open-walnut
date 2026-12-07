@@ -34,6 +34,7 @@ import { DeliveryMetaLine } from './DeliveryMetaLine';
 import { HeldSince, LeftQueueNote, QueueNote, QueuedWaitNote } from './QueuedRowNotes';
 import { latestTurnStartTop, READER_SCROLL_EVENT } from './phone-session-layer';
 import { downInputResumesAtEnd, followResumes, READER_DOWN_MS, type FollowLeave } from './follow-resume';
+import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
 import { TimelineBottomPills, useFlagStore } from './PhoneTimelinePills';
@@ -2812,6 +2813,19 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       clearInterval(pollTimer);
     };
   }, [sid8, jumpForensics, selectionActive]);
+
+  // A row opened while following the end shows what it opened (opened-row-reveal.ts).
+  // The follower below leaves a reader's own click alone, so without this the
+  // opened body of the chat's last line stood under the composer.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return undefined;
+    return watchOpenedRows(el, {
+      following: () => isAtBottom.current && routeShownRef.current && !selectionActive(),
+      nearEndPx: NEAR_BOTTOM_PX,
+      onReveal: (by) => scrollLog('content', `OPENED-ROW by=${Math.round(by)}`, el),
+    });
+  }, [sid8, scrollLog, selectionActive]);
 
   /** FOLLOW THE NEWEST ROW — the other half of "the way back is geometry".
    *

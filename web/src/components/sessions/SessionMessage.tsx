@@ -525,7 +525,7 @@ function InjectedContextRow({ text }: { text: string }) {
   const [open, setOpen] = useRowDisclosure(disclosureIds.content('inject', text), false);
   return (
     <div className="tool-run-row">
-      <button className="tool-run-toggle" onClick={() => setOpen((p) => !p)}>
+      <button data-choice-exempt="transcript fold row: the whole row is the button, drawn by the one step-row rule (step-rows.css)" className="tool-run-toggle" aria-expanded={open} onClick={() => setOpen((p) => !p)}>
         <span className="tool-run-label">{injectedContextLabel(text)}</span>
         <DisclosureChevron open={open} className="tool-run-chevron" />
       </button>
@@ -651,7 +651,7 @@ export function SystemLineCollapsible({ variant, message, detail, time, noticeId
   if (detail && detail.length > 80) {
     return (
       <div className="tool-run-row">
-        <button className="tool-run-toggle" onClick={toggleOpen}>
+        <button data-choice-exempt="transcript fold row: the whole row is the button, drawn by the one step-row rule (step-rows.css)" className="tool-run-toggle" aria-expanded={open} onClick={toggleOpen}>
           <span className={`tool-run-label${variant === 'error' ? ' tool-run-label--error' : ''}`}>
             {icon ? `${icon} ${message}` : message}
           </span>
@@ -728,7 +728,7 @@ export const SystemGroupRun = memo(function SystemGroupRun({ members }: { member
   if (inFold && members.length <= FLAT_RUN_MAX) return <div className="tool-run-row tool-run-flat" data-flat="true">{lines}</div>;
   return (
     <div className="tool-run-row">
-      <button className="tool-run-toggle" onClick={toggle}>
+      <button data-choice-exempt="transcript fold row: the whole row is the button, drawn by the one step-row rule (step-rows.css)" className="tool-run-toggle" aria-expanded={open} onClick={toggle}>
         <span className={`tool-run-label${allErrors ? ' tool-run-label--error' : ''}`}>{label}</span>
         <DisclosureChevron open={open} className="tool-run-chevron" />
       </button>

@@ -54,14 +54,14 @@ const WRITTEN: Record<string, string> = {
   'hp-2': [OPEN_A, WORDS_2A, END_A, '', OPEN_B, WORDS_2B, END_B].join('\n'),
 };
 
-/** The experiment's switch as this page reads it (`engine`: its "engine's own lines too" setting; unset as shipped); its config writes go nowhere. */
-async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, engine?: boolean) {
+/** The experiment's switch as this page reads it (`engine`: its "engine's own lines too" setting; unset as shipped; `more`: other experiments for this page); its config writes go nowhere. */
+async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, engine?: boolean, more: Record<string, boolean> = {}) {
   await pinHiddenLines(page, showHiddenLines);
   await page.route('**/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const res = await route.fetch();
     const body = await res.json() as { config: { experimental?: Record<string, boolean>; ui?: Record<string, unknown> } };
-    body.config.experimental = { ...(body.config.experimental ?? {}), chat_hidden_parts: on };
+    body.config.experimental = { ...(body.config.experimental ?? {}), chat_hidden_parts: on, ...more };
     const ui = { ...(body.config.ui ?? {}) };
     if (engine === undefined) delete ui.hidden_parts_engine; else ui.hidden_parts_engine = engine;
     body.config.ui = ui;
@@ -510,6 +510,152 @@ test('on: a count of the engine\'s state lines opens in place to each line: its 
   const plain = hist.locator('[data-message-id="hp-2"]').getByTestId('hidden-asides');
   expect(await asideWords(plain)).toEqual(['engine | Engine: 2 state lines \u00b7 last-prompt, atis-latch']);
   await expect(plain.getByRole('button')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+/** A chat longer than its box: filler turns, then a reply with a count before it, a short turn, and a last reply with a count after it. */
+const LONG_ROWS = [
+  ...Array.from({ length: 12 }, (_, i) => (i % 2 === 0
+    ? { role: 'user', text: i === 0 ? 'HP_ASK where is the line?' : `HP_FILL_ASK ${i}`, timestamp: at(i), msgId: `hp-f${i}` }
+    : { role: 'assistant', timestamp: at(i), msgId: `hp-f${i}`, text: Array.from({ length: 6 }, (_l, n) => `HP_FILL ${i}.${n} a line of an older answer.`).join('\n\n') })),
+  { role: 'assistant', timestamp: at(20), msgId: 'hp-mid', text: 'HP_MID the answer before the last.' },
+  { role: 'user', text: 'HP_LAST_ASK and then?', timestamp: at(21), msgId: 'hp-u-last' },
+  { role: 'assistant', timestamp: at(22), msgId: 'hp-last', text: 'HP_LAST the last answer.' },
+];
+/** `n` state lines as the parse keeps them, each cut at its first 300 characters. */
+const longLines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => ({ name: `attachment:hp_${tag}_${i}`, text: `{"${tag}":"${`HP_${tag.toUpperCase()}_${i} `.repeat(40)}`.slice(0, 300), more: true }));
+const countOf = (n: number, tag: string, after = false) => ({ who: 'engine', kind: 'lines', text: `${n} lines of ${tag}`, count: n, lines: longLines(n, tag), ...(after ? { after: true } : {}) });
+/**
+ * Where an opened row, the chat's box and what lies over the box stand. The room is measured from
+ * the page itself (what is on top at each point down the box; the composer's top edge), never from
+ * the numbers the product scrolls by.
+ */
+const standing = async (hist: ReturnType<Page['locator']>, fold: ReturnType<Page['locator']>) => fold.evaluate((row, box) => {
+  const scroller = (box as HTMLElement).closest('.session-history') ?? (box as HTMLElement);
+  const panel = scroller.closest('.session-panel')!;
+  const s = scroller.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const composer = panel.querySelector('.session-panel-input')!.getBoundingClientRect();
+  // The first point down the box, in the rows' column, where the chat itself is on top: whatever
+  // floats over its top (the header, a strip or a notice under it) ends above it.
+  const x = Math.min(s.right - 40, s.left + 60);
+  let clear = s.top;
+  while (clear < s.bottom && !scroller.contains(document.elementFromPoint(x, clear + 1))) clear += 2;
+  return {
+    top: r.top, bottom: r.bottom, height: r.height, lineTop: row.querySelector('button')!.getBoundingClientRect().top,
+    roomTop: clear, roomBottom: Math.min(composer.top, s.bottom), boxTop: s.top,
+    scrollTop: scroller.scrollTop, gap: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+    glass: scroller.matches('.session-panel.is-glass-chat .session-panel-body .session-history'),
+  };
+}, (await hist.elementHandle())!);
+
+for (const glass of [false, true]) {
+  test(`on: a count opened at the chat's end stands whole above the box you type in; one opened further up moves nothing${glass ? ' (glass edges)' : ''}`, async ({ page }) => {
+    // 2026-12-07: the chat's last line opened under the composer, and showed only after scrolling down.
+    await pinExperiment(page, true, true, undefined, { chat_glass_edges: glass });
+    const { hist, errors } = await openChat(page, LONG_ROWS, {}, {}, { 'hp-mid': [countOf(6, 'mid')], 'hp-last': [countOf(5, 'end', true)] });
+    await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+    const last = hist.locator('[data-message-id="hp-last"]').locator('[data-testid="hidden-asides"][data-after]').getByTestId('hidden-aside-fold');
+    const mid = hist.locator('[data-message-id="hp-mid"]').getByTestId('hidden-aside-fold');
+    await expect(last).toHaveCount(1, { timeout: 30_000 });
+    // At rest the chat is at its end, and the closed line is in view.
+    await expect.poll(async () => (await standing(hist, last)).gap, { timeout: 15_000 }).toBeLessThanOrEqual(2);
+    const closed = await standing(hist, last);
+    expect(closed.glass).toBe(glass);
+    expect(closed.bottom).toBeLessThanOrEqual(closed.roomBottom);
+    // Opened where it stands: all of it is in the room, above the composer, its own line still in view.
+    await last.getByRole('button').click();
+    await expect(last.getByTestId('hidden-mark')).toHaveCount(5);
+    await expect.poll(async () => { const g = await standing(hist, last); return g.bottom - g.roomBottom; }, { timeout: 5_000 }).toBeLessThanOrEqual(0);
+    const opened = await standing(hist, last);
+    expect(opened.height).toBeGreaterThan(closed.height + 100);
+    expect(opened.height).toBeLessThan(opened.roomBottom - opened.roomTop);
+    expect(opened.lineTop).toBeGreaterThanOrEqual(opened.roomTop);
+    expect(opened.scrollTop).toBeGreaterThan(closed.scrollTop + 100);
+    await page.screenshot({ path: `${SHOTS}/hidden-last-line-open${glass ? '-glass' : ''}.png` }).catch(() => {});
+    // By the keyboard the same: closed, then opened with Enter, it stands in the room again.
+    await last.getByRole('button').focus();
+    await page.keyboard.press('Enter');
+    await expect(last.getByTestId('hidden-mark')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(last.getByTestId('hidden-mark')).toHaveCount(5);
+    await expect.poll(async () => { const g = await standing(hist, last); return g.bottom - g.roomBottom; }, { timeout: 5_000 }).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Enter');
+    await expect(last.getByTestId('hidden-mark')).toHaveCount(0);
+    // Reading further up (the wheel left the end): a line opened there grows downward and the page stays put.
+    const box = (await hist.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+    await page.mouse.wheel(0, -120);
+    await expect.poll(async () => (await standing(hist, mid)).gap, { timeout: 5_000 }).toBeGreaterThan(100);
+    const before = await standing(hist, mid);
+    await mid.getByRole('button').click();
+    await expect(mid.getByTestId('hidden-mark')).toHaveCount(6);
+    await page.waitForTimeout(700);
+    const after = await standing(hist, mid);
+    expect(after.bottom).toBeGreaterThan(after.roomBottom);
+    expect(after.scrollTop).toBe(before.scrollTop);
+    expect(after.lineTop).toBe(before.lineTop);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('on: a count taller than the chat, opened at its end, starts at the top of the chat, clear of the header, and reads on downward', async ({ page }) => {
+  await pinExperiment(page, true, true, undefined, { chat_glass_edges: true });
+  const { hist, errors } = await openChat(page, LONG_ROWS, {}, {}, { 'hp-last': [countOf(12, 'tall', true)] });
+  await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+  const last = hist.locator('[data-message-id="hp-last"]').locator('[data-testid="hidden-asides"][data-after]').getByTestId('hidden-aside-fold');
+  await expect(last).toHaveCount(1, { timeout: 30_000 });
+  await expect.poll(async () => (await standing(hist, last)).gap, { timeout: 15_000 }).toBeLessThanOrEqual(2);
+  await last.getByRole('button').click();
+  await expect(last.getByTestId('hidden-mark')).toHaveCount(12);
+  // Its own line is the first thing in the room, never above it or under the header; the rest runs on below.
+  await expect.poll(async () => { const g = await standing(hist, last); return g.lineTop - g.roomTop; }, { timeout: 5_000 }).toBeLessThanOrEqual(24);
+  await page.waitForTimeout(900);
+  const opened = await standing(hist, last);
+  expect(opened.height).toBeGreaterThan(opened.roomBottom - opened.roomTop);
+  expect(opened.lineTop).toBeGreaterThanOrEqual(opened.roomTop);
+  expect(opened.lineTop - opened.roomTop).toBeLessThanOrEqual(24);
+  expect(opened.bottom).toBeGreaterThan(opened.roomBottom);
+  // The reader is reading it now, not following the end: the way back shows, and nothing pulls the view down.
+  await expect.poll(() => page.locator('.scroll-to-bottom-btn').first().evaluate((el) => el.classList.contains('visible')), { timeout: 4_000 }).toBe(true);
+  await page.waitForTimeout(1200);
+  expect((await standing(hist, last)).scrollTop).toBe(opened.scrollTop);
+  expect(errors).toEqual([]);
+});
+
+test('on or off, any row opened at the chat\'s end stands in view: a run of tool calls, then one call\'s card', async ({ page }) => {
+  // The rule is the chat's, not the hidden parts': every row that opens (aria-expanded) gets it.
+  await pinExperiment(page, false, true, undefined, { chat_glass_edges: true });
+  const run = { role: 'assistant', text: '', timestamp: at(30), msgId: 'hp-run', tools: Array.from({ length: 6 }, (_, t) => ({ name: 'Read', toolUseId: `tu-hp-run-${t}`, input: { file_path: `/tmp/hp-fixture/file-${t}.txt` }, result: Array.from({ length: 40 }, (_l, k) => `HP_OUT ${t}.${k} a line of the tool's output`).join('\n') })) };
+  const { hist, errors } = await openChat(page, [...LONG_ROWS, run]);
+  await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+  const closedRun = hist.locator('.tool-run-row').filter({ has: page.locator(':scope > .tool-run-toggle[aria-expanded="false"]') }).last();
+  await expect(closedRun).toHaveCount(1, { timeout: 30_000 });
+  // Named once, so it is still this row after it has opened.
+  await closedRun.evaluate((el) => el.setAttribute('data-hp-row', 'run'));
+  const row = hist.locator('[data-hp-row="run"]');
+  await expect.poll(async () => (await standing(hist, row)).gap, { timeout: 15_000 }).toBeLessThanOrEqual(2);
+  const closed = await standing(hist, row);
+  await row.locator(':scope > .tool-run-toggle').click();
+  await expect(row.locator(':scope > .tool-run-toggle')).toHaveAttribute('aria-expanded', 'true');
+  // Whole in the room, or (taller than the room) its line at the room's top.
+  const inView = (g: Awaited<ReturnType<typeof standing>>) => g.lineTop >= g.roomTop && (g.bottom <= g.roomBottom || g.lineTop - g.roomTop <= 24);
+  await expect.poll(async () => inView(await standing(hist, row)), { timeout: 5_000 }).toBe(true);
+  const opened = await standing(hist, row);
+  expect(opened.height).toBeGreaterThan(closed.height + 40);
+  expect(opened.scrollTop).toBeGreaterThan(closed.scrollTop);
+  // One call inside the run: its card is the row, not the run around it.
+  const closedCard = row.locator('.chat-tool-block').filter({ has: page.locator(':scope > .chat-tool-block-header[aria-expanded="false"]') }).last();
+  if (await closedCard.count()) {
+    await closedCard.evaluate((el) => el.setAttribute('data-hp-row', 'card'));
+    const card = hist.locator('[data-hp-row="card"]');
+    await expect.poll(async () => (await standing(hist, card)).gap, { timeout: 5_000 }).toBeLessThanOrEqual(80);
+    const before = await standing(hist, card);
+    await card.locator(':scope > .chat-tool-block-header').click();
+    await expect(card.locator(':scope > .chat-tool-block-header')).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => inView(await standing(hist, card)), { timeout: 5_000 }).toBe(true);
+    expect((await standing(hist, card)).height).toBeGreaterThan(before.height + 40);
+  }
   expect(errors).toEqual([]);
 });
 

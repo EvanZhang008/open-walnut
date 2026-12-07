@@ -51,7 +51,7 @@ export const SubagentBlock = memo(function SubagentBlock({ block }: SubagentBloc
 
   return (
     <div className={`chat-tool-block subagent-block subagent-block--${block.status}`}>
-      <button className="chat-tool-block-header subagent-block-header" onClick={() => setOpen((p) => !p)}>
+      <button className="chat-tool-block-header subagent-block-header" aria-expanded={open} onClick={() => setOpen((p) => !p)}>
         <span className="chat-tool-block-icon">{statusIcon}</span>
         <span className="chat-tool-block-name">Subagent</span>
         <span className="badge subagent-model-badge"><span>{model}</span></span>

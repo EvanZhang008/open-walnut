@@ -350,7 +350,7 @@ export function ThinkingSection({ block }: { block: ThinkingBlock }) {
   if (!block.content || !block.content.trim()) return null;
   return (
     <div className="tool-run-row">
-      <button className="tool-run-toggle" onClick={() => setOpen((p) => !p)}>
+      <button data-choice-exempt="transcript fold row: the whole row is the button, drawn by the one step-row rule (step-rows.css)" className="tool-run-toggle" aria-expanded={open} onClick={() => setOpen((p) => !p)}>
         <span className="tool-run-label">Thinking</span>
         <DisclosureChevron open={open} className="tool-run-chevron" />
       </button>
@@ -735,7 +735,7 @@ export function ToolCallSection({ block, taskLookup, onSessionClick, file: fileP
 
   return (
     <div className={`chat-tool-block chat-tool-block-${block.status}`}>
-      <button className="chat-tool-block-header" onClick={() => setOpen((p) => !p)}>
+      <button className="chat-tool-block-header" aria-expanded={open} onClick={() => setOpen((p) => !p)}>
         <span className="chat-tool-block-icon">
           {block.status === 'calling' ? (
             <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />

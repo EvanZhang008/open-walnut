@@ -92,6 +92,7 @@ describe('liveOutputSize', () => {
 /** Every move a timeline announces as the reader's, and why it may make one. */
 const READER_SCROLLS: Record<string, string> = {
   'web/src/components/common/PageFind.tsx': 'the reader pressed find: the match is where they asked to go',
+  'web/src/components/sessions/opened-row-reveal.ts': "the reader opened a row taller than the room at the chat's end: they are reading it now",
   'web/src/components/sessions/phone-session-layer.tsx': 'the reader tapped the bar title (C53)',
   'web/src/components/sessions/SessionChatHistory.tsx': 'the open-time landing, decided by phoneTurnStartStep',
   'web/src/components/sessions/useReadingPlace.ts': "a page put back where the reader left it (reading-place.ts)",
