@@ -1562,7 +1562,9 @@ type HistoryRange = { messages: SessionHistoryMessage[]; fileSize: number; epoch
  * missing the parsed-window cache parses up to 4 MB of transcript, and on 2026-12-01 a server
  * dropped 41 parsed windows a minute for its budget with nothing saying which reader asked.
  */
-const noteRangeRead = copyCallerCounter('rangeReads', 4);
+// Seven frames: the older-page builder's own three filled the note and hid which reader paged
+// back (2026-12-07, after the thread answer fix).
+const noteRangeRead = copyCallerCounter('rangeReads', 4, 7);
 
 async function readSessionHistoryRangeHere(
   sessionId: string,
