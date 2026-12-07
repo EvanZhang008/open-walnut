@@ -51,6 +51,9 @@ src, dst = sys.argv[1:3]
 with open(src, 'rb') as f: doc = plistlib.load(f)
 targets = [t for c in doc.get('TestConfigurations', []) for t in c.get('TestTargets', [])
            if 'UITest' in t.get('BlueprintName', '')]
+# xctestrun v1 (the format older Xcodes, GitHub's runners included, write): one top-level dict per target.
+if not targets:
+    targets = [t for name, t in doc.items() if isinstance(t, dict) and 'UITest' in name]
 for t in targets:
     for key in ('EnvironmentVariables', 'TestingEnvironmentVariables'):
         env = dict(t.get(key) or {}); env['WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH'] = '1'; t[key] = env

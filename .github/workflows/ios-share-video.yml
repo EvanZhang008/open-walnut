@@ -49,6 +49,13 @@ jobs:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # The share test's runner script at main's head, the commit this workflow runs from: a matched
+      # commit may be older than the script that runs its test on a runner (run-share-ui.sh reads both
+      # .xctestrun formats since 2026-12-07). The app, its tests and the harness stay the commit's own.
+      - uses: actions/checkout@v5
+        with:
+          path: .fleet-tools
+          persist-credentials: false
       - name: The commit is on main
         shell: bash
         run: |
@@ -108,6 +115,7 @@ jobs:
           xcrun simctl io "$SIM_UDID" recordVideo --codec=h264 --force "$RUNNER_TEMP/proof/share.mp4" > "$RUNNER_TEMP/record.log" 2>&1 &
           rec=$!
           sleep 2
+          cp .fleet-tools/ios-native/tests/ui/run-share-ui.sh ios-native/tests/ui/run-share-ui.sh
           SIM_UDID="$SIM_UDID" DD="$RUNNER_TEMP/dd" OUT="$OUT" bash ios-native/tests/ui/run-share-ui.sh
           status=$?
           kill -INT "$rec" 2>/dev/null || true
