@@ -151,6 +151,10 @@ export interface AdapterCallOptions {
    *  as it always did; with it, one stream-json user message with the image blocks (cliTurnInput).
    *  Only a caller that needs the model to see a picture sets it (the drawing's diagram call). */
   images?: 'send';
+  /** The model id is a row of the engine's own menu (host-model-catalog.ts), sent as it is, a `[1m]` marker
+   *  included: only the claude-cli adapter reads it (`--model`), for a call asked again after a refusal
+   *  (refusal-fallback.ts). */
+  modelVerbatim?: boolean;
 }
 
 export type CallPurpose = 'interactive' | 'background';

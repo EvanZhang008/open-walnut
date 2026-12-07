@@ -20,7 +20,8 @@ import {
   BETA_CONTEXT_1M,
   INTERLEAVED_THINKING_BETA,
 } from './providers/defaults.js';
-import { MODEL_CATALOG } from './providers/model-catalog.js';
+import { MODEL_CATALOG, getModelsForProvider } from './providers/model-catalog.js';
+import { askAgainOnRefusal, fallbackRows, isRefusal, refusalAsResult } from './refusal-fallback.js';
 import type { UsageStats, ModelResult, ThinkingConfig, ModelEntry, CallPurpose } from './providers/types.js';
 import type { UsageSource } from '../core/usage/types.js';
 import { log } from '../logging/index.js';
@@ -184,6 +185,7 @@ async function resolveForCall(config?: ModelConfig) {
 
   return {
     ...resolved,
+    providerName,
     model: apiModel,
     maxTokens,
     ...(betas.length && { betas }),
@@ -248,17 +250,28 @@ export async function sendMessage(opts: {
   /** Record the call in the usage table under this feature (CallUsage). */
   usage?: CallUsage;
 }): Promise<ModelResult> {
-  const { adapter, config: providerConfig, model, maxTokens, betas, thinking } = await resolveForCall(opts.config);
-
-  const startedAt = Date.now();
-  const result = await adapter.sendMessage({
-    providerConfig, model, maxTokens,
-    system: opts.system, messages: opts.messages, tools: opts.tools,
-    signal: opts.signal, betas, thinking, purpose: opts.purpose,
-    ...(opts.images ? { images: opts.images } : {}),
-  });
-  recordCallUsage(opts.usage, result, model, startedAt);
-  return result;
+  const callWith = async (r: Awaited<ReturnType<typeof resolveForCall>>, verbatim = false): Promise<ModelResult> => {
+    const startedAt = Date.now();
+    const result = await refusalAsResult(() => r.adapter.sendMessage({
+      providerConfig: r.config, model: r.model, maxTokens: r.maxTokens,
+      system: opts.system, messages: opts.messages, tools: opts.tools,
+      signal: opts.signal, betas: r.betas, thinking: r.thinking, purpose: opts.purpose,
+      ...(opts.images ? { images: opts.images } : {}),
+      ...(verbatim ? { modelVerbatim: true } : {}),
+    }));
+    recordCallUsage(opts.usage, result, r.model, startedAt);
+    return result;
+  };
+  const first = await resolveForCall(opts.config);
+  const result = await callWith(first);
+  if (!isRefusal(result) || result.aborted) return result;
+  // Refused by the model's safeguards: the same call on the next model family (refusal-fallback.ts).
+  const { rows, verbatim } = await fallbackRows(first.config.api, first.providerName, getModelsForProvider(first.providerName, first.config.models));
+  return askAgainOnRefusal(result, first.model, rows, verbatim, async (modelId, asIs) => {
+    const next = await resolveForCall({ ...opts.config, model: modelId });
+    // A menu value goes as it is, never as a catalog's id for it.
+    return callWith(asIs ? { ...next, model: modelId } : next, asIs);
+  }, opts.signal);
 }
 
 /**

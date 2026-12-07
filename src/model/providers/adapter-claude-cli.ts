@@ -35,6 +35,8 @@
  * serialize Walnut's Anthropic-shaped messages into one text prompt, stream the
  * reply back via onTextDelta, and read the final `result` line for real usage.
  */
+import { safeguardStopOfCliLine, safeguardStopOfResult } from '../../core/sessions/safeguard-stop.js';
+import { RefusedCallError } from '../refusal-fallback.js';
 import type {
   ApiProtocol, ProtocolAdapter, AdapterCallOptions, ModelResult, ContentBlock,
   MessageParam, TextBlockParam, UsageStats,
@@ -220,7 +222,12 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
   async sendMessageStream(
     opts: AdapterCallOptions & { onTextDelta?: (delta: string) => void },
   ): Promise<ModelResult> {
-    return this.runProtocolTurn(opts, opts.onTextDelta);
+    // The streaming path (the chat) has no model fallback: a refusal reads as it always did, Claude Code's
+    // own error text as the reply.
+    return this.runProtocolTurn(opts, opts.onTextDelta).catch((err: unknown) => {
+      if (err instanceof RefusedCallError && err.said) return { content: [{ type: 'text', text: err.said } as ContentBlock], stopReason: 'end_turn' };
+      throw err;
+    });
   }
 
   /**
@@ -345,7 +352,8 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
       .catch((err) => {
         // A failed resume (dead session, evicted state) must not kill the turn:
         // drop the tracked session and retry once from scratch.
-        if (session.flag === '--resume') {
+        // A refusal is the model's answer, not a broken resume: the model layer moves it on (review of the fallback).
+        if (session.flag === '--resume' && !(err instanceof RefusedCallError)) {
           log.agent.warn('claude-cli resume failed — falling back to a fresh session', {
             error: (err as Error).message,
           });
@@ -405,6 +413,10 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
       let accumulatedText = '';
       let finalResult: ClaudeStreamResult | undefined;
       let ranModel: string | undefined;
+      // Claude Code's own error reply for a turn the model's safeguards refused, and a result line saying so
+      // (safeguard-stop.ts). Its result line reads "success" with is_error set: the parser's isError misses it.
+      let refusedReply = false;
+      let refusedResult = false;
       let stderrTail = '';
       let child: OneShotHandle | undefined;
 
@@ -444,6 +456,14 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
           return;
         }
         finish(() => {
+          // A refusal fails the call as before, marked so the model layer asks the next model
+          // (refusal-fallback.ts); its error text is never handed on as the reply.
+          // A result that ends well after a refused reply (the CLI recovered) is the answer.
+          if (refusedResult || (refusedReply && !finalResult)) {
+            const said = finalResult?.result || accumulatedText;
+            reject(new RefusedCallError(`claude-cli reported an error: ${said || 'the model\'s safeguards refused this call'}`, ranModel, said));
+            return;
+          }
           if (finalResult?.isError) {
             reject(new Error(`claude-cli reported an error: ${finalResult.result || stderrTail || 'unknown'}`));
             return;
@@ -479,6 +499,11 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
 
       // Consume one parsed JSONL line.
       const consumeLine = (line: string) => {
+        if (line.includes('"refusal"')) {
+          const r = refusalOfLine(line);
+          if (r === 'result') refusedResult = true;
+          else if (r === 'reply') refusedReply = true;
+        }
         const block = parseClaudeJsonlLine(line, {
           onInit: (init) => { if (init.model) ranModel = init.model; },
           onResult: (r) => { finalResult = r; },
@@ -550,7 +575,8 @@ export function buildArgs(opts: AdapterCallOptions): string[] {
   // Only forward a model when it's a real Claude model id (subscription models
   // are Anthropic `claude-*`). Bedrock catalog ids (global.*, us.*) or the [1m]
   // context marker aren't valid CLI `--model` values → let the CLI use its default.
-  const model = normalizeCliModel(opts.model);
+  // A row of the CLI's own menu (a call asked again after a refusal) goes as it is.
+  const model = opts.modelVerbatim ? opts.model || undefined : normalizeCliModel(opts.model);
   if (model) {
     args.push('--model', model);
   }
@@ -709,4 +735,13 @@ export function normalizeCliModel(model: string | undefined): string | undefined
   }
   // Anything else: safer to let the CLI use the subscription default.
   return undefined;
+}
+
+/** A stream-json line saying the safeguards refused the turn: Claude Code's error reply, or a refused result; null otherwise. */
+export function refusalOfLine(line: string): 'reply' | 'result' | null {
+  try {
+    const raw = JSON.parse(line) as Record<string, unknown>;
+    if (raw.type === 'result') return safeguardStopOfResult(raw) ? 'result' : null;
+    return safeguardStopOfCliLine(raw as Parameters<typeof safeguardStopOfCliLine>[0]) ? 'reply' : null;
+  } catch { return null; }
 }
