@@ -336,7 +336,7 @@ struct OrgThreadBoxRow: View {
                     if !earlier, live == nil, boxStayed {
                         // Greyed after his Acknowledge of this box alone: the word in its key's place,
                         // in the key's room (the card keeps its height).
-                        OrgAckStayKeyRoom(word: boxFollowed ? "Followed up" : "Acknowledged")
+                        (boxFollowed ? OrgAckStayKeyRoom(word: "Followed up") : OrgAckStayKeyRoom())
                     } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
                         Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                             .buttonStyle(.walnut(.secondary, size: .small))

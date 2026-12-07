@@ -496,7 +496,7 @@ final class OrgThreadsStore {
     /// when it is not sent. `heard` runs the moment the server took it, before the box reads
     /// (the web's boxWords then heard): the box greys where it stands, never gone and back.
     func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, boxKey: String, text: String,
-                     images: [SelectedImage] = [], heard: @MainActor () -> Void = {}) async -> FollowUpOutcome {
+                     images: [SelectedImage] = [], heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let settings = ServerClientSettings.shared
         await settings.refresh()
         guard settings.takesBox else {
@@ -509,7 +509,7 @@ final class OrgThreadsStore {
     /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
                               marksCard: Bool = false, box: (ref: OrgThreadBoxes.Ref, key: String)? = nil,
-                              heard: @MainActor () -> Void = {}) async -> FollowUpOutcome {
+                              heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { return .notSent(nil) }
         busyThreadId = threadId
@@ -558,7 +558,7 @@ final class OrgThreadsStore {
             if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
         } else if let box {
-            heard()
+            heard?()
             settle(begin(threadId, .boxFollowUp(box.ref.seen)), saved: true)
             _ = predictNode()
         } else if let change {

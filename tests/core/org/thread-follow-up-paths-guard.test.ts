@@ -446,7 +446,8 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     const send = body.indexOf('sendThreadFollowUp(')
     expect(announce).toBeGreaterThan(0)
     expect(send).toBeGreaterThan(announce)
-    expect(body.slice(send, send + 300)).toMatch(/messageId: messageId\)/)
+    // The same id, whatever follows it (a box's ref, threads_box_input).
+    expect(body.slice(send, send + 300)).toMatch(/messageId: messageId[,)]/)
     // The announce route stays on the leader for them.
     expect(read('src/web/routes/org-threads-v1.ts')).toMatch(/\.put\('\/tasks\/:id\/threads\/:thread\/follow-ups\/:messageId'/)
   })
