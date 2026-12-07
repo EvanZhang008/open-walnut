@@ -144,7 +144,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       return { ok: false, why };
     }
   });
-  const shownFailure = failed ?? leave.failure?.why ?? null;
+  // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
+  const shownFailure = failed ?? (leave.failure && !leave.failure.box ? leave.failure.why : null);
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).
   // A chat's thread link opens it only where cards start folded by their word (off: as before).
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace });

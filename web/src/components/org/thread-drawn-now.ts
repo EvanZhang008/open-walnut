@@ -1,0 +1,89 @@
+/**
+ * A node's threads as the page draws them before the server answers (useOrgThreads.ts): his words
+ * filed (heardOn), a patch of his drawn (optimistic), the server's answer to an Acknowledge it kept
+ * open (keptOpen), the queue list laid over a read (withQueued), and when the next snooze ends. Pure.
+ */
+import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import { sharedAnswers } from '@open-walnut/thread-view';
+import { answersReadOn, type AckSeen } from './thread-left';
+import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
+import { withRecord } from './thread-row-merge';
+import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
+
+/** The box of the card his words were typed in (threads_box_input): its ack id, and what its Acknowledge reads (none: it draws none). */
+export interface HeardBox { re: string; seen: AckSeen | null }
+
+/**
+ * A thread he just wrote on, as the server files it: working (the node's move), its held ask
+ * answered, his words on it until the next read brings the filed message. Typed in one box (`box`):
+ * that box read and the node's turn only once no unread box is left, the server's own rule
+ * (core/org/thread-box-follow-up.ts boxFollowUpOn; `shared`: the node's answers shared between
+ * threads). Pure.
+ */
+export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set()): OrgThread {
+  if (t.closed) return saved ? withRecord(t, saved) : t;
+  const { heldAsk: _h, ...rest } = t;
+  // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
+  const local = { id: `local-${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : {}) };
+  // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
+  const merged = saved ? withRecord(rest, saved)
+    : words?.trim() ? { ...rest, messages: [...rest.messages, local] } : rest;
+  if (box) return saved ? merged : boxFollowUpOn(merged, box.seen, at, shared);
+  return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
+}
+
+/** What a close, reopen, snooze, watch or a drag in Watching looks like before the server answers. `rows`: the node's threads (answers shared between them read as the server reads them). */
+export function optimistic(t: OrgThread, patch: OrgThreadPatch, rows: readonly OrgThread[] = [t]): OrgThread {
+  const at = new Date().toISOString();
+  if (patch.close) return { ...t, closed: { how: patch.close, at, by: 'human' }, updatedAt: at };
+  // A watch moves no clock: its own group keeps it where it was (threads-model.ts watchOnly).
+  if (patch.watch === false) { const { watched: _w, ...rest } = t; return rest; }
+  if (patch.watch || patch.watch_at !== undefined) {
+    // A new watch lands at the bottom of Watching; one already watched keeps its place unless dragged.
+    const was = t.watched ?? { at, by: 'human' };
+    return { ...t, watched: { at: patch.watch_at ?? was.at, by: patch.watch ? 'human' : was.by } };
+  }
+  if (patch.reopen) { const { closed: _c, ...rest } = t; return { ...rest, updatedAt: at }; }
+  // One answer read (threads_reply_is_card): the server's own rule (core/org/thread-answer-ack.ts), drawn now.
+  if (patch.ack_answer) { const acked = ackAnswerOn(t, patch.ack_answer, at, undefined, patch.ack_answer_at); return acked.ok ? { ...t, messages: acked.messages } : t; }
+  // Answers read: closed, worked on again or only read, as the server files it (thread-left.ts answersReadOn).
+  if (patch.ack_answers) return answersReadOn(t, patch.ack_answers, at, sharedAnswers(rows)) ?? t;
+  // A move under a parent or out (threads_layers): drawn at once, the server's own record follows on the read.
+  if (patch.branch_of !== undefined) {
+    const { branchOf: _b, ...rest } = t;
+    return patch.branch_of ? { ...rest, branchOf: { id: patch.branch_of, ...(patch.branch_name ? { name: patch.branch_name } : {}), by: patch.branch_was?.by ?? 'human', at: patch.branch_was?.at ?? at, via: patch.branch_was?.via ?? 'moved' } } : rest;
+  }
+  if (patch.snooze !== undefined) {
+    const { snoozed: _s, ...rest } = t;
+    if (patch.snooze) return { ...rest, snoozed: { until: patch.snooze, at, by: 'human' }, updatedAt: at };
+    return { ...rest, updatedAt: at };
+  }
+  return t;
+}
+
+/** The server's answer to an Acknowledge it kept open, over the listed row: no snooze of his holds it any more (his watch does, as the server keeps it). */
+export function keptOpen(t: OrgThread, saved: OrgThread): OrgThread {
+  const { watched: _w, snoozed: _s, ...rest } = t;
+  return withRecord(rest, saved);
+}
+
+/** The soonest snooze still to end (ms), so the view reads again when that thread comes back. */
+export function nextSnoozeEnd(list: readonly OrgThread[] | null, now: number): number | null {
+  let soonest: number | null = null;
+  for (const t of list ?? []) {
+    const end = t.snoozed && !t.closed ? Date.parse(t.snoozed.until) : NaN;
+    if (end > now && (soonest === null || end < soonest)) soonest = end;
+  }
+  return soonest;
+}
+
+/** `threads` with each one's `queued` as `heard` says (none when it names none). Pure. */
+export function withQueued(threads: OrgThread[], heard: Record<string, Record<string, string[]>>): OrgThread[] {
+  return threads.map((t) => {
+    const q = heard[t.id];
+    if (q) return { ...t, queued: q };
+    if (!t.queued) return t;
+    const { queued: _gone, ...rest } = t;
+    return rest;
+  });
+}

@@ -3,7 +3,7 @@
  * and re-read on reconnect. Writes made here show at once and are undone when the server refuses.
  */
 import './reads-nothing-switch';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { fetchOrgThreads, patchOrgThread, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -14,120 +14,17 @@ import { threadCounts } from '@open-walnut/thread-groups';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import { log } from '@/utils/log';
 import { afterPaint } from '@/utils/after-paint';
-import { LEFT_HOLD_MS, answersReadOn, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type AckSeen, type LeaveHow, type LeftMark } from './thread-left';
-import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
+import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
+import { heardOn, keptOpen, nextSnoozeEnd, optimistic, withQueued, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
-import { withRecord } from './thread-row-merge';
-import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
+import { failureOfPatch, failureWords } from './thread-write-failure';
+import type { LeaveSettle, LeftFailure, OrgThreadsState } from './org-threads-state';
 
-export interface OrgThreadsState {
-  threads: OrgThread[] | null;
-  error: string | null;
-  /** `card`: the card he acted on (useLeaveCard.ts), which an Acknowledge or a Snooze takes away in this frame. */
-  /** `quiet`: a write he did not make himself (a passive read mark): a refusal is logged, never shown to him. */
-  update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: { quiet?: boolean }) => Promise<boolean>;
-  split: (threadId: string, messageId: string) => Promise<boolean>;
-  /**
-   * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
-   * server files it at once (his message makes it working, out of Needs you), `saved` when the
-   * server answered with the record, and a read already out is dropped (2026-11-20, the user: a
-   * card he replied on stayed in Needs you; on his data a read takes seconds).
-   */
-  heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox) => void;
-  /**
-   * He acted on a thread's card (experiment threads_leave_at_once, thread-left.ts): it is drawn out of
-   * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
-   * it back with `why`). The one way in is useLeaveCard.ts.
-   */
-  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string) => LeaveSettle;
-  /** His last action on this thread that failed, and why, while its card is back; null once he acts again. */
-  failureOf?: (threadId: string) => LeftFailure | null;
-  /** He just took this card (a ThreadItem's own id) away himself: it draws nothing until the lists redraw without it. */
-  isLeft?: (threadId: string, card: string) => boolean;
-  /**
-   * Subscribe to the marks and failures alone (isLeft, failureOf): his action redraws only the
-   * cards of its thread in the frame of the action; the node's lists, counts and dots follow a frame later.
-   */
-  subscribeLeft?: (fn: () => void) => () => void;
-  /** Reads that caught this node's surfaces up (useThreadsCatchUp): a Threads pane draws no move across one. */
-  catchUp?: number;
-}
-
-/** His action on a card that failed: which control (thread-left.ts LeaveHow) and why. */
-export interface LeftFailure { how: LeaveHow; why: string }
-
-/** The outcome of a write he started with `leave`: taken (with the thread's record when the server answered with it), or not. */
-export type LeaveSettle = (ok: boolean, saved?: OrgThread, why?: string) => void;
-
-/** The box of the card his words were typed in (threads_box_input): its ack id, and what its Acknowledge reads (none: it draws none). */
-export interface HeardBox { re: string; seen: AckSeen | null }
-
-/**
- * A thread he just wrote on, as the server files it: working (the node's move), its held ask
- * answered, his words on it until the next read brings the filed message. Typed in one box (`box`):
- * that box read and the node's turn only once no unread box is left, the server's own rule
- * (core/org/thread-box-follow-up.ts boxFollowUpOn; `shared`: the node's answers shared between
- * threads). Pure.
- */
-export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set()): OrgThread {
-  if (t.closed) return saved ? withRecord(t, saved) : t;
-  const { heldAsk: _h, ...rest } = t;
-  // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
-  const local = { id: `local-${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : {}) };
-  // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
-  const merged = saved ? withRecord(rest, saved)
-    : words?.trim() ? { ...rest, messages: [...rest.messages, local] } : rest;
-  if (box) return saved ? merged : boxFollowUpOn(merged, box.seen, at, shared);
-  return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
-}
-
-/** What a close, reopen, snooze, watch or a drag in Watching looks like before the server answers. `rows`: the node's threads (answers shared between them read as the server reads them). */
-function optimistic(t: OrgThread, patch: OrgThreadPatch, rows: readonly OrgThread[] = [t]): OrgThread {
-  const at = new Date().toISOString();
-  if (patch.close) return { ...t, closed: { how: patch.close, at, by: 'human' }, updatedAt: at };
-  // A watch moves no clock: its own group keeps it where it was (threads-model.ts watchOnly).
-  if (patch.watch === false) { const { watched: _w, ...rest } = t; return rest; }
-  if (patch.watch || patch.watch_at !== undefined) {
-    // A new watch lands at the bottom of Watching; one already watched keeps its place unless dragged.
-    const was = t.watched ?? { at, by: 'human' };
-    return { ...t, watched: { at: patch.watch_at ?? was.at, by: patch.watch ? 'human' : was.by } };
-  }
-  if (patch.reopen) { const { closed: _c, ...rest } = t; return { ...rest, updatedAt: at }; }
-  // One answer read (threads_reply_is_card): the server's own rule (core/org/thread-answer-ack.ts), drawn now.
-  if (patch.ack_answer) { const acked = ackAnswerOn(t, patch.ack_answer, at, undefined, patch.ack_answer_at); return acked.ok ? { ...t, messages: acked.messages } : t; }
-  // Answers read: closed, worked on again or only read, as the server files it (thread-left.ts answersReadOn).
-  if (patch.ack_answers) return answersReadOn(t, patch.ack_answers, at, sharedAnswers(rows)) ?? t;
-  // A move under a parent or out (threads_layers): drawn at once, the server's own record follows on the read.
-  if (patch.branch_of !== undefined) {
-    const { branchOf: _b, ...rest } = t;
-    return patch.branch_of ? { ...rest, branchOf: { id: patch.branch_of, ...(patch.branch_name ? { name: patch.branch_name } : {}), by: patch.branch_was?.by ?? 'human', at: patch.branch_was?.at ?? at, via: patch.branch_was?.via ?? 'moved' } } : rest;
-  }
-  if (patch.snooze !== undefined) {
-    const { snoozed: _s, ...rest } = t;
-    if (patch.snooze) return { ...rest, snoozed: { until: patch.snooze, at, by: 'human' }, updatedAt: at };
-    return { ...rest, updatedAt: at };
-  }
-  return t;
-}
-
-/** The server's answer to an Acknowledge it kept open, over the listed row: no snooze of his holds it any more (his watch does, as the server keeps it). */
-function keptOpen(t: OrgThread, saved: OrgThread): OrgThread {
-  const { watched: _w, snoozed: _s, ...rest } = t;
-  return withRecord(rest, saved);
-}
-
-/** The soonest snooze still to end (ms), so the view reads again when that thread comes back. */
-function nextSnoozeEnd(list: readonly OrgThread[] | null, now: number): number | null {
-  let soonest: number | null = null;
-  for (const t of list ?? []) {
-    const end = t.snoozed && !t.closed ? Date.parse(t.snoozed.until) : NaN;
-    if (end > now && (soonest === null || end < soonest)) soonest = end;
-  }
-  return soonest;
-}
+export type { LeaveSettle, LeftFailure, OrgThreadsState } from './org-threads-state';
+export { heardOn, type HeardBox } from './thread-drawn-now';
 
 /**
  * One list per node for the whole page, not one per surface that shows it: the Org page's node
@@ -182,17 +79,6 @@ function nodeOf(taskId: string): NodeThreads {
   if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0 }; nodes.set(taskId, n); }
   return n;
 }
-/** `threads` with each one's `queued` as `heard` says (none when it names none). Pure. */
-function withQueued(threads: OrgThread[], heard: Record<string, Record<string, string[]>>): OrgThread[] {
-  return threads.map((t) => {
-    const q = heard[t.id];
-    if (q) return { ...t, queued: q };
-    if (!t.queued) return t;
-    const { queued: _gone, ...rest } = t;
-    return rest;
-  });
-}
-
 /**
  * org-threads:queued: the node's list of his messages its sessions' running turns do not answer
  * changed (core/org/turn-queued.ts). Laid over the threads drawn now, with no read: the live words
@@ -426,9 +312,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   const leaveAtOnce = useExperimental('threads_leave_at_once');
   const threads = useSyncExternalStore(subscribe, () => (!enabled ? null : taskId ? nodes.get(taskId)?.drawn ?? null : NO_THREADS));
   const failed = useSyncExternalStore(subscribe, () => !!(enabled && taskId && nodes.get(taskId)?.failed));
+  // A write that did not go is said on its own card (thread-write-failure.tsx), never above the list.
   const error = failed ? 'Threads could not be read. They come back when the server answers.' : null;
-  /** A write the server refused: kept until the next write saves (a re-read does not clear it). */
-  const [writeError, setWriteError] = useState<string | null>(null);
   /** Read the threads; false when the read failed (a later read that wins counts as done). */
   const load = useCallback(async (why: string): Promise<boolean> => {
     if (!taskId) return true;
@@ -437,7 +322,6 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     return got === 'stale' ? true : got;
   }, [taskId]);
   useEffect(() => {
-    setWriteError(null);
     if (!enabled || !taskId) return;
     const node = nodeOf(taskId);
     node.surfaces++;
@@ -487,6 +371,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     if (!taskId) return false;
     // Only this thread changes, so a refused write undoes only itself (never another card's).
     const node = nodeOf(taskId);
+    // His new action on the card: the reason an earlier one failed is no longer what he reads there.
+    if (!opts?.quiet && node.failures.delete(threadId)) notifyLeft();
     const leaves = leaveAtOnce ? patchLeaves(patch, node.read?.find((t) => t.id === threadId), node.read ?? undefined) : null;
     // His Acknowledge or Snooze: its card goes in this frame, the list's redraw and the write a frame later.
     const mark = leaves ? markLeft(taskId, threadId, leaves, (t) => optimistic(t, patch, node.read ?? [t]), card) : undefined;
@@ -514,7 +400,6 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!)) : t));
       done();
       redraw(taskId);
-      if (!opts?.quiet) setWriteError(null);
       void load('write');
       return true;
     } catch (err) {
@@ -526,8 +411,10 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // Another write of this node is still out (or its prediction replaced this one): counted
       // again from the list as it is drawn now, without the refused change.
       predict();
+      // Said on the card, beside the control he pressed, in his words (thread-write-failure.tsx); the
+      // read after it draws what the card holds now (a refusal because it changed: the new version).
+      if (!opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, failureWords(err))); notifyLeft(); }
       void load('failed');
-      if (!opts?.quiet) setWriteError(`That did not save: ${err instanceof Error ? err.message : String(err)}`);
       return false;
     } finally {
       landed();
@@ -536,14 +423,16 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
 
   const split = useCallback(async (threadId: string, messageId: string): Promise<boolean> => {
     if (!taskId) return false;
+    const node = nodeOf(taskId);
+    if (node.failures.delete(threadId)) notifyLeft();
     try {
       await splitOrgThread(taskId, threadId, messageId);
-      setWriteError(null);
       void load('split');
       return true;
     } catch (err) {
       log.warn('org-threads', 'thread split failed', { taskId, threadId, messageId, error: err instanceof Error ? err.message : String(err) });
-      setWriteError(`That did not split: ${err instanceof Error ? err.message : String(err)}`);
+      node.failures.set(threadId, { how: 'split', why: failureWords(err) });
+      notifyLeft();
       return false;
     }
   }, [taskId, load]);
@@ -596,5 +485,5 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   }, [taskId]);
 
   const catchUp = useThreadsCatchUp(enabled ? taskId : undefined);
-  return { threads, error: writeError ?? error, update, split, heard, leave, failureOf, isLeft, subscribeLeft, catchUp };
+  return { threads, error, update, split, heard, leave, failureOf, isLeft, subscribeLeft, catchUp };
 }

@@ -1,0 +1,47 @@
+/**
+ * What a node's thread store (useOrgThreads.ts) gives every surface that draws its threads: the rows,
+ * the writes, and the marks of his own actions with their failures.
+ */
+import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import type { LeaveHow } from './thread-left';
+import type { HeardBox } from './thread-drawn-now';
+import type { WriteFailure } from './thread-write-failure';
+
+export interface OrgThreadsState {
+  threads: OrgThread[] | null;
+  error: string | null;
+  /** `card`: the card he acted on (useLeaveCard.ts), which an Acknowledge or a Snooze takes away in this frame. */
+  /** `quiet`: a write he did not make himself (a passive read mark): a refusal is logged, never shown to him. */
+  update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: { quiet?: boolean }) => Promise<boolean>;
+  split: (threadId: string, messageId: string) => Promise<boolean>;
+  /**
+   * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
+   * server files it at once (his message makes it working, out of Needs you), `saved` when the
+   * server answered with the record, and a read already out is dropped (2026-11-20, the user: a
+   * card he replied on stayed in Needs you; on his data a read takes seconds).
+   */
+  heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox) => void;
+  /**
+   * He acted on a thread's card (experiment threads_leave_at_once, thread-left.ts): it is drawn out of
+   * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
+   * it back with `why`). The one way in is useLeaveCard.ts.
+   */
+  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string) => LeaveSettle;
+  /** His last action on this thread that failed, and why, while its card is back; null once he acts again. */
+  failureOf?: (threadId: string) => LeftFailure | null;
+  /** He just took this card (a ThreadItem's own id) away himself: it draws nothing until the lists redraw without it. */
+  isLeft?: (threadId: string, card: string) => boolean;
+  /**
+   * Subscribe to the marks and failures alone (isLeft, failureOf): his action redraws only the
+   * cards of its thread in the frame of the action; the node's lists, counts and dots follow a frame later.
+   */
+  subscribeLeft?: (fn: () => void) => () => void;
+  /** Reads that caught this node's surfaces up (useThreadsCatchUp): a Threads pane draws no move across one. */
+  catchUp?: number;
+}
+
+/** His action on a card that failed: which control and why, said on that card (thread-write-failure.tsx). */
+export type LeftFailure = WriteFailure;
+
+/** The outcome of a write he started with `leave`: taken (with the thread's record when the server answered with it), or not. */
+export type LeaveSettle = (ok: boolean, saved?: OrgThread, why?: string) => void;

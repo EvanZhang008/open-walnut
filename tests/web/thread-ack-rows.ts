@@ -35,6 +35,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   'web/src/components/org/OrgThreads.tsx': {
     'ThreadLayersContext.Provider': view('the list\'s root, handed to the greyed set of its cards (useAckStay.tsx provide): drawn with the list, never by an acknowledge'),
+    CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'org-thread-exchange': card('a row of the open conversation: the answer he read alone goes into Earlier, drawn here when it is open'),
     Exchange: card('a row of the open conversation, one per exchange: the answer he read alone joins it'),
     Answer: card('inside a row of the conversation, or of the folded unread answers'),
@@ -106,6 +107,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-threads-closed': row('"N closed this week": drawn once his acknowledge closed the first card of the week'),
   },
   'web/src/components/org/thread-reply-entries.tsx': {
+    CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'div.org-thread-via': card('a message\'s Follow up mark'),
     'org-thread-split': card('Split out on a message'),
     'org-thread-earlier-answers': card('"N earlier answers" above a chat: taken away as the answers drop to one'),
@@ -133,6 +135,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   // The boxed card's body (threads_card_boxes): one box per follow-up of his, each with its own Acknowledge.
   'web/src/components/org/thread-card-boxes.tsx': {
+    CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
     'div.org-thread-q': card('his words as plain words where no chat is beside the card (thread-chat-beside.ts): by the surface, never by an acknowledge'),
     'org-thread-entry-head': card('a box\'s label (the node\'s own words, an update): by the box\'s kind'),
     Bubble: card('his messages in a box'),

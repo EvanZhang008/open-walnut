@@ -67,7 +67,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
           return ok === true;
         }}
       />
-      {(failed || (!!failure && failure.how !== 'choice' && failure.how !== 'answer')) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
+      {(failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply'))) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
     </div>
   );
 }

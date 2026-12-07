@@ -93,7 +93,8 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);
     },
-    failure: on ? failure : null,
+    // Every write of his that did not go, said on its card (thread-write-failure.tsx), whatever the switches.
+    failure,
   };
 }
 

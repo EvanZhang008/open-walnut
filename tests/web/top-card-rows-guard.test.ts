@@ -63,6 +63,7 @@ const CARD: Record<string, Kind> = {
   'org-thread-letter-card': as('plain'),
   'org-thread-choice-card': as('plain'),
   NeedsAnswer: as('plain'),
+  CardWriteFailure: never('a refused write\'s line, drawn only after one failed (thread-write-failure.tsx): nothing is measured for a card with no failure'),
   'div.ask-card-answer': as('plain'),
 }
 

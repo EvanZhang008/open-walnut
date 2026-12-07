@@ -60,6 +60,7 @@ import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { carryCardDraft } from './thread-box-draft';
 import { useBoxesInSight } from './thread-card-boxes-sight';
+import { CardWriteFailure } from './thread-write-failure';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -212,6 +213,8 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, li
           {b.shared ? ' · one reply to this and another thread' : ''}
         </span>
         <span className="org-thread-box-end">
+          {/* This box's own Acknowledge that did not go, and why (thread-write-failure.tsx). */}
+          {ack && <CardWriteFailure failure={leave.failure} box={ack.id} />}
           {stay.label}
           {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
           {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}

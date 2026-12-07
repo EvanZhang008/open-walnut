@@ -36,6 +36,8 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   CardBoxMenu: 'its keys',
   'org-thread-box-end': 'its keys',
   'org-thread-entry-ack': 'its keys',
+  // The line saying his Acknowledge of this box was refused, and why (thread-write-failure.tsx): beside its keys.
+  CardWriteFailure: 'its keys',
   'btn btn-sm org-thread-entry-ack': 'its keys',
   'org-thread-entry-meta': 'its time line',
   'org-thread-entry-by': 'its time line',

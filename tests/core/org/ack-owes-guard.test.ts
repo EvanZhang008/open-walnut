@@ -78,7 +78,7 @@ const NOT_HIS_PRESS: Record<string, string> = {
   'src/core/sessions/status-thread-line.ts > linePatch': "the node's done line on a card he acknowledged with its result: a node's close, through the store's close checks (checkClose)",
   'src/core/sessions/status-thread-line.ts > planThreadWrites': "the node's own done line: a node's close, through the store's close checks (checkClose)",
   'src/core/org/thread-answer-ack.ts > ackAnswersOn': "a box's own press on words filed anew since it was drawn: taken, reading nothing and closing nothing (last false); every read goes through answersRead, which asks owesHim",
-  'web/src/components/org/useOrgThreads.ts > optimistic': 'draws the close the client sent; the card that sends it asks the rule (thread-card-ack.ts cardAckPatch, drawn by OrgThreads.tsx ThreadCard), and the server keeps an owed card open (threads-store.ts owedAckKeepsCard), whose row is then drawn (keptOpen)',
+  'web/src/components/org/thread-drawn-now.ts > optimistic': 'draws the close the client sent; the card that sends it asks the rule (thread-card-ack.ts cardAckPatch, drawn by OrgThreads.tsx ThreadCard), and the server keeps an owed card open (threads-store.ts owedAckKeepsCard), whose row is then drawn (keptOpen)',
   'web/src/components/org/PoppedThreadCard.tsx > PoppedThreadCard': 'a result a task below carries for his thread: its Acknowledge sends the close, and the server keeps an owed card open (threads-store.ts owedAckKeepsCard), whose row is then drawn',
 }
 

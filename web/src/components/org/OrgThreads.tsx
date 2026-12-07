@@ -117,6 +117,7 @@ import { groupHasNews, serverShows, type FoldMemory, type FoldName } from './thr
 import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { AckStayContext, AckStayLabel, ackStayAttrs, useAckStay } from './useAckStay';
+import { CardWriteFailure } from './thread-write-failure';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
@@ -476,6 +477,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<ThreadChoiceAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {/* Boxed, every decision is its own box with its choices and its own field: this row is the card's foot, its tools alone (S1). */}
       {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} />}
+      {(needs || choice) && <CardWriteFailure failure={leave.failure} />}
       {/* A card waiting on him answers in the ask card's row just above (its own box and Snooze, or the
           held ask's): none of them twice, and no Acknowledge. */}
       {/* The ask card's own answer row (actions/ask-card.css), so every card's buttons, box, Snooze
@@ -485,6 +487,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {needs || choice ? null : (
         <div className="ask-card-answer org-thread-actions">
           <AckStayLabel m={use(AckStayContext)} threadId={t.id} />
+          {/* A write of his on this card that did not go, and why, beside the control he pressed (thread-write-failure.tsx). */}
+          <CardWriteFailure failure={leave.failure} />
           {closed ? (<>
             <span className="org-thread-closed" data-testid="org-thread-closed">{closedWords(t, { name, node: owner?.id, tasks }, now)}</span>
             <button type="button" className="btn btn-sm" data-testid="org-thread-reopen" onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>

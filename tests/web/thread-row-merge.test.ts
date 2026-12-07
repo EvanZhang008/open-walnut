@@ -77,7 +77,9 @@ describe('the server record over a listed row', () => {
   })
 
   it('every merge of a server record over a row in the Threads store goes through withRecord', () => {
-    const src = read('web/src/components/org/useOrgThreads.ts')
+    // The store (useOrgThreads.ts) and the files it hands the merging to (the drawn-now rows, the store's state).
+    const files = ['web/src/components/org/useOrgThreads.ts', 'web/src/components/org/thread-drawn-now.ts', 'web/src/components/org/org-threads-state.ts']
+    const src = files.map(read).join('\n')
     expect(src, 'spread the server record through withRecord (thread-row-merge.ts)').not.toMatch(/\.\.\.saved\b|\.\.\.kept\b/)
     expect([...src.matchAll(/withRecord\(/g)].length).toBeGreaterThanOrEqual(3)
   })
