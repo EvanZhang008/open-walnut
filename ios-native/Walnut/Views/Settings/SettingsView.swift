@@ -96,6 +96,17 @@ struct SettingsView: View {
             .task { await loadServerInfo() }
             // Settings draws the Apps row from the server's experiments: read them when it opens.
             .task { if !inDemo { await ServerClientSettings.shared.refreshIfStale() } }
+            // Opened right at launch, both reads above go out before the connection is up and
+            // fail, and nothing read again: Server Info and the Apps row stayed away until a pull
+            // to refresh (GitHub runner runs 47910106277, 47922615269, 47939524243). Read again
+            // once the server answers.
+            .onChange(of: connection.status != nil) { _, up in
+                guard up, !inDemo else { return }
+                Task {
+                    if serverInfo == nil { await loadServerInfo() }
+                    await ServerClientSettings.shared.refreshIfStale()
+                }
+            }
             // Re-read the iOS permission state every time Settings opens: the
             // user may have changed it in iOS Settings since, and a stale
             // "granted" would hide the one row that explains the silence.
