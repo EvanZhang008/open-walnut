@@ -1,3 +1,4 @@
+import { withoutCredentials } from '../../../src/core/credential-text';
 import { useState, useCallback, useRef, useEffect, type MutableRefObject } from 'react';
 import { useEvent } from './useWebSocket';
 import { useLeanCallback } from './useLeanCallback';
@@ -661,7 +662,8 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
       const firstQ = questions?.[0]?.question ?? 'The agent has a question for you'
       postSystemNotice({
         title: 'Agent has a question',
-        body: firstQ.slice(0, 120),
+        // A desktop notification never shows a code or a password (src/core/credential-text.ts).
+        body: withoutCredentials(firstQ).slice(0, 120),
         tag: `open-walnut-question-${toolUseId ?? Date.now()}`,
       })
     }

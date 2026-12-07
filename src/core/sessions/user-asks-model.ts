@@ -26,6 +26,7 @@
  * own Threads answered (ThreadWords, user-asks-threads.ts).
  */
 import type { UserStatus } from '../user-status.js';
+import { withoutCredentials } from '../credential-text.js';
 
 export type UserAskVia = 'chat' | 'letter';
 export type UserAskClosedBy = 'report' | 'complete' | 'expired';
@@ -184,7 +185,7 @@ export function ago(iso: string, nowMs: number): string {
 }
 
 function preview(a: UserAsk, max = PREVIEW_CHARS): string {
-  const words = flat(a.text);
+  const words = flat(withoutCredentials(a.text));
   const pics = a.images?.length ? ` [${a.images.length} picture${a.images.length > 1 ? 's' : ''}]` : '';
   const cut = words.length > max ? `${words.slice(0, max)}...` : words;
   return `${cut || '(a picture only)'}${pics}`;

@@ -17,6 +17,7 @@
  *   failure path is swallowed. NEVER throws into the chat flow.
  */
 
+import { withoutCredentials } from './credential-text.js';
 import { sendMessage } from '../model/model.js';
 import { log } from '../logging/index.js';
 import { fastCallBudgetMs, fastModelFor, fastCallText } from './cheap-model.js';
@@ -71,7 +72,8 @@ function entriesToTranscript(
         .map((b) => b.text!)
         .join('');
     }
-    text = text.trim();
+    // The titler never sees a code or a password (credential-text.ts).
+    text = withoutCredentials(text).trim();
     if (!text) continue;
     const who = e.role === 'assistant' ? 'Assistant' : 'User';
     lines.push(`${who}: ${text}`);

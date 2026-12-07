@@ -17,6 +17,7 @@ import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
 import type { SessionRequest } from './session-requests.js';
 import type { AskOutlet } from './same-ask.js';
+import { withoutCredentials } from './credential-text.js';
 
 /** How far back a request counts: the node is still on it, or told him lately. */
 export const HANDED_ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
@@ -66,7 +67,7 @@ export function handedAsksFrom(
     if (!node || node.phase === 'COMPLETE' || node.status === 'done') continue;
     const toRole = node.org_role ? 'org' : isAbove(task, node.id, byId) ? 'above' : null;
     if (!toRole) continue;
-    out.push({ id: r.id, toTaskId: node.id, toTitle: node.title, toRole, text: r.askText || r.preview, at: r.createdAt, status: r.status });
+    out.push({ id: r.id, toTaskId: node.id, toTitle: node.title, toRole, text: withoutCredentials(r.askText || r.preview), at: r.createdAt, status: r.status });
   }
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }

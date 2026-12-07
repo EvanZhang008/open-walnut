@@ -38,6 +38,7 @@
  * by comparing the full prompt text.
  */
 
+import { withoutCredentials } from './credential-text.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -304,7 +305,8 @@ export async function writeToInbox(
   inbox.push({
     from,
     text: message,
-    summary: message.slice(0, 60),
+    // A code or a password never reaches the team panel's gist (credential-text.ts).
+    summary: withoutCredentials(message).slice(0, 60),
     timestamp: new Date().toISOString(),
     read: false,
   });
@@ -395,7 +397,7 @@ export function extractTeamsFromContent(content: string): Map<string, ExtractedT
       teamName: call.teamName,
       agentType: call.agentType,
       model: call.model,
-      promptSnippet: call.prompt.slice(0, 80),
+      promptSnippet: withoutCredentials(call.prompt).slice(0, 80),
       fullPrompt: call.prompt,
       status: completedToolUseIds.has(toolId) ? 'done' : 'calling',
     });

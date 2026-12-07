@@ -430,6 +430,8 @@ SOURCES=(
   src/core/notes/locked-note.ts
   src/core/notes/locked-note-format.ts
   src/utils/format.ts
+  # The rule that keeps a code or a password out of a snippet, a title or a summary the daemon makes.
+  src/core/credential-text.ts
   src/core/approvals/cli-core.ts
   src/core/approvals/cli-token.ts
   src/core/approvals/digest.ts

@@ -16,6 +16,7 @@
  * task_send's answer all show them.
  */
 import { parseNoteSections } from './note-sections.js';
+import { withoutCredentials } from './credential-text.js';
 
 /** Longest line shown: a sentence or two, enough to tell two deliverables apart. */
 export const DELIVERABLE_MAX = 280;
@@ -26,7 +27,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** Markdown and bullets out, one line, clipped at a word where it can be. */
 function oneLine(text: string): string {
-  const flat = text
+  const flat = withoutCredentials(text)
     .split('\n')
     .map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').replace(/^#+\s*/, '').trim())
     .filter((l) => l && !/^\(former\)/i.test(l))

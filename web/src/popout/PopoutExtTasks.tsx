@@ -8,6 +8,7 @@
  * Opened again, the tab shows the lists it showed last time while the tasks load (kept in this
  * browser, ext-tasks-model.ts), and never an empty list it does not know to be empty.
  */
+import { withoutCredentials } from '../../../src/core/credential-text';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { Approval } from '@/api/approvals';
@@ -285,7 +286,9 @@ function TaskReply({ task, line, rowState, reply, onChange }: { task: Task; line
       dictation?.settle();
       draft.clear(draft.key, words);
       pictures.clear();
-      onChange({ state: 'sent', words: message.length > 120 ? `${message.slice(0, 119)}…` : message });
+      // The "sent" line echoes the words, never a code or a password in them (src/core/credential-text.ts).
+      const echoed = withoutCredentials(message);
+      onChange({ state: 'sent', words: echoed.length > 120 ? `${echoed.slice(0, 119)}…` : echoed });
     } catch (err) {
       onChange({ state: 'error' });
       log.warn('ext-tasks', 'reply not sent', { taskId: task.id, sessionId, error: err instanceof Error ? err.message : String(err) });

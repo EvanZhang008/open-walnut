@@ -23,7 +23,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants())
 
 const ROOT = path.resolve(__dirname, '../..')
-const RULE = /\b(?:writtenTitleWithoutCredentials|withoutCredentialWords|credentialFreeText|credentialFreeTitles?|withoutCredentials|maskCredentials|maskValuesIn|onlyCredentials|fallbackTitle|screenTitle|cleanTitleAnswer)\(/
+const RULE = /\b(?:writtenTitleWithoutCredentials|credentialFreeTitle|withoutCredentialWords|credentialFreeText|credentialFreeTitles?|withoutCredentials|maskCredentials|maskValuesIn|onlyCredentials|fallbackTitle|screenTitle|cleanTitleAnswer)\(/
 
 /** The store or send each derived text passes, and the function there that applies the rule. */
 const CHOKE_POINTS: Array<[file: string, fn: string]> = [
@@ -55,6 +55,49 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   ['src/core/sessions/thread-title.ts', 'placeholderTitle'],
   ['src/core/sessions/thread-takeaway.ts', 'fallbackTakeaway'],
   ['src/core/session-requests.ts', 'createSessionRequest'],
+  // Titles cut from a message before a store keeps them (a store applies only the rule for written titles).
+  ['src/core/sessions/quick-start.ts', 'titleFromWords'],
+  ['src/core/quick-task-parse.ts', 'unparsedTask'],
+  ['src/core/sessions/launch-naming.ts', 'launchNamingPlainText'],
+  ['src/core/sessions/session-record-recovery.ts', 'deriveTitle'],
+  ['src/core/sessions/adopt-search-session.ts', 'searchAskTitle'],
+  ['src/providers/external-session-scan-core.ts', 'toTitle'],
+  // What a titling model is shown.
+  ['src/core/session-title-backend.ts', 'buildTitleQuestion'],
+  ['src/core/conversation-title.ts', 'entriesToTranscript'],
+  ['src/core/sessions/thread-title.ts', 'buildMessage'],
+  ['src/core/fork-title.ts', 'summarizeForkPrompt'],
+  // Digests and gists another team or panel reads.
+  ['src/core/org/team-asks.ts', 'askWords'],
+  ['src/core/org/recent-work.ts', 'foldPlain'],
+  // The web's previews of a message on a card, a pin, a tray or a search window.
+  ['web/src/utils/passage-comments.ts', 'snippetOf'],
+  ['web/src/utils/review-sidebar.ts', 'plainExcerpt'],
+  ['web/src/components/org/thread-exchange.tsx', 'oneLine'],
+  ['web/src/utils/thread-tree-rows.ts', 'clipPinText'],
+  ['web/src/utils/thread-search-window.ts', 'hitSnippet'],
+]
+
+/** Places a choke point cannot name by function: each must hold its line. */
+const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
+  // The self-report feeds the note, the task and session summaries, the overview, the recap and notification words.
+  ['src/core/session-hooks/builtins.ts', /selfReport = maskCredentials\(selfReport\)/],
+  // The daemon's offline search cuts its snippets through the rule it is given.
+  ['src/providers/daemon-standalone.ts', /createOfflineSearch\(\{ clean: withoutCredentials \}\)/],
+  ['src/providers/offline-search-core.ts', /const flat = clean\(text\)/],
+  ['src/core/team-reader.ts', /summary: withoutCredentials\(message\)/],
+  ['src/providers/daemon-agent-subs.ts', /summary: withoutCredentials\(/],
+  ['src/core/sessions/matter-news.ts', /withoutCredentials\(r\.said\)/],
+  ['src/providers/subagent-runner.ts', /withoutCredentials\(data\.task\)/],
+  ['src/web/routes/sessions.ts', /reportSnippet = withoutCredentials\(message\)/],
+  ['web/src/hooks/useChat.ts', /body: withoutCredentials\(firstQ\)/],
+  ['web/src/popout/PopoutExtTasks.tsx', /const echoed = withoutCredentials\(message\)/],
+  // Excerpts of the user's words an agent reads back (owed asks, handed asks, a thread's last word) and status words its followers hear.
+  ['src/core/sessions/user-asks-model.ts', /flat\(withoutCredentials\(a\.text\)\)/],
+  ['src/core/handed-asks.ts', /withoutCredentials\(r\.askText \|\| r\.preview\)/],
+  ['src/core/org/thread-return.ts', /withoutCredentials\(his\.text\)/],
+  ['src/core/sessions/status-push.ts', /withoutCredentials\(s \?\? ''\)/],
+  ['src/core/task-deliverable.ts', /const flat = withoutCredentials\(text\)/],
 ]
 
 /**
@@ -108,6 +151,10 @@ describe('every derived title and preview goes through the credential rule', () 
     const body = bodyOf(fs.readFileSync(path.join(ROOT, file), 'utf8'), fn)
     expect(body, `${fn} not found in ${file}`).not.toBeNull()
     expect(RULE.test(body!), `${file} ${fn} must pass its text through src/core/credential-text.ts`).toBe(true)
+  })
+
+  it.each(CHOKE_LINES)('%s holds its line', (file, line) => {
+    expect(line.test(fs.readFileSync(path.join(ROOT, file), 'utf8')), `${file} must keep ${line}`).toBe(true)
   })
 
   const derivers = ['src', 'web/src'].flatMap((d) => sourceFiles(path.join(ROOT, d)))
@@ -198,6 +245,32 @@ describe('a synthetic credential message through every pure writer', () => {
     expect(leaks(fallbackTakeaway(`${MESSAGE} with the usual staging account today.`))).toEqual([])
     expect(leaks(apnsPayload({ title: CODE, body: MESSAGE }))).toEqual([])
     expect(leaks(expoMessages(['ExponentPushToken[abc]'], { title: CODE, body: MESSAGE }))).toEqual([])
+  })
+})
+
+describe('the titles cut from a message and what a titler or another team is shown', () => {
+  it('a task, a session and a model prompt never carry the code', async () => {
+    const { titleFromWords } = await import('../../src/core/sessions/quick-start.js')
+    const { unparsedTask } = await import('../../src/core/quick-task-parse.js')
+    const { launchNamingPlainText } = await import('../../src/core/sessions/launch-naming.js')
+    const { buildTitleQuestion } = await import('../../src/core/session-title-backend.js')
+    const { foldPlain } = await import('../../src/core/org/recent-work.js')
+    const { askWords } = await import('../../src/core/org/team-asks.js')
+    expect(leaks(titleFromWords(MESSAGE))).toEqual([])
+    expect(leaks(unparsedTask(CODE).parse.title)).toEqual([])
+    expect(leaks(launchNamingPlainText(MESSAGE))).toEqual([])
+    expect(leaks(buildTitleQuestion(MESSAGE, 'Session: new', null))).toEqual([])
+    expect(leaks(foldPlain(MESSAGE, 200))).toEqual([])
+    expect(leaks(askWords(MESSAGE).words)).toEqual([])
+  })
+
+  it("the daemon's offline search snippet", async () => {
+    const { createOfflineSearch } = await import('../../src/providers/offline-search-core.js')
+    const { withoutCredentials } = await import('../../src/core/credential-text.js')
+    const out = createOfflineSearch({ clean: withoutCredentials }).run({ q: 'dashboard', tasks: [{ id: 't1', title: 'Sign in', description: MESSAGE }], sessions: [], memory: [] })
+    expect(out.ok).toBe(true)
+    expect(JSON.stringify(out)).toContain('dashboard')
+    expect(leaks(out)).toEqual([])
   })
 })
 

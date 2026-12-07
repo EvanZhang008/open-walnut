@@ -136,7 +136,11 @@ function pump(): void {
   }
 }
 
-function buildMessage(passage: string, question: string, answer?: string): string {
+function buildMessage(rawPassage: string, rawQuestion: string, rawAnswer?: string): string {
+  // The titler never sees a code or a password (credential-text.ts).
+  const passage = withoutCredentials(rawPassage);
+  const question = withoutCredentials(rawQuestion);
+  const answer = rawAnswer === undefined ? undefined : withoutCredentials(rawAnswer);
   return [
     `Passage: ${passage.slice(0, PASSAGE_CHARS)}`,
     `Question: ${question}`,

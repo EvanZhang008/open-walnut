@@ -1,3 +1,4 @@
+import { withoutCredentials } from '../../../src/core/credential-text';
 /**
  * The fullscreen review sidebar (2026-10-27, the user: "when in full screen it
  * default become the word like have a side bar on right like review show the
@@ -154,7 +155,8 @@ export function liftReviewCard(
 /** Markdown to a short plain line: code blocks become `[code]`, marks go, white
  *  space collapses; cut at `max` characters with an ellipsis. */
 export function plainExcerpt(text: string, max: number): string {
-  const plain = text
+  // An excerpt never shows a code or a password (src/core/credential-text.ts).
+  const plain = withoutCredentials(text)
     .replace(/```[\s\S]*?(```|$)/g, ' [code] ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')

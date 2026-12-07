@@ -15,6 +15,7 @@
  * same (same or new) too. Pure; threads-model.ts updateThread calls it. Guard tests: tests/core/org/thread-return.test.ts.
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
+import { withoutCredentials } from '../credential-text.js';
 
 /** For a session whose tool list predates these fields: the CLI always takes them. */
 export const OLD_TOOLS = ' (Not in your tool list? walnut tools call thread_update \'{"id":"th-...","state":"needs","since_you_wrote":"...","decision":"same"}\'.)';
@@ -102,7 +103,7 @@ export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
   const lack = returnLack(cur, patch, by, handsToUser);
   if (lack === 'since') {
     const his = lastHisMessage(cur)!;
-    return `Not handed to the user: they wrote in this thread since it last waited on them ("${his.text.replace(/\s+/g, ' ').slice(0, 80)}"). `
+    return `Not handed to the user: they wrote in this thread since it last waited on them ("${withoutCredentials(his.text).replace(/\s+/g, ' ').slice(0, 80)}"). `
       + 'Pass since_you_wrote: one line on what you did about their message (the answer to their question, what you checked or changed). '
       + 'Walnut puts it first on the card, under their words, then your summary with the decision.' + OLD_TOOLS;
   }

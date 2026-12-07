@@ -19,6 +19,7 @@
  * WALNUT_HOME/org/team-asks.json, at most MAX_PER_LEAD per lead (the newest).
  */
 
+import { withoutCredentials } from '../credential-text.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -148,7 +149,8 @@ const QUOTE_LINE = /^>(?: |$)/;
  */
 export function askWords(text: string): { words: string; question?: number } {
   // Walnut's notes on either side: in front of an agent's message, after a person's words.
-  const own = withoutRiders(text);
+  // The lead's queue keeps a gist, never a code or a password (credential-text.ts).
+  const own = withoutCredentials(withoutRiders(text));
   const split = splitLeadingBanners(own);
   const seq = split?.banners.map((b) => QUESTION_BANNER.exec(b.name.trim())?.[1]).find(Boolean);
   const lines = (split ? split.body : own).replace(/<[^>]+>/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean);

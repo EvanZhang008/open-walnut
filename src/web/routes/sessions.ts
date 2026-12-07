@@ -2,6 +2,7 @@
  * Session routes — expose tracked sessions and summaries.
  */
 
+import { withoutCredentials } from '../../core/credential-text.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower, role } from '../../core/server-role.js'
@@ -707,7 +708,8 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
       const { repairBriefPrefix } = await import('../../core/self-repair/fix-briefing.js')
       messagePrefix = `${repairBriefPrefix(buildFixWalnutBrief())}${messagePrefix ?? ''}`
     }
-    const reportSnippet = message.replace(/\s+/g, ' ').trim().slice(0, 60)
+    // A code or a password never names the repair task (core/credential-text.ts).
+    const reportSnippet = withoutCredentials(message).replace(/\s+/g, ' ').trim().slice(0, 60)
     // Fix Walnut follows the SAME launch defaults as a regular quick session —
     // the web client sends its launcher tier explicitly, and headless clients
     // (iOS/cloud) that send no pick get the launcher's baseline, so a repair

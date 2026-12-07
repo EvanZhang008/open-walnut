@@ -3,6 +3,7 @@
  * ThreadCard): each exchange numbered (his words, then the answer), and the folded line of its news.
  * Moved out of OrgThreads.tsx whole; the boxed card (thread-card-boxes.tsx) draws neither.
  */
+import { withoutCredentials } from '../../../../src/core/credential-text';
 import { isInterim, type ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -28,7 +29,8 @@ const QUOTE_WORDS = 72;
 export const quoteOf = (x: ThreadExchange<OrgThreadMessage>): string => `\u201c${oneLine(x.messages.map((m) => m.text || 'A picture').join(' / '), QUOTE_WORDS)}\u201d`;
 
 function oneLine(text: string, max: number): string {
-  const line = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  // A quote on the card never shows a code or a password (src/core/credential-text.ts).
+  const line = withoutCredentials(text).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
 }
 

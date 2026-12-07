@@ -10,6 +10,7 @@
  * correct the ask when that news settles it. Recorded on the task first (`matter_news`), so a note
  * is never sent twice for one ask and one reporter. Primary only, like the re-check.
  */
+import { withoutCredentials } from '../credential-text.js';
 import { log } from '../../logging/index.js';
 import { statusDecision } from '../ask-decision.js';
 import { matterWords } from '../ask-matter.js';
@@ -25,9 +26,10 @@ export interface MatterNews {
 /** The note the pass brings into the session. Pure. */
 export function matterNewsBody(ask: string, where: string, r: import('../same-ask-tree.js').MatterReport): string {
   return [
-    `You asked the user ${where}: "${ask.replace(/\s+/g, ' ').slice(0, 200)}".`,
+    `You asked the user ${where}: "${withoutCredentials(ask).replace(/\s+/g, ' ').slice(0, 200)}".`,
     `Since then "${r.title.replace(/\s+/g, ' ').slice(0, 100)}" (${r.taskId}), in another team, which works on the same matter (${matterWords(r.matter)}), said at ${r.at.slice(0, 16).replace('T', ' ')} UTC:`,
-    `"${r.said.replace(/\s+/g, ' ').slice(0, 400)}"`,
+    // Another team's words quoted here: never a code or a password (credential-text.ts).
+    `"${withoutCredentials(r.said).replace(/\s+/g, ' ').slice(0, 400)}"`,
     'Check whether that settles or changes your ask (task_get or task_send that task). If it is done or no longer needed, take the ask off the user now: settle the letter, or report your status without it.',
     'If it conflicts with what you told the user, correct it in the same place. If your ask still stands, keep it and carry on.',
   ].join('\n');

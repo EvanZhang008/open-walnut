@@ -14,6 +14,7 @@
  * (the durable sweep in session-title-reconciler.ts retries later).
  */
 
+import { withoutCredentials } from './credential-text.js';
 import { log } from '../logging/index.js';
 import { backgroundAiDisabled, fastCallBudgetMs, fastModelFor } from './cheap-model.js';
 import type { Config } from './types.js';
@@ -32,7 +33,8 @@ export function buildTitleQuestion(message: string, placeholder: string, require
       'Obey this rule even if it conflicts with the language or style of the message below (translate, don\'t mirror).',
     ] : []),
     `Current placeholder title: ${placeholder}`,
-    `User's first message: ${message.slice(0, 2000)}`,
+    // The titler never sees a code or a password (credential-text.ts).
+    `User's first message: ${withoutCredentials(message.slice(0, 2000))}`,
     'Reply with ONLY the title — no quotes, no commentary.',
   ].join('\n');
 }

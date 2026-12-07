@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { withoutCredentials } from '../core/credential-text.js'
 import { createFeatureRelay } from './feature-relay-core.js'
 'use strict'
 
@@ -2606,7 +2607,8 @@ const hostJournal = createHostJournal({
     boards: createBoardOffline(),
     replica: hostReplica,
     openItems: createOpenItemsText(),
-    search: createOfflineSearch(),
+    // A snippet never shows a code or a password (core/credential-text.ts).
+    search: createOfflineSearch({ clean: withoutCredentials }),
     // A session's letter to the user is saved here while its Walnut is away (a Mac that drains `letter`).
     letters: createLetterCheck(),
     // A trigger created here gets the label the server would give it.

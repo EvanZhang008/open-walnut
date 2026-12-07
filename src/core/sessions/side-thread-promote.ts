@@ -17,6 +17,7 @@
  * the next send, exactly as any other session does.
  */
 
+import { credentialFreeText } from '../credential-text.js';
 import { bus, EventNames } from '../event-bus.js';
 import { SessionControlError, createForkSiblingTask } from './session-controls.js';
 import { log } from '../../logging/index.js';
@@ -108,7 +109,8 @@ export async function promoteSideThread(
     groupId = created.groupId;
   } else {
     ({ task } = await addTask({
-      title: threadLabel || entry.question,
+      // A code or a password never names the task (credential-text.ts).
+      title: threadLabel || credentialFreeText(entry.question),
       description: entry.question,
       // A person clicked "promote" — same board default as any hand-made task.
       pinned: true,

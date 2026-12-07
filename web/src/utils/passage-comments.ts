@@ -12,6 +12,7 @@
  *
  * The list lives on the session record (`passage_comments`), like quote pins.
  */
+import { withoutCredentials } from '../../../src/core/credential-text';
 import type { SessionPassageComment } from '@/types/session';
 import { buildPassagePrefill } from '@/components/sessions/diffPrefill';
 import { sidecarPathOf } from '@/utils/doc-comments';
@@ -296,7 +297,8 @@ export function passageGist(text: string, max = 90): string {
 }
 
 export function snippetOf(text: string, max = 80): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
+  // A card's quote never shows a code or a password (src/core/credential-text.ts).
+  const flat = withoutCredentials(text).replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 }
 

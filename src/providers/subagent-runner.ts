@@ -23,6 +23,7 @@
  * mirrors it.
  */
 
+import { withoutCredentials } from '../core/credential-text.js';
 import { randomUUID } from 'node:crypto';
 import { bus, EventNames, eventData } from '../core/event-bus.js';
 import { quickStartSession } from '../core/sessions/quick-start.js';
@@ -142,7 +143,8 @@ export class SubagentRunner {
 
     // The run id IS the session id the CLI adopts (see the file header).
     const runId = randomUUID();
-    const title = `${agent.name}: ${data.task.replace(/\s+/g, ' ').trim().slice(0, 80)}`;
+    // A code or a password never names the run (core/credential-text.ts).
+    const title = `${agent.name}: ${withoutCredentials(data.task).replace(/\s+/g, ' ').trim().slice(0, 80)}`;
     // A hook run files next to the work that triggered it; a dispatch with no
     // task goes to the agent's own "Ask …" project.
     const project = (data.taskId ? await taskProject(data.taskId) : undefined) ?? askProjectFor(agent);

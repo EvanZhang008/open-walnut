@@ -123,7 +123,9 @@ export function pinTextOf(pin: SessionPinnedMessage): string {
   return (pin.quote?.exact ?? pin.label ?? '').replace(/\s+/g, ' ').trim();
 }
 
-export function clipPinText(text: string): string {
+export function clipPinText(raw: string): string {
+  // A pin never shows a code or a password (src/core/credential-text.ts).
+  const text = withoutCredentials(raw);
   return text.length > PIN_TEXT_MAX ? `${text.slice(0, PIN_TEXT_MAX)}…` : text;
 }
 

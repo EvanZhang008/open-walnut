@@ -1,3 +1,4 @@
+import { credentialFreeText, withoutCredentials } from './credential-text.js';
 import { sendMessage } from '../model/model.js';
 import { isInboxProject } from './inbox-project.js';
 import { log } from '../logging/index.js';
@@ -224,7 +225,8 @@ export async function quickParseEnabled(): Promise<boolean> {
 /** The answer when no model is consulted: the sentence itself, nothing invented. */
 export function unparsedTask(text: string): QuickTaskParseEnvelope {
   const trimmed = text.trim();
-  return { parse: { title: trimmed.slice(0, 200) || text }, parseMs: 0, legs: { ...NO_LEGS } };
+  // A code or a password never names the task (credential-text.ts).
+  return { parse: { title: credentialFreeText(trimmed).slice(0, 200) || text }, parseMs: 0, legs: { ...NO_LEGS } };
 }
 
 /** Floor for acting on a Jev classification. These are suggestions the user
@@ -414,7 +416,7 @@ export async function parseQuickTask(
     // decision; unset means on (Jev configured = Jev used).
     const quickParseEnabled = config?.jev?.decisions?.quick_parse !== false;
     jev = config && quickParseEnabled && !opts.modelOverride ? getJevClient(config) : undefined;
-    jevPromise = jev ? jevClassify(jev, trimmed.slice(0, 500), opts) : undefined;
+    jevPromise = jev ? jevClassify(jev, withoutCredentials(trimmed.slice(0, 500)), opts) : undefined;
     skipLlm = jevPromise !== undefined && config !== undefined && fastModelRidesCli(config);
   } catch (err) {
     jevSetupFailed = true;
@@ -451,7 +453,8 @@ export async function parseQuickTask(
         ? ['', 'Your projects (name, open task count, summary, recent task titles):', digest]
         : []),
       '',
-      `Note:\n${trimmed.slice(0, 500)}`,
+      // The model that names it never sees a code or a password (credential-text.ts).
+      `Note:\n${withoutCredentials(trimmed.slice(0, 500))}`,
     ].join('\n');
 
     const controller = new AbortController();

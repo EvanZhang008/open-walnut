@@ -34,6 +34,7 @@
  *     stampede the disk or the write lock.
  */
 
+import { withoutCredentials } from '../credential-text.js'
 import { log } from '../../logging/index.js'
 import type { SessionRecord } from '../types.js'
 
@@ -119,7 +120,8 @@ export function extractRecoveryEvidence(content: string, tail?: string): {
  *  live session title: short prefix of what the user asked). */
 function deriveTitle(firstUserText: string | undefined): string | undefined {
   if (!firstUserText) return undefined
-  const flat = firstUserText.replace(/\s+/g, ' ').trim()
+  // A code or a password never names the session (credential-text.ts).
+  const flat = withoutCredentials(firstUserText).replace(/\s+/g, ' ').trim()
   if (!flat) return undefined
   return flat.length > 80 ? flat.slice(0, 80) + '…' : flat
 }

@@ -16,6 +16,7 @@
  * load cycle (same convention as session-lifecycle.ts).
  */
 
+import { credentialFreeText } from '../credential-text.js';
 import { SessionControlError } from './session-controls.js';
 import { CLAUDE_SESSION_MODES, changeSessionMode, persistSessionModeChange } from './session-lifecycle.js';
 import { bus, EventNames } from '../event-bus.js';
@@ -268,7 +269,8 @@ export async function promoteSessionSideQuestion(
   const parentTaskId = sessionRecord?.taskId?.trim() || undefined;
   const { addTask } = await import('../task-manager.js');
   const { task } = await addTask({
-    title: entry.question,
+    // A code or a password never names the task (credential-text.ts); the question stays whole in the side thread.
+    title: credentialFreeText(entry.question),
     description: entry.answer,
     ...(parentTaskId ? { parent_task_id: parentTaskId } : {}),
     // A person clicked "promote this Q&A" — same board default as any other

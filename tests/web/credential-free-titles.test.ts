@@ -22,3 +22,23 @@ describe('web stand-in titles', () => {
     expect(fallbackTitle(`password: ${PASSWORD}`, undefined)).not.toContain(PASSWORD)
   })
 })
+
+describe('web previews of a message', () => {
+  const text = `${CODE}\nthe staging password is ${PASSWORD} for the dashboard`
+  it('a card quote, an excerpt, a pin and a search window never show a value', async () => {
+    const { snippetOf } = await import('@/utils/passage-comments')
+    const { plainExcerpt } = await import('@/utils/review-sidebar')
+    const { clipPinText } = await import('@/utils/thread-tree-rows')
+    const { hitSnippet } = await import('@/utils/thread-search-window')
+    const { quoteOf } = await import('@/components/org/thread-exchange')
+    const outs = [
+      snippetOf(text), plainExcerpt(text, 200), clipPinText(text), hitSnippet(text, 'dashboard') ?? '',
+      quoteOf({ messages: [{ text }] } as never),
+    ]
+    for (const out of outs) {
+      expect(out).not.toContain(CODE)
+      expect(out).not.toContain(PASSWORD)
+    }
+    expect(hitSnippet(text, 'dashboard')).toContain('dashboard')
+  })
+})

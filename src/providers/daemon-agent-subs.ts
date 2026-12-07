@@ -7,6 +7,7 @@
  * through what it returns, and its socket close and cleanup end the subscriptions (agentSubs).
  * The code is the runtime's as it was; deps carry the runtime's own names.
  */
+import { withoutCredentials } from '../core/credential-text.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { agentReadSize, takeAgentLines } from './agent-file-chunk.js'
@@ -154,7 +155,8 @@ export function createDaemonAgentSubs<W extends object>(deps: DaemonAgentSubsDep
       inbox.push({
         from: from || 'walnut',
         text,
-        summary: summary || text.slice(0, 100),
+        // A code or a password never reaches the activity gist (core/credential-text.ts).
+        summary: withoutCredentials(summary || text.slice(0, 100)),
         timestamp: new Date().toISOString(),
         read: false,
       })

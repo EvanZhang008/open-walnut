@@ -602,6 +602,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/core/notes/locked-note.ts',
   'src/core/notes/locked-note-format.ts',
   'src/utils/format.ts',
+  // The rule that keeps a code or a password out of a snippet, a title or a summary the daemon makes.
+  'src/core/credential-text.ts',
   // What the daemon and its CLI load with await import(): bundled all the same (2026-11-25: none of
   // these moved the version, so an edit to one of them, as to the no-answer spool, reached no host).
   'src/core/approvals/cli-core.ts',

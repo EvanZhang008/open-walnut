@@ -31,6 +31,7 @@
  * imports beyond node builtins.
  */
 
+import { withoutCredentials, writtenTitleWithoutCredentials } from '../core/credential-text.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -352,9 +353,11 @@ async function walkHeadLines(
 }
 
 /** Squash a raw message into a single-line title. */
-function toTitle(raw: unknown): string | undefined {
+function toTitle(raw: unknown, fromMessage = false): string | undefined {
   if (typeof raw !== 'string') return undefined
-  const cleaned = raw.replace(/\s+/g, ' ').trim()
+  // A code or a password never names the session: a first message by the whole rule, a title the
+  // CLI or its user wrote by the rule for written titles (core/credential-text.ts).
+  const cleaned = (fromMessage ? withoutCredentials(raw) : writtenTitleWithoutCredentials(raw)).replace(/\s+/g, ' ').trim()
   if (!cleaned) return undefined
   return cleaned.length > MAX_TITLE_LEN ? cleaned.slice(0, MAX_TITLE_LEN - 1) + '…' : cleaned
 }
@@ -526,7 +529,7 @@ function findTitleLines(text: string): TitleLines {
  *  Tail lines are newer than head lines (custom-title is re-appended on resume). */
 function pickClaudeTitle(head: ClaudeHead, tail: TitleLines): string | undefined {
   const custom = tail.customTitle !== undefined ? tail.customTitle : head.customTitle
-  return toTitle(custom) ?? toTitle(tail.aiTitle ?? head.aiTitle) ?? toTitle(head.firstUserText)
+  return toTitle(custom) ?? toTitle(tail.aiTitle ?? head.aiTitle) ?? toTitle(head.firstUserText, true)
 }
 
 interface ClaudeHead extends TitleLines {
@@ -879,7 +882,7 @@ function codexCandidate(
     sessionId,
     engine: 'codex',
     cwd: head.cwd,
-    title: toTitle(head.firstUserText),
+    title: toTitle(head.firstUserText, true),
     origin: head.originator ?? 'unknown',
     startedAt: head.startedAt,
     lastActiveAt: new Date(file.mtimeMs).toISOString(),

@@ -7,6 +7,7 @@
  * spawns the CLI (locally or via the remote daemon).
  */
 
+import { withoutCredentials } from '../credential-text.js';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
@@ -277,7 +278,8 @@ function isCommandLine(message: string): boolean {
  * to a row's length as the title brake cuts (SESSION_TITLE_MAX). '' for no words.
  */
 export function titleFromWords(message: string): string {
-  const line = ownWordsOf(message).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '';
+  // A code or a password never names the task (credential-text.ts).
+  const line = withoutCredentials(ownWordsOf(message)).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '';
   return line ? heuristicShortTitle(line) : '';
 }
 

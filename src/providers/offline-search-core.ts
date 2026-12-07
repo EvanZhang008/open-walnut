@@ -48,7 +48,13 @@ export type OfflineSearchResult =
   | { ok: true; results: OfflineSearchRow[]; tokens: string[]; types: string[] }
   | { ok: false; error: string }
 
-export function createOfflineSearch() {
+/**
+ * `clean`: what a snippet is cut from goes through it first (the daemon passes
+ * core/credential-text.ts withoutCredentials, so a snippet never shows a code or a
+ * password). Given, never imported: the factory stays self-contained.
+ */
+export function createOfflineSearch(opts: { clean?: (text: string) => string } = {}) {
+  const clean = opts.clean ?? ((text: string) => text)
   const TYPES = ['task', 'memory', 'session']
   const MAX_TOKENS = 12
   const MAX_QUERY = 500
@@ -57,7 +63,7 @@ export function createOfflineSearch() {
   const SNIPPET = 90
 
   function snippetOf(text: string, term: string): string {
-    const flat = text.replace(/\s+/g, ' ').trim()
+    const flat = clean(text).replace(/\s+/g, ' ').trim()
     if (!flat) return ''
     const at = term ? flat.toLowerCase().indexOf(term) : -1
     if (at < 0) return flat.length > SNIPPET * 2 ? flat.slice(0, SNIPPET * 2) + '...' : flat

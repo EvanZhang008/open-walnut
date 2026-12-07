@@ -30,6 +30,7 @@
  *     and the ask would silently become "No conversation found" weeks later.
  */
 
+import { credentialFreeText } from '../credential-text.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
@@ -100,7 +101,8 @@ function clip(text: string, max: number): string {
 
 /** The prefix is never what gets clipped — a half-written label stops labelling. */
 export function searchAskTitle(query: string): string {
-  return SEARCH_ASK_TITLE_PREFIX + clip(flatten(query), TITLE_MAX - SEARCH_ASK_TITLE_PREFIX.length);
+  // A code or a password never names the ask (credential-text.ts).
+  return SEARCH_ASK_TITLE_PREFIX + clip(flatten(credentialFreeText(query)), TITLE_MAX - SEARCH_ASK_TITLE_PREFIX.length);
 }
 
 /**

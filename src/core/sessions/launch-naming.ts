@@ -15,6 +15,7 @@
  * the load-bearing half: a caller that prepends nothing sends no
  * `namingMessage`, and its titles must stay byte-identical to before.
  */
+import { withoutCredentials } from '../credential-text.js';
 import { stripEntityRefs } from '../../utils/entity-refs.js';
 import { hasHintBlock, parseHinted } from '../hints/hint-format.js';
 
@@ -42,5 +43,6 @@ export function launchNamingText(message: string, namingMessage?: string): strin
  * tags, because it renders them as pills.
  */
 export function launchNamingPlainText(message: string, namingMessage?: string): string {
-  return stripEntityRefs(launchNamingText(message, namingMessage));
+  // A code or a password never names the session (credential-text.ts).
+  return withoutCredentials(stripEntityRefs(launchNamingText(message, namingMessage)));
 }

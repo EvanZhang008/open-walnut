@@ -5,6 +5,7 @@
  * They can be overridden or disabled via config.
  */
 
+import { maskCredentials } from '../credential-text.js';
 import fs from 'node:fs';
 import { isSupersededSession } from '../sessions/engine-switch-marker.js';
 import path from 'node:path';
@@ -974,6 +975,10 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         if (typeof partial === 'string' && partial.trim()) return partial;
         throw err;
       })).trim();
+      // Every summary the report feeds (the note, the task and session summaries, the overview and
+      // recap, the notification words) is a summary of the chat: never a code or a password in it.
+      // Masked in place, no line dropped (credential-text.ts).
+      selfReport = maskCredentials(selfReport);
     } catch (err) {
       log.session.warn('turn-complete-summary: provider self-report failed — skipped (next turn will merge)', {
         sessionId: p.sessionId, taskId: p.taskId,

@@ -12,6 +12,7 @@
  *
  * Pure: the store reads are the caller's.
  */
+import { withoutCredentials } from '../credential-text.js';
 import type { OrgThread } from './threads-model.js';
 
 export const RECENT_WORK_WINDOW_MS = 48 * 3600_000;
@@ -33,7 +34,8 @@ export interface RecentWorkLine {
 
 /** Markdown and markup to one plain line, cut at `max` code points with an ellipsis. */
 export function foldPlain(text: string, max: number): string {
-  const flat = text
+  // A digest for another team: never a code or a password (credential-text.ts).
+  const flat = withoutCredentials(text)
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

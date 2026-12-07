@@ -25,6 +25,7 @@
  *
  * Writes answer 501 on a replica (the companion or a host): the primary owns task sources.
  */
+import { withoutCredentials } from '../../core/credential-text.js'
 import { Router, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
@@ -222,7 +223,7 @@ privateTasksV1Router.post('/private-tasks/test', route(async (req, res) => {
     const { serviceName } = await import('../../core/private-tasks/sync-gate.js')
     try {
       const verdict = await judgeTaskPrivacy({
-        title: b.text.slice(0, 500), rule: ((b.ai_rule as string | undefined) ?? '').trim() || rules.aiRule,
+        title: withoutCredentials(b.text.slice(0, 500)), rule: ((b.ai_rule as string | undefined) ?? '').trim() || rules.aiRule,
         ...(b.provider ? { service: await serviceName(b.provider as string) } : {}),
       })
       out.ai = { pass: !verdict.private, reason: verdict.reason }

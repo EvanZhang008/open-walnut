@@ -18,6 +18,7 @@
  *   throws — the fork must not depend on the LLM being reachable.
  */
 
+import { withoutCredentials } from './credential-text.js';
 import { sendMessage } from '../model/model.js';
 import { log } from '../logging/index.js';
 import { fastCallBudgetMs, fastModelFor, fastCallText } from './cheap-model.js';
@@ -77,7 +78,8 @@ function heuristicLabel(prompt: string): string {
  * a label string, or '' if nothing usable could be produced. NEVER throws.
  */
 export async function summarizeForkPrompt(prompt: string, timeoutMs?: number): Promise<string> {
-  const trimmed = (prompt ?? '').trim();
+  // Neither the model nor the word-cut fallback sees a code or a password (credential-text.ts).
+  const trimmed = withoutCredentials(prompt ?? '').trim();
   if (!trimmed) return '';
 
   try {

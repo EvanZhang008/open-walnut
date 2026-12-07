@@ -4,6 +4,8 @@
  * built at run time so the file itself holds no key-shaped text.
  */
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { growth } from '../helpers/wall-clock-cures.js'
 import { CREDENTIAL_MASK, CREDENTIAL_STAND_IN, isBareCredentialLine, maskCredentials, onlyCredentials, withoutCredentials, writtenTitleWithoutCredentials } from '../../src/core/credential-text.js'
 
@@ -141,4 +143,18 @@ describe('the rule stays linear on long text (it runs on whole messages)', () =>
   ])('%s', async (_name, input) => {
     expect(await growth(input, (text) => withoutCredentials(text), 400)).toBeLessThan(3)
   })
+})
+
+// The case file the Swift port reads too (ios-native): both rules answer it the same.
+describe('the cross-language case file still matches this rule', () => {
+  const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/credential-text-cases.json'), 'utf8')) as {
+    bareCredentialLine: Array<{ line: string; bare: boolean }>
+    maskCredentials: Array<{ text: string; want: string }>
+    withoutCredentials: Array<{ text: string; want: string }>
+    writtenTitle: Array<{ text: string; want: string }>
+  }
+  it('bare lines', () => { for (const c of cases.bareCredentialLine) expect(isBareCredentialLine(c.line), c.line).toBe(c.bare) })
+  it('masked texts', () => { for (const c of cases.maskCredentials) expect(maskCredentials(c.text), c.text).toBe(c.want) })
+  it('texts without credentials', () => { for (const c of cases.withoutCredentials) expect(withoutCredentials(c.text)).toBe(c.want) })
+  it('written titles', () => { for (const c of cases.writtenTitle) expect(writtenTitleWithoutCredentials(c.text), c.text).toBe(c.want) })
 })

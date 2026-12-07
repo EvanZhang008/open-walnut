@@ -30,6 +30,7 @@ import { fallbackUserState, stateWord, type UserState, type UserStatus } from '.
 import { statusMark } from './brief-fresh.js';
 import { decisionMoved, statusDecision, type StatusDecision } from '../ask-decision.js';
 import { loadRiding, pendingRiding, pruneRiding, pushBody, rideLine, statusText, stopRiding } from './status-riding.js';
+import { withoutCredentials } from '../credential-text.js';
 
 export { pushBody, statusText };
 
@@ -69,7 +70,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let live = false;
 
 function clip(s: string | undefined): string {
-  const flat = (s ?? '').replace(/\s+/g, ' ').trim();
+  const flat = withoutCredentials(s ?? '').replace(/\s+/g, ' ').trim();
   const chars = Array.from(flat);
   return chars.length > WORDS_MAX ? `${chars.slice(0, WORDS_MAX - 1).join('')}…` : flat;
 }

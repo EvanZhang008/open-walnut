@@ -6,6 +6,7 @@
  * match sits near its start is left whole. Also home to the match helpers the
  * rows use (ranges, segments, snippets). Pure; `q` is already normalized.
  */
+import { withoutCredentials } from '../../../src/core/credential-text';
 import { normalizeForSearch } from './thread-meta';
 
 /** Characters a narrow drawer row shows before its ellipsis, about. */
@@ -67,7 +68,8 @@ export function segmentsOf(text: string, ranges: readonly MatchRange[] | undefin
 
 /** A short window of `text` around the first hit of `q`, cut on words. */
 export function hitSnippet(text: string, q: string, max = 64): string | undefined {
-  const flat = text.replace(/\s+/g, ' ').trim();
+  // A search window never shows a code or a password (src/core/credential-text.ts).
+  const flat = withoutCredentials(text).replace(/\s+/g, ' ').trim();
   const at = normalizeForSearch(flat).indexOf(q);
   if (at < 0) return undefined;
   let start = Math.max(0, at - Math.floor((max - q.length) / 3));
