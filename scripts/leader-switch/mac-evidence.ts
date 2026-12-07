@@ -50,8 +50,12 @@ export function trackedEvidenceProblems(paths: string[], read: (p: string) => st
   return out
 }
 
-/** `launchctl list` without the Spotlight workers (`com.apple.mdworker.shared.<uuid>`) that the system starts and ends on its own: exactly those jobs, nothing else. */
-const SPOTLIGHT_WORKER = /^com\.apple\.mdworker\.shared\.[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
+/**
+ * `launchctl list` without the Spotlight workers that the system starts and ends on its own: exactly the two worker families with a
+ * UUID tail, `com.apple.mdworker.shared.<uuid>` and `com.apple.mdworker.single.<arch>.<uuid>` (run 31b55c: two `single.arm64` came),
+ * nothing else.
+ */
+const SPOTLIGHT_WORKER = /^com\.apple\.mdworker\.(?:shared|single\.(?:arm64e?|x86_64))\.[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
 export const stableLaunchctl = (list: string): string => list.split('\n').filter((l) => !SPOTLIGHT_WORKER.test((l.split('\t').pop() ?? '').trim())).join('\n')
 
 /**

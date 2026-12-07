@@ -282,6 +282,20 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       ['a shared worker label with something after the uuid', '9\t0\tcom.apple.mdworker.shared.06000000-0200-0000-0000-000000000000.x'],
       ['a lookalike that is not com.apple', '9\t0\tcom.evil.mdworker.shared.06000000-0200-0000-0000-000000000000'],
     ])('red: %s is a change', (_n, line) => { expect(lc(base, `${base}\n${line}`).ok).toBe(false) })
+    it('the single.<arch> workers with a UUID tail (run 31b55c: two came) are not a change either', () => {
+      const s1 = '-\t0\tcom.apple.mdworker.single.arm64.0B000000-0700-0000-0000-000000000000'
+      const s2 = '-\t0\tcom.apple.mdworker.single.arm64.0D000000-0000-0000-0000-000000000000'
+      expect(lc(base, `${base}\n${s1}\n${s2}`).ok).toBe(true)
+      expect(lc(`${base}\n${s1}`, base).ok).toBe(true)
+      expect(lc(base, `${base}\n-\t0\tcom.apple.mdworker.single.x86_64.0B000000-0700-0000-0000-000000000000`).ok).toBe(true)
+    })
+    it.each([
+      ['a single worker with no arch', '-\t0\tcom.apple.mdworker.single.0B000000-0700-0000-0000-000000000000'],
+      ['a single worker of an arch that is not one', '-\t0\tcom.apple.mdworker.single.evil.0B000000-0700-0000-0000-000000000000'],
+      ['a single worker with no UUID tail', '-\t0\tcom.apple.mdworker.single.arm64'],
+      ['a single worker with something after the UUID', '-\t0\tcom.apple.mdworker.single.arm64.0B000000-0700-0000-0000-000000000000.x'],
+      ['another mdworker family', '-\t0\tcom.apple.mdworker.sizing.arm64.0B000000-0700-0000-0000-000000000000'],
+    ])('red: %s is a change', (_n, line) => { expect(lc(base, `${base}\n${line}`).ok).toBe(false) })
     it('red: the plain com.apple.mdworker.shared job gone is a change', () => { expect(lc(base, base.replace('-\t0\tcom.apple.mdworker.shared\n', '')).ok).toBe(false) })
     it('a job that kept its label but whose pid or status changed is the system\'s own (run 312589: com.apple.iCloudHelper ended), listed only', () => {
       const c = lc(`${base}\n87175\t0\tcom.apple.iCloudHelper`, `${base}\n-\t0\tcom.apple.iCloudHelper`)
