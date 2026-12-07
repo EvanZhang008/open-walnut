@@ -30,7 +30,8 @@ import type { GatewayResponse } from '../../../src/providers/gateway-core.js'
 let dir: string
 const SID = '3a7c1e52-6b0d-4f19-8e2a-5c4d9b7f0a11'
 const taskOf = async () => 'mtaskaaa-0001'
-const rows = () => { flushUsage(); return readToolErrors({ since: 0, limit: 100 }).sort((a, b) => a.at - b.at) }
+// At the test's clock: one with no clock prunes rows recorded at a fixed date once it is 14 days old.
+const rows = (now = Date.now()) => { flushUsage(now); return readToolErrors({ since: 0, limit: 100 }).sort((a, b) => a.at - b.at) }
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-answer-'))
@@ -56,7 +57,7 @@ describe('a client\'s report of calls no Walnut answered', () => {
       { op: 'task_get', code: 'daemon_unreachable', client: 'cli', ms: 5_000 },
     ] }
     expect(await recordNoAnswers(SID, '__local__', report, taskOf, now)).toBe(5)
-    expect(rows().map((r) => ({ at: new Date(r.at).toISOString(), op: r.op, code: r.code, client: r.client, host: r.host, taskId: r.taskId }))).toEqual([
+    expect(rows(now).map((r) => ({ at: new Date(r.at).toISOString(), op: r.op, code: r.code, client: r.client, host: r.host, taskId: r.taskId }))).toEqual([
       { at: '2026-11-24T10:37:43.000Z', op: 'host_exec', code: 'no_daemon', client: 'mcp', host: 'local', taskId: 'mtaskaaa-0001' },
       { at: '2026-11-24T10:37:50.000Z', op: 'subagent_send', code: 'hub_timeout', client: 'mcp', host: 'local', taskId: 'mtaskaaa-0001' },
       { at: '2026-11-24T10:37:55.000Z', op: 'host_exec', code: 'hub_unreachable', client: 'mcp', host: 'local', taskId: 'mtaskaaa-0001' },

@@ -59,7 +59,7 @@ describe('the word of a short list', () => {
     // A night with the Mac asleep is expected, told apart from a fault.
     expect(await recordShortToolList(SID, 'clouddev', { short_list: { given: 26, full: 84, ms: 10 * 3_600_000, why: 'away' } }, taskOf, now)).toBe(true)
     expect(await recordShortToolList(SID, 'local', { short_list: { given: 84, full: 84, ms: 1 } }, taskOf, now)).toBe(false)
-    flushUsage()
+    flushUsage(now)
     const rows = readToolErrors({ since: 0, limit: 10 }).map((r) => ({ at: new Date(r.at).toISOString(), op: r.op, code: r.code, host: r.host, sid: r.sid, taskId: r.taskId ?? null, client: r.client }))
     expect(rows).toEqual(expect.arrayContaining([
       { at: '2026-11-23T17:59:29.000Z', op: SHORT_LIST_OP, code: 'tools_missing', host: 'clouddev', sid: SID, taskId: 'mtaskaaa-0001', client: 'mcp' },
