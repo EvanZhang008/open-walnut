@@ -12,6 +12,7 @@ import { beforeHisOpenWord, closeSettles, reopenSettled, setSettle, settleFile, 
 import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
 import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
+import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 
 const TASK = 'garden-lead'
 const T0 = Date.parse('2026-11-30T08:00:00.000Z')
@@ -311,5 +312,30 @@ describe('a card whose line words went above an unread result', () => {
     expect(hisWordOpen(early)).toBe(false)
     // The same card with no mark reads that word as open (the line's summary is no answer).
     expect(hisWordOpen({ ...early, wordsOver: undefined })).toBe(true)
+  })
+})
+
+describe('3. his message after a summary is timed on the words it was judged unread on (summaryReadText)', () => {
+  // 2026-12-07 review: the summary was judged unread on its whole note (kept beside it), then his message
+  // after it was looked for with `reply`, the note cut to about 400 characters, and the card closed.
+  const SHORT = 'The compost bin is built.'
+  const NOTE = 'The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. '.repeat(18).trim()
+  const CUT = `${NOTE.slice(0, 400).trimEnd()}\u2026`
+  const HEAD = '**Earlier on this card:**'
+  const stored = `${SHORT}\n\n${HEAD} ${CUT}`
+  const after = (sec: number) => new Date(Date.parse(at(1.2)) + sec * 1000).toISOString()
+  const card = (sec: number, thread: Partial<OrgThread> = {}) =>
+    asked({ thread: { reply: stored, replyEarlier: NOTE, replyKey: replyKeyOf(stored), ...thread }, next: { at: after(sec) } })
+
+  it('a short summary over a long note kept whole beside it, his message 20 s after: not seen, it stays', () => {
+    expect(NOTE.length).toBeGreaterThan(1900)
+    expect(stays(card(20))).toBe('summary_later')
+    // Long enough after to have read the whole note: it settles.
+    expect(stays(card(120))).toBe('closes')
+  })
+
+  it('with the merge mark that the note is words he had read: his message 5 s after the summary reads it', () => {
+    expect(stays(card(5, { seenNote: replyKeyOf(stored) }))).toBe('closes')
+    expect(stays(card(1, { seenNote: replyKeyOf(stored) }))).toBe('summary_later')
   })
 })

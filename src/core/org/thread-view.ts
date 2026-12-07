@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
+import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedNote, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredUpTo, asksAnswer, heldOpen, holdReplaced, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
@@ -732,10 +732,24 @@ export function lineWordsSinceAck(t: ViewThread): boolean {
  * thread-merge-carry.ts): there its own words alone, so a note a merge adds under a summary he read
  * does not make it unread again (2026-12-06 review: his "thanks" 8 s after a 130-character result read
  * it; the same card with a 200-character progress note under it read as unread). No mark, or one a
- * later write left behind: the whole text, as before. Pure.
+ * later write left behind: the whole text, as before.
+ *
+ * One verdict on both shapes a thread comes in (2026-12-07): the stored one keeps its note inside
+ * `reply`; the one a client is sent (thread-reply-view.ts drawnSummary) has `reply` the summary alone
+ * and the note in `replyEarlier`, its mark (when it holds) rebased onto that `reply`. Both are read as
+ * the one text the same join builds (joinedNote): the summary's own words, then its note, the one kept
+ * beside it (earlierNoteOf: a client's copy, or a reply's part stored with its note whole, as the card
+ * draws it) or else the one inside `reply`, so the text is identical for a thread and for
+ * drawnSummary(thread) (review of 2026-12-07: the stored text kept its nested earlier labels and its
+ * own label, the client's did not, 1 to 79 characters apart). A summary with no note, or a note alone,
+ * is its `reply`. Every reader of "is the summary unread" asks this, never `reply` alone
+ * (tests/core/org/summary-read-text-guard.test.ts). Pure.
  */
 export function summaryReadText(t: Pick<ViewThread, 'reply' | 'replyEarlier' | 'replyKey' | 'seenNote'>): string {
-  return t.seenNote && t.seenNote === replyKeyOf(t.reply) ? carriedNote(t).head : t.reply ?? '';
+  const { head, note } = carriedNote(t);
+  if (t.seenNote && t.seenNote === replyKeyOf(t.reply)) return head;
+  const kept = earlierNoteOf(t) ?? note;
+  return kept && head ? joinedNote(head, kept) : t.reply ?? '';
 }
 
 /** The summary is newer than what he read of it: his reaction after he could read it, or his own Acknowledge. Pure. */

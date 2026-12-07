@@ -241,7 +241,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
     const kept = wordsOverOrigin(t);
     for (const when of kept ? [s, kept.at] : [s]) {
       const turn = turns.find((x) => !!when && when >= x.asked && Date.parse(when) - Date.parse(x.answered) <= SUMMARY_TURN_MS && (!t.reply_sid || t.reply_sid === x.sid));
-      const after = turn ? wroteAfter(his, turn.sid, { at: when, text: t.reply }) : null;
+      const after = turn ? wroteAfter(his, turn.sid, { at: when, text: summaryReadText(t) }) : null;
       if (!after) return stay('summary_later');
       if (after > seenAt) seenAt = after;
     }

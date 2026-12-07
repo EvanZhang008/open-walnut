@@ -113,7 +113,7 @@ interface HostTimes { replyAt?: string; updatedAt?: string; by?: string }
 export const HOST_MS = 60_000;
 
 /** What a thread keeps beside its `reply` (threads-model.ts OrgThread): read only here. */
-export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string }
+export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string; seenNote?: string }
 /** The whole and the note were written beside the `reply` it holds now. Pure. */
 const besideReply = (t: Described): boolean => !!t.replyKey && t.replyKey === replyKeyOf(t.reply);
 /** It holds a whole or a note written beside another `reply`: the next write drops them. Pure. */
@@ -167,6 +167,10 @@ export function drawnSummary<T extends Described>(t: T): T {
   if (!note || !head) return t;
   const out: T = { ...t, reply: head, replyEarlier: earlierNoteOf(t) ?? note, replyKey: replyKeyOf(head) };
   if (out.replyWhole !== undefined && !besideReply(t)) delete out.replyWhole;
+  // A merge's mark that the note holds only words he had read (thread-view.ts summaryReadText) names the
+  // stored `reply`: it goes on, rebased onto the summary sent; a stale one goes no further.
+  if (t.seenNote && t.seenNote === replyKeyOf(t.reply)) out.seenNote = replyKeyOf(head);
+  else delete out.seenNote;
   return out;
 }
 
@@ -177,8 +181,11 @@ export function drawnSummary<T extends Described>(t: T): T {
 export function replyWithNote(t: Described): string {
   const reply = t.reply?.trim() ?? '';
   const note = splitEarlier(reply).note ? undefined : earlierNoteOf(t);
-  return note && reply ? `${reply}\n\n${earlierHeadFor(reply, note)} ${note}` : reply;
+  return note && reply ? joinedNote(reply, note) : reply;
 }
+
+/** `head` with `note` under it, as the writer joins them: a blank line, the label in the card's language, the note. Pure. */
+export const joinedNote = (head: string, note: string): string => `${head}\n\n${earlierHeadFor(head, note)} ${note}`;
 
 /**
  * The exchange whose words the stored description is, the newest such: an answer under ANY message of

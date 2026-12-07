@@ -1,0 +1,446 @@
+{
+  "about": "His reading time of a summary is judged the same on the stored thread and on what a client is sent (thread-view.ts summaryReadText, thread-reply-view.ts drawnSummary). His reading is timed on expected.readText, the same on both shapes. Invented garden data; read by tests/core/org/thread-read-text-parity.test.ts and meant for the phone parity test too.",
+  "now": "2026-12-01T10:00:00.000Z",
+  "cases": [
+    {
+      "name": "a short summary over a long unread note, his ok 6 s later: unread on both shapes",
+      "thread": {
+        "id": "th-0000000d0001",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0011",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "the same with the merge mark that the note is words he had read: read on both shapes",
+      "thread": {
+        "id": "th-0000000d0002",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0012",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "seenNote": "d70affd8",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": false,
+        "readText": "The bed is ready.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+          "seenNote": "0ccdd3f4"
+        }
+      }
+    },
+    {
+      "name": "a summary with no note, his ok 6 s later: read on both shapes",
+      "thread": {
+        "id": "th-0000000d0003",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0013",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": false,
+        "readText": "The bed is ready.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": null,
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a summary with no note, his ok 1 s later: unread on both shapes",
+      "thread": {
+        "id": "th-0000000d0004",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0014",
+            "at": "2026-12-01T09:00:01.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.",
+        "reactedAt": "2026-12-01T09:00:01.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": null,
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a note alone (no words above it), his ok 6 s later: unread, sent as stored",
+      "thread": {
+        "id": "th-0000000d0005",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0015",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "drawn": {
+          "reply": "**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+          "replyEarlier": null,
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a stale mark (it names an older summary), his ok 6 s later: unread on both shapes",
+      "thread": {
+        "id": "th-0000000d0006",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0016",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "seenNote": "3581112e",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "the long note read in time: his ok 40 s later reads both on both shapes",
+      "thread": {
+        "id": "th-0000000d0007",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0017",
+            "at": "2026-12-01T09:00:40.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "reactedAt": "2026-12-01T09:00:40.000Z"
+      },
+      "expected": {
+        "summaryUnread": false,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a reply part with its note whole beside it, his ok 6 s later: unread on both shapes",
+      "thread": {
+        "id": "th-0000000d0008",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0018",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "replyIs": "reply",
+        "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "replyKey": "d70affd8",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a note that holds one older earlier note (nested label), his ok 6 s later: unread, the same text on both shapes",
+      "thread": {
+        "id": "th-0000000d0009",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d0019",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.\n\n**Earlier on this card:** Last week the bed was dug over and the old roots taken out.",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.\n\nLast week the bed was dug over and the old roots taken out.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.\n\nLast week the bed was dug over and the old roots taken out.",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a note three levels deep, his ok 6 s later: unread, the same text on both shapes",
+      "thread": {
+        "id": "th-0000000d000a",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d001a",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.\n\n**Earlier on this card:** Last week the bed was dug over and the old roots taken out.\n\n**Earlier on this card:** Last week the bed was dug over and the old roots taken out.\n\n**Earlier on this card:** Last week the bed was dug over and the old roots taken out.",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.\n\nLast week the bed was dug over and the old roots taken out.\n\nLast week the bed was dug over and the old roots taken out.\n\nLast week the bed was dug over and the old roots taken out.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.\n\nLast week the bed was dug over and the old roots taken out.\n\nLast week the bed was dug over and the old roots taken out.\n\nLast week the bed was dug over and the old roots taken out.",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a Chinese note under the English label, his ok 6 s later: unread, timed under the label of its language on both shapes",
+      "thread": {
+        "id": "th-0000000d000b",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d001b",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** \u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a** \u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002\u79e7\u82d7\u5df2\u7ecf\u79fb\u5230\u5357\u8fb9\u7684\u83dc\u7566\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\u3002",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a note cut with an ellipsis in reply and kept whole beside it, his ok 20 s later: unread, timed on the whole note",
+      "thread": {
+        "id": "th-0000000d000c",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d001c",
+            "at": "2026-12-01T09:00:20.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown lea\u2026",
+        "replyIs": "reply",
+        "replyEarlier": "The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer.",
+        "replyKey": "a3878357",
+        "reactedAt": "2026-12-01T09:00:20.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer.",
+          "seenNote": null
+        }
+      }
+    },
+    {
+      "name": "a note kept beside an older reply (stale replyKey), his ok 6 s later: the note inside reply is timed, unread on both shapes",
+      "thread": {
+        "id": "th-0000000d000d",
+        "title": "Tomato bed",
+        "titled": true,
+        "state": "answered",
+        "createdAt": "2026-12-01T08:50:00.000Z",
+        "updatedAt": "2026-12-01T09:00:00.000Z",
+        "by": "task:node-garden",
+        "reply_by": "task:node-garden",
+        "replyAt": "2026-12-01T09:00:00.000Z",
+        "messages": [
+          {
+            "id": "tm-0000000d001d",
+            "at": "2026-12-01T09:00:06.000Z",
+            "text": "ok",
+            "via": "chat"
+          }
+        ],
+        "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "replyIs": "reply",
+        "replyEarlier": "The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer.",
+        "replyKey": "3581112e",
+        "reactedAt": "2026-12-01T09:00:06.000Z"
+      },
+      "expected": {
+        "summaryUnread": true,
+        "readText": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+        "drawn": {
+          "reply": "The bed is ready.",
+          "replyEarlier": "The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
+          "seenNote": null
+        }
+      }
+    }
+  ]
+}

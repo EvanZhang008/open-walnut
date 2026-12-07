@@ -1935,6 +1935,14 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   `replyEarlier` beside `reply` by `replyKey` (the phone build of 2026-12) still shows it while the
   summary is unread. The stored text is unchanged: an agent's read and every read with the
   experiment off still carry the note in `reply`.
+  Additive, 2026-12-07: whether his reaction came after he could read the summary is timed on the
+  summary with that note, `reply` and then `replyEarlier`, exactly as on the stored text
+  (`src/core/org/thread-view.ts` summaryReadText), never on `reply` alone: a quick "ok" under a short
+  summary does not read a long result in its note. A thread may carry `seenNote`, the digest of the
+  `reply` sent when a merge wrote the note from words he had already read, or progress: then the
+  summary's own words alone are timed. A read that sends the note apart sends the mark rebased onto
+  the `reply` it sends, and leaves out a stale one. An older client ignores `seenNote` and times
+  what it has.
   Additive, 2026-12-03 (the same experiment): a thread may carry `titleTaken`, when a session's own
   title was taken (later titles from a session are not written; `PATCH` answers `title_kept` with
   why, beside the thread). A message may carry `readsNothing: true`: a follow-up of his that is no
