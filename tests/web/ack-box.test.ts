@@ -2,7 +2,8 @@
  * The look of a thread card on its way out (web/src/components/org/ack-box.ts, the user's pick no. 5
  * of 2026-12-05): a solid grey box with still diagonal stripes over the whole card, nothing of it
  * showing through, and one short label at its top left, "Acknowledged · <title>" for his Acknowledge
- * of a card ("Acknowledged" alone for one answer inside a card), none for any other leave.
+ * of a card ("Acknowledged" alone for one answer inside a card, "Followed up" for a box his words
+ * from its own field read: threads_box_input), none for any other leave.
  *
  *  - the label's words, pure, and what a close draws on linkedom (tests/web/leave-motion-dom.ts);
  *  - one source: the box and its label are drawn by ackBox alone, called from fade() alone, styled in
@@ -43,6 +44,12 @@ describe('the label of a leaving card', () => {
     expect(ackLabel(true, false, '')).toBe('Acknowledged')
     expect(ackLabel(true, false, null)).toBe('Acknowledged')
   })
+  // 2026-12-07: his words from a box's own field are no Acknowledge, wherever the box leaves.
+  it('a box his words from its own field read: "Followed up", never "Acknowledged"', () => {
+    expect(ackLabel(true, true, null, true)).toBe('Followed up')
+    // Only a box inside a card: a card his words took away carries no label at all (below).
+    expect(ackLabel(false, false, 'Carrot rows', true)).toBeNull()
+  })
   it('any other leave (a snooze, a drop, his words, one the task closed): no label', () => {
     expect(ackLabel(false, false, 'Carrot rows')).toBeNull()
     expect(ackLabel(false, true, null)).toBeNull()
@@ -82,8 +89,35 @@ describe('what a close draws', () => {
   })
   it('with the switch off nothing is written down', () => {
     const was = box.ackedCount()
-    for (let i = 0; i < 20; i++) box.noteAcked(`off-${i}`, 'x', false)
+    for (let i = 0; i < 20; i++) { box.noteAcked(`off-${i}`, 'x', false); box.noteFollowed(`off-${i}`, ['m0'], false) }
     expect(box.ackedCount()).toBe(was)
+  })
+  const boxClose = async (prefix: string, words: boolean) => {
+    const ul = list(2, prefix)
+    const card = ul.children[0] as HTMLElement
+    card.textContent = ''
+    const ol = document.createElement('ol')
+    for (let k = 0; k < 2; k++) { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread-entry'); li.setAttribute('data-entry', `e${k}`); li.setAttribute('data-ack-id', `m${k}`); li.textContent = `answer ${k}`; ol.appendChild(li) }
+    card.appendChild(ol)
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks(`${prefix}0`, ['m0'], true)
+    if (words) box.noteFollowed(`${prefix}0`, ['m0'], true)
+    ol.children[0]!.remove()
+    await flush()
+    const copy = ol.querySelector<HTMLElement>('[data-leaving]')
+    return { label: copy?.querySelector(`.${ACK_LABEL_CLASS}`)?.textContent ?? null, stop: () => run.stop() }
+  }
+  it('a box his words read leaves saying "Followed up"; one his Acknowledge read, "Acknowledged"', async () => {
+    const followed = await boxClose('words-', true)
+    expect(followed.label).toBe('Followed up')
+    followed.stop()
+    const acked = await boxClose('press-', false)
+    expect(acked.label).toBe('Acknowledged')
+    acked.stop()
+  })
+  it('his words are kept only as long as his own leave of the box is', () => {
+    box.noteFollowed('never-left', ['m0'], true)
+    expect(box.followedBox('never-left', 'm0'), 'no own leave of it: nothing kept').toBe(false)
   })
   it('his Acknowledge is kept only as long as his own leave is (no title left for a later leave)', () => {
     box.noteAcked('never-left', 'Old title', true)
@@ -108,7 +142,7 @@ describe('one look for a leaving card', () => {
     const callers = code.flatMap((p) => (fs.readFileSync(p, 'utf8').match(/\backBox\(/g) ?? []).map(() => rel(p)))
     expect(callers.filter((f) => f !== 'web/src/components/org/ack-box.ts')).toEqual(['web/src/components/org/leave-motion-run.ts'])
     const run = fs.readFileSync(path.join(SRC, 'components/org/leave-motion-run.ts'), 'utf8')
-    expect(run).toMatch(/export function fade\([\s\S]*?const layer = ackBox\(card\.ownerDocument, ackLabel\(his, !!g\.entry, title\)\);\s*card\.appendChild\(layer\);/)
+    expect(run).toMatch(/export function fade\([\s\S]*?const layer = ackBox\(card\.ownerDocument, ackLabel\(his, !!g\.entry, title, !!g\.entry && followedBox\(g\.entry\.threadId, g\.entry\.ackId\)\)\);\s*card\.appendChild\(layer\);/)
   })
 
   it('its look is in thread-close-motion.css alone: solid, still diagonal stripes, a one-line label', () => {

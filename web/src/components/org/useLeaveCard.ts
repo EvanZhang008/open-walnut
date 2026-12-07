@@ -17,7 +17,7 @@ import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { patchLeaves, type LeaveHow } from './thread-left';
 import { noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
-import { noteAcked } from './ack-box';
+import { noteAcked, noteFollowed } from './ack-box';
 import { FollowUpRefused } from './thread-follow-up-send';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
@@ -86,11 +86,11 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       if (!ok) return false;
       if (box.seen) {
         // The same motion his Acknowledge of this box makes (patch above): the card's close when it was its last box, else that box's.
-        // His words, not his Acknowledge: the grey box carries no title (ack-box.ts).
+        // His words, not his Acknowledge: the grey box carries no title, a box's says "Followed up" (ack-box.ts).
         const row = state.threads?.find((t) => t.id === threadId);
         const how = patchLeaves({ ack_answers: [box.seen] }, row, state.threads ?? undefined);
         if (how) { noteOwnLeave(threadId, motion); noteAcked(threadId, null, motion); }
-        else noteOwnEntryAcks(threadId, [box.seen.id], motion);
+        else { noteOwnEntryAcks(threadId, [box.seen.id], motion); noteFollowed(threadId, [box.seen.id], motion); }
       }
       state.heard(threadId, undefined, words, box);
       return true;

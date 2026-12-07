@@ -20,8 +20,8 @@ import { ICON_CHECK } from '@/components/common/Icons';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, OrgThreadsState } from './useOrgThreads';
 import { patchLeaves, type AckSeen } from './thread-left';
-import { ACK_WORD } from './ack-box';
-import { NO_STAYS, boxFollowed, boxGreyed, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, type AckStays } from './ack-stay';
+import { ACK_WORD, FOLLOWED_WORD } from './ack-box';
+import { NO_STAYS, boxFollowed, boxGreyed, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
@@ -121,8 +121,9 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     return ok;
   }, [given.update, given.threads]);
 
-  // His Follow up from one box's own field (threads_box_input): that box greys with "Followed up" as
-  // its Acknowledge would grey it (the card whole when it was its last box), one timer, one release.
+  // His Follow up from one box's own field (threads_box_input): that box greys with "Followed up", one
+  // timer, one release; never the card whole, also from its last box (ack-stay.ts stayFollowed): then
+  // the card keeps its place, his new question live in it.
   const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox): void => {
     const seen = box?.seen;
     const row = seen ? (drawStays(given.threads, latest.current) ?? []).find((t) => t.id === threadId) : undefined;
@@ -131,12 +132,11 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
       // The boxes greyed on it count as read there too, as for his Acknowledge (update above).
       const stay = latest.current.stays.get(threadId);
       const before = stay && !stay.whole ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
-      const whole = patchLeaves({ ack_answers: [...before, seen] }, now, given.threads ?? undefined) === 'ack';
+      const last = patchLeaves({ ack_answers: [...before, seen] }, now, given.threads ?? undefined) === 'ack';
       // Never onward to a button (focusOnward is his Acknowledge's): a second Enter would acknowledge a box he may not have read.
       focusAfterWords(threadId);
-      if (whole) boxSeen.current.delete(threadId);
-      else boxSeen.current.set(threadId, [...before, seen]);
-      setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row, Date.now()) : stayBoxes(h.m, row, [seen.id], Date.now(), true) }));
+      boxSeen.current.set(threadId, [...before, seen]);
+      setHeld((h) => ({ key: h.key, m: stayFollowed(h.m, row, seen.id, Date.now(), last) }));
     }
     given.heard(threadId, saved, words, box);
   }, [given.heard, given.threads]);
@@ -252,9 +252,6 @@ export function useBoxStay(threadId: string, ackId: string | undefined): { attrs
     on,
   };
 }
-
-/** A greyed box his Follow up from its own field read (threads_box_input). */
-export const FOLLOWED_WORD = 'Followed up';
 
 /** The card `threadId` is greyed whole (threads_ack_stays): its boxes' own fields take no input. */
 export function useCardGreyed(threadId: string): boolean {

@@ -12,7 +12,7 @@ import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { PLACED_ATTR, forgetDrift, takeFraction, unstayBox, writeScroll } from './leave-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
-import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf } from './ack-box';
+import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf, followedBox } from './ack-box';
 import { COPY_ROWS, COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
 
 export interface Ghost {
@@ -92,7 +92,7 @@ export function fade(g: Ghost, plan: ClosePlan): void {
     card.style.isolation = 'isolate';
     const title = g.entry ? null : ackedTitleOf(g.ids);
     const his = g.entry ? entryLeftByHimAt(g.entry.threadId, g.entry.ackId) !== null : title !== null;
-    const layer = ackBox(card.ownerDocument, ackLabel(his, !!g.entry, title));
+    const layer = ackBox(card.ownerDocument, ackLabel(his, !!g.entry, title, !!g.entry && followedBox(g.entry.threadId, g.entry.ackId)));
     card.appendChild(layer);
     g.fades.push(layer.animate(frames.grey, opts));
   }

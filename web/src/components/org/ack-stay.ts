@@ -22,6 +22,14 @@
  * greyed stay greyed in place (the card is drawn as the list holds it, every read made since his first
  * press on it undone in the picture: asAtPress). News on a greyed box's own question ends its grey.
  *
+ * His words from a box's own field (threads_box_input) are no Acknowledge of the card: the box greys
+ * with "Followed up" as above, also when it was the card's last unread box (stayFollowed). Then his
+ * words make it the node's turn and the server moves the card to another group; the picture keeps its
+ * place (its state as at his press, `kept`) until the one timer lets it go with the rest, his new
+ * question and the news on it drawn live meanwhile. It is his again (news) only once the list holds
+ * something new for him on it, never because the server has not filed his words yet (a send held
+ * while a host is away).
+ *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
 import { changedForHimAt, summaryAt, typedInBox } from '@open-walnut/thread-view';
@@ -36,9 +44,10 @@ export const ACK_STAY_MS = 180_000;
  * held as known). `whole`: the card is greyed; else only `boxes` (the ack ids of the boxes he
  * acknowledged on it) are. `boxes` is kept when the card greys whole, so a refused card press puts
  * back the boxes greyed before it. `followed`: the boxes among them read by his Follow up from the
- * box's own field (threads_box_input), not by its Acknowledge: they say "Followed up".
+ * box's own field (threads_box_input), not by its Acknowledge: they say "Followed up". `kept`: such
+ * words read its last unread box; the card keeps its place until the timer (drawStays).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string> }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true }
 
 /**
  * The greyed cards and boxes of one list, by thread id, and when they leave (Date.now() ms; null:
@@ -93,6 +102,18 @@ export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[]
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, ackIds), deadline) };
 }
 
+/**
+ * His Follow up from the box `ackId`'s own field (threads_box_input) read that box: it greys in the
+ * card with "Followed up" (stayBoxes), never the card whole, his words being no Acknowledge of it.
+ * `last`: it was the card's last unread box, so the card is the node's turn now: it keeps its place
+ * (`kept`) until the timer. Pure.
+ */
+export function stayFollowed(m: AckStays, row: OrgThread, ackId: string, now: number, last: boolean): AckStays {
+  const next = stayBoxes(m, row, [ackId], now, true);
+  const s = next.stays.get(row.id)!;
+  return !last || s.kept ? next : { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true }) };
+}
+
 /** The card stands greyed whole. Pure. */
 export const cardGreyed = (m: AckStays, id: string): boolean => !!m.stays.get(id)?.whole;
 
@@ -144,7 +165,10 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
   for (const [id, s] of m.stays) {
     const row = live.find((t) => t.id === id);
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
-    const news = !row || (s.whole && readBase(row) !== s.base) || (s.filed && listed.has(id)) || (s.done && !ackedNow(row));
+    // One kept in its place by his words is his again only with something new for him on it: listed
+    // before the server filed his words (a send held while a host is away) is no news.
+    const back = s.kept ? !!row && listed.has(id) && readBase(row) !== s.base : s.filed && listed.has(id);
+    const news = !row || (s.whole && readBase(row) !== s.base) || back || (s.done && !ackedNow(row));
     if (news) { edit().delete(id); continue; }
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => !boxNews(b, s.row, row)));
     if (!s.whole && !boxes.size) { edit().delete(id); continue; }
@@ -188,10 +212,24 @@ export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
   return out;
 }
 
-/** The rows the list draws: a card greyed whole as it stood at his click, one with greyed boxes as asAtPress; `rows` itself with none. Pure. */
+/**
+ * The rows the list draws: a card greyed whole as it stood at his click, one with greyed boxes as
+ * asAtPress, a kept one so too in the place it had (inPlace); `rows` itself with none. Pure.
+ */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  return rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : asAtPress(t, s.row); });
+  return rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+}
+
+/** What his words from a box change of where a card is drawn (threads-model.ts fileMessage: the node's turn, a snooze ended). */
+export const PLACE_FIELDS = ['state', 'snoozed'] as const satisfies readonly (keyof OrgThread)[];
+
+/** `drawn` in the group and list `was` (the row at his press) had: its place fields as they were then. Pure. */
+export function inPlace(drawn: OrgThread, was: OrgThread): OrgThread {
+  if (PLACE_FIELDS.every((k) => drawn[k] === was[k])) return drawn;
+  const out = { ...drawn } as Record<string, unknown>;
+  for (const k of PLACE_FIELDS) { if (was[k] === undefined) delete out[k]; else out[k] = was[k]; }
+  return out as unknown as OrgThread;
 }
 
 /** How many cards of `list` are greyed whole (a card with a greyed box is still one for him). Pure. */
@@ -202,8 +240,8 @@ export function stayedIn(list: readonly { id: string }[], m: AckStays): number {
   return n;
 }
 
-/** The cards that leave when the timer runs out (greyed whole), in the set's order. Pure. */
-export const releaseIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => s.whole).map(([id]) => id);
+/** The cards that leave their place when the timer runs out (greyed whole, or kept by his words), in the set's order. Pure. */
+export const releaseIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => s.whole || s.kept).map(([id]) => id);
 
 /** The boxes that leave then, of cards that stay: `[thread id, ack id]`. Pure. */
 export const releaseBoxes = (m: AckStays): Array<[string, string]> => [...m.stays].filter(([, s]) => !s.whole).flatMap(([id, s]) => [...s.boxes].map((b) => [id, b] as [string, string]));

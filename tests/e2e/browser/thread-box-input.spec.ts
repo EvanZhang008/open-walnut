@@ -20,7 +20,11 @@
  *  5. at 800 and in the dark the parts of a box's foot (its time, its field, its Acknowledge) never
  *     overlap, and Tab goes the field, then that box's Acknowledge;
  *  6. a card waiting on his decision drawn with threads_one_card off (no decision card of its own):
- *     no box field (the server keeps no box there), the card's one field.
+ *     no box field (the server keeps no box there), the card's one field;
+ *  7. his words from a card's LAST unread box (2026-12-07, found by the phone port): that box greys
+ *     "Followed up", the card is never greyed whole nor says "Acknowledged", his question is a new
+ *     live box within a second with the focus in its field, the card's top and group do not change;
+ *     at the one timer's end it goes to the group its state puts it in (the node's turn: Working).
  * Stills of each state into BOXINPUT_STILLS. Condition waits only.
  */
 import fs from 'node:fs'
@@ -39,7 +43,7 @@ const STILLS = process.env.BOXINPUT_STILLS ?? 'test-results/boxinput-stills'
 const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off', 'threads_card_boxes', 'threads_ack_stays']
 const ON = [...BASE_ON, 'threads_box_input']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true }
-const T = { a: 'th-00000000b101', b: 'th-00000000b102', c: 'th-00000000b103', d: 'th-00000000b104', e: 'th-00000000b105' }
+const T = { a: 'th-00000000b101', b: 'th-00000000b102', c: 'th-00000000b103', d: 'th-00000000b104', e: 'th-00000000b105', f: 'th-00000000b106' }
 const made: string[] = []
 const lead = { task: '', sid: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -77,6 +81,8 @@ test.beforeAll(async ({ request }) => {
     two(T.d, 'Brioche', 14, 4, 'How long does brioche prove?', 'And how hot for brioche?'),
     // A decision waiting on him, under two answered questions.
     { ...two(T.e, 'Which flour', 15, 5, 'Is the rye flour in?', 'And the spelt?'), state: 'needs', reply: 'Which flour do we order for the week?', replyAt: at(5), options: [{ id: 'o-rye', label: 'Rye', recommended: true }, { id: 'o-spelt', label: 'Spelt' }] },
+    // Its first answer read already: one unread box left, the last one.
+    (() => { const t = two(T.f, 'Baguette', 16, 6, 'How long does a baguette prove?', 'And how hot for a baguette?'); t.messages[0] = { ...t.messages[0]!, readAt: at(7) } as typeof t.messages[0]; return t })(),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -346,4 +352,89 @@ test('a card waiting on his decision, drawn with threads_one_card off: no box fi
   await expect(e.getByTestId('org-thread-box-follow')).toHaveCount(0)
   await expect(e.getByTestId('org-thread-follow')).toHaveCount(1)
   await still(e, '9-needs-one-card-off-1440-light')
+})
+
+/** The ends of the list's timers on the page: each greyed card, box and head carries its list's (data-ack-until). */
+async function untils(page: Page): Promise<number[]> {
+  return page.evaluate(() => [...new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-testid="threads-only-view"] [data-ack-until]')).map((e) => Number(e.dataset.ackUntil)))])
+}
+/** The list's timer runs out now: the page's clock moves to just past its end and the page hears visibilitychange, as after a sleep (thread-ack-stays.spec.ts endTimer). */
+async function endTimer(page: Page): Promise<void> {
+  await page.evaluate((ends) => {
+    const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
+    if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
+    w.__ackShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, await untils(page))
+}
+
+test('his words from the card\'s last unread box: that box "Followed up", never the card greyed whole; his question live at once with the focus; the card keeps its place, then goes where its state puts it', async ({ page, request }) => {
+  const view = await openThreadsOnly(page, request, 1440)
+  const f = cardIn(view, T.f)
+  await f.scrollIntoViewIfNeeded()
+  await expect(boxesOf(f)).toHaveCount(1)
+  const last = boxesOf(f).nth(0)
+  await expect(last.getByTestId('org-thread-entry-ack')).toBeVisible()
+  const group = await f.getAttribute('data-group')
+  expect(group, 'his to read').toBe('read')
+  const head = async () => Math.round((await f.getByTestId('org-thread-head').boundingBox())!.y * 10) / 10
+  await fieldOf(last).click()
+  await page.keyboard.type('Can it bake on a stone?')
+  const before = await topsAbove(view, f)
+  const top = await head()
+  // Page side, every frame from his Enter: when his question's box is drawn and when its field has the focus.
+  await page.evaluate((id) => {
+    const w = window as unknown as { __r5?: { sent?: number; box?: number; focus?: number } }
+    const r: { sent?: number; box?: number; focus?: number } = (w.__r5 = {})
+    document.addEventListener('keydown', (e) => { if (e.key === 'Enter') r.sent ??= performance.now() }, { capture: true, once: true })
+    const tick = () => {
+      const card = document.querySelector(`[data-testid="threads-only-view"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      const boxes = card ? Array.from(card.querySelectorAll('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')) : []
+      const a = document.activeElement
+      if (r.sent !== undefined && r.box === undefined && boxes.length >= 2) r.box = performance.now()
+      if (r.sent !== undefined && r.focus === undefined && !!a && !!boxes[1]?.contains(a) && a.matches('[data-testid="org-thread-box-follow-input"]')) r.focus = performance.now()
+      if (r.box === undefined || r.focus === undefined) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, T.f)
+  await page.keyboard.press('Enter')
+  // The box he typed in greys with "Followed up"; the card is not greyed whole and says no "Acknowledged".
+  await expect(last).toHaveAttribute('data-ack-stay-box', '')
+  await expect(last.getByTestId('thread-ack-stay-label')).toHaveText('Followed up')
+  await expect(f).not.toHaveAttribute('data-ack-stay', '')
+  await expect(f.getByTestId('thread-ack-stay-label')).toHaveCount(1)
+  // His question: a new live box at the card's bottom within a second, the focus in its own field.
+  await expect(boxesOf(f)).toHaveCount(2, { timeout: 1_000 })
+  const asked = boxesOf(f).nth(1)
+  await expect(asked.getByTestId('org-thread-bubble')).toHaveText('Can it bake on a stone?', { timeout: 1_000 })
+  await expect(fieldOf(asked)).toBeFocused({ timeout: 1_000 })
+  const took = await page.evaluate(() => { const r = (window as unknown as { __r5: { sent: number; box: number; focus: number } }).__r5; return { box: Math.round(r.box - r.sent), focus: Math.round(r.focus - r.sent) } })
+  console.log('boxlast from his Enter (ms)', JSON.stringify(took))
+  expect(took.box, 'his question\'s box drawn within a second').toBeLessThan(1_000)
+  expect(took.focus, 'the focus in its field within a second').toBeLessThan(1_000)
+  // Nothing above it moved, nor its own top; it stays in its group.
+  expect(await head(), 'the card\'s top').toBe(top)
+  const now = await topsAbove(view, f)
+  for (const [k, y] of Object.entries(before)) expect(now[k], `${k} stays where it was`).toBe(y)
+  await expect(f).toHaveAttribute('data-group', group!)
+  await still(f, 'r5-last-followed-1440-light')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await still(f, 'r5-last-followed-1440-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // The server filed it with that box and made it the node's turn.
+  await expect.poll(async () => (await stored(request, T.f)).messages.find((x) => x.text === 'Can it bake on a stone?')?.re, { timeout: 30_000 }).toBe('tm-00000000b16a2')
+  expect((await stored(request, T.f)).state).toBe('working')
+  await expect(f).toHaveAttribute('data-group', group!)
+  // The one timer runs out: the card goes to the group its state puts it in.
+  expect(await untils(page), 'one timer').toHaveLength(1)
+  await endTimer(page)
+  await expect(view.locator(`[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${T.f}"]:not([data-copy])`)).toHaveCount(0, { timeout: 10_000 })
+  const working = view.locator('[data-testid="org-thread-group"][data-group="working"]')
+  await expect(working).toHaveCount(1)
+  if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
+  const moved = working.locator(`[data-testid="org-thread"][data-thread-id="${T.f}"]:not([data-copy])`)
+  await expect(moved).toBeVisible({ timeout: 10_000 })
+  await expect(moved).not.toHaveAttribute('data-ack-stay', '')
+  await expect(moved.getByTestId('thread-ack-stay-label')).toHaveCount(0)
+  await still(moved, 'r5-last-released-1440-light')
 })

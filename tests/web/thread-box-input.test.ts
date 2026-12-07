@@ -4,7 +4,9 @@
  * that waits on no decision, never one behind Earlier), what a send from one names, where its words
  * wait (one draft per box; the card's one field's words move into its newest box once), how the card
  * is drawn the moment the send went (useOrgThreads.ts heardOn: the server's own rule), and the greyed
- * box's "Followed up" under the one stay timer (ack-stay.ts). Invented baking data.
+ * box's "Followed up" under the one stay timer (ack-stay.ts), also from the card's last unread box:
+ * never the card greyed whole, his new question live, the card in its place until the timer. Invented
+ * baking data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,10 +28,11 @@ vi.hoisted(() => {
 import { BOX_INPUT, BOX_KINDS, boxQuestionName, boxRefOf, cardBoxesOf, inputBoxes, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
 import { boxDraftKey, cardDraftKey, carryCardDraft } from '../../web/src/components/org/thread-box-draft'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
-import { NO_STAYS, boxFollowed, boxGreyed, cardGreyed, settleStays, stayAcked, stayBoxes } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxFollowed, boxGreyed, cardGreyed, drawStays, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { markDraftSent, readDraft, writeDraft } from '../../web/src/utils/drafts'
 import { setReadsNothingRead } from '../../src/core/org/reads-nothing'
 import { cardView, exchangesOf, listedForHim } from '../../src/core/org/thread-view'
+import { groupThreads } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const T0 = Date.parse('2026-12-07T09:00:00.000Z')
@@ -141,13 +144,85 @@ describe('a box his Follow up read greys with "Followed up", under the one timer
     expect(boxFollowed(m, BREAD.id, 'tm-aaaaaaaaaaa2')).toBe(false)
     expect(boxFollowed(m, BREAD.id, 'tm-aaaaaaaaaaa1')).toBe(true)
   })
-  it('a card greyed whole by its last box\'s Follow up stays greyed when his own words arrive: they are no news to him', () => {
+  it('the Acknowledge button on the last box still greys the card whole (today\'s rule)', () => {
     const m = stayAcked(NO_STAYS, BREAD, T0)
-    const live = heardOn(BREAD, undefined, 'And the lid?', iso(1), { re: 'tm-aaaaaaaaaaa1', seen: { id: 'tm-aaaaaaaaaaa1', at: iso(-10) } })
-    const filed = { ...live, messages: live.messages.map((x) => (x.id.startsWith('local-') ? { ...x, id: 'tm-aaaaaaaaaaa3', at: iso(1.1) } : x)) } as OrgThread
-    expect(cardGreyed(settleStays(m, [filed], new Set([BREAD.id])), BREAD.id)).toBe(true)
-    // The node's answer to it is news: the grey ends.
-    const told = { ...filed, messages: filed.messages.map((x) => (x.id === 'tm-aaaaaaaaaaa3' ? { ...x, answer: { text: 'Yes, a loaf tin works.', at: iso(3) } } : x)) } as OrgThread
-    expect(cardGreyed(settleStays(m, [told], new Set([BREAD.id])), BREAD.id)).toBe(false)
+    expect(cardGreyed(m, BREAD.id)).toBe(true)
+    expect(boxFollowed(m, BREAD.id, 'tm-aaaaaaaaaaa1')).toBe(false)
+  })
+})
+
+// 2026-12-07, found by the phone port: a Follow up from a card's LAST unread box greyed the whole card
+// "Acknowledged" and froze it for the stay; his question and the focus did not show.
+describe('his words from the card\'s last unread box', () => {
+  // Box 1 read by its Acknowledge earlier; box 2, the last unread one, is where he types.
+  const ONE: OrgThread = { ...BREAD, messages: BREAD.messages.map((x, i) => (i === 0 ? { ...x, readAt: iso(-1) } : x)) } as OrgThread
+  const ROLLS: OrgThread = { ...BREAD, id: 'th-rolls000001', title: 'Rolls' } as OrgThread
+  const LAST = { re: 'tm-aaaaaaaaaaa2', seen: { id: 'tm-aaaaaaaaaaa2', at: iso(-5) } }
+  const NOW = T0 + 60_000
+  const placeOf = (rows: OrgThread[]) => Object.entries(groupThreads(rows, NOW)).find(([, ts]) => ts.some((t) => t.id === BREAD.id))?.[0]
+  // As the page draws it the moment the send went (heardOn), then as the server filed it.
+  const sent = heardOn(ONE, undefined, 'And with steam?', iso(1), LAST)
+  const filed = { ...sent, messages: sent.messages.map((x) => (x.id.startsWith('local-') ? { ...x, id: 'tm-aaaaaaaaaaa3', at: iso(1.1), inBox: true, notLive: true } : x)) } as OrgThread
+  const kept = (): AckStays => stayFollowed(NO_STAYS, ONE, 'tm-aaaaaaaaaaa2', T0, true)
+  const drawnOf = (m: AckStays, live: OrgThread) => drawStays([live], m)![0]!
+  const settled = (live: OrgThread) => settleStays(kept(), [live], new Set(listedForHim([live], NOW).map((t) => t.id)))
+
+  it('the server makes it the node\'s turn: the card would move to another group at once', () => {
+    expect(sent.state).toBe('working')
+    expect(placeOf([ONE])).toBe('read')
+    expect(placeOf([filed])).not.toBe('read')
+  })
+  it('never greys the card whole: the box he typed in greys "Followed up", as on a card with other unread boxes', () => {
+    const m = kept()
+    expect(cardGreyed(m, BREAD.id)).toBe(false)
+    expect(boxGreyed(m, BREAD.id, 'tm-aaaaaaaaaaa2')).toBe(true)
+    expect(boxFollowed(m, BREAD.id, 'tm-aaaaaaaaaaa2')).toBe(true)
+    // The same press on a card with another unread box: the same grey, the card not held in place.
+    const other = stayFollowed(NO_STAYS, BREAD, 'tm-aaaaaaaaaaa2', T0, false)
+    expect(boxFollowed(other, BREAD.id, 'tm-aaaaaaaaaaa2')).toBe(true)
+    expect(other.stays.get(BREAD.id)!.kept).toBeUndefined()
+  })
+  it('his new question is drawn at once as the card\'s last box, live, and the card keeps its group', () => {
+    for (const live of [sent, filed]) {
+      const m = settled(live)
+      expect(m.stays.get(BREAD.id)?.kept, 'still kept').toBe(true)
+      const t = drawnOf(m, live)
+      expect(boxesOf(t).open.map((x) => [x.kind, x.messages[0]?.text])).toEqual([['answer', 'And how hot should the oven be?'], ['waiting', 'And with steam?']])
+      expect(t.state).toBe('answered')
+      expect(placeOf([t])).toBe('read')
+      expect(listedForHim([t], NOW).map((x) => x.id)).toEqual([BREAD.id])
+    }
+  })
+  it('a send held while a host is away (the server has not filed it yet): the card stays as it is, no news', () => {
+    // Drawn as sent first (out of his view: the node's turn), then the server's read without his words.
+    const first = settled(sent)
+    expect(first.stays.get(BREAD.id)?.filed).toBe(true)
+    const m = settleStays(first, [ONE], new Set(listedForHim([ONE], NOW).map((t) => t.id)))
+    expect(m.stays.get(BREAD.id)?.kept).toBe(true)
+    expect(boxFollowed(m, BREAD.id, 'tm-aaaaaaaaaaa2')).toBe(true)
+  })
+  it('holding words on his new question show live in its box; the card keeps its group', () => {
+    const holding = { ...filed, messages: filed.messages.map((x) => (x.id === 'tm-aaaaaaaaaaa3' ? { ...x, answer: { text: 'Checking the oven manual.', at: iso(2), interim: true } } : x)) } as OrgThread
+    const m = settled(holding)
+    expect(m.stays.get(BREAD.id)?.kept).toBe(true)
+    const t = drawnOf(m, holding)
+    expect(t.messages.at(-1)!.answer?.text).toBe('Checking the oven manual.')
+    expect(placeOf([t])).toBe('read')
+  })
+  it('the node\'s answer to it makes the card his to read again: the stay ends, the card drawn as the list holds it', () => {
+    const told = { ...filed, state: 'answered', messages: filed.messages.map((x) => (x.id === 'tm-aaaaaaaaaaa3' ? { ...x, answer: { text: 'Yes, a tray of water on the bottom shelf.', at: iso(3) } } : x)) } as OrgThread
+    const m = settled(told)
+    expect(m).toBe(NO_STAYS)
+    expect(drawnOf(m, told)).toBe(told)
+  })
+  it('at the one timer\'s end it leaves its place with the rest, then is drawn where its state puts it', () => {
+    const m = stayAcked(kept(), ROLLS, T0 + 1_000)
+    expect(m.deadline).toBe(T0 + 1_000 + 180_000)
+    expect(releaseIds(m)).toEqual([BREAD.id, ROLLS.id])
+    expect(releaseBoxes(m)).toEqual([[BREAD.id, 'tm-aaaaaaaaaaa2']])
+    expect(placeOf([drawnOf(NO_STAYS, filed)])).toBe(placeOf([filed]))
+  })
+  it('a later Acknowledge of the card (its button) greys it whole as before', () => {
+    expect(cardGreyed(stayAcked(kept(), drawnOf(kept(), filed), T0 + 1_000), BREAD.id)).toBe(true)
   })
 })

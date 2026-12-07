@@ -6,8 +6,9 @@
  * together, news takes one card out without moving the others' timer, a refused write brings the card
  * back (and the timer's end its press replaced), unmounting or another node drops every greyed card,
  * a hidden tab or a sleep past the end lets them go at once with no motion when the page is shown,
- * two lists on one page keep a timer each, and with the switch off the list's own state is passed on
- * untouched. Invented garden data.
+ * two lists on one page keep a timer each, his words from a box's own field grey that box and never
+ * the card whole (from its last box the card keeps its place until the timer), and with the switch
+ * off the list's own state is passed on untouched. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -39,13 +40,14 @@ let host: HTMLElement
 let out: { state: State } | null = null
 let ok = true
 const update = vi.fn(async () => ok)
+const heard = vi.fn()
 
 function Harness({ given, node }: { given: State; node: string }) {
   const list = useAckStay(given, node)
   out = list
   return list.provide(createElement('div', null)) as never
 }
-const stateOf = (threads: Thread[]): State => ({ threads, error: null, update, split: async () => true, heard: () => {} }) as unknown as State
+const stateOf = (threads: Thread[]): State => ({ threads, error: null, update, split: async () => true, heard }) as unknown as State
 async function draw(threads: Thread[], node = 'node-garden'): Promise<State> {
   const given = stateOf(threads)
   await act(async () => { root!.render(createElement(Harness, { given, node })) })
@@ -72,6 +74,7 @@ beforeEach(() => {
   flagOn = true
   ok = true
   update.mockClear()
+  heard.mockClear()
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -317,6 +320,65 @@ describe('a box he acknowledges while its card stays', () => {
     await act(async () => { await out!.state.update(PLOT.id, BOX1, undefined, { quiet: true }) })
     await draw([read1])
     expect(drawn(PLOT.id)).toBe(read1)
+  })
+})
+
+// 2026-12-07 (found by the phone port): his words from the card's last unread box greyed the card
+// whole "Acknowledged" and froze it, his new question nowhere on it.
+describe('his words from a box\'s own field (threads_box_input)', () => {
+  const PLOT = { ...row('th-plot00000001', 'herb plot'), messages: [
+    { id: 'tm-plot0000001', at: iso(-20), text: 'Is the basil up?', via: 'chat', answer: { text: 'It is up.', at: iso(-8) } },
+    { id: 'tm-plot0000002', at: iso(-12), text: 'And the thyme?', via: 'chat', answer: { text: 'Not yet.', at: iso(-4) } },
+  ] } as unknown as Thread
+  const read1 = { ...PLOT, messages: PLOT.messages.map((m, i) => (i === 0 ? { ...m, readAt: iso(0) } : m)) } as Thread
+  const BOX2 = { re: 'tm-plot0000002', seen: { id: 'tm-plot0000002', at: iso(-4) } }
+  // As the server files his words from box 2: that box read, his question last, the node's turn.
+  const filed = { ...read1, state: 'working', updatedAt: iso(1), messages: [...read1.messages.map((m, i) => (i === 1 ? { ...m, readAt: iso(1) } : m)), { id: 'tm-plot0000003', at: iso(1), text: 'Is the mint up too?', via: 'follow-up', re: 'tm-plot0000002', inBox: true, notLive: true, readsNothing: true }] } as unknown as Thread
+  const greyed = () => (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
+  const words = async () => { await act(async () => { out!.state.heard(PLOT.id, undefined, 'Is the mint up too?', BOX2) }) }
+
+  it('from the last unread box: never greyed whole; its box greys "Followed up", the card in its place drawn live, and the timer lets it go', async () => {
+    await draw([read1])
+    await words()
+    expect(heard).toHaveBeenCalledWith(PLOT.id, undefined, 'Is the mint up too?', BOX2)
+    const s = greyed().stays.get(PLOT.id)!
+    expect(s.whole, 'never the card greyed whole').toBe(false)
+    expect(s.kept, 'kept in its place').toBe(true)
+    expect([...s.followed!]).toEqual(['tm-plot0000002'])
+    await draw([filed])
+    // His question drawn at once; the card's place (its state) and its greyed box as at his press.
+    expect(drawn(PLOT.id).messages.at(-1)!.text).toBe('Is the mint up too?')
+    expect(drawn(PLOT.id).state).toBe('answered')
+    expect(drawn(PLOT.id).messages[1]!.readAt).toBeUndefined()
+    await advance(ACK_STAY_MS - 1)
+    expect(drawn(PLOT.id).state).toBe('answered')
+    await advance(1)
+    expect(drawn(PLOT.id)).toBe(filed)
+    expect(releasedAt([PLOT.id]), 'the close motion is told the card leaves its place').not.toBeNull()
+    expect(releasedBoxAt(PLOT.id, 'tm-plot0000002')).not.toBeNull()
+  })
+  it('from the last box with the other greyed by its Acknowledge a moment before: that one stays "Acknowledged", this one "Followed up", the card not greyed whole', async () => {
+    await draw([PLOT])
+    await act(async () => { await out!.state.update(PLOT.id, { ack_answers: [{ id: 'tm-plot0000001', at: iso(-8) }] }, 'card-1') })
+    await words()
+    const s = greyed().stays.get(PLOT.id)!
+    expect(s.whole).toBe(false)
+    expect(s.kept).toBe(true)
+    expect([...s.boxes].sort()).toEqual(['tm-plot0000001', 'tm-plot0000002'])
+    expect([...s.followed!]).toEqual(['tm-plot0000002'])
+  })
+  it('from a box with another still unread: that box greys, the card is not held in its place', async () => {
+    await draw([PLOT])
+    await act(async () => { out!.state.heard(PLOT.id, undefined, 'And the sage?', { re: 'tm-plot0000001', seen: { id: 'tm-plot0000001', at: iso(-8) } }) })
+    const s = greyed().stays.get(PLOT.id)!
+    expect(s.whole).toBe(false)
+    expect(s.kept).toBeUndefined()
+  })
+  it('words with no box, or from a box that drew no Acknowledge (his words join its waiting question): nothing stays', async () => {
+    await draw([PLOT])
+    await act(async () => { out!.state.heard(PLOT.id, undefined, 'Thanks') })
+    await act(async () => { out!.state.heard(PLOT.id, undefined, 'And the dill?', { re: 'tm-plot0000002', seen: null }) })
+    expect(greyed().stays.size).toBe(0)
   })
 })
 
