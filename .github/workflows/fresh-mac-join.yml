@@ -59,7 +59,8 @@ permissions:
 
 concurrency:
   group: fresh-mac-join-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer run waits its turn; none is cancelled (tests/scripts/workflows-never-cancel-guard.test.ts).
+  cancel-in-progress: false
 
 env:
   ONNXRUNTIME_NODE_INSTALL: skip
