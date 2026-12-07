@@ -119,17 +119,24 @@ describe('the lines no chat draws reach only the raw read', () => {
       ['assistant', 'ASIDE_REWRITE', ['engine:lines', 'walnut:note', 'engine:system:stop_hook_summary:after', 'engine:system:turn_duration:after']],
     ])
     const asides = body.messages[1]!.asides!
-    expect(asides[0]).toEqual({ who: 'engine', kind: 'lines', text: 'attachment:output_style, api-request-blob', count: 2 })
+    // The count carries what each line holds: its own fields, and of a request's copy its size only.
+    expect(asides[0]).toEqual({
+      who: 'engine', kind: 'lines', text: 'attachment:output_style, api-request-blob', count: 2,
+      lines: [
+        { name: 'attachment:output_style', text: JSON.stringify({ attachment: { type: 'output_style', content: ATTACHED } }) },
+        { name: 'api-request-blob', text: '', size: JSON.stringify({ type: 'api-request-blob', message: { role: 'user', content: 'a copy of the request' } }).length },
+      ],
+    })
+    expect(JSON.stringify(asides[0])).not.toContain('a copy of the request')
     expect(asides[1]!.text).toBe(NOTE)
     expect(asides[2]!.text).toContain('ASIDE_HOOK check-reply')
     expect(asides[3]!.text).toContain('"durationMs":136000')
-    // The engine's state lines are named and counted, their content never kept.
-    expect(JSON.stringify(body)).not.toContain(ATTACHED)
-    // Every other read still holds none, by key or by word.
+    // Every other read still holds none, by key or by word: what a state line holds reaches the raw read only.
     for (const read of READS) {
       const other = await get(read)
       expect(asideKeys(other), read).toEqual([])
       expect(JSON.stringify(other), read).not.toContain('ASIDE_NOTE')
+      expect(JSON.stringify(other), read).not.toContain(ATTACHED)
     }
   })
 })
