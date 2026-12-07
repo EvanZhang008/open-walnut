@@ -6635,6 +6635,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           log.web.warn('git pull failed after session result', { error: String(err) })
         }
       }
+      step('git-pull')
 
       const { sessionId, taskId, result: rawResult, isError, totalCost, costDelta, duration, turnGen, usage: turnUsage, model: turnModel, speed: turnSpeed, processDied } = eventData<'session:result'>(event)
       // The reply as a person reads it: Walnut's own lines (a status report, an old version tag) left out.
@@ -6696,7 +6697,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         } catch {}
       }
 
-      step('git-pull+usage')
+      step('usage')
       if (eventData<'session:result'>(event).interrupted) {
         // A Stop of a turn that was only a compaction was no work to stop: the task reads as it did
         // before it (a person's own; Walnut's idle one is quiet and moves nothing).

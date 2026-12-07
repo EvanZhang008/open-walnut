@@ -49,6 +49,7 @@ import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, cred
 import { isSignInAsk, loginCommandWords } from '../sign-in-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
 import { normalizeAskRead, type AskReadMark } from '../org/ask-read-mark.js';
+import { copyCallerCounter } from '../observability/memory-ledger.js';
 import {
   LETTER_INLINE_BODY_MAX_BYTES,
   letterFieldMaxBytes,
@@ -123,7 +124,16 @@ async function readIndexRaw(file: string, opts: { readErrors?: 'fallback' | 'thr
   return await readJsonFileKept<unknown>(file, null, opts);
 }
 
+/**
+ * Who reads the whole index rebuilt (normalizeStore makes every letter afresh, 806 of them on the
+ * Mac 2026-12-07): `inboxReadsBy` on the memory sample line. The burst profiles of 2026-12-07 held
+ * this rebuild in a tenth of their samples, its callers lost across an await.
+ */
+const noteInboxRead = copyCallerCounter('inboxReads', 4, 3);
+
 async function readStore(dir = INBOX_DIR): Promise<LetterStoreFile> {
+  // Before the await: the frames above are the readers that asked.
+  noteInboxRead();
   try {
     return withOrigins(normalizeStore(await readIndexRaw(dir === INBOX_DIR ? INDEX_FILE : path.join(dir, 'index.json'))));
   } catch (err) {
@@ -188,6 +198,7 @@ export function onLetterStoreWritten(cb: () => void): () => void {
  * and the copy round then skips the inbox instead of removing the host's letters.
  */
 export async function readLetterIndexForReplica(opts: { readErrors?: 'fallback' | 'throw' } = {}): Promise<LetterRecord[]> {
+  noteInboxRead();
   return withOrigins(normalizeStore(await readIndexRaw(INDEX_FILE, opts))).letters;
 }
 
