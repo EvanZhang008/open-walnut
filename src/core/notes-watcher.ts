@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MEMORY_DIR } from '../constants.js';
 import { notesRoot } from './notes/note-paths.js';
+import { watchTree, type TreeWatch } from './tree-watch.js';
 import {
   resetNotesIndexer,
   scheduleNotesIndexUpdate,
@@ -56,29 +57,21 @@ function scheduleTreeShapeCheck(filename: string): void {
   treeChangedTimer.unref?.();
 }
 
-/**
- * On Linux, Node runs a recursive fs.watch in JS: when a folder appears it reads
- * it, and a folder gone by then (a note's `.lock` dir, a sync moving a folder)
- * comes back as an 'error' event. An 'error' nobody listens for is an uncaught
- * exception, and it took the whole server down (CI, 2026-10-02: `scandir
- * '.../Nested List.md.lock'`). The watcher keeps running after it, so a
- * vanished path is only logged.
- */
-export function hearWatchErrors(watcher: fs.FSWatcher, root: string): fs.FSWatcher {
-  watcher.on('error', (err: NodeJS.ErrnoException) => {
+/** Logs a watcher's 'error' event: a vanished path at debug, anything else as a warning (tree-watch.ts). */
+function watchErrorLogger(root: string): (err: NodeJS.ErrnoException) => void {
+  return (err) => {
     const meta = { root, code: err.code, error: err.message };
     if (err.code === 'ENOENT') log.memory.debug('notes-watcher: a watched path vanished', meta);
     else log.memory.warn('notes-watcher: watch error', meta);
-  });
-  return watcher;
+  };
 }
 
-export function startNotesWatcher(opts?: { semantic?: boolean }): { stop: () => void } {
+export function startNotesWatcher(opts?: { semantic?: boolean }): { stop: (opts?: { leaveToExit?: boolean }) => void } {
   // semantic:false = structural-only mode (cloud replica / WALNUT_DISABLE_SEARCH):
   // the vault leg must still run there (see R14 above), but nothing feeds
   // the search index.
   const semantic = opts?.semantic !== false;
-  const watchers: fs.FSWatcher[] = [];
+  const watchers: TreeWatch[] = [];
   resetNotesIndexer();
 
   // Per-path coalescing for memory files: fs.watch fires several events per
@@ -105,11 +98,11 @@ export function startNotesWatcher(opts?: { semantic?: boolean }): { stop: () => 
 
   try {
     if (semantic && fs.existsSync(MEMORY_DIR)) {
-      watchers.push(hearWatchErrors(fs.watch(MEMORY_DIR, { recursive: true }, (_event, filename) => {
+      watchers.push(watchTree(MEMORY_DIR, (_event, filename) => {
         if (filename && filename.endsWith('.md')) {
           scheduleMemoryUpsert(path.join(MEMORY_DIR, filename));
         }
-      }), MEMORY_DIR));
+      }, watchErrorLogger(MEMORY_DIR)));
     }
     // The vault root as it is when the watch starts (it can move at boot, never after).
     const notesDir = notesRoot();
@@ -117,7 +110,7 @@ export function startNotesWatcher(opts?: { semantic?: boolean }): { stop: () => 
       // ONE inotify registration → the structural sidecar reconciler, which
       // ALSO drives the search index per changed file. The reconciler has its
       // own per-path coalescing queue + debounce, so we hand it the changed path.
-      watchers.push(hearWatchErrors(fs.watch(notesDir, { recursive: true }, (_eventType, filename) => {
+      watchers.push(watchTree(notesDir, (_eventType, filename) => {
         if (!filename) return;
         // Every event may be a shape change (macOS reports a plain write as
         // 'rename'); the tree decides from the disk, once per burst. Reads in
@@ -132,19 +125,20 @@ export function startNotesWatcher(opts?: { semantic?: boolean }): { stop: () => 
             .then(({ scheduleAttachmentExtract }) => { void scheduleAttachmentExtract(filename); })
             .catch(() => {});
         }
-      }), notesDir));
+      }, watchErrorLogger(notesDir)));
     }
   } catch { /* graceful */ }
 
   return {
-    stop() {
+    // leaveToExit: the process exits after this stop, which drops the watchers itself (tree-watch.ts).
+    stop(stopOpts: { leaveToExit?: boolean } = {}) {
       if (memoryTimer) { clearTimeout(memoryTimer); memoryTimer = null; }
       if (treeChangedTimer) { clearTimeout(treeChangedTimer); treeChangedTimer = null; }
       pendingMemory.clear();
       // Stop the notes reconciler's debounce timer so no reconcile fires after
       // the watcher is torn down (ephemeral-server isolation / clean shutdown).
       stopNotesIndexer();
-      for (const w of watchers) { try { w.close(); } catch {} }
+      for (const w of watchers) { try { w.close(stopOpts); } catch {} }
       watchers.length = 0;
     },
   };

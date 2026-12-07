@@ -754,7 +754,7 @@ let replaySweeperHandle: { stop: () => void } | null = null
 let externalSessionImporter:
   import('../core/sessions/external-session-import.js').ExternalSessionImporterHandle | null = null
 let terminalReaperHandle: { stop: () => void } | null = null
-let notesWatcherHandle: { stop: () => void } | null = null
+let notesWatcherHandle: { stop: (opts?: { leaveToExit?: boolean }) => void } | null = null
 let cancelNotesWarmup: (() => void) | null = null
 let searchV2WiringHandle: { stop(): Promise<void> } | null = null
 /** The git auto-commit loop; `ready`: the data repo was checked (ensureRepo, after the recovery) and is there. */
@@ -8365,9 +8365,10 @@ function startRestartNotice(reason: string | undefined): void {
 }
 
 /**
- * Gracefully shut down the server.
+ * Gracefully shut down the server. `endsProcess`: the caller exits the process once this stop is
+ * done, so a close only the exit would pay anyway is left to it (core/tree-watch.ts).
  */
-export async function stopServer(opts: { dropConnections?: boolean; reason?: string; bailMs?: number } = {}): Promise<void> {
+export async function stopServer(opts: { dropConnections?: boolean; reason?: string; bailMs?: number; endsProcess?: boolean } = {}): Promise<void> {
   // At the entry, before any await: no boot owns the lane any more, and it stops now.
   localDaemonLaneOwner++
   localDaemonLane?.stop()
@@ -8768,7 +8769,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   }
   bus.unsubscribe('task-ledger')
   if (notesWatcherHandle) {
-    notesWatcherHandle.stop()
+    // A stop that ends the process leaves the recursive watchers' close to the exit: on macOS it held the loop 5.7 s.
+    notesWatcherHandle.stop({ leaveToExit: opts.endsProcess === true })
     notesWatcherHandle = null
   }
   if (cancelNotesWarmup) {

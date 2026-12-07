@@ -456,7 +456,7 @@ export async function runEphemeralChild(): Promise<void> {
         .then(() => retireTestServerTerminalRoots(testServerTerminalHosts()).catch(() => {}))
       await Promise.race([retire, new Promise((r) => setTimeout(r, 6_000))])
     } catch { /* best-effort */ }
-    try { await stopServer() } catch { /* best-effort */ }
+    try { await stopServer({ endsProcess: true }) } catch { /* best-effort */ }
     // Stop our own daemon before deleting its dir, or it keeps writing there.
     // Bounded: stopIfIsolated polls the pid; the parent-pid watchdog covers the rest.
     try {

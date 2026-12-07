@@ -232,7 +232,7 @@ export async function runWeb(options: {
     switchStop = forSwitch ?? null
     armBail(SHUTDOWN_BAIL_MS + (forSwitch ? forSwitch.windowMs : 0))
     try {
-      await stopServer({ reason: forSwitch ? 'leader-switch' : typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS })
+      await stopServer({ reason: forSwitch ? 'leader-switch' : typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true })
     } catch {
       // A failed teardown must still terminate — never leave an immune process.
     } finally {
@@ -366,7 +366,7 @@ async function runHostReplica(options: { port?: string; dev?: boolean }): Promis
       try { fs.appendFileSync(path.join(LOG_DIR, 'exit.log'), `[${new Date().toISOString()}] SERVER EXIT: shutdown bail after ${SHUTDOWN_BAIL_MS}ms pid=${process.pid}${shutdownStepSuffix()}\n`) } catch { /* best-effort */ }
       process.exit(1)
     }, SHUTDOWN_BAIL_MS)
-    try { await stopServer({ reason: typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS }) } catch { /* a failed teardown must still terminate */ } finally { clearTimeout(bail) }
+    try { await stopServer({ reason: typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true }) } catch { /* a failed teardown must still terminate */ } finally { clearTimeout(bail) }
     process.exit(0)
   }
   process.on('SIGINT', shutdown)

@@ -50,7 +50,7 @@ export async function runTrialChild(opts: { bailMs: number }): Promise<void> {
     stopping = true
     const bail = setTimeout(() => process.exit(1), opts.bailMs)
     try {
-      await stopServer({ reason: why, bailMs: opts.bailMs })
+      await stopServer({ reason: why, bailMs: opts.bailMs, endsProcess: true })
     } catch {
       // A failed teardown still ends the process.
     } finally {

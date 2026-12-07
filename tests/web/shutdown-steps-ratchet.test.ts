@@ -120,7 +120,7 @@ describe('stopServer waits only through bounded steps', () => {
     // a change of either line fails here until the amount stopServer adds is checked against it.
     const web = stripComments(fs.readFileSync(path.join(root, 'src/commands/web.ts'), 'utf-8'))
     expect(web).toMatch(/armBail\(SHUTDOWN_BAIL_MS \+ \(forSwitch \? forSwitch\.windowMs : 0\)\)/)
-    expect(web).toMatch(/stopServer\(\{ reason: forSwitch \? 'leader-switch'[^}]*bailMs: SHUTDOWN_BAIL_MS \}\)/)
+    expect(web).toMatch(/stopServer\(\{ reason: forSwitch \? 'leader-switch'[^}]*bailMs: SHUTDOWN_BAIL_MS[^}]*\}\)/)
   })
 
   it('the scan finds a new unbounded wait (the 2026-11-12 importer stop, as it was)', () => {

@@ -134,7 +134,8 @@ export async function runDemoServer(): Promise<void> {
       // While the server still holds its daemon links: the Demo's own daemons on remote hosts go first.
       const remote = await import('./demo-remote-stop.js')
       await remote.stopDemoRemoteHosts(await remote.defaultDemoRemoteStopDeps())
-      await stopServer({ dropConnections: true, reason: 'demo_stop' })
+      // A stop that succeeds ends this process (its /stop and its signals exit after it).
+      await stopServer({ dropConnections: true, reason: 'demo_stop', endsProcess: true })
       // The server kept its SSH masters for a next process; this data dir has none (demo-ssh-masters.ts).
       await (await import('./demo-ssh-masters.js')).endDemoSshMasters()
       await stopDemoProcesses(paths)

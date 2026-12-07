@@ -29,7 +29,7 @@ describe('shutdownStep', () => {
     await step
     expect(done).toBe(true)
     expect(shutdownStepNow()).toBeNull()
-    expect(shutdownStepSuffix()).toBe(' after="hangs" (0ms)')
+    expect(shutdownStepSuffix()).toBe(' after="hangs" (0ms) slowest="hangs" (800ms)')
   })
 
   it('a step with no budget of its own gets the default', async () => {
@@ -103,6 +103,20 @@ describe('the time between steps and the HTTP close', () => {
     await shutdownStep('search index', () => {})
     await vi.advanceTimersByTimeAsync(875)
     expect(shutdownStepSuffix()).toBe(' after="search index" (875ms)')
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    expect(shutdownStepSuffix()).toBe('')
+  })
+
+  // 2026-12-07: the loop sat 5.7 s in the notes watcher's close between two steps; the bail, held
+  // with it, landed 5 ms into the next step and its line named only that step.
+  it('a bail names the slowest stretch so far when it is not where the bail landed', async () => {
+    vi.useFakeTimers()
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    await shutdownStep('search index', () => {})
+    vi.setSystemTime(Date.now() + 2_000) // the synchronous stops after it held the loop (inside the steps' budget)
+    void shutdownStep('change watch', () => new Promise(() => {}), { budgetMs: 1_000 })
+    await vi.advanceTimersByTimeAsync(5)
+    expect(shutdownStepSuffix()).toBe(' step="change watch" (5ms) slowest="after search index" (2000ms)')
     beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
     expect(shutdownStepSuffix()).toBe('')
   })

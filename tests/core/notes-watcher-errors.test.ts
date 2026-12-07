@@ -26,7 +26,7 @@ vi.mock('../../src/core/search/wiring.js', () => ({
 }));
 
 import { MEMORY_DIR, NOTES_DIR, WALNUT_HOME } from '../../src/constants.js';
-import { hearWatchErrors, startNotesWatcher } from '../../src/core/notes-watcher.js';
+import { startNotesWatcher } from '../../src/core/notes-watcher.js';
 
 const ROOT = path.resolve(__dirname, '../..');
 const enoent = () => Object.assign(new Error("ENOENT: no such file or directory, scandir 'Nested List.md.lock'"), { code: 'ENOENT' });
@@ -60,12 +60,6 @@ describe('notes watcher errors', () => {
       expect(() => w.emit('error', enoent())).not.toThrow();
       expect(() => w.emit('error', Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' }))).not.toThrow();
     }
-  });
-
-  it('hearWatchErrors returns the same watcher with a listener on it', () => {
-    const w = new EventEmitter() as unknown as fs.FSWatcher;
-    expect(hearWatchErrors(w, NOTES_DIR)).toBe(w);
-    expect(w.listenerCount('error')).toBe(1);
   });
 
   it('a folder gone between its stat and its read does not kill the process (the Linux race)', async () => {
@@ -109,7 +103,7 @@ describe('every fs.watch in the server listens for errors', () => {
       const watches = (text.match(/\bfs\.watch\(/g) ?? []).length;
       if (!watches) continue;
       checked++;
-      const heard = (text.match(/\.on\(\s*'error'/g) ?? []).length + (text.match(/hearWatchErrors\(fs\.watch\(/g) ?? []).length;
+      const heard = (text.match(/\.on\(\s*'error'/g) ?? []).length;
       expect(heard, path.relative(ROOT, file)).toBeGreaterThanOrEqual(watches);
     }
     expect(checked).toBeGreaterThan(0);

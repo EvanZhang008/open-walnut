@@ -17,6 +17,10 @@
  * still leaves (shutdownGraceMs): 2026-12-06, a deploy's teardown spent the
  * steps' budget, then about a second between steps (an 875 ms stall), and the
  * HTTP close's fixed 1 s drain ran into the bail with no step named.
+ * The line also names the slowest stretch so far (` slowest=...`): a hold of the
+ * loop thread delays the bail itself, so it lands in whatever runs next (2026-12-07:
+ * `step="change watch" (5ms)`, after 5.7 s in the notes watcher's close between
+ * steps; tree-watch.ts).
  * tests/web/shutdown-steps-ratchet.test.ts fails on an await in stopServer that
  * goes around this.
  */
@@ -52,6 +56,14 @@ let stepsBudgetMs: number | null = null
 let current: { name: string; at: number } | null = null
 /** The step that ended last and when, for a bail that lands between steps. */
 let lastDone: { name: string; at: number } | null = null
+/** The longest stretch so far: a step, or the synchronous code after one (`after "<step>"`). */
+let slowest: { name: string; ms: number } | null = null
+/** Where the stretch now running began: the last step's end, or the stop's start before the first. */
+let stretchFrom: { name: string; at: number } | null = null
+
+function noteStretch(name: string, ms: number): void {
+  if (!slowest || ms > slowest.ms) slowest = { name, ms }
+}
 
 /**
  * Start the steps' clock; stopServer calls it first. With the caller's bail the
@@ -65,6 +77,8 @@ export function beginShutdownSteps(opts: { bailMs?: number; now?: number } = {})
   stepsBudgetMs = opts.bailMs === undefined ? null : Math.max(0, opts.bailMs - SHUTDOWN_STEPS_RESERVE_MS)
   current = null
   lastDone = null
+  slowest = null
+  stretchFrom = { name: 'the stop\'s start', at: startedAt }
 }
 
 /**
@@ -98,12 +112,16 @@ export function shutdownStepNow(now = Date.now()): { name: string; ms: number } 
 
 /**
  * The bail line's tail: ` step="<name>" (<ms>ms)` during a step, ` after="<name>" (<ms>ms)`
- * between steps (how long since that step ended), '' before the first.
+ * between steps (how long since that step ended), '' before the first; then
+ * ` slowest="<step>" (<ms>ms)` (or `"after <step>"`, the synchronous code after it)
+ * when a stretch so far was longer than that.
  */
 export function shutdownStepSuffix(now = Date.now()): string {
   const s = shutdownStepNow(now)
-  if (s) return ` step="${s.name}" (${s.ms}ms)`
-  return lastDone ? ` after="${lastDone.name}" (${now - lastDone.at}ms)` : ''
+  const where = s ? ` step="${s.name}" (${s.ms}ms)` : lastDone ? ` after="${lastDone.name}" (${now - lastDone.at}ms)` : ''
+  // Only a stretch longer than where the bail landed says something the line does not.
+  const landed = s ? s.ms : lastDone ? now - lastDone.at : 0
+  return slowest && slowest.ms > landed ? `${where} slowest=${JSON.stringify(slowest.name)} (${slowest.ms}ms)` : where
 }
 
 /**
@@ -123,6 +141,7 @@ export async function shutdownStep(
     ? (bailAt === null ? null : bailAt - now - SHUTDOWN_EXIT_MARGIN_MS)
     : stepsBudgetMs === null || startedAt === null ? null : stepsBudgetMs - (now - startedAt)
   const budget = left === null ? null : Math.max(0, Math.min(opts.budgetMs ?? SHUTDOWN_STEP_DEFAULT_MS, left))
+  if (stretchFrom) noteStretch(`after ${stretchFrom.name}`, now - stretchFrom.at)
   current = { name, at: now }
   let timer: ReturnType<typeof setTimeout> | null = null
   try {
@@ -144,7 +163,10 @@ export async function shutdownStep(
     }
   } finally {
     if (timer) clearTimeout(timer)
+    const end = Date.now()
+    noteStretch(name, end - now)
     current = null
-    lastDone = { name, at: Date.now() }
+    lastDone = { name, at: end }
+    stretchFrom = lastDone
   }
 }
