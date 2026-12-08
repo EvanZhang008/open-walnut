@@ -278,7 +278,11 @@ describe('the fake Mac refuses what the real agent refuses (the first real run d
     expect(picked).toEqual(['30005 w-a link', '30007 front k'])
     expect(parseEphemeralRange('32768\t60999\n')).toEqual([32768, 60999])
     expect(parseEphemeralRange('49152\n65535')).toEqual([49152, 65535])
-    for (const bad of ['', 'x y', '80 90', '50000 40000']) expect(parseEphemeralRange(bad)).toBeNull()
+    for (const bad of ['', 'x y', '80 90', '50000 40000', '49152 70000', '49152 65536']) expect(parseEphemeralRange(bad)).toBeNull()
+    expect(parseEphemeralRange('49152 65535')).toEqual([49152, 65535])
+    // The gate's own reading is the same function (mac-judge.ts parseGate).
+    const src = (await import('node:fs')).readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/mac-judge.ts'), 'utf8')
+    expect(src).toMatch(/ephemeral: parseEphemeralRange\(g\('ephemeral'\)\)/)
     const held = new Set([31001])
     const ssh = sshReversePorts([31000, 32000], new Set([31000]), async (p) => !held.has(p), (() => { let n = 31000; return async () => n++ })())
     expect([await ssh('a'), await ssh('b')]).toEqual([31002, 31003])

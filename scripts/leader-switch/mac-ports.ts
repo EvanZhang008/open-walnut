@@ -116,7 +116,7 @@ export function macReversePorts(p: DialPlan, taken: Set<number>, picked: (port: 
 /** The first and last port of a machine's ephemeral range as Linux (`ip_local_port_range`) or macOS (`sysctl`) prints them, or null. */
 export function parseEphemeralRange(text: string): [number, number] | null {
   const [lo, hi] = text.trim().split(/\s+/).map(Number)
-  return Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo! ? [lo!, hi!] : null
+  return Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo! && hi! <= 65535 ? [lo!, hi!] : null
 }
 
 /**

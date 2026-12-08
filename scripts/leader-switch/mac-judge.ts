@@ -15,6 +15,7 @@
 import { classifyProcs, compareSnapshots, isDeployRootCmd, LOG_ONLY, parseSnapshot, productionShapedWords, type ProcChange, type ProcClass } from './production-watch.js'
 import { isUnder, parseLsofListen, parseLsofPaths, parsePs, type ProcRow } from './mac-proc.js'
 import { gateClockRefusal, parseTz, rowsInUtc, startWhen } from './mac-clock.js'
+import { parseEphemeralRange } from './mac-ports.js'
 
 export { gateClockRefusal, parseTz, startWhen, zonedWallToUtc } from './mac-clock.js'
 
@@ -100,7 +101,7 @@ export function parseGate(raw: string): GateFacts {
     selfPid: Number.isInteger(num(g('self'))) && num(g('self')) > 1 ? num(g('self')) : null,
     root: s.has('root') ? g('root').split('\n')[0]!.trim() : null,
     runner: s.has('runner') ? (g('runner').split('\n').pop() ?? '').trim() : null,
-    ephemeral: (() => { const [lo, hi] = g('ephemeral').split(/\s+/).map(Number); return Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo! && hi! <= 65535 ? [lo!, hi!] as [number, number] : null })(),
+    ephemeral: parseEphemeralRange(g('ephemeral')),
     tz: parseTz(g('tz')),
     startsUtc: parseTz(g('tz')).zone !== null,
   }
