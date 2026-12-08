@@ -60,6 +60,7 @@ describe('only the raw view\'s read serves an assistant row\'s raw text', () => 
     // The daemon wire: rows travel from a host to this server, which is the reader that serves them on.
     'src/core/sessions/host-history-answer.ts': 'WIRE: a host daemon answers the server (the server strips for its callers)',
     'src/core/sessions/host-history-reads.ts': 'WIRE: the server\'s keeper of those answers',
+    'src/core/sessions/host-history-delta.ts': 'WIRE: a changed answer as a delta of the kept one, rebuilt and checked by the server\'s keeper (names the one-off readers)',
     'src/core/session-channel/host-calls.ts': 'WIRE: the names of the calls a host may answer',
     'src/core/daemon-file-reader.ts': 'WIRE: reads on a host',
     'src/core/session-file-reader.ts': 'WIRE: reads on a host',

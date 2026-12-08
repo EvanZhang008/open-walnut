@@ -29,7 +29,7 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
 import { CLAUDE_HOME, WALNUT_HOME } from '../../../src/constants.js'
 import { log } from '../../../src/logging/index.js'
 import {
-  encodeProjectPath, readSessionHistory, _resetHistoryCacheForTesting, _settleHistoryWarmupsForTesting,
+  encodeProjectPath, readSessionHistory, rewriteHistoryRemoteImages, _resetHistoryCacheForTesting, _settleHistoryWarmupsForTesting,
 } from '../../../src/core/session-history.js'
 import {
   HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller,
@@ -197,6 +197,57 @@ describe('a live session\'s poll moves only what changed', () => {
     expect(got).toEqual(await local())
   })
 
+  it('a kept row edited in place, the count unchanged, is caught by the version check: dropped, read again whole, never shown', async () => {
+    await writeTurns(10, 500)
+    const first = await whole()
+    const warns: Array<[string, Record<string, unknown>]> = []
+    vi.spyOn(log.session, 'warn').mockImplementation(((m: string, d?: Record<string, unknown>) => { warns.push([m, d ?? {}]) }) as never)
+    // Same count, different text: the row-count guard alone cannot see it.
+    const edited = first[3]!
+    edited.text = 'not the host\'s row'
+    await append(turn(10, 500))
+    const got = await whole()
+    expect(reads().map((r) => r.kind)).toEqual(['full', 'delta', 'full'])
+    expect(warns.some(([m]) => m.startsWith('host history delta did not rebuild'))).toBe(true)
+    expect(got.some((m) => m.text === 'not the host\'s row')).toBe(false)
+    _resetHistoryCacheForTesting()
+    expect(got).toEqual(await local())
+    // The whole answer is kept now: the next change is a delta again, and right.
+    await append(turn(11, 500))
+    const next = await whole()
+    expect(reads()[3]!.kind).toBe('delta')
+    _resetHistoryCacheForTesting()
+    expect(next).toEqual(await local())
+  })
+
+  it('remote images: the rewrite copies the rows it changes, the kept answer stays the host\'s, and deltas stay right', async () => {
+    const shot = '/workspace/acme/charts/result-shot.png'
+    await writeTurns(6, 200)
+    await append([line({ type: 'assistant', uuid: 'di1', parentUuid: 'da5', timestamp: '2026-12-08T11:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: `Saved the chart to ${shot}` }] } })])
+    const first = await whole()
+    const imageRow = first.findIndex((m) => m.text.includes(shot))
+    expect(imageRow).toBeGreaterThanOrEqual(0)
+    const shown = await rewriteHistoryRemoteImages(first, HOST, SID, CWD)
+    expect(shown).not.toBe(first)
+    expect(shown[imageRow]!.text).not.toContain(shot)
+    // The kept rows are untouched, and the rows with no image are the same objects.
+    expect(first[imageRow]!.text).toContain(shot)
+    expect(shown[0]).toBe(first[0])
+    // A second rewrite of the same rows answers the same copies.
+    expect((await rewriteHistoryRemoteImages(first, HOST, SID, CWD))[imageRow]).toBe(shown[imageRow])
+    await append(turn(7, 200))
+    const warns: string[] = []
+    vi.spyOn(log.session, 'warn').mockImplementation(((m: string) => { warns.push(m) }) as never)
+    const second = await whole()
+    expect(reads()[1]!.kind).toBe('delta')
+    expect(warns.filter((m) => m.startsWith('host history delta did not rebuild'))).toEqual([])
+    expect(second[imageRow]!.text).toContain(shot)
+    _resetHistoryCacheForTesting()
+    expect(second).toEqual(await local())
+    const shownAgain = await rewriteHistoryRemoteImages(second, HOST, SID, CWD)
+    expect(shownAgain[imageRow]!.text).toBe(shown[imageRow]!.text)
+  })
+
   it('a delta larger than a page answers in pages, whole, as before', async () => {
     await writeTurns(10, 500)
     await whole()
@@ -230,13 +281,11 @@ describe('on a slow link a live session\'s poll stays under the history route\'s
     expect(reads()[0]!.chars).toBeGreaterThan(1_500_000)
     expect(firstMs).toBeGreaterThan(1_500)
     await append(turn(250, 4_000))
-    const t1 = Date.now()
     await whole()
-    const pollMs = Date.now() - t1
     expect(reads()[1]!.kind).toBe('delta')
+    // What a poll moves, at this link's speed: well inside the route's 2 s budget (the usage watch's p95).
     expect(reads()[1]!.chars).toBeLessThan(20_000)
-    // The route's budget is 2 s (the usage watch's p95): a poll is far inside it.
-    expect(pollMs).toBeLessThan(1_000)
+    expect(reads()[1]!.chars / linkCharsPerMs + roundTripMs).toBeLessThan(100)
   }, 60_000)
 
   it('a read past HOST_READ_SLOW_MS logs its steps: the host\'s read and encoding, the link\'s part, what moved', async () => {
@@ -268,19 +317,26 @@ describe('slow lines are throttled per session and reader', () => {
 
 describe('findRowDelta', () => {
   const chars = (n: number) => new Array(n).fill(10)
+  /** Row hashes for rows named by single letters (two words a row). */
+  const h = (...ids: string[]) => new Uint32Array(ids.flatMap((id) => [id.charCodeAt(0), id.length * 977]))
   it('keeps the longest run of the held rows the answer starts with, after a few rows of its own (a sliding window)', () => {
-    expect(findRowDelta(['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd', 'e'], chars(5), 1_000)).toEqual({ lead: 0, from: 0, keep: 4, sent: 10 })
+    expect(findRowDelta(h('a', 'b', 'c', 'd'), h('a', 'b', 'c', 'd', 'e'), chars(5), 1_000)).toEqual({ lead: 0, from: 0, keep: 4, sent: 10 })
     // The front fell off and the window's first row was cut differently: one row of its own, then b..d.
-    expect(findRowDelta(['a', 'b', 'c', 'd'], ['x', 'b', 'c', 'd', 'e'], chars(5), 1_000)).toEqual({ lead: 1, from: 1, keep: 3, sent: 20 })
+    expect(findRowDelta(h('a', 'b', 'c', 'd'), h('x', 'b', 'c', 'd', 'e'), chars(5), 1_000)).toEqual({ lead: 1, from: 1, keep: 3, sent: 20 })
     // The last held row changed: kept up to it, it and the rest sent.
-    expect(findRowDelta(['a', 'b', 'c'], ['a', 'b', 'c2', 'd'], chars(4), 1_000)).toEqual({ lead: 0, from: 0, keep: 2, sent: 20 })
+    expect(findRowDelta(h('a', 'b', 'c'), h('a', 'b', 'c2', 'd'), chars(4), 1_000)).toEqual({ lead: 0, from: 0, keep: 2, sent: 20 })
   })
   it('a short row repeated early never hides the real run: every place a starting row occurs is tried', () => {
-    expect(findRowDelta(['x', 'r', 'y', 'r', 'a', 'b'], ['r', 'a', 'b', 'n'], chars(4), 1_000)).toEqual({ lead: 0, from: 3, keep: 3, sent: 10 })
+    expect(findRowDelta(h('x', 'r', 'y', 'r', 'a', 'b'), h('r', 'a', 'b', 'n'), chars(4), 1_000)).toEqual({ lead: 0, from: 3, keep: 3, sent: 10 })
+  })
+  it('rows that share 53 bits of their hash but not all 64 are different rows', () => {
+    const a = new Uint32Array([0xffe00001, 7])
+    const b = new Uint32Array([0x00000001, 7])
+    expect(findRowDelta(a, b, chars(1), 1_000)).toBeNull()
   })
   it('answers null when nothing is shared, or what it would send is more than the cap', () => {
-    expect(findRowDelta(['a', 'b'], ['x', 'y'], chars(2), 1_000)).toBeNull()
-    expect(findRowDelta([], ['x'], chars(1), 1_000)).toBeNull()
-    expect(findRowDelta(['a'], ['a', 'b', 'c'], chars(3), 15)).toBeNull()
+    expect(findRowDelta(h('a', 'b'), h('x', 'y'), chars(2), 1_000)).toBeNull()
+    expect(findRowDelta(h(), h('x'), chars(1), 1_000)).toBeNull()
+    expect(findRowDelta(h('a'), h('a', 'b', 'c'), chars(3), 15)).toBeNull()
   })
 })

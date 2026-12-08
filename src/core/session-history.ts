@@ -2962,14 +2962,15 @@ export async function rewriteHistoryRemoteImages(
   sessionId: string,
   cwd?: string,
 ): Promise<SessionHistoryMessage[]> {
-  // The rewrite is in place, and the in-memory history cache hands the same
-  // message objects to every request, so a message already rewritten at this
-  // size is skipped (its paths are mirror slots now, which both
-  // passes below leave alone anyway): on a remote session every request (cache
-  // hits and 400-row deltas included) used to run the image regexes and an
-  // existsSync per path over the WHOLE history again.
-  const pending = messages.filter((msg) => rewrittenImages.get(msg) !== imageRewriteSignature(msg))
-  if (pending.length === 0) return messages
+  // Copy on write: a row whose paths change is answered as a copy, and the array as a new one with
+  // the same marks; the rows handed in are never edited. They are the parse cache's rows, or the
+  // answer a session's host sent, kept by the version the host hashed (host-history-delta.ts): a
+  // rewrite in place made later deltas rebuild rows the host never sent (2026-12-08 review).
+  // Each row's rewrite is memoized by the row (rewrittenImages): every request (cache hits and
+  // 400-row deltas included) used to run the image regexes and an existsSync per path over the
+  // WHOLE history again.
+  const pending = messages.filter((msg) => rewrittenImages.get(msg)?.signature !== imageRewriteSignature(msg))
+  if (pending.length === 0) return rewrittenRows(messages)
 
   const cache = new Map<string, string>()
   const fs = await import('node:fs')
@@ -3082,30 +3083,52 @@ export async function rewriteHistoryRemoteImages(
   }
 
   for (const msg of pending) {
+    let row: SessionHistoryMessage = msg
     if (msg.text) {
       const next = rewriteText(msg.text)
       if (next !== msg.text) {
         // The raw view's tail is what follows the text as parsed: only a row whose text really
         // changes keeps the whole written reply instead (the rest stay a few bytes).
-        if (msg.rawTail !== undefined) { msg.rawText = msg.text + msg.rawTail; delete msg.rawTail }
-        msg.text = next
+        const { rawTail, ...rest } = msg
+        row = { ...rest, text: next }
+        if (rawTail !== undefined) row.rawText = msg.text + rawTail
       }
     }
-    if (msg.tools) {
-      for (const tool of msg.tools) {
-        if (tool.result) {
-          tool.result = rewriteText(tool.result)
-        }
-      }
+    if (msg.tools?.some((tool) => tool.result)) {
+      let changed = false
+      const tools = msg.tools.map((tool) => {
+        if (!tool.result) return tool
+        const result = rewriteText(tool.result)
+        if (result === tool.result) return tool
+        changed = true
+        return { ...tool, result }
+      })
+      if (changed) row = { ...row, tools }
     }
-    rewrittenImages.set(msg, imageRewriteSignature(msg))
+    if (row !== msg && aboutChildRows.has(msg)) aboutChildRows.add(row)
+    rewrittenImages.set(msg, { signature: imageRewriteSignature(msg), row })
   }
 
-  return messages
+  return rewrittenRows(messages)
 }
 
-/** Messages whose image paths were already rewritten, by content size (see rewriteHistoryRemoteImages). */
-const rewrittenImages = new WeakMap<SessionHistoryMessage, string>()
+/** `messages` with each row's rewrite: the same array when no row changed, else a new one with its marks. */
+function rewrittenRows(messages: SessionHistoryMessage[]): SessionHistoryMessage[] {
+  let out: SessionHistoryMessage[] | null = null
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i]!
+    const row = rewrittenImages.get(msg)?.row ?? msg
+    if (row === msg && !out) continue
+    if (!out) out = messages.slice(0, i)
+    out.push(row)
+  }
+  if (!out) return messages
+  markHistoryRows(out, historyRowsMeta(messages))
+  return out
+}
+
+/** Each row's image rewrite, by the row as handed in: its content size then, and the row to answer (a copy, or itself). */
+const rewrittenImages = new WeakMap<SessionHistoryMessage, { signature: string; row: SessionHistoryMessage }>()
 /** Absolute image paths found in a message's tool inputs and results, under the same signature. */
 const imageHints = new WeakMap<SessionHistoryMessage, { signature: string; paths: string[] }>()
 

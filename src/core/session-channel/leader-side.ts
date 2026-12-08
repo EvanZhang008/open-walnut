@@ -36,6 +36,7 @@ import type { HostChannelBatch, HostChannelBatchResult } from '../session-tracke
 import { noteFrameParsed } from '../../providers/line-parse-count.js'
 import { noteWireText } from '../observability/wire-text.js'
 import { oneDaemonNow } from './revoked-hosts.js'
+import type { HistoryReadTag } from '../sessions/host-history-answer.js'
 
 export { HostRequestNotSent, requestNotSent, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
 export { HostRevoked } from './leader-apply.js'
@@ -433,7 +434,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       return true
     },
     /** One allowlisted call on a session the host runs (POST /host-api/sessions/call): its value, or a throw. */
-    async callHost(hostKey: string, body: { sid: string; target: string; member: string; args: unknown[]; read?: { id: string; known?: string } }, timeoutMs?: number): Promise<unknown> {
+    async callHost(hostKey: string, body: { sid: string; target: string; member: string; args: unknown[]; read?: HistoryReadTag }, timeoutMs?: number): Promise<unknown> {
       const a = await request(hostKey, 'call', { ...body, ...callArgsOut(body.args) }, timeoutMs ?? deps.callTimeoutMs ?? 60_000)
       if (a.ok === true) return a.value
       // A control the session refused on its host (host-routes.ts: a SessionControlError there, its

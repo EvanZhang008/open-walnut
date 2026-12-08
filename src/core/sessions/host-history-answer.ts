@@ -54,7 +54,7 @@ import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
 import { log } from '../../logging/index.js'
-import { findRowDelta, slowLineDue } from './host-history-delta.js'
+import { ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf } from './host-history-delta.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -171,8 +171,15 @@ const READS: Record<HostHistoryRead, (row: SessionRecord, extra: unknown[]) => P
 export const HOST_HISTORY_ANSWERED: readonly string[] = Object.keys(READS)
 
 /** The version and size of an answer, memoized by its rows array (see the header's premise): each row's hash and length too. */
-interface Encoded { key: string; version: string; chars: number; head: HistoryWireHead; rows?: SessionHistoryMessage[]; bounds?: number[]; json?: string; rowHashes?: string[]; rowChars?: number[] }
+interface Encoded { key: string; version: string; chars: number; head: HistoryWireHead; rows?: SessionHistoryMessage[]; bounds?: number[]; json?: string; rowHashes?: Uint32Array; rowChars?: Uint32Array }
 const versions = new WeakMap<object, Omit<Encoded, 'rows' | 'head' | 'json'> & { page: number }>()
+/**
+ * What the memo holds beside the rows arrays it is keyed by (12 bytes a row, a few hundred KB for the
+ * largest caches): counted as each entry is made and given back when its rows array is collected.
+ */
+let memoBytes = 0
+const memoGone = new FinalizationRegistry<number>((bytes) => { memoBytes -= bytes })
+registerMemoryHolder({ name: 'host-history.version-memo', budgetBytes: 8 * 1024 * 1024, read: () => ({ entries: 0, chars: memoBytes }) })
 
 async function encode(value: unknown): Promise<Encoded> {
   const { historyRowsMeta } = await sh()
@@ -193,49 +200,54 @@ async function encode(value: unknown): Promise<Encoded> {
   const key = JSON.stringify(head)
   const memo = versions.get(rows)
   if (memo && memo.key === key && memo.page === PAGE_CHARS) return { ...memo, head, rows }
-  const hash = crypto.createHash('sha1').update(key)
+  const hash = versionHash(key)
   const bounds = [0]
-  const rowHashes: string[] = new Array(rows.length)
-  const rowChars: number[] = new Array(rows.length)
+  const rowHashes = new Uint32Array(rows.length * ROW_HASH_WORDS)
+  const rowChars = new Uint32Array(rows.length)
   let chars = key.length + 2
   let pageChars = 0
   rows.forEach((row, i) => {
     const one = JSON.stringify(row)
     hash.update('\n').update(one)
-    rowHashes[i] = crypto.createHash('sha1').update(one).digest('base64url').slice(0, 16)
+    putRowHash(rowHashes, i, one)
     rowChars[i] = one.length + 1
     chars += one.length + 1
     if (pageChars > 0 && pageChars + one.length > PAGE_CHARS) { bounds.push(i); pageChars = 0 }
     pageChars += one.length + 1
   })
   bounds.push(rows.length)
-  const out = { key, version: hash.digest('base64url').slice(0, 22), chars, bounds, rowHashes, rowChars, page: PAGE_CHARS }
+  const out = { key, version: versionOf(hash), chars, bounds, rowHashes, rowChars, page: PAGE_CHARS }
+  const was = versions.get(rows)
   versions.set(rows, out)
+  if (!was) {
+    const bytes = rowHashes.byteLength + rowChars.byteLength + bounds.length * 8
+    memoBytes += bytes
+    memoGone.register(rows, bytes)
+  }
   return { ...out, head, rows }
 }
 
 /**
  * The row hashes of the versions answered lately, newest last: what a delta is found against.
- * Bounded by versions and by hashes (about 40 bytes each): a few MB at most.
+ * Bounded by versions and by rows (8 bytes each, typed arrays the memo already holds): under 2 MB.
  */
 const ROW_HASH_MAX_VERSIONS = 256
 const ROW_HASH_MAX_TOTAL = 200_000
-const answeredRows = new Map<string, string[]>()
+const answeredRows = new Map<string, Uint32Array>()
 let answeredRowsTotal = 0
-registerMemoryHolder({ name: 'host-history.row-hashes', budgetBytes: ROW_HASH_MAX_TOTAL * 40, read: () => ({ entries: answeredRows.size, chars: answeredRowsTotal * 40 }) })
-/** Readers asked once per exact arguments (a byte range, a tool result, a subagent, an anchor, a search body): never polled, so never a delta's base. */
-const ONE_OFF_READS: ReadonlySet<string> = new Set(['readSessionHistoryRange', 'readSessionRowToolResult', 'readSingleSubagentHistory', 'readHistoryReachingAnchor', 'readSessionBody'])
+registerMemoryHolder({ name: 'host-history.row-hashes', budgetBytes: ROW_HASH_MAX_TOTAL * ROW_HASH_WORDS * 4, read: () => ({ entries: answeredRows.size, chars: answeredRowsTotal * ROW_HASH_WORDS * 4 }) })
 
-function noteAnswered(version: string, hashes: string[] | undefined): void {
-  if (!hashes || hashes.length === 0 || hashes.length > ROW_HASH_MAX_TOTAL) return
+function noteAnswered(version: string, hashes: Uint32Array | undefined): void {
+  const rows = hashes ? hashes.length / ROW_HASH_WORDS : 0
+  if (!hashes || rows === 0 || rows > ROW_HASH_MAX_TOTAL) return
   const had = answeredRows.get(version)
   if (had) { answeredRows.delete(version); answeredRows.set(version, had); return }
   answeredRows.set(version, hashes)
-  answeredRowsTotal += hashes.length
+  answeredRowsTotal += rows
   for (const [v, h] of answeredRows) {
     if (answeredRows.size <= ROW_HASH_MAX_VERSIONS && answeredRowsTotal <= ROW_HASH_MAX_TOTAL) break
     answeredRows.delete(v)
-    answeredRowsTotal -= h.length
+    answeredRowsTotal -= h.length / ROW_HASH_WORDS
   }
 }
 
@@ -366,7 +378,7 @@ function answerOf(e: Encoded, value: unknown, tag: HistoryReadTag | undefined, n
     const d = findRowDelta(held, e.rowHashes, e.rowChars, PAGE_CHARS)
     if (d && d.sent < e.chars) {
       return {
-        k: 'delta', version: e.version, chars: e.chars, base: tag!.known!, baseRows: held.length, head: e.head,
+        k: 'delta', version: e.version, chars: e.chars, base: tag!.known!, baseRows: held.length / ROW_HASH_WORDS, head: e.head,
         lead: e.rows.slice(0, d.lead), from: d.from, keep: d.keep, rows: e.rows.slice(d.lead + d.keep), sent: d.sent, t,
       }
     }

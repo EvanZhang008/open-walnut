@@ -364,21 +364,25 @@ describe('rewriteHistoryRemoteImages: cached messages are scanned once', () => {
       msg('no image here at all'),
     ]
     const exists = vi.spyOn(fs, 'existsSync')
-    await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)
+    const shown = await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)
     await settle()
     const firstPass = exists.mock.calls.length
     expect(firstPass).toBeGreaterThan(0)
-    expect(messages[0].text).not.toContain('/workspace/marina/first.png')
+    expect(shown[0]!.text).not.toContain('/workspace/marina/first.png')
+    // Copy on write: the rows handed in stay as they were (a host's kept answer is hashed by them).
+    expect(messages[0].text).toContain('/workspace/marina/first.png')
+    expect(shown[2]).toBe(messages[2])
 
-    await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)
+    const again = await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)
     expect(exists.mock.calls.length).toBe(firstPass)
+    expect(again[0]).toBe(shown[0])
 
     // A message whose content changed (a tool result streamed in) is scanned again,
     // and its new reference is mirrored.
     messages[2].text = 'now see /workspace/marina/second.png'
-    await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)
+    const third = await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)
     expect(exists.mock.calls.length).toBeGreaterThan(firstPass)
-    expect(messages[2].text).not.toContain('/workspace/marina/second.png')
+    expect(third[2]!.text).not.toContain('/workspace/marina/second.png')
     exists.mockRestore()
   })
 })

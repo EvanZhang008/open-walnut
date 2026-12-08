@@ -54,7 +54,7 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
-import { HOST_READ_SLOW_MS, applyDelta, logSlowRead, type ReadSteps } from './host-history-delta.js'
+import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
@@ -132,10 +132,7 @@ interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; va
  */
 export const KEPT_ANSWER_IDLE_MS = 30 * 60_000
 export const KEPT_ONE_OFF_IDLE_MS = 5 * 60_000
-const ONE_OFF_MEMBERS: ReadonlySet<string> = new Set([
-  'readSessionHistoryRange', 'readSessionRowToolResult', 'readSingleSubagentHistory', 'readHistoryReachingAnchor', 'readSessionBody',
-])
-const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_MEMBERS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
+const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
 
 /** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Least recently read first. */
 const kept = new BudgetLru<KeptAnswer>()
@@ -288,45 +285,20 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
     withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>
   // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
-  const asides = (await drawsHiddenParts()) ? { asides: true } : {}
+  const asides = (await drawsHiddenParts()) ? { asides: true as const } : {}
   const startedAt = Date.now()
   // The steps of this read, for the slow-read line: each call's time, what the host spent, what moved.
-  const steps: ReadSteps = { calls: 0, callsMs: 0, lastMs: 0, pages: 0, pagesMs: 0 }
+  const steps = newReadSteps()
   let answer: HistoryAnswer
   try {
-    const ask = async (read: HistoryReadTag): Promise<HistoryAnswer> => {
-      const at = Date.now()
-      steps.calls++
-      try {
-        const a = await call(member, extra, { ...read, at })
-        steps.kind = a.k
-        steps.host = 't' in a && a.t ? a.t : undefined
-        return a
-      } finally {
-        // Counted when the call fails too (a timed-out ask is what the slow line is for).
-        steps.lastMs = Date.now() - at
-        steps.callsMs += steps.lastMs
-      }
-    }
-    // A delta is asked only of the version held now: the rows it keeps are taken from that very answer.
-    answer = await ask({ id, ...(held ? { known: held.version, deltas: true } : {}), ...asides })
-    if (answer.k === 'same' && !kept.has(key)) { steps.again = 'same-not-kept'; answer = await ask({ id, ...asides }) }
-    if (answer.k === 'delta') {
-      steps.delta = answer.sent
-      const whole = applyDelta(answer, held)
-      if (whole) answer = whole
-      else { steps.again = 'delta-base-gone'; answer = await ask({ id, ...asides }) }
-    }
-    if (answer.k === 'paged') {
-      const pagesAt = Date.now()
-      steps.pages = answer.pages - 1
-      answer = await takePages(answer, call)
-      steps.pagesMs = Date.now() - pagesAt
-    }
+    answer = await askHostRead({
+      host, sid, member, extra, id, held, asides, call,
+      stillKept: () => kept.has(key), dropKept: () => { kept.delete(key) },
+    }, steps)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     const failedMs = Date.now() - startedAt
-    if (failedMs >= HOST_READ_SLOW_MS) void logSlowRead(host, sid, member, failedMs, steps, null, msg)
+    if (failedMs >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, failedMs, steps, null, msg)
     if (readHere(err)) return READ_HERE_MARK
     // Gave up: the host drops what it still makes or holds of this read, and nothing late is parsed here.
     void caller?.(host, { sid, target: 'history', member: 'cancelRead', args: [id] }, 10_000).catch(() => {})
@@ -334,7 +306,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
   const ms = Date.now() - startedAt
-  if (ms >= HOST_READ_SLOW_MS) void logSlowRead(host, sid, member, ms, steps, answer)
+  if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
     return kept.get(key)!.value
   }
@@ -346,20 +318,6 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     void import('../history-disk-cache.js').then(({ writeHistoryCache }) => writeHistoryCache(sid, value as SessionHistoryMessage[], undefined, answer.wire.k === 'rows' ? answer.wire.meta?.orphans : undefined)).catch(() => {})
   }
   return value
-}
-
-/** The pages of a parked answer, joined: one `full` answer (rows page by page, or a value's JSON in pieces). */
-async function takePages(first: Extract<HistoryAnswer, { k: 'paged' }>, call: (m: string, args: unknown[]) => Promise<HistoryAnswer>): Promise<HistoryAnswer> {
-  const rows: SessionHistoryMessage[] = [...(first.rows ?? [])]
-  const text = [first.text ?? '']
-  for (let n = 1; n < first.pages; n++) {
-    const page = await call('readNextPage', [first.id, n])
-    if (page.k !== 'page') throw new Error(`page ${n} of ${first.pages}: ${page.k}`)
-    if (page.rows) for (const row of page.rows) rows.push(row)
-    text.push(page.text ?? '')
-  }
-  const wire = (first.head.k === 'v' ? { k: 'v', value: JSON.parse(text.join('')) } : { ...first.head, rows }) as HistoryWire
-  return { k: 'full', version: first.version, chars: first.chars, wire }
 }
 
 function keep(key: string, entry: KeptAnswer, chars: number): void {
