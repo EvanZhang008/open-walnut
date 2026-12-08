@@ -27,9 +27,11 @@
  *            start to say. A Claude CLI's delivery is its write into a CLI that may be busy:
  *            never read (review M2 round 1, F2 and F3)
  *   every    a turn end with no copy (one the leader says itself, as a restart's re-announced
- *            settle, sessions/report-phase.ts; or past COPIES_MAX host turn ends before its read), a
- *            store that could not be read, or a turn end said late (none reaches the card lines
- *            today: the hook dispatcher runs only firesLate hooks on it): every thread (ALL_THREADS).
+ *            settle, sessions/report-phase.ts; or past COPIES_MAX host turn ends before its read), or
+ *            a store that could not be read: every thread (ALL_THREADS). A turn end said late (read
+ *            back long after it happened) is copied like any other: its facts come in the host's
+ *            log order all the same, so its copy holds what the host held at that end (2026-12-08:
+ *            a late end once reached no card line; now it does, org/turn-end-late.ts).
  *            Each such turn end logs one row (`why`), and so does each 'threads' one with a row held
  * A row the host never reports gone stays held (its thread or message stays fenced) until its
  * record is pruned (HELD_KEEP_MS, a day: the host's CLI takes its lines in order, so a row still
@@ -311,7 +313,7 @@ export function onHostFact(event: BusEvent): void {
       if (!d?.sessionId) return;
       load();
       const host = judgingHostOf(d.sessionId);
-      const why: WholeWhy | undefined = unreadable ? 'unreadable' : event.late === true ? 'late' : !host ? 'no_host' : linesKnown(d.sessionId, host) ? undefined : 'no_line_rows';
+      const why: WholeWhy | undefined = unreadable ? 'unreadable' : !host ? 'no_host' : linesKnown(d.sessionId, host) ? undefined : 'no_line_rows';
       const known: Known = why === undefined ? 'rows' : why === 'no_line_rows' ? 'threads' : 'every';
       copies.set(event.traceId, { sid: d.sessionId, rows: [...(held.get(d.sessionId)?.values() ?? [])], known, ...(why ? { why } : {}) });
       if (copies.size > COPIES_MAX) copies.delete(copies.keys().next().value!);
@@ -338,8 +340,8 @@ function asLines(sid: string, rows: readonly HeldRow[], known: Known): Map<strin
 }
 
 /** Why a turn end fenced every thread, or each thread with a row whole (the log row below). */
-type WholeWhy = 'late' | 'no_copy' | 'unreadable' | 'no_host' | 'no_line_rows';
-const fencedWhole: Record<WholeWhy, number> = { late: 0, no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 };
+type WholeWhy = 'no_copy' | 'unreadable' | 'no_host' | 'no_line_rows';
+const fencedWhole: Record<WholeWhy, number> = { no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 };
 /** Traces already logged (one row per turn end, however many readers ask). */
 const logged = new Set<string>();
 

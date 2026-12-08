@@ -80,6 +80,56 @@ Guard tests for the wording: `tests/core/org/thread-rules-guard.test.ts`,
 | His Follow up lands in the thread it names on every way his send takes: the thread is a field of the send itself (the request body, the console's `session:send`, the companion's bank row, the `session.message` frame of the route and the sweep, the host daemon's relay, the leader's arrival, which prefers the frame's thread and falls back to the phone's announce for a daemon that predates the field). A send the companion hands to the session without the leader (the host's direct path, or the host that judges the session) is journaled as `session-send-direct` and filed when the leader drains, under its thread or by Walnut's pick, at the time it was sent (a task that keeps user asks keeps it as one too); the record holds his words in the companion's journal (`cache/journal/`, never synced) until the leader's ack marks it dead and the journal's compaction removes it, at most 200 of them wait, the newest (past it the oldest waiting one is dropped, its words never filed; never one a drain holds or another kind's: `offline-journal-core.ts` `evictOldestWords`), records written before a leader downgrade wait with their words until a leader that drains the kind returns, and a record given up into the conflict log keeps only their length (`src/core/offline-merge/words-at-rest.ts`); the drain files and never sends: a thread that moved to another node or belongs to a task below gets the message where it lives now (`prepareThreadCapture` `fileOnly`), and no session is sent it, on a redrain either; one whose delivery is not confirmed is never filed, one for a session this leader does not know yet waits apart (`WaitsApart`: the records behind it drain on, it is asked again on the drain's backoff, and past it given up quietly, no letter and one Walnut Health row), and only a person's send is kept as his words: the route judges the sender with the leader's rule (`send-sent-by.ts` `routeIsPerson`, `socketIsPerson` for the console's socket), the bank row, the journal record and `follower.send` carry it, and an agent's or an automation's send is delivered as before and filed nowhere as his. The host server alone (`src/host-server/alone-api.ts`) takes a paired device's token as the person, since no session there can get one: a new kind of token for it must judge its sender as `routeIsPerson` does. A message the drain files (only that filer says it is after the fact: `filedLate`, pinned by `tests/core/org/thread-late-callers-guard.test.ts`; a live send is filed as always) is filed late when the node already wrote the thread, or its session ended a turn, after the message's time (`src/core/org/thread-late.ts`, comparing only this leader's clock: an answer's transcript time, a remote host's clock, is never compared): in its place by time, the card's state, ask and options as they stand, `updatedAt` never moved back, a thread closed since kept closed; its answer is read from the session. A send a host replica hands to its own daemon while no server leads (`follower.send`) keeps its words and thread on the daemon's `delivery` record (and a `resume` record's words; the newest 500 pending records per Walnut keep words, past it the oldest loses them and stays), and the leader files them the same way when it drains the host's journal; a record an older daemon wrote has no words and files nothing | `src/core/org/thread-follow-up-intent.ts` `followUpThreadOf`, `src/core/sessions/sent-without-leader.ts`, `src/core/org/delivered-send-filing.ts`, `src/core/offline-merge/apply-session-send-direct.ts`, `src/providers/offline-host-core.ts` `deliverHuman`, `src/core/offline-handover.ts` `fileHostDelivery` | `tests/core/org/thread-follow-up-paths-guard.test.ts` (every carrier, read from the source), `tests/e2e/cloud-follow-up-thread-e2e.test.ts`, `tests/core/offline-merge/drain-companion-session-send-direct.test.ts`, `tests/integration/offline-handover.test.ts`, `tests/replica/away-writes.test.ts` |
 | His Follow up answers the decision its thread holds on every way it arrives, through one judgment (`answerFollowUp`): the leader's send route and console answer the letter or the Board choice instead of sending the words (the answer is how they reach the session); the companion's relay judges before it plans hints or queues anything and delivers the answer as the leader's route does, as the relay's own row (its qm- id, its relay fate and stop fence: `sessions/relayed-row.ts`; a send from before the session's latest stop answers nothing; an answer not delivered yet is `not_stored`, so the companion asks again with the same id), never also his plain words; a send delivered without the leader, when the drain files it, answers it with his words, delivering nothing and telling the session in one quiet note (`follow-up-answer.ts` `tellSettledInSession`: the letter was answered by his message, with the reply frame's own reading rule, `wordsAnswerLine`, or for a letter that cannot be read one that assumes no button, never an instruction not to ask), only while the decision is live on an open thread and nothing made his words stale as its answer, on the leader's clock (not opened after them, no new ask after them: put in needs, or its card written again while it still waits on him, no newer message of his; the node's other writes after them, its reply moving the card on, a status line, its turn end, do not count: `thread-late.ts` `answersAfterTheFact`), then the store checks again under its lock (the letter still waits, the Board has no other answer: `whileOpen`); nothing is delivered on those paths, a resend or redrain finds the same answer (the letter turn's `clientId` is the send's id, the Board keeps one answer), a send with pictures stays a follow-up on the relay and the drains (its pictures are on the session's host, which a letter's turn cannot name; read with `withImagePaths`' own inverse, `cloud-images.ts` `sentWords`, and the host route's journal record counts them in `pictures`), and the node is told in one line why his words settled nothing (about 340 bytes, only on such a send from a thread whose letter or choice is open: a block on that message on the relay, before a voice send's voice block, which stays last, a quiet note on a drain, `hints/decision-pictures-note.ts`), only a person's send answers (the relay frame's `person: true`, which an older companion or daemon does not send: its words stay a follow-up, as before) | `src/core/org/follow-up-answer.ts`, `src/core/org/letter-follow-up.ts` `inSession` and `relayed`, `src/core/sessions/relayed-row.ts`, `src/core/boards/choice-follow-up.ts`, `src/core/boards/board-choice-answer.ts` `inSession`, `src/providers/daemon-connection.ts` `enqueueRelayedMessage`, `src/core/org/delivered-send-filing.ts` | `tests/core/org/thread-follow-up-paths-guard.test.ts` (every arrival, read from the source), `tests/core/org/follow-up-answer.test.ts`, `tests/e2e/follow-up-answers-decision.test.ts`, `tests/core/offline-merge/drain-companion-session-send-direct.test.ts` |
 
+## Every turn end is filed once, however late the leader hears it
+
+Rule: every turn end of a session whose task keeps Threads has its reply's words filed and its card
+lines applied exactly once, whenever and however the leader learns of it. There is one entry for
+it, `turnEndedWith` (`src/core/org/reply-card.ts`), and one hook calls it, `turn-complete-triage`
+(`src/core/session-hooks/builtins.ts`).
+
+Where a turn end comes from: the runner's result, each settle (`src/core/sessions/turn-end-announcers.ts`:
+a follow-up turn, a withheld result, a read-on after a restart, a snapshot, a reconcile, the sweep
+after a restart), and a host's channel saying any of them again, live or late
+(`session-channel/leader-boot.ts` `sayHostFact`; a stand-down's held end, `leader-apply.ts`). All of
+them become `onTurnComplete` (`session-hooks/derive/session.ts`), and the filing hook takes every mark
+the dispatcher picks hooks by (`firesLate`, `firesWithheld`).
+
+- **Late** (a host's fact read back more than a minute after it happened, `BusEvent.late`): the hook
+  files the reply, dated when the turn ended, and does nothing else (no status question, report,
+  summary or notice: they are for what happens now). The host's rows are copied at that end like a
+  live one's (`org/host-held-lines.ts`): its facts still come in the host's order. 2026-12-08,
+  production: before this a late end reached no card line at all, so a reply heard 12 minutes late
+  was filed nowhere and its merge line never ran.
+- **Twice**: an end is known by its identity, the words it is read with, its chat messages
+  (`replyIds`) and the runner's turn (`turnGen`) (`org/turn-end-late.ts` `heardAgain`). The same
+  identity heard again reads no line and files no part, and logs `reply card lines: a turn end heard
+  again, read once`. Never by time alone; in memory only (the channel applies a host's fact once by
+  its sequence, and a restart's own settle carries no words).
+- **Behind a newer one** (`outrun`: an end of the session newer than this one was read first,
+  `sessions/turn-ends.ts`): what was written on a thread after this end stands. Its state line,
+  latest line, title and decision line on such a thread are refused (`newer`, told to the session
+  like every refusal); its words are still filed under his message they answer; a merge, an under
+  and a close line still run where the threads are open (a merge or an under is about where the
+  thread belongs, which no newer line changes; a close is his own request). The turn it reads starts
+  where it began, never after its own end (`reply-turn-read.ts` `replyTurnOf`), and the settle of
+  the threads Walnut opened for his messages (`thread-for-now.ts`) is left to the newer end. An end
+  that is late but in order is written as a live one.
+- **Never silent** (A3): a late end's own record of the turn is what streamed to the leader, which
+  the down link did not carry. So its messages are read from the session's transcript, each as
+  the session wrote it, its lines in place (`org/turn-lines-durable.ts`: the assistant rows after
+  the end before it, up to its own end, within 8 seconds), and every line of the turn is applied
+  as at any end. When the transcript cannot be read, or the turn's start is unknown, its last
+  message's lines are applied and the session is told, once, on its next message, which turn's
+  earlier lines were not read and to write them again (`refusal.turnUnread`, through the riding
+  refusals of `reply-card-told.ts`). The host-held rows hold his lines only, and the host's stream
+  file is the stream's own, so neither is read.
+- **No backfill**: only turn ends heard after this change count.
+
+Guards: `tests/core/org/turn-end-filing-guard.test.ts` (every way reaches the one entry with the
+turn's identity), `tests/core/org/turn-end-late.test.ts` (the order and identity rules),
+`tests/e2e/reply-card-late-host.test.ts` (the production shape on a real server: a late end while
+the next turn runs, two ends in one batch, a restart between, the same end twice).
+
 ## Experiments that change Threads
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,

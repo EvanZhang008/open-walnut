@@ -383,7 +383,7 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
   // Three reads: the turn's words handed to the card write, at a turn's end and at a follow-up end
   // while work is still held open (org/reply-card.ts turnEndedWith reads the lines and shows
   // nothing), and the last message a notice quotes, through noticeText.
-  'src/core/session-hooks/builtins.ts': { lines: 3, drops: 'noticeText' },
+  'src/core/session-hooks/builtins.ts': { lines: 4, drops: 'noticeText' },
   'src/core/session-hooks/derive/session.ts': {
     lines: 5,
     fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words, a follow-up settle\'s own result text) and keys the words an end was read with (heardBefore: length and hash, nothing shown): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
@@ -434,7 +434,8 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
     expect(lines('src/core/session-hooks/builtins.ts').some((l) => l.includes('noticeText(lastMessage)'))).toBe(true)
     // Its other reads are the card write's own: the words go to the reader of the lines and nowhere else.
     const reads = lines('src/core/session-hooks/builtins.ts').filter((l) => /\bp\.result\b/.test(l))
-    expect(reads).toHaveLength(2)
+    // The turn's end, a withheld end and a late end (org/turn-end-late.ts).
+    expect(reads).toHaveLength(3)
     for (const r of reads) expect(r).toContain('turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ')
   })
 })

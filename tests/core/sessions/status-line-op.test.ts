@@ -23,7 +23,7 @@ import { noteTurnEnd, resetTurnEnds } from '../../../src/core/sessions/turn-ends
 import { planThreadWrites, setLineWordsCurrent, toldReason, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
 import { lostPictureText, unwrittenRefusals, unwrittenText } from '../../../src/core/org/reply-card-told.js'
 import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
-import { sameAskNewWords } from '../../../src/core/org/reply-card.js'
+import { sameAskNewWords } from '../../../src/core/org/reply-card-decision.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 12, min)).toISOString()
 const ms = (min: number) => Date.parse(at(min))

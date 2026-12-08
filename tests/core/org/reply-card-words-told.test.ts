@@ -58,6 +58,8 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   titled: () => [refusal.titled(T)],
   latest: () => [refusal.latest(T, 'Result: two metres for deer, one for rabbits, posts Monday, wire Tuesday')],
   cut: () => [refusal.cut(T, 20_000, 16_000, T, 'part'), refusal.cut(T, 400, 240, T, 'summary')],
+  newer: () => [refusal.newer(T)],
+  turnUnread: () => [refusal.turnUnread('2026-12-08T01:35:09.000Z')],
 }
 
 async function everyText(): Promise<string[]> {

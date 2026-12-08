@@ -70,6 +70,7 @@ describe('only the raw view\'s read serves an assistant row\'s raw text', () => 
     'src/core/activity-detail.ts': 'IN: one tool\'s full text',
     'src/core/context-sources.ts': 'IN: a context estimate',
     'src/core/observability/stream-convergence.ts': 'IN: a diagnostic comparison',
+    'src/core/org/turn-lines-durable.ts': 'IN: a late turn end reads its turn\'s card lines from the raw text, hands out no row',
     'src/core/search/build.ts': 'IN: the search index reads text',
     'src/core/session-changes.ts': 'IN: changed files from tool rows',
     'src/core/session-hooks/builtins.ts': 'IN: a hook reads a reply\'s text',

@@ -71,7 +71,7 @@ describe('a host that says each line\'s rows: the turn end fences only the rows 
     expect(heldOnHost(SID, HOST, t1).has(ALL_THREADS)).toBe(false)
     // The leader's own reader merges them, by the trace the hook hands it.
     expect(ids(await queuedLines(SID, { trace: t1 }), OVEN)).toEqual([q2.id, q3.id])
-    expect(fencedWholeForTesting()).toEqual({ late: 0, no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 })
+    expect(fencedWholeForTesting()).toEqual({ no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 })
   })
 
   it('a row leaves when it left the host\'s queue another way, never when it was only parked', async () => {
@@ -171,11 +171,15 @@ describe('fail closed', () => {
     expect(ids(heldOnHost(SID, HOST), OVEN)).toEqual([q1.id])
   })
 
-  it('a late turn end, or one whose copy is gone: every thread, logged with why', async () => {
-    await noteHeldOnHost(SID, [row(OVEN, 'a')])
-    expect(heldOnHost(SID, HOST, turnEnd(true)).has(ALL_THREADS)).toBe(true)
+  it('a late turn end is copied like a live one; one whose copy is gone fences every thread, logged with why', async () => {
+    const q1 = row(OVEN, 'a')
+    await noteHeldOnHost(SID, [q1])
+    // Read back late, its facts still come in the host's order: its copy holds the row it held then.
+    const late = heldOnHost(SID, HOST, turnEnd(true))
+    expect(late.has(ALL_THREADS)).toBe(false)
+    expect(ids(late, OVEN)).toEqual([q1.id])
     expect(heldOnHost(SID, HOST, 'no-such-trace').has(ALL_THREADS)).toBe(true)
-    expect(fencedWholeForTesting()).toMatchObject({ late: 1, no_copy: 1 })
+    expect(fencedWholeForTesting()).toEqual({ no_copy: 1, unreadable: 0, no_host: 0, no_line_rows: 0 })
   })
 })
 

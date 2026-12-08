@@ -215,9 +215,10 @@ describe('every listed subscriber of a host fact says what it does with a late o
     expect(text).toContain("enforceStreamingPhase(sessionId, eventData<'session:tool-use'>(event).taskId, event.late || eventData<'session:tool-use'>(event).replayed)")
   })
 
-  it('only the turn-end kind of hook fires for a late fact', () => {
+  it('only the turn-end kind of hook, and the one that files a turn on its threads, fire for a late fact', () => {
     const text = fs.readFileSync(path.join(ROOT, 'src/core/session-hooks/builtins.ts'), 'utf8')
     const late = text.split(/\nexport const /).filter((def) => /\bfiresLate: true\b/.test(def)).map((def) => def.match(/\bid: '([^']+)'/)?.[1])
-    expect(late).toEqual(['session-request-watch'])
+    // turn-complete-triage, for a late end, files its reply on its threads and returns (its `if (p.late)` branch).
+    expect(late).toEqual(['turn-complete-triage', 'session-request-watch'])
   })
 })

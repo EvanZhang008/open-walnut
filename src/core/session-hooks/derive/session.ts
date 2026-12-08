@@ -66,7 +66,7 @@ function endWords(result: string, replies: readonly string[]): string {
 }
 
 /** A short key of words (length and a 32-bit FNV-1a hash): equal words, equal keys. Pure. */
-function wordsKey(words: string): string {
+export function wordsKey(words: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words.charCodeAt(i), 0x01000193);
   return `${words.length}:${(h >>> 0).toString(16)}`;
@@ -110,6 +110,12 @@ function sameEnd(was: SessionState['handed'], key: string, end: 'result' | 'foll
 /** The runner's turn an end names (ClaudeCodeSession turnGen), when it names one. */
 function endGen(data: Record<string, unknown>): number | undefined {
   return typeof data.turnGen === 'number' ? data.turnGen : undefined;
+}
+
+/** The runner's turn an end names, for its hooks: part of that end's identity (org/turn-end-late.ts). */
+function genOf(data: Record<string, unknown>): { turnGen?: number } {
+  const gen = endGen(data);
+  return gen !== undefined ? { turnGen: gen } : {};
 }
 
 /** How much of a turn's visible text is kept for its turn-end hooks. */
@@ -386,6 +392,7 @@ export function deriveSessionHookPoints(
           ...(seen.heard ? { wordsHeard: true as const } : {}),
           ...(seen.again ? { reread: true as const } : {}),
           ...(data.withheld === true ? { withheld: true as const } : {}),
+          ...genOf(data),
         } satisfies Partial<OnTurnCompletePayload>,
       });
       break;
@@ -455,6 +462,7 @@ export function deriveSessionHookPoints(
             ...(endedOnError ? { endedOnError: true as const } : {}),
             ...(seen.heard ? { wordsHeard: true as const } : {}),
             ...(seen.again ? { reread: true as const } : {}),
+            ...genOf(data),
           } satisfies Partial<OnTurnCompletePayload>,
         });
       }

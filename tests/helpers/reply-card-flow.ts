@@ -271,6 +271,11 @@ export async function stopHookContinues(reason: string): Promise<void> {
   await writeChat([{ type: 'user', text: `Stop hook feedback:\n${reason}` }])
 }
 
+/** A message of the turn that reached only its transcript (the leader's link to the host was down while it streamed). */
+export async function transcriptMessage(reply: string): Promise<void> {
+  await writeChat([{ type: 'assistant', text: reply }])
+}
+
 /** A tool call of the turn, between its messages: in the transcript only (the stream's text record has none). */
 export async function toolCall(command: string): Promise<void> {
   await writeChat([{ type: 'assistant', text: command, tool: true }])

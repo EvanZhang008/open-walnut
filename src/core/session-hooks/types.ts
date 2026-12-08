@@ -184,6 +184,8 @@ export interface OnTurnCompletePayload extends SessionHookContext {
   reread?: true;
   /** A follow-up end while its runner still holds work open: only hooks that read its card lines run (firesWithheld). */
   withheld?: true;
+  /** The runner's turn that ended, when its event names one (derive/session.ts endGen): part of the end's identity (org/turn-end-late.ts). */
+  turnGen?: number;
 }
 
 /** onTurnError payload */
@@ -273,9 +275,11 @@ export interface SessionHookDefinition {
   enforcedElsewhere?: { where: string; note: string };
   /** Also fires for a host's late session fact (BusEvent.late: a leader that was away read it back),
    *  its payload marked `late` with the time it happened. Only a hook that tells someone a turn
-   *  ended (the turn-end kind: an asker or a parent hears its child stopped) sets it; every other
-   *  session hook (one that adds text to a session, asks it, titles or summarizes it) is for what
-   *  happens now and never fires for a late fact. Task-domain hooks fire on task events, never late. */
+   *  ended (the turn-end kind: an asker or a parent hears its child stopped) and the hook that files
+   *  a turn's reply on its threads (turn-complete-triage, which for a late end does only that:
+   *  org/reply-card.ts turnEndedWith) set it; every other session hook (one that adds text to a
+   *  session, asks it, titles or summarizes it) is for what happens now and never fires for a late
+   *  fact. Task-domain hooks fire on task events, never late. */
   firesLate?: true;
   /** Also fires for a follow-up end while its runner still holds work open (OnTurnCompletePayload.withheld):
    *  only the hook that reads a turn's card lines sets it, and for such an end reads them and nothing else;

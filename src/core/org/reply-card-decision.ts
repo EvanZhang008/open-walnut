@@ -132,6 +132,18 @@ export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask,
  * between the two), or an earlier turn's line is repeated. Written again it is refused as an ask
  * already up, or rewrites a card he has seen. Pure.
  */
+/** What a decision line repeated with other words is told (reply-card-told.ts unwrittenText, store_refused). */
+export const ASK_UP = { code: 'ask_up', text: 'this decision is up already with the same question and choices, so a line does not rewrite its summary' };
+
+/** The thread whose decision a repeated line asks again with words its summary does not hold, or undefined. Pure. */
+export function sameAskNewWords(threads: readonly OrgThread[], c: CardTag): string | undefined {
+  const words = c.summary?.trim();
+  if (!words) return undefined;
+  const up = threads.find((t) => t.id === c.thread && askedAlready(t, c)) ?? threads.find((t) => askedAlready(t, c));
+  const flat = (x: string) => x.replace(/\s+/g, ' ').trim();
+  return up && !flat(up.reply ?? '').includes(flat(words)) ? up.id : undefined;
+}
+
 export function askedAlready(t: Pick<OrgThread, 'state' | 'closed' | 'ask' | 'options'>, c: CardTag): boolean {
   if (t.closed || t.state !== 'needs' || (t.ask ?? '').trim() !== cut(c.ask ?? '', THREAD_ASK_MAX).trim()) return false;
   return JSON.stringify((t.options ?? []).map((o) => o.label)) === JSON.stringify(c.options ?? []);

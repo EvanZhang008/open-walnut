@@ -53,8 +53,12 @@ export function readBefore(sessionId: string, report?: Pick<StatusReport, 'sessi
  * read only with threads_reply_is_card in force.
  */
 export function replyTurnOf(sessionId: string, task: Pick<Task, 'status_report'>, upToMs: number, rec?: ReadMarkRecord | null): ReplyTurn {
-  const after = replyIsCardNow() ? readUpTo.get(sessionId) ?? storedMark(rec) : readBefore(sessionId, task.status_report);
-  return { sid: sessionId, upTo: new Date(upToMs).toISOString(), ...(after ? { after } : {}) };
+  const mark = replyIsCardNow() ? readUpTo.get(sessionId) ?? storedMark(rec) : readBefore(sessionId, task.status_report);
+  const upTo = new Date(upToMs).toISOString();
+  // A mark at or past this end: a newer turn's end was read first (a late end, org/turn-end-late.ts),
+  // so where this turn began is unknown, never after its own end.
+  const after = mark && mark < upTo ? mark : undefined;
+  return { sid: sessionId, upTo, ...(after ? { after } : {}) };
 }
 
 /**

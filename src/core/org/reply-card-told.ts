@@ -42,7 +42,7 @@ import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../..
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'titled' | 'latest';
+export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'titled' | 'latest' | 'newer' | 'turnunread';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -98,6 +98,10 @@ export const refusal = {
   waits: (thread: string): LineRefusal => ({ kind: 'waits', thread, key: `waits:${thread}`, reason: `${thread} waits on his decision: a state line does not end it` }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
   yielded: (c: Pick<CardTag, 'thread'>, unbounded = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, its line was not written`, ...(unbounded ? { unbounded: true as const } : {}) }),
+  /** A line of a turn end read after a newer one (turn-end-late.ts): what was written on its thread since that turn ended stands. */
+  newer: (thread: string): LineRefusal => ({ kind: 'newer', thread, key: `newer:${thread}`, reason: `${thread}: this line comes from a turn that ended before one already written there, so it was not written over what stands now; its words are still filed under his message` }),
+  /** A turn end heard late whose earlier messages could not be read (turn-lines-durable.ts): their lines, if any, were not written. Told once, after the turn. */
+  turnUnread: (endedAt: string): LineRefusal => ({ kind: 'turnunread', key: `turnunread:${endedAt}`, reason: `Walnut heard the end of your turn that ended at ${endedAt} late and could not read that turn's messages before its last one: if one of them had a card line, write that line again in your next reply (its last message's lines were read)` }),
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
   nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
@@ -207,7 +211,9 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'asks':
     case 'cut':
     case 'titled':
-    case 'latest': return r.reason;
+    case 'latest':
+    case 'newer':
+    case 'turnunread': return r.reason;
   }
 }
 

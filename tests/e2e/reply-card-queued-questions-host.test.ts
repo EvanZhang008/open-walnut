@@ -11,7 +11,7 @@
  * sessions.sqlite, so each answer still goes under its own question), and a turn end the leader has
  * no copy of (a settle it says itself after a restart: it cannot say which rows that turn took, so
  * every thread is fenced whole, nothing is filed, one log row with why). A turn end read back late
- * never reaches the card lines at all (session-hooks: only firesLate hooks run on it).
+ * is copied like a live one (tests/e2e/reply-card-late-host.test.ts walks it).
  *
  * Through the leader's own hand (review M2 round 1): his lines go to the host by its deliver()
  * (host-judged-send.ts, a fake leader side records the send), the host writes each into its busy CLI
@@ -145,7 +145,7 @@ describe('a host-run session: questions queued while a turn runs each get their 
     const answers = ['Forty loaves for Saturday.', 'Sixty rolls, in four trays.', 'The seeded mix came on Monday.']
     const { id, held } = await ask(asks)
     expect(await answer(id, asks, held, answers)).toEqual(asks.map((text, i) => ({ text, answer: answers[i] })))
-    expect(fencedWholeForTesting()).toEqual({ late: 0, no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 })
+    expect(fencedWholeForTesting()).toEqual({ no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 })
     oven = id
   }, 120_000)
 
@@ -157,7 +157,7 @@ describe('a host-run session: questions queued while a turn runs each get their 
     resetHostHeldForTesting()
     noteHostReportsLines(HOST, true)
     expect(await answer(id, asks, held, answers)).toEqual(asks.map((text, i) => ({ text, answer: answers[i] })))
-    expect(fencedWholeForTesting()).toEqual({ late: 0, no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 })
+    expect(fencedWholeForTesting()).toEqual({ no_copy: 0, unreadable: 0, no_host: 0, no_line_rows: 0 })
   }, 120_000)
 
   it('a turn end the leader has no copy of (a settle it says itself, not the host\'s channel): every thread fenced whole, nothing filed, one log row', async () => {

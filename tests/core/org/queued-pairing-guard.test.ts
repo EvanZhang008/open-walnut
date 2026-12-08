@@ -266,7 +266,8 @@ describe('a host-run session: every producer of a turn\'s messages reads the hos
   it('every turn end hands its trace on, and every read of that end\'s lines passes it', () => {
     const b = code('src/core/session-hooks/builtins.ts')
     const ends = b.match(/\bturnEndedWith\(\{[^\n]*/g) ?? []
-    expect(ends.length).toBe(2)
+    // The withheld end, a late end (session-hooks/builtins.ts, org/turn-end-late.ts) and every other end.
+    expect(ends.length).toBe(3)
     for (const e of ends) expect(e).toMatch(/trace: p\.traceId/)
     const card = code('src/core/org/reply-card.ts')
     const turnEnd = card.slice(card.indexOf('export function turnEndedWith('))
