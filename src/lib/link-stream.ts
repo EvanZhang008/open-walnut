@@ -49,6 +49,13 @@ export interface StreamEndpointOptions {
   window?: number
   openTimeoutMs?: number
   /**
+   * How long ago anything last arrived on this link (ms), or null when nothing has. An open that
+   * times out says it in its words: a link still hearing frames means the far side was silent, a
+   * link that heard nothing means the transport stalled (2026-12-08: three hand-overs took 11 to
+   * 19 s and the logs could not tell the two apart).
+   */
+  heardAgoMs?: () => number | null
+  /**
    * The pacer for a stream of this purpose ('' when it has none), or null to send
    * at once (upload-pacer.ts): a piece goes out once the pacer allows its bytes.
    * Acks, opens and ends are a few bytes and always go at once.
@@ -112,10 +119,20 @@ export interface StreamEndpoint {
  */
 export class StreamOpenTimeoutError extends Error {
   readonly code = 'stream_open_timeout'
-  constructor(message: string) {
+  /** How long the link had been quiet when the open gave up; null when the endpoint cannot tell. */
+  readonly heardAgoMs: number | null
+  constructor(message: string, heardAgoMs: number | null = null) {
     super(message)
     this.name = 'StreamOpenTimeoutError'
+    this.heardAgoMs = heardAgoMs
   }
+}
+
+/** The words an open's timeout adds about the link: it was quiet, or it was still hearing frames. */
+export function heardNote(heardAgoMs: number | null): string {
+  if (heardAgoMs === null) return ''
+  const s = Math.round(heardAgoMs / 1000)
+  return heardAgoMs >= 5000 ? `; the link had heard nothing for ${s}s` : `; the link was still hearing frames (last ${s}s ago)`
 }
 
 const CHUNK = 48 * 1024
@@ -307,7 +324,9 @@ class Endpoint implements StreamEndpoint {
       const timer = setTimeout(() => {
         this.opening.delete(sid)
         stream.destroy()
-        reject(new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(this.openTimeoutMs / 1000)}s`))
+        let heard: number | null = null
+        try { heard = this.opts.heardAgoMs?.() ?? null } catch { /* a diagnostic never fails the open */ }
+        reject(new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(this.openTimeoutMs / 1000)}s${heardNote(heard)}`, heard))
       }, this.openTimeoutMs)
       timer.unref?.()
       this.opening.set(sid, { resolve, reject, timer, stream })

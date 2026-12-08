@@ -4924,6 +4924,7 @@ export class DaemonConnection {
   private streamEndpoint(): StreamEndpoint {
     if (!this.streams) {
       this.streams = createStreamEndpoint({
+        heardAgoMs: () => { const at = this.lastHeardAt(); return at > 0 ? Date.now() - at : null },
         send: (frame) => {
           assertPersonOnlyReach(this.hostKey, String(frame.cmd), frame)
           const ws = this.ws
