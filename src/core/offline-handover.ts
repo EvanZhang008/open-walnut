@@ -1090,6 +1090,19 @@ async function keepOfflineScore(s: import('../providers/offline-host-core.js').O
   await noteReviewScore(s.taskId, score, 'reply', { at: typeof s.at === 'string' ? s.at : undefined, requestId });
 }
 
+/**
+ * A task's note this host wrote itself never passed the server's queue: the worker's leader hears
+ * of a direction it was not on, and its VP's team note of an ask from outside, as online
+ * (org/team-asks.ts noteTeamAsk; 2026-12-08, rq-cdc6e022e63c went this way and no one was told).
+ * The record's time is the delivery's.
+ */
+async function tellLeaderOfNote(record: OfflineRecord & { kind: 'delivery' }, taskId: string): Promise<void> {
+  if (record.reply || !record.fromSessionId || typeof record.peerOpen !== 'string') return;
+  const words = typeof record.peerWords === 'string' ? record.peerWords : '';
+  const { noteTeamAsk } = await import('./org/team-asks.js');
+  await noteTeamAsk(record.toSessionId, words, `${record.peerOpen}\n${words}`, 'peer', record.messageId, typeof record.at === 'number' ? record.at : undefined, taskId);
+}
+
 async function applyRecord(
   host: string,
   record: OfflineRecord,
@@ -1145,9 +1158,12 @@ async function applyRecord(
       // whose task it is changes as online (adoptOnInput, phase.ts).
       if (task.phase !== 'COMPLETE') {
         await adoptOnInput(taskId, programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', 'offline-handover', task);
+        await tellLeaderOfNote(record, taskId);
         return;
       }
       await applySessionPhase(taskId, 'session:input', programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', { sessionId: record.toSessionId, reopenTerminal: true });
+      // Reopened first: a closed task's leader hears of nothing, a reopened one's does.
+      await tellLeaderOfNote(record, taskId);
       return;
     }
     case 'op': {

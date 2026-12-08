@@ -563,6 +563,9 @@ export async function deliverToSession(
     // its own outcome, never "timed out, retry" (lib/send-deadline.ts); the store bounds itself.
     // Escaped like every queued send (hints/hint-format.ts); no hint rides a parked row.
     const parked = await enqueueMessage(sid, frameForSource(escapeHintTags(opts.enqueueText), opts.source), { recentText: opts.busText, ...(opts.messageId ? { id: opts.messageId } : {}), ...(sentBy ? { sentBy } : {}), ...relayedRowOpts(opts.relayed, sid), ...(guard ? { stopFence: guard.stopFence } : {}) });
+    // Parked behind a prompt is still sent: an ask from outside the team is its leader's to know
+    // now, as sendMessageToSession's own rows are (org/team-asks.ts, org/direction-notice.ts).
+    void import('../org/team-asks.js').then((m) => m.noteTeamAsk(sid, opts.busText, opts.enqueueText, opts.source, parked.id)).catch(() => {});
     return { delivery: 'deferred', messageId: parked.id };
   }
   const { sendMessageToSession } = await import('../session-message-queue.js');

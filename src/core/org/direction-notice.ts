@@ -1,0 +1,163 @@
+/**
+ * A leader that is not a worker's own leader gives that worker direction: the worker's leader hears
+ * it at once, in one line (who, what, the request id). Behind the experimental switch
+ * leader_hears_outside_direction (experimental.ts); off, the VP's paced team note alone tells it.
+ *
+ * 2026-12-08: one VP relayed a new decision of Main's straight to another VP's worker
+ * (rq-cdc6e022e63c). The worker's VP never heard: its team note holds an outside ask up to an hour
+ * (team-note.ts TEAM_NOTE_GAP_MS), and that message was delivered by the host itself, where no
+ * ask was recorded at all. Nine minutes later the VP undid the step Main had allowed, by the old
+ * decision, and redid it a minute after; the user read four messages about one step.
+ *
+ *   who       the sender is a leader (Main, a VP, or a task with an open subtask) outside the
+ *             worker's leader's own line: never the leader itself, nor one of its own team
+ *             (that is the team working), nor the worker's own subtask
+ *   leader    the worker's parent task; a top-level team task's is its project's VP (team-asks.ts teamOf)
+ *   what      a peer note only: a reply answers the worker's own ask, and Walnut's notices hand no work
+ *   how       a Walnut notice delivered now (wake=true): never held for the leader's next message, since
+ *             a same-host task's message goes in by the host alone and carries nothing the server holds;
+ *             one row per message (its id is the message's). A few a day
+ *             (2026-12-07/08 on the Mac: about 15 asks from outside a team came through the server's queue in 36 hours)
+ *
+ * Every way a peer note enters a session calls it through noteTeamAsk (team-asks.ts): the server's
+ * queue (session-message-queue.ts), a start that carries a message (task-start.ts), and a host's own
+ * delivery, read off its journal (offline-handover.ts). The team note then leaves such an ask out
+ * for the same leader: it was told already. Ratchet: tests/core/org/direction-notice.test.ts.
+ */
+import { createHash } from 'node:crypto';
+import { log } from '../../logging/index.js';
+import type { Task } from '../types.js';
+
+export const DIRECTION_NOTICE_SOURCE = 'direction-notice';
+const GIST_MAX = 200;
+
+
+type OrgTask = Pick<Task, 'id' | 'title' | 'phase' | 'parent_task_id' | 'org_role' | 'plugin_only' | 'project' | 'org_leads'>;
+
+const open = (t: OrgTask | undefined): t is OrgTask => !!t && t.phase !== 'COMPLETE';
+
+/** The task and every task under it by parent links. */
+function lineOf(rootId: string, tasks: readonly OrgTask[]): Set<string> {
+  const kids = new Map<string, string[]>();
+  for (const t of tasks) if (t.parent_task_id) kids.set(t.parent_task_id, [...(kids.get(t.parent_task_id) ?? []), t.id]);
+  const out = new Set<string>([rootId]);
+  const stack = [rootId];
+  while (stack.length) for (const k of kids.get(stack.pop()!) ?? []) if (!out.has(k)) { out.add(k); stack.push(k); }
+  return out;
+}
+
+/** A leader: the main agent, a VP, or a task that leads an open subtask. */
+export function isLeader(task: OrgTask, tasks: readonly OrgTask[]): boolean {
+  if (task.org_role === 'main' || task.org_role === 'lead') return true;
+  return tasks.some((t) => t.parent_task_id === task.id && t.phase !== 'COMPLETE');
+}
+
+/**
+ * The leader to tell of `from`'s note to `to`, or null when there is none to tell. `teamLead` is the
+ * VP whose team holds `to` and that team's ids (team-asks.ts teamOf), for a top-level team task.
+ */
+export function directionLeadOf<T extends OrgTask>(
+  tasks: readonly T[], from: T | undefined, to: T | undefined,
+  teamLead?: { lead: T; team: ReadonlySet<string> } | null,
+): T | null {
+  if (!open(from) || !open(to) || from.id === to.id) return null;
+  // Main and the VPs are told by their own org channels; a plugin's own task is no one's team.
+  if (to.org_role === 'main' || to.org_role === 'lead' || to.plugin_only) return null;
+  const parent = to.parent_task_id ? tasks.find((t) => t.id === to.parent_task_id) : undefined;
+  const lead = parent ?? teamLead?.lead;
+  if (!open(lead) || lead.id === from.id) return null;
+  // The leader's own line (and a VP's whole team) talking among itself is the team working.
+  if (lineOf(lead.id, tasks).has(from.id)) return null;
+  if (teamLead?.lead.id === lead.id && teamLead.team.has(from.id)) return null;
+  // A VP's team is every task of the projects it leads, its own subtasks or not (org-tree.ts).
+  if (lead.org_role === 'lead' && !from.org_role && from.project !== undefined
+    && [lead.project, ...(lead.org_leads ?? [])].includes(from.project)) return null;
+  if (!isLeader(from, tasks)) return null;
+  return lead;
+}
+
+/** One line of what the note said: its title, else its first words. */
+export function directionGist(title: string, words: string): string {
+  const line = (title.trim() || words.split('\n').map((l) => l.trim()).find(Boolean) || '').replace(/\s+/g, ' ');
+  return line.length > GIST_MAX ? `${line.slice(0, GIST_MAX - 1)}…` : line;
+}
+
+/** The note's words (English: the models read them). Exported for tests. */
+export function directionNoticeText(p: {
+  from: Pick<Task, 'id' | 'title'>; to: Pick<Task, 'id' | 'title'>; gist: string; requestId?: string; atMs: number;
+}): string {
+  const at = `${new Date(p.atMs).toISOString().slice(11, 16)} UTC`;
+  const what = p.gist ? `: "${p.gist}"` : '';
+  const ask = p.requestId ? `, request ${p.requestId}` : '';
+  return `"${p.from.title}" (${p.from.id}) gave your worker "${p.to.title}" (${p.to.id}) direction directly, not through you, `
+    + `at ${at}${ask}${what}. Read it (task_history ${p.to.id}) before you direct that worker on the same matter. No reply needed.`;
+}
+
+export interface DirectionSend {
+  fromTaskId: string;
+  to: Task;
+  title: string;
+  words: string;
+  requestId?: string;
+  /** The delivered message's id: the notice is told once per message. */
+  messageId?: string;
+  atMs?: number;
+}
+
+/** The switch (experimental.ts leader_hears_outside_direction). Never throws: unread is off. */
+export async function directionNoticeOn(): Promise<boolean> {
+  try {
+    const { getConfig } = await import('../config-manager.js');
+    const { experimentalEnabled } = await import('../experimental.js');
+    return experimentalEnabled((await getConfig()).experimental, 'leader_hears_outside_direction');
+  } catch {
+    return false;
+  }
+}
+
+/** Tell the worker's leader of a leader's direction it was not on. Returns the leader told. Never throws. */
+export async function noticeDirection(
+  tasks: readonly Task[], send: DirectionSend, teamLead?: { lead: Task; team: ReadonlySet<string> } | null, orgOn = true,
+): Promise<string | null> {
+  try {
+    const from = tasks.find((t) => t.id === send.fromTaskId);
+    const lead = directionLeadOf(tasks, from, send.to, teamLead);
+    if (!lead || !from) return null;
+    // The org is off (org-enabled.ts): Main and the VPs are woken by nothing; a plain parent still hears.
+    if (!orgOn && (lead.org_role === 'main' || lead.org_role === 'lead')) return null;
+    // The whole text loses its codes first: a code's label may sit on another line than the code.
+    const { withoutCredentials } = await import('../credential-text.js');
+    const gist = directionGist(withoutCredentials(send.title), withoutCredentials(send.words));
+    const text = directionNoticeText({ from, to: send.to, gist, requestId: send.requestId, atMs: send.atMs ?? Date.now() });
+    const key = send.messageId || `${from.id}|${send.to.id}|${send.requestId ?? ''}|${gist}`;
+    // One row per message: the same delivery read again (a drain retried) merges into the row still queued.
+    const messageId = `qm-dir-${createHash('sha256').update(`${key}|${lead.id}`).digest('hex').slice(0, 24)}`;
+    const { leadSession } = await import('./org-store.js');
+    const target = await leadSession(lead.id);
+    if (!target) return null; // no session to tell: the VP's team note keeps the ask
+    // A machine without the write permission wakes no session (leader switch): the team note keeps it.
+    const { leaderPermitActive, outwardDoorRefusal } = await import('../leader/switch/doors.js');
+    if (leaderPermitActive() && outwardDoorRefusal('session-wake', `direction:${messageId}`)) return null;
+    const { createEnvelopeKit } = await import('../peers/envelope-kit.js');
+    const kit = createEnvelopeKit();
+    const envelope = kit.buildWalnutMessage({
+      kind: 'notification',
+      // Its outcome wakes the leader (sessions/wake-policy.ts NOTICE_WAKES).
+      attrs: { from: 'Walnut', about: kit.sessionHandle(send.to.title, undefined) || 'worker', 'about-task': send.to.id, outcome: 'direction-elsewhere', note: 'automated Walnut notice' },
+      body: text,
+    });
+    // Delivered now, never held for the leader's next message: a message one task writes to
+    // another on the same host goes in by that host alone and carries nothing the server holds.
+    const { deliverToSession } = await import('../sessions/session-send-core.js');
+    const { delivery } = await deliverToSession(target, {
+      busText: envelope, enqueueText: envelope, source: DIRECTION_NOTICE_SOURCE, taskId: lead.id, messageId,
+      wakeReason: 'another leader gave its worker direction directly',
+    });
+    log.session.info('direction notice told', { fromTaskId: from.id, toTaskId: send.to.id, leadTaskId: lead.id, requestId: send.requestId ?? null, messageId, delivery });
+    // Parked behind the leader's permission prompt: not read yet, so the VP's team note keeps it too.
+    return delivery === 'queued' ? lead.id : null;
+  } catch (err) {
+    log.session.info('direction notice not told', { fromTaskId: send.fromTaskId, toTaskId: send.to.id, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
+}

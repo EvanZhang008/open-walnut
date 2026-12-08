@@ -12,6 +12,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'leader_hears_outside_direction',
+    name: 'Leaders hear when another leader directs their worker',
+    description: 'When Main, a VP or another lead gives a worker direction directly, the worker\'s own leader gets one Walnut notice at once: who, what and the request id.',
+    summary: 'A worker\'s leader hears at once when another leader gives that worker direction.',
+    default: false,
+  },
+  {
     id: 'usage_task_breakdown',
     name: 'Task costs by day, week or month',
     description: 'On Usage & Costs, open a task in Most expensive tasks to see what it cost each day, week or month of the period.',

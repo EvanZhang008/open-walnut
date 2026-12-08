@@ -789,6 +789,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
             const envelope = buildPeerWrapper(launch.message, {
               title: await senderTitleOf(caller.record), shortId: caller.record.claudeSessionId.slice(0, 8),
               sessionId: caller.record.claudeSessionId, taskId: caller.record.taskId, host: 'local',
+              ...(requestId ? { requestId } : {}),
             });
             void import('../org/team-asks.js').then((m) => m.noteTeamAsk(sid, launch.message, envelope, 'peer')).catch(() => {});
           }

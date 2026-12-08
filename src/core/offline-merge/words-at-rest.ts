@@ -14,12 +14,17 @@ export const WORDS_FIELDS: Readonly<Record<string, 'text' | 'words'>> = {
   resume: 'words',
 };
 
+/** A task's note a host delivered (offline-host-core.ts peerOfText): its envelope and words, for the leader's notice only. */
+const NOTE_FIELDS: Readonly<Record<string, readonly string[]>> = { delivery: ['peerOpen', 'peerWords'] };
+
 /** `record` as the conflict log may keep it: a chat message's words as `<field>Chars`. Pure. */
 export function withoutChatWords<R>(record: R): R {
   if (!record || typeof record !== 'object') return record;
   const r = record as Record<string, unknown>;
-  const field = typeof r.kind === 'string' ? WORDS_FIELDS[r.kind] : undefined;
-  if (!field || typeof r[field] !== 'string') return record;
-  const { [field]: words, ...rest } = r;
-  return { ...rest, [`${field}Chars`]: (words as string).length } as R;
+  const kind = typeof r.kind === 'string' ? r.kind : '';
+  const fields = [WORDS_FIELDS[kind], ...(NOTE_FIELDS[kind] ?? [])].filter((f): f is string => !!f && typeof r[f] === 'string');
+  if (!fields.length) return record;
+  const out: Record<string, unknown> = { ...r };
+  for (const f of fields) { delete out[f]; out[`${f}Chars`] = (r[f] as string).length; }
+  return out as R;
 }

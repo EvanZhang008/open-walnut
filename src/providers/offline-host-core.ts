@@ -234,7 +234,7 @@ export type OfflineRecord =
    * the `threadId` a Follow up named, so the server files them in the node's Threads when it drains
    * (org/delivered-send-filing.ts). An older server reads the record without them.
    */
-  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string }
+  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string; peerOpen?: string; peerWords?: string }
   /**
    * `base`: the copy's updated_at for that task when the write was queued (the server's clock).
    * `trigger`: for a trigger created, paused, resumed or deleted here, the trigger as this host
@@ -1855,6 +1855,20 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
+   * A task's peer note this host wrote, as the server reads it off the journal: its open tag (who
+   * sent it, its title and request) and the start of its words, so the worker's leader hears of a
+   * direction it was not on (org/direction-notice.ts, via offline-handover.ts). Nothing for other text.
+   * The server strips codes from them before it quotes a line; the conflict log keeps only their
+   * length (offline-merge/words-at-rest.ts).
+   */
+  function peerOfText(text: string): { peerOpen: string; peerWords: string } | Record<string, never> {
+    const open = /^\s*(<walnut-message\b[^>]*>)/.exec(text)?.[1]
+    if (!open || open.length > 2000 || !/\bkind="peer-note"/.test(open)) return {}
+    const body = text.slice(text.indexOf(open) + open.length).replace(/<\/walnut-message>[\s\S]*$/, '').trim()
+    return { peerOpen: open, peerWords: body.slice(0, 300) }
+  }
+
+  /**
    * The tail of every peer message this host writes: the reply line under an ask (naming the same
    * asker's other open requests to this target), the row registered BEFORE the write (the envelope
    * that names it can be read at once), the write, the row dropped again when nothing was written,
@@ -1872,7 +1886,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // Written into its live CLI: the target has the ask (a silent target's notice reads it).
     if (row) { row.messageId = p.messageId; row.reachedAt = new Date(deps.now()).toISOString() }
     if (row) append(home, { kind: 'row', row: { ...row } }, p.online)
-    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, ...(p.toTaskId ? { toTaskId: p.toTaskId } : {}), messageId: p.messageId, ...(row ? { requestId: row.id } : {}) }, p.online, p.opId ? { opId: p.opId } : {})
+    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, ...(p.toTaskId ? { toTaskId: p.toTaskId } : {}), messageId: p.messageId, ...(row ? { requestId: row.id } : {}), ...peerOfText(p.envelope) }, p.online, p.opId ? { opId: p.opId } : {})
     return delivered
   }
 
@@ -3899,7 +3913,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
         append(home, {
           kind: 'delivery', fromSessionId: typeof d.fromSessionId === 'string' ? d.fromSessionId : '', toSessionId: d.toSid,
-          messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : {}),
+          messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : peerOfText(d.text)),
         })
         deps.log('info', 'offline host: leader delivered text', { home, to: d.toSid, requestId: d.requestId, messageId: mid })
         return ok({ delivered: true, targetSessionId: d.toSid, messageId: mid })

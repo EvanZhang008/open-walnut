@@ -130,7 +130,8 @@ function shown(d: Daemon): unknown[] {
   const ids = new Map<string, string>()
   const name = (v: string) => { if (!ids.has(v)) ids.set(v, `RQ${ids.size + 1}`); return ids.get(v)! }
   const walk = (v: unknown): unknown => {
-    if (typeof v === 'string') return /^rq-[a-f0-9]{6,}$/.test(v) ? name(v) : v
+    // A whole id is named; one inside a text (the note's envelope on a delivery) the same way.
+    if (typeof v === 'string') return /^rq-[a-f0-9]{6,}$/.test(v) ? name(v) : v.replace(/rq-[a-f0-9]{6,}/g, (m) => name(m))
     if (Array.isArray(v)) return v.map(walk)
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
     return v

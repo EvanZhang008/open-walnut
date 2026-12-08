@@ -90,6 +90,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   'card-line-late': 'a decision line of the node\'s last reply was refused after its status question: he does not see the decision until the node gives the line again',
   vp: 'the session was made a VP: it takes up the role',
   handover: 'a project was handed to this lead: it takes up the work',
+  'direction-elsewhere': 'another leader gave a worker of this session direction directly: the session must know before it directs that worker again (org/direction-notice.ts)',
   'folder-not-moved': 'the session\'s folder is gone and could not be moved: its work cannot go on',
   refused: 'a write the session made while the server was away was refused: it must redo it',
   'given-up': 'a write the session made while the server was away was given up: it must redo it',

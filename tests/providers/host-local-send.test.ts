@@ -165,6 +165,11 @@ describe('a same-host message while the server answers: the host delivers it', (
     // Written into its live CLI: the row says so, and names the message, for the server's silent-target notice.
     expect(rec[0]).toMatchObject({ row: { messageId: h.delivered[0].messageId, reachedAt: new Date(h.clock.now).toISOString() } })
     expect(rec[1]).toMatchObject({ kind: 'delivery', fromSessionId: A, toSessionId: B, toTaskId: TASK_B, requestId, messageId: h.delivered[0].messageId })
+    // The note's envelope and words ride the record: the server tells the worker's leader of a
+    // direction it was not on (org/direction-notice.ts; 2026-12-08, rq-cdc6e022e63c went this way).
+    expect((rec[1] as Record<string, unknown>).peerOpen).toBe(/^<walnut-message\b[^>]*>/.exec(envelope)![0])
+    expect((rec[1] as Record<string, unknown>).peerOpen).toContain(`request="${requestId}"`)
+    expect((rec[1] as Record<string, unknown>).peerWords).toBe(text)
   })
 
   it('by exact session id, an 8+ prefix, and a printed handle; a caller-given message id is kept', async () => {
@@ -194,6 +199,7 @@ describe('a same-host message while the server answers: the host delivers it', (
     expect(rec.map((x) => x.kind)).toEqual(['row', 'delivery', 'row', 'delivery'])
     expect(rec[2]).toMatchObject({ kind: 'row', online: true, row: { id: requestId, status: 'replied' } })
     expect(rec[3]).toMatchObject({ kind: 'delivery', online: true, reply: true, requestId, toSessionId: A })
+    expect((rec[3] as Record<string, unknown>).peerOpen).toBeUndefined()
   })
 
   it('a reply to the server\'s own request (the copy): delivered here and the settle journaled; a second answer is the server\'s', async () => {

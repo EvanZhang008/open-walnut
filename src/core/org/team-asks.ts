@@ -7,6 +7,8 @@
  *   recorded   a message from a person (PERSON_SEND_SOURCES) or a peer note from a task outside
  *              the team, into a team task's session; never one from the lead or its own team
  *              (that is the team working), never a reply, never Walnut's own notices
+ *   at once    a leader's direction to a worker outside its leader's line is told to that leader now,
+ *              in one line (direction-notice.ts), and not recorded here for the same lead again
  *   told       the lead's next team note lists them; then they are cleared
  *
  * One row per ask, not per message (2026-10-27, the org's reflection: one lead's note listed
@@ -92,14 +94,15 @@ const ENTITIES: Record<string, string> = { '&quot;': '"', '&#39;': "'", '&apos;'
 const unescapeAttr = (v: string) => v.replace(/&(?:quot|#39|apos|lt|gt|amp);/g, (e) => ENTITIES[e] ?? e);
 
 /** A peer note's sender and title, from its envelope; null for anything else (a reply, a notice). */
-export function peerNoteSender(enqueued: string): { taskId: string; from: string; title: string } | null {
+export function peerNoteSender(enqueued: string): { taskId: string; from: string; title: string; request?: string } | null {
   const open = /^\s*<walnut-message\b[^>]*>/.exec(enqueued)?.[0];
   if (!open || !/\bkind="peer-note"/.test(open)) return null;
   const attr = (name: string) => unescapeAttr(ATTR(name).exec(open)?.[1] ?? '');
   const taskId = attr('from-task');
   // "Main [3ea08ceb]": the handle without its short id.
   const from = attr('from').replace(/\s*\[[0-9a-f]{6,}\]\s*$/i, '').trim();
-  return { taskId, from: from || 'another task', title: attr('title').trim() };
+  const request = attr('request');
+  return { taskId, from: from || 'another task', title: attr('title').trim(), ...(request ? { request } : {}) };
 }
 
 function walk(nodes: readonly OrgTaskNode[], out: string[] = []): string[] {
@@ -190,45 +193,55 @@ export function askKey(a: TeamAsk): string {
  * its queue row (a resend with the same id is the same ask). Never throws.
  */
 export async function noteTeamAsk(
-  sessionId: string, message: string, enqueued: string, source: string | undefined, messageId?: string,
+  sessionId: string, message: string, enqueued: string, source: string | undefined, messageId?: string, atMs?: number,
+  /** The target's task when the caller knows it (a host's journal names it): a session this server has no record of still has its task. */
+  toTaskId?: string,
 ): Promise<void> {
   // A test run's words are never the user's (test-run.ts; 2026-11-09: a phone acceptance run's
   // queued message read to its lead as "the user is talking with it in its own chat").
   if (ambientTestRun() !== undefined) return;
   try {
-    // The org is off (org-enabled.ts): no VP keeps its team's asks.
-    const { isOrgEnabled } = await import('./org-enabled.js');
-    if (!(await isOrgEnabled())) return;
     const { isPersonSendSource } = await import('../sessions/send-sent-by.js');
     const person = isPersonSendSource(source);
     // Only another task's send ('peer'): a plugin's own message into its run ('program-run',
     // sessions/plugin-run.ts) is no ask of the team's, so it never reaches the VP's list.
     const peer = source === 'peer' ? peerNoteSender(enqueued) : null;
     if (!person && !peer) return;
+    // The org is off (org-enabled.ts): no VP keeps its team's asks; a worker's own parent still hears.
+    const { isOrgEnabled } = await import('./org-enabled.js');
+    const orgOn = await isOrgEnabled();
+    if (!orgOn && !peer) return;
     // The leader keeps the notes (pendingOrgDigest's rule): a replica's file nobody reads.
     const { role } = await import('../server-role.js');
     if (role() !== 'leader') return;
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const record = await getSessionByClaudeId(sessionId);
-    const taskId = record?.taskId;
+    const taskId = record?.taskId ?? toTaskId;
     if (!taskId) return;
     const { taskStoreSnapshot } = await import('../task-manager.js');
     const tasks = await taskStoreSnapshot();
     const task = tasks.find((t) => t.id === taskId);
+    if (!task || task.phase === 'COMPLETE') return;
+    const owner = orgOn && tasks.some((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE') ? teamOf(tasks, task) : null;
+    // A leader outside the worker's line giving it direction: its leader hears now (direction-notice.ts).
+    // Behind its switch (experimental.ts leader_hears_outside_direction): off, the VP's team note alone tells it.
+    const { noticeDirection, directionNoticeOn } = await import('./direction-notice.js');
+    const toldLead = peer?.taskId && await directionNoticeOn()
+      ? await noticeDirection(tasks, { fromTaskId: peer.taskId, to: task, title: peer.title, words: message, requestId: peer.request, messageId, atMs }, owner, orgOn)
+      : null;
     // A plugin's own task (Task.plugin_only) is no team's work: what the user says there stays there.
-    if (!task || task.org_role === 'lead' || task.org_role === 'main' || task.plugin_only || task.phase === 'COMPLETE') return;
+    if (!orgOn || task.org_role === 'lead' || task.org_role === 'main' || task.plugin_only) return;
     // Every person's and peer's send passes here: no open lead, no team.
-    if (!tasks.some((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE')) return;
-    const owner = teamOf(tasks, task);
     if (!owner) return;
     if (peer && (!peer.taskId || owner.team.has(peer.taskId))) return; // the team working, or no sender to name
+    if (peer && toldLead === owner.lead.id) return; // told at once, in its own line: never twice
     const said = askWords(peer?.title || message);
     // A question is told in its own words, as its thread keeps them; a follow-up's are not the question.
     const meta = said.question ? record?.threadMeta?.find((m) => m.seq === said.question) : undefined;
     const questionWords = clip(firstLine(meta?.question) || firstLine(meta?.title));
     const gist = questionWords || said.words;
     if (!gist && !said.question) return;
-    const at = new Date().toISOString();
+    const at = new Date(atMs ?? Date.now()).toISOString();
     const ask: TeamAsk = {
       id: randomUUID(), taskId: task.id, title: task.title, from: peer ? peer.from : 'the user', by: peer ? 'peer' : 'user', gist, at,
       ...(said.question ? { question: said.question, sessionId } : {}),
