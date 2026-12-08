@@ -23114,8 +23114,10 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 
 /* These five keys typed the heavy cross of a symbol font (0.70em of ink, where the system font's is 0.47em):
-   their drawn cross keeps that size, so a panel's close key stays as large as it was. */
-.routine-modal-close .wn-cross, .fh-close .wn-cross, .ref-panel-close .wn-cross, .mic-error-dismiss .wn-cross, .session-diff-pending-remove .wn-cross { width: 0.9em; height: 0.9em; }
+   their drawn cross keeps that size, so a panel's close key stays as large as it was. The larger cross stands
+   on the baseline 0.15em lower, so its centre stays where the smaller one's is (0.30em up, the middle of the
+   key's line): left on the baseline it sat 2 px above the middle of its key. */
+.routine-modal-close .wn-cross, .fh-close .wn-cross, .ref-panel-close .wn-cross, .mic-error-dismiss .wn-cross, .session-diff-pending-remove .wn-cross { width: 0.9em; height: 0.9em; vertical-align: -0.15em; }
 .routine-modal-close {
   border: none;
   background: transparent;
