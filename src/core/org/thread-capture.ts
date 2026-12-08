@@ -81,6 +81,8 @@ export interface ThreadCapture {
   hint: ThreadHintState;
   /** Filed with no threads hint to the session (a task that keeps no Threads of its own: ask-threads.ts). */
   silent?: true;
+  /** The plain filing on this node's own thread: a send may answer before it (thread-filings.ts). */
+  afterAnswer?: true;
   /** Store the message. Call after the text is safely queued. `told`: the threads hint went out
    *  with it, so the closes it named are told. Never throws. */
   commit(opts: { told: boolean }): Promise<void>;
@@ -266,6 +268,7 @@ export async function prepareThreadCapture(input: {
   };
   return {
     hint,
+    afterAnswer: true,
     async commit({ told }) {
       try {
         if (!planned.duplicate) {

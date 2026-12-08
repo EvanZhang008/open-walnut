@@ -15,6 +15,7 @@ import { stampEntered, type EntryInputs } from './thread-entered.js';
 import { entryInputsFor } from './thread-group-fields.js';
 import { feedStableNow } from './thread-feed-switch.js';
 import { oneCardOn } from './one-card.js';
+import { filingsSettled } from './thread-filings.js';
 import { updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
@@ -96,6 +97,8 @@ export async function readThreads(taskId: string): Promise<ThreadsFile> {
 
 /** The stored threads as parsed, shared by every reader (readThreads). */
 async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
+  // A message a send filed after it answered (thread-filings.ts) is part of what every reader sees.
+  await filingsSettled(taskId);
   const file = threadsFile(taskId);
   if (await useThreadsDb()) return dbReadThreads(taskId);
   await jsonReady(taskId);
@@ -218,6 +221,8 @@ export async function listThreadNodes(): Promise<string[]> {
  */
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }): Promise<R> {
   leaderOnly();
+  // A write lands after the filings a send left pending on this node (thread-filings.ts).
+  await filingsSettled(taskId);
   // Its threads are about to change: no pointer of another node reads the copy kept of them.
   pointerThreads.delete(taskId);
   let out: R | undefined;

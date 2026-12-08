@@ -34,6 +34,7 @@ import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/th
 import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
 import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
+import { fileAfterSend } from '../org/thread-filings.js';
 
 type HintRecord = Pick<SessionRecord, 'output_mode' | 'output_mode_injected' | 'hintState' | 'lastCompactUuid' | 'lastCompactAt'>
   & Partial<Pick<SessionRecord, 'claudeSessionId' | 'taskId' | 'threadMeta' | 'asksSent' | 'profile'>>;
@@ -503,7 +504,13 @@ export async function prepareHintedSend(
       async commit(intoSessionId?: string): Promise<void> {
         const sid = intoSessionId ?? sessionId;
         const at = now();
-        if (thread) await thread.commit({ told: !!plan.told.threads });
+        // The plain filing goes after the send answers, in send order; the store's readers wait for it
+        // (org/thread-filings.ts). The rest (a Threads switch, another node's thread) finishes first.
+        if (thread) {
+          const filing = () => thread.commit({ told: !!plan.told.threads });
+          if (thread.afterAnswer && record?.taskId) void fileAfterSend(record.taskId, filing);
+          else await filing();
+        }
         opts.clock?.mark('commit.thread');
         // Not awaited: the send's own bookkeeping goes first; the ask's write is locked and deduped.
         if (userAsk) void userAsk.commit();

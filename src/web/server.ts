@@ -8491,6 +8491,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     .catch((err: unknown) => { log.web.warn('in-process daemon stop failed', { error: err instanceof Error ? err.message : String(err) }) })
   // The solo send ledger's last writes: an awaited step like the rest, so never above, where the stop's first steps (the dial gate) run before any await.
   await shutdownStep('solo send ledger', async () => (await import('../core/leader/switch/boot.js')).closeSoloSendLedgers(), { budgetMs: 3_500 })
+  // A person's message a send filed under Threads after it answered (core/org/thread-filings.ts): written before the stop.
+  await shutdownStep('thread filings', async () => (await import('../core/org/thread-filings.js')).allFilingsSettled(), { budgetMs: 2_000 })
   // While every socket still stands: each feature node gets a 1012 close and the connection
   // journal says why this server stops (a deploy, an update, a signal). Bounded under a second.
   await shutdownStep('feature nodes', async () => (await import('./ws/feature-node-runtime.js')).stopFeatureNodes(opts.reason))
@@ -9069,6 +9071,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
         }), { budgetMs: graceMs + HTTP_CLOSE_AFTER_CUT_MS, afterClose: true })
       } finally { httpServer = null }
     }
+    // Sends the close drained may have left a Threads filing (core/org/thread-filings.ts): written before the last export.
+    await shutdownStep('thread filings, last', async () => (await import('../core/org/thread-filings.js')).allFilingsSettled(), { budgetMs: 800, afterClose: true })
     await shutdownStep('threads files, last', async () => (await import('../core/org/threads-sync.js')).flushThreadsExports(), { budgetMs: 800, afterClose: true })
     // Held notes and notices the requests the close drained wrote (core/sessions/held-notices-store.ts).
     await shutdownStep('held notices, last', async () => (await import('../core/sessions/held-notices-sweep.js')).stopHeldNotices(), { budgetMs: 800, afterClose: true })
