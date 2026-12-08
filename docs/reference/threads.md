@@ -1642,6 +1642,21 @@ what carries it:
 | the overdue "no reply" notice | not a reason: listed (shown) but never counted, drawn where the work stands (Working or Waiting); it has no words of the node, so no Acknowledge; its card offers his reply field |
 | words from before the recorded moment | not a reason: read as read (`heldBeforeSwitch`), the card goes by its state |
 
+**A card drawn as boxes with two or more open boxes carrying their own Acknowledge also has the
+card's own button, "Acknowledge n replies" (2026-12-08, the user, paraphrased: a card has both kinds).** n is the number of open boxes drawn with an Acknowledge (`thread-card-ack.ts`
+`boxesAckAll`, the label from `ackRepliesLabel`; a box behind Earlier is neither counted nor read).
+It sits in the card's actions row as its primary button (`CardAckAll.tsx`, drawn by `OrgThreads.tsx`
+and `PoppedThreadCard.tsx`), and its press is one write, `ack_answers` naming exactly those boxes as
+drawn (`ackAnswersPatch`, the patch a card without boxes sends for "Acknowledge all"), with no `box`
+option: the list reads it as the card's own press and greys the whole card in place for the stay,
+never folding it. Pressing boxes one by one still works and the count follows (n - 1 after each press);
+with one box left the card button goes and that box's own Acknowledge is the last. None on the compact
+card (it draws only its newest box), on a card waiting on his decision, on a closed card, or on a
+card whose own Acknowledge reads the boxes (a result a task below carries). A card taller than its
+list keeps that actions row in sight at the list's bottom edge (`position: sticky`, never a fixed
+overlay) and in its normal place once the card's end is in view. A press the server refuses puts
+every box and the button back, with the line saying why. Guard: `tests/web/card-ack-all-guard.test.ts`.
+
 Where the card offers it is one function for every surface and the guard (`thread-card-ack.ts`
 `ackOffer`: a box's, the card's, a row's of a card drawn without boxes, or none): the node's own card
 (`OrgThreads.tsx` ThreadCard, also the card above a chat and Threads only, which draw through it), the

@@ -128,6 +128,7 @@ import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { ThreadReplyLive, fromLabel } from './thread-reply-entries';
 import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
+import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
 import { answeredByLive } from './card-stream-model';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
@@ -297,7 +298,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
-  // done card's quiet one), sending the same patch; never beside a box's, never "all" or a count.
+  // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
+  // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
   const footAck = cardAckKept(boxed, boxes);
   // Each live box its own Follow up field (threads_box_input): then the card draws none of its own.
   // By the thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
@@ -499,6 +501,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
             {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
+            {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all, in one write (CardAckAll). */}
+            {boxed && <CardAckAll t={t} boxes={boxes} compact={!!compact} decides={!!decisionKind} onAck={(p) => void leave.patch(p)} />}
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
             {onFollowUp && !letter && !boxFields ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />

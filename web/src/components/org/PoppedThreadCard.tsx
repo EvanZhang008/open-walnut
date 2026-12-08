@@ -53,6 +53,7 @@ import { AckStayContext, AckStayLabel, ackStayAttrs } from './useAckStay';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
+import { CardAckAll } from './CardAckAll';
 import { poppedCardAck } from './thread-card-ack';
 import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
@@ -197,6 +198,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
               and it is the box's Acknowledge after the box (CardBoxFootAck). */}
           {!boxed && carriedAck && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
+          {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all (CardAckAll). */}
+          {boxed && <CardAckAll t={t} boxes={boxes} decides={decides} onAck={(p) => void leave.patch(p)} />}
           <ReplyComposer
             placeholder={group === 'needs' ? `Answer ${owner.title}` : `Follow up with ${owner.title}`}
             draftKey={draftKey('thread-follow', t.id)}

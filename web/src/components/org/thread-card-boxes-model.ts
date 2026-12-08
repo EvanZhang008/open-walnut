@@ -440,9 +440,10 @@ export function readByCard<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M>
 }
 
 /**
- * The card keeps its own one Acknowledge (review round 1, M2): always without boxes; with boxes only
- * while no box carries one, so a card never loses its only Acknowledge and never shows both kinds.
- * The caller draws it where the card without boxes does, when that card would (its own gates). Pure.
+ * The card keeps its own plain Acknowledge (review round 1, M2): always without boxes; with boxes only
+ * while no box carries one, so a card never loses its only Acknowledge. The caller draws it where the
+ * card without boxes does, when that card would (its own gates). With two or more boxes carrying their
+ * own, the card's button is "Acknowledge n replies" instead (thread-card-ack.ts boxesAckAll). Pure.
  */
 export function cardAckKept(boxed: boolean, b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
   return !boxed || !hasBoxAck(b);

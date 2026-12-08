@@ -11,6 +11,12 @@ import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { showsAcknowledge } from './thread-card-actions';
 import { cardAckKept, hasBoxAck, type CardBoxes } from './thread-card-boxes-model';
 
+/**
+ * The one patch that reads several answers as he saw them (`{ id, at }` each, as drawn): the card's
+ * Acknowledge of its entries (cardAckPatch) and the boxed card's "Acknowledge n replies" (boxesAckAll).
+ */
+export const ackAnswersPatch = (seen: readonly { id: string; at: string }[]): OrgThreadPatch => ({ ack_answers: seen.map(({ id, at }) => ({ id, at })) });
+
 /** An entry as the card's Acknowledge sends it: its key and the words' time. */
 export const ackSeenOfEntry = (e: Pick<CardEntry, 'ackId' | 'kind' | 'at'>): { id: string; at: string } => ({ id: e.ackId ?? e.kind, at: e.at });
 
@@ -39,9 +45,30 @@ export function cardDrawn<M extends ViewMessage>(card: CardView<M>, g: Pick<Card
 export function cardAckPatch<M extends ViewMessage>(card: CardView<M>, g: Pick<CardAckGates, 'replyCard' | 'asked' | 'held' | 'known'>): OrgThreadPatch | null {
   const { entries, holding } = cardDrawn(card, g);
   const owes = g.replyCard && !g.asked && !g.held && !g.known && owesHim(card);
-  if (holding.length) return entries.some((e) => e.ackId) ? { ack_answers: entries.map(ackSeenOfEntry) } : null;
-  if (owes) return entries.length ? { ack_answers: entries.map(ackSeenOfEntry) } : null;
-  return entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' };
+  if (holding.length) return entries.some((e) => e.ackId) ? ackAnswersPatch(entries.map(ackSeenOfEntry)) : null;
+  if (owes) return entries.length ? ackAnswersPatch(entries.map(ackSeenOfEntry)) : null;
+  return entries.length > 1 ? ackAnswersPatch(entries.map(ackSeenOfEntry)) : { close: 'acked' };
+}
+
+/** The fewest open boxes with an Acknowledge of their own for which a card drawn as boxes adds its own button (one: that box's is the card's only one). */
+export const ACK_ALL_MIN = 2;
+
+/** The words of that button, for `n` replies: the one place they are written. */
+export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} replies`;
+
+/**
+ * The card's own button on a card drawn as boxes (2026-12-08, his yes: each box's own Acknowledge AND one
+ * for the card): "Acknowledge n replies", n the open boxes drawn with an Acknowledge of their own that
+ * his press has not greyed (`greyed`, the stay's box set: the count follows his presses one by one), at
+ * least ACK_ALL_MIN. Its press reads exactly those, each as drawn, in one write (ackAnswersPatch). A box
+ * behind Earlier is neither counted nor read. None on the compact card (it draws only its newest box, so
+ * the button would read boxes he cannot see there), on a card waiting on his decision (its decision
+ * answers it; its row is the decision's), or on a closed card. Pure.
+ */
+export function boxesAckAll(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decision' | 'open'>, opts: { compact?: boolean; decides?: boolean; greyed?: (ack: { id: string; at: string }) => boolean } = {}): { n: number; patch: OrgThreadPatch } | null {
+  if (opts.compact || opts.decides || t.closed) return null;
+  const acks = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].flatMap((b) => (b.ack && !opts.greyed?.(b.ack) ? [b.ack] : []));
+  return acks.length >= ACK_ALL_MIN ? { n: acks.length, patch: ackAnswersPatch(acks) } : null;
 }
 
 /** The card draws its own Acknowledge (the actions row): its result is in, nothing else answers it, and its press sends something. */

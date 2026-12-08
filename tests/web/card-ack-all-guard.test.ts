@@ -1,0 +1,78 @@
+/**
+ * Guard: every file that draws a thread card as boxes (mounts ThreadCardBoxes) is classed here as
+ * drawing the card's own "Acknowledge n replies" (CardAckAll.tsx) or says why it does not; a new one
+ * fails until it is classed (the shape of ack-stay-guard.test.ts). Read from the source, comments left out.
+ *
+ *  - A card that draws it mounts CardAckAll once, only when boxed, in the actions row beside the card's
+ *    own Acknowledge (`!boxed`) and the box's foot key (CardBoxFootAck), and sends its press as a card press
+ *    (no `box` option: useAckStay reads it as the whole card's, so the card greys whole in place).
+ *  - The compact card (above a chat, a task row's card) draws only its newest box, so it never draws the
+ *    button: OrgThreads.tsx hands the card's `compact` to CardAckAll, which asks boxesAckAll, which refuses it.
+ *  - The count and the patch come from thread-card-ack.ts (boxesAckAll, ackAnswersPatch, ackRepliesLabel):
+ *    no other file writes the label or builds an `ack_answers` patch for the card.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { blankComments } from '../helpers/source-literals'
+
+const ROOT = path.resolve(import.meta.dirname, '../..')
+const ORG = 'web/src/components/org'
+const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8')
+const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+  .flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [`${dir}/${e.name}`] : []))
+  .sort()
+const code = (f: string) => blankComments(read(f))
+
+/** Every file that mounts the boxes, and what it does about the card's button. */
+const MOUNTS: Record<string, { draws: boolean; why: string }> = {
+  [`${ORG}/OrgThreads.tsx`]: { draws: true, why: 'the node\'s own card, in every list and above a chat (compact: refused by the model)' },
+  [`${ORG}/PoppedThreadCard.tsx`]: { draws: true, why: 'a thread of a task below, never compact' },
+  [`${ORG}/thread-card-decision.tsx`]: { draws: false, why: 'the decision body of a card waiting on his decision: its choices answer it, the card draws no button there' },
+}
+const mounting = walk('web/src').filter((f) => /<ThreadCardBoxes\b/.test(code(f)))
+
+describe('the card button of a card drawn as boxes', () => {
+  it('every file that mounts the boxes is classed, and none is left over', () => {
+    expect(mounting.sort()).toEqual(Object.keys(MOUNTS).sort())
+  })
+
+  for (const [f, { draws }] of Object.entries(MOUNTS)) {
+    it(`${path.basename(f)}: ${draws ? 'mounts CardAckAll once, only boxed' : 'draws none'}`, () => {
+      const src = code(f)
+      const tags = [...src.matchAll(/<CardAckAll\b/g)]
+      if (!draws) { expect(tags, f).toHaveLength(0); return }
+      expect(tags, f).toHaveLength(1)
+      const line = src.split('\n').find((l) => l.includes('<CardAckAll'))!
+      expect(line, f).toMatch(/\{boxed && <CardAckAll\b/)
+      expect(line, 'a card press: no box option').not.toMatch(/\bbox:/)
+      expect(line, 'its press is one write of the patch it was given').toMatch(/onAck=\{\(p\) => void leave\.patch\(p\)\}/)
+    })
+  }
+
+  it('the node\'s card hands the compact flag over; the popped card hands its decision', () => {
+    expect(code(`${ORG}/OrgThreads.tsx`)).toMatch(/<CardAckAll\b.*compact=\{!!compact\}/)
+    expect(code(`${ORG}/PoppedThreadCard.tsx`)).toMatch(/<CardAckAll\b.*decides=\{decides\}/)
+  })
+
+  it('the model refuses the compact card, the decision card and a closed card', () => {
+    const fn = code(`${ORG}/thread-card-ack.ts`)
+    const body = fn.slice(fn.indexOf('export function boxesAckAll'))
+    expect(body).toMatch(/if \(opts\.compact \|\| opts\.decides \|\| t\.closed\) return null/)
+  })
+
+  it('the label and the patch are written in thread-card-ack.ts alone', () => {
+    for (const f of walk('web/src')) {
+      if (f === `${ORG}/thread-card-ack.ts`) continue
+      const src = code(f)
+      expect(src, `${f} writes the card button's label`).not.toMatch(/Acknowledge \$\{[^}]*\} replies/)
+      expect(src, `${f} builds an ack_answers patch of its own for the card`).not.toMatch(/ack_answers: \w+\.map\(/)
+    }
+  })
+
+  it('the card button is a plain primary key of the actions row, never a fixed overlay', () => {
+    const css = read('web/src/styles/org-threads.css')
+    expect(css).toMatch(/\.org-thread-ack-all\)\s*\{[^}]*position: sticky/)
+    expect(css).not.toMatch(/\.org-thread-ack-all[^{]*\{[^}]*position: fixed/)
+  })
+})
