@@ -1,0 +1,177 @@
+# The iOS fleet's runner nobody sits at: one run of scripts/ios-fleet-test.sh on a GitHub macOS
+# runner, when no Mac of the fleet can take it (their simulator gate refused it for an hour, or it
+# touches audio, which no Mac may play) or when the caller asks (--github). Started by hand
+# (workflow_dispatch) through ios-native/tests/fleet/github-run.sh only; it never runs on a push.
+#
+# It runs ios-native/tests/fleet/remote-run.sh --runner, the same build and test a Mac runs, on one
+# commit of main (nothing else: a runner tests only what is public already). With a server fixture,
+# the UI tests pair to a throwaway Walnut on this runner (the Playwright plugin fixture, test data
+# only). Its one artifact is public (anyone signed in to GitHub can download it; leak-audit.yml scans
+# it after the run): ios-native/tests/fleet/screen-out.py's screened copy of the run's out/ (the test
+# summary, the attached screenshots and text, the screen recording), kept 3 days, never the result
+# bundle (build logs, the runner's environment: tests/scripts/ci-artifacts.test.ts).
+name: iOS fleet run
+run-name: iOS fleet run ${{ inputs.name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'The commit of main to test (a whole sha)'
+        required: true
+      mode:
+        description: 'What to run: unit, ui, build or run (remote-run.sh)'
+        required: true
+        type: choice
+        options: [unit, ui, build, run]
+      args:
+        description: 'Its arguments, as a JSON array of strings'
+        required: false
+        default: '[]'
+      video:
+        description: 'Record the simulator screen (run.mp4)'
+        type: boolean
+        default: false
+      stub:
+        description: 'Pair a ui run to the mid-turn stub server'
+        type: boolean
+        default: false
+      server:
+        description: 'Pair a ui run to a throwaway Walnut running this plugin fixture (PW_PLUGIN_FIXTURE), or none'
+        required: false
+        default: ''
+      name:
+        description: 'The run name github-run.sh finds the run by'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  # No CUDA provider download on bun install (tests/scripts/ci-bun-store.test.ts).
+  ONNXRUNTIME_NODE_INSTALL: skip
+
+jobs:
+  run:
+    name: iOS fleet run (${{ inputs.mode }})
+    # The workflow and the fleet's scripts come from the ref it was dispatched at: main only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 90
+    # The inputs reach the steps only through the environment, never spliced into a script.
+    env:
+      FLEET_SHA: ${{ inputs.sha }}
+      FLEET_MODE: ${{ inputs.mode }}
+      FLEET_ARGS: ${{ inputs.args }}
+      FLEET_VIDEO: ${{ inputs.video }}
+      FLEET_STUB: ${{ inputs.stub }}
+      FLEET_SERVER: ${{ inputs.server }}
+      FLEET_NAME: ${{ inputs.name }}
+      FLEET_PORT: '3458'
+    steps:
+      - name: The inputs
+        shell: bash
+        run: |
+          [[ "$FLEET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a whole commit sha"; exit 1; }
+          [[ "$FLEET_NAME" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || { echo "::error::name must be letters, digits, dot, dash or underscore"; exit 1; }
+          [[ "$FLEET_SERVER" =~ ^[a-z-]*$ ]] || { echo "::error::server must be a fixture name"; exit 1; }
+          [ -z "$FLEET_SERVER" ] || [ "$FLEET_MODE" = ui ] || { echo "::error::a server fixture pairs a ui run"; exit 1; }
+          python3 -c 'import json, os, sys
+          a = json.loads(os.environ["FLEET_ARGS"] or "[]")
+          sys.exit(0 if isinstance(a, list) and all(isinstance(x, str) for x in a) else "args must be a JSON array of strings")'
+      # The sources under test, at the commit asked for, and the fleet's own scripts (.fleet-tools/)
+      # at main's head, the commit this workflow runs from: a matched commit may be older than the
+      # scripts that run it (remote-run.sh --runner, screen-out.py).
+      # No token is kept in either checkout: the build and the tests run with none (the repo is public).
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          path: .fleet-tools
+          persist-credentials: false
+      # Only a commit of main runs here: what is public already, never a branch's copy of a script.
+      - name: The commit is on main
+        shell: bash
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$FLEET_SHA" FETCH_HEAD || { echo "::error::$FLEET_SHA is not a commit of main"; exit 1; }
+      - if: inputs.server != ''
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - if: inputs.server != ''
+        run: bash scripts/ci-remove-node.sh
+      - if: inputs.server != ''
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/bun-store
+          key: bun-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'web/bun.lock') }}
+          restore-keys: bun-store-${{ runner.os }}-${{ runner.arch }}-
+      - if: inputs.server != ''
+        run: bun install --frozen-lockfile
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-store
+      - if: inputs.server != ''
+        run: bun run build && (cd web && bun x vite build)
+      - name: XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      # The throwaway Walnut: a temp home, test data only, a mock CLI, the named plugin fixture. The
+      # device token it issues pairs the app (masked in the log).
+      - name: Start the throwaway Walnut
+        if: inputs.server != ''
+        shell: bash
+        run: |
+          PW_PLUGIN_MIC_PORT="$FLEET_PORT" PW_PLUGIN_FIXTURE="$FLEET_SERVER" \
+            bun tests/e2e/browser/plugin-mic-server.ts > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 240); do grep -q PLUGIN_MIC_READY "$RUNNER_TEMP/server.log" && break; sleep 1; done
+          grep -q PLUGIN_MIC_READY "$RUNNER_TEMP/server.log" || { tail -40 "$RUNNER_TEMP/server.log"; exit 1; }
+          token=$(curl -sS --max-time 20 --retry 3 --retry-all-errors --retry-delay 2 -X POST -H 'Content-Type: application/json' -d '{"name":"ci-iphone"}' \
+            "http://127.0.0.1:$FLEET_PORT/api/devices" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          echo "::add-mask::$token"
+          {
+            echo "WALNUT_UITEST_SERVER=http://127.0.0.1:$FLEET_PORT"
+            echo "WALNUT_UITEST_TOKEN=$token"
+            echo "WALNUT_UITEST_REAL_SERVER=1"
+          } >> "$GITHUB_ENV"
+      # The run itself: remote-run.sh, as on a Mac of the fleet, on a runner nobody sits at.
+      - name: Run
+        timeout-minutes: 75
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/fleet"
+          mkdir -p "$dir"
+          ln -s "$GITHUB_WORKSPACE" "$dir/src"
+          flags=(--runner)
+          [ "$FLEET_VIDEO" = true ] && flags+=(--video)
+          [ "$FLEET_STUB" = true ] && flags+=(--stub)
+          args=()
+          while IFS= read -r -d '' a; do args+=("$a"); done < <(python3 -c 'import json, os, sys
+          for a in json.loads(os.environ["FLEET_ARGS"] or "[]"): sys.stdout.write(a + "\0")')
+          set +e
+          bash "$GITHUB_WORKSPACE/.fleet-tools/ios-native/tests/fleet/remote-run.sh" "$dir" "$FLEET_MODE" "${flags[@]}" -- ${args[@]+"${args[@]}"} 2>&1 \
+            | tee "$RUNNER_TEMP/run.log"
+          rc=${PIPESTATUS[0]}
+          grep '^FLEET_RESULT ' "$RUNNER_TEMP/run.log" | tail -1 | cut -d' ' -f2- > "$RUNNER_TEMP/fleet-result.json"
+          exit "$rc"
+      - name: The failed tests
+        if: failure()
+        shell: bash
+        run: |
+          f="$RUNNER_TEMP/fleet/out/summary.json"
+          [ -f "$f" ] && python3 .fleet-tools/ios-native/tests/failed-tests.py "$FLEET_MODE" < "$f" || echo "no test summary"
+      # What goes public, screened: never the result bundle, never the build log.
+      - name: Screen the results
+        if: always()
+        shell: bash
+        run: python3 .fleet-tools/ios-native/tests/fleet/screen-out.py "$RUNNER_TEMP/fleet/out" "$RUNNER_TEMP/fleet-result.json" "$RUNNER_TEMP/ios-fleet-out"
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-fleet-out
+          path: ${{ runner.temp }}/ios-fleet-out
+          if-no-files-found: ignore
+          retention-days: 3
