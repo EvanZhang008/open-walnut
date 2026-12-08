@@ -66,11 +66,12 @@ const RETURNS: Record<string, { count: number; how: string }> = {
   'src/web/routes/sessions.ts': { count: 1, how: "the person's button: continueInNewFolder sends every row on the folder (pick 'all')" },
   'src/web/routes/api-v1.ts': { count: 1, how: `makes the caller's own task directory; ${RIDES}` },
   'src/core/sessions/start-placement.ts': { count: 2, how: `a start's folder: a new session has no row parked on it; ${RIDES}` },
+  'src/core/sessions/task-dir-bring-back.ts': { count: 3, how: 'a session in a folder inside its task directory goes on in the directory by the button\'s own way (continueInNewFolder, which sends what waited), on the host that judges it when it is a host\'s; its leader remakes a workspace first (the remake\'s end sends what waited, else folderIsBack)' },
   'src/core/sessions/task-dir-place.ts': { count: 2, how: `restores or makes the task directory; ${RIDES}` },
   'src/core/sessions/engine-switch.ts': { count: 1, how: `a new session's folder; ${RIDES}` },
   'src/core/sessions/quick-start.ts': { count: 3, how: `a start's folder; ${RIDES}` },
   'src/core/sessions/task-start.ts': { count: 2, how: `a start's folder; ${RIDES}` },
-  'src/core/sessions/folder-gone.ts': { count: 6, how: 'the button itself: it sends what waited (folderIsBack / sendWaiting), with the pick of who pressed it; bringBackOwnTaskDir takes the same button for a folder inside the task directory (Walnut\'s pick), and the recorder and the clock send what waited on a directory made again' },
+  'src/core/sessions/folder-gone.ts': { count: 6, how: 'the button itself: it sends what waited (folderIsBack / sendWaiting), with the pick of who pressed it; the recorder and the clock send what waited on a directory made again' },
   'src/core/sessions/org-own-folder.ts': { count: 1, how: `a VP's move into its own folder; ${RIDES}` },
   'src/core/transfer/task-work.ts': { count: 1, how: `a task moved to another host starts there; ${RIDES}` },
   'src/core/workspaces/remake.ts': { count: 2, how: "a remake's end calls continueInNewFolder as Walnut (pick 'waited'); kickRemake's remake ends there too" },
@@ -116,8 +117,9 @@ describe('a message that waited on a gone folder goes once the folder is back, w
       codeLines(fs.readFileSync(file, 'utf8')).forEach((l) => { if (/'all'/.test(l) && /pick|FolderWaitPick/.test(l)) all.push(rel) })
     }
     // folder-gone.ts derives it from who pressed (and passes a host's own 'all' on); folder-wait.ts
-    // defines the type and reads it; remake.ts passes it for a press it recorded (notePressedDuringRemake).
-    expect([...new Set(all)].sort()).toEqual(['src/core/sessions/folder-gone.ts', 'src/core/sessions/folder-wait.ts', 'src/core/workspaces/remake.ts'])
+    // defines the type and reads it; remake.ts passes it for a press it recorded (notePressedDuringRemake);
+    // task-dir-bring-back.ts takes the leader's pick on the host that moves its own session (continueFolderHere).
+    expect([...new Set(all)].sort()).toEqual(['src/core/sessions/folder-gone.ts', 'src/core/sessions/folder-wait.ts', 'src/core/sessions/task-dir-bring-back.ts', 'src/core/workspaces/remake.ts'])
     const gone = fs.readFileSync(path.join(ROOT, 'src/core/sessions/folder-gone.ts'), 'utf8')
     expect(gone).toMatch(/const pick: FolderWaitPick = opts\.pick \?\? \(by\.startsWith\('walnut:'\) \? 'waited' : 'all'\)/)
     const remake = codeLines(fs.readFileSync(path.join(ROOT, 'src/core/workspaces/remake.ts'), 'utf8')).filter((l) => /'all'/.test(l))

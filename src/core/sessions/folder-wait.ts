@@ -109,7 +109,8 @@ export async function folderIsBackFor(sessionId: string, now: number, o: { delay
   const look = folderLooks.get(sessionId)
   // A remote folder, or a task directory a try could not bring back, is asked on the growing clock.
   if ((host || look?.bring) && look && now - look.at < o.delayMs(look.tries - 1)) return false
-  const { bringBackOwnTaskDir, folderState } = await import('./folder-gone.js')
+  const { folderState } = await import('./folder-gone.js')
+  const { bringBackOwnTaskDir } = await import('./task-dir-bring-back.js')
   const { log } = await import('../../logging/index.js')
   const state = await folderState(record.cwd, host)
   if (state === 'present') {
@@ -183,7 +184,7 @@ export async function walnutBringsBack(sessionId: string): Promise<boolean> {
   const { getSessionByClaudeId } = await import('../session-tracker.js')
   const record = await getSessionByClaudeId(sessionId).catch(() => null)
   if (!record?.taskId || record.archived || !record.cwd) return false
-  const { cannotBringBack, movesSessionsHere } = await import('./folder-gone.js')
+  const { cannotBringBack, movesSessionsHere } = await import('./task-dir-bring-back.js')
   // A try found it cannot come back by itself (the host cannot make it, the history is gone too).
   if (cannotBringBack(sessionId, record.cwd)) return false
   const { execHostOf } = await import('./session-row-owner.js')

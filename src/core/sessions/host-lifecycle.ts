@@ -9,6 +9,8 @@ export { terminateSession, changeSessionModeOf } from './session-lifecycle.js'
 export { readSessionSupervision } from './session-supervision.js'
 /** The folder is there again (its leader made the workspace again): what this host parked on it goes. */
 export { sendFolderWaiting } from './folder-gone.js'
+/** A session of this host whose folder in its task's directory is gone: it goes on in the directory (its leader asks, task-dir-bring-back.ts). */
+export { continueFolderHere } from './task-dir-bring-back.js'
 /** Its task is complete: stop it now, or when its turn ends, or no more (a reopen); and the leader's word that its last turn is summarized (host-judged-complete.ts; only asked of a host naming SESSION_COMPLETE_STOP_CAP). */
 export { takeCompletionStop, completionSummaryDone } from './host-judged-complete.js'
 

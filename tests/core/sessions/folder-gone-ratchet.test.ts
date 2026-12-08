@@ -105,18 +105,32 @@ describe('every gone-folder refusal is recorded', () => {
     // hears its message is on its way (walnutBringsBack).
     const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
     const gone = read('src/core/sessions/folder-gone.ts')
+    const bring = read('src/core/sessions/task-dir-bring-back.ts')
     expect(gone).toMatch(/async function noteFolderGoneNow[\s\S]*?kickRemake\([\s\S]{0,900}bringBackOwnTaskDir\(/)
     const wait = read('src/core/sessions/folder-wait.ts')
     expect(wait).toMatch(/export async function folderIsBackFor[\s\S]*?folderState\([\s\S]*?bringBackOwnTaskDir\(/)
     expect(wait).toMatch(/export async function waitsForFolderNow[\s\S]*?walnutBringsBack\(/)
     // A session goes on in another folder by itself only where its whole row is written: never on a
     // follower's copy, never a row its host judges (its folder fields are the host's).
-    expect(gone).toMatch(/export async function bringBackOwnTaskDir[\s\S]*?movesSessionsHere\(sessionId\)[\s\S]*?continueInNewFolder\(/)
+    expect(bring).toMatch(/export async function bringBackOwnTaskDir[\s\S]*?movesSessionsHere\(sessionId\)[\s\S]*?continueInNewFolder\(/)
     // The move waits for the refused batch to park: the spawn's error notes the folder before the
     // queue's settle parks it, and a move before that sent nothing (2026-12-08, on prod: the row
     // waited 90 s for the clock and its asker heard it was not delivered).
-    expect(gone).toMatch(/export async function bringBackOwnTaskDir[\s\S]*?if \(o\.afterRefusal\) await batchSettled\(sessionId\)\s*\n\s*const r = await continueInNewFolder\(/)
-    expect(gone).toMatch(/export async function movesSessionsHere[\s\S]*?isFollower\(\)[\s\S]*?judgedByHost\(record\)/)
+    expect(bring).toMatch(/export async function bringBackOwnTaskDir[\s\S]*?if \(o\.afterRefusal\) await batchSettled\(sessionId\)\s*\n(\s*\/\/[^\n]*\n)*\s*const r = await continueInNewFolder\(sessionId, \{[^}]*expectFrom: cwd \}\)/)
+    // A follower moves only a row it judges itself (a host's own service); a row its host judges is
+    // moved by that host, where the row is written (continueOnJudgingHost), never here.
+    expect(bring).toMatch(/export async function movesSessionsHere[\s\S]*?isFollower\(\)[\s\S]*?rowOwnedHere\(record, thisHostKey\(\)\)/)
+    expect(gone).toMatch(/async function continueWhereWritten[\s\S]*?!isFollower\(\) && judgingHostOf\(sessionId\)[\s\S]*?continueOnJudgingHost\(/)
+    expect(read('src/core/session-channel/host-calls.ts')).toMatch(/'continueFolderHere'/)
+    expect(read('src/core/sessions/host-lifecycle.ts')).toMatch(/export \{ continueFolderHere \} from '\.\/task-dir-bring-back\.js'/)
+    // On the host, its own row's files are on its own disk (its follower link to itself only reads), it
+    // never starts a new conversation by itself (its leader's), and it moves only from the folder its
+    // leader saw (review, 2026-12-08).
+    expect(gone).toMatch(/async function continueNow[\s\S]*?const record = ownRowHere\(raw\)[\s\S]*?opts\.expectFrom !== undefined && record\.cwd !== opts\.expectFrom[\s\S]*?isSessionProcessAlive\(raw\)/)
+    expect(gone).toMatch(/function ownRowHere[\s\S]*?!execHostOf\(record\)/)
+    expect(gone).toMatch(/moved === 'missing' && \(by\.startsWith\('walnut:'\) \|\| opts\.noFresh\)/)
+    expect(bring).toMatch(/export async function continueFolderHere[\s\S]*?noFresh: true/)
+    expect(bring).toMatch(/export async function continueOnJudgingHost[\s\S]*?expectFrom: from[\s\S]*?updateSessionRecordConditionally\(/)
     expect(wait).toMatch(/export async function walnutBringsBack[\s\S]*?cannotBringBack\([\s\S]*?movesSessionsHere\(sessionId\)/)
     // One answer to "does Walnut bring this folder back": nothing reads the workspace half alone.
     const readers = new Set<string>()

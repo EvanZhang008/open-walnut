@@ -102,6 +102,7 @@ const NOT_A_CONTROL: Record<string, string> = {
   'lifecycle.readSessionSupervision': 'a read of the cron supervision state, asked by the leader instead of the daemon',
   'lifecycle.lineAlreadyRan': 'a resend\'s check of a line\'s fate, asked by the leader instead of the daemon',
   'lifecycle.cancelPendingStart': 'an unconfirmed start\'s cancel, the leader\'s own retry step',
+  'lifecycle.continueFolderHere': 'the move of a session its host judges into its task directory, made by that host where its row is written (task-dir-bring-back.ts): Walnut\'s own after a sweep, and the Continue button\'s, whose route is the leader\'s',
   'lifecycle.sendFolderWaiting': 'the leader\'s ask, after it made a released workspace again, that the host send the lines it parked for the gone folder (folder-gone.ts)',
   'lifecycle.readParkedRows': 'a read of the rows the host keeps parked, listed in the leader\'s queue view (host-queue-rows.ts)',
   'lifecycle.sendQueuedRowNow': 'a queued row\'s Retry or Send now on the host that keeps it (host-queue-rows.ts), not a control of a running session',

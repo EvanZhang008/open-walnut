@@ -42,7 +42,7 @@ export const isLocal = (host?: string | null) => !host || host === '__local__'
 const PROBE_MS = 5_000
 
 import { frameAsWalnut } from './send-frame.js'
-import { readHostOf } from './session-row-owner.js'
+import { execHostOf, readHostOf } from './session-row-owner.js'
 import { goesOnFolder, stopFenceOf, type FolderWaitPick } from './folder-wait.js'
 export { FOLDER_GONE_RE, isFolderGoneReason } from './folder-gone-words.js'
 
@@ -54,6 +54,16 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /** Whether a folder exists on a host: 'unknown' when the host could not be asked. */
+/**
+ * A row this host's own service judges, read as this machine's (no host) for its folders and files:
+ * on a host they are on its own disk, and its follower link to itself only reads (a move through it
+ * was refused, review 2026-12-08). Any other row as it is.
+ */
+function ownRowHere(record: SessionRecord | null | undefined): SessionRecord | null {
+  if (!record) return null
+  return record.host && !execHostOf(record) ? { ...record, host: undefined } as SessionRecord : record
+}
+
 export async function folderState(cwd: string, host?: string | null): Promise<FolderState> {
   if (!cwd) return 'gone'
   try {
@@ -152,7 +162,7 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
       return null
     }
     if (state !== 'gone') return null
-    let back: BringBack = 'no'
+    let back: import('./task-dir-bring-back.js').BringBack = 'no'
     // A folder in the task's own workspace, which a cleanup removed: it is made again and what
     // waited goes out then, so nothing is offered (workspaces/remake.ts).
     if (record.taskId && opts.remake !== false) {
@@ -161,6 +171,7 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
       // Its task's own directory, or a folder in it (a sweep removed the directory): brought back
       // here, and what waited goes out, so nothing is offered. A directory the host would not make
       // (a full disk) is recorded below, and the delivery clock tries again (folder-wait.ts).
+      const { bringBackOwnTaskDir } = await import('./task-dir-bring-back.js')
       back = await bringBackOwnTaskDir(sessionId, record.taskId, cwd, host, { afterRefusal: true })
       if (back === 'continued') return null
       if (back === 'restored') {
@@ -198,91 +209,6 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
     log.session.warn('folder gone: recording failed', { sessionId, error: err instanceof Error ? err.message : String(err) })
     return null
   }
-}
-
-/** What bringBackOwnTaskDir did (below). */
-export type BringBack = 'restored' | 'continued' | 'no' | 'failed'
-
-/** Sessions whose task directory cannot come back by itself, by folder: asked by walnutBringsBack. */
-const cannotBring = new Set<string>()
-const bringKey = (sessionId: string, cwd: string) => `${sessionId}\0${cwd}`
-
-/** Walnut found it cannot bring this session's folder back by itself (bringBackOwnTaskDir 'failed'). */
-export function cannotBringBack(sessionId: string, cwd: string): boolean {
-  return cannotBring.has(bringKey(sessionId, cwd))
-}
-
-/**
- * `cwd` is gone and is task `taskId`'s own directory or a folder in it: the sweep removes a
- * completed task's directory after 7 days (task-dir-sweep.ts), and the prune its clean clones; a
- * reopened task must still take messages (2026-12-07: a reopened task on a dev host refused one, its
- * directory gone). 'restored': it was the session's folder and is made again (the CLI keeps the
- * conversation under the path, so the same path resumes it). 'continued': the session ran in a folder
- * inside it, which is not made again (a clone it made there): the session goes on in the directory,
- * as the button does, and what waited went out. 'no': elsewhere, not this server's to move (a
- * follower's record is a copy), or not now (a full disk: the delivery clock tries again). 'failed': it
- * cannot come back by itself (the host cannot make the directory, or the conversation's history is
- * gone too): the caller records the folder for the person's button.
- */
-export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd: string, host: string | null | undefined, o: { afterRefusal?: boolean } = {}): Promise<BringBack> {
-  const failed = (why: string): BringBack => {
-    cannotBring.add(bringKey(sessionId, cwd))
-    log.session.warn('folder gone: its task directory cannot be brought back by itself', { sessionId, taskId, cwd, host: host ?? '__local__', why })
-    return 'failed'
-  }
-  try {
-    const { ownTaskDirPlace, remakeOwnTaskDir } = await import('./task-dir-place.js')
-    const place = await ownTaskDirPlace(taskId, cwd, host)
-    if (place === 'self') {
-      const made = await remakeOwnTaskDir(taskId, cwd, host)
-      if (made === 'never') return failed('the host cannot make task directories')
-      return await folderState(cwd, host) === 'present' ? 'restored' : 'no'
-    }
-    if (place !== 'inside' || !(await movesSessionsHere(sessionId))) return 'no'
-    // The refusal that brought us here is recorded before its batch is parked (the spawn's error
-    // and the queue's settle share one note): the move waits for that batch, so it sends it with
-    // its notice instead of leaving it parked behind a folder that is back (2026-12-08, on prod).
-    if (o.afterRefusal) await batchSettled(sessionId)
-    const r = await continueInNewFolder(sessionId, { by: 'walnut:task-dir', why: 'task-dir' })
-    return r.status === 'continued' ? 'continued' : 'no'
-  } catch (err) {
-    const code = err instanceof SessionControlError ? err.extra?.code : undefined
-    if (code === 'history_missing') return failed('the conversation\'s history is gone too')
-    if (code === 'history_conflict') return failed(err instanceof Error ? err.message : 'the history is in two places')
-    if (code === 'task_dir' && err instanceof SessionControlError && (err.statusCode === 404 || err.statusCode === 409)) return failed(err.message)
-    log.session.warn('folder gone: its task directory was not brought back', { sessionId, taskId, cwd, host: host ?? '__local__', error: err instanceof Error ? err.message : String(err) })
-    return 'no'
-  }
-}
-
-const SETTLE_WAIT_MS = 10_000
-
-/** Until no row of `sessionId` is on its way to a CLI (at most SETTLE_WAIT_MS, then said). */
-async function batchSettled(sessionId: string): Promise<void> {
-  const { getQueue } = await import('../session-message-queue.js')
-  const until = Date.now() + SETTLE_WAIT_MS
-  while (Date.now() < until) {
-    const rows = await getQueue(sessionId).catch(() => [])
-    if (!rows.some((m) => m.status === 'processing')) return
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  // A row still on its way: the move goes on, and what it does not send the delivery clock sends.
-  log.session.warn('folder gone: a row of the session was still on its way to its CLI; moving it anyway', { sessionId, waitedMs: SETTLE_WAIT_MS })
-}
-
-/**
- * This server moves `sessionId` to another folder by itself: it writes the whole row. A follower's
- * record is a copy, and on the leader a row its host judges keeps its folder fields the host's
- * (session-row-owner.ts): a move there would carry the history but not the folder, so it is left to
- * the panel's button.
- */
-export async function movesSessionsHere(sessionId: string): Promise<boolean> {
-  const { isFollower } = await import('../server-role.js')
-  if (isFollower()) return false
-  const { getSessionByClaudeId } = await import('../session-tracker.js')
-  const { judgedByHost } = await import('./session-row-owner.js')
-  const record = await getSessionByClaudeId(sessionId).catch(() => null)
-  return !!record && !judgedByHost(record)
 }
 
 /** The folder is there again (restored, remounted) or the session runs elsewhere now: no banner. */
@@ -334,26 +260,49 @@ export type ContinueResult =
  * Refuses (SessionControlError) a folder that is still there, a host that cannot be asked,
  * and a session whose process still runs.
  */
-export function continueInNewFolder(sessionId: string, opts: { by?: string; pick?: FolderWaitPick; why?: 'task-dir' } = {}): Promise<ContinueResult> {
+export function continueInNewFolder(sessionId: string, opts: ContinueOpts = {}): Promise<ContinueResult> {
   // The banner and the message row offer the same button: a second press while the
   // first moves the files gets the first one's answer, never a half-moved second try.
   const running = continuing.get(sessionId)
   if (running) return running
-  const p = continueNow(sessionId, opts).finally(() => { if (continuing.get(sessionId) === p) continuing.delete(sessionId) })
+  const p = continueWhereWritten(sessionId, opts).finally(() => { if (continuing.get(sessionId) === p) continuing.delete(sessionId) })
   continuing.set(sessionId, p)
   return p
 }
 const continuing = new Map<string, Promise<ContinueResult>>()
 
-async function continueNow(sessionId: string, opts: { by?: string; pick?: FolderWaitPick; why?: 'task-dir' }): Promise<ContinueResult> {
+/** The move runs where the session's row is written: here, or on the host that judges it. */
+async function continueWhereWritten(sessionId: string, opts: ContinueOpts): Promise<ContinueResult> {
+  // A follower never hands a move on: a host's own service moves its own rows here (continueFolderHere).
+  const { isFollower } = await import('../server-role.js')
+  const { judgingHostOf } = await import('./judge-of.js')
+  if (!isFollower() && judgingHostOf(sessionId)) {
+    const { continueOnJudgingHost } = await import('./task-dir-bring-back.js')
+    return continueOnJudgingHost(sessionId, opts)
+  }
+  return continueNow(sessionId, opts)
+}
+
+/**
+ * Who moves and how. `expectFrom`: the folder the asker saw (a leader asking the host that judges the
+ * session): a session that moved since is not moved again. `noFresh`: never a new conversation here
+ * when the history is gone (a host: its leader starts sessions, task-dir-bring-back.ts).
+ */
+export interface ContinueOpts { by?: string; pick?: FolderWaitPick; why?: 'task-dir'; expectFrom?: string; noFresh?: boolean }
+
+async function continueNow(sessionId: string, opts: ContinueOpts): Promise<ContinueResult> {
   const by = opts.by ?? 'human'
   // A person's press sends every row that waited on the folder; Walnut's own (a remake's end) only
   // the rows that wait by the rule (folder-wait.ts), never an old one a person may have sent again,
   // unless a person pressed while that remake was on its way (`pick`, remake.ts resumeAfterRemake).
   const pick: FolderWaitPick = opts.pick ?? (by.startsWith('walnut:') ? 'waited' : 'all')
   const { getSessionByClaudeId, updateSessionRecord, emitSessionStatusChanged } = await import('../session-tracker.js')
-  const record = await getSessionByClaudeId(sessionId)
-  if (!record) throw new SessionControlError('Session not found', 404)
+  const raw = await getSessionByClaudeId(sessionId)
+  const record = ownRowHere(raw)
+  if (!record || !raw) throw new SessionControlError('Session not found', 404)
+  if (opts.expectFrom !== undefined && record.cwd !== opts.expectFrom) {
+    throw new SessionControlError(`This session works in ${record.cwd ?? 'no folder'} now, not ${opts.expectFrom}; nothing was moved`, 409, { code: 'folder_moved' })
+  }
   if (record.archived) throw new SessionControlError('This session is archived; its task has a newer one', 409, { code: 'archived' })
   if (!record.taskId) throw new SessionControlError('Session has no task, so it has no task directory to move to', 400)
   const from = record.cwd ?? ''
@@ -382,10 +331,11 @@ async function continueNow(sessionId: string, opts: { by?: string; pick?: Folder
   }
   if (state === 'unknown') throw new SessionControlError(`Could not ask ${record.host} whether ${from} still exists; try again when the host answers, or move the task to another host (task_move)`, 503, { code: 'host_unreachable' })
   // A pid probe answers for a Claude Code CLI; an ACP engine has no pid to probe (the
-  // probe says "alive" for it), so its record's own word decides.
+  // probe says "alive" for it), so its record's own word decides. The row as stored: whose it is
+  // decides how the probe asks (ownRowHere's copy is for the files only).
   const { isSessionProcessAlive } = await import('../../utils/session-liveness.js')
   const alive = historyInFolder(record)
-    ? await isSessionProcessAlive(record).catch(() => false)
+    ? await isSessionProcessAlive(raw).catch(() => false)
     : record.process_status === 'running'
   if (alive) {
     throw new SessionControlError('This session\'s process is still running in the deleted folder; stop it first, then continue it in a new folder', 409, { code: 'session_running' })
@@ -400,7 +350,7 @@ async function continueNow(sessionId: string, opts: { by?: string; pick?: Folder
     const moved = await moveConversation(record, to)
     if (moved === 'unknown') throw new SessionControlError(`Could not look for this conversation's history on ${record.host ?? 'this machine'}; try again, or move the task to another host (task_move)`, 503, { code: 'host_unreachable' })
     // Walnut's own move never starts a new conversation by itself: that is the person's press.
-    if (moved === 'missing' && by.startsWith('walnut:')) throw new SessionControlError(`This conversation's history is not on ${record.host ?? 'this machine'}; continue it in a new folder from its panel`, 409, { code: 'history_missing' })
+    if (moved === 'missing' && (by.startsWith('walnut:') || opts.noFresh)) throw new SessionControlError(`This conversation's history is not on ${record.host ?? 'this machine'}; continue it in a new folder from its panel`, 409, { code: 'history_missing' })
     if (moved === 'missing') return startFresh(record, from, to, by, pick)
   }
 
@@ -501,6 +451,30 @@ async function localFiles() {
 }
 
 /** A task whose own folder was the gone one moves with its session. */
+/**
+ * The host that judges `sessionId` moved it from `from` to `to` (task-dir-bring-back.ts
+ * continueOnJudgingHost): the task, which is this leader's, follows, and what this leader parked
+ * itself on the gone folder goes out, the notice first.
+ */
+export async function afterMoveOnHost(sessionId: string, taskId: string, from: string, to: string, why: 'task-dir' | undefined, pick: FolderWaitPick, told: boolean): Promise<number> {
+  await moveTaskCwd(taskId, from, to)
+  // The host's own rows carried the notice already (told): this leader's go without a second one.
+  const sent = await sendWaitingHere(sessionId, taskId, told ? null : folderMovedNotice({ from, to }, why ?? 'kept'), undefined, pick)
+  // This leader's row carried it: told here, so its next message does not carry it again.
+  if (!told && sent > 0) await markFolderMoveTold(sessionId, to)
+  return sent
+}
+
+/** The move to `to` was said to the session (a row carried its notice); a row its host judges, in this copy. */
+async function markFolderMoveTold(sessionId: string, to: string): Promise<void> {
+  const { getSessionByClaudeId, updateSessionRecordConditionally } = await import('../session-tracker.js')
+  const { writingAsHost } = await import('./session-row-owner.js')
+  const moved = (await getSessionByClaudeId(sessionId).catch(() => null))?.folderMoved
+  if (!moved || moved.told || moved.to !== to) return
+  await writingAsHost(() => updateSessionRecordConditionally(sessionId, { folderMoved: { ...moved, told: true } } as Record<string, unknown>,
+    (current) => current.folderMoved?.at === moved.at, { preserveLastActiveAt: true })).catch(() => null)
+}
+
 async function moveTaskCwd(taskId: string, from: string, to: string): Promise<void> {
   try {
     const { getTask, updateTask } = await import('../task-manager.js')
@@ -701,12 +675,15 @@ export async function pendingFolderMovedNotice(sessionId: string): Promise<{ tex
     return {
       text: folderMovedNotice(moved, moved.why === 'own-folder' || moved.why === 'leader-switch' || moved.why === 'task-dir' ? moved.why : 'kept'),
       markTold: async () => {
-        await updateSessionRecordConditionally(
+        // A row its host judges: its folder fields are the host's, so a leader marks its own copy as
+        // that host's writer, or every message it queues would carry the notice again.
+        const { writingAsHost } = await import('./session-row-owner.js')
+        await writingAsHost(() => updateSessionRecordConditionally(
           sessionId,
           { folderMoved: { ...moved, told: true } } as Record<string, unknown>,
           (current) => current.folderMoved?.at === moved.at,
           { preserveLastActiveAt: true },
-        ).catch(() => {})
+        )).catch(() => {})
       },
     }
   } catch {

@@ -41,6 +41,8 @@ export const HOST_CALL_ALLOWLIST = {
   ],
   lifecycle: [
     'terminateSession', 'changeSessionModeOf', 'readSessionSupervision', 'lineAlreadyRan', 'cancelPendingStart', 'sendFolderWaiting', 'takeCompletionStop', 'completionSummaryDone',
+    // A session whose folder in its task's directory is gone goes on in the directory, moved where its row is written (task-dir-bring-back.ts).
+    'continueFolderHere',
     // The rows the host keeps parked in its own queue: listed, retried and discarded from the leader's panel (host-queue-rows.ts).
     'readParkedRows', 'sendQueuedRowNow', 'discardQueuedRow',
     // Where one row is on the host, asked by the leader's thread reply sweep (org/thread-reply-rows.ts).

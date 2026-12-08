@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
-const disk = vi.hoisted(() => ({ present: true, remake: 'present' as 'present' | 'pending' | 'no', checks: [] as Array<{ cwd: string; host?: string }>, remakes: [] as unknown[][], noted: [] as unknown[][] }))
+const disk = vi.hoisted(() => ({ present: true, remake: 'present' as 'present' | 'pending' | 'no', checks: [] as Array<{ cwd: string; host?: string }>, remakes: [] as unknown[][], noted: [] as unknown[][], leaderSees: undefined as undefined | 'present' | 'gone' }))
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-folder-prep'))
 vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -40,6 +40,18 @@ vi.mock('../../src/core/sessions/folder-gone.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   noteFolderGone: vi.fn(async (...args: unknown[]) => { disk.noted.push(args); return null }),
 }))
+// What the leader sees of a host's folder through its daemon (no real ssh in a test); unset: the real look.
+vi.mock('../../src/core/daemon-file-reader.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/daemon-file-reader.js')>()
+  class SeenReader extends real.DaemonFileReader {
+    override async stat(p: string) {
+      if (disk.leaderSees === 'present') return { mtimeMs: 0, size: 0 }
+      if (disk.leaderSees === 'gone') return null
+      return super.stat(p)
+    }
+  }
+  return { ...real, DaemonFileReader: SeenReader }
+})
 
 import { SID, harness, probeSetup, probeTeardown, settle, type Harness } from '../helpers/runner-probe-harness.js'
 import { _resetHostResumeForTesting } from '../../src/providers/host-resume.js'
@@ -50,12 +62,12 @@ import { _setHostSwitchForTesting } from '../../src/core/session-channel/resume-
 import { _resetHostSessionTasksForTesting } from '../../src/core/session-channel/leader-tasks.js'
 import { _resetRemoteJudgedSessionsForTesting, setRemoteJudgedCaller, type HostCallBody } from '../../src/providers/remote-judged-session.js'
 import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
-import { updateSessionRecord } from '../../src/core/session-tracker.js'
+import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { applyHanded } from '../helpers/handed-rows.js'
 import { noteHostFolderGone } from '../../src/providers/session-folder-prep.js'
-import { folderIsBack, sendFolderWaiting } from '../../src/core/sessions/folder-gone.js'
+import { continueInNewFolder, folderIsBack, sendFolderWaiting } from '../../src/core/sessions/folder-gone.js'
 import { parkMessages } from '../../src/core/session-message-queue.js'
 import { CwdMissingError } from '../../src/providers/cwd-check.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -119,7 +131,7 @@ beforeEach(async () => {
   setHostJudgeProbe((host) => host === 'devbox')
   _setHostSwitchForTesting((host) => host === 'devbox')
   _setHostResumesForTesting('devbox', true)
-  Object.assign(disk, { present: false, remake: 'present', checks: [], remakes: [], noted: [] })
+  Object.assign(disk, { present: false, remake: 'present', checks: [], remakes: [], noted: [], leaderSees: undefined })
 })
 afterEach(async () => {
   _resetHostJudgedRunnerForTesting()
@@ -284,6 +296,98 @@ describe('a host that still refuses on a gone folder', () => {
       await vi.waitFor(() => expect(kicks).toEqual([expect.objectContaining({ sessionId: SID })]), WAIT)
     } finally {
       bus.unsubscribe('test-folder-back-kick')
+    }
+  })
+})
+
+describe('a session its host judges, whose folder in its task directory is gone (2026-12-08)', () => {
+  // Its folder fields are the host's (session-row-owner.ts): a move made here carried the history but
+  // not the folder. The move goes to the host, which writes the row, and the leader takes its answer.
+  const OWN = '/home/me/.local/state/open-walnut/tasks/gate-task-b'
+  const CLONE = `${OWN}/walnut`
+  // The leader sees the clone gone through the host's daemon; it is no workspace of the task.
+  beforeEach(() => { Object.assign(disk, { leaderSees: 'gone', remake: 'no' }) })
+
+  it('the move goes to the host; the leader takes the new folder into its copy and sends what it parked', async () => {
+    await hostJudgedStopped()
+    await applyHanded({ hostId: 'devbox', renames: [], cursor: { logId: 'L', seq: 2 }, rows: [{ sid: HOST_SID, patch: { cwd: CLONE } }] })
+    await enqueueMessage(HOST_SID, 'parked on the leader', { id: 'qm-fp-c1', sentBy: 'person' })
+    await parkMessages([(await getQueue(HOST_SID))[0]], `Working directory no longer exists on devbox: ${CLONE}`)
+    const calls: HostCallBody[] = []
+    const folderMoved = { from: CLONE, to: OWN, at: new Date().toISOString(), by: 'walnut:task-dir', why: 'task-dir' }
+    setRemoteJudgedCaller(async (_host, body) => {
+      calls.push(body)
+      if (body.member === 'continueFolderHere') return { result: { status: 'continued', sessionId: HOST_SID, cwd: OWN, from: CLONE, history: 'kept', sent: 0 }, folderMoved }
+      return 0
+    })
+    try {
+      const r = await continueInNewFolder(HOST_SID, { by: 'walnut:task-dir', why: 'task-dir' })
+      expect(r).toMatchObject({ status: 'continued', cwd: OWN, from: CLONE })
+      // The host is told the folder this leader saw, so a late or second ask never moves it twice.
+      expect(calls.filter((c) => c.member === 'continueFolderHere')).toEqual([expect.objectContaining({ sid: HOST_SID, target: 'lifecycle', args: [expect.objectContaining({ expectFrom: CLONE, pick: 'waited', why: 'task-dir' })] })])
+      const row = await getSessionByClaudeId(HOST_SID)
+      expect(row?.cwd).toBe(OWN)
+      expect(row?.folderMoved).toMatchObject({ from: CLONE, to: OWN, why: 'task-dir' })
+      // What this leader parked goes out, the notice first.
+      const q = await getQueue(HOST_SID)
+      expect(q.map((m) => m.status)).toEqual(['pending'])
+      expect(q[0].message).toMatch(/outcome="folder-moved"[\s\S]*parked on the leader/)
+      // Told in this copy, so the next message this leader queues does not carry it again.
+      expect((await getSessionByClaudeId(HOST_SID))?.folderMoved?.told).toBe(true)
+    } finally {
+      setRemoteJudgedCaller(null)
+    }
+  })
+
+  it('a late answer never moves back a row that moved on meanwhile', async () => {
+    await hostJudgedStopped()
+    await applyHanded({ hostId: 'devbox', renames: [], cursor: { logId: 'L', seq: 2 }, rows: [{ sid: HOST_SID, patch: { cwd: CLONE } }] })
+    const NEWER = `${OWN}/elsewhere`
+    setRemoteJudgedCaller(async (_host, body) => {
+      if (body.member !== 'continueFolderHere') return 0
+      // The channel's row record lands while the answer is on its way.
+      await applyHanded({ hostId: 'devbox', renames: [], cursor: { logId: 'L', seq: 3 }, rows: [{ sid: HOST_SID, patch: { cwd: NEWER } }] })
+      return { result: { status: 'continued', sessionId: HOST_SID, cwd: OWN, from: CLONE, history: 'kept', sent: 0 } }
+    })
+    try {
+      await continueInNewFolder(HOST_SID, { by: 'walnut:task-dir', why: 'task-dir' })
+      expect((await getSessionByClaudeId(HOST_SID))?.cwd).toBe(NEWER)
+    } finally {
+      setRemoteJudgedCaller(null)
+    }
+  })
+
+  it('the host saw the folder there: what this leader parked on it goes from here', async () => {
+    await hostJudgedStopped()
+    await applyHanded({ hostId: 'devbox', renames: [], cursor: { logId: 'L', seq: 2 }, rows: [{ sid: HOST_SID, patch: { cwd: CLONE } }] })
+    await enqueueMessage(HOST_SID, 'parked on the leader', { id: 'qm-fp-c2', sentBy: 'person' })
+    await parkMessages([(await getQueue(HOST_SID))[0]], `Working directory no longer exists on devbox: ${CLONE}`)
+    setRemoteJudgedCaller(async (_host, body) => {
+      if (body.member === 'continueFolderHere') return { error: { message: `The folder ${CLONE} is there`, statusCode: 409, code: 'folder_present' } }
+      return 0
+    })
+    try {
+      const r = await continueInNewFolder(HOST_SID, {})
+      expect(r).toMatchObject({ status: 'continued', cwd: CLONE, sent: 1 })
+      expect((await getQueue(HOST_SID)).map((m) => m.status)).toEqual(['pending'])
+      expect((await getSessionByClaudeId(HOST_SID))?.cwd).toBe(CLONE)
+    } finally {
+      setRemoteJudgedCaller(null)
+    }
+  })
+
+  it('a host too old for the move answers host_needs_update, and nothing moves here', async () => {
+    await hostJudgedStopped()
+    await applyHanded({ hostId: 'devbox', renames: [], cursor: { logId: 'L', seq: 2 }, rows: [{ sid: HOST_SID, patch: { cwd: CLONE } }] })
+    setRemoteJudgedCaller(async (_host, body) => {
+      if (body.member === 'continueFolderHere') throw new Error('no_such_member: continueFolderHere')
+      return 0
+    })
+    try {
+      await expect(continueInNewFolder(HOST_SID, { by: 'walnut:task-dir', why: 'task-dir' })).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_needs_update' } })
+      expect((await getSessionByClaudeId(HOST_SID))?.cwd).toBe(CLONE)
+    } finally {
+      setRemoteJudgedCaller(null)
     }
   })
 })

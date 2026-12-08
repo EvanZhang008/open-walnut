@@ -80,6 +80,7 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
       'src/core/sessions/task-start.ts': { count: 1, way: 'the same for a start on another host (moveFromLostHost)' },
       'src/core/org/agents-follow.ts': { count: 1, way: 'an org node\'s move after a leader switch: tried again a minute later, at most three times, then the node stays on the old machine and works there as before' },
       'src/core/sessions/folder-gone.ts': { count: 2, way: 'the folder check needs the host; the answer names task_move' },
+      'src/core/sessions/task-dir-bring-back.ts': { count: 2, way: 'the move of a host-judged session is made by its host; the answer names task_move' },
       'src/core/sessions/host-start-gate.ts': { count: 1, way: 'the NEW host of a start does not answer: no old session involved' },
       'src/core/hosts/host-gate-body.ts': { count: 1, way: 'the gate code type' },
       'src/web/routes/engines.ts': { count: 3, way: "an engine's settings on a host that timed out: no session involved" },
