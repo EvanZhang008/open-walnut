@@ -18,8 +18,6 @@ const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'test-results'])
 
 /** Imports still broken on main, each owned by the task that is fixing it. Remove a line once it is fixed. */
 const KNOWN: string[] = [
-  // Threads V2 (2c4f53be1 removed the helper); handed to its task on 2026-12-08.
-  'tests/e2e/browser/thread-close-keeps-copies.spec.ts imports expectHeld from ./thread-close-motion-helpers',
 ]
 
 function files(dir: string): string[] {

@@ -5,7 +5,8 @@
  * you into Background (its heading carries the dot), in every tier tab; a reload keeps it; "Take
  * out of Background" puts it back where its status says.
  */
-import { test, expect, type Page } from './shortcut-test-fixture'
+import type { Page } from '@playwright/test'
+import { test, expect } from './shortcut-test-fixture'
 import { isolateUiPrefs, selectSection } from './todo-panel-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { presetPanelDesign, setStatusSectionOpen, statusSection, statusSectionCard, type PanelDesign } from './status-section-helpers'

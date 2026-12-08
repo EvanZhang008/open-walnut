@@ -17,8 +17,8 @@
  *      with that card within half a pixel, and all ten within one pixel (2026-12-06 review: 0.94 px a
  *      close, adding up);
  *  (i) at the list's top with his pointer on the Acknowledge key, a card above (folded by its ×) opens (the keeper
- *      scrolls to hold his row), he presses it and moves away: the copy keeps its place in its hold,
- *      the list goes back to the top only once it is gone (2026-12-06, thread-close-motion-folds: the
+ *      scrolls to hold his row), he presses it and moves away: the copy fades where it stands (one
+ *      fade, the grey hold retired 2026-12-07), the list goes back to the top only once it is gone (2026-12-06, thread-close-motion-folds: the
  *      keeper's release on his leave glided the copy 126 px in its hold, about 4 runs in 10).
  *  (j) a card above grows by 100 px while the copy holds (a live card above that streams words), his
  *      pointer resting on the card below: the copy stays with the rows around it.
@@ -26,7 +26,7 @@
  */
 import { expect, test, type Page } from '@playwright/test'
 import { removeTask } from './thread-reply-card-helpers'
-import { afterRest, expectHeld, framesDrawn, stopFrames, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { afterRest, expectFadesInPlace, framesDrawn, stopFrames, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { BOX, acknowledge, boxOf, boxState, cardSel, copyJumps, fill, noOverlap, openRail, seedCases, setUp, showAll, topsOf, untilSized, worst, type CaseNode, type Layout } from './thread-close-keeps-reader-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -197,7 +197,7 @@ test('(h) ten kept closes in a row, no scroll of his: the card below ends each w
   expect(Math.abs(ends.at(-1)!), 'all ten within one pixel').toBeLessThanOrEqual(1)
 })
 
-test('(i) at the top, a card above opens under his still pointer, he acknowledges and leaves: the copy holds, the list goes back to the top after it', async ({ page }) => {
+test('(i) at the top, a card above opens under his still pointer, he acknowledges and leaves: the copy fades in place, the list goes back to the top after it', async ({ page }) => {
   const n = nodes.get('i')!
   await openRail(page, n.project)
   await showAll(page, n.order.map((x) => n.ids[x]!))
@@ -240,7 +240,7 @@ test('(i) at the top, a card above opens under his still pointer, he acknowledge
   await framesDrawn(page, 30)
   await afterRest(page)
   const r = await stopFrames(page)
-  const kept = expectHeld(r, 2_500)
+  const kept = expectFadesInPlace(r)
   const last = r.frames.at(-1)!
   // The release that waited ran once the copy was gone: the scroll stood still while any copy showed.
   const withCopy = r.frames.filter((f) => f.ghosts.length > 0)

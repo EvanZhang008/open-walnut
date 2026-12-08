@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import type { InboxLetterItem } from '../../../../packages/plugin-api/src/inbox-items';
+import type { InboxLetterItem } from '../../../packages/plugin-api/src/inbox-items';
 import { mkdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
