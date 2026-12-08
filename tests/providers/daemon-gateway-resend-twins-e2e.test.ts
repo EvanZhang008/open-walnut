@@ -24,7 +24,7 @@ import net from 'node:net'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { GATEWAY_WAIT_MAX_MS } from '../../src/providers/gateway-core.js'
+import { GATEWAY_WAIT_MAX_MS, lateRelayRefusal } from '../../src/providers/gateway-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { guardedPath } from '../setup/exec-guard.js'
@@ -221,6 +221,71 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
     expect(late).toMatchObject({ ok: true, stale: true })
     const { resp, lines } = await call
     expect(resp).toEqual({ ok: true, result: { sent: true } })
+    expect(lines).toBe(1)
+  }, 90_000)
+
+  // 2026-12-07: a server that slept on a relay does not run it once its caller stopped waiting
+  // (gateway-core.ts relayCameLateMs); it judges by the send time each attempt carries.
+  it('every attempt names when it went out, by this host\'s clock', async () => {
+    const port = await boot()
+    const server = await connect(port, 'run-a')
+    const before = Date.now()
+    const call = externalCall(20_000)
+    expect(await waitFor(() => server.requests.length === 2, ATTEMPT_MS * 3)).toBe(true)
+    const [first, second] = server.requests.map((r) => r.sentAtMs as number)
+    expect(first).toBeGreaterThanOrEqual(before)
+    expect(second).toBeGreaterThan(first)
+    expect(second).toBeLessThanOrEqual(Date.now())
+    expect((await answer(server.ws, server.requests[0].relayId, { sent: true })).ok).toBe(true)
+    await call
+  }, 90_000)
+
+  it('refused as come too late while its caller still waits: it goes once more, and that answer counts', async () => {
+    const port = await boot()
+    const server = await connect(port, 'run-a')
+    const call = externalCall(20_000, 1_000)
+    expect(await waitFor(() => server.requests.length === 1)).toBe(true)
+    const relayId = server.requests[0].relayId
+    expect((await rpc(server.ws, { cmd: 'gateway-result', ...lateRelayRefusal(relayId as number, server.requests[0].sentAtMs as number) })).ok).toBe(true)
+    expect(await waitFor(() => server.requests.length === 2)).toBe(true)
+    expect(server.requests[1].relayId).toBe(relayId)
+    expect(server.requests[1].sentAtMs as number).toBeGreaterThanOrEqual(server.requests[0].sentAtMs as number)
+    expect((await answer(server.ws, relayId, { sent: true })).ok).toBe(true)
+    const { resp, lines } = await call
+    expect(resp).toEqual({ ok: true, result: { sent: true } })
+    expect(lines).toBe(1)
+  }, 90_000)
+
+  it('a late refusal of an earlier attempt, after the relay went again: dropped, and the last attempt\'s answer is the call\'s', async () => {
+    const port = await boot()
+    const server = await connect(port, 'run-a')
+    const call = externalCall(20_000, 1_000)
+    // Two attempts are out (the first had no answer in time).
+    expect(await waitFor(() => server.requests.length === 2, ATTEMPT_MS * 3)).toBe(true)
+    const relayId = server.requests[0].relayId as number
+    // The server read both after its sleep: the first is late, the second in time and running.
+    const dropped = await rpc(server.ws, { cmd: 'gateway-result', ...lateRelayRefusal(relayId, server.requests[0].sentAtMs as number) })
+    expect(dropped).toMatchObject({ ok: true, stale: true })
+    // The daemon writes its log a moment after the answer.
+    expect(await waitFor(() => daemonLogHas('gateway: the server took an earlier attempt of the relay for late; waiting for the last one'))).toBe(true)
+    expect((await answer(server.ws, relayId, { sent: true })).ok).toBe(true)
+    const { resp, lines } = await call
+    expect(resp).toEqual({ ok: true, result: { sent: true } })
+    expect(lines).toBe(1)
+  }, 90_000)
+
+  it('refused as late a second time (two clocks far apart): the caller is told nothing ran, and it is not sent a third time', async () => {
+    const port = await boot()
+    const server = await connect(port, 'run-a')
+    const call = externalCall(20_000, 1_000)
+    expect(await waitFor(() => server.requests.length === 1)).toBe(true)
+    const relayId = server.requests[0].relayId as number
+    await rpc(server.ws, { cmd: 'gateway-result', ...lateRelayRefusal(relayId, server.requests[0].sentAtMs as number) })
+    expect(await waitFor(() => server.requests.length === 2)).toBe(true)
+    await rpc(server.ws, { cmd: 'gateway-result', ...lateRelayRefusal(relayId, server.requests[1].sentAtMs as number) })
+    const { resp, lines } = await call
+    expect(resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable', message: expect.stringMatching(/nothing ran/) } })
+    expect(server.requests).toHaveLength(2)
     expect(lines).toBe(1)
   }, 90_000)
 
@@ -472,5 +537,30 @@ describe('every relay of a walnut call has an end (read from the source)', () =>
     expect(calls.length).toBeGreaterThanOrEqual(4)
     // A plugin job's relay names its job after the deadline (`caller`, follower-gateway-core.ts GatewayCaller).
     for (const line of calls) expect(line, line.trim()).toMatch(/, (deadline|Date\.now\(\) \+ (gatewayHubTimeoutMs\(\)|GATEWAY_HUB_TIMEOUT_MS))(, caller)?\);?\s*$/)
+  })
+
+  // 2026-12-07: a server that slept on a relay ran it minutes after its caller was told "timed out".
+  // It can only tell with both fields, so the one place a relay goes out to a primary names them,
+  // and the server judges before the call runs.
+  it('every gateway-request the daemon sends names its send time, or is listed with why it need not; the server judges before the call runs', () => {
+    /** Sends that carry no send time, by the variable they send on. */
+    const WITHOUT: Record<string, string> = {
+      adapter: 'to the cloud bridge while the companion leads: a server that does not sleep',
+    }
+    const src = fs.readFileSync(STANDALONE, 'utf8')
+    const sends = [...src.matchAll(/sendEvent\((\w+), 'gateway-request', \{([\s\S]*?)\n {2}\}\)/g)].map((m) => ({ on: m[1], body: m[2] }))
+    expect(src.split("'gateway-request', {").length - 1).toBe(sends.length)
+    expect(sends.length).toBeGreaterThanOrEqual(2)
+    const timed = sends.filter((x) => /\n\s+sentAtMs: call\.sentAt,/.test(x.body))
+    expect(timed.length).toBeGreaterThanOrEqual(1)
+    for (const x of timed) expect(x.body).toMatch(/\n\s+callerWaitsMs: /)
+    for (const x of sends.filter((y) => !timed.includes(y))) expect(WITHOUT, `a gateway-request sent on \`${x.on}\` names no sentAtMs`).toHaveProperty(x.on)
+    const serve = fs.readFileSync(path.resolve(__dirname, '../../src/core/peers/gateway-answer.ts'), 'utf8')
+    const onArrival = serve.slice(serve.indexOf('export async function serveRelayedCall('), serve.indexOf('export async function answerRelayedCall('))
+    expect(onArrival.indexOf('relayLateAt(')).toBeGreaterThan(-1)
+    expect(onArrival.indexOf('relayLateAt(')).toBeLessThan(onArrival.indexOf('answerRelayedCall(call, deps)'))
+    const run = serve.slice(serve.indexOf('export async function answerRelayedCall('))
+    expect(run.indexOf('relayLateAt(')).toBeGreaterThan(-1)
+    expect(run.indexOf('relayLateAt(')).toBeLessThan(run.indexOf('handleGatewayCapability(\n'))
   })
 })

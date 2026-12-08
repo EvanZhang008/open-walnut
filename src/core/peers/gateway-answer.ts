@@ -17,7 +17,9 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { log } from '../../logging/index.js';
 import { DAEMON_FRAME_MAX_BYTES } from '../../providers/daemon-frame-cap.js';
-import { gatewayErrorReplyFields, vouchedGatewayPayload } from '../../providers/gateway-core.js';
+import { gatewayErrorReplyFields, isLateRelayRefusal, lateRelayRefusal, vouchedGatewayPayload } from '../../providers/gateway-core.js';
+import { sleepLedgerNow } from '../../lib/sleep-ledger.js';
+import { noteRelayClock, relayLateAt } from './relay-late.js';
 import { createRefusalLog, isOpAnswer } from '../../providers/gateway-refusal-log.js';
 import type { GatewayRelayMeta } from './capability-router.js';
 import { selfApiStarting, whenSelfApiListening } from '../../lib/self-api-root.js';
@@ -68,11 +70,13 @@ export interface RelayedCall {
    * with why at once (daemon-connection.ts lateRelayAnswer). Absent from an older daemon.
    */
   callerWaitsMs?: number;
+  /** When the host sent this attempt, by its own clock (gateway-core.ts relayCameLateMs). Absent from an older daemon. */
+  sentAtMs?: number;
 }
 
 /** The relayed call an event names, or null when it is not one. */
 export function relayedCallOf(event: Record<string, unknown>): RelayedCall | null {
-  const { relayId, capability, callerSid, instanceId, busyAgain, caller, answerInMs, callerWaitsMs } = event as Record<string, unknown>;
+  const { relayId, capability, callerSid, instanceId, busyAgain, caller, answerInMs, callerWaitsMs, sentAtMs } = event as Record<string, unknown>;
   if (typeof relayId !== 'number' || typeof capability !== 'string' || typeof callerSid !== 'string') return null;
   const c = caller as { kind?: unknown; plugin?: unknown; job?: unknown; vouched?: unknown } | undefined;
   const pluginJob = c && c.kind === 'plugin-job' && typeof c.plugin === 'string' && c.plugin && typeof c.job === 'string' && c.job
@@ -84,6 +88,7 @@ export function relayedCallOf(event: Record<string, unknown>): RelayedCall | nul
     ...(pluginJob ? { pluginJob } : {}),
     ...(typeof answerInMs === 'number' && Number.isFinite(answerInMs) && answerInMs >= 0 ? { answerInMs: Math.min(answerInMs, 600_000) } : {}),
     ...(typeof callerWaitsMs === 'number' && Number.isFinite(callerWaitsMs) && callerWaitsMs >= 0 ? { callerWaitsMs: Math.min(callerWaitsMs, 600_000) } : {}),
+    ...(typeof sentAtMs === 'number' && Number.isFinite(sentAtMs) && sentAtMs > 0 ? { sentAtMs } : {}),
   };
 }
 
@@ -160,6 +165,22 @@ export interface RelayedCallDeps {
   liftCodes?: readonly string[];
   /** Send the answer on the link; true once the daemon took it. `kept`: the memo entry, which a link may shrink. */
   send(reply: Reply, kept: KeptRelay | undefined): Promise<boolean>;
+  /**
+   * Send a word about ONE attempt of a relay (the late refusal) beside its answer: a link that sends a
+   * relay's answer once however often it is asked (daemon-connection.ts answersGoingUp) must not take
+   * this word for that answer. Absent: `send`.
+   */
+  sendAside?(reply: Reply): Promise<boolean>;
+}
+
+/** Tell the host one attempt of the relay came late and was not run; never the relay's kept answer. */
+async function refuseLate(call: RelayedCall, deps: RelayedCallDeps, late: { lateMs: number; sleptMs: number }, when: 'on arrival' | 'before it ran'): Promise<void> {
+  log.session.info(`${deps.label}: gateway relay came after its caller stopped waiting; not run`, {
+    host: deps.hostKey, relayId: call.relayId, capability: call.capability, callerSid: call.callerSid,
+    op: (call.payload as { name?: unknown } | null)?.name, lateMs: late.lateMs, callerWaitsMs: call.callerWaitsMs, sleptMs: late.sleptMs, when,
+  });
+  const refusal = lateRelayRefusal(call.relayId, call.sentAtMs as number);
+  try { await (deps.sendAside ? deps.sendAside(refusal) : deps.send(refusal, undefined)); } catch { /* the host holds it no more, or times it out */ }
 }
 
 /** Answer one relayed call: deduped, run once, its answer sent. Never throws. */
@@ -184,16 +205,35 @@ export async function serveRelayedCall(call: RelayedCall, deps: RelayedCallDeps)
   // Relay ids count from 1 in each daemon process, so the key is the instance the relay itself
   // names (read off the request, never the link's last hello, which can be a restarted daemon's).
   const key = call.instanceId ? `${call.instanceId.slice(0, 80)}:${relayId}` : null;
-  const seen = key ? relays.get(key) : undefined;
-  if (seen) {
-    log.session.info(`${deps.label}: gateway relay asked again, answered once`, { host: deps.hostKey, relayId, capability, callerSid });
-    await deps.send(await seen.reply, seen);
-    return;
+  // An attempt of it that came late and was not run is no answer to this one, which is then judged
+  // on its own below. Looked up again after each such wait, with no await between the last look and
+  // `remember`: of several attempts that waited on one late attempt, the first to go on runs the call
+  // and the others take its answer.
+  for (let seen = key ? relays.get(key) : undefined; key && seen; seen = relays.get(key)) {
+    const first = await seen.reply;
+    if (!isLateRelayRefusal(first.detail)) {
+      log.session.info(`${deps.label}: gateway relay asked again, answered once`, { host: deps.hostKey, relayId, capability, callerSid });
+      await deps.send(first, seen);
+      return;
+    }
+    if (relays.get(key) === seen) relays.delete(key);
   }
+  // Came after its caller stopped waiting (this machine slept on it): not run, never memoized, so a
+  // later attempt of it that is in time still runs. After the memo: one that ran already keeps its answer.
+  noteRelayClock(deps.hostKey, call.sentAtMs, deps.receivedAt);
+  const late = relayLateAt(deps.hostKey, call, deps.receivedAt);
+  if (late) return refuseLate(call, deps, late, 'on arrival');
   const reply = answerRelayedCall(call, deps)
     .catch((err: unknown): Reply => ({ relayId, error: err instanceof Error ? err.message : String(err), errorCode: 'internal' }));
   if (key) remember(key, reply);
-  const acked = await deps.send(await reply, key ? relays.get(key) : undefined);
+  const answer = await reply;
+  // It slept between the frame's arrival and the call's turn (answerRelayedCall): that attempt alone was not run.
+  if (isLateRelayRefusal(answer.detail)) {
+    if (key && relays.get(key)?.reply === reply) relays.delete(key);
+    try { await (deps.sendAside ? deps.sendAside(answer) : deps.send(answer, undefined)); } catch { /* the host holds it no more, or times it out */ }
+    return;
+  }
+  const acked = await deps.send(answer, key ? relays.get(key) : undefined);
   // Taken: the daemon holds the relay no more, so a resend still on its way only needs a
   // word it drops (stale), not the whole answer kept five minutes.
   const kept = key ? relays.get(key) : undefined;
@@ -224,6 +264,15 @@ export async function answerRelayedCall(call: RelayedCall, deps: RelayedCallDeps
       // A wait_ms past the caller's own wait is cut to it (ops/hold-clamp.ts): any attempt of the relay takes the answer.
       ...(call.callerWaitsMs !== undefined ? { callerWaitsUntil: deps.receivedAt + call.callerWaitsMs } : {}),
     };
+    // The frame came in time, and this machine slept before the call's turn (the waits above, the
+    // imports): judged again at the last moment before anything of it runs.
+    const late = relayLateAt(deps.hostKey, call, sleepLedgerNow());
+    if (late) {
+      log.session.info(`${deps.label}: gateway relay came after its caller stopped waiting; not run`, {
+        host: deps.hostKey, relayId, capability, callerSid, op: body?.name, lateMs: late.lateMs, callerWaitsMs: call.callerWaitsMs, sleptMs: late.sleptMs, when: 'before it ran',
+      });
+      return lateRelayRefusal(relayId, call.sentAtMs as number);
+    }
     const outcome = await withAnswerBy(deps.receivedAt + deps.deadlineMs, () => handleGatewayCapability(
       capability, callerSid, body, deps.hostKey, undefined, meta,
     // Fresh: this relay's own deadline, never one of a call still running in whose context the link was made.
@@ -231,7 +280,11 @@ export async function answerRelayedCall(call: RelayedCall, deps: RelayedCallDeps
     // Which op, so a burst of refusals names what keeps asking (2026-11-14: only "tools.call").
     const op = capability === 'tools.call' && typeof body?.name === 'string' ? { op: body.name.slice(0, 80) } : {};
     if (outcome.ok) {
-      log.session.info(`${deps.label}: gateway relay handled`, { host: deps.hostKey, relayId, capability, callerSid });
+      // `ms`: from the frame's arrival to the answer; `sentAgoMs`: since the host sent it, by the two clocks as they are.
+      log.session.info(`${deps.label}: gateway relay handled`, {
+        host: deps.hostKey, relayId, capability, callerSid, ms: Date.now() - deps.receivedAt,
+        ...(call.sentAtMs !== undefined ? { sentAgoMs: Date.now() - call.sentAtMs } : {}),
+      });
       return { relayId, result: outcome.result };
     }
     // The code the caller gets: a refusal the API gave with a lifted code (a host replica's

@@ -397,6 +397,31 @@ queued op on the companion, and records of kinds the Mac's last drain did not na
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
 and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
 
+**A relay that reaches its server after its caller stopped waiting is not run** (2026-12-07). Each
+attempt of a relay to the primary names when the host sent it (`sentAtMs`, the host's clock) beside
+how long its caller still waits (`callerWaitsMs`). A server that slept after that (its sleep ledger,
+`src/lib/sleep-ledger.ts`) and finds the attempt more than 5 s past the caller's wait does not run
+it, judged twice: when the frame arrives and again right before the call runs, for a sleep that began
+after the arrival (`src/core/peers/relay-late.ts`, `relayCameLateMs` in `src/providers/gateway-core.ts`).
+It answers `hub_unreachable` with `detail.late` and that attempt's `sentAtMs`, keeps no memo of it,
+and sends it beside the relay's answer (`sendAside`), so a later attempt that ran still gets its answer
+up the link. The host has usually answered its caller `hub_timeout` long before and drops the word.
+A host that slept as well and still holds the relay drops a refusal about an attempt before its last
+one (`lateRefusalOfEarlierAttempt`: the last one may be running) and, refused on its last attempt,
+sends the relay once more, never twice (`relayGoesAgainWhenLate`). The two clocks: the server keeps,
+per host, the smallest `receivedAt - sentAtMs` of that host's last relays that crossed with no sleep
+near them, and moves a send time onto its own clock by it. Before any such relay the clocks are taken
+as equal: a host whose clock is ahead has a late relay run as before, and one behind by more than the
+caller's wait has a relay sent just after a wake refused, and its one resend too (its caller is told
+nothing ran and asks again). Three readings in a row well above the smallest kept (a clock was set)
+start the readings afresh. Without a sleep seen by the server, a
+relay from an older daemon, or one whose caller named no wait, runs as before. Not covered: a call
+whose own run the sleep interrupted (it finishes after the wake), and a frame held back by something
+other than this machine's sleep. Incident: a `task_pin_set` sent as the Mac's lid closed was answered
+`hub_timeout` after 20 s and ran in a dark wake two minutes later. Tests:
+`tests/core/peers/relay-came-late.test.ts`, `tests/providers/daemon-connection-late-relay.test.ts`,
+`tests/providers/daemon-gateway-resend-twins-e2e.test.ts`.
+
 **A relay carries two words for a lost call and a long hold** (2026-12-04). A server whose own call to
 its API got no answer says `readOnly` on its `hub_timeout` for a core read (`src/core/peers/lost-answer.ts`;
 the leader's relay and the companion's), and the daemon passes only the literal `true` on, from the

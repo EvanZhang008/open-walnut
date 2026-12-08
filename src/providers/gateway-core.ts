@@ -277,6 +277,67 @@ export function relayWaitsOutServerStop(o: { apiCode?: string; errorCode?: strin
   return (o.readable || o.readOnly || !!o.idempotent) && o.leftMs >= o.minMs;
 }
 
+/** A relay is judged late only past its caller's wait by this much: the two machines' clocks differ a little. */
+export const RELAY_LATE_MARGIN_MS = 5_000;
+
+/**
+ * A relay reached its server after the caller on the host had stopped waiting for it: how late it
+ * is (ms past the caller's wait), or null when it is taken as before. The server does not run such
+ * a call: the host told its caller "timed out" long ago, and a write run now is one nobody knows of.
+ * 2026-12-07: a host sent `task_pin_set` at 18:07:07Z to a Mac that had just closed its lid, told
+ * its caller `hub_timeout` at 18:07:27Z, and the Mac ran it in a dark wake at 18:09:11Z; a
+ * `task_send` sent at 18:07:18Z was sent again by its session, and both copies were delivered.
+ *
+ * Judged only when the host said when it sent the relay (`sentAtMs`, moved onto the server's clock by
+ * its caller: core/peers/relay-late.ts) and how long its caller waits, and only when this machine
+ * slept after that (`sleptMs`, the sleep ledger): the sleep is what holds a frame back for minutes,
+ * and on a machine that did not sleep two clocks that differ are never read as lateness. A host
+ * that slept as well (a laptop host) still holds the relay with the time it had awake: it gets the
+ * refusal with `late`, and sends the relay once more (relayGoesAgainWhenLate), which is then in time.
+ */
+export function relayCameLateMs(o: { sentAtMs?: number; callerWaitsMs?: number; receivedAt: number; sleptMs: number }): number | null {
+  if (o.sentAtMs === undefined || o.callerWaitsMs === undefined || !(o.sleptMs > 0)) return null;
+  const late = o.receivedAt - o.sentAtMs - o.callerWaitsMs;
+  return late > RELAY_LATE_MARGIN_MS ? late : null;
+}
+
+/**
+ * The refusal a server gives a relay that came late (relayCameLateMs): nothing ran. `late` names the
+ * attempt it judged by its send time, so the host tells it from a later attempt of the same relay.
+ */
+export function lateRelayRefusal(relayId: number, sentAtMs: number): { relayId: number; error: string; errorCode: 'hub_unreachable'; detail: { late: true; sentAtMs: number } } {
+  return {
+    relayId,
+    error: 'This call reached the Walnut server too late (its machine was asleep), so nothing ran. Run it again.',
+    errorCode: 'hub_unreachable',
+    detail: { late: true, sentAtMs },
+  };
+}
+
+/** A relay's answer says the server did not run it because it came late (lateRelayRefusal). */
+export function isLateRelayRefusal(detail: unknown): boolean {
+  return !!detail && typeof detail === 'object' && (detail as { late?: unknown }).late === true;
+}
+
+/**
+ * A late refusal is about an attempt that went out before the relay's last one (the server read two
+ * attempts after its sleep, or the host sent again meanwhile): the host drops it and keeps waiting
+ * for the answer to the last attempt, which that server may be running.
+ */
+export function lateRefusalOfEarlierAttempt(detail: unknown, lastSentAt: number | undefined): boolean {
+  const at = (detail as { sentAtMs?: unknown } | null)?.sentAtMs;
+  return isLateRelayRefusal(detail) && typeof at === 'number' && lastSentAt !== undefined && at < lastSentAt;
+}
+
+/**
+ * The host still holds a relay its server refused as late: it goes to that server once more when the
+ * caller has time left (this host slept too, so its caller waits still), never a second time (two
+ * clocks far apart would send it in a loop).
+ */
+export function relayGoesAgainWhenLate(o: { late: boolean; wentAgain: boolean; leftMs: number; minMs: number }): boolean {
+  return o.late && !o.wentAgain && o.leftMs >= o.minMs;
+}
+
 /**
  * A read relayed to the leader got no answer: does it fall to this host's own service (a service
  * without a copy, which answers it from its slice or with `no_copy`) instead of waiting for that

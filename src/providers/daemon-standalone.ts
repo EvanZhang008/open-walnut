@@ -171,6 +171,9 @@ import {
   relayAttemptMs,
   relayIsIdempotent,
   relayMayResendTo,
+  relayGoesAgainWhenLate,
+  isLateRelayRefusal,
+  lateRefusalOfEarlierAttempt,
   relayWaitsOutServerStop,
   busyRelayAgainMs,
   busyRelayMinLeftMs,
@@ -2332,6 +2335,8 @@ type GatewayRelayCall = {
   sentAt?: number
   /** How many times this call was asked again after a busy refusal (busyAskAgain). */
   busyAgain?: number
+  /** Its server refused it once as come too late and it went again (relayGoesAgainWhenLate): never twice. */
+  lateAgain?: boolean
   /** Its Walnut identifies itself here (walnutPinned): only a socket of that Walnut answers it. */
   pinned?: boolean
   /** The plugin job that made it (pluginJobs.callerOfRun), named on every attempt as the follower hears it. */
@@ -4862,6 +4867,9 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   sendEvent(target, 'gateway-request', {
     relayId, instanceId: DAEMON_INSTANCE_ID, capability: call.capability, callerSid: call.callerSid, payload: call.payload,
     callerWaitsMs: Math.max(0, call.deadline - Date.now()),
+    // When this attempt went out, by this host's clock: a server that slept on it does not run a
+    // call whose caller stopped waiting meanwhile (gateway-core.ts relayCameLateMs).
+    sentAtMs: call.sentAt,
     ...(call.busyAgain ? { busyAgain: call.busyAgain } : {}),
     ...(call.caller ? { caller: call.caller } : {}),
   })
@@ -4983,6 +4991,8 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
     return sendError(ws, id, 'gateway-result: not this Walnut\'s relay', { errorKind: 'not_owner' })
   }
   if (!pending) {
+    // Its server did not run it (the relay reached it after this host's caller was told "timed out").
+    if (isLateRelayRefusal(detail)) logMsg('info', 'gateway: the server did not run a relay that reached it after its caller stopped waiting', { relayId })
     // Late result after timeout: ack and drop (same as cmdLaunchResult). A late full tool
     // catalog is still held, so the caller's next ask is answered by its hash (held-catalogs-core.ts).
     if (typeof relayId === 'number' && result && !error && ws.data?.origin !== 'bridge'
@@ -4990,6 +5000,26 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
       logMsg('info', 'gateway: a tool catalog that came after its relay timed out is held', { relayId })
     }
     return sendOk(ws, id, { stale: true })
+  }
+  // The server slept on an attempt of this relay and did not run it (gateway-core.ts relayCameLateMs).
+  const lateCall = pending.call
+  if (error && lateCall && isLateRelayRefusal(detail)) {
+    // An attempt before the last one: the last one is in time and may be running, its answer is the call's.
+    if (lateRefusalOfEarlierAttempt(detail, lateCall.sentAt)) {
+      logMsg('info', 'gateway: the server took an earlier attempt of the relay for late; waiting for the last one', { relayId, callerSid: lateCall.callerSid, op: lateCall.payload.name, attempts: lateCall.attempts })
+      return sendOk(ws, id, { stale: true })
+    }
+    // The last attempt, and the caller waits still (this host slept as well, and the call keeps the
+    // time it had awake, as in relayAttemptEnded): it goes once more to the server that may take it.
+    const awakeMore = lateCall.armedAt !== undefined && lateCall.budgetMs !== undefined ? awakeLeftMs(lateCall.armedAt, lateCall.budgetMs, AFTER_WAKE_RELAY_GRACE_MS) : 0
+    if (awakeMore > 0) lateCall.deadline = Math.max(lateCall.deadline, Date.now() + awakeMore)
+    const next = relayGoesAgainWhenLate({ late: true, wentAgain: !!lateCall.lateAgain, leftMs: lateCall.deadline - Date.now(), minMs: GATEWAY_RESEND_MIN_MS }) ? relayResendTarget(lateCall) : null
+    if (next) {
+      lateCall.lateAgain = true
+      logMsg('info', 'gateway: the server took the relay for late while its caller still waits; sent again', { relayId, callerSid: lateCall.callerSid, op: lateCall.payload.name, attempts: lateCall.attempts })
+      sendRelayAttempt(relayId as number, next)
+      return sendOk(ws, id, {})
+    }
   }
   gatewayRelayPending.delete(relayId as number)
   clearTimeout(pending.timer)

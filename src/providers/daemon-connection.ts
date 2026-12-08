@@ -4501,6 +4501,9 @@ export class DaemonConnection {
       },
       // answerBy only when the host said how long its caller waits (callerWaitsMs): an older daemon's
       // relay is never judged late, as before.
+      // A word about one attempt (it came late and was not run): sent beside the relay's answer, never
+      // as it, so a later attempt's real answer still goes up (sendGatewayResult sends one per relay).
+      sendAside: async (reply) => ((await this.send('gateway-result', reply)) as { ok?: unknown } | undefined)?.ok === true,
       send: (reply, kept) => this.sendGatewayResult(reply, call.relayId, kept, {
         capability: call.capability, callerSid: call.callerSid,
         ...(call.callerWaitsMs !== undefined ? { answerBy: receivedAt + call.callerWaitsMs } : {}), instanceId: call.instanceId,

@@ -48,6 +48,7 @@ const RESEND_CALLERS: Record<string, string> = {
   wakeGatewayCalls: 'relayResendTarget',
   gatewayRelaysSocketGone: 'relayResendTarget',
   relayAttemptEnded: 'relayResendTarget',
+  cmdGatewayResult: 'relayResendTarget, for a relay its server refused as come too late while its caller still waits',
   busyAskAgain: 'gatewayTargetFor(call.home), as a new relay of the same call',
   heldCatalogAskAgain: 'gatewayTargetFor(call.home), as a new relay of the same call without `have`',
 }
@@ -68,8 +69,8 @@ describe('a session\'s call goes only to a server of its own Walnut', () => {
   it('every send and resend takes its target from the pinned pick', () => {
     const resends = enclosing(src, /(?<!function )\bsendRelayAttempt\(/).filter((fn) => fn !== 'sendRelayAttempt')
     for (const fn of resends) expect(RESEND_CALLERS, `${fn} calls sendRelayAttempt`).toHaveProperty(fn)
-    for (const fn of ['wakeGatewayCalls', 'gatewayRelaysSocketGone', 'relayAttemptEnded']) {
-      expect(fnBody(src, fn)).toMatch(/relayResendTarget\((entry\.)?call\)/)
+    for (const fn of ['wakeGatewayCalls', 'gatewayRelaysSocketGone', 'relayAttemptEnded', 'cmdGatewayResult']) {
+      expect(fnBody(src, fn)).toMatch(/relayResendTarget\((entry\.|late)?[cC]all\)/)
     }
     expect(fnBody(src, 'relayResendTarget')).toMatch(/gatewayTargetFor\(call\.home\)/)
     const busy = fnBody(src, 'busyAskAgain')
