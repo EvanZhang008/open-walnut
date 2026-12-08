@@ -39,8 +39,10 @@ beforeAll(async () => {
     look()
   })
   const out = execFileSync('sh', [path.join(FAKE, 'prepare.sh'), R, K], { encoding: 'utf8' })
+  prepareOut = out
   expect(out).toMatch(/^prepare: all passed$/m)
 })
+let prepareOut = ''
 afterAll(() => { broker?.kill('SIGTERM'); if (base) fs.rmSync(base, { recursive: true, force: true }) })
 
 /** darwinProvider().list() in a bun under the stand-in: its row count and own row, or its error. */
@@ -67,6 +69,18 @@ describe('mac-proc under the sandbox stand-in (a setuid ps is refused)', () => {
     expect(sugidLines()).toBeGreaterThan(before)
     expect(r.rows, `the provider answered ${JSON.stringify(r)}`).toBeUndefined()
     expect(r.error).toMatch(/\/bin\/ps/)
+  })
+  it('red: a write outside the root is refused under the stand-in, as the Mac\'s profile refuses it (deny file-write* but the root); the root and the stand-in\'s log stay writable', () => {
+    const outside = path.join(base, 'outside-the-root')
+    const homeFile = path.join(os.homedir(), `.sugid-write-probe-${process.pid}`)
+    const r = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', `echo a > '${R}/run/w' && echo b >> '${K}/kernel.log' && echo in-ok; (echo c > '${outside}') 2>/dev/null || echo out-refused; (echo d > '${homeFile}') 2>/dev/null || echo home-refused`], { encoding: 'utf8', timeout: 60_000 })
+    expect(r.stdout.split('\n').filter(Boolean)).toEqual(['in-ok', 'out-refused', 'home-refused'])
+    expect(fs.existsSync(outside)).toBe(false)
+    expect(fs.existsSync(homeFile)).toBe(false)
+    // The self test says so, with its control, and removed its decoy.
+    expect(prepareOut).toMatch(/^selftest: PASS control: a file outside the root can be written outside the sandbox$/m)
+    expect(prepareOut).toMatch(/^selftest: PASS a file outside the root cannot be written$/m)
+    expect(fs.existsSync(`${R}-decoy-w`)).toBe(false)
   })
   it('the root\'s ps (WALNUT_PS_PROGRAM, the broker\'s client) lists this account\'s processes under the stand-in', () => {
     const before = sugidLines()

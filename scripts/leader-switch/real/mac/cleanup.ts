@@ -119,6 +119,9 @@ export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Prom
   fs.rmSync(root, { recursive: true, force: true })
   if (fs.existsSync(root)) { say(`cleanup: ${root} could not be removed`); return { lines, code: 3 } }
   say(`cleanup: ${root} removed`)
+  // S5's write decoy beside the root (prepare.sh makes and removes it; left only when prepare stopped in between).
+  const dw = `${root}-decoy-w`
+  if (fs.existsSync(dw)) { fs.rmSync(dw, { recursive: true, force: true }); say(`cleanup: ${dw} removed (the self test's write decoy)`) }
   return { lines, code: 0 }
 }
 

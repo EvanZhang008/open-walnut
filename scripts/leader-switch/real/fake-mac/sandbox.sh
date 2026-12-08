@@ -13,14 +13,27 @@
 # over each stubbed path (seen only inside), then drop-root.py, which maps the account's own uid back (another user namespace)
 # and runs the program. Nothing outside the namespaces changes; the mounts end with the last process inside.
 #
+# Writes, as the Mac's profile denies file-write* but the root (mac-sandbox.ts writeAllowed): with `<kernel dir>/root` (prepare.sh
+# writes it), this account's home, /tmp and /var/tmp are read only inside, but the root and the kernel dir (the stand-in log) keep
+# their writes (each its own bind mount first, carried by the recursive read-only bind of the folder it is in).
+#
 # Fidelity (fake-mac-sandbox.ts says it too): the Mac refuses by the file's setuid bit, this by its path; on the Mac the exec
-# itself fails (EPERM) and no process starts, here the stub runs and exits 126 with no output; the rest of the profile (data
-# folders, ports, the denied programs) is not stood in for.
+# itself fails (EPERM) and no process starts, here the stub runs and exits 126 with no output; a write outside the root fails
+# here with EROFS and is logged nowhere (the Mac logs a file-write denial); the per-user temp folders of the Mac have no stand-in;
+# the rest of the profile (data folders, ports, the denied programs) is not stood in for.
 set -eu
 DIR=$(cd "$(dirname "$0")" && pwd -P)
 if [ "${1:-}" = --inner ]; then
   K=$2; U=$3; G=$4; shift 4
   while IFS= read -r p; do [ -n "$p" ] && mount --bind "$K/stub" "$p"; done < "$K/stubbed"
+  if [ -s "$K/root" ]; then
+    R=$(cat "$K/root")
+    for d in "$R" "$K"; do mount --bind "$d" "$d"; done
+    for d in "$HOME" /tmp /var/tmp; do
+      [ -d "$d" ] || continue
+      mount --rbind "$d" "$d" && mount -o remount,bind,ro "$d"
+    done
+  fi
   if [ -s "$K/decoy-target" ] && [ -e "$(cat "$K/decoy-target")" ]; then mount --bind "$K/decoy-stub" "$(cat "$K/decoy-target")"; fi
   exec /usr/bin/python3 -I "$DIR/drop-root.py" "$U" "$G" "$@"
 fi

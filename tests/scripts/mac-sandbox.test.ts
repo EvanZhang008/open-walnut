@@ -4,7 +4,7 @@
  * written is proven only on the Mac, by real/mac/prepare.sh's self test on decoys, whose output judgeSelfTest reads.
  */
 import { describe, expect, it } from 'vitest'
-import { DENIED_PROGRAMS, denyFolders, judgeSelfTest, renderSandboxProfile, SELFTEST_CHECKS } from '../../scripts/leader-switch/mac-sandbox.js'
+import { DENIED_PROGRAMS, denyFolders, judgeSelfTest, renderSandboxProfile, SELFTEST_CHECKS, writeAllowed } from '../../scripts/leader-switch/mac-sandbox.js'
 
 const o = { root: '/private/tmp/wrb-ab12cd', home: '/Users/sam', neverPorts: [3456, 3457], decoy: { dir: '/private/tmp/wrb-ab12cd/decoy/home', port: 41000, exec: '/private/tmp/wrb-ab12cd/decoy/bin/tool' } }
 
@@ -48,10 +48,44 @@ describe('renderSandboxProfile', () => {
   it('refuses a path that could break out of a string or is not absolute', () => {
     for (const home of ['/Users/s"am', '/Users/sam)', 'relative', '/Users/sam\n(allow default)']) expect(() => renderSandboxProfile({ ...o, home })).toThrow(/absolute and plain/)
   })
+  it('red: denies every write but the run\'s root, the per-user temp and cache folders and the needed device nodes; the folder denies still come after', () => {
+    const lines = sb.split('\n')
+    const deny = lines.indexOf('(deny file-write*)')
+    expect(deny).toBeGreaterThan(lines.indexOf('(allow default)'))
+    const allows = lines.filter((l) => l.startsWith('(allow file-write*'))
+    expect(allows).toEqual(writeAllowed(o.root).map((w) => `(allow file-write* ${w.rule})`))
+    for (const a of allows) expect(lines.indexOf(a)).toBeGreaterThan(deny)
+    expect(allows[0]).toBe('(allow file-write* (subpath "/private/tmp/wrb-ab12cd"))')
+    for (const dev of ['"/dev/null"', '"/dev/dtracehelper"', '"/dev/tty"']) expect(allows.join('\n')).toContain(dev)
+    // Nothing wider: no allow of /private/tmp, the home, or every path.
+    expect(allows.join('\n')).not.toMatch(/subpath "\/private\/tmp"\)|subpath "\/Users|subpath "\/"\)|\(allow file-write\*\)/)
+    for (const w of writeAllowed(o.root)) expect(w.why.length).toBeGreaterThan(10)
+    // The data folders' read and write deny comes after the write allows (the last matching rule wins).
+    const lastAllow = Math.max(...allows.map((a) => lines.indexOf(a)))
+    for (const f of denyFolders('/Users/sam')) expect(lines.indexOf(`(deny file-read* file-write* (subpath "${f}"))`)).toBeGreaterThan(lastAllow)
+    // The write decoy beside the root (S5) is not under the root's rule: a sibling, not a child.
+    expect(SELFTEST_CHECKS).toEqual(expect.arrayContaining(['control: a file outside the root can be written outside the sandbox', 'a file outside the root cannot be written']))
+  })
   it('starts with allow default and never ends with an allow of everything', () => {
     expect(sb.split('\n')[0]).toBe('(version 1)')
     expect(sb).toContain('(allow default)')
     expect(sb).not.toMatch(/\(allow network\*\)/)
+  })
+})
+
+describe('the Mac\'s S5 tries the write rule on a decoy beside the root (real/mac/prepare.sh)', () => {
+  it('red: makes <root>-decoy-w, writes there outside the sandbox (the control) and under it (refused), and removes it at once', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const t = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac/prepare.sh'), 'utf8')
+    expect(t).toContain('DW="$ROOT-decoy-w"')
+    const control = t.indexOf('ok "control: a file outside the root can be written outside the sandbox"')
+    const refused = t.indexOf('ok "a file outside the root cannot be written"')
+    const removed = t.indexOf('rm -rf "$DW"\n')
+    expect(control).toBeGreaterThan(0)
+    expect(refused).toBeGreaterThan(control)
+    expect(removed).toBeGreaterThan(refused)
+    expect(t).toMatch(/if SBX \/bin\/sh -c "echo x > '\$DW\/sandboxed'" 2>\/dev\/null \|\| \[ -e "\$DW\/sandboxed" \]; then no "a file outside the root cannot be written"/)
   })
 })
 

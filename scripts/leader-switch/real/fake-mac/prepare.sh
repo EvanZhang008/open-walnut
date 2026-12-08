@@ -31,6 +31,8 @@ no() { echo "selftest: FAIL $1"; fail=1; }
 mkdir -p "$K/bin" "$R/decoy/bin" || exit 1
 : > "$K/kernel.log"
 : > "$K/sugid-detail.log"
+# The root the stand-in keeps writable (sandbox.sh: this account's home, /tmp and /var/tmp are read only inside but for it and $K).
+printf '%s\n' "$R" > "$K/root"
 touch "$K/marker"
 
 # The stub of a program macOS has setuid or setgid: one line in the Mac's compact log format, caller's name and pid (the Mac
@@ -94,5 +96,13 @@ before=$(sugid)
 if [ -n "$(/bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ -z "$(SBX /bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ "$(sugid)" -gt "$before" ]; then ok "/bin/ps is denied under the sandbox"; else no "/bin/ps is denied under the sandbox"; fi
 if SBX "$R/bin/bun" -e "require('child_process').spawnSync('$R/decoy/bin/tool')" >/dev/null 2>&1 && grep -q "process-exec\\* $R/decoy/bin/tool" "$K/kernel.log"; then ok "the stand-in log holds the decoy program's denial"; else no "the stand-in log holds the decoy program's denial"; fi
 if SBX /usr/bin/env LC_ALL=C "$R/psbin/ps" -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command= 2>/dev/null | awk -v p=$$ -v u="$(id -u)" '$1 == p && $8 == u { f = 1 } END { exit !f }'; then ok "the root's ps lists this account's processes under the sandbox"; else no "the root's ps lists this account's processes under the sandbox"; fi
+# Writes outside the root are refused, as the Mac's profile refuses them (mac-sandbox.ts writeAllowed): a decoy folder beside the
+# root that only this step makes and removes; the control, the same write outside the stand-in, works.
+DW="$R-decoy-w"
+rm -rf "$DW" && mkdir -m 700 "$DW" || { echo "prepare: FAIL the write decoy folder $DW could not be made"; fail=1; }
+if /bin/sh -c "echo x > '$DW/control'" 2>/dev/null && [ -s "$DW/control" ]; then ok "control: a file outside the root can be written outside the sandbox"; else no "control: a file outside the root can be written outside the sandbox"; fi
+if SBX /bin/sh -c "echo x > '$DW/sandboxed'" 2>/dev/null || [ -e "$DW/sandboxed" ]; then no "a file outside the root cannot be written"; else ok "a file outside the root cannot be written"; fi
+if SBX /bin/sh -c "echo x > '$R/run/selftest-w'" 2>/dev/null && [ -s "$R/run/selftest-w" ]; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
+rm -rf "$DW" "$R/run/selftest-w"
 [ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
 exit $fail

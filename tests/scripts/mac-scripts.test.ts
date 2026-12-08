@@ -368,6 +368,11 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
     expect(bare.stdout).toMatch(/^run processes recorded: -$/m)
     expect(bare.stdout).toMatch(/^run processes by cwd: -$/m)
   })
+  it('red: S5\'s refused write on the decoy beside the root (sh, file-write-create <root>-decoy-w/...) is a self test denial, a sibling folder of a like name is not', () => {
+    const { r } = run(() => [...SELF, L(4, 'sh(703)', `file-write-create ${ROOT}-decoy-w/sandboxed`), L(5, 'sh(704)', `file-write-create ${ROOT}-decoy-wx/other`)])
+    expect(count(r.stdout, /self test denials seen/)).toBe(4)
+    expect(r.stdout).toMatch(/^run denials: 0$/m)
+  })
   it('red: with no self test denial in the log (a format or a name this does not read) it says 0 seen, which the judge refuses', () => {
     const { r } = run(() => [L(4, 'Mail(555)', 'file-read-data /x')])
     expect(r.stdout).toMatch(/^self test denials seen: 0$/m)

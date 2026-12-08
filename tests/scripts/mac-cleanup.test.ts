@@ -102,6 +102,15 @@ describe('cleanupRoot', () => {
     expect(gone(spared.pid!)).toBe(false)
   })
 
+  it('red: removes the self test\'s write decoy beside the root (<root>-decoy-w) when prepare left it', async () => {
+    const root = makeRoot()
+    fs.mkdirSync(`${root}-decoy-w`)
+    fs.writeFileSync(`${root}-decoy-w/control`, 'x')
+    const r = await cleanupRoot(root, quick)
+    expect(r.code).toBe(0)
+    expect(fs.existsSync(`${root}-decoy-w`)).toBe(false)
+    expect(r.lines.at(-1)).toBe(`cleanup: ${root}-decoy-w removed (the self test's write decoy)`)
+  })
   it('keeps the root with --keep-root', async () => {
     const root = makeRoot()
     const r = await cleanupRoot(root, { ...quick, keepRoot: true })
