@@ -28,6 +28,7 @@
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { withCssColor } from './css-color'
 import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -478,15 +479,15 @@ async function pressStuck(page: Page, card: Locator, id: string, click: () => Pr
 
 /** The ground the stuck row paints and the card's own ground under it, the same colour (N1). */
 function groundsOf(card: Locator): Promise<{ same: boolean; row?: string; card?: string }> {
-  return card.evaluate((el) => {
+  return card.evaluate(withCssColor((toRgba) => (el: Element) => {
     const row = el.querySelector<HTMLElement>('.org-thread-ack-all')!.closest<HTMLElement>('.org-thread-actions, .ask-card-answer')!
-    // The card's ground: the nearest box up from the row that paints one.
+    // The card's ground: the nearest box up from the row that paints one (a ground with no alpha paints nothing).
     let g: HTMLElement | null = row.parentElement
-    while (g && g !== el.parentElement && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(g).backgroundColor)) g = g.parentElement
+    while (g && g !== el.parentElement && toRgba(getComputedStyle(g).backgroundColor)[3] === 0) g = g.parentElement
     const a = getComputedStyle(row).backgroundColor
     const b = g ? getComputedStyle(g).backgroundColor : ''
     return a === b ? { same: true } : { same: false, row: a, card: b }
-  })
+  }))
 }
 
 /**
