@@ -16,7 +16,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
-import { cardStartsFolded, foldGroupOf, unreadNewsAt, type FoldPlace } from './thread-fold-default';
+import { cardStartsFolded, foldGroupOf, unreadNewsOf, type FoldPlace } from './thread-fold-default';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -42,8 +42,8 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const byState = useExperimental('threads_fold_by_state');
   const group = byState ? foldGroupOf(badge) : badge.group;
   const starts = byState ? !line && cardStartsFolded(badge, place) : undefined;
-  // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsAt).
-  const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts, holdingAckRead() ? unreadNewsAt(t) : undefined);
+  // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
+  const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
   const { folded, show } = fold;
   useEffect(() => { if (focused && folded) show(); }, [focused, folded, show]);
   return { ...fold, byState };

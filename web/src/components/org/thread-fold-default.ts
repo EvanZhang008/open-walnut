@@ -74,13 +74,27 @@ export function foldGroupOf(b: ThreadBadge): string {
   return b.stands ?? b.group;
 }
 
+/** How many unread words a kept fold names at most (each a 6-character token and a separator: under 300 characters). */
+export const NEWS_MAX = 40;
+
+/** A short token for one unread thing: FNV-1a over its key, base 36. Pure. */
+function token(key: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36).padStart(6, '0').slice(-6);
+}
+
 /**
- * The time of the newest words of the node on the card he has not read ('' for none): an unread reply
- * (unreadReplies: a result, holding words, a hand-off's words) or an unread summary. His fold is kept
- * with it (useAskFold `news`): a later one opens the card again. Pure but for the switches it reads.
+ * The unread words of the node on the card, one token each ('' for none): each unread reply by his
+ * message and its words' time (unreadReplies: a result, holding words, a hand-off's words; a new
+ * answer to the same message is a new token) and an unread summary by its version (replyAt). His fold
+ * is kept with them (useAskFold `news`): any token not among the kept ones opens the card again,
+ * whatever its time. Past NEWS_MAX only the newest are named, so an older one not named opens the card
+ * on its next draw: opening is the safe side. Pure but for the switches it reads.
  */
-export function unreadNewsAt(t: ViewThread & { closed?: unknown }): string {
-  const times = unreadReplies(t).map((x) => x.answer?.at ?? '');
-  if (t.replyAt && summaryUnread(t)) times.push(t.replyAt);
-  return times.reduce((a, b) => ((Date.parse(b) || 0) > (Date.parse(a) || 0) ? b : a), '');
+export function unreadNewsOf(t: ViewThread & { closed?: unknown }): string {
+  const keyed = unreadReplies(t).map((x) => ({ at: x.answer?.at ?? '', key: `${x.messages[0]?.id ?? ''}@${x.answer?.at ?? ''}` }));
+  if (t.replyAt && summaryUnread(t)) keyed.push({ at: t.replyAt, key: `summary@${t.replyAt}` });
+  const newest = keyed.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)).slice(0, NEWS_MAX);
+  return [...new Set(newest.map((k) => token(k.key)))].sort().join('.');
 }

@@ -15,16 +15,22 @@ import './ask-fold.css';
 const isText = (v: unknown): v is string => typeof v === 'string';
 const SAME = (kept: string, now: string) => kept === now;
 /**
- * What a fold kept with the news it covered looks like: `<signature>|@<time>` (useAskFold `news`).
- * A fold kept without it (an older build's, or a place that passes no news) covers everything.
+ * What a fold kept with the news it covered looks like: `<signature>|@<tokens>` (useAskFold `news`:
+ * the unread words on the card then, one short token each, NEWS_SEP between). A fold kept without it
+ * (an older build's, a place that passes no news) or with an older build of it (a time: it holds a ':')
+ * covers what the card shows now.
  */
 export const FOLD_NEWS = '|@';
+export const NEWS_SEP = '.';
 const splitFold = (v: string): { sig: string; news?: string } => {
   const i = v.lastIndexOf(FOLD_NEWS);
-  return i < 0 ? { sig: v } : { sig: v.slice(0, i), news: v.slice(i + FOLD_NEWS.length) };
+  if (i < 0) return { sig: v };
+  const news = v.slice(i + FOLD_NEWS.length);
+  return { sig: v.slice(0, i), ...(news.includes(':') ? {} : { news }) };
 };
-/** Whether `now` is news past `kept` (both times, '' for none). */
-const newerThan = (now: string, kept: string): boolean => (Date.parse(now) || 0) > (Date.parse(kept) || 0);
+const tokens = (v: string): string[] => (v ? v.split(NEWS_SEP) : []);
+/** Whether `now` holds unread words his fold did not cover (any token not among the kept ones), whatever their time. */
+const hasNewWords = (now: string, kept: string): boolean => { const was = new Set(tokens(kept)); return tokens(now).some((x) => !was.has(x)); };
 
 /** The name his Show on a card that starts folded is kept under, beside its place's fold. */
 export const OPENED = '-opened';
@@ -61,28 +67,33 @@ export function keepAskFolds(place: string, max: number): void {
  * A choice is cleared by removing its pair, never by storing an empty one: each key holds only so
  * many ids, and an empty pair would push one of his real choices out.
  *
- * `news` (a Threads card with threads_holding_ack in force): the time of the newest words on it he has
- * not read ('' for none). His fold is kept with it and holds for what the card showed then: words that
- * arrive after it open the card again (2026-12-08, the lead's ruling: new words are new content for
- * him). A fold kept without it (written before this) covers everything on the card now, and is kept
- * from then on with the news it covers, so it holds until the next new words. His Show is unaffected.
+ * `news` (a Threads card with threads_holding_ack in force): the unread words on it, a token each
+ * ('' for none, thread-fold-default.ts unreadNewsOf). His fold is kept with them and holds for what the
+ * card showed then: any unread words not among them open the card again, whatever their time (a turn
+ * end heard late keeps its own time; 2026-12-08, the lead's ruling: new words are new content for him),
+ * and his Acknowledge of some of them keeps it folded (what is kept narrows to what is left). A fold kept
+ * without them (written before this) covers what the card shows now, and is kept from then on with
+ * them. A kept value's news part is never a reason to lose his fold: read with no `news` (the switch
+ * off, another tab on an older state) the fold holds by its signature and the kept value is left as it
+ * is. His Show is unaffected.
  */
 export function useAskFold(place: string, id: string, signature: string, same: (kept: string, now: string) => boolean = SAME, startsFolded?: boolean, news?: string): { folded: boolean; byDefault: boolean; fold: () => void; show: () => void } {
   const [at, setAt, clearAt] = usePageViewOf('ask-fold', place, id, '', isText);
   const byRule = startsFolded !== undefined;
   const [opened, setOpened, clearOpened] = usePageViewOf('ask-fold', `${place}${OPENED}`, byRule ? id : '', '', isText);
   const kept = !!id && at !== '' && !!signature;
-  // With `news`, what is kept is the signature and the news the fold covered.
-  const keptFold = news !== undefined ? splitFold(at) : { sig: at };
+  // What is kept is the signature, and the news the fold covered when there is any (always split off).
+  const keptFold = splitFold(at);
   const value = news !== undefined ? `${signature}${FOLD_NEWS}${news}` : signature;
-  const newWords = news !== undefined && keptFold.news !== undefined && newerThan(news, keptFold.news);
+  const newWords = news !== undefined && keptFold.news !== undefined && hasNewWords(news, keptFold.news);
   const foldedByHim = kept && same(keptFold.sig, signature) && !newWords;
   const openKept = byRule && !!id && opened !== '' && !!signature;
   const openedByHim = openKept && opened === signature;
   const byDefault = !foldedByHim && !openedByHim && !!startsFolded && !!id && !!signature;
   // A new ask drops the fold; a folded card whose asks narrowed (one answered) keeps only the rest,
   // so one of them asked again later is new to it.
-  const next = !kept || at === value ? null : foldedByHim ? value : '';
+  // Read with no news, a fold kept with news is left as it is (P1: never cleared nor rewritten for it).
+  const next = !kept || at === value || (news === undefined && foldedByHim && keptFold.sig === signature) ? null : foldedByHim ? value : '';
   useEffect(() => { if (next === null) return; if (next) setAt(next); else clearAt(); }, [next, setAt, clearAt]);
   // A new ask drops his Show too.
   const dropOpened = openKept && !openedByHim;
