@@ -158,8 +158,8 @@ describe('the proof video check', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-video-'))
     try {
       const gen = (args: string[]) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', ...args], { stdio: 'pipe' })
-      gen(['-i', 'testsrc2=size=1280x720:rate=25:duration=1', '-c:v', 'libvpx', '-b:v', '1M', path.join(dir, 'video.webm')])
-      gen(['-i', 'testsrc2=size=800x450:rate=25:duration=1', '-c:v', 'libx264', '-crf', '23', '-pix_fmt', 'yuv420p', path.join(dir, 'small.mp4')])
+      gen(['-i', 'testsrc2=size=1280x720:rate=25:duration=0.2', '-c:v', 'libvpx', '-b:v', '1M', path.join(dir, 'video.webm')])
+      gen(['-i', 'testsrc2=size=800x450:rate=25:duration=0.2', '-c:v', 'libx264', '-crf', '23', '-pix_fmt', 'yuv420p', path.join(dir, 'small.mp4')])
       const cli = (...a: string[]) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/proof-video.mjs'), ...a], { encoding: 'utf8' })
       expect(cli('encode', dir).status).toBe(0)
       expect(fs.existsSync(path.join(dir, 'video.mp4'))).toBe(true)
