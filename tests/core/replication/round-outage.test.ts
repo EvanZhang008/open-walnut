@@ -38,6 +38,8 @@ describe('targetUnreachable', () => {
     'the stream lane to clouddev closed',
     'the stream lane to clouddev is not up',
     'the link to clouddev closed',
+    // 2026-12-07/08: a stream frame on a closed socket (26 copies warns in two days).
+    'not connected to pod-7',
     'no server on this host follows that Walnut',
     'getaddrinfo ENOTFOUND wn.example.dev',
     'connect ECONNREFUSED 127.0.0.1:443',

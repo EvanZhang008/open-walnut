@@ -58,6 +58,8 @@ export const UNREACHABLE_SIGNATURES: ReadonlyArray<{ re: RegExp; producer: strin
   { re: /^[\w.]+: the upload channel to \S+ is not up\b.*; nothing was sent, try again$/, producer: 'src/providers/daemon-connection.ts', literal: 'the upload channel to ${this.hostKey} is not up' },
   // The daemon twins: nothing on the host follows this Walnut (its server is restarting).
   { re: /^no server on this host follows that Walnut$/, producer: 'src/providers/daemon-standalone.ts', literal: 'no server on this host follows that Walnut' },
+  // DaemonConnection's stream endpoint: a stream frame sent while the link's socket is not open.
+  { re: /^not connected to [\w.-]+$/, producer: 'src/providers/daemon-connection.ts', literal: 'not connected to ${this.hostKey}' },
   // DaemonConnection.send on a link that is down.
   { re: /^DaemonConnection not connected to [\w.-]+(?::.*)?$/, producer: 'src/providers/daemon-connection.ts', literal: 'DaemonConnection not connected to ' },
   // The companion over the network: no name, no route, nothing listening.
