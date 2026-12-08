@@ -85,7 +85,8 @@ export function ackSeenOf(p: { ack_answer?: string; ack_answer_at?: string; ack_
 
 const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
 /** The node's own entries on a card (thread-card-entries.ts CardEntry.kind), named in ack_answers by kind. */
-const NODE_ENTRIES: ReadonlySet<string> = new Set(['opener', 'description']);
+export const NODE_ENTRY_IDS = ['opener', 'description'] as const;
+const NODE_ENTRIES: ReadonlySet<string> = new Set(NODE_ENTRY_IDS);
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
 /**
@@ -152,8 +153,9 @@ function previousEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[]
  * saw it (`thread_changed`) or gone from the thread is skipped and named (`skipped`), the rest stay read. Refused
  * only when none could be read, with the first refusal. The node's own entries he saw ("opener",
  * "description", with the time drawn): named beside answers of his (his Acknowledge of the card,
- * "Acknowledge all"), they are read by that Acknowledge only: `last` when every entry left is one of
- * them as he saw it and the card owes him no answer (owesHim; else `owed`). Named alone (a boxed card's box,
+ * "Acknowledge all"), they are read with it: `last` when every entry left is one of them as he saw it
+ * and the card owes him no answer (owesHim; else `owed`), each keeping its read mark unless the press
+ * closes the card (closesOn: the close reads them). Named alone (a boxed card's box,
  * threads_card_boxes), each is read on its own (nodeEntriesOn, `entriesRead`).
  *
  * His own press on one box (`own`: ownBoxPress) is about that box only: when what he saw there was
@@ -207,11 +209,17 @@ function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, 
   // acknowledged it three times: "it has no action left").
   if (!answers.length && t.state === 'answered' && !t.closed && nothingLeft(left, owes, skipped)) return { ok: true, messages: cur.messages, answers, last: true, skipped };
   if (!answers.length && !Object.keys(own).length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
-  // The card stays with all he named read (a question of his owed): the node entries he read beside
-  // the answers keep their read mark (read once: a summary he read never comes back as unread when the
-  // card is answered again). Else the card's Acknowledge reads them as before (`last`), none on its
-  // own. With no answer read, they are read on their own (nodeEntriesAck).
-  const marks = !answers.length || (readAll && owes) ? own : {};
+  // Taken, with nothing left to read and nothing read by it (the same press again, on a card that
+  // stays): it writes nothing (`none`, threads-store.ts patchThread), not even the card's time.
+  if (!answers.length && !Object.keys(own).length && !closesOn(t, { last, skipped })) return { ok: true, messages: t.messages, answers, last, skipped, none: true };
+  // The node entries he read beside the answers keep their read mark whenever this press does not close
+  // the card (read once: a summary he read never comes back as unread when the card is answered again):
+  // owed, at work, waiting, or with something else left on it. Only a press that closes the card
+  // (closesOn, the same rule as ackClosesCard) leaves them to the close, which reads them (2026-12-08,
+  // D1: a waiting card's "Acknowledge n replies" read its replies and dropped its update's mark, so the
+  // update came back with its Acknowledge after the stay). With no answer read, they are read on their
+  // own (nodeEntriesAck).
+  const marks = answers.length && closesOn(t, { last, skipped }) ? {} : own;
   const entriesRead = Object.keys(marks).length ? { entriesRead: { ...t.entriesRead, ...marks } } : {};
   return { ok: true, messages: cur.messages, answers, last, ...(readAll && owes ? { owed: true } : {}), skipped, ...entriesRead };
 }
@@ -247,7 +255,15 @@ function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string 
  * draws it leaving at once, thread-left.ts patchLeaves). Pure.
  */
 export function ackClosesCard(t: { state?: string; closed?: unknown }, acked: AnswersAck<ViewMessage>): boolean {
-  return acked.ok && acked.last && !acked.skipped.some((s) => s.code === 'thread_changed') && t.state === 'answered' && !t.closed;
+  return acked.ok && closesOn(t, acked);
+}
+
+/** What a read says of the card's close: whether it read all that was left (`last`, owesHim asked), and what it skipped. */
+type ReadOutcome = Pick<Extract<AnswersAck<ViewMessage>, { ok: true }>, 'last' | 'skipped'>;
+
+/** The one rule of a press closing the card: it read all that was left, nothing he saw was filed anew, and the card is answered and open. Pure. */
+function closesOn(t: { state?: string; closed?: unknown }, r: ReadOutcome): boolean {
+  return r.last && !r.skipped.some((s) => s.code === 'thread_changed') && t.state === 'answered' && !t.closed;
 }
 
 /** The answer fields of a patch (threads-model.ts ThreadPatch), as his press sent them. */

@@ -135,9 +135,13 @@ describe("the card's whole Acknowledge reads exactly what it read before", () =>
     expect(a.ok && a.messages[0].readAt).toBe(at(10))
   })
 
-  it('on a card at work, the opener named with his answer is still not read on its own', () => {
+  // 2026-12-08, D1: the card at work does not close, so nothing reads the opener but its own mark
+  // (before, the mark was dropped and the opener came back with its Acknowledge). ack-names-read.test.ts.
+  it('on a card at work, the opener named with his answer keeps its read mark: the press does not close the card', () => {
     const t = thread([{ ...answered(2), readsNothing: true }], { ...opener, state: 'working' })
     const a = ackAnswersOn(t, [{ id: 'tm-0000aa', at: at(3) }, { id: 'opener', at: at(0) }], at(10))
-    expect(a.ok && a.entriesRead).toBeUndefined()
+    expect(a).toMatchObject({ ok: true, last: true, entriesRead: { opener: at(0) } })
+    expect(ackClosesCard(t, a as AnswersAck<ViewMessage>)).toBe(false)
+    expect(kinds(after(t, a))).toEqual([])
   })
 })
