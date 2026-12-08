@@ -235,7 +235,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
     await updateSessionRecord(SID, { process_status: 'running' })
     bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: SID, process_status: 'running' }, ['*'], { source: 'session-tracker' })
     const status = async () => ((await api<{ task: { user_status?: { state?: string; actions?: unknown[] } } }>('GET', `/api/tasks/${taskId}`)).json.task.user_status)
-    await vi.waitFor(async () => { expect((await status())?.state).not.toBe('needs') }, { timeout: 20_000, interval: 300 })
+    await vi.waitFor(async () => { expect((await status())?.state).toBe('working') }, { timeout: 20_000, interval: 300 })
     for (const t of [await listed(id), await readOne(id)]) {
       expect(t.state, JSON.stringify(await status())).toBe('needs')
       expect(t.heldAsk?.ask).toBe(ASK)
