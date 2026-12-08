@@ -142,6 +142,14 @@ describe('the driver refuses before anything (a process; no Mac, no dial)', () =
       expect(fs.existsSync(inRepo)).toBe(false)
     } finally { fs.rmSync(inRepo, { recursive: true, force: true }) }
   })
+  it('red: S0 with a gate that names no time zone of the Mac (an older gate.sh): refused before the fake starts, as the real run is', () => {
+    const s = stage()
+    const r = drive([...s.real, '--s0'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toMatch(/--real-dial mac --s0: refused: --real-gate .*gate\.txt: the gate printed no time zone of the Mac \(gate\.sh too old: regenerate the stage and run the gate again\)/)
+    // Nothing of the fake Mac was made: no dial, no B (the REHEARSAL line, the commit, is printed first).
+    expect(r.stdout).not.toMatch(/^(DIAL|REAL) /m)
+  })
   it('both --real-dial mac and --real-dial-fake: refused (one run, one transport)', () => {
     const s = stage()
     const r = drive([...s.real, '--real-dial-fake', path.join(s.d, 'f')])

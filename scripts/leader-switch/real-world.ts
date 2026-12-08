@@ -545,7 +545,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         // process in a deploy's tree (its build, deploy-web.sh, dev-prod.sh) stops the run; post's runner line judges the rest at the end.
         // The production is what holds 3456, 3457 or 3491 at the gate and what is below it (mac-judge.ts): other work that comes or goes
         // (another task's host_exec job, trunk-follow, an ssh mux) is logged, never an abort, as the end judge holds it.
-        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: later.map(() => true) } : {}, productionPids(gate!)) : null
+        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: later.map(() => true) } : {}, productionPids(gate!), opts.dial!.task) : null
         const d = mac ? { lines: mac.lines, abort: mac.kind === 'same' ? [] : mac.lines } : compareSnapshots(before.out, now.out)
         if (d.lines.length) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${d.lines.join('\n')}\n`)
         if (d.abort.length) {

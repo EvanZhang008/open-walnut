@@ -221,6 +221,13 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       if (bad) { console.error(`--real-plan ${flag('--real-plan')}: ${bad}`); process.exit(2) }
       // The token and the gate are read as the real run reads them (the gate's verdict is the real run's: it is read again after F1).
       for (const f of ['--real-token-file', '--real-gate']) { try { if (!fs.readFileSync(flag(f)!, 'utf8').trim()) throw new Error('empty') } catch (err) { console.error(`${f} ${flag(f)}: ${(err as Error).message}`); process.exit(2) } }
+      // A gate whose process starts are not true UTC (gate.sh too old, or no zone) is refused here, for the run and its S0 alike: the
+      // agent's snapshots are UTC, so the mid-run watch would see every long-running production process as gone and back.
+      {
+        const { gateClockRefusal, parseGate } = await import('./leader-switch/mac-judge.js')
+        const clock = gateClockRefusal(parseGate(fs.readFileSync(flag('--real-gate')!, 'utf8')))
+        if (clock) { console.error(`${what}: refused: --real-gate ${flag('--real-gate')}: ${clock}`); process.exit(2) }
+      }
       // S0's verdict, whatever ends the process from here (a finished run, an ABORT): PASS only when it exits 0. Only after every
       // argument was judged: a refused one (an evidence folder in a repository) writes nothing.
       if (s0) process.on('exit', (code) => writeS0(evidenceRoot, { verdict: code === 0 ? 'PASS' : 'FAIL', exit: code, key, commit, clean: dirty === '', args: flagArgs.filter((a) => a !== S0_FLAG), at: new Date().toISOString(), evidence: path.join(evidenceRoot, 's0', path.basename(work)) }))

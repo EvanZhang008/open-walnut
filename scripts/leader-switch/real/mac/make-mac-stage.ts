@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { parseGate } from '../../mac-judge.js'
+import { gateClockRefusal, parseGate } from '../../mac-judge.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
 import { ephemeralRange } from '../../../lib/free-port.mjs'
 import { fixedRange, planRange, runLockPort } from '../../mac-dial.js'
@@ -37,6 +37,9 @@ const commit = git(['rev-parse', 'HEAD'])
 try { execFileSync('git', ['-C', REPO, 'merge-base', '--is-ancestor', commit, 'refs/trunk/main']) } catch { console.error(`the commit ${commit} is not on trunk`); process.exit(2) }
 const gate = parseGate(fs.readFileSync(flag('--gate')!, 'utf8'))
 if (!gate.home.startsWith('/')) { console.error('the gate has no home: run gate.sh first'); process.exit(2) }
+// Its process starts must be true UTC (the Mac's zone printed): the driver and S0 refuse such a gate too, so a stage made from it would only be refused later.
+const clock = gateClockRefusal(gate)
+if (clock) { console.error(`--gate: ${clock}`); process.exit(2) }
 const freezeRepo = flag('--freeze-repo')!
 if (!freezeRepo.startsWith(`${gate.home}/`) || freezeRepo.split('/').includes('..')) { console.error(`--freeze-repo must be a folder under the Mac's home ${gate.home}: ${freezeRepo}`); process.exit(2) }
 const run = randomBytes(3).toString('hex')
