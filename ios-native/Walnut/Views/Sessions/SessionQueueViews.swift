@@ -96,7 +96,7 @@ struct SessionQueueStrip: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(first.rowText)
-                        .accessibilityHint("Opens it to edit, send now or withdraw")
+                        .accessibilityHint(first.openHint)
                         .accessibilityIdentifier("session.queue.row.\(first.id)")
                         showAllButton
                     }
@@ -135,8 +135,8 @@ struct SessionQueueStrip: View {
             if queue.trayRows.count == 1, let only = queue.trayRows.first { onOpen(QueueRowRef(id: only.id)) } else { onShowAll() }
         } label: {
             // One message left behind the squeezed tray: "Show all 1" reads oddly, and what the button
-            // opens for it is the edit sheet.
-            Text(queue.trayRows.count == 1 ? "Edit" : "Show all \(queue.trayRows.count)")
+            // opens for it is the edit sheet ("Open" for a row whose words cannot be changed).
+            Text(queue.trayRows.count == 1 ? (queue.trayRows[0].canEdit ? "Edit" : "Open") : "Show all \(queue.trayRows.count)")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(palette.tint)
                 .frame(minHeight: 36)
@@ -271,7 +271,7 @@ struct SessionQueueStrip: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(row.rowText)
-            .accessibilityHint("Opens it to edit, send now or withdraw")
+            .accessibilityHint(row.openHint)
             .accessibilityIdentifier("session.queue.row.\(row.id)")
 
             if row.status == "parked", !turnRunning, !queue.busyIds.contains(row.id) {
@@ -653,6 +653,9 @@ struct SessionQueuedMessageSheet: View {
 
     private func caption(for row: SessionQueuedMessage) -> String {
         if emptied && row.canEdit { return "There is nothing to save or send. Type the message again, or withdraw it." }
+        if row.onHost == true {
+            return "Not sent: the session's computer keeps it. Send it now or withdraw it; its words cannot be changed here."
+        }
         switch row.status {
         case "pending":
             return turnRunning

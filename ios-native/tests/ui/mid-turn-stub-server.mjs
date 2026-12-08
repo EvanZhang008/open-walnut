@@ -209,6 +209,11 @@
 //                               joins the host's transcript, not the copy) and GET
 //                               …/messages/:id says what became of it. Back: the
 //                               transcript is the host's again and the line answers.
+//   POST /__stub/session-host-row?text=T → the session's own host keeps a message it
+//                               set aside: GET …/queue lists it parked and `onHost`
+//                               (core/sessions/host-queue-rows.ts), a PATCH of it is
+//                               refused 409 as the server refuses every edit of a
+//                               host's row, a DELETE withdraws it.
 //   POST /__stub/session-blip?ms=M   → down now, back after M ms (default 1300).
 //                               With from=attach the M ms count from the NEXT
 //                               stream attach, so a page opened during the blip
@@ -830,6 +835,19 @@ function answerSessionReplica(p, req, res, raw) {
       ...(wantRich && r.leaderAway !== undefined ? { rich: !r.leaderAway, ...(r.leaderAway ? {} : { pageable: true }) } : {}),
     }), true
   }
+  // A row the session's own host keeps: listed whoever leads, never edited, withdrawn there.
+  if (r.hostRows) {
+    if (p === `${base}/queue` && req.method === 'GET') return json(res, 200, { messages: r.hostRows }), true
+    const rowId = p.startsWith(`${base}/queue/`) ? decodeURIComponent(p.slice(`${base}/queue/`.length)) : null
+    if (rowId && req.method === 'PATCH') {
+      r.hostRowEdits = (r.hostRowEdits || 0) + 1
+      return json(res, 409, { error: { code: 'conflict', message: 'Message not editable (already processing or not found)' } }), true
+    }
+    if (rowId && req.method === 'DELETE') {
+      r.hostRows = r.hostRows.filter((row) => row.id !== rowId)
+      return json(res, 200, { ok: true }), true
+    }
+  }
   // The line and a send's own record: answered only once a test moved the leader.
   if (r.leaderAway !== undefined && p === `${base}/queue` && req.method === 'GET') {
     if (r.leaderAway) {
@@ -948,6 +966,16 @@ function answerSessionReplicaControl(p, req, res, url) {
     r.leaderAway = away
     console.log(`[stub] replica leader ${away ? 'AWAY' : 'BACK'} (copy ${r.copy?.length ?? 0} rows, host ${r.transcript.length} rows)`)
     return json(res, 200, { ok: true, away, copyRows: r.copy?.length ?? 0, hostRows: r.transcript.length })
+  }
+  if (p === '/__stub/session-host-row' && req.method === 'POST') {
+    const text = url.searchParams.get('text') || 'Set aside on the host'
+    const row = {
+      id: `qm-host-${(r.hostRows?.length ?? 0) + 1}`, message: text, words: text, status: 'parked',
+      enqueuedAt: nowISO(), sentBy: 'person', sessionId: LANE_SESSION_ID, onHost: true,
+    }
+    r.hostRows = [...(r.hostRows || []), row]
+    console.log(`[stub] replica host keeps ${row.id}`)
+    return json(res, 200, { ok: true, id: row.id, edits: r.hostRowEdits || 0 })
   }
   if (p === '/__stub/session-blip' && req.method === 'POST') {
     const ms = Math.max(0, Number(url.searchParams.get('ms') || 1300))

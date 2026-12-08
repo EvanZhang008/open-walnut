@@ -99,6 +99,46 @@ final class SessionLeaderAwayUITests: XCTestCase {
         XCTAssertFalse(badge.exists, "a badge is left after the transcript named the messages")
     }
 
+    /// A MESSAGE THE SESSION'S OWN COMPUTER KEEPS: SENT OR WITHDRAWN FROM THE PHONE, NEVER EDITED.
+    ///
+    /// The queue of a session its host's own server runs lists the host's set-aside rows marked
+    /// `onHost`. The server sends and withdraws such a row through the host and refuses every
+    /// edit of it, so the sheet shows its words and both buttons, and offers no way to change
+    /// the words (a Save here could only ever fail).
+    @MainActor
+    func testAMessageTheHostKeepsIsSentOrWithdrawnButNotEdited() async throws {
+        let stub = try await stubUnderTest()
+        try await stub.reset()
+        try await stub.call("POST", "__stub/work-session?on=1")
+        try await stub.call("POST", "__stub/session-replica?on=1&rows=6")
+        let kept = "Ship the notes after the review"
+        try await stub.call("POST", "__stub/session-host-row?text=\(kept.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!)")
+        let app = try launchPaired()
+        try openSessionPage(app)
+
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "session.queue.row.")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the message the host keeps is not listed")
+        try await stub.screenshot(app, "host-row-01-listed")
+        row.tap()
+
+        let editor = element(app, "session.queue.edit.text")
+        XCTAssertTrue(editor.waitForExistence(timeout: 10), "the message did not open")
+        try await stub.screenshot(app, "host-row-02-sheet")
+        XCTAssertTrue((editor.value as? String ?? "").contains(kept), "the sheet does not show the message's words")
+        XCTAssertFalse(editor.isEnabled, "the words can be changed although the server refuses every edit of this row")
+        XCTAssertFalse(matches(app, "cannot be changed here").isEmpty, "the sheet does not say why the words are fixed")
+        let sendNow = element(app, "session.queue.sendNow")
+        XCTAssertTrue(sendNow.exists && sendNow.isEnabled, "Send now is not offered")
+        let withdraw = element(app, "session.queue.withdrawSheet")
+        XCTAssertTrue(withdraw.exists && withdraw.isEnabled, "Withdraw is not offered")
+
+        withdraw.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 10), "Withdraw left the sheet up")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 15), "the withdrawn message is still listed")
+        try await stub.screenshot(app, "host-row-03-withdrawn")
+    }
+
     @MainActor
     private func assertOnceAndInOrder(_ app: XCUIApplication, step: String) {
         let needles = [Self.sent, Self.reply, Self.second, Self.secondReply]

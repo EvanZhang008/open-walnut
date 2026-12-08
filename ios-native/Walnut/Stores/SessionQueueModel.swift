@@ -706,8 +706,16 @@ extension SessionQueuedMessage {
 
     /// A pending or set-aside row can be edited, withdrawn or sent now (a person's Send now
     /// puts a set-aside row back in line). A row being delivered or held on the companion
-    /// can be none of them (the server answers 409).
-    var canEdit: Bool { status == "pending" || status == "parked" }
+    /// can be none of them (the server answers 409). A row the session's own computer keeps
+    /// (`onHost`) is sent or withdrawn there, and its words are never changed from here: the
+    /// server refuses that edit every time, so the sheet does not offer it.
+    var canEdit: Bool { (status == "pending" || status == "parked") && onHost != true }
     var canWithdraw: Bool { status == "pending" || status == "parked" }
     var canSendNow: Bool { status == "pending" || status == "parked" }
+
+    /// What opening the row offers, said to VoiceOver: only what this row can really do.
+    var openHint: String {
+        if canEdit { return "Opens it to edit, send now or withdraw" }
+        return canSendNow ? "Opens it to send now or withdraw" : "Opens it to read"
+    }
 }

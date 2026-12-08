@@ -568,6 +568,36 @@ final class SessionQueueModelTests: XCTestCase {
         XCTAssertEqual(held.statusNote, "Waiting for your Mac")
     }
 
+    /// A row the session's own computer keeps (`onHost`, a host-run session's set-aside message):
+    /// the server sends it and withdraws it through that computer and refuses every edit, so the
+    /// sheet offers the first two and never the third.
+    func testARowItsHostKeepsIsSentOrWithdrawnButNeverEdited() throws {
+        let json = #"{"id":"qm-h","message":"words","status":"parked","enqueuedAt":"2026-12-08T17:46:54Z","onHost":true}"#
+        let kept = try JSONDecoder().decode(SessionQueuedMessage.self, from: Data(json.utf8))
+        XCTAssertEqual(kept.onHost, true)
+        XCTAssertFalse(kept.canEdit, "an edit the server always refuses is offered")
+        XCTAssertTrue(kept.canWithdraw)
+        XCTAssertTrue(kept.canSendNow)
+        XCTAssertEqual(kept.statusNote, "Not sent")
+
+        // An older server names no such field: the row is the leader's own, as before.
+        let plain = try JSONDecoder().decode(
+            SessionQueuedMessage.self,
+            from: Data(#"{"id":"qm-p","message":"words","status":"parked"}"#.utf8))
+        XCTAssertNil(plain.onHost)
+        XCTAssertTrue(plain.canEdit)
+        XCTAssertEqual(plain.openHint, "Opens it to edit, send now or withdraw")
+        XCTAssertEqual(kept.openHint, "Opens it to send now or withdraw", "VoiceOver promises an edit that is not offered")
+        XCTAssertEqual(row("h", status: "held").openHint, "Opens it to read")
+
+        // The mark decides it whatever the status, and only when it is true.
+        var waiting = row("w", status: "pending")
+        waiting.onHost = true
+        XCTAssertFalse(waiting.canEdit)
+        waiting.onHost = false
+        XCTAssertTrue(waiting.canEdit)
+    }
+
     func testEveryQueueFailureReadsAsASentence() {
         for code in ["bridge_offline", "not_found", "not_supported_cloud", "internal"] {
             let text = SessionConversationStore.queueFailureText(APIError.server(

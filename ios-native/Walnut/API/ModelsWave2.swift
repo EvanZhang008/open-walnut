@@ -417,6 +417,10 @@ struct SessionQueuedMessage: Codable, Identifiable, Equatable {
     /// True once the CLI took it (stage "taken"): the row is gone from the person's point
     /// of view, and its bubble belongs in the conversation.
     var delivered: Bool? = nil
+    /// True for a row the session's own computer keeps (a message set aside there): it can be
+    /// sent now or withdrawn through that computer, and its words cannot be changed from here
+    /// (the server refuses the edit). nil on an older server and for every other row.
+    var onHost: Bool? = nil
 
     struct QueuedImage: Codable, Equatable {
         let path: String
