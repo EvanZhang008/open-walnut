@@ -78,7 +78,9 @@ export function saveKeptVerdicts(file: string | undefined, rules: string, claude
   const body = JSON.stringify({
     v: 1,
     rules,
-    claude: Object.fromEntries([...claude].map(([p, v]) => [p, [...row(v), v.candidate, v.final ? 1 : 0]])),
+    // A verdict whose title goes with its unmasked source (titleSource) is not kept on disk: the source's words stay
+    // out of this file, and a restart reads that one head again (a title the rule masked is rare).
+    claude: Object.fromEntries([...claude].filter(([, v]) => !v.candidate?.titleSource).map(([p, v]) => [p, [...row(v), v.candidate, v.final ? 1 : 0]])),
     codex: Object.fromEntries([...codex].map(([p, v]) => [p, [...row(v), v.head]])),
   } satisfies KeptVerdicts)
   const tmp = `${file}.tmp-${process.pid}-${++writeSeq}`

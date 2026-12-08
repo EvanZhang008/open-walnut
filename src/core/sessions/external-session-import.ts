@@ -60,7 +60,8 @@
 import os from 'node:os';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
-import { isExcludedExternalCwd, isSyntheticUserText, type ExternalSessionCandidate } from '../../providers/external-session-scan-core.js';
+import { isExcludedExternalCwd, isSyntheticUserText, titleFromSource, type ExternalSessionCandidate } from '../../providers/external-session-scan-core.js';
+import { CREDENTIAL_MASK } from '../credential-text.js';
 import { ENGINE_REGISTRY, engineCaps, normalizeEngine } from '../agents/engine-registry.js';
 import { EXTERNAL_SESSION_IMPORT_TAG, PLUGIN_RUN_TAG, PROGRAM_RUN_TAG, isExternalImportTask, isProgramRunTask, withPluginRunMarker, type Task } from '../types.js';
 import { readMarkerForPhase } from '../phase.js';
@@ -994,6 +995,18 @@ export async function adoptImportedTask(taskId: string, via: string, opts: { asP
   return true;
 }
 
+/**
+ * The title of a candidate as this leader cuts it from the words its host sent (scan core titleSource), or the
+ * host's own title: when the host sent none, or when the host's rule masked more than this leader's does (a host
+ * on a newer release during an update), its masked title is the one kept.
+ */
+export function leaderTitle(candidate: Pick<ExternalSessionCandidate, 'title' | 'titleSource'>): string | undefined {
+  const cut = titleFromSource(candidate.titleSource);
+  if (cut === undefined) return candidate.title;
+  const masks = (t: string | undefined): number => (t ?? '').split(CREDENTIAL_MASK).length - 1;
+  return masks(cut) < masks(candidate.title) ? candidate.title : cut;
+}
+
 async function importCandidate(
   candidate: ExternalSessionCandidate,
   host: string,
@@ -1006,6 +1019,12 @@ async function importCandidate(
     await import('../session-tracker.js');
   const { addTask, linkSession, getTask, updateTaskRaw } =
     await import('../task-manager.js');
+  // The title is cut here from the words the host sent (scan core titleSource), right before the
+  // stores keep it: the rule tells credential-originals.ts each line it masks, so the task's and the
+  // session's title keep their original and a better rule redoes them. A title the host masked
+  // itself, in its own process, has none. A host that sent no source: its title as it is.
+  await import('../credential-originals.js');
+  const candidateTitle = leaderTitle(candidate);
 
   // Re-check under no lock: the scan list was built before any of this ran, and
   // a normal Walnut launch may have claimed the id in between.
@@ -1019,7 +1038,7 @@ async function importCandidate(
     // for another.
     const realTitle = (t: string | undefined): string | undefined =>
       t && t !== owner.title && !isStaleImportTitle(t) ? t : undefined;
-    const title = realTitle(existing.title) ?? realTitle(candidate.title);
+    const title = realTitle(existing.title) ?? realTitle(candidateTitle);
     if (!title) return 'skipped';
     const session = await updateSessionRecordConditionally(candidate.sessionId, { title },
       current => current.taskId === owner.id && current.title === existing.title,
@@ -1038,8 +1057,8 @@ async function importCandidate(
     return updated.changed ? 'retitled' : 'skipped';
   }
 
-  const title = candidate.title && !isStaleImportTitle(candidate.title)
-    ? candidate.title
+  const title = candidateTitle && !isStaleImportTitle(candidateTitle)
+    ? candidateTitle
     : `${engineCaps(candidate.engine).displayName} session ${candidate.sessionId.slice(0, 8)}`;
   const project = externalImportProject(host);
   const importedEngine = normalizeEngine(candidate.engine);

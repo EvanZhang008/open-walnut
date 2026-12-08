@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-credential-originals'))
@@ -423,6 +424,7 @@ const MASKERS: Record<string, string> = {
   'src/core/sessions/thread-title.ts': 'feeds: a side thread title; and what its titling model reads',
   'src/core/session-hooks/builtins.ts': "feeds: the self-report's lines in a note, a summary, a memory; the auto-title funnel",
   'src/providers/subagent-runner.ts': 'feeds: a subagent session title',
+  'src/core/sessions/external-session-import.ts': "feeds: an imported session's and task's title, cut from the host's source",
   'src/web/routes/sessions.ts': 'feeds: a bug report task title',
   // What a model reads: its answer never held the value.
   'src/core/session-title-backend.ts': 'model input',
@@ -452,10 +454,28 @@ const MASKERS: Record<string, string> = {
   'src/core/approvals/summary.ts': 'short-lived: an approval summary until it is decided',
   'src/core/team-reader.ts': 'kept with its source: a team inbox gist beside the message',
   'src/core/sessions/thread-takeaway.ts': "kept with its source: a side thread's takeaway beside its answer",
-  // On a host, where no original is kept: the host masks before the server sees the text.
-  'src/providers/daemon-agent-subs.ts': 'host: an activity gist beside its message',
-  'src/providers/daemon-standalone.ts': 'host: offline search snippets',
-  'src/providers/external-session-scan-core.ts': 'host: titles of sessions found on the host; not redone',
+  // On a host (the daemon's bundle), where no original is kept: each says why a better rule still reaches what it masks
+  // (HOST_MASKERS below checks the daemon's own list).
+  'src/providers/daemon-agent-subs.ts': 'host, kept with its source: a team inbox gist beside the message it is cut from',
+  'src/providers/daemon-standalone.ts': 'host, exit: an offline search snippet, cut on each search by the rule of the running daemon',
+  'src/providers/external-session-scan-core.ts': 'host, sends its source: a found session title goes with the words it is cut from; the leader cuts and keeps it',
+}
+
+/**
+ * The daemon's files that mask, by why the host keeps no original (a daemon carries the rule of its own release:
+ * credential-text.ts is in its version hash, so a new rule is a new daemon):
+ *   exit                cut on each read, never stored
+ *   kept with its source  stored beside the whole text it is cut from, which stays as written
+ *   sends its source    a text the leader stores: the host sends the words beside it and the leader cuts and keeps it
+ * A daemon file that masks and stores what it masked, or hands it to the leader without its source, is none of them.
+ */
+const HOST_KINDS = ['host, exit:', 'host, kept with its source:', 'host, sends its source:'] as const
+
+/** What each host kind must hold, so a file listed by it does what its kind says. */
+const HOST_KIND_PROOF: Record<string, RegExp> = {
+  'src/providers/daemon-standalone.ts': /createOfflineSearch\(\{ clean: withoutCredentials \}\)/,
+  'src/providers/daemon-agent-subs.ts': /text,\n\s*\/\/[^\n]*\n\s*summary: withoutCredentials\(/,
+  'src/providers/external-session-scan-core.ts': /titleSource: picked\.source/,
 }
 
 describe('every server file that masks says where its text goes', () => {
@@ -471,6 +491,81 @@ describe('every server file that masks says where its text goes', () => {
       .filter((rel) => /from '[./]*(?:core\/)?credential-text\.js'/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
     expect(maskers.filter((r) => !(r in MASKERS)), 'list the file in MASKERS with where its masked text goes').toEqual([])
     expect(Object.keys(MASKERS).filter((r) => !maskers.includes(r)), 'drop the file from MASKERS').toEqual([])
+  })
+})
+
+describe("every daemon file that masks says why a better rule still reaches it", () => {
+  it('each masking file of the daemon is listed with a host kind, and holds what its kind says', async () => {
+    const { DAEMON_SOURCE_FILES } = await import('../../src/providers/daemon-version-check.js')
+    const daemonMaskers = (DAEMON_SOURCE_FILES as readonly string[])
+      .filter((rel) => rel.startsWith('src/') && !rel.endsWith('credential-text.ts') && fs.existsSync(path.join(ROOT, rel)))
+      .filter((rel) => /from '[./]*(?:core\/)?credential-text\.js'/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
+    expect(daemonMaskers.length).toBeGreaterThanOrEqual(3)
+    for (const rel of daemonMaskers) {
+      const kind = HOST_KINDS.find((k) => (MASKERS[rel] ?? '').startsWith(k))
+      expect(kind, `${rel} masks in the daemon: list it in MASKERS with one of ${HOST_KINDS.join(' ')}`).toBeDefined()
+      expect(HOST_KIND_PROOF[rel], `${rel}: say in HOST_KIND_PROOF what shows it is ${kind}`).toBeDefined()
+      expect(HOST_KIND_PROOF[rel].test(fs.readFileSync(path.join(ROOT, rel), 'utf8')), `${rel} no longer does what ${kind} says`).toBe(true)
+    }
+    // A file listed as the host's is in the daemon.
+    for (const rel of Object.keys(MASKERS).filter((r) => MASKERS[r].startsWith('host'))) expect(daemonMaskers).toContain(rel)
+  })
+
+  it('a title a host masked keeps no original; one it sent with its source keeps it, and a better rule redoes it', async () => {
+    const { closeOriginals, _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
+    const { scanExternalSessions, titleFromSource } = await import('../../src/providers/external-session-scan-core.js')
+    const first = `Use code ${'48'}${'2913'} to sign in\nThen open the console`
+    // A host's transcript, as the CLI writes it, scanned as the daemon scans it.
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-host-title-'))
+    const file = path.join(home, '.claude', 'projects', '-work-proj', 'sess-host-1.jsonl')
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, [
+      { type: 'user', message: { role: 'user', content: first }, uuid: 'u1', timestamp: '2026-08-10T10:00:00.000Z', cwd: '/work/proj', sessionId: 'sess-host-1', entrypoint: 'cli', isSidechain: false },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] }, timestamp: '2026-08-10T10:00:05.000Z' },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+    const { candidates } = await scanExternalSessions({ sinceMs: 365 * 86_400_000, homeDir: home, spawnJournal: path.join(home, 'none.jsonl') })
+    await fsp.rm(home, { recursive: true, force: true })
+    const [found] = candidates
+    // The daemon runs in its own process: the server's memory of the lines the rule masked never saw this cut.
+    closeOriginals()
+    expect(found?.title).toBe('Use code ••• to sign in Then open the console')
+    expect(found?.titleSource).toEqual({ text: first, message: true })
+    const tracker = await import('../../src/core/session-tracker.js')
+    // A host that predates the source: the masked title alone.
+    await tracker.createSessionRecord('sess-host-old', 'task-host-old', '', undefined, { title: found!.title })
+    // This release: the leader cuts the title from its source right before the store keeps it (external-session-import.ts).
+    const cut = titleFromSource(found!.titleSource)
+    expect(cut).toBe(found!.title)
+    await tracker.createSessionRecord('sess-host-new', 'task-host-new', '', undefined, { title: cut })
+    // A later rule that masks nothing here gives the words back where the original was kept.
+    _setMaskRuleForTesting((_h, t) => t)
+    await regenerate()
+    const titles = new Map((await tracker.listSessions()).map((s) => [s.claudeSessionId, s.title]))
+    expect(titles.get('sess-host-old')).toBe(found!.title)
+    expect(titles.get('sess-host-new')).toBe('Use code 482913 to sign in Then open the console')
+  })
+
+  it('a title with nothing masked goes without its source: it is its own original', async () => {
+    const { scanExternalSessions } = await import('../../src/providers/external-session-scan-core.js')
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-host-title-'))
+    const file = path.join(home, '.claude', 'projects', '-work-proj', 'sess-host-2.jsonl')
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, [
+      { type: 'user', message: { role: 'user', content: 'fix the login bug' }, uuid: 'u1', timestamp: '2026-08-10T10:00:00.000Z', cwd: '/work/proj', sessionId: 'sess-host-2', entrypoint: 'cli', isSidechain: false },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] }, timestamp: '2026-08-10T10:00:05.000Z' },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+    const { candidates } = await scanExternalSessions({ sinceMs: 365 * 86_400_000, homeDir: home, spawnJournal: path.join(home, 'none.jsonl') })
+    await fsp.rm(home, { recursive: true, force: true })
+    expect(candidates[0]?.title).toBe('fix the login bug')
+    expect(candidates[0]).not.toHaveProperty('titleSource')
+  })
+
+  it('a source that is not one gives no title, so the leader keeps the one the host sent', async () => {
+    const { titleFromSource, TITLE_SOURCE_MAX } = await import('../../src/providers/external-session-scan-core.js')
+    expect(titleFromSource(undefined)).toBeUndefined()
+    expect(titleFromSource({ text: 7 })).toBeUndefined()
+    expect(titleFromSource({ text: 'x'.repeat(TITLE_SOURCE_MAX + 1) })).toBeUndefined()
+    expect(titleFromSource({ text: 'Plain words' })).toBe('Plain words')
   })
 })
 

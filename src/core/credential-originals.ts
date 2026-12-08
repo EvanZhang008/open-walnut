@@ -265,8 +265,12 @@ function restoreLine(t: string, o: string, m: string): string | null {
   const t0 = collapse(tp[0]), m0 = collapse(mp[0]);
   if (!t0.endsWith(m0) && !m0.endsWith(t0)) return null;
   for (let i = 1; i < tp.length - 1; i++) if (collapse(tp[i]) !== collapse(mp[i])) return null;
+  // The words after the last mask may be cut short (`… to si…`) or go on with the next lines' words, a
+  // title squashing its message's lines into one (`… to sign in Then open the console`).
   const tail = collapse(tp[tp.length - 1]).replace(/(?:…|\.\.\.)$/, '');
-  if (!collapse(mp[tp.length - 1]).startsWith(tail)) return null;
+  const pairTail = collapse(mp[tp.length - 1]);
+  // A run-on needs words of the pair's own after its last mask: a bare `•••` at a line's end fits any title.
+  if (!pairTail.startsWith(tail) && !(pairTail && tp.length === mp.length && tail.startsWith(pairTail))) return null;
   let out = tp[0];
   for (let i = 1; i < tp.length; i++) out += values[i - 1] + tp[i];
   return out;

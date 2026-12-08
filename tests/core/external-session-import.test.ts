@@ -1604,3 +1604,46 @@ describe('importExternalSessions: an imported session is never Not started', () 
     }
   });
 });
+
+describe('importExternalSessions: a title the host masked keeps its original on the leader', () => {
+  // Invented values. The host masked the title in its own process: the leader's memory of masked lines never saw it.
+  const FIRST = `Use code ${'48'}${'2913'} to sign in\nThen open the console`;
+  const MASKED = 'Use code ••• to sign in Then open the console';
+
+  afterEach(async () => {
+    const { _setMaskRuleForTesting, closeOriginals } = await import('../../src/core/credential-originals.js');
+    _setMaskRuleForTesting(null);
+    closeOriginals();
+  });
+
+  async function redoWithARuleThatMasksNothing(): Promise<void> {
+    const { _setMaskRuleForTesting, regenerateMaskedText } = await import('../../src/core/credential-originals.js');
+    const { maskedStores } = await import('../../src/core/credential-stores.js');
+    _setMaskRuleForTesting((_h, t) => t);
+    await regenerateMaskedText(await maskedStores(), { force: true });
+  }
+
+  it('the task and the session cut their title from the words the host sent, and a better rule redoes them', async () => {
+    setHost('__local__', {
+      candidates: [
+        candidate({ sessionId: 'src-1', title: MASKED, titleSource: { text: FIRST, message: true } }),
+        // A host that predates the source: its masked title alone (another session's words, never cut here).
+        candidate({ sessionId: 'src-2', title: 'Door code ••• for the lab' }),
+      ],
+    });
+    expect((await importExternalSessions()).imported).toBe(2);
+    expect((await taskForSession('src-1')).title).toBe(MASKED);
+    expect((await getSessionByClaudeId('src-1'))?.title).toBe(MASKED);
+    await redoWithARuleThatMasksNothing();
+    expect((await taskForSession('src-1')).title).toBe('Use code 482913 to sign in Then open the console');
+    expect((await getSessionByClaudeId('src-1'))?.title).toBe('Use code 482913 to sign in Then open the console');
+    expect((await taskForSession('src-2')).title).toBe('Door code ••• for the lab');
+  });
+
+  it("a host whose rule masked more than the leader's keeps its masked title", async () => {
+    const { leaderTitle } = await import('../../src/core/sessions/external-session-import.js');
+    expect(leaderTitle({ title: 'Plan ••• for ••• today', titleSource: { text: 'Plan alpha for beta today' } })).toBe('Plan ••• for ••• today');
+    expect(leaderTitle({ title: MASKED, titleSource: { text: FIRST, message: true } })).toBe(MASKED);
+    expect(leaderTitle({ title: MASKED, titleSource: { text: 7 } as never })).toBe(MASKED);
+  });
+});

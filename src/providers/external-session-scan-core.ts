@@ -48,8 +48,16 @@ export interface ExternalSessionCandidate {
   engine: 'claude' | 'codex'
   /** Working directory the session ran in, when the transcript records one. */
   cwd?: string
-  /** Best available human title. */
+  /** Best available human title, masked by the credential rule (core/credential-text.ts). */
   title?: string
+  /**
+   * The words `title` was cut from, unmasked, sent only when the rule masked something in it. The
+   * leader cuts the title again from them itself (titleFromSource), so its stores keep the title's
+   * original and a better rule redoes it (core/credential-originals.ts); a title masked here, in the
+   * daemon's process, reaches them with no original. `title` stays as it was for a leader that
+   * predates this field.
+   */
+  titleSource?: TitleSource
   /** Which surface started it ('cli', 'claude-desktop', 'codex-tui', …). */
   origin: string
   /** ISO timestamp of the transcript's first entry (session start). */
@@ -70,6 +78,9 @@ export interface ExternalSessionCandidate {
   /** Set by describe with 'walnut-spawned': the spawn journal's line for it. */
   spawnedBy?: SpawnJournalEntry
 }
+
+/** The words a title is cut from, and whether they are a message (the whole rule) or a written title. */
+export interface TitleSource { text: string; message?: true }
 
 /** What the reader keeps of one spawn-journal line (daemon appendSpawnJournal). */
 export interface SpawnJournalEntry {
@@ -357,9 +368,50 @@ function toTitle(raw: unknown, fromMessage = false): string | undefined {
   if (typeof raw !== 'string') return undefined
   // A code or a password never names the session: a first message by the whole rule, a title the
   // CLI or its user wrote by the rule for written titles (core/credential-text.ts).
-  const cleaned = (fromMessage ? withoutCredentials(raw) : writtenTitleWithoutCredentials(raw)).replace(/\s+/g, ' ').trim()
+  return squashTitle(fromMessage ? withoutCredentials(raw) : writtenTitleWithoutCredentials(raw))
+}
+
+function squashTitle(text: string): string | undefined {
+  const cleaned = text.replace(/\s+/g, ' ').trim()
   if (!cleaned) return undefined
   return cleaned.length > MAX_TITLE_LEN ? cleaned.slice(0, MAX_TITLE_LEN - 1) + '…' : cleaned
+}
+
+/** The most of a title's source sent to the leader: whole lines, far past what a title reads. */
+export const TITLE_SOURCE_MAX = 600
+
+/**
+ * The title `raw` gives and, when the rule masked something in it, its source for the leader
+ * (ExternalSessionCandidate.titleSource): the leading whole lines of `raw` up to TITLE_SOURCE_MAX,
+ * sent only when they give the very title `raw` gives, so the leader's cut is this one.
+ */
+function titleWithSource(raw: unknown, fromMessage = false): { title: string; source?: TitleSource } | undefined {
+  const title = toTitle(raw, fromMessage)
+  if (title === undefined || typeof raw !== 'string' || title === squashTitle(raw)) return title === undefined ? undefined : { title }
+  let text = raw
+  if (raw.length > TITLE_SOURCE_MAX) {
+    const cut = raw.lastIndexOf('\n', TITLE_SOURCE_MAX)
+    text = cut > 0 ? raw.slice(0, cut) : raw.slice(0, TITLE_SOURCE_MAX)
+    if (toTitle(text, fromMessage) !== title) return { title }
+  }
+  return { title, source: fromMessage ? { text, message: true } : { text } }
+}
+
+/**
+ * The title the leader cuts from a candidate's source, by the rule of this release; undefined for
+ * a source that is not one (a newer or broken sender), so the caller keeps the candidate's title.
+ */
+export function titleFromSource(source: unknown): string | undefined {
+  if (!source || typeof source !== 'object') return undefined
+  const { text, message } = source as Partial<TitleSource>
+  if (typeof text !== 'string' || text.length > TITLE_SOURCE_MAX) return undefined
+  return toTitle(text, message === true)
+}
+
+/** A candidate's title and its source, as the candidate carries them. */
+function titleFields(picked: { title: string; source?: TitleSource } | undefined): Pick<ExternalSessionCandidate, 'title' | 'titleSource'> {
+  if (!picked) return { title: undefined }
+  return picked.source ? { title: picked.title, titleSource: picked.source } : { title: picked.title }
 }
 
 /** Every text block of a message payload, in order (string content = one). */
@@ -527,9 +579,9 @@ function findTitleLines(text: string): TitleLines {
 
 /** CLI display priority: custom-title, then ai-title, then the first prompt.
  *  Tail lines are newer than head lines (custom-title is re-appended on resume). */
-function pickClaudeTitle(head: ClaudeHead, tail: TitleLines): string | undefined {
+function pickClaudeTitle(head: ClaudeHead, tail: TitleLines): { title: string; source?: TitleSource } | undefined {
   const custom = tail.customTitle !== undefined ? tail.customTitle : head.customTitle
-  return toTitle(custom) ?? toTitle(tail.aiTitle ?? head.aiTitle) ?? toTitle(head.firstUserText, true)
+  return titleWithSource(custom) ?? titleWithSource(tail.aiTitle ?? head.aiTitle) ?? titleWithSource(head.firstUserText, true)
 }
 
 interface ClaudeHead extends TitleLines {
@@ -716,7 +768,7 @@ function verdictRules(): string {
   return rulesKey ??= createHash('sha256').update([
     parseClaudeHead, classifyClaude, claudeNotExternal, claudeCandidate, pickClaudeTitle, findTitleLines,
     isTitleBearingUserLine, titleFromMessage, titleFromText, isHumanStartedClaude, isWalnutEnvelopeText,
-    isSyntheticUserText, isRealReply, messageTexts, walnutEnvelopeBody, extractTag, isLegacyPreamble, toTitle,
+    isSyntheticUserText, isRealReply, messageTexts, walnutEnvelopeBody, extractTag, isLegacyPreamble, toTitle, squashTitle, titleWithSource, titleFields,
     parseCodexHead, walkHeadLines, readChunk,
   ].map((fn) => withoutBundlerSuffixes(String(fn))).join('\n') + JSON.stringify([
     [...HUMAN_CLAUDE_ENTRYPOINTS], [...HUMAN_CODEX_ORIGINATORS], [...BUILTIN_CLI_COMMANDS], String(SKIP_FIRST_PROMPT_PATTERN),
@@ -818,7 +870,7 @@ async function claudeCandidate(sessionId: string, filePath: string, stat: fs.Sta
     sessionId,
     engine: 'claude',
     cwd: head.cwd,
-    title: pickClaudeTitle(head, tail),
+    ...titleFields(pickClaudeTitle(head, tail)),
     origin: head.entrypoint ?? 'unknown',
     startedAt: head.startedAt,
     lastActiveAt: new Date(stat.mtimeMs).toISOString(),
@@ -882,7 +934,7 @@ function codexCandidate(
     sessionId,
     engine: 'codex',
     cwd: head.cwd,
-    title: toTitle(head.firstUserText, true),
+    ...titleFields(titleWithSource(head.firstUserText, true)),
     origin: head.originator ?? 'unknown',
     startedAt: head.startedAt,
     lastActiveAt: new Date(file.mtimeMs).toISOString(),
