@@ -34,6 +34,8 @@ struct SettingsView: View {
     /// an old server without the endpoints just hides the block.
     @State private var serverInfo: ServerConfigInfo?
     @State private var chatStats: ChatStats?
+    /// The plugin Apps page (Settings › Apps), presented here, never from inside the List.
+    @State private var pluginAppsOpen = false
 
     var body: some View {
         NavigationStack {
@@ -50,7 +52,7 @@ struct SettingsView: View {
                 // The Apps plugins add, run on the phone (experiment phone_plugin_apps). The demo
                 // has no server to run a plugin.
                 if !inDemo && ServerClientSettings.shared.isOn("phone_plugin_apps") {
-                    PluginAppsSettingsSection()
+                    PluginAppsSettingsSection(open: $pluginAppsOpen)
                 }
                 if !inDemo {
                     DirectorsSettingsSection()
@@ -140,6 +142,7 @@ struct SettingsView: View {
                 Text(Self.disconnectMessage)
             }
         }
+        .pluginAppsCover(isPresented: $pluginAppsOpen)
     }
 
     /// What Disconnect does, said before it does it. Disconnect keeps the login

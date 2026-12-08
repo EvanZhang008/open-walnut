@@ -6,9 +6,11 @@ import WebKit
 ///
 /// Shown only while the experiment `phone_plugin_apps` is on (src/core/experimental.ts) and
 /// never in the demo, which has no server to run a plugin. The row opens `PluginAppsView` full
-/// screen: a plugin App often draws or drags, and a sheet's swipe-down would fight it.
+/// screen: a plugin App often draws or drags, and a sheet's swipe-down would fight it. The page
+/// that holds the List presents it (`pluginAppsCover`): a cover attached to a Section inside a
+/// List never came up when its row was tapped (GitHub runner run 47976107506).
 struct PluginAppsSettingsSection: View {
-    @State private var open = false
+    @Binding var open: Bool
 
     var body: some View {
         Section {
@@ -28,9 +30,13 @@ struct PluginAppsSettingsSection: View {
         } footer: {
             Text("Apps your plugins add to Walnut, on this phone.")
         }
-        .fullScreenCover(isPresented: $open) {
-            PluginAppsView()
-        }
+    }
+}
+
+extension View {
+    /// The plugin Apps page, full screen, presented by the page that holds the Settings List.
+    func pluginAppsCover(isPresented: Binding<Bool>) -> some View {
+        fullScreenCover(isPresented: isPresented) { PluginAppsView() }
     }
 }
 
