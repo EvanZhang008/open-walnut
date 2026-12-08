@@ -233,6 +233,45 @@ describe('a change of the rule reaches every store (the guard)', () => {
     expect(title).not.toContain('48291377')
   })
 
+  it("an edit that took out the words naming a value keeps its mask, on a write and in a regeneration", async () => {
+    const { keepMasked, regenerateMaskedText } = await import('../../src/core/credential-originals.js')
+    const ref = { kind: 'test', key: 'ed1', field: 'title' }
+    expect(keepMasked(ref, 'Login code 77441122 for the build box', 'written')).toBe('Login code ••• for the build box')
+    // Renamed by hand from the masked title: the words that named the code are gone.
+    expect(keepMasked(ref, '••• for the build box', 'written')).toBe('••• for the build box')
+    const note = { kind: 'test', key: 'ed2', field: 'note' }
+    const first = keepMasked(note, `setup\nWifi password: ${PASSWORD}\nend`, 'mask')
+    expect(first).toBe('setup\nWifi password: •••\nend')
+    expect(keepMasked(note, 'setup\n•••\nend', 'mask')).toBe('setup\n•••\nend')
+    // A writer that went round keepMasked left the shortened title; the regeneration keeps its mask too.
+    keepMasked({ kind: 'test', key: 'ed3', field: 'title' }, 'Login code 77441122 for the build box', 'written')
+    const live = new Map([['ed3', '••• for the build box']])
+    const store = {
+      kind: 'test', fields: { title: 'written' },
+      async *scan() { for (const [key, v] of live) yield { key, field: 'title', live: v } },
+      async write(key: string, _f: string, expected: string, next: string) { if (live.get(key) !== expected) return false; live.set(key, next); return true },
+    }
+    await regenerateMaskedText([store], { force: true })
+    expect(live.get('ed3')).toBe('••• for the build box')
+  })
+
+  it('a title masked upstream that gained a prefix gets its original', async () => {
+    const { maskCredentials } = await import('../../src/core/credential-text.js')
+    const { keepMasked, regenerateMaskedText, _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
+    const masked = maskCredentials(`password: ${PASSWORD}`)
+    const ref = { kind: 'test', key: 'px1', field: 'title' }
+    expect(keepMasked(ref, `worker: ${masked}`, 'written')).toBe('worker: password: •••')
+    const live = new Map([['px1', 'worker: password: •••']])
+    const store = {
+      kind: 'test', fields: { title: 'written' },
+      async *scan() { for (const [key, v] of live) yield { key, field: 'title', live: v } },
+      async write(key: string, _f: string, expected: string, next: string) { if (live.get(key) !== expected) return false; live.set(key, next); return true },
+    }
+    _setMaskRuleForTesting((_h, t) => t)
+    await regenerateMaskedText([store], { force: true })
+    expect(live.get('px1')).toBe(`worker: password: ${PASSWORD}`)
+  })
+
   it('a masked line two originals gave is restored for neither', async () => {
     const { maskRemembering, keepMasked, _setMaskRuleForTesting } = await import('../../src/core/credential-originals.js')
     maskRemembering('login password: hunterAA1')
