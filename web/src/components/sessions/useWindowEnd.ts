@@ -99,6 +99,9 @@ export function useWindowEnd(a: WindowEndArgs) {
   const endAsked = useRef(0);
   const endSeen = useRef(0);
   const passEndAt = useRef(0);
+  // A trip to the live end cut the rows above: what held them (the review column's reach back to
+  // its earliest question) stands down until the reader widens the window again (a press, a jump).
+  const endTaken = useRef(false);
   // The box moved since the last cut above waited for it. A pass may not read the clock
   // (render-clock ratchet): the listener sets it, and the waiting cut's own check, which reads
   // `lastScrollAt`, clears it once the box has been still for `quietMs`.
@@ -121,6 +124,7 @@ export function useWindowEnd(a: WindowEndArgs) {
     const rows = shown.current;
     const count = rows.length - from;
     setTruncationOffset((t) => (count > t ? count : t));
+    endTaken.current = false;
     if (!on) return;
     const id = rowIdOf(rows[at]);
     focus.current = { id, at };
@@ -155,6 +159,7 @@ export function useWindowEnd(a: WindowEndArgs) {
     asked.current = null;
     nearSeen.current = nearAsked.current;
     endSeen.current = endAsked.current;
+    endTaken.current = false;
   }, []);
 
   /** This render's rows (what `showRows` indexes). Called during render. */
@@ -263,7 +268,7 @@ export function useWindowEnd(a: WindowEndArgs) {
 
   return {
     on, nudge, below, focus, endAnchor, domRows, boxScrolling, lastScrollAt: a.lastScrollAt, quietMs: a.quietMs, setNudge, setTruncationOffset, containerRef, ignoreScrollUntil,
-    isAtBottom, nudgeAsked, nearSeen, endAsked, endSeen, belowNudgedAt,
+    isAtBottom, nudgeAsked, nearSeen, endAsked, endSeen, belowNudgedAt, endTaken,
     showRows, toLiveEnd, askBelow, focusReached, reset, setShown, boundFor, took,
   };
 }
@@ -279,7 +284,7 @@ export type WindowEnd = ReturnType<typeof useWindowEnd>;
 export function useWindowEndCommit(end: WindowEnd, events: WindowEvents, onToEnd: () => void): void {
   const {
     domRows, focus, boxScrolling, setTruncationOffset, containerRef, ignoreScrollUntil, lastScrollAt, quietMs, setNudge,
-    endAnchor, below, nudgeAsked, nearSeen, endAsked, endSeen, isAtBottom, belowNudgedAt, nudge, focusReached,
+    endAnchor, below, nudgeAsked, nearSeen, endAsked, endSeen, isAtBottom, belowNudgedAt, nudge, focusReached, endTaken,
   } = end;
   useLayoutEffect(() => {
     domRows.current = events.rows;
@@ -289,6 +294,7 @@ export function useWindowEndCommit(end: WindowEnd, events: WindowEvents, onToEnd
     endSeen.current = events.endAt;
     nudgeAsked.current = false;
     if (events.cutAbove) setTruncationOffset((t) => Math.min(t, events.fromStart));
+    if (events.toEnd && events.cutAbove) endTaken.current = true;
     if (events.toEnd) {
       focus.current = null;
       onToEnd();

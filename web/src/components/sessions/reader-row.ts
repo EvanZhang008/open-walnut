@@ -11,14 +11,16 @@ type Row = { msgId?: string; walnutMessageId?: string };
 /** The reader's place in a chat box: the first message rows that start on screen, by the element
  *  measured and by id (a pass can draw a row again as a new element, and a row that starts above
  *  the box can take in rows drawn above it: a folded turn whose first rows were not drawn yet), the
- *  row at its top, the distance from the bottom for when none of them is left, and where the box
- *  was scrolled when it was measured. */
+ *  row at its top, the distance from the bottom for when none of them is left, where the box was
+ *  scrolled when it was measured, and how far the reader scrolled it since (`moved`: the rows'
+ *  tops are as measured, each `moved` higher now). */
 export interface ReaderPlace {
   row: Element | null;
   top: number;
   marks: Array<{ id: string; top: number; el: Element }>;
   dist: number;
   scrollTop: number;
+  moved: number;
 }
 /** How many message rows on screen a place remembers by id. */
 const PLACE_MARKS = 4;
@@ -33,7 +35,7 @@ export function placeIn(el: HTMLElement): ReaderPlace {
     if (rect.top >= box.bottom) break;
     if (rect.height > 0 && rect.top >= box.top - 1) marks.push({ id: ided[i]!.getAttribute('data-message-id')!, top: rect.top - box.top, el: ided[i]! });
   }
-  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks, dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop };
+  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks, dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop, moved: 0 };
 }
 
 /**
@@ -48,7 +50,7 @@ export function placeUnderTop(el: HTMLElement): ReaderPlace {
     // The row itself, not a sticky header inside it (a code block's), which keeps its place.
     if (hit && el.contains(hit) && hit !== el) { row = hit.closest('[data-msg-index], [data-turn-fold-index]'); if (row) break; }
   }
-  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks: [], dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop };
+  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks: [], dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop, moved: 0 };
 }
 
 /** The reader's place as the experiment has it: by rows (`placeIn`) when on, today's when off. */
@@ -57,19 +59,17 @@ export function takePlace(el: HTMLElement, bound: boolean): ReaderPlace {
 }
 
 /**
- * The place after the reader scrolled the box: every row moved up by what the box scrolled, so a
- * place by rows moves with them, with no new measure; measured again past half a screen, where the
- * rows it names leave the screen. Today's place (experiment off) is measured again on every scroll,
- * as it was.
+ * The place after the reader scrolled the box: every row moved up by what the box scrolled since
+ * the measure, so a place by rows moves with them, with no new measure; measured again once the box
+ * is more than half a screen from where it was measured, where the rows it names leave the screen
+ * (and a row above that grew since, an image loading, is read again). Today's place (experiment
+ * off) is measured again on every scroll, as it was.
  */
 export function placeAfterScroll(el: HTMLElement, p: ReaderPlace, bound: boolean): ReaderPlace {
   if (!bound) return placeUnderTop(el);
-  const d = el.scrollTop - p.scrollTop;
-  if (Math.abs(d) > el.clientHeight / 2) return placeIn(el);
-  return {
-    row: p.row, top: p.top - d, marks: p.marks.map((m) => ({ ...m, top: m.top - d })),
-    dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop,
-  };
+  const moved = el.scrollTop - p.scrollTop;
+  if (Math.abs(moved) > el.clientHeight / 2) return placeIn(el);
+  return { ...p, moved, dist: el.scrollHeight - el.scrollTop };
 }
 
 /**
@@ -84,11 +84,11 @@ export function putPlaceBack(el: HTMLElement, place: ReaderPlace): boolean {
     // saved twin, so the first element with the id may be the other one.
     const r = m.el.isConnected && el.contains(m.el) ? m.el : el.querySelector(`[data-message-id="${CSS.escape(m.id)}"]`);
     if (!r) continue;
-    el.scrollTop += r.getBoundingClientRect().top - boxTop - m.top;
+    el.scrollTop += r.getBoundingClientRect().top - boxTop - (m.top - place.moved);
     return true;
   }
   if (place.row?.isConnected) {
-    el.scrollTop += place.row.getBoundingClientRect().top - boxTop - place.top;
+    el.scrollTop += place.row.getBoundingClientRect().top - boxTop - (place.top - place.moved);
     return true;
   }
   return false;

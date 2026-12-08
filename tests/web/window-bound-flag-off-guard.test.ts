@@ -26,7 +26,7 @@ function block(start: string, end: string): string {
 
 describe('the chat with the window experiment off', () => {
   it('holds a place for a change above by its distance from the bottom, and nothing else', () => {
-    const hold = block('const holdPlace = () => {', '\n  };')
+    const hold = block('const holdPlace = (waits = false) => {', '\n  };')
     const off = hold.indexOf('if (!windowBoundOn) { pendingBottomDistance.current = el.scrollHeight - el.scrollTop; return; }')
     expect(off, 'the experiment off writes today\'s distance and returns').toBeGreaterThanOrEqual(0)
     expect(hold.indexOf('placeIn('), 'the place by rows comes after that return').toBeGreaterThan(off)
@@ -49,7 +49,7 @@ describe('the chat with the window experiment off', () => {
 
   it('puts a step back by the row under the top, as it did; the rows\' way only with the flag on', () => {
     const restore = block('const held = stepPlace.current;', '}, [hiddenCount, sessionId, windowGrowth, jumpForensics]);')
-    expect(restore).toContain('const passPlace = windowBoundOn && ')
+    expect(restore).toContain('const taken = windowBoundOn && ')
     const off = restore.indexOf('if (!windowBoundOn) {')
     const on = restore.indexOf('} else if (!putPlaceBack(el, p)) {')
     expect(off).toBeGreaterThanOrEqual(0)
@@ -60,7 +60,9 @@ describe('the chat with the window experiment off', () => {
   })
 
   it('lets go of no place on its own, and computes the live end only with the flag on', () => {
-    expect(SRC).toContain('if (windowBoundOn && p && p.heldAt < windowPasses.current')
+    // The release of an unused hold is set after the experiment-off return of holdPlace.
+    const hold = block('const holdPlace = (waits = false) => {', '\n  };')
+    expect(hold.indexOf('requestAnimationFrame(')).toBeGreaterThan(hold.indexOf('if (!windowBoundOn) {'))
     expect(SRC).toContain('const tailLive = windowBoundOn && (')
   })
 })

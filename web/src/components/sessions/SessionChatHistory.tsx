@@ -862,22 +862,22 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // the bottom). Kept current by their own scrolling; held until the step's own pass commits, so a
   // pass that drew the step first (React set the step's render aside) is put back too. With the
   // experiment on, "Load earlier turns", an older page and the review's reach back hold it too (by
-  // the message rows on screen), and a hold no pass used is let go (`heldAt`, passes committed).
-  const stepPlace = useRef<(ReaderPlace & { sid: string; step: number; heldAt: number }) | null>(null);
-  const windowPasses = useRef(0);
+  // the message rows on screen), and a hold no pass used is let go before the next frame.
+  // `waits`: taken in a commit for the pass it asks next (an older page's), which the restore of
+  // that same commit leaves for it.
+  const stepPlace = useRef<(ReaderPlace & { sid: string; step: number; waits?: boolean }) | null>(null);
   /** Keep the reader's place through a change about to open rows above them. */
-  const holdPlace = () => {
+  const holdPlace = (waits = false) => {
     const el = containerRef.current;
     if (!el) return;
     if (!windowBoundOn) { pendingBottomDistance.current = el.scrollHeight - el.scrollTop; return; }
-    const held = { sid: sessionId, ...placeIn(el), step: Math.max(windowGrowth, stepPlace.current?.step ?? 0), heldAt: windowPasses.current };
+    const held = { sid: sessionId, ...placeIn(el), step: Math.max(windowGrowth, stepPlace.current?.step ?? 0), waits };
     stepPlace.current = held;
-    // A change that drew no pass (a press that opened nothing, a page still on its way): let go
-    // before the next frame, so the box's scrolls stop keeping it. The change's own pass commits
-    // first when it comes at once; a page that lands later holds its own place then.
-    requestAnimationFrame(() => {
-      if (stepPlace.current === held && windowPasses.current === held.heldAt) stepPlace.current = null;
-    });
+    // A change whose pass used no hold (a press that opened nothing, a page still on its way, a
+    // pass that came and changed nothing above): let go before the next frame, so the box's scrolls
+    // stop keeping it. The change's own pass commits first when it comes at once; a page that lands
+    // later holds its own place then.
+    requestAnimationFrame(() => { if (stepPlace.current === held) stepPlace.current = null; });
   };
   // The last time a person moved the box (their input) or a jump scrolled it away from the end;
   // no step lands under one. The box's own writes to the end (following a live turn) are neither.
@@ -1784,7 +1784,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     if (olderPageSeq === seenOlderPageSeq.current) return;
     seenOlderPageSeq.current = olderPageSeq;
     if (olderPageSeq === 0) return;
-    holdPlace();
+    holdPlace(true);
     const start = olderRenderStart.current ?? renderWindowStart.current ?? messages.length;
     olderRenderStart.current = null;
     const added = earlierRows(messages, start,
@@ -3821,7 +3821,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       const since = Date.now() - lastScrollAt.current;
       if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) { timer = setTimeout(step, STEP_SCROLL_QUIET_MS); return; }
       const el = containerRef.current;
-      if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1, heldAt: windowPasses.current };
+      if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1 };
       startTransition(() => setWindowGrowth((n) => n + 1));
     };
     const raf = requestAnimationFrame(() => { timer = setTimeout(step, 0); });
@@ -3861,7 +3861,14 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     const held = stepPlace.current;
     const el = containerRef.current;
     if (held && (!el || held.sid !== sessionId)) { stepPlace.current = null; return; }
-    const passPlace = windowBoundOn && windowEvents.place !== placeApplied.current ? windowEvents.place : null;
+    // Taken in this commit for the pass it asks next (an older page's widening): left for that pass.
+    if (held?.waits) { held.waits = false; return; }
+    const taken = windowBoundOn && windowEvents.place !== placeApplied.current ? windowEvents.place : null;
+    // The pass's place was read in its render; a box the reader scrolled before the commit (a
+    // render that yielded) moved by that much since, as a held place's scrolls do. Not a box the
+    // commit pinned at its end, where rows dropped below clamp it.
+    const pinned = !!el && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+    const passPlace = taken && el && !pinned ? { ...taken, moved: el.scrollTop - taken.scrollTop } : taken;
     const p = held ?? passPlace;
     if (!p || !el) return;
     if (!windowBoundOn) {
@@ -3873,7 +3880,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       if (el.scrollHeight - p.dist < 0) jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(p.dist)}`);
       el.scrollTop = el.scrollHeight - p.dist;
     }
-    if (p === passPlace) placeApplied.current = passPlace;
+    if (taken && p === passPlace) placeApplied.current = taken;
     ignoreScrollUntil.current = Date.now() + 100;
     if (held && windowGrowth >= held.step) stepPlace.current = null;
     // Not on a change below the reader alone (rows drawn again or dropped there): nothing on screen
@@ -3890,14 +3897,6 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   }, [historyParts]);
   // What the window's end did in this pass (useWindowEnd.ts): a cut above, the way to the live end.
   useWindowEndCommit(windowEnd, windowEvents, () => { stepPlace.current = null; });
-  // A place held before this pass that no change above used is let go now (it was taken for
-  // nothing: a press that opened nothing), so the box's scrolls stop keeping it; a step's own is
-  // held until its pass. With the experiment on: today's holds stay as they were.
-  useLayoutEffect(() => {
-    const p = stepPlace.current;
-    if (windowBoundOn && p && p.heldAt < windowPasses.current && windowGrowth >= p.step) stepPlace.current = null;
-    windowPasses.current += 1;
-  }, [windowEvents]); // eslint-disable-line react-hooks/exhaustive-deps -- once per pass
   // What `Show N earlier` counts: on the root page only root rows (N9), since
   // the rows of questions above it render on their own pages.
   const hiddenOnPage = useMemo(() => {
@@ -5103,6 +5102,9 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const metaForReview = threadsApi.metaIndex;
   useEffect(() => {
     if (!review.on) { reviewFetchedFor.current = null; return; }
+    // The reader went to the live end, which drew the tail only (useWindowEnd.ts `endTaken`): no
+    // reach back undoes it. A press or a jump widens the window again, and this reaches back then.
+    if (windowEnd.endTaken.current) return;
     // The questions that have a card: a passage in a reply, not hidden
     // (allPassageMarks keeps the same ones).
     const asks = anchorsForReview.filter((a) => a.quote?.exact && a.parent && !fileOfParent(a.parent)
@@ -7264,6 +7266,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
             className="session-show-earlier-btn"
             onClick={() => {
               isAtBottom.current = false;
+              // The reader widens the window again: the review column may reach back once more.
+              windowEnd.endTaken.current = false;
               holdPlace();
               const added = earlierRows(messages, hiddenCount,
                 mainLineWindow ? (i) => onMainLine(rowThreadKey, messages[i], questionIds) : undefined);
@@ -7285,6 +7289,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
             disabled={olderLoading}
             onClick={() => {
               isAtBottom.current = false;
+              windowEnd.endTaken.current = false;
               holdPlace();
               loadFullHistory();
             }}

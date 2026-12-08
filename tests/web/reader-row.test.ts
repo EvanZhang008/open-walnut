@@ -109,12 +109,20 @@ describe('focusElement', () => {
 })
 
 describe('placeAfterScroll', () => {
-  const el = (scrollTop: number) => ({ scrollTop, scrollHeight: 5000, clientHeight: 700 }) as unknown as HTMLElement
-  const p: ReaderPlace = { row: null, top: 20, marks: [{ id: 'm4', top: 40, el: {} as Element }], dist: 3000, scrollTop: 2000 }
+  const el = (scrollTop: number) => ({
+    scrollTop, scrollHeight: 5000, clientHeight: 700,
+    getBoundingClientRect: () => rect({ top: 0, bottom: 700 }),
+    querySelectorAll: () => [],
+  }) as unknown as HTMLElement
 
-  it('a place by rows moves with a small scroll, with no new measure', () => {
-    const q = placeAfterScroll(el(2100), p, true)
-    expect(q).toMatchObject({ top: -80, dist: 2900, scrollTop: 2100 })
-    expect(q.marks[0]!.top).toBe(-60)
+  it('a place by rows moves with the scrolls since its measure, and is measured again past half a screen', () => {
+    const p: ReaderPlace = { row: null, top: 20, marks: [{ id: 'm4', top: 40, el: {} as Element }], dist: 3000, scrollTop: 2000, moved: 0 }
+    // The scroll listener keeps the place as each scroll event leaves it (2026-12-08 review: it
+    // measured each event's own step against half a screen, so it never measured again).
+    for (const top of [2100, 2200, 2300]) Object.assign(p, placeAfterScroll(el(top), p, true))
+    expect(p).toMatchObject({ top: 20, scrollTop: 2000, moved: 300, dist: 2700 })
+    expect(p.marks[0]!.top, 'the tops stay as measured').toBe(40)
+    Object.assign(p, placeAfterScroll(el(2400), p, true))
+    expect(p, 'measured again').toMatchObject({ scrollTop: 2400, moved: 0, marks: [] })
   })
 })

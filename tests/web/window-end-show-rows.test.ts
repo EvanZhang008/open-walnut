@@ -109,7 +109,11 @@ function PassHarness({ box = false }: { box?: boolean }) {
     const bound = end.boundFor({ bounded: true, messages: ROWS, turnLimit: 10, resolvedSkips: [], keepAbove: false, tailLive: false, runRow: () => false })
     nearSeen.push(bound?.nearEnd)
     toEndSeen.push(bound?.toEnd)
-    return end.took({ start: 0, end: 30, anchor: null, endAnchor: null, held: 0, before: 0 }, ROWS, null)
+    // A trip to the live end draws the tail and cuts the rows above (render-window.ts `bound.toEnd`).
+    const w = bound?.toEnd
+      ? { start: 10, end: 40, anchor: null, endAnchor: null, held: 0, before: 0, toEnd: true, cutAbove: true }
+      : { start: 0, end: 30, anchor: null, endAnchor: null, held: 0, before: 0 }
+    return end.took(w, ROWS, null)
   }, [end.nudge]) // eslint-disable-line react-hooks/exhaustive-deps
   useWindowEndCommit(end, events, () => {})
   return createElement('div', box ? { ref: containerRef } : {})
@@ -172,5 +176,24 @@ describe('the live end and a jump\'s row', () => {
     } finally {
       proto.getBoundingClientRect = was
     }
+  })
+})
+
+describe('the review column after a trip to the live end', () => {
+  it('stands down until the reader widens the window again (2026-12-08 review: it widened straight back, two passes a press)', async () => {
+    await act(async () => { root!.render(createElement(StrictMode, null, createElement(PassHarness))) })
+    expect(api!.endTaken.current).toBe(false)
+    await act(async () => { api!.toLiveEnd() })
+    expect(api!.endTaken.current, 'the trip cut the rows above').toBe(true)
+    await act(async () => { api!.showRows(3, 3) })
+    expect(api!.endTaken.current, 'a jump widens the window again').toBe(false)
+    // The review column's reach back reads it first (SessionChatHistory.tsx), and the presses of
+    // "Load earlier turns" clear it.
+    const fs = await import('node:fs')
+    const src = fs.readFileSync(new URL('../../web/src/components/sessions/SessionChatHistory.tsx', import.meta.url), 'utf8')
+    const at = src.indexOf("if (!review.on) { reviewFetchedFor.current = null; return; }")
+    expect(at).toBeGreaterThan(0)
+    expect(src.slice(at, at + 400)).toContain('if (windowEnd.endTaken.current) return;')
+    expect(src.split('windowEnd.endTaken.current = false;').length - 1, 'both Load earlier buttons').toBe(2)
   })
 })
