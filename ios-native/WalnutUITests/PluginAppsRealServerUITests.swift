@@ -84,7 +84,9 @@ final class PluginAppsRealServerUITests: XCTestCase {
         let clear = {
             guard row.exists else { return false }
             let f = row.frame, w = window.frame
-            let bottom = tabBar.exists ? tabBar.frame.minY - 4 : w.maxY
+            // Well clear of the floating tab bar, whose touch area reaches above what it draws:
+            // a tap on the row just above it opened nothing (run 47967315432).
+            let bottom = min(tabBar.exists ? tabBar.frame.minY - 60 : w.maxY, w.minY + w.height * 0.7)
             return !f.isEmpty && f.minY > w.minY + 100 && f.maxY < bottom
         }
         // First a few seconds at the top for the reads to land, then short slow drags of a third of
