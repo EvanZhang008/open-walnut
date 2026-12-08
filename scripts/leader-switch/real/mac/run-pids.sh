@@ -1,19 +1,28 @@
 #!/bin/sh
 # Rehearsal (b) on a Mac, step C0 (before the cleanup removes the root): the pids of the run, for the sandbox-denials count of C2.
 #
-#   sh run-pids.sh <root> <out file>     the file lists one pid a line (sorted), and is the pid list sandbox-denials.sh reads
+#   sh run-pids.sh <root> <out file> [--spare=<pid of the ssh master>]
+#
+# The file lists one pid a line (sorted), after two count lines `# recorded <n>` and `# cwd <n>`, and is the pid list sandbox-denials.sh
+# reads (it prints both counts; the judge takes no recorded pid as an empty list, whatever the cwd count).
 #
 # The pids the run recorded itself (<root>/run/pids.jsonl: the agent, every daemon, server and CLI it started, each with its start
 # second `tick`) and every process below one of them right now, followed only from a recorded pid that is still the process
 # recorded (the same start second from ps, as cleanup-recorded.sh checks): a pid that ended and was taken by another process is
 # listed (its earlier log lines are the run's) but its new children are not. A process whose cwd is in the root now (lsof) is the
-# run's too, and what runs below it (S4b's ps broker, S5's prepare before the agent recorded anything: run 31b55c had 0 records).
+# run's too, and what runs below it (S5's prepare before the agent recorded anything: run 31b55c had 0 records), but for the
+# processes that are not sandboxed and live in <root>/run: the ssh master (--spare, the pid C1 spares) and the ps broker (its pid file
+# <root>/run/ps-broker.pid), with their parents (their host_exec job wrappers) and their children (the broker's ps runs).
 # Nothing else is: a process that is not recorded, not below a recorded one and not with the root as its cwd is never listed (run
 # 31b55c listed all 798 of the Mac's: with an empty record file, awk's `NR == FNR` took every ps row for a record). A grandchild
 # that already ended is not in it: sandbox-denials.sh counts the run-shaped denials no pid list holds apart.
 set -u
 R=${1:-}
 OUT=${2:-}
+SPARE=
+case "${3:-}" in --spare=*) SPARE=${3#--spare=} ;; "") ;; *) echo "run-pids: unknown argument '$3'"; exit 2 ;; esac
+case "$SPARE" in *[!0-9]*) echo "run-pids: --spare must be a pid, not '$SPARE'"; exit 2 ;; esac
+BROKER=$(cat "$R/run/ps-broker.pid" 2>/dev/null | tr -cd 0-9)
 [ -f "$R/run/pids.jsonl" ] && [ -n "$OUT" ] || { echo "run-pids: no $R/run/pids.jsonl or no output file"; exit 2; }
 export LC_ALL=C
 # `<pid> <tick>` of each record (`-` when it has no tick, or a null one: listed, never followed). macOS: the tick is the start second.
@@ -32,19 +41,27 @@ LSOF=$(command -v lsof 2>/dev/null) || LSOF=
 [ -n "$LSOF" ] || echo "run-pids: no lsof here: the processes with the root as their cwd are not listed"
 { [ -n "$LSOF" ] && "$LSOF" -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null; } | awk -v r="${R%/}" '/^p/ { p = substr($0, 2) } /^n/ { n = substr($0, 2); if (n == r || index(n, r "/") == 1) print p }' | sort -u > "$OUT.cwd"
 # Each file by its name, never by NR == FNR (an empty first file makes that true for the second file's rows).
-awk -v recf="$OUT.rec" -v cwdf="$OUT.cwd" 'FILENAME == recf { rec[$1] = 1; tick[$1] = $2; next } FILENAME == cwdf { cwd[$1] = 1; next } { par[$1] = $2; st[$1] = $3 }
+awk -v recf="$OUT.rec" -v cwdf="$OUT.cwd" -v spare="$SPARE" -v broker="$BROKER" 'FILENAME == recf { rec[$1] = 1; tick[$1] = $2; next } FILENAME == cwdf { cwd[$1] = 1; next } { par[$1] = $2; st[$1] = $3 }
   END {
     stale = 0
+    # Left out: the master and the broker, every parent of theirs (up to pid 1) and every child (followed down).
+    if (spare != "" && (spare in st)) out[spare] = 1
+    if (broker != "" && (broker in st)) out[broker] = 1
+    for (p in out) for (a = par[p]; a != "" && a > 1 && !(a in up); a = par[a]) up[a] = 1
+    do { n = 0; for (p in par) if (!(p in out) && (par[p] in out)) { out[p] = 1; n++ } } while (n)
+    for (p in up) out[p] = 1
     for (p in rec) if ((p in st) && tick[p] != "-" && st[p] == tick[p]) want[p] = 1; else stale++
-    for (p in cwd) if (p in st) want[p] = 1
-    do { n = 0; for (p in par) if (!(p in want) && (par[p] in want)) { want[p] = 1; n++ } } while (n)
+    ncwd = 0
+    for (p in cwd) if ((p in st) && !(p in out) && !(p in rec)) { want[p] = 1; ncwd++ }
+    do { n = 0; for (p in par) if (!(p in want) && !(p in out) && (par[p] in want)) { want[p] = 1; n++ } } while (n)
+    nout = 0; for (p in out) nout++
     for (p in rec) print p
     for (p in want) print p
-    printf "%d\n", stale > "/dev/stderr"
-  }' "$OUT.rec" "$OUT.cwd" "$OUT.ps" 2> "$OUT.stale" | sort -un > "$OUT"
-stale=$(cat "$OUT.stale")
+    printf "%d %d %d\n", stale, ncwd, nout > "/dev/stderr"
+  }' "$OUT.rec" "$OUT.cwd" "$OUT.ps" 2> "$OUT.stale" | sort -un > "$OUT.list"
+read -r stale ncwd nout < "$OUT.stale"
 nrec=$(grep -c . "$OUT.rec")
-ncwd=$(grep -c . "$OUT.cwd")
-rm -f "$OUT.rec" "$OUT.ps" "$OUT.stale" "$OUT.cwd"
-echo "run-pids: $(wc -l < "$OUT" | tr -d ' ') pid(s) of the run in $OUT ($nrec recorded, $stale of them ended or no longer the process recorded: listed, not followed; $ncwd with the root as cwd)"
+{ echo "# recorded $nrec"; echo "# cwd $ncwd"; cat "$OUT.list"; } > "$OUT"
+rm -f "$OUT.rec" "$OUT.ps" "$OUT.stale" "$OUT.cwd" "$OUT.list"
+echo "run-pids: $(grep -c '^[0-9]' "$OUT") pid(s) of the run in $OUT ($nrec recorded, $stale of them ended or no longer the process recorded: listed, not followed; $ncwd more with the root as cwd; left out, not sandboxed: the ssh master ${SPARE:-not named}, the ps broker ${BROKER:-none} and their $nout process(es) with parents and children)"
 exit 0

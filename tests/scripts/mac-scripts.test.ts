@@ -4,7 +4,7 @@
  * cleanup-recorded.sh must signal exactly the recorded process and nothing else. Both once failed here and nowhere else:
  * the first printed the pruned folder, the second compared an empty start time and never signalled anything.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,7 +20,7 @@ afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true
 const tmp = (n: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `ms-${n}-`))); dirs.push(d); return d }
 
 /** written-since.sh's lines without their mtime field (`<type> <mtime> <path>` as `<type> <path>`), for the tests that read paths. */
-const pathsOf = (out: string) => out.split('\n').filter(Boolean).map((l) => l.replace(/^([flo]) (?:\d+|-) /, '$1 '))
+const pathsOf = (out: string) => out.split('\n').filter(Boolean).map((l) => l.replace(/^([fl]) \d+ /, '$1 '))
 
 describe('written-since.sh', () => {
   it('lists the files written since the marker in the named folders, not a pruned folder itself, and not the marker or its own scratch file', () => {
@@ -68,7 +68,7 @@ describe('written-since.sh', () => {
     expect(lines.some((l) => /^l \d+ .*\/\.config\/link$/.test(l))).toBe(true)
     // One line a file: no line of another kind beside the files (no `m` lines), every line `<type> <mtime> <path>`.
     expect(lines.filter((l) => l.includes('/.config/'))).toHaveLength(3)
-    for (const l of lines) expect(l).toMatch(/^[flo] (\d+|-) \/|^k |^written-since: /)
+    for (const l of lines) expect(l).toMatch(/^[fl] \d+ \/|^o \/|^k |^written-since: /)
   })
   it('refuses without a marker', () => {
     const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), '/nonexistent/marker'], { env: { ...process.env, HOME: tmp('h2') }, encoding: 'utf8' })
@@ -131,8 +131,17 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     return { root, parent, other, out: path.join(tmp('o'), 'pids') }
   }
   const write = (root: string, recs: object[]) => fs.writeFileSync(path.join(root, 'run', 'pids.jsonl'), recs.map((r) => `${JSON.stringify(r)}\n`).join(''))
-  const run = (root: string, out: string) => spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8' })
-  const listed = (out: string) => fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map(Number)
+  const run = (root: string, out: string, ...more: string[]) => spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out, ...more], { encoding: 'utf8' })
+  /** The pid lines of the file (after its `# recorded` and `# cwd` count lines). */
+  const listed = (out: string) => fs.readFileSync(out, 'utf8').split('\n').filter((l) => /^\d+$/.test(l)).map(Number)
+  const header = (out: string) => fs.readFileSync(out, 'utf8').split('\n').filter((l) => l.startsWith('#'))
+  /** A shell in the root's run folder with a sleep below it, ready once it said so (its child is there before run-pids.sh looks). */
+  const inRun = async (root: string) => {
+    const k = spawn('sh', ['-c', 'sleep 60 & echo ready; wait'], { cwd: path.join(root, 'run'), stdio: ['ignore', 'pipe', 'ignore'] })
+    kids.push(k.pid!)
+    await new Promise<void>((res) => k.stdout!.once('data', () => res()))
+    return k
+  }
   it('lists the recorded pids and every process below a recorded one that is still the process recorded, not an unrelated process', async () => {
     const { root, parent, other, out } = await world()
     write(root, [{ pid: parent.pid, tick: startSecond(parent.pid!), what: 'agent' }, { pid: 999999, tick: 2, what: 'gone' }])
@@ -145,6 +154,7 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(childrenOf(parent.pid!).length).toBeGreaterThan(0)
     expect(pids).not.toContain(other.pid)
     expect(r.stdout).toMatch(/2 recorded, 1 of them ended or no longer the process recorded/)
+    expect(header(out)).toEqual(['# recorded 2', '# cwd 0'])
     expect(fs.readdirSync(path.dirname(out))).toEqual(['pids'])
     expect(run(path.join(root, 'nope'), out).status).toBe(2)
   })
@@ -165,14 +175,11 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(pids).not.toContain(parent.pid)
     expect(pids).not.toContain(other.pid)
     expect(pids).not.toContain(process.pid)
-    expect(r.stdout).toMatch(/^run-pids: \d+ pid\(s\) of the run in .* \(0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; \d+ with the root as cwd\)$/m)
+    expect(r.stdout).toMatch(/^run-pids: \d+ pid\(s\) of the run in .* \(0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; \d+ more with the root as cwd; left out, not sandboxed: the ssh master not named, the ps broker none and their 0 process\(es\) with parents and children\)$/m)
   })
   it('a process with the root as its cwd now is the run\'s, and so is what runs below it (S4b\'s broker, S5 before the agent records anything)', async () => {
     const { root, other, out } = await world()
-    const inRoot = spawn('sh', ['-c', 'sleep 60 & wait'], { cwd: path.join(root, 'run'), stdio: 'ignore' })
-    kids.push(inRoot.pid!)
-    // Its child (the sleep) is there before run-pids.sh looks.
-    await vi.waitFor(() => expect(childrenOf(inRoot.pid!).length).toBeGreaterThan(0))
+    const inRoot = await inRun(root)
     write(root, [])
     const r = run(root, out)
     expect(r.status).toBe(0)
@@ -180,10 +187,12 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(pids).toContain(inRoot.pid)
     for (const c of childrenOf(inRoot.pid!)) expect(pids).toContain(c)
     expect(pids).not.toContain(other.pid)
-    expect(r.stdout).toMatch(/0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; [1-9]\d* with the root as cwd\)/)
+    expect(r.stdout).toMatch(/0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; [1-9]\d* more with the root as cwd;/)
+    expect(header(out)[0]).toBe('# recorded 0')
+    expect(Number(/^# cwd (\d+)$/.exec(header(out)[1]!)?.[1])).toBeGreaterThan(0)
     // A short PATH without /usr/sbin, where lsof is on macOS and on this host (the fake Mac's C0 first ran so and listed none).
     const short = spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: os.tmpdir() } })
-    expect(short.stdout).toMatch(/; [1-9]\d* with the root as cwd\)/)
+    expect(short.stdout).toMatch(/; [1-9]\d* more with the root as cwd;/)
     expect(listed(out)).toContain(inRoot.pid)
   })
   it('a record with a null tick is listed and never followed', async () => {
@@ -191,6 +200,46 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     write(root, [{ pid: parent.pid, tick: null, what: 'agent' }])
     expect(run(root, out).status).toBe(0)
     expect(listed(out)).toEqual([parent.pid])
+  })
+  /** A job wrapper (host_exec's sh) in the root's run folder, running a shell that prints its pid and has a sleep below it. */
+  const job = async (root: string) => {
+    const w = spawn('sh', ['-c', 'sh -c \'sleep 60 & echo $$; wait\' & wait'], { cwd: path.join(root, 'run'), stdio: ['ignore', 'pipe', 'ignore'] })
+    kids.push(w.pid!)
+    const pid = await new Promise<number>((res) => w.stdout!.once('data', (d) => res(Number(String(d).trim()))))
+    kids.push(pid)
+    return { wrapper: w.pid!, pid }
+  }
+  it('red: the ssh master (--spare) and the ps broker (run/ps-broker.pid) live in the root\'s run folder but are not sandboxed: they, their job wrappers and their children are left out, so they never make the list non-empty', async () => {
+    const { root, other, out } = await world()
+    const master = await job(root)
+    const broker = await job(root)
+    fs.writeFileSync(path.join(root, 'run', 'ps-broker.pid'), `${broker.pid}\n`)
+    const own = await inRun(root)
+    write(root, [])
+    const r = run(root, out, `--spare=${master.pid}`)
+    expect(r.status).toBe(0)
+    const pids = listed(out)
+    for (const p of [master.wrapper, master.pid, ...childrenOf(master.pid), broker.wrapper, broker.pid, ...childrenOf(broker.pid)]) expect(pids).not.toContain(p)
+    expect(childrenOf(master.pid).length).toBeGreaterThan(0)
+    expect(childrenOf(broker.pid).length).toBeGreaterThan(0)
+    expect(pids).toContain(own.pid)
+    for (const c of childrenOf(own.pid!)) expect(pids).toContain(c)
+    expect(pids).not.toContain(other.pid)
+    expect(header(out)[0]).toBe('# recorded 0')
+    expect(r.stdout).toContain(`left out, not sandboxed: the ssh master ${master.pid}, the ps broker ${broker.pid} and their `)
+    // With nothing of the run's own left there, the cwd count is 0 too.
+    for (const c of childrenOf(own.pid!)) process.kill(c, 'SIGKILL')
+    own.kill('SIGKILL')
+    await new Promise((res) => own.once('exit', res))
+    const again = await new Promise<string>((res) => {
+      // Polled with no bound of its own: the sleep below the killed shell is gone once ps no longer lists it.
+      const look = () => { const r2 = run(root, out, `--spare=${master.pid}`); if (/; 0 more with the root as cwd;/.test(r2.stdout)) res(r2.stdout); else setImmediate(look) }
+      look()
+    })
+    expect(again).toMatch(/\(0 recorded, 0 of them .*; 0 more with the root as cwd;/)
+    expect(listed(out)).toEqual([])
+    expect(run(root, out, '--spare=12x').status).toBe(2)
+    expect(run(root, out, '--other').status).toBe(2)
   })
 })
 
@@ -200,7 +249,7 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
   /** S5's own denials, as prepare.sh makes them: the decoy folder (ls), the decoy port (bun), the decoy program (sandbox-exec). */
   const SELF = [L(1, 'ls(700)', `file-read-data ${ROOT}/decoy/home/.open-walnut`), L(2, 'bun(701)', 'network-outbound 127.0.0.1:31234'), L(3, 'sandbox-exec(702)', `process-exec* ${ROOT}/decoy/bin/tool`)]
   /** The script with a stand-in `log` printing `lines(home)`; home is the real path the script reads its HOME as (the log names real paths). */
-  const run = (lines: (home: string) => string[], pidList = '4101\n4102\n') => {
+  const run = (lines: (home: string) => string[], pidList = '# recorded 2\n# cwd 0\n4101\n4102\n') => {
     const home = path.join(tmp('h'), 'Users', 'sam')
     fs.mkdirSync(home, { recursive: true })
     const bin = tmp('bin')
@@ -217,6 +266,8 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
     expect(r.status).toBe(0)
     expect(r.stdout).toMatch(/^run denials: 1$/m)
     expect(r.stdout).toMatch(/^run processes: 2$/m)
+    expect(r.stdout).toMatch(/^run processes recorded: 2$/m)
+    expect(r.stdout).toMatch(/^run processes by cwd: 0$/m)
     expect(r.stdout).toMatch(/^unattributed run-shaped denials of production paths or ports: 0$/m)
     expect(r.stdout).toMatch(/^self test denials seen: 3$/m)
     expect(r.stdout).toMatch(/^other sandboxed processes: 3 denial\(s\) \(not counted\)$/m)
@@ -266,6 +317,17 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
   it('holds the same production folders and ports as the sandbox profile (mac-sandbox.ts denyFolders, NEVER): each one, denied to a run-shaped process, is counted', () => {
     const { r } = run((h) => [...SELF, ...denyFolders(h).map((f, i) => L(10 + i, `sh(${7000 + i})`, `file-read-data ${f}/x`)), ...NEVER.map((port, i) => L(40 + i, `bun(${7100 + i})`, `network-bind 127.0.0.1:${port}`))])
     expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(denyFolders('/h').length + NEVER.length)
+  })
+  it('red: prints the recorded and the by-cwd counts of run-pids.sh apart, never reads its count lines as pids, and says - for a list without them', () => {
+    const { r } = run(() => [...SELF, L(4, 'bun(4103)', 'file-read-data /x/y'), L(5, 'bun(3)', 'file-read-data /x/z')], '# recorded 0\n# cwd 3\n4103\n')
+    expect(r.stdout).toMatch(/^run processes: 1$/m)
+    expect(r.stdout).toMatch(/^run processes recorded: 0$/m)
+    expect(r.stdout).toMatch(/^run processes by cwd: 3$/m)
+    expect(r.stdout).toMatch(/^run denials: 1$/m)
+    expect(r.stdout).not.toContain('bun(3) deny')
+    const bare = run(() => [...SELF], '4101\n').r
+    expect(bare.stdout).toMatch(/^run processes recorded: -$/m)
+    expect(bare.stdout).toMatch(/^run processes by cwd: -$/m)
   })
   it('red: with no self test denial in the log (a format or a name this does not read) it says 0 seen, which the judge refuses', () => {
     const { r } = run(() => [L(4, 'Mail(555)', 'file-read-data /x')])

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Rehearsal (b) on a Mac, after the cleanup: the files (not folders) this account wrote since the run began, in named folders
-# only, for the evidence (mac-evidence.ts, sortWritten): one line per file, `<type> <mtime> <path>`: the type (f a file, l a link, o gone
-# by the time it was read), its modification time in epoch seconds (`-` when gone), so a person can match a file of unknown source
-# with other work at that time, and the path.
+# only, for the evidence (mac-evidence.ts, sortWritten): one line per file, `f|l <mtime> <path>` (a file or a link, its modification
+# time in epoch seconds, so a person can match a file of unknown source with other work at that time) or `o <path>` (gone, or not a
+# file, by the time it was read).
 #
 #   sh written-since.sh <marker file>     the marker is a file the operator made with `touch` at the start, outside the root
 #
@@ -31,7 +31,7 @@ walk() {
   perl -e "alarm $S; exec @ARGV" find "$d" "$@" ! -type d -newer "$M" -print > "$out" 2>/dev/null
   rc=$?
   # One lstat a file: its type and its mtime on the same line (a second line per file would double a list the host cuts when long).
-  perl -ne 'chomp; my @s = lstat $_; my $t = !@s ? "o" : -l _ ? "l" : -f _ ? "f" : "o"; print "$t ", (@s ? $s[9] : "-"), " $_\n"' "$out"
+  perl -ne 'chomp; my @s = lstat $_; my $t = !@s ? "o" : -l _ ? "l" : -f _ ? "f" : "o"; print $t eq "o" ? "o $_\n" : "$t $s[9] $_\n"' "$out"
   rm -f "$out"
   [ "$rc" -eq 142 ] && echo "written-since: $d timed out after $S s: the list of $d is partial"
   return 0

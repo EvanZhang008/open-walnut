@@ -5,6 +5,9 @@
 #
 #       run denials: <N>            denials of a process in the pid list, in the window (any N but 0 is a finding)
 #       run processes: <P>          how many pids were listed (0 would make "0 denials" mean nothing: the judge refuses it)
+#       run processes recorded: <Q> how many of them the run recorded itself (run-pids.sh `# recorded`): 0 is the empty case too, whatever
+#                                   the count by cwd below (a process by its cwd alone may be no sandboxed process of the run at all)
+#       run processes by cwd: <C>   how many more were taken by their cwd in the root (run-pids.sh `# cwd`)
 #       unattributed run-shaped denials of production paths or ports: <U>
 #                                   denials of a process NOT in the list whose name is one the run runs (bun, node, claude, git, sh,
 #                                   ssh, perl ...) and whose target is one the profile denies as the production's (the folders and
@@ -39,11 +42,13 @@ FOLDERS="$H/.open-walnut $H/.local/state/open-walnut $H/.local/share/open-walnut
 PORTS="3456 3457 3491"
 # The marker's own modification time as the log's local time (perl: the same on macOS and in the tests).
 from=$(perl -MPOSIX -e 'print strftime("%Y-%m-%d %H:%M:%S", localtime((stat $ARGV[0])[9]))' "$M")
-procs=$(grep -c . "$P")
+procs=$(grep -c '^[0-9]' "$P")
+nrec=$(sed -n 's/^# recorded \([0-9][0-9]*\)$/\1/p' "$P" | head -1)
+ncwd=$(sed -n 's/^# cwd \([0-9][0-9]*\)$/\1/p' "$P" | head -1)
 log show --start "$from" --style compact --predicate 'sender == "Sandbox"' 2>/dev/null | grep deny > "$P.all"
 awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/decoy/" -v dport="$DPORT" -v out="$P" '
   BEGIN {
-    while ((getline l < pids) > 0) if (l != "") run[l] = 1
+    while ((getline l < pids) > 0) if (l ~ /^[0-9]+$/) run[l] = 1
     nf = split(folders, F, " "); nq = split(ports, Q, " ")
     nr = nu = ns = no = 0
   }
@@ -95,6 +100,8 @@ awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/dec
 read -r nr nu ns no < "$P.n"
 echo "run denials: $nr"
 echo "run processes: $procs"
+echo "run processes recorded: ${nrec:--}"
+echo "run processes by cwd: ${ncwd:--}"
 echo "unattributed run-shaped denials of production paths or ports: $nu"
 echo "self test denials seen: $ns"
 echo "window: from $from"

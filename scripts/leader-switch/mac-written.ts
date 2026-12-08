@@ -67,81 +67,62 @@ export function splitPipelineCounts(text: string, home: string): { counted: stri
 }
 
 /**
- * The files the operator's own steps write, exactly, each with the steps that write it. Such a file is a NOTE of its own only when its
- * mtime fits those steps' times in operator-steps.txt (operatorStepTimes, byOperatorStep: a quiet window's file within the window, a
- * freeze file within OPERATOR_STEP_WINDOW_S of a freeze step); else it stays a file of unknown source (a path alone says nothing about
- * who wrote it then):
- *   ~/.config/walnut/hold, ~/.cache/walnut-cloud/quiet/window and quiet/window.deploy   `walnut-cloud quiet on|off` (the quiet window
- *                       the run takes, design/mac-step-commands.md Q1, Q2) and the deploy it holds. walnut-cloud's source is not in this
- *                       repo: these names are the ones run 31b55c's written-since.txt and quiet-end.txt showed.
- *   ~/.local/state/open-walnut/deploy-queue/freeze and freeze.tmp.<pid>   scripts/deploy-freeze.sh start|end (F1, F2), the default
- *                       queue folder of scripts/lib/deploy-queue.sh dq_dir (written-since.sh prunes ~/.local/state/open-walnut today).
- * The run's own processes cannot write any of them: the sandbox denies ~/.config/walnut, ~/.cache/walnut-cloud and
- * ~/.local/state/open-walnut (mac-sandbox.ts denyFolders).
+ * The files of the operator's own quiet window (`walnut-cloud quiet on|off`, run outside the sheet), exactly:
+ * ~/.config/walnut/hold, ~/.cache/walnut-cloud/quiet/window and quiet/window.deploy. walnut-cloud writes them while the window is open
+ * (window.deploy when it holds a deploy, as at 21:12 in run 31b55c); its source is not in this repo: these names are the ones run
+ * 31b55c's written-since.txt and quiet-end.txt showed. Such a file is a NOTE of its own only when its mtime is within a window of
+ * operator-steps.txt (a quiet-on minus OPERATOR_STEP_WINDOW_S to the next quiet-off plus it; no quiet-off: to the post gate's now);
+ * else it stays a file of unknown source (a path alone says nothing about who wrote it then). The run's own processes cannot write
+ * them: the sandbox denies ~/.config/walnut and ~/.cache/walnut-cloud (mac-sandbox.ts denyFolders). The deploy freeze's file is under
+ * ~/.local/state/open-walnut, which written-since.sh prunes: it is never listed, so it has no pattern here.
  */
-export type OperatorStep = 'quiet-on' | 'quiet-off' | 'freeze-start' | 'freeze-end'
-export const OPERATOR_STEPS: readonly OperatorStep[] = ['quiet-on', 'quiet-off', 'freeze-start', 'freeze-end']
-/** How far from an operator step's time (seconds, either way) a file of that step may have been written. */
+export type OperatorStep = 'quiet-on' | 'quiet-off'
+/** The margin (seconds) on either side of a quiet window that a file of it may have been written in. */
 export const OPERATOR_STEP_WINDOW_S = 120
 
-/**
- * Each pattern's steps, and how its files are timed: `span` (the quiet window's files: walnut-cloud writes them while the window is
- * open, window.deploy whenever it holds a deploy, as at 21:12 in run 31b55c) is from a quiet-on step minus the margin to the next
- * quiet-off plus the margin (no quiet-off: to the post gate's now); `near` (the freeze's) is the margin around each of its steps.
- */
-export function macOperatorPatterns(home: string): Array<{ re: RegExp; steps: readonly OperatorStep[]; timed: 'span' | 'near' }> {
+export function macOperatorPatterns(home: string): RegExp[] {
   const h = escRe(home.replace(/\/+$/, ''))
-  const quiet: OperatorStep[] = ['quiet-on', 'quiet-off']
-  const freeze: OperatorStep[] = ['freeze-start', 'freeze-end']
-  return [
-    { re: new RegExp(`^${h}/\\.config/walnut/hold$`), steps: quiet, timed: 'span' },
-    { re: new RegExp(`^${h}/\\.cache/walnut-cloud/quiet/window(?:\\.deploy)?$`), steps: quiet, timed: 'span' },
-    { re: new RegExp(`^${h}/\\.local/state/open-walnut/deploy-queue/freeze(?:\\.tmp\\.\\d+)?$`), steps: freeze, timed: 'near' },
-  ]
+  return [new RegExp(`^${h}/\\.config/walnut/hold$`), new RegExp(`^${h}/\\.cache/walnut-cloud/quiet/window(?:\\.deploy)?$`)]
 }
 
-/**
- * operator-steps.txt (the sheet's last part: the operator saves it): one `[operator-step ]<step> <epoch seconds by the Mac's clock>` a
- * line, as F1, F2 and the quiet window's commands print them. Other lines are ignored.
- */
+/** operator-steps.txt (the sheet's operator steps: the operator saves it): one `[operator-step ]quiet-on|quiet-off <epoch by the Mac's clock>` a line. Other lines are ignored. */
 export function operatorStepTimes(text: string | undefined): Array<{ step: OperatorStep; at: number }> {
   const out: Array<{ step: OperatorStep; at: number }> = []
   for (const l of (text ?? '').split('\n')) {
-    const m = /^(?:operator-step )?(quiet-on|quiet-off|freeze-start|freeze-end) (\d{9,11})\s*$/.exec(l.trim())
+    const m = /^(?:operator-step )?(quiet-on|quiet-off) (\d{9,11})\s*$/.exec(l.trim())
     if (m) out.push({ step: m[1] as OperatorStep, at: Number(m[2]) })
   }
   return out
 }
 
 /**
- * Whether `file` (its mtime) is an operator step's own: its path is one of the steps' files, written in its timing (macOperatorPatterns):
- * within a quiet window's span, or near one of the freeze's steps. `postNowS` is the post gate's now (epoch seconds), the end of a quiet
- * window with no quiet-off line.
+ * Whether `file` is the operator's quiet window's own: its path is one of the window's files (null when it is not), and its mtime is in
+ * a window (`window`), or no window holds it (`outside`), or it has no mtime to tell (`no-mtime`). `postNowS` is the post gate's now
+ * (epoch seconds), the end of a window with no quiet-off line.
  */
-export function byOperatorStep(file: string, mtime: number | undefined, home: string, steps: ReadonlyArray<{ step: OperatorStep; at: number }>, postNowS?: number): 'step' | 'no-step' | null {
-  const p = macOperatorPatterns(home).find((x) => x.re.test(file))
-  if (!p) return null
-  if (mtime === undefined) return 'no-step'
+export function byOperatorStep(file: string, mtime: number | undefined, home: string, steps: ReadonlyArray<{ step: OperatorStep; at: number }>, postNowS?: number): 'window' | 'outside' | 'no-mtime' | null {
+  if (!macOperatorPatterns(home).some((re) => re.test(file))) return null
+  if (mtime === undefined) return 'no-mtime'
   const W = OPERATOR_STEP_WINDOW_S
-  if (p.timed === 'near') return steps.some((s) => p.steps.includes(s.step) && Math.abs(mtime - s.at) <= W) ? 'step' : 'no-step'
   const offs = steps.filter((s) => s.step === 'quiet-off').map((s) => s.at).sort((a, b) => a - b)
   const open = steps.filter((s) => s.step === 'quiet-on').map((s) => s.at).some((on) => {
     const off = offs.find((t) => t >= on) ?? postNowS ?? on
     return mtime >= on - W && mtime <= off + W
   })
-  return open ? 'step' : 'no-step'
+  return open ? 'window' : 'outside'
 }
 
 /**
- * written-since.sh's `<type> <mtime> <path>` lines as `<type> <path>` (what every other reader of the list takes), with each path's
- * mtime apart. An older line without the mtime (`<type> <path>`) is kept as it is; other lines (`k`, notes) are untouched.
+ * written-since.sh's `f|l <mtime> <path>` lines as `f|l <path>` (what every other reader of the list takes), with each path's mtime
+ * apart. An `o` line (gone by the time it was read: no mtime) is `o <path>` as before; an older line without the mtime is kept as it
+ * is; other lines (`k`, notes) are untouched.
  */
 export function splitMtimes(text: string): { mtimes: Map<string, number>; rest: string } {
   const mtimes = new Map<string, number>()
   const rest = text.split('\n').map((l) => {
-    const m = /^([flo]) (\d+|-) (\/.*)$/.exec(l.trimEnd())
+    const m = /^([fl]) (\d+) (\/.*)$/.exec(l.trimEnd())
     if (!m) return l
-    if (m[2] !== '-') mtimes.set(m[3]!, Number(m[2]))
+    mtimes.set(m[3]!, Number(m[2]))
     return `${m[1]} ${m[3]}`
   })
   return { mtimes, rest: rest.join('\n') }

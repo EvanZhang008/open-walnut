@@ -105,14 +105,19 @@ export function judgeSandboxDenials(t: string): { ok: boolean; detail: string; u
   const num = (re: RegExp) => { const m = re.exec(t); return m ? Number(m[1]) : null }
   const run = num(/^run denials:\s*(\d+)\s*$/m)
   const procs = num(/^run processes:\s*(\d+)\s*$/m)
+  const recorded = num(/^run processes recorded:\s*(\d+)\s*$/m)
+  const byCwd = num(/^run processes by cwd:\s*(\d+)\s*$/m)
   const loose = num(/^unattributed run-shaped denials of production paths or ports:\s*(\d+)\s*$/m)
   const self = num(/^self test denials seen:\s*(\d+)\s*$/m)
   const un = loose ?? 0
   if (run === null) return { ok: false, unattributed: un, detail: 'no "run denials:" in sandbox-denials.txt (an old count of every app\'s sandbox does not say what the run did)' }
   if (!procs) return { ok: false, unattributed: un, detail: 'the run\'s pid list was empty or missing: a count of 0 would mean nothing' }
+  // Processes taken by their cwd alone may be none of the run's sandboxed ones (an unsandboxed wrapper): no recorded pid is the empty case.
+  if (recorded === null) return { ok: false, unattributed: un, detail: 'sandbox-denials.txt has no count of the recorded run processes (an older run-pids.sh or sandbox-denials.sh): the empty case cannot be told apart' }
+  if (recorded === 0) return { ok: false, unattributed: un, detail: `the run recorded no pid of its own (${byCwd ?? 0} by their cwd only): a count of 0 denials would mean nothing` }
   if (loose === null || self === null) return { ok: false, unattributed: un, detail: 'sandbox-denials.txt has no count of the unattributed run-shaped denials or of the self test\'s (an older sandbox-denials.sh)' }
   if (self === 0) return { ok: false, unattributed: un, detail: `the log shows none of the self test's own denials (S5's decoys): the denial count cannot be trusted, 0 or not (${run} run, ${loose} unattributed)` }
-  return { ok: run === 0, unattributed: loose, detail: `${run} denial(s) of ${procs} run process(es); ${self} self test denial(s) seen` }
+  return { ok: run === 0, unattributed: loose, detail: `${run} denial(s) of ${procs} run process(es) (${recorded} recorded, ${byCwd ?? 0} by their cwd); ${self} self test denial(s) seen` }
 }
 
 /** The unattributed denials' raw lines of sandbox-denials.txt (what judge-evidence.ts writes to unattributed.txt), at most 50, each cut at 300 letters. */
@@ -182,7 +187,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A call file of the pipeline's link relay (~/walnut-dev/bin/link.sh: in/, work/, out/<call>.json, each removed once taken) that
   // was gone by the time written-since.sh read its type is listed `o`: the same file as an `f` (run 312589 had one).
   const relayCall = new RegExp(`^o (${before.home.replace(/[.+^$()|/\\*?[\]{}]/g, '\\$&')}/\\.cache/walnut-cloud/link-relay/(?:in|work|out)/r-\\d+-\\d+-\\d+\\.json)$`)
-  // Each file's mtime (written-since.sh `<type> <mtime> <path>`): printed beside a file of unknown source, and an operator step's file is one only near that step.
+  // Each file's mtime (written-since.sh `f|l <mtime> <path>`): printed beside a file of unknown source, and a quiet window's file is the operator's only within the window.
   const { mtimes, rest: listed } = splitMtimes(f['written-since.txt']!)
   const writtenText = listed.split('\n').map((l) => l.trimEnd().replace(relayCall, 'f $1')).join('\n')
   const split = splitPipelineCounts(writtenText, before.home)
@@ -190,17 +195,17 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A file in a per-user temp folder is neither known nor a finding: the sandbox does not deny writes there, so it may be the run's
   // (a process that took the system's TMPDIR) or another program's, and only a person can tell. Each is named in a NOTE (in-temp.txt).
   const inTemp: string[] = []
-  // The operator's own steps (the quiet window, the deploy freeze): exactly their files, written near one of those steps' times
-  // (operator-steps.txt), a NOTE of their own (mac-written.ts). The same file at another time stays of unknown source, said so.
+  // The operator's own quiet window: exactly its files, written within a window of operator-steps.txt, a NOTE of their own
+  // (mac-written.ts). The same file at another time, or with no mtime, stays of unknown source, said so.
   const steps = operatorStepTimes(f['operator-steps.txt'])
   const byOperator: string[] = []
-  const notNearStep = new Set<string>()
+  const notInWindow = new Map<string, 'outside' | 'no-mtime'>()
   const rest = split.rest.split('\n').filter((l) => {
     const m = /^f (.+)$/.exec(l.trimEnd())
     if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false }
     const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps, Number.isFinite(after.nowMs) ? Math.floor(after.nowMs / 1000) : undefined) : null
-    if (op === 'step') { byOperator.push(m![1]!); return false }
-    if (op === 'no-step') notNearStep.add(m![1]!)
+    if (op === 'window') { byOperator.push(m![1]!); return false }
+    if (op === 'outside' || op === 'no-mtime') notInWindow.set(m![1]!, op)
     return true
   }).join('\n')
   const w = sortWritten(rest, [...pipeline, ...(o.known ?? [])])
@@ -211,13 +216,19 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const cut = /\[Walnut cut/.test(f['written-since.txt']!)
   // Each file of unknown source with its mtime, so a person can match it with other work at that time.
   const when = (file: string) => { const t = mtimes.get(file); return t === undefined ? 'mtime unknown' : `mtime ${new Date(t * 1000).toISOString().replace(/\.000Z$/, 'Z')}` }
-  const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${notNearStep.has(file) ? `; an operator step's file, but no such step in operator-steps.txt within ${OPERATOR_STEP_WINDOW_S} s of it (a quiet window's file: not between quiet-on and quiet-off, ${OPERATOR_STEP_WINDOW_S} s either side)` : ''})` })
+  const why = (file: string) => {
+    const r = notInWindow.get(file)
+    if (r === 'no-mtime') return '; a file of the quiet window with no mtime in the list: its time cannot be matched with the window'
+    if (r === 'outside') return `; a file of the quiet window, but not written within a quiet window of operator-steps.txt (quiet-on to quiet-off, ${OPERATOR_STEP_WINDOW_S} s either side)`
+    return ''
+  }
+  const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${why(file)})` })
   const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...unknownFiles, ...w.notes, ...split.unbacked]
   out.push({ name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', ok: unknown.length === 0,
     detail: unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}${unknownFiles.length > 4 ? ' (every one with its mtime: unknown-written.txt)' : ''}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`,
     ...(unknownFiles.length ? { files: unknownFiles, filesFile: 'unknown-written.txt' } : {}) })
 
-  if (byOperator.length) out.push({ name: `mac: ${byOperator.length} file(s) written by the operator's own steps (walnut-cloud quiet on or off, deploy-freeze.sh start or end), not a finding, each named in operator-written.txt: ${byOperator.slice(0, 3).join(' | ')}${byOperator.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOperator.map((x) => `${x} (${when(x)})`), filesFile: 'operator-written.txt' })
+  if (byOperator.length) out.push({ name: `mac: ${byOperator.length} file(s) written by the operator's own quiet window (walnut-cloud quiet on to off), not a finding, each named in operator-written.txt: ${byOperator.slice(0, 3).join(' | ')}${byOperator.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOperator.map((x) => `${x} (${when(x)})`), filesFile: 'operator-written.txt' })
   if (inTemp.length) out.push({ name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
   if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
 

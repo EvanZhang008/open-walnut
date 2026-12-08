@@ -73,9 +73,9 @@ describe('judgeMacEvidence', () => {
   })
   it('passes with the self test, the sandbox denial count and a nat.txt, and fails each when it is wrong', () => {
     const st = SELFTEST_CHECKS.map((x) => `selftest: PASS ${x}`).join('\n')
-    expect(judgeMacEvidence(files({ 'selftest.txt': st, 'sandbox-denials.txt': 'run denials: 0\nrun processes: 6\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-05 12:00:00\nother sandboxed processes: 19085 denial(s) (not counted)\n', 'nat.txt': 'x: 3 connect(s); open: none' })).every((x) => x.ok)).toBe(true)
+    expect(judgeMacEvidence(files({ 'selftest.txt': st, 'sandbox-denials.txt': 'run denials: 0\nrun processes: 6\nrun processes recorded: 4\nrun processes by cwd: 2\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-05 12:00:00\nother sandboxed processes: 19085 denial(s) (not counted)\n', 'nat.txt': 'x: 3 connect(s); open: none' })).every((x) => x.ok)).toBe(true)
     expect(get(judgeMacEvidence(files({ 'selftest.txt': st.replace('PASS', 'FAIL') })), /self test/).ok).toBe(false)
-    expect(get(judgeMacEvidence(files({ 'sandbox-denials.txt': 'run denials: 2\nrun processes: 6\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n' })), /sandbox denied/).ok).toBe(false)
+    expect(get(judgeMacEvidence(files({ 'sandbox-denials.txt': 'run denials: 2\nrun processes: 6\nrun processes recorded: 4\nrun processes by cwd: 2\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n' })), /sandbox denied/).ok).toBe(false)
     expect(get(judgeMacEvidence(files({ 'nat.txt': 'x: open: 10.0.0.9:4000' })), /nat\.txt/).ok).toBe(false)
   })
   it('red: a missing file fails at once, naming it (nothing is judged on half the evidence)', () => {
@@ -220,7 +220,7 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
 
   describe('the sandbox verdict is of the run\'s own processes and the self test\'s; the unattributed denials are a note', () => {
     const sb = (text: string) => get(judgeMacEvidence(files({ 'sandbox-denials.txt': text })), /sandbox denied/)
-    const text = (o: { run?: number; procs?: number; loose?: number; self?: number }) => [`run denials: ${o.run ?? 0}`, `run processes: ${o.procs ?? 9}`, `unattributed run-shaped denials of production paths or ports: ${o.loose ?? 0}`, `self test denials seen: ${o.self ?? 3}`, 'other sandboxed processes: 19085 denial(s) (not counted)'].join('\n')
+    const text = (o: { run?: number; procs?: number; recorded?: number | null; cwd?: number; loose?: number; self?: number }) => [`run denials: ${o.run ?? 0}`, `run processes: ${o.procs ?? 9}`, ...(o.recorded === null ? [] : [`run processes recorded: ${o.recorded ?? 7}`]), `run processes by cwd: ${o.cwd ?? 2}`, `unattributed run-shaped denials of production paths or ports: ${o.loose ?? 0}`, `self test denials seen: ${o.self ?? 3}`, 'other sandboxed processes: 19085 denial(s) (not counted)'].join('\n')
     it('passes with no denial of a listed process and the self test\'s seen, whatever the other apps\' sandboxes denied', () => { expect(sb(text({})).ok).toBe(true) })
     it('red: one denial of a process of the run, with its lines', () => { expect(sb(`${text({ run: 1 })}\nSandbox: bun(12) deny(1) file-read-data /Users/sam/.ssh/id\n`).ok).toBe(false) })
     it('a run-shaped process no pid list holds (the person\'s own sandboxed session, another app\'s sandbox-exec) denied a production path is a NOTE, never a failure', () => {
@@ -271,81 +271,84 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     })
     it('red: the old whole-Mac count has no run denials in it (it cannot say what the run did)', () => { expect(sb('denials: 0').ok).toBe(false) })
     it('red: an older sandbox-denials.sh without the unattributed and self test counts', () => { expect(sb('run denials: 0\nrun processes: 9\nother sandboxed processes: 1 denial(s) (not counted)\n').ok).toBe(false) })
+    it('red: no recorded pid is the empty case, whatever the count by cwd (the ssh master and the broker live in the root, unsandboxed)', () => {
+      const r = sb(text({ procs: 2, recorded: 0, cwd: 2 }))
+      expect(r.ok).toBe(false)
+      expect(r.detail).toMatch(/the run recorded no pid of its own \(2 by their cwd only\)/)
+      expect(sb(text({ recorded: null })).ok).toBe(false)
+      expect(sb(text({ recorded: null })).detail).toMatch(/no count of the recorded run processes/)
+    })
     it('red: a count of 0 over an empty pid list means nothing', () => {
       expect(sb(text({ procs: 0 })).ok).toBe(false)
       expect(sb('run denials: 0\n').ok).toBe(false)
     })
   })
 
-  describe('written-since: the operator\'s own steps are their own note, only near the step\'s time; every file of unknown source shows its mtime', () => {
-    // Every time here is the fixture's own: a step at T, files written at T plus or minus a part of the window.
+  describe('written-since: the quiet window\'s files are a note only within the window; every file of unknown source shows its mtime', () => {
+    // Every time here is the fixture's own: a window from T to OFF, files written at times computed from them and the margin.
     const T = 1796677800
     const OFF = T + 1200
-    const STEPS = `operator-step quiet-on ${T}\noperator-step freeze-start ${T + 30}\noperator-step quiet-off ${OFF}\n`
+    const W = OPERATOR_STEP_WINDOW_S
+    const STEPS = `operator-step quiet-on ${T}\noperator-step quiet-off ${OFF}\n`
     const wrote = (text: string, steps: string | null = STEPS, post?: string) => judgeMacEvidence(files({ 'written-since.txt': text, ...(steps === null ? {} : { 'operator-steps.txt': steps }), ...(post ? { 'post.txt': post } : {}) }))
     const OP = [`${H}/.cache/walnut-cloud/quiet/window.deploy`, `${H}/.cache/walnut-cloud/quiet/window`, `${H}/.config/walnut/hold`]
-    const FREEZE = [`${H}/.local/state/open-walnut/deploy-queue/freeze`, `${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.4242`]
-    it('the quiet window\'s and the deploy freeze\'s files written near their step (operator-steps.txt) are a NOTE, each named with its mtime', () => {
-      const t = [...OP.map((x) => `f ${T + 2} ${x}`), ...FREEZE.map((x) => `f ${T + 30 - OPERATOR_STEP_WINDOW_S} ${x}`)].join('\n')
-      const c = wrote(t)
+    const noteOf = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /operator's own quiet window/.test(x.name))
+    it('the window\'s files written within it (window.deploy holding a deploy mid-window, run 31b55c 21:12), at its edges and margins, are a NOTE', () => {
+      const c = wrote([`f ${Math.floor((T + OFF) / 2)} ${OP[0]}`, `f ${OFF + W} ${OP[1]}`, `f ${T - W} ${OP[2]}`].join('\n'))
       expect(get(c, /wrote nothing/).ok).toBe(true)
-      const note = c.find((x) => x.note && /operator's own steps/.test(x.name))!
-      expect(note).toMatchObject({ ok: true, filesFile: 'operator-written.txt' })
-      expect(note.files).toHaveLength(5)
+      expect(noteOf(c)).toMatchObject({ ok: true, filesFile: 'operator-written.txt' })
+      expect(noteOf(c)!.files).toHaveLength(3)
     })
-    it.each<[string, string, string | null]>([
-      ['the quiet window\'s file with no operator-steps.txt', `f ${T + 2} ${OP[0]}`, null],
-      ['the quiet window\'s file after the window closed (quiet-off plus the margin)', `f ${OFF + OPERATOR_STEP_WINDOW_S + 1} ${OP[1]}`, STEPS],
-      ['the quiet window\'s file with a quiet-off but no quiet-on', `f ${T + 2} ${OP[0]}`, `quiet-off ${OFF}\n`],
-      ['the quiet window\'s file long before its step', `f ${T - OPERATOR_STEP_WINDOW_S - 1} ${OP[2]}`, STEPS],
-      ['the hold file near a freeze step only (not its own step)', `f ${T + 30} ${OP[2]}`, `freeze-start ${T + 30}\n`],
-      ['the freeze file near a quiet step only', `f ${T} ${FREEZE[0]}`, `quiet-on ${T}\n`],
-      ['an operator file with no mtime (an older list)', `f ${OP[0]}`, STEPS],
-    ])('red: %s stays of unknown source, said so', (_n, line, steps) => {
-      const c = get(wrote(line, steps), /wrote nothing/)
-      expect(c.ok).toBe(false)
-      expect(c.detail).toContain(`no such step in operator-steps.txt within ${OPERATOR_STEP_WINDOW_S} s of it`)
-    })
-    it('red: the quiet window\'s files written while the window is open (window.deploy holding a deploy mid-window, run 31b55c 21:12) are a NOTE', () => {
-      const mid = Math.floor((T + OFF) / 2)
-      const c = wrote([`f ${mid} ${OP[0]}`, `f ${OFF + OPERATOR_STEP_WINDOW_S} ${OP[1]}`, `f ${T - OPERATOR_STEP_WINDOW_S} ${OP[2]}`].join('\n'))
-      expect(get(c, /wrote nothing/).ok).toBe(true)
-      expect(c.find((x) => x.note && /operator's own steps/.test(x.name))!.files).toHaveLength(3)
-    })
-    it('red: with no quiet-off line the window runs to the post gate\'s now_ms', () => {
+    it('with no quiet-off line the window runs to the post gate\'s now_ms', () => {
       const late = T + 3000
       const post = gateText({ self: 4242, nowMs: (late + 10) * 1000 })
       expect(get(wrote(`f ${late} ${OP[0]}`, `quiet-on ${T}\n`, post), /wrote nothing/).ok).toBe(true)
-      expect(get(wrote(`f ${late + 10 + OPERATOR_STEP_WINDOW_S + 1} ${OP[0]}`, `quiet-on ${T}\n`, post), /wrote nothing/).ok).toBe(false)
+      expect(get(wrote(`f ${late + 10 + W + 1} ${OP[0]}`, `quiet-on ${T}\n`, post), /wrote nothing/).ok).toBe(false)
     })
-    it('the freeze files keep the margin around each of their own steps, never a span', () => {
-      expect(get(wrote(`f ${T + 30 + OPERATOR_STEP_WINDOW_S + 1} ${FREEZE[0]}`, `freeze-start ${T + 30}\nfreeze-end ${T + 3000}\n`), /wrote nothing/).ok).toBe(false)
-      expect(get(wrote(`f ${T + 3000 - 5} ${FREEZE[0]}`, `freeze-start ${T + 30}\nfreeze-end ${T + 3000}\n`), /wrote nothing/).ok).toBe(true)
+    it.each<[string, string, string | null]>([
+      ['with no operator-steps.txt', `f ${T + 2} ${OP[0]}`, null],
+      ['after the window closed (quiet-off plus the margin)', `f ${OFF + W + 1} ${OP[1]}`, STEPS],
+      ['before the window opened (quiet-on minus the margin)', `f ${T - W - 1} ${OP[2]}`, STEPS],
+      ['with a quiet-off but no quiet-on', `f ${T + 2} ${OP[0]}`, `quiet-off ${OFF}\n`],
+    ])('red: a quiet window\'s file %s stays of unknown source, and says the window rule', (_n, line, steps) => {
+      const c = get(wrote(line, steps), /wrote nothing/)
+      expect(c.ok).toBe(false)
+      expect(c.detail).toContain(`a file of the quiet window, but not written within a quiet window of operator-steps.txt (quiet-on to quiet-off, ${W} s either side)`)
+    })
+    it('red: a quiet window\'s file with no mtime (an older list) stays of unknown source, and says its time cannot be matched', () => {
+      const c = get(wrote(`f ${OP[0]}`), /wrote nothing/)
+      expect(c.ok).toBe(false)
+      expect(c.detail).toContain('a file of the quiet window with no mtime in the list: its time cannot be matched with the window')
+    })
+    it('the deploy freeze\'s file is not taken by any rule (written-since.sh prunes its folder): a listed one stays of unknown source', () => {
+      expect(get(wrote(`f ${T} ${H}/.local/state/open-walnut/deploy-queue/freeze`, `${STEPS}freeze-start ${T}\n`), /wrote nothing/).ok).toBe(false)
     })
     it.each([
       ['another file of the quiet folder', `f ${T} ${H}/.cache/walnut-cloud/quiet/other`],
       ['a file below the quiet window', `f ${T} ${H}/.cache/walnut-cloud/quiet/window/x`],
       ['another file of ~/.config/walnut', `f ${T} ${H}/.config/walnut/hold.bak`],
-      ['a freeze temp file with no pid', `f ${T} ${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.x`],
       ['a hold file of another home', `f ${T} /Users/other/.config/walnut/hold`],
       ['the push lock (another program, not the operator\'s step)', `f ${T} ${H}/.cache/walnut-cloud/push.lock/pid`],
-    ])('red: %s stays of unknown source', (_n, line) => { expect(get(wrote(line), /wrote nothing/).ok).toBe(false) })
-    it('a file of unknown source is printed with the mtime on its own line (written-since.sh `<type> <mtime> <path>`); an older line without one says so', () => {
-      const t = [`f 1796677962 ${H}/.cache/gh/run-log-1.zip`, `f ${H}/.cache/walnut-cloud/push.lock/pid`, `o - ${H}/.cache/gone.tmp`].join('\n')
+    ])('red: %s stays of unknown source, with no window text', (_n, line) => {
+      const c = get(wrote(line), /wrote nothing/)
+      expect(c.ok).toBe(false)
+      expect(c.detail).not.toContain('quiet window')
+    })
+    it('a file of unknown source is printed with the mtime on its own line (`f|l <mtime> <path>`); an `o` line and an older line say mtime unknown', () => {
+      const t = [`f 1796677962 ${H}/.cache/gh/run-log-1.zip`, `f ${H}/.cache/walnut-cloud/push.lock/pid`, `o ${H}/.cache/gone.tmp`].join('\n')
       const c = get(wrote(t), /wrote nothing/)
       expect(c.ok).toBe(false)
       expect(c.detail).toMatch(/^3 of unknown source: /)
       expect(c.detail).toContain(`${H}/.cache/gh/run-log-1.zip (mtime 2026-12-07T21:12:42Z)`)
       expect(c.detail).toContain(`${H}/.cache/walnut-cloud/push.lock/pid (mtime unknown)`)
       expect(c.detail).toContain(`${H}/.cache/gone.tmp (type o) (mtime unknown)`)
-      // A known file keeps its category with the mtime on its line.
       expect(get(wrote(`f 1796677962 ${H}/.cache/walnut-cloud/deploy/d.log`), /wrote nothing/).ok).toBe(true)
     })
   })
 
   describe('the sandbox denials of other programs are a note, never the run\'s', () => {
     it('counts the other sandboxed processes\' denials in a NOTE', () => {
-      const t = 'run denials: 0\nrun processes: 4\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-07 13:10:41\nother sandboxed processes: 109 denial(s) (not counted)\n'
+      const t = 'run denials: 0\nrun processes: 4\nrun processes recorded: 4\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-07 13:10:41\nother sandboxed processes: 109 denial(s) (not counted)\n'
       const c = judgeMacEvidence(files({ 'sandbox-denials.txt': t }))
       expect(get(c, /sandbox denied nothing/).ok).toBe(true)
       expect(c.find((x) => x.note && /109 sandbox denial\(s\) of other programs/.test(x.name))).toBeDefined()
