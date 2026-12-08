@@ -27,9 +27,19 @@
  * seen waiting for a day (away) starts it over, so a host back after a long absence gets its normal update first.
  * Seen: at each wait an update path notes, and by the minute Health sweep of a connected host (keepBehindSeen),
  * since a held host's updater checks only when its link comes up and a steady link may not for days.
+ *
+ * Ended by the build the host settles on, whichever path put it there (noteRunningBuild, at every daemon
+ * hello): one still serving RUN_SETTLE_MS after its hello (no other build said hello since; the update's own
+ * stay check, daemon-connection.ts STAY_MS) is the host's. The build this server would put there ends the wait;
+ * another build drops the behind clocks of every other build (the host did update; a newer build since is
+ * its own wait). Each build has its own behind clock and the host is behind since the oldest of them, so a
+ * build that answers and is rolled back never starts the count over. 2026-12-08: newdev's swap landed the
+ * current build, but only the update decision's own probe ended the wait and the reconnect after a swap skips
+ * it; the clock from a day before kept counting, and the next deploy raised "behind for over a day" on a host
+ * updated an hour earlier.
  */
 import type { NetUpdatePhase, NetUpdateSkip } from './daemon-net-update.js'
-import { dropHoldClocks, readHoldClock, upgradeHoldClock } from './acp-upgrade-hold.js'
+import { dropHoldClocks, holdClockKeys, moveHoldClock, readHoldClock, upgradeHoldClock } from './acp-upgrade-hold.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS } from './daemon-update-behind.js'
 import { clockTime as clockWords, pointInTime } from '../core/time-words.js'
 
@@ -155,8 +165,32 @@ export const WAIT_CLOCKS: Record<DaemonUpdateWaitKind, 'own-choice' | 'shared' |
 /** A wait not seen again for this long (a host away a day) starts over. */
 const WAIT_STALE_MS = 24 * 3600_000
 const prefix = (host: string) => `update-wait:${host}:`
-/** The host's behind clock (its own prefix: a wait's dropHoldClocks never takes it; the colon keeps `home` apart from `home-pc`). */
-const behindKey = (host: string) => `update-behind:${host}:`
+/** The host's behind clocks (their own prefix: a wait's dropHoldClocks never takes them; the colon keeps `home` apart from `home-pc`). */
+const behindPrefix = (host: string) => `update-behind:${host}:`
+/** The build each host's daemon said it runs at its last hello in this process, and that hello's turn (noteRunningBuild). */
+const runningBuild = new Map<string, { build: string; seq: number }>()
+let helloSeq = 0
+/** A build still the host's this long after its hello settled there (the update's own stay check: daemon-connection.ts STAY_MS). */
+export const RUN_SETTLE_MS = 15 * 60_000
+/**
+ * The behind clock of the build the host runs, once a hello said which; before that, the oldest one already
+ * on disk (an earlier process's, or one from before builds were known).
+ */
+function behindKey(host: string): string {
+  const run = runningBuild.get(host)
+  if (run !== undefined) return behindPrefix(host) + run.build
+  return holdClockKeys(behindPrefix(host))[0] ?? behindPrefix(host)
+}
+/** Mark every behind clock of the host seen (a stale one goes); since when the oldest counts (null: none). */
+function seeBehindClocks(host: string, now: number): number | null {
+  let oldest: number | null = null
+  for (const key of holdClockKeys(behindPrefix(host))) {
+    if (!readHoldClock(key, now, WAIT_STALE_MS)) { upgradeHoldClock(key, false, 0, now); continue }
+    const since = now - upgradeHoldClock(key, true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS).heldMs
+    if (oldest === null || since < oldest) oldest = since
+  }
+  return oldest
+}
 /** Hosts whose wait ended (the update landed, or there was none to make) since their last wait. */
 const ended = new Set<string>()
 
@@ -166,8 +200,10 @@ export function noteUpdateWait(host: string, kind: DaemonUpdateWaitKind, why: st
   dropHoldClocks(prefix(host), key)
   ended.delete(host)
   const { heldMs } = upgradeHoldClock(key, true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
-  const behind = upgradeHoldClock(behindKey(host), true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
-  return { kind, why, since: now - heldMs, expected, ...(until ? { until } : {}), behindSince: now - behind.heldMs }
+  // The clock of the build running now (made if new), then since when the oldest counts.
+  upgradeHoldClock(behindKey(host), true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
+  const behindSince = seeBehindClocks(host, now) ?? now
+  return { kind, why, since: now - heldMs, expected, ...(until ? { until } : {}), behindSince }
 }
 
 /** How often the sweep marks a behind clock seen (each mark is a write of the clocks' file). */
@@ -178,15 +214,43 @@ const BEHIND_SEEN_EVERY_MS = 60 * 60_000
  * check for a day) never starts it over and turns its Health item off and on. Marked at most hourly; no clock: nothing.
  */
 export function keepBehindSeen(host: string, now: number = Date.now()): void {
-  const cur = readHoldClock(behindKey(host), now, WAIT_STALE_MS)
-  if (cur && now - cur.seen >= BEHIND_SEEN_EVERY_MS) upgradeHoldClock(behindKey(host), true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
+  for (const key of holdClockKeys(behindPrefix(host))) {
+    const cur = readHoldClock(key, now, WAIT_STALE_MS)
+    if (cur && now - cur.seen >= BEHIND_SEEN_EVERY_MS) upgradeHoldClock(key, true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
+  }
 }
 
 /** The host runs the build (its update landed, or there was none to make): no wait is left. */
 export function endUpdateWait(host: string): void {
   dropHoldClocks(prefix(host), '')
-  dropHoldClocks(behindKey(host), '')
+  dropHoldClocks(behindPrefix(host), '')
   ended.add(host)
+}
+
+/**
+ * The host's daemon said at its hello which build it runs (`build`); `expected` is the build this server
+ * would put there. A new build there settles after RUN_SETTLE_MS unless another build says hello first (a
+ * build that answers and is rolled back is not the host's): then the build this server would put there
+ * ends the wait, on any path, and another build drops the behind clocks of every other build. A reconnect
+ * of the same build changes nothing. A clock from before builds were known counts for the build running now.
+ */
+export function noteRunningBuild(host: string, build: string | null, expected: string | null): void {
+  if (!build) return
+  const run = runningBuild.get(host)
+  if (run?.build === build) return
+  const seq = ++helloSeq
+  runningBuild.set(host, { build, seq })
+  if (!run) moveHoldClock(behindPrefix(host), behindPrefix(host) + build)
+  const t = setTimeout(() => settleRunningBuild(host, seq, expected), RUN_SETTLE_MS)
+  t.unref?.()
+}
+
+/** The build of hello `seq` is still the host's (no other hello since): the host settled on it. */
+function settleRunningBuild(host: string, seq: number, expected: string | null): void {
+  const run = runningBuild.get(host)
+  if (!run || run.seq !== seq) return
+  if (expected && run.build === expected) { endUpdateWait(host); return }
+  dropHoldClocks(behindPrefix(host), behindPrefix(host) + run.build)
 }
 
 /** The host's wait ended since it last waited (endUpdateWait): its Health item recovers at once. */
@@ -197,6 +261,12 @@ export function updateWaitEnded(host: string): boolean {
 /** A host no longer listed (removed, turned off): its clocks go. */
 export function forgetUpdateWait(host: string): void {
   dropHoldClocks(prefix(host), '')
-  dropHoldClocks(behindKey(host), '')
+  dropHoldClocks(behindPrefix(host), '')
+  runningBuild.delete(host)
   ended.delete(host)
+}
+
+/** Tests only: a new process, which has seen no hello yet. */
+export function _forgetRunningBuildsForTest(): void {
+  runningBuild.clear()
 }

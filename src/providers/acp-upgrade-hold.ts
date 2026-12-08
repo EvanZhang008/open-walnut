@@ -156,3 +156,17 @@ export function dropHoldClocks(prefix: string, keep: string): void {
   for (const key of Object.keys(s)) if (key.startsWith(prefix) && key !== keep) { delete s[key]; changed = true }
   if (changed) void persist()
 }
+
+/** The keys of the clocks that start with `prefix`, as they stand (stale ones included). */
+export function holdClockKeys(prefix: string): string[] {
+  return Object.keys(load()).filter((key) => key.startsWith(prefix))
+}
+
+/** Carry the clock at `from` over to `to`, its times kept; nothing when `from` has none or `to` already has one. */
+export function moveHoldClock(from: string, to: string): void {
+  const s = load()
+  if (from === to || !(from in s) || to in s) return
+  s[to] = s[from]
+  delete s[from]
+  void persist()
+}

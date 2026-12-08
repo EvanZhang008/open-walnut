@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  PHASE_WAITS, SKIP_WAIT_LEADS, WAIT_CLOCKS, WAIT_HEALTH, daemonUpdateWaitSentence, endUpdateWait, forgetUpdateWait, keepBehindSeen, noteUpdateWait, sinceTime, updateBehindIsLong, updateWaitIsLong, waitKindOf,
+  PHASE_WAITS, SKIP_WAIT_LEADS, WAIT_CLOCKS, WAIT_HEALTH, _forgetRunningBuildsForTest, daemonUpdateWaitSentence, endUpdateWait, forgetUpdateWait, keepBehindSeen, RUN_SETTLE_MS, noteRunningBuild, noteUpdateWait, sinceTime, updateBehindIsLong, updateWaitIsLong, waitKindOf,
   BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, type DaemonUpdateWait, type DaemonUpdateWaitKind,
 } from '../../src/providers/daemon-update-wait.js'
 import type { NetUpdatePhase, NetUpdateSkip } from '../../src/providers/daemon-net-update.js'
@@ -195,6 +195,84 @@ describe('since when: one clock per host and build, kept on disk', () => {
   it('class guard: every kind of wait in the source starts and keeps the behind clock', () => {
     const kinds = Object.keys(WAIT_CLOCKS) as DaemonUpdateWaitKind[]
     kinds.forEach((kind, i) => expect(noteUpdateWait('every', kind, 'why', `b${i}`, T + i * 60_000).behindSince).toBe(T))
+  })
+
+  // 2026-12-08: newdev's swap landed the current build at 08:08, but the reconnect after a swap makes no
+  // update decision, so nothing ended the wait; the deploy at 09:05 found the clock from the day before and
+  // raised "behind for over a day" on a host updated an hour earlier.
+  describe('the build a host settles on ends its wait, whatever path put it there', () => {
+    const day = 24 * 3600_000
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); _forgetRunningBuildsForTest() })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('the build this server would put there, still serving after the stay, ends the wait and the behind clock', () => {
+      noteRunningBuild('swapbox', 'a0', 'b1')
+      expect(noteUpdateWait('swapbox', 'postponed', 'busy', 'b1', T).behindSince).toBe(T)
+      expect(noteUpdateWait('swapbox', 'recent', 'started a while ago', 'b1', T + 0.9 * day).behindSince).toBe(T)
+      noteRunningBuild('swapbox', 'b1', 'b1')
+      // A reconnect of the same build does not push the settle back.
+      vi.advanceTimersByTime(RUN_SETTLE_MS - 60_000)
+      noteRunningBuild('swapbox', 'b1', 'b1')
+      vi.advanceTimersByTime(60_000)
+      const w = noteUpdateWait('swapbox', 'recent', 'started a while ago', 'b2', T + day + 3600_000)
+      expect(w.behindSince).toBe(T + day + 3600_000)
+      expect(updateBehindIsLong(w, T + day + 3600_000)).toBe(false)
+    })
+
+    it('a build that answers and is rolled back before the stay keeps the count going (review: a host failing every update must still reach Health)', () => {
+      noteRunningBuild('flakybox', 'a0', 'b1')
+      expect(noteUpdateWait('flakybox', 'postponed', 'busy', 'b1', T).behindSince).toBe(T)
+      noteRunningBuild('flakybox', 'b1', 'b1')
+      vi.advanceTimersByTime(5 * 60_000)
+      noteRunningBuild('flakybox', 'a0', 'b1')
+      vi.advanceTimersByTime(2 * RUN_SETTLE_MS)
+      expect(noteUpdateWait('flakybox', 'cooldown', 'waits for its cooldown', 'b1', T + 0.5 * day).behindSince).toBe(T)
+      const w = noteUpdateWait('flakybox', 'gave-up', 'failed too often', 'b1', T + day)
+      expect(w.behindSince).toBe(T)
+      expect(updateBehindIsLong(w, T + day)).toBe(true)
+    })
+
+    it('a newer build than the one the behind clock counts for starts it over once it stays (a deploy landed during the swap)', () => {
+      noteRunningBuild('racebox', 'a0', 'b1')
+      expect(noteUpdateWait('racebox', 'postponed', 'busy', 'b1', T).behindSince).toBe(T)
+      // The swap put b1 there, but b2 was deployed meanwhile.
+      noteRunningBuild('racebox', 'b1', 'b2')
+      // Before it stays, the oldest clock still counts.
+      expect(noteUpdateWait('racebox', 'recent', 'started a while ago', 'b2', T + 0.5 * day).behindSince).toBe(T)
+      vi.advanceTimersByTime(RUN_SETTLE_MS)
+      expect(noteUpdateWait('racebox', 'recent', 'started a while ago', 'b2', T + day).behindSince).toBe(T + 0.5 * day)
+    })
+
+    it('a leader restart keeps the clock of a host still on the same build, and takes on one written before builds were known', async () => {
+      // An older Walnut's clock (no build in its key): the first hello takes it on for the build running.
+      expect(noteUpdateWait('heldbox', 'held', 'autofix is off', 'b1', T).behindSince).toBe(T)
+      noteRunningBuild('heldbox', 'a0', 'b1')
+      vi.advanceTimersByTime(RUN_SETTLE_MS)
+      expect(noteUpdateWait('heldbox', 'held', 'autofix is off', 'b2', T + 0.5 * day).behindSince).toBe(T)
+      await acpUpgradeHoldFlushedForTest()
+      setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
+      _forgetRunningBuildsForTest()
+      // Before the new process's first hello, and after it settles: the same clock.
+      expect(noteUpdateWait('heldbox', 'held', 'autofix is off', 'b3', T + 0.6 * day).behindSince).toBe(T)
+      noteRunningBuild('heldbox', 'a0', 'b3')
+      vi.advanceTimersByTime(RUN_SETTLE_MS)
+      expect(updateBehindIsLong(noteUpdateWait('heldbox', 'held', 'autofix is off', 'b3', T + day), T + day)).toBe(true)
+      // The host was updated while the leader was down: its next hello says so, and it stays.
+      _forgetRunningBuildsForTest()
+      noteRunningBuild('heldbox', 'b2', 'b3')
+      vi.advanceTimersByTime(RUN_SETTLE_MS)
+      expect(noteUpdateWait('heldbox', 'held', 'autofix is off', 'b3', T + 1.1 * day).behindSince).toBe(T + 1.1 * day)
+    })
+  })
+
+  // Class guard: every hello the connection parses tells the wait which build runs, or a new connect path
+  // brings the stale behind clock back.
+  it('class guard: every place that reads the build from a daemon hello notes it (noteRunningBuild)', () => {
+    const src = fs.readFileSync(path.join(SRC, 'daemon-connection.ts'), 'utf8')
+    const reads = src.match(/this\._daemonVersion = typeof res\.version/g) ?? []
+    const notes = src.match(/noteRunningBuild\(this\.hostKey, this\._daemonVersion,/g) ?? []
+    expect(reads.length).toBeGreaterThan(0)
+    expect(notes.length).toBe(reads.length)
   })
 
   it('a host not seen waiting for a day (away) starts its behind clock over', () => {

@@ -90,7 +90,7 @@ import { sharedMacSlotWhy } from './mac-shared-slot.js'
 import type { ServiceModeInputs } from './one-service-mode.js'
 import { createNetUpdateIo } from './daemon-net-update-io.js'
 import type { DaemonUpdateView } from './daemon-net-update-record.js'
-import { endUpdateWait, noteUpdateWait, type DaemonUpdateWait } from './daemon-update-wait.js'
+import { endUpdateWait, noteRunningBuild, noteUpdateWait, type DaemonUpdateWait } from './daemon-update-wait.js'
 import { daemonBusyRefusal, execRunsHold } from './exec-runs-hold.js'
 import { daemonBusyWhy } from './daemon-busy-words.js'
 import { busyRetryLeftMs, busyRetryWhy, endBusyRefusals, noteBusyRefusal } from './daemon-busy-retry.js'
@@ -7301,6 +7301,9 @@ export class DaemonConnection {
       this._daemonHostname = typeof res.hostname === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(res.hostname) ? res.hostname : null
       this._daemonDir = typeof res.dir === 'string' && res.dir.startsWith('/') && res.dir.length <= 1024 ? res.dir : null
       this._daemonVersion = typeof res.version === 'string' && res.version.length <= 64 ? res.version : null
+      // Every hello says which build runs there: the update wait and the behind clock end here, on any path
+      // (a reconnect after a swap makes no update decision of its own: daemon-update-wait.ts noteRunningBuild).
+      noteRunningBuild(this.hostKey, this._daemonVersion, this.getExpectedDaemonVersion())
       // A daemon answers: a failed update's "no daemon runs there" is over (2026-11-04 review: it
       // read 'down' again at the next ordinary disconnect, days after a revive), and the build it
       // wanted serving ends the failure.
