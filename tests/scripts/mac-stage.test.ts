@@ -150,7 +150,7 @@ describe('the sheet', () => {
   })
   it('S4b starts the ps broker outside the sandbox before S5, with this run\'s paths, and C1 stops its job (no system program is copied)', () => {
     expect(sheet).toMatch(/^S4b the ps broker, as its own background job OUTSIDE the sandbox \(wait_for file \/private\/tmp\/wrb-ab12cd\/run\/ps\.sock\), cwd \/private\/tmp\/wrb-ab12cd\/run/m)
-    expect(sheet).toContain('\n    cd /private/tmp/wrb-ab12cd/run && exec /private/tmp/wrb-ab12cd/bin/bun /private/tmp/wrb-ab12cd/code/scripts/leader-switch/real/mac/ps-broker.ts /private/tmp/wrb-ab12cd\n')
+    expect(sheet).toContain('\n    cd /private/tmp/wrb-ab12cd/run && exec /usr/bin/env -i HOME=/private/tmp/wrb-ab12cd/machine TMPDIR=/private/tmp/wrb-ab12cd/tmp PATH=/usr/bin:/bin:/usr/sbin LC_ALL=C BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 /private/tmp/wrb-ab12cd/bin/bun /private/tmp/wrb-ab12cd/code/scripts/leader-switch/real/mac/ps-broker.ts /private/tmp/wrb-ab12cd\n')
     expect(sheet.indexOf('\nS4b ')).toBeGreaterThan(sheet.indexOf('\nS4 '))
     expect(sheet.indexOf('\nS4b ')).toBeLessThan(sheet.indexOf('\nS5 '))
     expect(sheet).toContain('host_exec_stop the ps broker job, the master job and the caffeinate job')
