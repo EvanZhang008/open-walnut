@@ -1577,6 +1577,12 @@ export interface HistoryRemoteConfig {
 export interface Config {
   /** Optional experiments. Each missing flag reads its registry default. */
   experimental?: Record<string, boolean>;
+  /**
+   * When an experiment came on for this install, written by the server only (an ISO time per id):
+   * `threads_holding_ack` (core/org/holding-ack-switch.ts) reads holding words filed before it as read.
+   * Taken off when the experiment is no longer in force, so turning it on again moves it forward.
+   */
+  experimental_on?: Record<string, string>;
   version: 1;
   user: { name?: string };
   /** The org's own names, set on the Org page (src/core/org/org-settings.ts): the org's name

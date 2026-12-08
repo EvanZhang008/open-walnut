@@ -17,7 +17,7 @@
 import { changedForHimAt, listedForHim, sharedAnswers } from '@open-walnut/thread-view';
 import { doneGroupShown, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
-import { ackAnswersOn, ackClosesCard, ackLeavesOwed } from '../../../../src/core/org/thread-answer-ack';
+import { ackAnswersOn, ackClosesCard, ackOwedState } from '../../../../src/core/org/thread-answer-ack';
 
 /** What he did on the card: words of his (a Follow up, a reply on a card waiting on him, a choice
  *  clicked, an answer to the ask the card holds), an Acknowledge, a Snooze. */
@@ -60,7 +60,8 @@ export type AckSeen = NonNullable<OrgThreadPatch['ack_answers']>[number];
 /**
  * `t` as the server files it once `seen` is read (core/org/thread-answer-ack.ts, threads-store.ts
  * ackLastIsClose): closed as his Acknowledge when no entry is left on an answered card, worked on
- * again when only a question of his on holding words is left, else only read; null when none of it
+ * again when only a question of his on holding words is left (Waiting when only a hand-off's
+ * result is owed), else only read; null when none of it
  * can be read. `shared`: the answers one reply gave to this and another thread (sharedAnswers of the
  * node's threads, as the server reads them). The one prediction: the list draws it so at once, and
  * the motion reads it. Pure.
@@ -71,7 +72,9 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
   if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
   // A node entry read on its own (a boxed card's box) keeps its read mark, as the server stores it.
   const read = acked.entriesRead ? { entriesRead: acked.entriesRead } : {};
-  return ackLeavesOwed(t, acked) ? { ...t, messages: acked.messages, ...read, state: 'working', updatedAt: at } : { ...t, messages: acked.messages, ...read };
+  // Still owed: Working again, or Waiting when only a hand-off's result is owed (ackOwedState).
+  const state = ackOwedState(t, acked, shared);
+  return state ? { ...t, messages: acked.messages, ...read, state, updatedAt: at } : { ...t, messages: acked.messages, ...read };
 }
 
 /** The group `t` is drawn in among `rows` (Done holds the finished kind unless its own group is shown: drawnGroups). Pure but for the switches. */

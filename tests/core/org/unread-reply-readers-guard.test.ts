@@ -33,8 +33,8 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out
 }
-/** The code that keeps or draws threads and his messages. */
-const THREAD_CODE = /^(src\/core\/org\/|src\/ops\/org-|src\/core\/sessions\/status-|web\/src\/components\/org\/)/
+/** The code that keeps or draws threads and his messages, the v1 thread routes and the pushes (they read answers too). */
+const THREAD_CODE = /^(src\/core\/org\/|src\/ops\/org-|src\/core\/sessions\/status-|web\/src\/components\/org\/|src\/web\/routes\/org-threads-v1\.ts$|src\/core\/push\/)/
 /** Where a card's place or word is decided: the thread code, its v1 routes, the Board's thread chip, the web's status prediction. */
 const DECIDING_CODE = /^(src\/core\/org\/|src\/ops\/org-|src\/core\/sessions\/status-|src\/core\/user-status|src\/web\/routes\/org-threads|web\/src\/components\/org\/|web\/src\/components\/board\/kanban\/|web\/src\/hooks\/status-prediction)/
 const FACTS = 'src/core/org/thread-answer-facts.ts'
@@ -45,8 +45,12 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))
   .replace(/^\s*\/\/.*$/gm, '')
 
-/** The holding fact, however it is asked: its helpers, the answer's own field, or "a real answer of its own" (threads_holding_ack, 2026-12-08). */
-const HOLD = /\b(?:isInterim|heldOpen|hasOwnAnswer)\b|\.interim\b/
+/**
+ * The holding fact, however it is asked: its helpers, the answer's own field (`.interim`, `['interim']`,
+ * or taken out of it, `const { interim } = a`, `{ text, interim: held } = x.answer`), or "a real answer
+ * of its own" (threads_holding_ack, 2026-12-08).
+ */
+const HOLD = /\b(?:isInterim|heldOpen|hasOwnAnswer)\b|\.interim\b|\[\s*['"`]interim['"`]\s*\]|\{\s*(?:\.\.\.)?(?:[\w$]+(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*,\s*)*interim\b(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*(?:,[^}]*)?\}\s*=(?!=)/
 const UNREAD = /\b(?:unreadReplyOf|answerForHim|hasUnreadReply|unreadReplyAbove|readableWords)\b/
 const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*[:=])/
 const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*[:=]|interface\b|type\b)/
@@ -75,7 +79,8 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
   'src/core/org/thread-answer-write.ts > earlierTurnAnswer': 'the writer: whether an answer an earlier turn filed gives way to a part',
   'src/core/org/thread-answer-write.ts > replacesAnswer': 'the writer: whether a new answer takes a stored one\'s place (holding words give way to a result)',
-  'src/core/org/thread-view.ts > exchangesOfNow': 'each exchange\'s read state: holding words he can read that he went past are read (holdPassed, threads_holding_ack); unreadReplyOf reads that `known`',
+  'src/core/org/thread-view.ts > exchangesOfNow': 'each exchange\'s read state: holding words filed before threads_holding_ack came on are read (heldBeforeSwitch); unreadReplyOf reads that `known`',
+  'src/core/org/thread-answer-ack.ts > ackOwedState': 'the state after his press: Waiting when only a hand-off\'s result is owed, which the press itself already read',
   'src/core/org/thread-answered-check.ts > answerOne': 'the answered check: which messages a found answer goes under',
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
   'src/core/org/thread-done-kind.ts > doneKind': 'a card that owes an answer never reads finished',
@@ -143,11 +148,18 @@ describe('a reply for him he has not read: one predicate, every reader', () => {
     }
   })
 
-  it('words he can read are one predicate (readableWords): answerForHim and every box\'s time line ask it, and the box row draws no time line of its own', () => {
+  it('the holding fact is found however it is read, a destructured field too', () => {
+    for (const line of ['const { interim } = a', 'const { text, interim: held } = x.answer', 'const { interim = false, at } = answer', "if (a['interim']) return", 'if (x.answer?.interim) go()']) expect(HOLD.test(line), line).toBe(true)
+    for (const line of ['type A = { text: string; interim?: boolean }', 'const interimCount = 3', 'if (a == b) {}']) expect(HOLD.test(line), line).toBe(false)
+  })
+
+  it('words he can read are one predicate (readableWords): answerForHim asks it, every box\'s time line asks answerForHim (the Acknowledge\'s own), and the box row draws no time line of its own', () => {
     const facts = code(FACTS)
     expect(/export function answerForHim[\s\S]*?\n\}/.exec(facts)?.[0]).toMatch(/\breadableWords\(/)
     const model = 'web/src/components/org/thread-card-boxes-model.ts'
-    expect(ALL.get(`${model} > boxFootOf`), 'the one helper of a box\'s time line').toMatch(/\breadableWords\(/)
+    const foot = ALL.get(`${model} > boxFootOf`)
+    expect(foot, 'the one helper of a box\'s time line').toMatch(/\banswerForHim\(/)
+    expect(foot, 'the time line asks what the Acknowledge asks, never the words alone').not.toMatch(/\breadableWords\(/)
     const row = ALL.get('web/src/components/org/thread-card-boxes.tsx > CardBoxRow')!
     expect(row).toMatch(/\bboxFootOf\(/)
     expect(row).not.toMatch(/No answer yet|Still working|Still waiting/)

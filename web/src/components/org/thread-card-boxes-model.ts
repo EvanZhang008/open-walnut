@@ -9,7 +9,7 @@
  *   answer    an unread entry of his messages and its answer: its own Acknowledge (the entry's)
  *   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet";
  *             words for him there are marked seen once the box was on his screen (`seen`). With
- *             threads_holding_ack in force, words he can read there (readableWords) he has not
+ *             threads_holding_ack in force, words he can read there (answerForHim) he has not
  *             read get their own Acknowledge instead, and the time line says the work goes on (boxFootOf)
  *   waiting   his messages with no answer yet: "No answer yet", no Acknowledge
  *   update    the node's own news that answers no question of his (a summary it wrote), with its own
@@ -31,7 +31,7 @@
  * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
-import { cardMessages, carriedNoteText, exchangesOf, holdingAckRead, isInterim, readableWords, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
+import { answerForHim, cardMessages, carriedNoteText, exchangesOf, holdingAckRead, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
 import { cut } from '../../../../src/core/org/thread-box-follow-up';
 
@@ -255,8 +255,8 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
 /**
  * A box's time line, the ONE place it is decided for every kind (thread-card-boxes.tsx): none while
  * the words are being written; a box of his still waiting says so with when he asked, except holding
- * words he can read (readableWords, threads_holding_ack): there what the node said, "Still working"
- * or "Still waiting" (the card waits, `state` pending, or the row handed it on to no known task) with
+ * words his Acknowledge reads (answerForHim with threads_holding_ack in force: a reply's part only,
+ * so an older reply keeps "No answer yet"): there what the node said, "Still working" or "Still waiting" (the card waits, `state` pending, or the row handed it on to no known task) with
  * their time, and the time alone under a hand-off's "Waiting for the result from" line (its tasks,
  * `handedTo`). Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
  */
@@ -264,7 +264,7 @@ export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'a
   if (opts.live) return null;
   const waits = !opts.earlier && (b.kind === 'waiting' || b.kind === 'holding');
   const held = b.kind === 'holding' ? b.exchange?.answer : undefined;
-  if (waits && held && readableWords(held)) {
+  if (waits && held && holdingAckRead() && answerForHim(held)) {
     if (b.handedTo?.length) return clock(b.at);
     return `${opts.state === 'pending' || held.handedTo !== undefined ? 'Still waiting' : 'Still working'} · ${clock(b.at)}`;
   }

@@ -25,6 +25,8 @@ import { keepEqual } from '@/utils/keep-equal';
  */
 
 let cached: ExperimentalFlags | null = null;
+/** config.yaml `experimental_on` as last read (experimentOnAt). */
+let onAt: Record<string, string> = {};
 let inflight: Promise<void> | null = null;
 /** Reads started, and the newest one whose answer is on the page. */
 let started = 0;
@@ -47,8 +49,10 @@ function current(): ExperimentalFlags {
   return cached ?? (firstRead ??= lastRead());
 }
 
-function publish(v: ExperimentalFlags) {
-  const next = keepEqual(current(), v);
+function publish(v: ExperimentalFlags, onMoved = false) {
+  // A moment the server recorded (experimentOnAt) that moved is a change too: a new copy of the flags.
+  const kept = keepEqual(current(), v);
+  const next = onMoved && kept === current() ? { ...kept } : kept;
   const changed = next !== current();
   cached = next;
   if (!testRunLabel()) {
@@ -64,7 +68,10 @@ function read(fresh: boolean): Promise<void> {
     .then((c) => {
       if (seq < shown) return; // a newer read already answered
       shown = seq;
-      publish((c as { experimental?: ExperimentalFlags }).experimental ?? {});
+      const on = (c as { experimental_on?: Record<string, string> }).experimental_on;
+      const was = JSON.stringify(onAt);
+      onAt = on && typeof on === 'object' ? on : {};
+      publish((c as { experimental?: ExperimentalFlags }).experimental ?? {}, JSON.stringify(onAt) !== was);
     })
     .catch(() => { /* keep what we have */ })
     .finally(() => { if (inflight === done) inflight = null; });
@@ -78,11 +85,21 @@ function bindConfigChanges() {
   wsClient.onEvent('config:changed', (data: unknown) => {
     // Read back, never taken from the event: a test run's own flags are only in its GET.
     const { key } = (data ?? {}) as { key?: string };
-    if (key && key !== 'experimental') return;
+    if (key && key !== 'experimental' && key !== 'experimental_on') return;
     void read(true);
   });
   // Only on a reconnect, never the first connect: the socket was down, so a change may have been missed.
   wsClient.onEvent('_ws:reconnected', () => { void read(true); });
+}
+
+/**
+ * When the server says an experiment came on for this install (config.yaml `experimental_on`, written
+ * by the server only: core/org/holding-ack-switch.ts), from the page's last read; undefined before the
+ * first read or when none is recorded. Read with the flags, so a view that redraws on them sees it.
+ */
+export function experimentOnAt(id: ExperimentalFeatureId): string | undefined {
+  const v = onAt[id];
+  return typeof v === 'string' ? v : undefined;
 }
 
 /** The same answer outside a render, for a menu built at the click (the page's last read). */

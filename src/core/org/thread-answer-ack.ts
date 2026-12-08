@@ -16,7 +16,7 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { answerForHim, cardView, exchangesOf, isInterim, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, holdingAckRead, isInterim, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -44,10 +44,11 @@ const NONE: ReadonlySet<string> = new Set();
  * ONE reading of it for every way his press closes a card (tests/core/org/ack-owes-guard.test.ts):
  * while it holds, the press reads what he named and the card stays, owed (ackLeavesOwed). Answers are
  * read from the chat after the state moved, so a card the node called answered may still owe one
- * (2026-12-06: his Acknowledge of the other box closed a card with his newest question on it). Pure.
+ * (2026-12-06: his Acknowledge of the other box closed a card with his newest question on it).
+ * `which`: only the owed questions it takes (ackOwedState: one the node itself is on). Pure.
  */
-export function owesHim(card: Pick<CardView<ViewMessage>, 'asks' | 'waiting'>): boolean {
-  return (card.asks ?? card.waiting).length > 0;
+export function owesHim(card: Pick<CardView<ViewMessage>, 'asks' | 'waiting'>, which: (x: CardView<ViewMessage>['waiting'][number]) => boolean = () => true): boolean {
+  return (card.asks ?? card.waiting).some(which);
 }
 
 /**
@@ -248,8 +249,8 @@ export function ackPatchNow<P extends AckFields & { close?: string; state?: stri
   const closes = plan.closes && ackClosesCard(t, acked);
   let patch = rest;
   if (plan.closes && !closes) { const { close: _c, ...r } = rest; patch = { ...r, ...plan.fields } as P; }
-  const owed = owedToWork && !closes && !patch.close && patch.state === undefined && ackLeavesOwed(t, acked);
-  return { patch: owed ? { ...patch, state: 'working' } : patch, closes };
+  const owed = owedToWork && !closes && !patch.close && patch.state === undefined ? ackOwedState(t, acked, shared) : undefined;
+  return { patch: owed ? { ...patch, state: owed } : patch, closes };
 }
 
 /**
@@ -260,6 +261,26 @@ export function ackPatchNow<P extends AckFields & { close?: string; state?: stri
  */
 export function ackLeavesOwed(t: { state?: string; closed?: unknown }, acked: AnswersAck<ViewMessage>): boolean {
   return acked.ok && !!acked.owed && !acked.skipped.some((s) => s.code === 'thread_changed') && t.state === 'answered' && !t.closed;
+}
+
+/**
+ * The state `t` takes when his press read everything left on it but the card still owes him an answer
+ * (ackLeavesOwed's case, any open state): `pending` (Waiting) when every question still owed waits on
+ * a hand-off (its holding words name the task it went to, `handedTo`: another task has it now),
+ * `working` when an answered card owes one the node itself is on; undefined when the state stays (a
+ * working card the node is on, a pending one). The same for the store and the web (thread-left.ts
+ * answersReadOn). With threads_holding_ack off, as before it: working from answered only. Pure but
+ * for the switch.
+ */
+export function ackOwedState(t: ViewThread & { state?: string; closed?: unknown }, acked: AnswersAck<ViewMessage>, shared: ReadonlySet<string> = NONE): 'working' | 'pending' | undefined {
+  if (!acked.ok || !acked.owed || acked.skipped.some((s) => s.code === 'thread_changed') || t.closed) return undefined;
+  // Before threads_holding_ack a hand-off's words are never read by a press: the state moves as before.
+  if (!holdingAckRead()) return ackLeavesOwed(t, acked) ? 'working' : undefined;
+  if (t.state !== 'answered' && t.state !== 'working') return undefined;
+  const card = cardView({ ...t, messages: acked.messages, ...(acked.entriesRead ? { entriesRead: acked.entriesRead } : {}) }, shared, { reply: true });
+  const handedOn = (x: CardView<ViewMessage>['waiting'][number]): boolean => isInterim(x) && !!x.answer?.handedTo?.length;
+  if (owesHim(card) && !owesHim(card, (x) => !handedOn(x))) return 'pending';
+  return t.state === 'answered' ? 'working' : undefined;
 }
 
 /**

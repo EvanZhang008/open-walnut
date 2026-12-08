@@ -63,6 +63,13 @@ test.beforeAll(async ({ request }) => {
   releaseServer = await holdServerFlags(request, walnutHome, Object.fromEntries(ON.map((f) => [f, true])))
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  // The switch came on two hours ago for this install (config.yaml `experimental_on`, which the server
+  // records itself when it finds the switch on with none): the seeds below were filed after it, so
+  // they are read by the answer's rules, not as old.
+  const since = at(120)
+  const put = await request.put('/api/config', { data: { experimental_on: { threads_holding_ack: since } } })
+  expect(put.ok(), await put.text()).toBe(true)
+  await expect.poll(async () => (await (await request.get('/api/config')).json()).config?.experimental_on?.threads_holding_ack, { timeout: 15_000 }).toBe(since)
   const base = (id: string, title: string, state: string, answerAt: string, reply: string, extra: object = {}) => ({ id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(60), updatedAt: answerAt, reply, replyAt: answerAt, ...extra })
   const held = (text: string, ago: number, extra: object = {}) => ({ text, at: at(ago), part: true, interim: true, ...extra })
   const shared = held(LONG, 20)
@@ -88,6 +95,8 @@ test.beforeAll(async ({ request }) => {
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  // The server reads the moment as the page does: the shared card is his to read.
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; shown?: boolean }>).find((t) => t.id === T.shared)?.shown, { timeout: 15_000 }).toBe(true)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   fs.mkdirSync(STILLS, { recursive: true })
@@ -279,10 +288,12 @@ test('a follow-up typed in the hand-off\'s box reads its words; the box keeps it
   await page.keyboard.press('Enter')
   // The test server's session answers at once, so the news on the card may end the box's grey
   // before it can be read here. What counts: his message is filed with that box, and the words are
-  // read (a message of his after them reads them, thread-answer-facts.ts holdPassed), the question kept.
+  // read (typed in their box: what the box's Acknowledge reads, thread-box-follow-up.ts), the question kept.
   await expect.poll(async () => (await stored(request, T.handed)).messages.find((m) => m.text === 'Can it run at night until then?')?.re ?? '', { timeout: 30_000 }).toBe(M.h1)
   const s = await stored(request, T.handed)
   expect(s.closed).toBeFalsy()
+  const h = s.messages.find((m) => m.id === M.h1)!
+  expect(h.readAt).toBe(h.answer?.at)
   const p = await context.newPage()
   const r = await openOrg(p, LOOKS[0]!)
   for (const g of ['read', 'working', 'waiting']) if (await groupIn(r, g).count()) await openGroup(r, g)

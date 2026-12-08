@@ -2,25 +2,31 @@
  * Holding words he can read get their own Acknowledge (experiment threads_holding_ack; 2026-12-07,
  * the user, paraphrased: a question has two things, the first response he reads and acknowledges,
  * and the final result he waits for). Read through the same pure rules the server and the web read
- * (core/org/thread-answer-facts.ts readableWords, holdPassed; thread-view.ts; thread-answer-ack.ts;
- * web/src/components/org/thread-card-boxes-model.ts):
+ * (core/org/thread-answer-facts.ts readableWords, heldBeforeSwitch; thread-view.ts; thread-answer-ack.ts;
+ * web/src/components/org/thread-card-boxes-model.ts, thread-left.ts):
  *   H1 non-bare holding words he has not reacted to: an Acknowledge on their box, the card in the
  *      results group whatever its state, the time line "Still working" / "Still waiting" / the time
  *      alone under a hand-off, never "No answer yet";
- *   H2 his Acknowledge reads them; the question is still owed (Working or Waiting, never closed),
- *      the box keeps its time line and has no Acknowledge; the final answer is a new unread answer;
+ *   H2 his Acknowledge reads them; the question is still owed, never closed: Waiting when only a
+ *      hand-off's result is owed, Working when the node is on it; the box keeps its time line and has
+ *      no Acknowledge; the final answer is a new unread answer;
  *   H3 a follow-up of his after them reads them;
- *   H4 a bare holding line, a hand-off with no words of its own: nothing changes;
+ *   H4 a bare holding line, a hand-off with no words of its own, a reply from before parts: nothing changes;
  *   H5 two messages that share one holding part are one box, one Acknowledge;
- *   H6 what he already went past is read, one test per condition;
+ *   H6 they are read by exactly the rules that read an answer, each case against the same words as
+ *      an answer (review of round 1, R1);
+ *   H8 words filed before the moment the switch came on read as read, compared as instants;
  *   H7 off: today's reading.
  * Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { HOLDING_ACK_FROM, answerForHim, cardView, exchangesOf, hasUnreadReply, holdPassed, readableWords, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
+import { answerForHim, cardView, exchangesOf, hasUnreadReply, heldBeforeSwitch, readableWords, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 import { groupThreads, threadGroupWhy } from '../../../src/core/org/thread-groups'
 import { ackAnswerOn, ackPatchNow, ackAnswersOn } from '../../../src/core/org/thread-answer-ack'
+import { holdingAckMoment } from '../../../src/core/org/holding-ack-switch'
 import { boxFootOf, boxesOfCard, type CardBox } from '../../../web/src/components/org/thread-card-boxes-model'
+import { answersReadOn } from '../../../web/src/components/org/thread-left'
+import type { OrgThread } from '../../../web/src/api/org-threads'
 
 const NOW = Date.parse('2026-12-09T10:00:00.000Z')
 type M = ViewMessage
@@ -41,9 +47,12 @@ const clock = (at: string) => `at ${at.slice(11, 16)}`
 const foot = (b: CardBox<M>, t: T) => boxFootOf(b, { earlier: false, live: false, state: t.state }, clock)
 const groupOf = (t: T) => (Object.entries(groupThreads([t], NOW)).find(([, ts]) => ts.includes(t))?.[0])
 
+/** The moment the switch came on for this install, as the server recorded it: before every word below. */
+const SINCE = '2026-12-09T00:00:00.000Z'
 let on = true
-beforeEach(() => { on = true; setReadsNothingRead(() => true); setHoldingAckRead(() => on) })
-afterEach(() => { setReadsNothingRead(() => false); setHoldingAckRead(() => false) })
+let since = SINCE
+beforeEach(() => { on = true; since = SINCE; setReadsNothingRead(() => true); setHoldingAckRead(() => (on ? since : undefined)) })
+afterEach(() => { setReadsNothingRead(() => false); setHoldingAckRead(() => undefined) })
 
 describe('H1: holding words he can read are read like an answer', () => {
   it('a working line: Acknowledge on its box, in the results group, "Still working" with their time', () => {
@@ -106,6 +115,38 @@ describe('H2: his Acknowledge reads the words; the question is still owed', () =
     expect(foot(b, after)).toBe('Still working · at 09:01')
   })
 
+  const press = (t: T) => {
+    const seen = [{ id: t.messages[0]!.id, at: t.messages[0]!.answer!.at }]
+    const plan = { seen, fields: { ack_answers: seen }, closes: false }
+    const { patch, closes } = ackPatchNow(t, NONE, { ack_answers: seen } as { ack_answers: typeof seen; state?: string; close?: string }, plan, '2026-12-09T09:30:00.000Z', true)
+    const acked = ackAnswersOn(t, seen, '2026-12-09T09:30:00.000Z', NONE)
+    const after = card(acked.ok ? acked.messages : [], patch.state ?? t.state)
+    // The web draws the press as the server files it (thread-left.ts answersReadOn).
+    const web = answersReadOn(t as unknown as OrgThread, seen, '2026-12-09T09:30:00.000Z', NONE)
+    return { state: patch.state ?? t.state, closes, group: groupOf(after), web: web?.state, webClosed: !!web?.closed }
+  }
+
+  it('a hand-off\'s words (its result still owed): Waiting, whatever the state, never closed; the web draws the same', () => {
+    for (const state of ['answered', 'working', 'pending']) {
+      const t = card([{ ...q1, answer: held(HANDED, { handedTo: ['task-pump'] }) }], state, { tasks: ['task-pump'] } as Partial<T>)
+      expect(groupOf(t), state).toBe('read')
+      expect(press(t), state).toEqual({ state: 'pending', closes: false, group: 'waiting', web: 'pending', webClosed: false })
+    }
+  })
+
+  it('a working line with no hand-off: Working, from answered or working; the web draws the same', () => {
+    for (const state of ['answered', 'working']) {
+      const t = card([{ ...q1, answer: held(LONG) }], state)
+      expect(press(t), state).toEqual({ state: 'working', closes: false, group: 'working', web: 'working', webClosed: false })
+    }
+  })
+
+  it('a hand-off and a working line both owed: the node is on one, so Working', () => {
+    const a = held(HANDED, { handedTo: ['task-pump'] })
+    const t = card([{ ...q1, answer: a }, { ...q2, answer: { ...held(LONG), at: '2026-12-09T09:01:30.000Z' }, readAt: '2026-12-09T09:01:30.000Z' }], 'answered', { tasks: ['task-pump'] } as Partial<T>)
+    expect(press(t)).toMatchObject({ state: 'working', closes: false, web: 'working' })
+  })
+
   it('a waiting card he acknowledged stays in Waiting', () => {
     const t = card([{ ...q1, answer: held(LONG), readAt: '2026-12-09T09:01:00.000Z' }], 'pending')
     expect(groupOf(t)).toBe('waiting')
@@ -141,6 +182,15 @@ describe('H4: a bare holding line and a hand-off with no words of its own change
       expect(foot(b, t)).toBe('No answer yet · at 09:00')
     }
   })
+
+  it('a reply from before parts (no `part`): no Acknowledge, and its time line stays "No answer yet" as the Acknowledge says', () => {
+    const { part: _p, ...old } = held(LONG)
+    const t = card([{ ...q1, answer: old }])
+    expect(answerForHim(old)).toBe(false)
+    const b = boxesOf(t).open[0]!
+    expect(b.ack).toBeNull()
+    expect(foot(b, t)).toBe('No answer yet · at 09:00')
+  })
 })
 
 describe('H5: two messages sharing one holding part are one box', () => {
@@ -154,45 +204,111 @@ describe('H5: two messages sharing one holding part are one box', () => {
   })
 })
 
-describe('H6: holding words he already went past count as read', () => {
-  const a = held(LONG)
-  const base = (extra: Partial<T> = {}, more: M[] = []) => card([{ ...q1, answer: a }, ...more], 'working', extra)
-  const read = (t: T) => holdPassed(t, a) && exchangesOf(t)[0]!.known && !hasUnreadReply(t, {}, NOW)
+describe('H6: holding words are read by exactly the rules that read an answer', () => {
+  const T1 = '2026-12-09T09:01:00.000Z'
+  const words = { text: LONG, at: T1, part: true }
+  const q2b: M = { id: 'tm-bed0002', at: '2026-12-09T09:00:10.000Z', text: 'and which saw for the plum?', via: 'chat', readsNothing: true }
+  const result2 = { text: RESULT, at: T1, part: true }
+  /** q1's words read as known, as holding words and as the same words an answer. */
+  const knownBoth = (make: (a: M['answer']) => T): { held: boolean; answer: boolean } => ({
+    held: exchangesOf(make({ ...words, interim: true }))[0]!.known,
+    answer: exchangesOf(make({ ...words }))[0]!.known,
+  })
+  const cases: Array<[string, (a: M['answer']) => T]> = [
+    ['his Acknowledge of another box (q2) only', (a) => {
+      const t = card([{ ...q1, answer: a }, { ...q2b, answer: result2 }], 'answered')
+      const r = ackAnswerOn(t, q2b.id, '2026-12-09T09:05:00.000Z', NONE, T1)
+      return card(r.ok ? r.messages : [], 'answered')
+    }],
+    ['a follow-up typed in another box (q2\'s)', (a) => card([{ ...q1, answer: a }, { ...q2b, answer: result2 }, { id: 'tm-bed0003', at: '2026-12-09T09:05:00.000Z', text: 'which day for the plum saw?', via: 'follow-up', inBox: true, re: q2b.id } as M], 'answered')],
+    ['a chat message on another subject, filed readsNothing', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0004', at: '2026-12-09T09:05:00.000Z', text: 'by the way who invented grafting', via: 'chat', readsNothing: true }])],
+    ['a join not checked yet', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0005', at: '2026-12-09T09:01:02.000Z', text: 'ok and the roses?', via: 'chat', joined: 'recent' } as M])],
+    ['his message one second after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0007', at: '2026-12-09T09:01:01.000Z', text: 'thanks', via: 'follow-up' }])],
+  ]
+  for (const [name, make] of cases) {
+    it(`not read by ${name}, as an answer is not`, () => {
+      expect(knownBoth(make)).toEqual({ held: false, answer: false })
+      expect(hasUnreadReply(make({ ...words, interim: true }), {}, NOW)).toBe(true)
+    })
+  }
 
-  it('none of the conditions: unread', () => {
-    expect(holdPassed(base(), a)).toBe(false)
-    expect(hasUnreadReply(base(), {}, NOW)).toBe(true)
+  const reads: Array<[string, (a: M['answer']) => T]> = [
+    ['a follow-up typed on the card long enough after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0008', at: '2026-12-09T09:05:00.000Z', text: 'and the peppers?', via: 'follow-up' }])],
+    ['his Acknowledge of the card after them', (a) => card([{ ...q1, answer: a }], 'working', { ackedAt: '2026-12-09T09:20:00.000Z' })],
+    ['his read mark on their own message', (a) => card([{ ...q1, answer: a, readAt: T1 }])],
+    // Today's rule for an answer: a message of his merged in from another thread, minutes later, is his word here.
+    ['a message of his merged in from another thread two minutes after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0006', at: '2026-12-09T09:03:00.000Z', text: 'pond pump?', via: 'chat', mergedFrom: 'th-pond' } as M])],
+    ['the card closed by him', (a) => card([{ ...q1, answer: a }], 'working', { closed: { at: '2026-12-09T09:20:00.000Z', by: 'human' } })],
+  ]
+  for (const [name, make] of reads) {
+    it(`read by ${name}, as an answer is`, () => {
+      expect(knownBoth(make)).toEqual({ held: true, answer: true })
+    })
+  }
+
+  it('none of the rules they never had: a node\'s close, an agent\'s known mark, a later answer he read elsewhere on the card', () => {
+    const later: M = { id: 'tm-bed0006', at: '2026-12-09T09:00:50.000Z', text: 'and the squash?', via: 'chat', readsNothing: true, answer: { text: 'The squash goes by the fence, where it can climb.', at: '2026-12-09T09:30:00.000Z', part: true }, readAt: '2026-12-09T09:30:00.000Z' }
+    for (const make of [
+      (a: M['answer']) => card([{ ...q1, answer: a }], 'working', { closed: { at: '2026-12-09T09:20:00.000Z', by: 'node' } }),
+      (a: M['answer']) => card([{ ...q1, answer: a }], 'working', { known: { through: q1.id, at: '2026-12-09T09:20:00.000Z', by: 'agent' } } as Partial<T>),
+      (a: M['answer']) => card([{ ...q1, answer: a }, later]),
+    ]) {
+      const k = knownBoth(make)
+      expect(k.held).toBe(k.answer)
+    }
   })
-  it('filed before the cut-over instant', () => {
-    const old = { ...a, at: '2026-12-07T23:59:00.000Z' }
-    const t = card([{ ...q1, at: '2026-12-07T23:58:00.000Z', answer: old }])
-    expect(holdPassed(t, old)).toBe(true)
+})
+
+describe('H8: words filed before the switch came on for this install read as read', () => {
+  const at = (x: string) => card([{ ...q1, at: x, answer: { ...held(LONG), at: x } }])
+  it('before the moment: read; after it: the answer\'s rules (unread)', () => {
+    since = '2026-12-09T09:00:30.000Z'
+    expect(exchangesOf(at('2026-12-09T09:00:00.000Z'))[0]!.known).toBe(true)
+    expect(hasUnreadReply(at('2026-12-09T09:00:00.000Z'), {}, NOW)).toBe(false)
+    expect(exchangesOf(at('2026-12-09T09:01:00.000Z'))[0]!.known).toBe(false)
+  })
+
+  it('a real answer filed before the moment is untouched: still unread', () => {
+    since = '2026-12-09T09:00:30.000Z'
+    expect(exchangesOf(card([{ ...q1, answer: { text: RESULT, at: '2026-12-09T09:00:10.000Z', part: true } }]))[0]!.known).toBe(false)
+  })
+
+  it('compared as instants: .500Z after a whole second, and mixed millisecond formats order right', () => {
+    since = '2026-12-08T00:00:00Z'
+    expect(heldBeforeSwitch({ at: '2026-12-08T00:00:00.500Z' })).toBe(false)
+    expect(heldBeforeSwitch({ at: '2026-12-07T23:59:59.900Z' })).toBe(true)
+    since = '2026-12-09T09:01:00.700Z'
+    expect(heldBeforeSwitch({ at: '2026-12-09T09:01:00Z' })).toBe(true)
+    since = '2026-12-09T09:01:00Z'
+    expect(heldBeforeSwitch({ at: '2026-12-09T09:01:00.700Z' })).toBe(false)
+    expect(heldBeforeSwitch({ at: '2026-12-09T09:01:00.000Z' })).toBe(false)
+  })
+
+  it('filed after the moment though written before it (filedAt): after', () => {
+    since = '2026-12-09T09:00:30.000Z'
+    expect(heldBeforeSwitch({ at: '2026-12-09T09:00:00.000Z', filedAt: '2026-12-09T09:00:40.000Z' })).toBe(false)
+  })
+
+  it('in force with no moment recorded yet: everything already there is old', () => {
+    since = 'not a time'
+    expect(heldBeforeSwitch({ at: '2026-12-09T09:01:00.000Z' })).toBe(true)
+  })
+
+  it('the moment kept: in force with none records now; one recorded stays; off takes it away; on again records a later one', () => {
+    expect(holdingAckMoment(true, undefined, '2026-12-09T08:00:00.000Z')).toEqual({ since: '2026-12-09T08:00:00.000Z', write: '2026-12-09T08:00:00.000Z' })
+    expect(holdingAckMoment(true, '2026-12-09T08:00:00.000Z', '2026-12-09T08:05:00.000Z')).toEqual({ since: '2026-12-09T08:00:00.000Z' })
+    expect(holdingAckMoment(false, '2026-12-09T08:00:00.000Z', '2026-12-09T08:10:00.000Z')).toEqual({ since: undefined, write: null })
+    expect(holdingAckMoment(false, undefined, '2026-12-09T08:10:00.000Z')).toEqual({ since: undefined })
+    expect(holdingAckMoment(true, undefined, '2026-12-09T08:20:00.000Z')).toEqual({ since: '2026-12-09T08:20:00.000Z', write: '2026-12-09T08:20:00.000Z' })
+    expect(holdingAckMoment(true, 'garbage', '2026-12-09T08:30:00.000Z')).toEqual({ since: '2026-12-09T08:30:00.000Z', write: '2026-12-09T08:30:00.000Z' })
+  })
+
+  it('off then on: words between the two moments are read; words after the new one are not', () => {
+    since = '2026-12-09T08:00:00.000Z'
+    const t = at('2026-12-09T09:00:00.000Z')
+    expect(exchangesOf(t)[0]!.known).toBe(false)
+    since = '2026-12-09T09:30:00.000Z'
     expect(exchangesOf(t)[0]!.known).toBe(true)
-    expect(Date.parse(HOLDING_ACK_FROM)).toBe(Date.parse('2026-12-08T00:00:00Z'))
-  })
-  it('he wrote in the thread after them (a chat message filed there too)', () => {
-    expect(read(base({}, [{ id: 'tm-bed0009', at: '2026-12-09T09:10:00.000Z', text: 'what about the shed?', via: 'chat', readsNothing: true }]))).toBe(true)
-  })
-  it('a letter\'s message or an agent\'s after them is not his word', () => {
-    expect(holdPassed(base({}, [{ id: 'tm-bed0009', at: '2026-12-09T09:10:00.000Z', text: 'a note', via: 'letter' }]), a)).toBe(false)
-    expect(holdPassed(base({}, [{ id: 'tm-bed0009', at: '2026-12-09T09:10:00.000Z', text: 'a note', via: 'chat', delivery: { by: 'agent' } } as M]), a)).toBe(false)
-  })
-  it('he acknowledged the card after them', () => {
-    expect(read(base({ ackedAt: '2026-12-09T09:20:00.000Z' }))).toBe(true)
-  })
-  it('he acknowledged another box after them (a read mark after their time)', () => {
-    const other: M = { id: 'tm-bed0005', at: '2026-12-09T08:00:00.000Z', text: 'how deep is the bed?', via: 'chat', answer: { text: 'Forty centimetres.', at: '2026-12-09T08:01:00.000Z', part: true }, readAt: '2026-12-09T09:20:00.000Z' }
-    expect(read(card([other, { ...q1, answer: a }]))).toBe(true)
-  })
-  it('he read a later answer of the node there', () => {
-    const later: M = { id: 'tm-bed0006', at: '2026-12-09T09:00:50.000Z', text: 'and the squash?', via: 'chat', answer: { text: 'The squash goes by the fence, where it can climb.', at: '2026-12-09T09:30:00.000Z', part: true }, readAt: '2026-12-09T09:30:00.000Z' }
-    expect(holdPassed(card([{ ...q1, answer: a }, later]), a)).toBe(true)
-  })
-  it('he read a node entry written after them, gave his own known mark after them, or closed the card after them', () => {
-    expect(read(base({ entriesRead: { description: '2026-12-09T09:20:00.000Z' } }))).toBe(true)
-    expect(read(base({ known: { through: q1.id, at: '2026-12-09T09:20:00.000Z', by: 'human' } }))).toBe(true)
-    expect(holdPassed(base({ known: { through: q1.id, at: '2026-12-09T09:20:00.000Z', by: 'agent' } }), a)).toBe(false)
-    expect(holdPassed(base({ closed: { at: '2026-12-09T09:20:00.000Z', by: 'node' } }), a)).toBe(true)
   })
 })
 
@@ -206,8 +322,13 @@ describe('H7: the switch off reads as today', () => {
     const b = boxesOf(t).open[0]!
     expect({ ack: b.ack, seen: !!b.seen }).toEqual({ ack: null, seen: true })
     expect(foot(b, t)).toBe('No answer yet · at 09:00')
-    // Filed before the cut-over: still words for him, as today (the seen mark reads them).
+    // Filed before any moment: still words for him, as today (the seen mark reads them).
     const old = { ...held(LONG), at: '2026-12-07T23:59:00.000Z' }
     expect(unreadReplyOf(exchangesOf(card([{ ...q1, at: '2026-12-07T23:58:00.000Z', answer: old }]))[0]!)).toBe(true)
+    // A hand-off's words, acknowledged with it off, are never read (no Acknowledge): the state moves as before.
+    const t2 = card([{ ...q1, answer: { text: RESULT, at: '2026-12-09T09:01:00.000Z', part: true } }, { ...q2, answer: held(HANDED, { handedTo: ['task-pump'] }) }], 'answered')
+    const seen = [{ id: q1.id, at: '2026-12-09T09:01:00.000Z' }]
+    const { patch } = ackPatchNow(t2, NONE, { ack_answers: seen } as { ack_answers: typeof seen; state?: string }, { seen, fields: { ack_answers: seen }, closes: false }, '2026-12-09T09:30:00.000Z', true)
+    expect(patch.state).toBe('working')
   })
 })

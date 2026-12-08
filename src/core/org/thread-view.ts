@@ -22,11 +22,11 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedNote, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
-import { answeredUpTo, asksAnswer, heldOpen, holdPassed, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
+import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
 import { boxAskWaits, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { BARE_HOLD_MAX, HOLDING_ACK_FROM, answerForHim, handedResultIn, heldOpen, holdPassed, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, answerForHim, handedResultIn, heldBeforeSwitch, heldOpen, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
@@ -385,8 +385,9 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     // Holding words, a hand-off row or an answer from before parts that the node's later result there
     // replaced (thread-answer-facts.ts holdReplaced, threads_reply_is_card in force): history, nothing for him to read or acknowledge.
     const replaced = !!answer && replyCardRead() && holdReplaced(t, first);
-    // Holding words he can read (threads_holding_ack) that he already went past: read (holdPassed).
-    const passed = !!answer && isInterim(first) && holdingAckRead() && holdPassed(t, answer);
+    // Holding words (threads_holding_ack) filed before the switch came on: read (heldBeforeSwitch).
+    // Every later one is read by exactly the rules above, as an answer is.
+    const passed = !!answer && isInterim(first) && holdingAckRead() && heldBeforeSwitch(answer);
     out.push({ n, messages, ...(answer ? { answer } : {}), known: !!answer && (later || read || ackedByHim || marked || beforeAck || replaced || passed) });
     n += messages.length;
     i = j;

@@ -8,10 +8,13 @@
  *      Acknowledge (the one-thread read too); his Acknowledge reads the words, the card is in
  *      Working and not closed; the final answer, in a turn he did not start, is his to read again;
  *   2. a reply that hands his question to a task, with words of its own: his to read the same way;
- *      his follow-up typed on the card reads those words, and his new question waits;
+ *      his follow-up typed in their box reads those words, and his new question waits; his
+ *      Acknowledge of such words leaves the card in Waiting, the result still owed;
  *   3. two messages that one holding part answers: one box, one Acknowledge reads both;
  *   4. a bare holding line: out of his sight, as before;
- *   5. the switch off: the same data reads as today.
+ *   5. the switch off: the same data reads as today;
+ *   6. the moment the switch came on is recorded in config.yaml (`experimental_on`) by the server:
+ *      off takes it away, on again records a later one, and words filed before it read as read.
  * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -22,9 +25,10 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-holdi
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { holdingAckNow } from '../../src/core/org/holding-ack-switch.js'
+import { holdingAckNow, holdingAckSince } from '../../src/core/org/holding-ack-switch.js'
 import { cardView, exchangesOf } from '../../src/core/org/thread-view.js'
-import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { userStateOf } from '../../src/core/org/org-tree.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -33,7 +37,7 @@ import { cliTakes, filedUnder, flow, noticeTurnEnds, questionAfter, say, setTag,
 
 const SID = '5e55104a-0000-4000-8000-0000000b0801'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000b0802'
-const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true, threads_working_by_task: true }
+const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true, threads_box_input: true, threads_working_by_task: true }
 // threads_working_by_task: the list route names each thread's group (`group`, thread-group-fields.ts) only with it on.
 const LONG = 'The north bed gets the tomatoes and the beans: the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking which compost the farm shop has in stock this week.'
 const HANDED = 'The pond pump question went to the pump task with your words: it will say whether the filter or the impeller is worn, and order the part that is worn.'
@@ -61,6 +65,16 @@ async function nodePatch(thread: string, body: Record<string, unknown>): Promise
   const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${thread}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify(body) })
   expect(res.status, await res.clone().text()).toBe(200)
 }
+/** He types a Follow up in one box of the card (the phone's send route naming the box). */
+async function sayInBox(text: string, threadId: string, re: string, at: string): Promise<void> {
+  const res = await fetch(`${flow.base}/api/v1/sessions/${flow.sid}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, threadId, threadRe: re, threadReAt: at }) })
+  expect(res.status, await res.clone().text()).toBe(202)
+}
+/** The moment config.yaml records for the switch, as the page reads it. */
+async function recorded(): Promise<string | undefined> {
+  const res = await fetch(`${flow.base}/api/config`)
+  return ((await res.json()) as { config: { experimental_on?: Record<string, string> } }).config.experimental_on?.threads_holding_ack
+}
 /** The boxes his card draws, read as the web reads them. */
 const boxes = (t: OrgThread) => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), false, Date.now()).open.map((b) => ({ kind: b.kind, messages: b.messages.map((m) => m.id), ack: b.ack?.id ?? null }))
 const tick = () => new Promise((r) => setTimeout(r, 20))
@@ -69,10 +83,17 @@ beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden lead', project: 'Garden' })
   await setTag(true, ON)
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(holdingAckNow()).toBe(true) }, { timeout: 5000 })
+  // The server records the moment it came on, and the page reads that one.
+  await vi.waitFor(async () => { expect(await recorded()).toBe(holdingAckSince()) }, { timeout: 5000 })
+  expect(Number.isFinite(Date.parse(holdingAckSince() ?? ''))).toBe(true)
   worker = (await addTask({ title: 'Fix the pond pump', project: 'Garden' })).task.id
   await createSessionRecord(WORKER_SID, worker, 'Garden', WALNUT_HOME)
   await updateSessionRecord(WORKER_SID, { process_status: 'idle' })
   await updateTaskRaw(worker, { phase: 'IN_PROGRESS', session_id: WORKER_SID }, { source: 'test' })
+  // The pump task waits (its session is idle), said in its own status, so the groups a thread with it
+  // reads (threads_working_by_task: Working only while a task it is with works) are the same on every run.
+  await updateTaskRaw(worker, { user_status: { state: 'waiting', source: 'session' } } as never, { source: 'test' })
+  expect(userStateOf(await getTask(worker))).toBe('waiting')
 }, 40_000)
 afterAll(stopFlow)
 
@@ -112,7 +133,7 @@ describe('holding words he can read get their own Acknowledge', () => {
     expect(boxes(done)).toEqual([{ kind: 'answer', messages: [q.id], ack: q.id }])
   }, 60_000)
 
-  it('a hand-off with words of its own: his to read; his follow-up typed on the card reads them', async () => {
+  it('a hand-off with words of its own: his to read; his follow-up typed in their box reads them', async () => {
     await say('Why is the pond pump so loud?')
     const rows = await cliTakes()
     pump = filedUnder(rows[0]!)
@@ -125,19 +146,43 @@ describe('holding words he can read get their own Acknowledge', () => {
     const t = await listed(pump)
     expect(t).toMatchObject({ shown: true, counted: true, group: 'read' })
     expect(boxes(t)).toEqual([{ kind: 'holding', messages: [t.messages[0]!.id], ack: t.messages[0]!.id }])
-    // His follow-up, typed on the card, answered by a bare working line.
-    await say('Can it run at night until then?', pump)
+    // His follow-up, typed in their box, answered by a bare working line.
+    const q = t.messages[0]!
+    await sayInBox('Can it run at night until then?', pump, q.id, q.answer!.at)
     const more = await cliTakes()
     const asked2 = questionAfter(await turnEnds(more, `${BARE}\n\n<walnut-card thread="${pump}" state="working"/>`))
     await vi.waitFor(async () => { expect((await listed(pump)).messages).toHaveLength(2) }, { timeout: 20_000, interval: 300 })
     await vi.waitFor(async () => { expect((await listed(pump)).messages[1]!.answer).toMatchObject({ interim: true }) }, { timeout: 20_000, interval: 300 })
     await asked2
     const after = await listed(pump)
+    expect(after.messages[0]!.readAt).toBe(q.answer!.at)
     expect(exchangesOf(after)[0]!.known).toBe(true)
-    expect(after).toMatchObject({ shown: false })
-    expect(['working', 'waiting']).toContain(after.group)
+    // His new question is the node's to answer (`working`); the card is with the pump task, which is
+    // not working now, so it reads Waiting (threads_working_by_task), out of his sight.
+    expect(after).toMatchObject({ shown: false, state: 'working', group: 'waiting' })
     expect(boxes(after).map((b) => b.ack)).toEqual([null, null])
   }, 90_000)
+
+  it('his Acknowledge of a hand-off\'s words: Waiting, the result still owed, not closed', async () => {
+    await say('Does the gate hinge need replacing?')
+    const rows = await cliTakes()
+    const gate = filedUnder(rows[0]!)
+    await tick()
+    await nodePatch(gate, { add_tasks: [worker] })
+    await tick()
+    const asked = questionAfter(await turnEnds(rows, `${HANDED.replace('pond pump', 'gate hinge')}\n\n<walnut-card thread="${gate}" state="working"/>`))
+    await vi.waitFor(async () => { expect((await listed(gate)).messages[0]!.answer).toMatchObject({ interim: true, handedTo: [worker] }) }, { timeout: 20_000, interval: 300 })
+    await asked
+    const t = await listed(gate)
+    expect(t).toMatchObject({ shown: true, group: 'read' })
+    const q = t.messages[0]!
+    await ack(gate, [{ id: q.id, at: q.answer!.at }])
+    const after = await listed(gate)
+    expect(userStateOf(await getTask(worker))).toBe('waiting')
+    expect(after.closed).toBeFalsy()
+    expect(after.messages[0]!.readAt).toBe(q.answer!.at)
+    expect(after).toMatchObject({ state: 'pending', shown: false, counted: false, group: 'waiting' })
+  }, 60_000)
 
   it('two messages one holding part answers: one box, one Acknowledge reads both', async () => {
     await say('What goes in the herb bed?')
@@ -185,12 +230,21 @@ describe('holding words he can read get their own Acknowledge', () => {
     await vi.waitFor(async () => { expect((await listed(hose)).messages[0]!.answer).toMatchObject({ interim: true, handedTo: [worker] }) }, { timeout: 20_000, interval: 300 })
     await asked
     expect(await listed(hose)).toMatchObject({ shown: true, group: 'read' })
+    const first = holdingAckSince()!
     await setTag(true, { ...ON, threads_holding_ack: false })
     await vi.waitFor(() => { expect(holdingAckNow()).toBe(false) }, { timeout: 5000 })
+    // Off takes the moment away.
+    await vi.waitFor(async () => { expect(await recorded()).toBeUndefined() }, { timeout: 5000 })
     const off = await listed(hose)
-    expect(off).toMatchObject({ shown: false, counted: false })
-    expect(['working', 'waiting']).toContain(off.group)
+    // Working by the node's word, with a task that is not working now: Waiting (threads_working_by_task), as before.
+    expect(off).toMatchObject({ shown: false, counted: false, state: 'working', group: 'waiting' })
     await setTag(true, ON)
     await vi.waitFor(() => { expect(holdingAckNow()).toBe(true) }, { timeout: 5000 })
+    // On again: a later moment, so the words filed while it was off (before it) read as read.
+    await vi.waitFor(async () => { expect(await recorded()).toBe(holdingAckSince()) }, { timeout: 5000 })
+    expect(Date.parse(holdingAckSince()!)).toBeGreaterThan(Date.parse(first))
+    const again = await listed(hose)
+    expect(exchangesOf(again)[0]!.known).toBe(true)
+    expect(again).toMatchObject({ shown: false, counted: false })
   }, 60_000)
 })

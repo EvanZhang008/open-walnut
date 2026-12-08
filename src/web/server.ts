@@ -2856,6 +2856,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   if (role() === 'leader') void import('../core/offline-merge/asked-starts.js').then((m) => m.startAskedStarts())
     .catch((err) => log.web.warn('asked starts: not started', { error: String(err) }))
 
+  // ── Holding words' own Acknowledge (src/core/org/holding-ack-switch.ts): read before any route asks it.
+  {
+    const { readHoldingAckAtBoot } = await import('../core/org/holding-ack-switch.js')
+    const { getConfig } = await import('../core/config-manager.js')
+    await readHoldingAckAtBoot(getConfig).catch((err: unknown) => log.web.warn('holding-ack switch: not read at boot', { error: String(err) }))
+  }
+
   // ── The one status the user sees per task (src/core/user-status-sync.ts).
   if (bootPolicy('user-status')) {
     const { startUserStatusSync } = await import('../core/user-status-sync.js')

@@ -85,6 +85,7 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   // Switches by id: an absent one means its default, so nothing removes one by
   // leaving it out, and a write of one switch keeps the others.
   experimental: 'merge',
+  experimental_on: 'merge',
 
   // Sections of fixed fields.
   user: 'merge',

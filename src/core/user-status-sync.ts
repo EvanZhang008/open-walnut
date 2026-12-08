@@ -1716,6 +1716,30 @@ let briefOffSeen: boolean | undefined;
 let oneIdSeen: boolean | undefined;
 let askThreadsSeen: boolean | undefined;
 
+/**
+ * threads_holding_ack as this config read says (org/holding-ack-switch.ts), after the reply-is-card
+ * switches it needs are set: the moment it came on is kept, recorded when it is in force with none, and
+ * taken off when it is not (never from a fallback config, which is no reading, nor on a replica). A move of what is in
+ * force, or of the moment, changes what every card counts.
+ */
+async function syncHoldingAck(m: typeof import('./org/holding-ack-switch.js'), config: { experimental_on?: Record<string, string> }, flags: Parameters<typeof experimentalEnabled>[0], was: string | undefined, fallback: boolean): Promise<void> {
+  const on = experimentalEnabled(flags, m.HOLDING_ACK_ID);
+  const boxed = experimentalEnabled(flags, 'threads_card_boxes');
+  m.setHoldingAck(on, boxed);
+  const moment = m.holdingAckMoment(m.holdingAckNow(), config.experimental_on?.[m.HOLDING_ACK_ID], new Date().toISOString());
+  m.setHoldingAck(on, boxed, moment.since);
+  // A replica's copy brings the leader's moment (replication/config-allowlist.ts): only the leader records it.
+  if (moment.write !== undefined && !fallback && !(await import('./server-role.js')).isFollower()) {
+    const { updateConfig } = await import('./config-manager.js');
+    const { emitConfigChanged } = await import('./config-broadcast.js');
+    const experimental_on = { [m.HOLDING_ACK_ID]: moment.write } as Record<string, string>;
+    await updateConfig({ experimental_on });
+    // The page reads the moment with the switch (useExperimental.ts): it follows the server's word.
+    emitConfigChanged({ experimental_on }, ['web-ui'], { source: 'holding-ack' });
+  }
+  if (was !== m.holdingAckSince()) threadsChanged();
+}
+
 async function experimentSwitched(): Promise<boolean> {
   const { getConfig, isFallbackConfig } = await import('./config-manager.js');
   const config = await getConfig();
@@ -1761,15 +1785,14 @@ async function experimentSwitched(): Promise<boolean> {
   // Walnut keeps the Threads (org/threads-kept.ts): read by the prompt, the hints and the status question.
   const { setThreadsKept } = await import('./org/threads-kept.js');
   setThreadsKept(experimentalEnabled(flags, 'threads_kept_by_walnut'));
+  // Holding words he can read (org/holding-ack-switch.ts) are in force with the reply as the card, whose
+  // switches are set below: what was in force is read before any of them moves.
+  const holdingAck = await import('./org/holding-ack-switch.js');
+  const holdWas = holdingAck.holdingAckSince();
   // A reply is its thread's reply (org/reply-card-switch.ts): read by the prompt, the hint and the status question.
   (await import('./org/reply-card-switch.js')).setReplyTag(experimentalEnabled(flags, 'threads_reply_tag'));
   // The reply is the card (org/reply-is-card-switch.ts): read by the prompt, the card line reader and the status question.
   (await import('./org/reply-is-card-switch.js')).setReplyIsCard(experimentalEnabled(flags, 'threads_reply_is_card'));
-  // Holding words he can read get their own Acknowledge (org/holding-ack-switch.ts): a move changes what every card counts.
-  const holdingAck = await import('./org/holding-ack-switch.js');
-  const holdWas = holdingAck.holdingAckNow();
-  holdingAck.setHoldingAck(experimentalEnabled(flags, 'threads_holding_ack'), experimentalEnabled(flags, 'threads_card_boxes'));
-  if (holdWas !== holdingAck.holdingAckNow()) threadsChanged();
   // Each thread's words open with a line naming it, so its card shows them as written (org/card-stream-switch.ts): read by the prompt.
   (await import('./org/card-stream-switch.js')).setCardStream(experimentalEnabled(flags, 'threads_card_stream'));
   // Each question is its own thread (org/thread-question.ts): read by the filing, every merge, the prompt and the status question.
@@ -1779,6 +1802,9 @@ async function experimentSwitched(): Promise<boolean> {
   oneMatter.setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
   oneMatter.setCardCheck(experimentalEnabled(flags, 'threads_card_check'));
   oneMatter.setMergeLossless(experimentalEnabled(flags, 'threads_merge_lossless'));
+  // Holding words he can read get their own Acknowledge, from the moment the switch came on for this
+  // install (recorded beside it in config.yaml, experimental_on): a move changes what every card counts.
+  await syncHoldingAck(holdingAck, config, flags, holdWas, isFallbackConfig(config));
   // A join that waited on his decision (org/thread-join-due.ts): read by every threads write and the refusal's words.
   oneMatter.setJoinLater(experimentalEnabled(flags, 'threads_join_later'));
   // A new decision on an answered card's matter shows as one card (org/thread-decision-fold.ts): read by

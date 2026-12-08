@@ -42,6 +42,8 @@ const ENGINE_PROVIDER_SPEC: AllowSpec = { base_url: true, name: true, wire_api: 
 const ALLOW: Record<string, AllowSpec> = {
   version: true,
   experimental: { '*': true },
+  // When an experiment came on for this install (holding-ack-switch.ts): a replica reads old words as the leader does.
+  experimental_on: { '*': true },
   user: { name: true },
   // The org's name and the user's role on the chart: a replica's Org page shows the same names.
   org: { name: true, founder_title: true },

@@ -23,7 +23,7 @@
  *    on, so older answers never count), not a hand-off row, and not bare holding words.
  *  - bareHold: words above a working or waiting line that only say someone is on it (measured).
  *  - readableWords: words he can read, a result or (threads_holding_ack) holding words that are not
- *    bare; holdPassed: such holding words he already went past (read, with no Acknowledge).
+ *    bare; heldBeforeSwitch: such holding words filed before the switch came on (read).
  *  - personsReply: a reply he wrote himself, not one an agent sent in his place (ThreadDelivery.by).
  *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
  */
@@ -220,17 +220,35 @@ export function bareHold(text: string | undefined): boolean {
 /** An answer as answerForHim reads it. `handedTo`: the row of a turn that handed his request on (ThreadAnswer.handedTo, thread-handed-on.ts). */
 interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handedTo?: readonly string[] }
 
-let holdingAckIn: () => boolean = () => false;
+let holdingAckIn: () => string | undefined = () => undefined;
 /**
  * Where threads_holding_ack is read (in force only with threads_card_boxes and the reply as the
- * card): the server's switch sync (holding-ack-switch.ts) and the web's experiment flags
- * (web/src/components/org/holding-ack-switch.ts) each hand theirs in, as reads-nothing.ts does.
+ * card): the moment it was turned on for this install, or undefined while it is not in force. The
+ * server's switch sync (holding-ack-switch.ts, the moment recorded in config.yaml `experimental_on`)
+ * and the web (web/src/components/org/holding-ack-switch.ts, the server's own recorded moment, so the
+ * page follows the server's word) each hand theirs in, as reads-nothing.ts does.
  */
-export function setHoldingAckRead(fn: () => boolean): void {
+export function setHoldingAckRead(fn: () => string | undefined): void {
   holdingAckIn = fn;
 }
 /** threads_holding_ack is in force, as the side reading it handed in. */
-export const holdingAckRead = (): boolean => holdingAckIn();
+export const holdingAckRead = (): boolean => holdingAckIn() !== undefined;
+
+/**
+ * Holding words filed before threads_holding_ack was turned on for this install (holdingAckRead's
+ * moment) were never his to acknowledge (the card marked them seen by itself): they count as read,
+ * by that one fact, so turning the switch on brings no pile of old cards back. Every later one is
+ * read by exactly the rules that read an answer (thread-view.ts exchangesOf). Compared as instants:
+ * the later of the words' transcript and filing times (as readAt reads them); a time that does not
+ * parse is old. Pure but for the switch.
+ */
+export function heldBeforeSwitch(a: { at: string; filedAt?: string }): boolean {
+  const since = Date.parse(holdingAckIn() ?? '');
+  if (!Number.isFinite(since)) return true;
+  const filed = a.filedAt ? Date.parse(a.filedAt) : NaN;
+  const at = Math.max(Date.parse(a.at), Number.isFinite(filed) ? filed : -Infinity);
+  return !(at >= since);
+}
 
 /**
  * Words he can read (threads_holding_ack in force; 2026-12-07, the user, paraphrased: a question
@@ -256,39 +274,6 @@ export function answerForHim(a: AnswerWords | undefined): boolean {
   if (!a || a.part !== true) return false;
   if (holdingAckRead()) return readableWords(a);
   return a.handedTo === undefined && (a.interim !== true || !bareHold(a.text));
-}
-
-/**
- * Holding words filed before this instant were never his to acknowledge (threads_holding_ack came
- * after them, and the card marked them seen by itself): they count as read, so turning the switch on
- * brings no pile of old cards back (holdPassed).
- */
-export const HOLDING_ACK_FROM = '2026-12-08T00:00:00Z';
-
-/** A thread as holdPassed reads it. */
-interface PassedThread {
-  ackedAt?: string; closed?: { at?: string } | unknown; known?: { at?: string; by?: string };
-  entriesRead?: { opener?: string; description?: string };
-  messages: ReadonlyArray<{ at: string; via?: string; readAt?: string; delivery?: { by?: string }; answer?: { at: string } }>;
-}
-
-/**
- * Holding words `a` he already went past (threads_holding_ack in force): any of
- *  - filed before HOLDING_ACK_FROM;
- *  - he wrote in the thread after them (a message of his own, not a letter's);
- *  - he acknowledged or closed anything on the thread after them (a read mark, his Acknowledge of
- *    the card, his own known mark, a node entry he read that was written after them, a close);
- *  - he read a later answer of the node there (its read mark is after them too).
- * Read as known by the thread view (thread-view.ts exchangesOf), so every reader agrees. Pure.
- */
-export function holdPassed(t: PassedThread, a: { at: string; filedAt?: string }): boolean {
-  const at = a.filedAt && a.filedAt > a.at ? a.filedAt : a.at;
-  if (at < HOLDING_ACK_FROM) return true;
-  if (t.messages.some((m) => m.at > at && m.via !== 'letter' && personsReply(m))) return true;
-  if (t.messages.some((m) => !!m.readAt && m.readAt > at)) return true;
-  const closedAt = (t.closed as { at?: string } | undefined)?.at;
-  const marks = [t.ackedAt, closedAt, t.known?.by === 'human' ? t.known.at : undefined, t.entriesRead?.opener, t.entriesRead?.description];
-  return marks.some((x) => !!x && x > at);
 }
 
 /**

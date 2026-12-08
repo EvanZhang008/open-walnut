@@ -39,6 +39,7 @@ export function fullConfigFixture(): Record<string, unknown> {
   return {
     version: 1,
     experimental: { leader_status_follows_workers: false },
+    experimental_on: { threads_holding_ack: '2026-01-05T08:00:00.000Z' },
     user: { name: 'Marina' },
     org: { name: 'Marina Labs', founder_title: 'Chair' },
     defaults: { priority: 'backlog', platform: 'local', project: 'Acme', engine: 'claude' },
