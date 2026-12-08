@@ -78,11 +78,12 @@ describe('binary-old-kernel.sh qemu install', () => {
     expect(second).toMatch(/Dir::Etc::SourceList=\S+walnut-apt\.\w+\/sources2\.list/)
     expect(second).toMatch(/Dir::Etc::SourceParts=\S+walnut-apt\.\w+\/parts/)
     expect(second).toMatch(/Dir::State::Lists=\S+walnut-apt\.\w+\/lists2/)
+    expect(second).toContain('-o Acquire::Languages=none')
     expect(r.calls.every((c) => !c.includes('/etc/apt'))).toBe(true)
     expect(r.sources).toEqual(expect.arrayContaining([
-      'deb http://archive.ubuntu.com/ubuntu noble main universe',
-      'deb http://archive.ubuntu.com/ubuntu noble-updates main universe',
-      'deb http://archive.ubuntu.com/ubuntu noble-security main universe',
+      'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble main universe',
+      'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble-updates main universe',
+      'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble-security main universe',
     ]))
     // the failed first try printed the end of apt's own output
     expect(r.out).toContain('E: fake apt: default did not answer')
@@ -96,7 +97,7 @@ describe('binary-old-kernel.sh qemu install', () => {
     expect(r.status).toBe(1)
     expect(installs(r)).toHaveLength(3)
     expect(installs(r)[2]).toMatch(/sources3\.list/)
-    expect(r.sources).toContain('deb http://mirrors.edge.kernel.org/ubuntu noble main universe')
+    expect(r.sources).toContain('deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://mirrors.edge.kernel.org/ubuntu noble main universe')
     expect(r.out).toContain('E: fake apt: http://archive.ubuntu.com/ubuntu did not answer')
     expect(r.out).toContain('E: fake apt: http://mirrors.edge.kernel.org/ubuntu did not answer')
     expect(r.out).toContain('installing qemu failed 3 times')

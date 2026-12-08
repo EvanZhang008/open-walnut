@@ -52,6 +52,8 @@ if ! need qemu-system-x86_64 || ! need cloud-localds; then
       codename="$(. "$os_release" && [ "${ID:-}" = ubuntu ] && echo "${VERSION_CODENAME:-}")" || codename=
     fi
     apt_tmp="$(mktemp -d "${TMPDIR:-/tmp}/walnut-apt.XXXXXX")"
+    # Its lists are root's; the work dir's own trap below replaces this one once the loop is over.
+    trap 'sudo -n rm -rf "$apt_tmp"' EXIT
     tries=0
     while :; do
       tries=$((tries + 1))
@@ -60,9 +62,13 @@ if ! need qemu-system-x86_64 || ! need cloud-localds; then
       case "$tries" in 2) mirror=http://archive.ubuntu.com/ubuntu ;; 3) mirror=http://mirrors.edge.kernel.org/ubuntu ;; esac
       if [ -n "$mirror" ] && [ -n "$codename" ]; then
         mkdir -p "$apt_tmp/parts" "$apt_tmp/lists$tries/partial"
-        printf 'deb %s %s main universe\ndeb %s %s-updates main universe\ndeb %s %s-security main universe\n' \
-          "$mirror" "$codename" "$mirror" "$codename" "$mirror" "$codename" > "$apt_tmp/sources$tries.list"
-        apt_src="-o Dir::Etc::SourceList=$apt_tmp/sources$tries.list -o Dir::Etc::SourceParts=$apt_tmp/parts -o Dir::State::Lists=$apt_tmp/lists$tries"
+        key=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+        for suite in "$codename" "$codename-updates" "$codename-security"; do
+          echo "deb [signed-by=$key] $mirror $suite main universe"
+        done > "$apt_tmp/sources$tries.list"
+        # Fresh lists: only the package indexes, none of the translations, AppStream or
+        # command-not-found ones the runner's setup may also fetch, so the refresh fits its 90 s.
+        apt_src="-o Dir::Etc::SourceList=$apt_tmp/sources$tries.list -o Dir::Etc::SourceParts=$apt_tmp/parts -o Dir::State::Lists=$apt_tmp/lists$tries -o Acquire::Languages=none -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false"
         echo "binary-old-kernel: try $tries reads $mirror"
       fi
       # shellcheck disable=SC2086
@@ -70,7 +76,7 @@ if ! need qemu-system-x86_64 || ! need cloud-localds; then
         || echo "::warning::binary-old-kernel: dpkg --configure -a failed or ran past 1 minute (try $tries of 3)"
       # shellcheck disable=SC2086,SC2024
       sudo -n sh -c "$(command -v timeout >/dev/null 2>&1 && echo 'timeout 90') apt-get $apt_opts $apt_src update -qq" >"$apt_tmp/update.log" 2>&1 \
-        || { echo "::warning::binary-old-kernel: apt-get update failed or ran past 90 s (try $tries of 3); installing from the lists it has"; tail -n 15 "$apt_tmp/update.log"; }
+        || { echo "::warning::binary-old-kernel: apt-get update failed or ran past 90 s (try $tries of 3); installing from whatever lists it has"; tail -n 15 "$apt_tmp/update.log"; }
       # shellcheck disable=SC2086,SC2024
       sudo -n sh -c "$(command -v timeout >/dev/null 2>&1 && echo 'timeout 300') apt-get $apt_opts $apt_src install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils openssh-client" >"$apt_tmp/install.log" 2>&1 \
         && break

@@ -42,7 +42,10 @@ describe('binary matrix network steps', () => {
 
   it('a failed qemu install refreshes the lists and tries again, a bounded number of times', () => {
     const src = fs.readFileSync(path.join(ROOT, 'scripts/binary-old-kernel.sh'), 'utf8')
-    const loop = src.slice(src.indexOf('while :; do'), src.indexOf('done', src.indexOf('while :; do')))
+    // The loop's own closing line, at its indent: a `for ...; do ... done` inside it ends earlier.
+    const start = src.indexOf('    while :; do')
+    expect(start).toBeGreaterThan(0)
+    const loop = src.slice(start, src.indexOf('\n    done\n', start))
     expect(loop).toMatch(/apt-get \$apt_opts \$apt_src update/)
     expect(loop).toMatch(/apt-get \$apt_opts \$apt_src install [^\n]*--no-install-recommends/)
     const refresh = loop.indexOf('$apt_src update')

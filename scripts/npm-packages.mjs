@@ -334,7 +334,7 @@ export function publishPackages({ dir, tag, provenance = false, dryRun = false, 
       if (npmNeedsAuth(output) && !exists(name, extra)) {
         throw new Error(`npm publish ${name}@${version} needs a login: ${name} has never been published, and npm trusted publishing only works for a package that exists and names this workflow. Its owner sets it up once (docs/reference/releasing.md, "npm packages": create the npm organization, publish the package by hand with 2FA, set its trusted publisher), then re-runs this job. The launcher was not published, so no install changes.`)
       }
-      const why = npmNeedsAuth(output) ? `\nnpm's lines on its trusted-publishing token:\n${oidcLines(output) || '(none printed)'}` : ''
+      const why = npmNeedsAuth(output) ? `\nnpm's lines on its trusted-publishing token:\n${oidcLines(output) || '(none printed: npm found no GitHub token to exchange; does the job have permissions: id-token: write?)'}` : ''
       throw new Error(`npm publish ${name}@${version} exited ${r.status}:\n${output.slice(-2000)}${why}`)
     }
     log(`${dryRun ? 'would publish' : 'published'} ${name}@${version} (${tag})`)
