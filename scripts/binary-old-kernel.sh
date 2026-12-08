@@ -40,22 +40,46 @@ if ! need qemu-system-x86_64 || ! need cloud-localds; then
     # (2026-11-18, Binary matrix run 44270499339: try 1 ran out at 300 s, tries 2 and 3 failed in a
     # second each), so each try first finishes what an earlier one left half done. Worst case about
     # 24 minutes, inside the job's 40.
+    # On Ubuntu the second and third tries read another mirror, from a source list and lists of their
+    # own (the machine's apt setup is left as it is): 2026-12-08, Release run 48101127926 attempt 2,
+    # every refresh ran past 90 s and every install past 300 s on the runner's own mirror, while the
+    # same runner fetched its artifacts from GitHub. Each failed try prints the end of apt's output.
+    # WALNUT_OS_RELEASE: tests point it at a fake one.
+    os_release="${WALNUT_OS_RELEASE:-/etc/os-release}"
+    codename=
+    if [ -r "$os_release" ] && [ "$(dpkg --print-architecture 2>/dev/null)" = amd64 ]; then
+      # shellcheck disable=SC1090
+      codename="$(. "$os_release" && [ "${ID:-}" = ubuntu ] && echo "${VERSION_CODENAME:-}")" || codename=
+    fi
+    apt_tmp="$(mktemp -d "${TMPDIR:-/tmp}/walnut-apt.XXXXXX")"
     tries=0
     while :; do
       tries=$((tries + 1))
+      apt_src=
+      mirror=
+      case "$tries" in 2) mirror=http://archive.ubuntu.com/ubuntu ;; 3) mirror=http://mirrors.edge.kernel.org/ubuntu ;; esac
+      if [ -n "$mirror" ] && [ -n "$codename" ]; then
+        mkdir -p "$apt_tmp/parts" "$apt_tmp/lists$tries/partial"
+        printf 'deb %s %s main universe\ndeb %s %s-updates main universe\ndeb %s %s-security main universe\n' \
+          "$mirror" "$codename" "$mirror" "$codename" "$mirror" "$codename" > "$apt_tmp/sources$tries.list"
+        apt_src="-o Dir::Etc::SourceList=$apt_tmp/sources$tries.list -o Dir::Etc::SourceParts=$apt_tmp/parts -o Dir::State::Lists=$apt_tmp/lists$tries"
+        echo "binary-old-kernel: try $tries reads $mirror"
+      fi
       # shellcheck disable=SC2086
       sudo -n sh -c "$(command -v timeout >/dev/null 2>&1 && echo 'timeout 60') dpkg --configure -a" \
         || echo "::warning::binary-old-kernel: dpkg --configure -a failed or ran past 1 minute (try $tries of 3)"
-      # shellcheck disable=SC2086
-      sudo -n sh -c "$(command -v timeout >/dev/null 2>&1 && echo 'timeout 90') apt-get $apt_opts update -qq" \
-        || echo "::warning::binary-old-kernel: apt-get update failed or ran past 90 s (try $tries of 3); installing from the lists the runner has"
-      # shellcheck disable=SC2086
-      sudo -n sh -c "$(command -v timeout >/dev/null 2>&1 && echo 'timeout 300') apt-get $apt_opts install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils openssh-client >/dev/null" \
+      # shellcheck disable=SC2086,SC2024
+      sudo -n sh -c "$(command -v timeout >/dev/null 2>&1 && echo 'timeout 90') apt-get $apt_opts $apt_src update -qq" >"$apt_tmp/update.log" 2>&1 \
+        || { echo "::warning::binary-old-kernel: apt-get update failed or ran past 90 s (try $tries of 3); installing from the lists it has"; tail -n 15 "$apt_tmp/update.log"; }
+      # shellcheck disable=SC2086,SC2024
+      sudo -n sh -c "$(command -v timeout >/dev/null 2>&1 && echo 'timeout 300') apt-get $apt_opts $apt_src install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils openssh-client" >"$apt_tmp/install.log" 2>&1 \
         && break
-      [ "$tries" -lt 3 ] || { echo "binary-old-kernel: installing qemu failed 3 times, each within 5 minutes (is the runner's network up?)" >&2; exit 1; }
+      tail -n 15 "$apt_tmp/install.log"
+      [ "$tries" -lt 3 ] || { sudo -n rm -rf "$apt_tmp"; echo "binary-old-kernel: installing qemu failed 3 times, each within 5 minutes (is the runner's network up?)" >&2; exit 1; }
       echo "::warning::binary-old-kernel: installing qemu failed (try $tries of 3); refreshing the lists and trying again in 30 s"
       sleep 30
     done
+    sudo -n rm -rf "$apt_tmp"
   else
     echo "binary-old-kernel: needs qemu-system-x86_64 and cloud-localds" >&2
     exit 2

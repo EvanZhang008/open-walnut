@@ -43,13 +43,15 @@ describe('binary matrix network steps', () => {
   it('a failed qemu install refreshes the lists and tries again, a bounded number of times', () => {
     const src = fs.readFileSync(path.join(ROOT, 'scripts/binary-old-kernel.sh'), 'utf8')
     const loop = src.slice(src.indexOf('while :; do'), src.indexOf('done', src.indexOf('while :; do')))
-    expect(loop).toMatch(/apt-get \$apt_opts update/)
-    expect(loop).toMatch(/apt-get \$apt_opts install [^\n]*--no-install-recommends/)
-    expect(loop.indexOf('update')).toBeLessThan(loop.indexOf('install -y'))
+    expect(loop).toMatch(/apt-get \$apt_opts \$apt_src update/)
+    expect(loop).toMatch(/apt-get \$apt_opts \$apt_src install [^\n]*--no-install-recommends/)
+    const refresh = loop.indexOf('$apt_src update')
+    expect(refresh).toBeGreaterThan(0)
+    expect(refresh).toBeLessThan(loop.indexOf('install -y'))
     // A try the timeout ended can leave dpkg interrupted, and every later apt-get refuses until
     // it is finished (run 44270499339): each try starts by finishing it.
     expect(loop).toMatch(/echo 'timeout \d+'\) dpkg --configure -a/)
-    expect(loop.indexOf('dpkg --configure -a')).toBeLessThan(loop.indexOf('update'))
+    expect(loop.indexOf('dpkg --configure -a')).toBeLessThan(refresh)
     expect(loop).toMatch(/\[ "\$tries" -lt (\d) \] \|\| \{[^}]*exit 1; \}/)
     expect(loop).toMatch(/sleep \d+/)
     // the whole loop stays well inside the job's limit
