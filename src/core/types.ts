@@ -4418,7 +4418,7 @@ export interface SessionRecord {
   /** Walnut moved this session to another folder: out of one that was gone (sessions/folder-gone.ts),
    *  or, `why: 'own-folder'`, a VP's or lead's out of a repository into its own task directory
    *  (sessions/org-own-folder.ts). `told` once a message into the session has carried the notice. */
-  folderMoved?: { from: string; to: string; at: string; by: string; told?: boolean; why?: 'gone' | 'own-folder' | 'leader-switch'; fromMachine?: string; toMachine?: string };
+  folderMoved?: { from: string; to: string; at: string; by: string; told?: boolean; why?: 'gone' | 'own-folder' | 'leader-switch' | 'task-dir'; fromMachine?: string; toMachine?: string };
   /** A leader switch's plan for this session, whose folder is in the leader's data home
    *  (core/leader/switch/home-sessions.ts): written by the old leader at its switch stop, carried by the final batch. */
   leaderSwitch?: LeaderSwitchSessionStamp;

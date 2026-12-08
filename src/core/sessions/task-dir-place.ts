@@ -119,13 +119,55 @@ function isMemoryProjectFolder(cwd: string, projectsMemoryDir: string): boolean 
  * it. Any other gone folder stays gone (folder-gone.ts). True when it was remade.
  */
 export async function restoreOwnTaskDir(taskId: string, cwd: string, host: string | null | undefined): Promise<boolean> {
-  if (!taskId || !cwd) return false
-  const own = await taskDirForHost(taskId, host).catch(() => null)
-  if (!own || cwd.replace(/\/+$/, '') !== own) return false
+  return (await remakeOwnTaskDir(taskId, cwd, host)) === 'made'
+}
+
+/**
+ * restoreOwnTaskDir with the reason: 'made' (it was gone and is made again), 'skip' (not the task's own
+ * directory, or there already), 'later' (the host refused it for now: a full disk, a host that does not
+ * answer; the delivery clock tries again) or 'never' (the host cannot make one: unknown, or a daemon too
+ * old for task directories).
+ */
+export async function remakeOwnTaskDir(taskId: string, cwd: string, host: string | null | undefined): Promise<'made' | 'skip' | 'later' | 'never'> {
+  if (!taskId || !cwd) return 'skip'
+  if (await ownTaskDirPlace(taskId, cwd, host) !== 'self') return 'skip'
   if (isLocal(host)) {
     const fs = await import('node:fs')
-    if (fs.existsSync(own)) return false
+    if (fs.existsSync(cwd)) return 'skip'
   }
-  const made = await ensureTaskDirOnHost(taskId, host).catch(() => null)
-  return !!made && !('error' in made)
+  let thrown: unknown
+  const made = await ensureTaskDirOnHost(taskId, host).catch((err: unknown) => {
+    thrown = err
+    return { error: err instanceof Error ? err.message : String(err), status: 500 }
+  })
+  if (!('error' in made)) return 'made'
+  // Said, never swallowed: on 2026-12-07 a full disk on a dev host refused it, and the message
+  // read only "Working directory no longer exists" (the clock tries again, folder-wait.ts).
+  const { log } = await import('../../logging/index.js')
+  const { hostReadFailureLevel } = await import('../hosts/remote-read-bound.js')
+  // A host that is away is info (its link says so already); a host that refused it is a warning.
+  log.session[hostReadFailureLevel(thrown)]('task directory: could not make it again', { taskId, host: host ?? '__local__', cwd, error: made.error, status: made.status })
+  return made.status === 404 || made.status === 409 ? 'never' : 'later'
+}
+
+/**
+ * Where `cwd` sits in task `taskId`'s own directory on `host`: 'self' (the directory itself),
+ * 'inside' (a folder in it, such as a clone the session made there) or null (elsewhere, or the
+ * host has not told its root). Both kinds Walnut brings back by itself when the directory is gone
+ * (folder-gone.ts): the directory is made again, and a session whose folder was inside it goes on in
+ * the directory. Compared segment by segment: `<id>-old` is not inside `<id>`.
+ */
+export async function ownTaskDirPlace(taskId: string | null | undefined, cwd: string | null | undefined, host: string | null | undefined): Promise<'self' | 'inside' | null> {
+  if (!taskId || !cwd) return null
+  const own = await taskDirForHost(taskId, host).catch(() => null)
+  return own ? taskDirPlaceOf(own, cwd) : null
+}
+
+/** The pure half of ownTaskDirPlace. */
+export function taskDirPlaceOf(own: string, cwd: string): 'self' | 'inside' | null {
+  const o = path.posix.normalize(own).replace(/\/+$/, '')
+  const c = path.posix.normalize(cwd).replace(/\/+$/, '')
+  if (!o || !c.startsWith('/')) return null
+  if (c === o) return 'self'
+  return c.startsWith(`${o}/`) ? 'inside' : null
 }

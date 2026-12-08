@@ -152,11 +152,21 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
       return null
     }
     if (state !== 'gone') return null
+    let back: BringBack = 'no'
     // A folder in the task's own workspace, which a cleanup removed: it is made again and what
     // waited goes out then, so nothing is offered (workspaces/remake.ts).
     if (record.taskId && opts.remake !== false) {
       const { kickRemake } = await import('../workspaces/remake.js')
       if (await kickRemake(record.taskId, sessionId, cwd, host).catch(() => false)) return null
+      // Its task's own directory, or a folder in it (a sweep removed the directory): brought back
+      // here, and what waited goes out, so nothing is offered. A directory the host would not make
+      // (a full disk) is recorded below, and the delivery clock tries again (folder-wait.ts).
+      back = await bringBackOwnTaskDir(sessionId, record.taskId, cwd, host)
+      if (back === 'continued') return null
+      if (back === 'restored') {
+        await folderIsBack(sessionId, record.taskId)
+        return null
+      }
     }
     const history: CwdGone['history'] = historyInFolder(record)
       ? (await findTranscript({ ...record, cwd })).state
@@ -170,6 +180,12 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
     const written = await updateSessionRecordConditionally(sessionId, { cwdGone }, (current) => current.cwd === record.cwd, { preserveLastActiveAt: true })
     if (!written) return null
     log.session.info('folder gone: recorded', { sessionId, taskId: record.taskId, cwd, history, newCwd })
+    // Its task's directory cannot come back by itself (the host cannot make one, or the history is
+    // gone too): what waited on it goes by itself no more, and each asker hears it once.
+    if (back === 'failed') {
+      const { endFolderWaits, FOLDER_WAIT_ENDED } = await import('./folder-wait.js')
+      await endFolderWaits(sessionId, FOLDER_WAIT_ENDED.notMade).catch(() => 0)
+    }
     if (record.taskId) {
       const { getTask, updateTask } = await import('../task-manager.js')
       const task = await getTask(record.taskId).catch(() => null)
@@ -184,6 +200,72 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
   }
 }
 
+/** What bringBackOwnTaskDir did (below). */
+export type BringBack = 'restored' | 'continued' | 'no' | 'failed'
+
+/** Sessions whose task directory cannot come back by itself, by folder: asked by walnutBringsBack. */
+const cannotBring = new Set<string>()
+const bringKey = (sessionId: string, cwd: string) => `${sessionId}\0${cwd}`
+
+/** Walnut found it cannot bring this session's folder back by itself (bringBackOwnTaskDir 'failed'). */
+export function cannotBringBack(sessionId: string, cwd: string): boolean {
+  return cannotBring.has(bringKey(sessionId, cwd))
+}
+
+/**
+ * `cwd` is gone and is task `taskId`'s own directory or a folder in it: the sweep removes a
+ * completed task's directory after 7 days (task-dir-sweep.ts), and the prune its clean clones; a
+ * reopened task must still take messages (2026-12-07: a reopened task on a dev host refused one, its
+ * directory gone). 'restored': it was the session's folder and is made again (the CLI keeps the
+ * conversation under the path, so the same path resumes it). 'continued': the session ran in a folder
+ * inside it, which is not made again (a clone it made there): the session goes on in the directory,
+ * as the button does, and what waited went out. 'no': elsewhere, not this server's to move (a
+ * follower's record is a copy), or not now (a full disk: the delivery clock tries again). 'failed': it
+ * cannot come back by itself (the host cannot make the directory, or the conversation's history is
+ * gone too): the caller records the folder for the person's button.
+ */
+export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd: string, host: string | null | undefined): Promise<BringBack> {
+  const failed = (why: string): BringBack => {
+    cannotBring.add(bringKey(sessionId, cwd))
+    log.session.warn('folder gone: its task directory cannot be brought back by itself', { sessionId, taskId, cwd, host: host ?? '__local__', why })
+    return 'failed'
+  }
+  try {
+    const { ownTaskDirPlace, remakeOwnTaskDir } = await import('./task-dir-place.js')
+    const place = await ownTaskDirPlace(taskId, cwd, host)
+    if (place === 'self') {
+      const made = await remakeOwnTaskDir(taskId, cwd, host)
+      if (made === 'never') return failed('the host cannot make task directories')
+      return await folderState(cwd, host) === 'present' ? 'restored' : 'no'
+    }
+    if (place !== 'inside' || !(await movesSessionsHere(sessionId))) return 'no'
+    const r = await continueInNewFolder(sessionId, { by: 'walnut:task-dir', why: 'task-dir' })
+    return r.status === 'continued' ? 'continued' : 'no'
+  } catch (err) {
+    const code = err instanceof SessionControlError ? err.extra?.code : undefined
+    if (code === 'history_missing') return failed('the conversation\'s history is gone too')
+    if (code === 'history_conflict') return failed(err instanceof Error ? err.message : 'the history is in two places')
+    if (code === 'task_dir' && err instanceof SessionControlError && (err.statusCode === 404 || err.statusCode === 409)) return failed(err.message)
+    log.session.warn('folder gone: its task directory was not brought back', { sessionId, taskId, cwd, host: host ?? '__local__', error: err instanceof Error ? err.message : String(err) })
+    return 'no'
+  }
+}
+
+/**
+ * This server moves `sessionId` to another folder by itself: it writes the whole row. A follower's
+ * record is a copy, and on the leader a row its host judges keeps its folder fields the host's
+ * (session-row-owner.ts): a move there would carry the history but not the folder, so it is left to
+ * the panel's button.
+ */
+export async function movesSessionsHere(sessionId: string): Promise<boolean> {
+  const { isFollower } = await import('../server-role.js')
+  if (isFollower()) return false
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const { judgedByHost } = await import('./session-row-owner.js')
+  const record = await getSessionByClaudeId(sessionId).catch(() => null)
+  return !!record && !judgedByHost(record)
+}
+
 /** The folder is there again (restored, remounted) or the session runs elsewhere now: no banner. */
 export async function clearFolderGone(sessionId: string | null | undefined): Promise<void> {
   if (!sessionId) return
@@ -196,7 +278,7 @@ export async function clearFolderGone(sessionId: string | null | undefined): Pro
 }
 
 /** The notice the session reads in its next message, once. */
-export function folderMovedNotice(moved: { from: string; to: string; fromMachine?: string; toMachine?: string }, kind: 'kept' | 'fresh' | 'own-folder' | 'leader-switch', extra?: { recorded?: string }): string {
+export function folderMovedNotice(moved: { from: string; to: string; fromMachine?: string; toMachine?: string }, kind: 'kept' | 'fresh' | 'own-folder' | 'leader-switch' | 'task-dir', extra?: { recorded?: string }): string {
   const body = kind === 'leader-switch'
     ? `Walnut's leader moved from ${moved.fromMachine ?? 'the old machine'} to ${moved.toMachine ?? 'this machine'}, and this conversation moved with it: `
       + `your working folder ${moved.from} on ${moved.fromMachine ?? 'the old machine'} is now ${moved.to} on ${moved.toMachine ?? 'this machine'}, the same place in Walnut's data folder, with this conversation's history. `
@@ -205,6 +287,9 @@ export function folderMovedNotice(moved: { from: string; to: string; fromMachine
     ? `Walnut moved this conversation from ${moved.from} to ${moved.to}, this task's own directory, which survives reboots. `
       + `A VP or lead runs in a folder of its own, so no repository's instruction files (CLAUDE.md, AGENTS.md, its memory) load into every request. `
       + `Nothing in ${moved.from} changed: read it by its absolute path when you need to, and hand work in it to a team (task_send, task_create).`
+    : kind === 'task-dir'
+    ? `Your working folder ${moved.from} was in this task's own directory ${moved.to} and is gone (Walnut removes a finished task's clean clones and build output, and a completed task's whole directory 7 days after it completes, once nothing in it is unsaved). `
+      + `This conversation now continues in ${moved.to}. Walnut did not make ${moved.from} again: clone or make what you need there again before you rely on it.`
     : kind === 'kept'
     ? `Your working folder ${moved.from} no longer exists. Walnut did not recreate it: this conversation now continues in ${moved.to}, this task's own directory, which survives reboots. `
       + `Files that were in the old folder are not here; before you rely on a path under ${moved.from}, find out where its files went (the user may have moved or deleted them).`
@@ -230,7 +315,7 @@ export type ContinueResult =
  * Refuses (SessionControlError) a folder that is still there, a host that cannot be asked,
  * and a session whose process still runs.
  */
-export function continueInNewFolder(sessionId: string, opts: { by?: string; pick?: FolderWaitPick } = {}): Promise<ContinueResult> {
+export function continueInNewFolder(sessionId: string, opts: { by?: string; pick?: FolderWaitPick; why?: 'task-dir' } = {}): Promise<ContinueResult> {
   // The banner and the message row offer the same button: a second press while the
   // first moves the files gets the first one's answer, never a half-moved second try.
   const running = continuing.get(sessionId)
@@ -241,7 +326,7 @@ export function continueInNewFolder(sessionId: string, opts: { by?: string; pick
 }
 const continuing = new Map<string, Promise<ContinueResult>>()
 
-async function continueNow(sessionId: string, opts: { by?: string; pick?: FolderWaitPick }): Promise<ContinueResult> {
+async function continueNow(sessionId: string, opts: { by?: string; pick?: FolderWaitPick; why?: 'task-dir' }): Promise<ContinueResult> {
   const by = opts.by ?? 'human'
   // A person's press sends every row that waited on the folder; Walnut's own (a remake's end) only
   // the rows that wait by the rule (folder-wait.ts), never an old one a person may have sent again,
@@ -295,6 +380,8 @@ async function continueNow(sessionId: string, opts: { by?: string; pick?: Folder
   if (historyInFolder(record)) {
     const moved = await moveConversation(record, to)
     if (moved === 'unknown') throw new SessionControlError(`Could not look for this conversation's history on ${record.host ?? 'this machine'}; try again, or move the task to another host (task_move)`, 503, { code: 'host_unreachable' })
+    // Walnut's own move never starts a new conversation by itself: that is the person's press.
+    if (moved === 'missing' && by.startsWith('walnut:')) throw new SessionControlError(`This conversation's history is not on ${record.host ?? 'this machine'}; continue it in a new folder from its panel`, 409, { code: 'history_missing' })
     if (moved === 'missing') return startFresh(record, from, to, by, pick)
   }
 
@@ -307,7 +394,7 @@ async function continueNow(sessionId: string, opts: { by?: string; pick?: Folder
   const updated = await updateSessionRecord(sessionId, {
     cwd: to,
     cwdGone: undefined,
-    folderMoved: { from, to, at, by, ...(willCarry ? { told: true } : {}) },
+    folderMoved: { from, to, at, by, ...(opts.why ? { why: opts.why } : {}), ...(willCarry ? { told: true } : {}) },
     errorMessage: undefined,
     errorKind: undefined,
     ...(record.process_status === 'error' ? { process_status: 'stopped' as const, status_reason: 'retry_reconnect' as const, status_changed_by: 'user' as const, last_status_change: at } : {}),
@@ -319,9 +406,9 @@ async function continueNow(sessionId: string, opts: { by?: string; pick?: Folder
   } catch { /* no runner in this process (a replica, a test): the record decides the next spawn */ }
   await moveTaskCwd(record.taskId, from, to)
 
-  const sent = await sendWaiting(sessionId, record.taskId, folderMovedNotice({ from, to }, 'kept'), undefined, pick)
+  const sent = await sendWaiting(sessionId, record.taskId, folderMovedNotice({ from, to }, opts.why ?? 'kept'), undefined, pick)
   // Nothing waited after all (it went meanwhile): the next message carries the notice.
-  if (willCarry && sent === 0) await updateSessionRecord(sessionId, { folderMoved: { from, to, at, by } }).catch(() => {})
+  if (willCarry && sent === 0) await updateSessionRecord(sessionId, { folderMoved: { from, to, at, by, ...(opts.why ? { why: opts.why } : {}) } }).catch(() => {})
   log.session.info('folder gone: continued in a new folder', { sessionId, taskId: record.taskId, from, to, sent, by })
   return { status: 'continued', sessionId, cwd: to, from, history: 'kept', sent }
 }
@@ -593,7 +680,7 @@ export async function pendingFolderMovedNotice(sessionId: string): Promise<{ tex
       }
     }
     return {
-      text: folderMovedNotice(moved, moved.why === 'own-folder' ? 'own-folder' : moved.why === 'leader-switch' ? 'leader-switch' : 'kept'),
+      text: folderMovedNotice(moved, moved.why === 'own-folder' || moved.why === 'leader-switch' || moved.why === 'task-dir' ? moved.why : 'kept'),
       markTold: async () => {
         await updateSessionRecordConditionally(
           sessionId,

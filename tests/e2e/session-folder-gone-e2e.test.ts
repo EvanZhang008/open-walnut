@@ -42,8 +42,8 @@ let scratch: string
 const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${p}`, init)
 const post = (p: string) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
 
-async function startIn(title: string, cwd: string): Promise<{ taskId: string; sid: string }> {
-  const taskId = (await addTask({ title, project: 'Test' })).task.id
+async function startIn(title: string, cwd: string, existingTaskId?: string): Promise<{ taskId: string; sid: string }> {
+  const taskId = existingTaskId ?? (await addTask({ title, project: 'Test' })).task.id
   const sid = (await sessionRunner.startSession({ taskId, cwd, message: 'Ready', project: 'Test', preassignedSessionId: randomUUID() })).claudeSessionId
   await vi.waitFor(async () => {
     expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
@@ -204,6 +204,9 @@ describe('the folder and the history are both gone', () => {
     await sendMessageToSession(sid, 'Where is the review?', { source: 'user' })
     await vi.waitFor(async () => {
       expect((await getSessionByClaudeId(sid))?.cwdGone).toMatchObject({ cwd: oldCwd, history: 'missing' })
+      // The folder is recorded a moment before the message is parked: the press carries a parked row.
+      resetCache()
+      expect((await getQueue(sid)).map((m) => m.status)).toEqual(['parked'])
     }, { timeout: 15_000 })
 
     const before = daemon.getCommandHistoryFor('start').length
@@ -388,4 +391,110 @@ describe('a folder of the user\'s own comes back by a way no remake knows of', (
     expect(new Set(sends.filter((c) => String(c.payload.message).includes('Sent while the folder was gone')).map((c) => c.payload.uuid)).size).toBe(1)
     expect(linesTo(sid, since).some((l) => l.message.includes('An older park'))).toBe(false)
   }, 90_000)
+})
+
+describe('a reopened task whose own directory the sweep removed (2026-12-07)', () => {
+  // A completed task's directory is removed 7 days after completion (task-dir-sweep.ts). A task woken
+  // later (a peer's forced send, a trigger) must still take its message: the directory is made again,
+  // and a session that ran in a folder inside it (a clone it made there) goes on in the directory.
+  // A mode that refuses mkdir stands for the full disk; root ignores modes.
+  it.skipIf(process.getuid?.() === 0)('the directory itself: a refusal to make it (a full disk) keeps the message on its way, and the clock sends it once it is made', async () => {
+    const { ensureTaskDirOnHost } = await import('../../src/core/sessions/task-dir-place.js')
+    const taskId = (await addTask({ title: 'Swept and reopened', project: 'Test' })).task.id
+    const made = await ensureTaskDirOnHost(taskId, '__local__')
+    if ('error' in made) throw new Error(made.error)
+    const own = made.path
+    const { sid } = await startIn('Swept and reopened', own, taskId)
+    await writeTranscript(sid, await fs.realpath(own))
+    await fs.rm(own, { recursive: true, force: true })
+
+    // The host will not make it now (its disk is full): the root takes no new directory.
+    const root = path.dirname(own)
+    await fs.chmod(root, 0o500)
+    try {
+      await sendMessageToSession(sid, 'Are you still there?', { source: 'user' })
+      await vi.waitFor(async () => {
+        resetCache()
+        const rows = await getQueue(sid)
+        expect(rows.map((m) => m.status)).toEqual(['parked'])
+        expect(rows[0].folderWait).toBe(true)
+      }, { timeout: 15_000 })
+      // On its way, never "not delivered": Walnut brings this folder back by itself.
+      const { waitsForFolderNow } = await import('../../src/core/sessions/folder-wait.js')
+      expect(await waitsForFolderNow({ ...(await getQueue(sid))[0], sessionId: sid })).toBe(true)
+    } finally {
+      await fs.chmod(root, 0o700)
+    }
+
+    // The disk has room again: the delivery clock makes the directory and the message goes.
+    const since = mark()
+    const { sweepDeliveryRetries } = await import('../../src/core/sessions/delivery-retry.js')
+    await sweepDeliveryRetries(Date.now() + 10 * 60_000)
+    await vi.waitFor(() => {
+      const line = linesTo(sid, since).find((l) => l.message.includes('Are you still there?'))
+      expect(line).toBeDefined()
+    }, { timeout: 20_000 })
+    expect(await exists(own)).toBe(true)
+    expect((await getSessionByClaudeId(sid))?.cwd).toBe(own)
+    expect((await getSessionByClaudeId(sid))?.cwdGone).toBeUndefined()
+  }, 90_000)
+
+  it('a folder inside it: the session goes on in the directory with its history, by itself, the notice first', async () => {
+    const { ensureTaskDirOnHost } = await import('../../src/core/sessions/task-dir-place.js')
+    const taskId = (await addTask({ title: 'Clone in its directory', project: 'Test' })).task.id
+    const made = await ensureTaskDirOnHost(taskId, '__local__')
+    if ('error' in made) throw new Error(made.error)
+    const own = made.path
+    const clone = path.join(own, 'orchard')
+    await fs.mkdir(clone, { recursive: true })
+    const { sid } = await startIn('Clone in its directory', clone, taskId)
+    await updateTaskRaw(taskId, { cwd: clone }, { source: 'test' })
+    const transcript = await writeTranscript(sid, await fs.realpath(clone))
+    await fs.rm(own, { recursive: true, force: true })
+
+    const since = mark()
+    await sendMessageToSession(sid, 'Pick up where you left off', { source: 'user' })
+    await vi.waitFor(() => {
+      const start = daemon.getCommandHistoryFor('start').slice(since.start).find((c) => c.payload.sid === sid && c.payload.cwd === own)
+      expect(start).toBeDefined()
+      expect((start!.payload.args as string[]).join(' ')).toContain(`--resume ${sid}`)
+      // The last line that carries it: the first was the send the dead CLI refused, before the move.
+      const msg = linesTo(sid, since).map((l) => l.message).filter((m) => m.includes('Pick up where you left off')).at(-1)
+      expect(msg).toContain('outcome="folder-moved"')
+      expect(msg).toContain(`Your working folder ${clone} was in this task's own directory`)
+    }, { timeout: 20_000 })
+    const record = await getSessionByClaudeId(sid)
+    expect(record?.cwd).toBe(own)
+    expect(record?.cwdGone).toBeUndefined()
+    expect(record?.folderMoved).toMatchObject({ from: clone, to: own, why: 'task-dir', by: 'walnut:task-dir' })
+    expect((await getTask(taskId)).cwd).toBe(own)
+    // The conversation moved to where a resume in the directory looks; the clone was not made again.
+    expect(await exists(path.join(localClaudeProjectsDir(), encodeProjectPath(await fs.realpath(own)), `${sid}.jsonl`))).toBe(true)
+    expect(await exists(transcript)).toBe(false)
+    expect(await exists(clone)).toBe(false)
+  }, 90_000)
+
+  it('a folder inside it whose history is gone too: nothing starts by itself, the folder is offered and the asker is told', async () => {
+    const { ensureTaskDirOnHost } = await import('../../src/core/sessions/task-dir-place.js')
+    const taskId = (await addTask({ title: 'Clone and history gone', project: 'Test' })).task.id
+    const made = await ensureTaskDirOnHost(taskId, '__local__')
+    if ('error' in made) throw new Error(made.error)
+    const clone = path.join(made.path, 'grove')
+    await fs.mkdir(clone, { recursive: true })
+    const { sid } = await startIn('Clone and history gone', clone, taskId)
+    await fs.rm(made.path, { recursive: true, force: true })
+
+    const since = mark()
+    await sendMessageToSession(sid, 'Anything new?', { source: 'user' })
+    await vi.waitFor(async () => {
+      expect((await getSessionByClaudeId(sid))?.cwdGone).toMatchObject({ cwd: clone, history: 'missing' })
+      resetCache()
+      expect((await getQueue(sid)).map((m) => m.status)).toEqual(['parked'])
+    }, { timeout: 15_000 })
+    // Walnut cannot bring it back by itself: the row is not "on its way", and no new conversation started.
+    const { walnutBringsBack } = await import('../../src/core/sessions/folder-wait.js')
+    expect(await walnutBringsBack(sid)).toBe(false)
+    expect(daemon.getCommandHistoryFor('start').slice(since.start).filter((c) => c.payload.sid !== sid)).toEqual([])
+    expect((await getSessionByClaudeId(sid))?.archived).toBeFalsy()
+  }, 60_000)
 })

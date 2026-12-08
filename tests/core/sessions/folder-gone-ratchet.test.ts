@@ -16,6 +16,7 @@ import { FOLDER_GONE_RE as SERVER_RE, isFolderGoneReason } from '../../../src/co
 import { FOLDER_GONE_RE as WEB_RE } from '../../../web/src/utils/folder-gone.js'
 import { classifyDeliveryFailure } from '../../../src/providers/delivery-failure.js'
 import { parkMeansNeverRan } from '../../../src/core/sessions/undelivered-requests.js'
+import { taskDirPlaceOf } from '../../../src/core/sessions/task-dir-place.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -95,6 +96,66 @@ describe('every gone-folder refusal is recorded', () => {
     // The host path's refusals take the same way: parked and recorded on the leader.
     expect(read('src/providers/host-judged-send.ts')).toMatch(/async function parkWaitingOnGoneFolder[\s\S]*?parkOnGoneFolder\(/)
     expect(spawn).toMatch(/export async function parkOnGoneFolder[\s\S]*?noteFolderGoneOnce\(/)
+  })
+
+  it('a gone folder that is the task\'s own directory, or in it, is brought back, never offered away (task-dir-place.ts)', () => {
+    // 2026-12-07: a completed task reopened a week later refused a message, its task directory gone
+    // (the sweep removes it 7 days after completion); another task's session ran in a clone inside its
+    // task directory, gone with it. The recorder and the delivery clock bring both back, and the asker
+    // hears its message is on its way (walnutBringsBack).
+    const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+    const gone = read('src/core/sessions/folder-gone.ts')
+    expect(gone).toMatch(/async function noteFolderGoneNow[\s\S]*?kickRemake\([\s\S]{0,900}bringBackOwnTaskDir\(/)
+    const wait = read('src/core/sessions/folder-wait.ts')
+    expect(wait).toMatch(/export async function folderIsBackFor[\s\S]*?folderState\([\s\S]*?bringBackOwnTaskDir\(/)
+    expect(wait).toMatch(/export async function waitsForFolderNow[\s\S]*?walnutBringsBack\(/)
+    // A session goes on in another folder by itself only where its whole row is written: never on a
+    // follower's copy, never a row its host judges (its folder fields are the host's).
+    expect(gone).toMatch(/export async function bringBackOwnTaskDir[\s\S]*?movesSessionsHere\(sessionId\)[\s\S]*?continueInNewFolder\(/)
+    expect(gone).toMatch(/export async function movesSessionsHere[\s\S]*?isFollower\(\)[\s\S]*?judgedByHost\(record\)/)
+    expect(wait).toMatch(/export async function walnutBringsBack[\s\S]*?cannotBringBack\([\s\S]*?movesSessionsHere\(sessionId\)/)
+    // One answer to "does Walnut bring this folder back": nothing reads the workspace half alone.
+    const readers = new Set<string>()
+    for (const file of sourceFiles(path.join(ROOT, 'src'))) {
+      if (codeLines(fs.readFileSync(file, 'utf8')).some((l) => /remakeBringsBack\(/.test(l))) readers.add(path.relative(ROOT, file))
+    }
+    expect([...readers].sort()).toEqual(['src/core/sessions/folder-wait.ts', 'src/core/workspaces/remake.ts'])
+    // Where a folder sits in a task's directory, segment by segment.
+    const own = '/home/me/.local/state/open-walnut/tasks/mw4rprfj-3969'
+    const cases: Array<[string, 'self' | 'inside' | null]> = [
+      [own, 'self'],
+      [`${own}/`, 'self'],
+      [`${own}/walnut`, 'inside'],
+      [`${own}/walnut/web/src`, 'inside'],
+      [`${own}-old`, null],
+      [`${own}/../mw4rprfj-3970`, null],
+      ['/home/me/.local/state/open-walnut/tasks', null],
+      ['/home/me/notes/Projects/garden', null],
+      ['relative/path', null],
+    ]
+    for (const [cwd, want] of cases) expect(taskDirPlaceOf(own, cwd), cwd).toBe(want)
+  })
+
+  it('every daemon command that removes folders in task directories is listed with the way its sessions come back', () => {
+    // A new way to remove a task directory, or folders in one, is a new member of this class: list it
+    // here once a session that worked there gets its folder back (bringBackOwnTaskDir).
+    const KNOWN_TASKDIR_COMMANDS: Record<string, string> = {
+      'taskdir.ensure': 'makes one; what brings a removed one back',
+      'taskdir.list': 'reads',
+      'taskdir.sizes': 'reads',
+      'taskdir.remove': 'removes a completed task\'s whole directory (task-dir-sweep.ts): ownTaskDirPlace self or inside',
+      'taskdir.prune': 'removes a finished task\'s clean clones and build output: a session in a clone is inside, it goes on in the directory',
+      'taskdir.pruneBuilds': 'removes build output only, never a folder a live session works in',
+      'taskdir.pruneCaches': 'removes package caches, outside any task directory',
+    }
+    const found = new Set<string>()
+    // Every daemon module, so a command that moves to another file is still found.
+    const dir = path.join(ROOT, 'src/providers')
+    for (const f of fs.readdirSync(dir).filter((n) => n.startsWith('daemon') && n.endsWith('.ts'))) {
+      const text = fs.readFileSync(path.join(dir, f), 'utf8')
+      for (const m of text.matchAll(/case '(taskdir\.[A-Za-z]+)'/g)) found.add(m[1])
+    }
+    expect([...found].sort()).toEqual(Object.keys(KNOWN_TASKDIR_COMMANDS).sort())
   })
 
   it('the server, the web copy, the classifier and the never-ran test read the same words', () => {

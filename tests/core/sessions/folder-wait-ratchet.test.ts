@@ -70,7 +70,7 @@ const RETURNS: Record<string, { count: number; how: string }> = {
   'src/core/sessions/engine-switch.ts': { count: 1, how: `a new session's folder; ${RIDES}` },
   'src/core/sessions/quick-start.ts': { count: 3, how: `a start's folder; ${RIDES}` },
   'src/core/sessions/task-start.ts': { count: 2, how: `a start's folder; ${RIDES}` },
-  'src/core/sessions/folder-gone.ts': { count: 5, how: 'the button itself: it sends what waited (folderIsBack / sendWaiting), with the pick of who pressed it' },
+  'src/core/sessions/folder-gone.ts': { count: 6, how: 'the button itself: it sends what waited (folderIsBack / sendWaiting), with the pick of who pressed it; bringBackOwnTaskDir takes the same button for a folder inside the task directory (Walnut\'s pick), and the recorder and the clock send what waited on a directory made again' },
   'src/core/sessions/org-own-folder.ts': { count: 1, how: `a VP's move into its own folder; ${RIDES}` },
   'src/core/transfer/task-work.ts': { count: 1, how: `a task moved to another host starts there; ${RIDES}` },
   'src/core/workspaces/remake.ts': { count: 2, how: "a remake's end calls continueInNewFolder as Walnut (pick 'waited'); kickRemake's remake ends there too" },

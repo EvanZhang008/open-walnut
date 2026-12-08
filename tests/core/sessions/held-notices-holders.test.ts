@@ -58,6 +58,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/org/org-store.ts#claims': { 'no-text': 'which send is telling the digest now; the digest is in the org store' },
   'src/core/org/org-store.ts#orgViews': { 'no-text': 'the board without test-run tasks, one list per task store snapshot; rebuilt from the store on the next read' },
   'src/core/sessions/folder-gone.ts#noting': { 'no-text': 'a folder check in flight; its result is written on the session record' },
+  'src/core/sessions/folder-gone.ts#cannotBring': { 'restart-ok': 'sessions whose task directory cannot come back by itself; after a restart the next try finds the same and records it again' },
   'src/core/sessions/folder-gone.ts#continuing': { 'no-text': 'a move to a new folder in flight; its result is written on the session record' },
   'src/core/sessions/app-state.ts#published': { 'restart-ok': 'what a running App published; the App runs in this server and publishes again once it runs again' },
   'src/core/sessions/app-state.ts#told': { 'restart-ok': 'what each session was told of an App\'s state; after a restart the App\'s state is told again from the start' },

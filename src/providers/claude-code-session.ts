@@ -13035,7 +13035,12 @@ export async function parkOnGoneFolder(sessionId: string, rows: QueuedMessage[],
   await noteFolderGoneOnce(sessionId, folder?.cwd, folder?.host)
   // Quiet: the task's workspace is being made again, whose end sends the rows: nothing failed yet.
   if (rows.length === 0 || o.quiet) return
-  reportParkedBatch(sessionId, rows.map((m) => m.id), reason)
+  // The folder came back meanwhile (its task's directory made again, the session moved into it):
+  // what noteFolderGone already sent is not reported as failed.
+  const ids = new Set(rows.map((m) => m.id))
+  const still = (await getQueue(sessionId).catch(() => rows)).filter((m) => ids.has(m.id) && m.status === 'parked').map((m) => m.id)
+  if (still.length === 0) return
+  reportParkedBatch(sessionId, still, reason)
 }
 
 /**

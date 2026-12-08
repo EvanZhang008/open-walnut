@@ -87,7 +87,7 @@ export async function stopFenceOf(sessionId: string): Promise<string | null | un
 }
 
 /** When the clock last asked a session's remote folder, and how often: a remote one is asked on a growing clock. */
-const folderLooks = new Map<string, { tries: number; at: number }>()
+const folderLooks = new Map<string, { tries: number; at: number; bring?: true }>()
 
 /**
  * The delivery clock (delivery-retry.ts) has a row of `sessionId` due that waits on its gone folder:
@@ -107,15 +107,38 @@ export async function folderIsBackFor(sessionId: string, now: number, o: { delay
   const { execHostOf } = await import('./session-row-owner.js')
   const host = execHostOf(record) ?? null
   const look = folderLooks.get(sessionId)
-  if (host && look && now - look.at < o.delayMs(look.tries - 1)) return false
-  const { folderState } = await import('./folder-gone.js')
-  if (await folderState(record.cwd, host) === 'present') {
+  // A remote folder, or a task directory a try could not bring back, is asked on the growing clock.
+  if ((host || look?.bring) && look && now - look.at < o.delayMs(look.tries - 1)) return false
+  const { bringBackOwnTaskDir, folderState } = await import('./folder-gone.js')
+  const { log } = await import('../../logging/index.js')
+  const state = await folderState(record.cwd, host)
+  if (state === 'present') {
     folderLooks.delete(sessionId)
-    const { log } = await import('../../logging/index.js')
     log.session.info('folder back: the messages that waited on it go out', { sessionId, taskId: record.taskId, cwd: record.cwd, host })
     return true
   }
-  folderLooks.set(sessionId, { tries: (look?.tries ?? 0) + 1, at: now })
+  // Its task's own directory, or a folder in it, which a sweep removed: brought back here (a refusal
+  // to make it, a full disk say, is tried again on this clock).
+  let bring = false
+  if (state === 'gone' && record.taskId) {
+    const back = await bringBackOwnTaskDir(sessionId, record.taskId, record.cwd, host)
+    if (back === 'continued') {
+      folderLooks.delete(sessionId)
+      return false
+    }
+    if (back === 'restored') {
+      folderLooks.delete(sessionId)
+      log.session.info('folder back: its task directory was made again; the messages that waited on it go out', { sessionId, taskId: record.taskId, cwd: record.cwd, host })
+      return true
+    }
+    if (back === 'failed') {
+      folderLooks.delete(sessionId)
+      await endFolderWaits(sessionId, FOLDER_WAIT_ENDED.notMade).catch(() => 0)
+      return false
+    }
+    bring = back === 'no' && await walnutBringsBack(sessionId).catch(() => false)
+  }
+  folderLooks.set(sessionId, { tries: (look?.tries ?? 0) + 1, at: now, ...(bring ? { bring: true } : {}) })
   return false
 }
 
@@ -129,13 +152,13 @@ export function _resetFolderLooksForTesting(): void {
  * on its way, never "not delivered" (2026-11-24: a message waiting 21 s for its workspace to be made
  * again was reported to its sender as not delivered, and the sender set out to send it again).
  */
-export const FOLDER_WAIT_WORDS = "its session's working folder is not there yet (its task's workspace is being made again); Walnut sends the message by itself once the folder is back, for up to 24 hours, and tells you if it does not"
+export const FOLDER_WAIT_WORDS = "its session's working folder is not there yet (Walnut is making its task's workspace or its task's own directory again); Walnut sends the message by itself once the folder is back, for up to 24 hours, and tells you if it does not"
 
 /**
  * Whether `row` waits on its session's gone folder and goes by itself, so nobody is told it was not
  * delivered: it waits by the rule (waitsForFolder, against the session's stop fence now), and its
- * folder is one Walnut makes again (its task's workspace, remake.ts remakeBringsBack). A folder of the
- * user's own that went is reported as before. Every reader that tells an asker or a person "not
+ * folder is one Walnut brings back (walnutBringsBack). A folder of the user's own that went is
+ * reported as before. Every reader that tells an asker or a person "not
  * delivered" asks it first (tests/core/sessions/folder-wait-ratchet.test.ts), and one that then tells
  * drops the row's mark (noteToldUndelivered): told it failed, it is never sent by itself after.
  */
@@ -143,8 +166,31 @@ export async function waitsForFolderNow(row: WaitRow & { sessionId: string }, no
   if (row.status !== 'parked' || row.folderWait !== true) return false
   const fence = await stopFenceOf(row.sessionId)
   if (fence === undefined || !waitsForFolder(row, fence, now)) return false
+  return walnutBringsBack(row.sessionId).catch(() => false)
+}
+
+/**
+ * Whether Walnut brings `sessionId`'s gone folder back by itself, so what waits on it is on its way:
+ * the folder is in its task's workspace, made again (remake.ts remakeBringsBack), or it is its task's
+ * own directory or a folder in it, which a sweep removed (task-dir-place.ts ownTaskDirPlace): the
+ * directory is made again, and a session that ran in a folder inside it goes on in the directory
+ * (folder-gone.ts). Every way Walnut brings a folder back answers here
+ * (tests/core/sessions/folder-gone-ratchet.test.ts).
+ */
+export async function walnutBringsBack(sessionId: string): Promise<boolean> {
   const { remakeBringsBack } = await import('../workspaces/remake.js')
-  return remakeBringsBack(row.sessionId).catch(() => false)
+  if (await remakeBringsBack(sessionId).catch(() => false)) return true
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const record = await getSessionByClaudeId(sessionId).catch(() => null)
+  if (!record?.taskId || record.archived || !record.cwd) return false
+  const { cannotBringBack, movesSessionsHere } = await import('./folder-gone.js')
+  // A try found it cannot come back by itself (the host cannot make it, the history is gone too).
+  if (cannotBringBack(sessionId, record.cwd)) return false
+  const { execHostOf } = await import('./session-row-owner.js')
+  const { ownTaskDirPlace } = await import('./task-dir-place.js')
+  const place = await ownTaskDirPlace(record.taskId, record.cwd, execHostOf(record) ?? null)
+  // A folder inside it goes on in the directory: only a leader moves a session.
+  return place === 'self' || (place === 'inside' && await movesSessionsHere(sessionId))
 }
 
 /**
