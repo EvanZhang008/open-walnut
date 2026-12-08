@@ -102,12 +102,13 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
   return out
 }
 
-/**
- * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
- * each with its class; `abort` names the ones that end the run (every class but the log-only ones).
- */
 /** One process that ends the run (compareSnapshots `aborted`): came (`+`) or went (`-`), by pid and start tick, with its program and class. */
 export interface ProcChange { sign: '+' | '-'; pid: number; tick: string; program: string; cls: ProcClass }
+
+/**
+ * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
+ * each with its class; `abort` names the ones that end the run (every class but the log-only ones), `aborted` the same as records.
+ */
 export function compareSnapshots(before: string, after: string, o: ClassifyOptions & { logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string } } = {}): { lines: string[]; abort: string[]; aborted: ProcChange[] } {
   const a = parseSnapshot(before)
   const b = parseSnapshot(after)

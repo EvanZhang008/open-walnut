@@ -1,6 +1,8 @@
 #!/bin/sh
 # Rehearsal (b) on a Mac, after the cleanup: the files (not folders) this account wrote since the run began, in named folders
-# only, for the evidence (mac-judge.ts, sortWritten): one line per file, `<type> <path>`.
+# only, for the evidence (mac-evidence.ts, sortWritten): one line per file, `<type> <mtime> <path>`: the type (f a file, l a link, o gone
+# by the time it was read), its modification time in epoch seconds (`-` when gone), so a person can match a file of unknown source
+# with other work at that time, and the path.
 #
 #   sh written-since.sh <marker file>     the marker is a file the operator made with `touch` at the start, outside the root
 #
@@ -9,8 +11,7 @@
 # named folders: ~/.config ~/.local ~/.cache ~/.bun ~/.npm ~/.ssh ~/bin, /private/tmp, /private/var/tmp, and the account's
 # user temp folder. Pruned: ~/.open-walnut, ~/.local/state/open-walnut, ~/.local/share/open-walnut and /private/tmp/open-walnut
 # (the production's own, and the host_exec job records the product keeps); ~/.claude is not walked (the person's live sessions):
-# for these places the proof is the sandbox (sandbox-denials.txt), not this list. Each file still there also gets an
-# `m <epoch seconds> <path>` line, its modification time: a person matches a file of unknown source with other work at that time. The checkout of the Mac's land and deploy tool,
+# for these places the proof is the sandbox (sandbox-denials.txt), not this list. The checkout of the Mac's land and deploy tool,
 # ~/.cache/walnut-cloud/land/push-repo, is pruned and counted (`k <folder> <files>`); every other file of the tool is listed. Each walk and
 # the count are bounded to 60 s; one that took longer says its list (or count) is partial.
 set -u
@@ -29,10 +30,8 @@ walk() {
   out="$M.walk"
   perl -e "alarm $S; exec @ARGV" find "$d" "$@" ! -type d -newer "$M" -print > "$out" 2>/dev/null
   rc=$?
-  while IFS= read -r f; do
-    if [ -L "$f" ]; then echo "l $f"; elif [ -f "$f" ]; then echo "f $f"; else echo "o $f"; fi
-  done < "$out"
-  perl -ne 'chomp; my @s = lstat $_; print "m $s[9] $_\n" if @s' "$out"
+  # One lstat a file: its type and its mtime on the same line (a second line per file would double a list the host cuts when long).
+  perl -ne 'chomp; my @s = lstat $_; my $t = !@s ? "o" : -l _ ? "l" : -f _ ? "f" : "o"; print "$t ", (@s ? $s[9] : "-"), " $_\n"' "$out"
   rm -f "$out"
   [ "$rc" -eq 142 ] && echo "written-since: $d timed out after $S s: the list of $d is partial"
   return 0

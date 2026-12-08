@@ -67,7 +67,9 @@ export function splitPipelineCounts(text: string, home: string): { counted: stri
 }
 
 /**
- * The files the operator's own steps write, exactly (a NOTE of their own, never a finding, never of unknown source):
+ * The files the operator's own steps write, exactly, each with the steps that write it. Such a file is a NOTE of its own only when its
+ * mtime is within OPERATOR_STEP_WINDOW_S of one of those steps' times in operator-steps.txt (operatorStepTimes); else it stays a file of
+ * unknown source (a path alone says nothing about who wrote it then):
  *   ~/.config/walnut/hold, ~/.cache/walnut-cloud/quiet/window and quiet/window.deploy   `walnut-cloud quiet on|off` (the quiet window
  *                       the run takes, design/mac-step-commands.md Q1, Q2) and the deploy it holds. walnut-cloud's source is not in this
  *                       repo: these names are the ones run 31b55c's written-since.txt and quiet-end.txt showed.
@@ -76,23 +78,54 @@ export function splitPipelineCounts(text: string, home: string): { counted: stri
  * The run's own processes cannot write any of them: the sandbox denies ~/.config/walnut, ~/.cache/walnut-cloud and
  * ~/.local/state/open-walnut (mac-sandbox.ts denyFolders).
  */
-export function macOperatorPatterns(home: string): RegExp[] {
+export type OperatorStep = 'quiet-on' | 'quiet-off' | 'freeze-start' | 'freeze-end'
+export const OPERATOR_STEPS: readonly OperatorStep[] = ['quiet-on', 'quiet-off', 'freeze-start', 'freeze-end']
+/** How far from an operator step's time (seconds, either way) a file of that step may have been written. */
+export const OPERATOR_STEP_WINDOW_S = 120
+
+export function macOperatorPatterns(home: string): Array<{ re: RegExp; steps: readonly OperatorStep[] }> {
   const h = escRe(home.replace(/\/+$/, ''))
+  const quiet: OperatorStep[] = ['quiet-on', 'quiet-off']
+  const freeze: OperatorStep[] = ['freeze-start', 'freeze-end']
   return [
-    new RegExp(`^${h}/\\.config/walnut/hold$`),
-    new RegExp(`^${h}/\\.cache/walnut-cloud/quiet/window(?:\\.deploy)?$`),
-    new RegExp(`^${h}/\\.local/state/open-walnut/deploy-queue/freeze(?:\\.tmp\\.\\d+)?$`),
+    { re: new RegExp(`^${h}/\\.config/walnut/hold$`), steps: quiet },
+    { re: new RegExp(`^${h}/\\.cache/walnut-cloud/quiet/window(?:\\.deploy)?$`), steps: quiet },
+    { re: new RegExp(`^${h}/\\.local/state/open-walnut/deploy-queue/freeze(?:\\.tmp\\.\\d+)?$`), steps: freeze },
   ]
 }
 
-/** written-since.sh's `m <epoch seconds> <path>` lines apart from the rest: the mtime of each path, and the text without them. */
+/**
+ * operator-steps.txt (the sheet's last part: the operator saves it): one `[operator-step ]<step> <epoch seconds by the Mac's clock>` a
+ * line, as F1, F2 and the quiet window's commands print them. Other lines are ignored.
+ */
+export function operatorStepTimes(text: string | undefined): Array<{ step: OperatorStep; at: number }> {
+  const out: Array<{ step: OperatorStep; at: number }> = []
+  for (const l of (text ?? '').split('\n')) {
+    const m = /^(?:operator-step )?(quiet-on|quiet-off|freeze-start|freeze-end) (\d{9,11})\s*$/.exec(l.trim())
+    if (m) out.push({ step: m[1] as OperatorStep, at: Number(m[2]) })
+  }
+  return out
+}
+
+/** Whether `file` (its mtime) is an operator step's own: its path is one of the steps' files and one of those steps ran near that time. */
+export function byOperatorStep(file: string, mtime: number | undefined, home: string, steps: ReadonlyArray<{ step: OperatorStep; at: number }>): 'step' | 'no-step' | null {
+  const p = macOperatorPatterns(home).find((x) => x.re.test(file))
+  if (!p) return null
+  if (mtime === undefined) return 'no-step'
+  return steps.some((s) => p.steps.includes(s.step) && Math.abs(mtime - s.at) <= OPERATOR_STEP_WINDOW_S) ? 'step' : 'no-step'
+}
+
+/**
+ * written-since.sh's `<type> <mtime> <path>` lines as `<type> <path>` (what every other reader of the list takes), with each path's
+ * mtime apart. An older line without the mtime (`<type> <path>`) is kept as it is; other lines (`k`, notes) are untouched.
+ */
 export function splitMtimes(text: string): { mtimes: Map<string, number>; rest: string } {
   const mtimes = new Map<string, number>()
-  const rest: string[] = []
-  for (const l of text.split('\n')) {
-    const m = /^m (\d+) (.+)$/.exec(l.trimEnd())
-    if (m) mtimes.set(m[2]!, Number(m[1]))
-    else rest.push(l)
-  }
+  const rest = text.split('\n').map((l) => {
+    const m = /^([flo]) (\d+|-) (\/.*)$/.exec(l.trimEnd())
+    if (!m) return l
+    if (m[2] !== '-') mtimes.set(m[3]!, Number(m[2]))
+    return `${m[1]} ${m[3]}`
+  })
   return { mtimes, rest: rest.join('\n') }
 }

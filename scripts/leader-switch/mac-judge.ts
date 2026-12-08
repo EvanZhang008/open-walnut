@@ -461,9 +461,11 @@ export function productionVerdict(before: string, later: string[], shape: Deploy
   const why = "it waits in the deploy queue under this run's freeze"
   // A gone waiting process of `before` is logged only when the snapshot it is gone from is held too (a freeze ended mid-run is not).
   const diff = (i: number) => { const w = waitOf(i); return macDiff(before, later[i]!, { gone: w === none ? none : waitB, added: w, why }) }
-  const d = later.length ? diff(later.length - 1) : macDiff(before, last)
+  // Each later snapshot's diff, once (the last one is the verdict's own; any of them changing counts).
+  const diffs = later.map((_, i) => diff(i))
+  const d = diffs.length ? diffs[diffs.length - 1]! : macDiff(before, last)
   // A change seen in any snapshot counts, even when the processes came back by the last one (a deploy that already ended).
-  const everChanged = later.some((_, i) => diff(i).abort.length > 0)
+  const everChanged = diffs.some((x) => x.abort.length > 0)
   // A deploy of the Mac's production under way in any snapshot, the gate's included (one still building at the end changed
   // nothing yet, but the freeze did not hold): never `same`, unless it only waits under this run's freeze in that snapshot.
   const tagged = [{ s: before, w: later.every((_, i) => waitOf(i) !== none) ? waitB : none }, ...later.map((s, i) => ({ s, w: waitOf(i) }))]
@@ -473,7 +475,7 @@ export function productionVerdict(before: string, later: string[], shape: Deploy
   if (!d.abort.length && !everChanged && !deploying.length) return { kind: 'same', lines: [...d.lines, ...waiting], why: [] }
   const lines = [...d.lines, ...waiting, ...deploying.map((l) => `deploy under way: ${l}`)]
   const seen = new Set<string>()
-  const changed = later.flatMap((_, i) => diff(i).aborted).filter((c) => { const k = `${c.sign} ${c.pid} ${c.tick}`; return seen.has(k) ? false : (seen.add(k), true) })
+  const changed = diffs.flatMap((x) => x.aborted).filter((c) => { const k = `${c.sign} ${c.pid} ${c.tick}`; return seen.has(k) ? false : (seen.add(k), true) })
   if (!shape) return { kind: 'abort', lines, changed, why: ['no production-deploy shape was given, so every change of a production process is an abort', ...(deploying.length ? ['the Mac\'s deploy tool ran a deploy during the run'] : [])] }
   const j = judgeDeploy(before, later, shape, ctx, final)
   return j.shape ? { kind: 'void', lines, why: [], changed } : { kind: 'abort', lines, why: j.why, changed }

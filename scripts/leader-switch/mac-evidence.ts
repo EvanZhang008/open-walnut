@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, runOfRoot, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
 import { sortWritten } from './production-watch.js'
 import { judgeSelfTest } from './mac-sandbox.js'
-import { MAC_USER_TEMP, macOperatorPatterns, macPipelinePatterns, splitMtimes, splitPipelineCounts } from './mac-written.js'
+import { byOperatorStep, MAC_USER_TEMP, macPipelinePatterns, operatorStepTimes, OPERATOR_STEP_WINDOW_S, splitMtimes, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -182,7 +182,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A call file of the pipeline's link relay (~/walnut-dev/bin/link.sh: in/, work/, out/<call>.json, each removed once taken) that
   // was gone by the time written-since.sh read its type is listed `o`: the same file as an `f` (run 312589 had one).
   const relayCall = new RegExp(`^o (${before.home.replace(/[.+^$()|/\\*?[\]{}]/g, '\\$&')}/\\.cache/walnut-cloud/link-relay/(?:in|work|out)/r-\\d+-\\d+-\\d+\\.json)$`)
-  // Each file's mtime (written-since.sh `m` lines), never a file of its own: printed beside a file of unknown source.
+  // Each file's mtime (written-since.sh `<type> <mtime> <path>`): printed beside a file of unknown source, and an operator step's file is one only near that step.
   const { mtimes, rest: listed } = splitMtimes(f['written-since.txt']!)
   const writtenText = listed.split('\n').map((l) => l.trimEnd().replace(relayCall, 'f $1')).join('\n')
   const split = splitPipelineCounts(writtenText, before.home)
@@ -190,13 +190,17 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A file in a per-user temp folder is neither known nor a finding: the sandbox does not deny writes there, so it may be the run's
   // (a process that took the system's TMPDIR) or another program's, and only a person can tell. Each is named in a NOTE (in-temp.txt).
   const inTemp: string[] = []
-  // The operator's own steps (the quiet window, the deploy freeze): exactly their files, a NOTE of their own (mac-written.ts).
-  const operator = macOperatorPatterns(before.home)
+  // The operator's own steps (the quiet window, the deploy freeze): exactly their files, written near one of those steps' times
+  // (operator-steps.txt), a NOTE of their own (mac-written.ts). The same file at another time stays of unknown source, said so.
+  const steps = operatorStepTimes(f['operator-steps.txt'])
   const byOperator: string[] = []
+  const notNearStep = new Set<string>()
   const rest = split.rest.split('\n').filter((l) => {
     const m = /^f (.+)$/.exec(l.trimEnd())
     if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false }
-    if (m && operator.some((re) => re.test(m[1]!))) { byOperator.push(m[1]!); return false }
+    const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps) : null
+    if (op === 'step') { byOperator.push(m![1]!); return false }
+    if (op === 'no-step') notNearStep.add(m![1]!)
     return true
   }).join('\n')
   const w = sortWritten(rest, [...pipeline, ...(o.known ?? [])])
@@ -207,7 +211,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const cut = /\[Walnut cut/.test(f['written-since.txt']!)
   // Each file of unknown source with its mtime, so a person can match it with other work at that time.
   const when = (file: string) => { const t = mtimes.get(file); return t === undefined ? 'mtime unknown' : `mtime ${new Date(t * 1000).toISOString().replace(/\.000Z$/, 'Z')}` }
-  const unknownFiles = w.unknown.map((e) => `${e} (${when(e.replace(/ \(type \w\)$/, ''))})`)
+  const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${notNearStep.has(file) ? `; an operator step's file, but no such step in operator-steps.txt within ${OPERATOR_STEP_WINDOW_S} s of it` : ''})` })
   const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...unknownFiles, ...w.notes, ...split.unbacked]
   out.push({ name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', ok: unknown.length === 0,
     detail: unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}${unknownFiles.length > 4 ? ' (every one with its mtime: unknown-written.txt)' : ''}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`,

@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { evidenceInRepo, judgeMacEvidence, judgeSandboxDenials, trackedEvidenceProblems, unattributedLines } from '../../scripts/leader-switch/mac-evidence.js'
 import { parseDeployShape } from '../../scripts/leader-switch/mac-judge.js'
 import { SELFTEST_CHECKS } from '../../scripts/leader-switch/mac-sandbox.js'
+import { OPERATOR_STEP_WINDOW_S } from '../../scripts/leader-switch/mac-written.js'
 import { gateText, PS_PROD } from '../helpers/mac-fixtures.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -276,32 +277,51 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     })
   })
 
-  describe('written-since: the operator\'s own steps are their own note; every file of unknown source shows its mtime', () => {
-    const wrote = (text: string) => judgeMacEvidence(files({ 'written-since.txt': text }))
-    it('the quiet window\'s files (walnut-cloud quiet on/off) and the deploy freeze\'s are a NOTE, each named, not a finding', () => {
-      const t = [`f ${H}/.cache/walnut-cloud/quiet/window.deploy`, `f ${H}/.cache/walnut-cloud/quiet/window`, `f ${H}/.config/walnut/hold`, `f ${H}/.local/state/open-walnut/deploy-queue/freeze`, `f ${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.4242`].join('\n')
+  describe('written-since: the operator\'s own steps are their own note, only near the step\'s time; every file of unknown source shows its mtime', () => {
+    // Every time here is the fixture's own: a step at T, files written at T plus or minus a part of the window.
+    const T = 1796677800
+    const STEPS = `operator-step quiet-on ${T}\noperator-step freeze-start ${T + 30}\n`
+    const wrote = (text: string, steps: string | null = STEPS) => judgeMacEvidence(files({ 'written-since.txt': text, ...(steps === null ? {} : { 'operator-steps.txt': steps }) }))
+    const OP = [`${H}/.cache/walnut-cloud/quiet/window.deploy`, `${H}/.cache/walnut-cloud/quiet/window`, `${H}/.config/walnut/hold`]
+    const FREEZE = [`${H}/.local/state/open-walnut/deploy-queue/freeze`, `${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.4242`]
+    it('the quiet window\'s and the deploy freeze\'s files written near their step (operator-steps.txt) are a NOTE, each named with its mtime', () => {
+      const t = [...OP.map((x) => `f ${T + 2} ${x}`), ...FREEZE.map((x) => `f ${T + 30 - OPERATOR_STEP_WINDOW_S} ${x}`)].join('\n')
       const c = wrote(t)
       expect(get(c, /wrote nothing/).ok).toBe(true)
       const note = c.find((x) => x.note && /operator's own steps/.test(x.name))!
       expect(note).toMatchObject({ ok: true, filesFile: 'operator-written.txt' })
       expect(note.files).toHaveLength(5)
     })
+    it.each<[string, string, string | null]>([
+      ['the quiet window\'s file with no operator-steps.txt', `f ${T + 2} ${OP[0]}`, null],
+      ['the quiet window\'s file long after its step', `f ${T + OPERATOR_STEP_WINDOW_S + 1} ${OP[1]}`, STEPS],
+      ['the quiet window\'s file long before its step', `f ${T - OPERATOR_STEP_WINDOW_S - 1} ${OP[2]}`, STEPS],
+      ['the hold file near a freeze step only (not its own step)', `f ${T + 30} ${OP[2]}`, `freeze-start ${T + 30}\n`],
+      ['the freeze file near a quiet step only', `f ${T} ${FREEZE[0]}`, `quiet-on ${T}\n`],
+      ['an operator file with no mtime (an older list)', `f ${OP[0]}`, STEPS],
+    ])('red: %s stays of unknown source, said so', (_n, line, steps) => {
+      const c = get(wrote(line, steps), /wrote nothing/)
+      expect(c.ok).toBe(false)
+      expect(c.detail).toContain(`no such step in operator-steps.txt within ${OPERATOR_STEP_WINDOW_S} s of it`)
+    })
     it.each([
-      ['another file of the quiet folder', `f ${H}/.cache/walnut-cloud/quiet/other`],
-      ['a file below the quiet window', `f ${H}/.cache/walnut-cloud/quiet/window/x`],
-      ['another file of ~/.config/walnut', `f ${H}/.config/walnut/hold.bak`],
-      ['a freeze temp file with no pid', `f ${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.x`],
-      ['a hold file of another home', 'f /Users/other/.config/walnut/hold'],
-      ['the push lock (another program, not the operator\'s step)', `f ${H}/.cache/walnut-cloud/push.lock/pid`],
+      ['another file of the quiet folder', `f ${T} ${H}/.cache/walnut-cloud/quiet/other`],
+      ['a file below the quiet window', `f ${T} ${H}/.cache/walnut-cloud/quiet/window/x`],
+      ['another file of ~/.config/walnut', `f ${T} ${H}/.config/walnut/hold.bak`],
+      ['a freeze temp file with no pid', `f ${T} ${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.x`],
+      ['a hold file of another home', `f ${T} /Users/other/.config/walnut/hold`],
+      ['the push lock (another program, not the operator\'s step)', `f ${T} ${H}/.cache/walnut-cloud/push.lock/pid`],
     ])('red: %s stays of unknown source', (_n, line) => { expect(get(wrote(line), /wrote nothing/).ok).toBe(false) })
-    it('a file of unknown source is printed with its mtime (written-since.sh `m <epoch> <path>`), and an m line is never a file of its own', () => {
-      const t = [`f ${H}/.cache/gh/run-log-1.zip`, `m 1796677962 ${H}/.cache/gh/run-log-1.zip`, `f ${H}/.cache/walnut-cloud/push.lock/pid`].join('\n')
+    it('a file of unknown source is printed with the mtime on its own line (written-since.sh `<type> <mtime> <path>`); an older line without one says so', () => {
+      const t = [`f 1796677962 ${H}/.cache/gh/run-log-1.zip`, `f ${H}/.cache/walnut-cloud/push.lock/pid`, `o - ${H}/.cache/gone.tmp`].join('\n')
       const c = get(wrote(t), /wrote nothing/)
       expect(c.ok).toBe(false)
-      expect(c.detail).toMatch(/^2 of unknown source: /)
+      expect(c.detail).toMatch(/^3 of unknown source: /)
       expect(c.detail).toContain(`${H}/.cache/gh/run-log-1.zip (mtime 2026-12-07T21:12:42Z)`)
       expect(c.detail).toContain(`${H}/.cache/walnut-cloud/push.lock/pid (mtime unknown)`)
-      expect(get(wrote(`f ${H}/.cache/walnut-cloud/deploy/d.log\nm 1796677962 ${H}/.cache/walnut-cloud/deploy/d.log`), /wrote nothing/).ok).toBe(true)
+      expect(c.detail).toContain(`${H}/.cache/gone.tmp (type o) (mtime unknown)`)
+      // A known file keeps its category with the mtime on its line.
+      expect(get(wrote(`f 1796677962 ${H}/.cache/walnut-cloud/deploy/d.log`), /wrote nothing/).ok).toBe(true)
     })
   })
 

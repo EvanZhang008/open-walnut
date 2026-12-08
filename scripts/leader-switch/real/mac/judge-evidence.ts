@@ -18,7 +18,7 @@ const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i 
 const dir = args.find((a) => !a.startsWith('--') && a !== flag('--production-update') && a !== flag('--known-written') && a !== flag('--task'))
 if (!dir || !fs.existsSync(dir)) { console.error('usage: judge-evidence.ts <evidence dir> [--production-update <file>] [--known-written <file>] [--task <id>]'); process.exit(2) }
 const files: EvidenceFiles = {}
-for (const n of ['preflight.txt', 'post.txt', 'cleanup.txt', 'written-since.txt', 'selftest.txt', 'sandbox-denials.txt', 'tunnels.txt', 'nat.txt']) {
+for (const n of ['preflight.txt', 'post.txt', 'cleanup.txt', 'written-since.txt', 'selftest.txt', 'sandbox-denials.txt', 'tunnels.txt', 'nat.txt', 'operator-steps.txt']) {
   try { files[n] = fs.readFileSync(path.join(dir, n), 'utf8') } catch { /* absent */ }
 }
 const during = (() => { try { return fs.readFileSync(path.join(dir, 'procs-changed.txt'), 'utf8') } catch { return null } })()

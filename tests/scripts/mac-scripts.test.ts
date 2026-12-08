@@ -19,6 +19,9 @@ const kids: number[] = []
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); for (const k of kids.splice(0)) { try { process.kill(k, 'SIGKILL') } catch { /* gone */ } } })
 const tmp = (n: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `ms-${n}-`))); dirs.push(d); return d }
 
+/** written-since.sh's lines without their mtime field (`<type> <mtime> <path>` as `<type> <path>`), for the tests that read paths. */
+const pathsOf = (out: string) => out.split('\n').filter(Boolean).map((l) => l.replace(/^([flo]) (?:\d+|-) /, '$1 '))
+
 describe('written-since.sh', () => {
   it('lists the files written since the marker in the named folders, not a pruned folder itself, and not the marker or its own scratch file', () => {
     const home = tmp('home')
@@ -35,7 +38,7 @@ describe('written-since.sh', () => {
     mk('top.txt')
     const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), marker], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
     expect(r.status).toBe(0)
-    const lines = r.stdout.split('\n').filter(Boolean)
+    const lines = pathsOf(r.stdout)
     expect(lines).toContain(`f ${written}`)
     expect(lines).toContain(`f ${path.join(home, '.local/state/other/kept.txt')}`)
     expect(lines).toContain(`f ${path.join(home, 'top.txt')}`)
@@ -46,21 +49,26 @@ describe('written-since.sh', () => {
     expect(r.stdout).not.toContain(marker)
     expect(fs.existsSync(`${marker}.walk`)).toBe(false)
   })
-  it('prints each listed file\'s mtime as an `m <epoch seconds> <path>` line (a person matches a file of unknown source with other work at that time)', () => {
+  it('prints each file\'s mtime on its own line, `<type> <mtime> <path>`, one line a file (a second line a file would double a list the host cuts when long)', () => {
     const home = tmp('home')
     const marker = path.join(tmp('marker'), 'since')
     fs.writeFileSync(marker, '')
     const past = new Date(Date.now() - 3600_000)
     fs.utimesSync(marker, past, past)
     const f = path.join(home, '.config', 'x.txt'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x')
+    const g = path.join(home, '.config', 'y.txt'); fs.writeFileSync(g, 'y')
+    fs.symlinkSync(g, path.join(home, '.config', 'link'))
     const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000)
     fs.utimesSync(f, at, at)
     const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), marker], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
     expect(r.status).toBe(0)
     const lines = r.stdout.split('\n').filter(Boolean)
-    expect(lines).toContain(`f ${f}`)
-    expect(lines).toContain(`m ${at.getTime() / 1000} ${f}`)
-    expect(lines.filter((l) => l.startsWith('m ')).length).toBe(lines.filter((l) => /^[fl] /.test(l)).length)
+    expect(lines).toContain(`f ${at.getTime() / 1000} ${f}`)
+    expect(lines.some((l) => /^f \d+ /.test(l) && l.endsWith(` ${g}`))).toBe(true)
+    expect(lines.some((l) => /^l \d+ .*\/\.config\/link$/.test(l))).toBe(true)
+    // One line a file: no line of another kind beside the files (no `m` lines), every line `<type> <mtime> <path>`.
+    expect(lines.filter((l) => l.includes('/.config/'))).toHaveLength(3)
+    for (const l of lines) expect(l).toMatch(/^[flo] (\d+|-) \/|^k |^written-since: /)
   })
   it('refuses without a marker', () => {
     const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), '/nonexistent/marker'], { env: { ...process.env, HOME: tmp('h2') }, encoding: 'utf8' })
@@ -86,7 +94,7 @@ describe('written-since.sh counts the land\'s checkout instead of listing it (th
     mk('.cache/other/y')
     const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), marker], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
     expect(r.status).toBe(0)
-    const lines = r.stdout.split('\n').filter(Boolean)
+    const lines = pathsOf(r.stdout)
     expect(lines).toContain(`k ${home}/.cache/walnut-cloud/land/push-repo 3`)
     expect(lines.filter((l) => l.startsWith('k '))).toHaveLength(1)
     expect(lines.filter((l) => l.includes('/walnut-cloud/land/push-repo/'))).toEqual([])
