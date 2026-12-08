@@ -1357,6 +1357,51 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
       pendingStatusNote(LEAD)?.markTold();
     });
 
+    it('the lead\'s question asked before the hand-off, answered in the same call: still the lead\'s to decide', async () => {
+      const { createSessionRequest } = await import('../../src/core/session-requests.js');
+      const c = await createSessionRequest({ fromSessionId: LEAD, fromTaskId: 'task-lead', toSessionId: WORKER, toTaskId: 'task-worker', text: 'does it run on the phone?' });
+      const { b } = await chain();
+      await performSessionSend({ text: ANSWER, inReplyTo: c.id, alsoAnswers: [b.id], callerSid: WORKER });
+      expect(dispatched(1).sid).toBe(MAIN);
+      expect(deliveredText(1)).toContain(MAIN_MARK);
+    });
+
+    it('in two calls, an older same-words answer to the lead from before the hand-off is not this chain\'s', async () => {
+      const { createSessionRequest } = await import('../../src/core/session-requests.js');
+      const old = await createSessionRequest({ fromSessionId: LEAD, fromTaskId: 'task-lead', toSessionId: WORKER, toTaskId: 'task-worker', text: 'status?' });
+      await performSessionSend({ text: ANSWER, inReplyTo: old.id, callerSid: WORKER });
+      const { b } = await chain();
+      await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: WORKER });
+      expect(dispatched(1).sid).toBe(MAIN);
+      expect(deliveredText(1)).not.toContain('You need not decide');
+    });
+
+    it('a group led by Main\'s own direct request still carries the mark (the answer up the chain leads it)', async () => {
+      const { a, b, c } = await chainAndOwn();
+      const { createSessionRequest } = await import('../../src/core/session-requests.js');
+      const d = await createSessionRequest({ fromSessionId: MAIN, fromTaskId: 'task-main', toSessionId: WORKER, toTaskId: 'task-worker', text: 'and the iPad?' });
+      await performSessionSend({ text: ANSWER, inReplyTo: d.id, alsoAnswers: [b.id, c.id], callerSid: WORKER });
+      expect(sendMessageToSession).toHaveBeenCalledTimes(2);
+      expect(dispatched(0).sid).toBe(LEAD);
+      expect(dispatched(1).sid).toBe(MAIN);
+      expect(deliveredText(1)).toContain(MAIN_MARK);
+      expect(deliveredText(1)).toContain(`also settles your request ${d.id}`);
+      for (const r of [a, b, c, d]) expect((await getSessionRequest(r.id))?.status).toBe('replied');
+    });
+
+    it('the worker answering Main\'s handed-on request itself, with the lead\'s own: the same marks', async () => {
+      const { a, b, c } = await chainAndOwn();
+      await performSessionSend({ text: ANSWER, inReplyTo: a.id, alsoAnswers: [c.id], callerSid: WORKER });
+      expect(dispatched(0).sid).toBe(LEAD);
+      expect(dispatched(1).sid).toBe(MAIN);
+      expect(deliveredText(1)).toContain(MAIN_MARK);
+      expect((await getSessionRequest(b.id))?.status).toBe('replied');
+      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+      const note = pendingStatusNote(LEAD);
+      expect(note?.text).toContain('You decide what follows and tell the user');
+      note?.markTold();
+    });
+
     it('two different answers are two answers: no marks', async () => {
       const { b, c } = await chainAndOwn();
       await performSessionSend({ text: 'It runs on the phone.', inReplyTo: c.id, callerSid: WORKER });

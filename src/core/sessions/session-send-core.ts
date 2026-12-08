@@ -1365,8 +1365,12 @@ async function performReplies(
   for (const r of requests) {
     const onward = await onwardAnswer(r, sid).catch(() => null);
     const dest = onward?.destination.session.claudeSessionId ?? (await replyDestinationOf(r, sid).catch(() => undefined))?.claudeSessionId ?? r.fromSessionId;
-    byDestination.set(dest, [...(byDestination.get(dest) ?? []), { id: r.id, known: onward?.final.id ?? r.id, onward: !!onward }]);
+    // Up a chain: past asks in between, onward or past the asks that handed it to this task.
+    const up = !!onward || !!r.carriedBy?.some((c) => c.taskId === caller.record.taskId);
+    byDestination.set(dest, [...(byDestination.get(dest) ?? []), { id: r.id, known: onward?.final.id ?? r.id, onward: up }]);
   }
+  // In a group, an answer up a chain leads: its delivery is the one that carries the chain's mark.
+  for (const group of byDestination.values()) group.sort((a, b) => Number(b.onward) - Number(a.onward));
   // The answers to the askers themselves go first, then the ones that go up a chain past them: an
   // asker in between that reads this answer itself is then the one who decides, and the outer
   // asker's copy says so (reply-handoff.ts sameAnswerNearer).
@@ -1380,7 +1384,7 @@ async function performReplies(
     const [lead, ...rest] = group;
     let sent: DeliveredSendResult;
     try {
-      sent = await performReply({ ...input, inReplyTo: lead.id, alsoAnswers: undefined, ...(first ? { messageId: undefined } : {}) }, caller, text, fields, { covers: [...new Set(rest.map((r) => r.known))] });
+      sent = await performReply({ ...input, inReplyTo: lead.id, alsoAnswers: undefined, ...(first ? { messageId: undefined } : {}) }, caller, text, fields, { covers: [...new Set(rest.map((r) => r.known))], together: ids });
     } catch (err) {
       firstError ??= err;
       failure ||= err instanceof Error ? err.message : String(err);
@@ -1418,7 +1422,25 @@ async function performReply(
   fields: import('../peers/structured-reply.js').StructuredReply | null = null,
   /** `covers`: the asker's other requests this answer settles too (named in it, performReplies).
    *  `quietRepeat`: one of those, after the answer naming it reached the same asker: it settles, and nothing more is delivered. */
-  many: { covers?: readonly string[]; quietRepeat?: boolean } = {},
+  many: { covers?: readonly string[]; quietRepeat?: boolean; together?: readonly string[] } = {},
+): Promise<DeliveredSendResult> {
+  // One replier's same words, one at a time across askers: two calls racing (one up a chain, one
+  // to the asker in between) each see the other's mark (reply-handoff.ts chainAnswerMarks).
+  const by = caller.kind === 'session' ? (caller.record.taskId ?? caller.record.claudeSessionId) : '';
+  const release = await holdAnswer(`chain\u0000${answerDigest(text)}\u0000${by}`);
+  try {
+    return await replyOnce(input, caller, text, fields, many);
+  } finally {
+    release();
+  }
+}
+
+async function replyOnce(
+  input: SessionSendInput,
+  caller: CallerIdentity,
+  text: string,
+  fields: import('../peers/structured-reply.js').StructuredReply | null,
+  many: { covers?: readonly string[]; quietRepeat?: boolean; together?: readonly string[] },
 ): Promise<DeliveredSendResult> {
   const id = String(input.inReplyTo);
   const request = await getSessionRequest(id);
@@ -1496,15 +1518,14 @@ async function performReply(
   // handles it. Going to an asker that handed a request of the chain on: these words went past it
   // already, so this copy says it decides, and the outer asker is told.
   const handoff = await import('./reply-handoff.js');
-  const chainRows = await listAllSessionRequests().catch(() => [] as SessionRequest[]);
-  const nowMs = Date.now();
-  const nearer = onward ? handoff.sameAnswerNearer(chainRows, {
-    digest: stamp.digest, by: stamp.by, now: nowMs, windowMs: SAME_ANSWER_WINDOW_MS,
-    askers: new Set([request, ...onward.chain.slice(0, -1)].map((r) => r.fromSessionId)),
-  }) : undefined;
-  const farther = !onward && !many.quietRepeat ? handoff.sameAnswerFarther(chainRows, {
-    digest: stamp.digest, by: stamp.by, asker: request.fromSessionId, now: nowMs, windowMs: SAME_ANSWER_WINDOW_MS,
-  }) : undefined;
+  // The asks this answer goes past: the chain below the outermost one, or the asks that handed
+  // `request` on to the task answering it directly. Each settles, and its asker reads one line.
+  const passed = onward
+    ? [request, ...onward.chain.slice(0, -1)]
+    : handoff.directCarriers(request, caller.record.taskId, await listAllSessionRequests().catch(() => []));
+  const { nearer, farther } = many.quietRepeat ? {} : await handoff.chainAnswerMarks(request, passed, {
+    digest: stamp.digest, by: stamp.by, now: Date.now(), windowMs: SAME_ANSWER_WINDOW_MS, together: many.together,
+  }).catch(() => ({} as Awaited<ReturnType<typeof handoff.chainAnswerMarks>>));
   const whoOf = async (sid: string): Promise<{ title: string | null; taskId: string | null; sid: string }> => {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const rec = await getSessionByClaudeId(sid).catch(() => undefined);
@@ -1595,7 +1616,7 @@ async function performReply(
       });
     } else if (sameAs) {
       // Delivered once: the asker reads which requests the answer it already has settles.
-      const who = replierTitle ? `"${replierTitle}"${caller.record.taskId ? ` (${caller.record.taskId})` : ''}` : (caller.record.taskId ?? 'The task');
+      const who = handoff.named({ title: replierTitle || null, taskId: caller.record.taskId ?? null }, 'The task');
       const line = sameAs === id
         ? `${who} sent its answer to ${id} again, word for word: you already have it, so it was not delivered twice.`
         : `${who} answered ${id} with the same words as its answer to ${sameAs}, which you already have: ${id} is settled by it too, not delivered twice.`;
@@ -1633,25 +1654,19 @@ async function performReply(
     releaseFlight();
   }
   const originSid = origin.claudeSessionId;
-  // The asks this answer went past: the chain below the outermost one, or the asks that handed
-  // `request` on to the task answering it directly. Each settles, and its asker reads one line.
-  const { directCarriers } = await import('./reply-handoff.js');
-  const passed = onward
-    ? [request, ...onward.chain.slice(0, -1)]
-    : directCarriers(request, caller.record.taskId, await listAllSessionRequests().catch(() => []));
-  if (onward) {
-    for (const r of passed) await settleOpen(r.id, onward.final.id);
-    await settleOpen(onward.final.id);
-    // The words that went past each of them, and where: an asker of these that reads the same
-    // answer directly later is the one who decides (sameAnswerFarther).
-    for (const r of passed) await noteAnswerDelivered(r.id, { digest: stamp.digest, deliveredTo: originSid }).catch(() => {});
-  } else {
-    for (const r of passed) await settleOpen(r.id, id);
+  for (const r of passed) {
+    // The words that went past it, and where: its asker reading the same answer directly later
+    // is the one who decides (sameAnswerFarther). Only on a row this answer settled.
+    if (await settleOpen(r.id, onward?.final.id ?? id)) await noteAnswerDelivered(r.id, { digest: stamp.digest, deliveredTo: originSid }).catch(() => {});
   }
-  if (farther?.deliveredTo && !sameAs) {
+  if (onward) await settleOpen(onward.final.id);
+  const fartherAt = farther?.deliveredTo && !sameAs
+    ? await resolveReplyDestination(farther.deliveredTo, { exclude: [caller.record.claudeSessionId, originSid] }).catch(() => null)
+    : null;
+  if (farther && fartherAt) {
     // The outer asker read these words before this asker did: it hears that this one handles them.
     const { tellOrRide } = await import('./status-push.js');
-    await tellOrRide(farther.deliveredTo, `nearer-${id}`, handoff.nearerGotItTooLine({
+    await tellOrRide(fartherAt.session.claudeSessionId, `nearer-${id}`, handoff.nearerGotItTooLine({
       nearer: { title: (await senderTitleOf(origin)) || null, taskId: origin.taskId ?? null },
       replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null },
       final: farther.forwardedTo!,

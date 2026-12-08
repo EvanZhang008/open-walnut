@@ -24,6 +24,11 @@ import type { ReplyDestination } from './reply-routing.js';
 /** The longest chain followed: a task's subtasks sit at most 3 levels deep. */
 export const MAX_CHAIN = 4;
 
+export type Who = { title?: string | null; taskId?: string | null };
+/** How a task is named in Walnut's lines: "Title" (task id), or what is known of it. */
+export const named = (w: Who, fallback: string): string =>
+  w.title ? `"${w.title}"${w.taskId ? ` (${w.taskId})` : ''}` : (w.taskId ?? fallback);
+
 const open = (r: SessionRequest | undefined): r is SessionRequest => !!r && (r.status === 'pending' || r.status === 'expired');
 
 /**
@@ -99,7 +104,7 @@ export function wentPastLine(opts: {
   final: SessionRequest;
   finalAsker: { title?: string | null; taskId?: string | null };
 }): string {
-  const who = opts.replier.title ? `"${opts.replier.title}"${opts.replier.taskId ? ` (${opts.replier.taskId})` : ''}` : (opts.replier.taskId ?? 'The task you asked');
+  const who = named(opts.replier, 'The task you asked');
   const to = opts.finalAsker.title ? `"${opts.finalAsker.title}"` : 'the original asker';
   const read = opts.replier.taskId ? `; task_history ${opts.replier.taskId} shows it` : '';
   return `${who} answered your ${opts.yours}, which carried ${opts.final.id}: Walnut gave the answer straight to ${to} as the answer to ${opts.final.id}, and both are settled. Nothing to relay${read}.`;
@@ -120,32 +125,66 @@ const answeredBy = (r: SessionRequest, by: { sessionId: string; taskId?: string 
 const recent = (r: SessionRequest, now: number, windowMs: number): boolean =>
   !!r.answeredAt && now - Date.parse(r.answeredAt) <= windowMs;
 
-/**
- * A direct answer with these words from this replier to one of `askers` (the chain's askers in
- * between): that asker read it, so it is the one who decides. Pure.
- */
-export function sameAnswerNearer(rows: readonly SessionRequest[], opts: {
-  digest: string; by: { sessionId: string; taskId?: string }; askers: ReadonlySet<string>; now: number; windowMs: number;
-}): SessionRequest | undefined {
-  return rows.find((r) => !r.forwardedTo && !r.sameAnswerAs && r.answerDigest === opts.digest
-    && opts.askers.has(r.fromSessionId) && answeredBy(r, opts.by) && recent(r, opts.now, opts.windowMs));
+interface MarkInput {
+  digest: string;
+  by: { sessionId: string; taskId?: string };
+  now: number;
+  windowMs: number;
+  /** Who asked, by task (a lead that moved to a new session is the same asker); its session id when it has none. */
+  askerOf: (sessionId: string) => string;
+  /** The requests one task_send answers together (performReplies): related whenever they were asked. */
+  together?: readonly string[];
 }
 
 /**
- * A request of `asker` it handed on to this replier, whose answer with these words already went
- * past it to the chain's outer asker (`deliveredTo`, as the answer to `forwardedTo`). Pure.
+ * A direct answer with these words from this replier to the asker of one of `passed` (the
+ * chain's asks in between, nearest first), asked since that ask handed the work on: the nearest
+ * that read it is the one who decides. Pure.
  */
-export function sameAnswerFarther(rows: readonly SessionRequest[], opts: {
-  digest: string; by: { sessionId: string; taskId?: string }; asker: string; now: number; windowMs: number;
-}): SessionRequest | undefined {
-  return rows.find((r) => !!r.forwardedTo && !!r.deliveredTo && r.deliveredTo !== opts.asker
-    && r.answerDigest === opts.digest && r.fromSessionId === opts.asker
+export function sameAnswerNearer(rows: readonly SessionRequest[], passed: readonly SessionRequest[], opts: MarkInput): SessionRequest | undefined {
+  const direct = rows.filter((r) => !r.forwardedTo && !r.sameAnswerAs && r.answerDigest === opts.digest
+    && answeredBy(r, opts.by) && recent(r, opts.now, opts.windowMs));
+  for (const ask of passed) {
+    const hit = direct.find((r) => r.id !== ask.id && opts.askerOf(r.fromSessionId) === opts.askerOf(ask.fromSessionId)
+      && (!!opts.together?.includes(r.id) || Date.parse(r.createdAt) >= Date.parse(ask.createdAt)));
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/**
+ * Another request of `request`'s asker, handed on to this replier, whose answer with these
+ * words already went past it to the chain's outer asker (`deliveredTo`, as the answer to
+ * `forwardedTo`). Pure.
+ */
+export function sameAnswerFarther(rows: readonly SessionRequest[], request: SessionRequest, opts: MarkInput): SessionRequest | undefined {
+  const asker = opts.askerOf(request.fromSessionId);
+  return rows.find((r) => r.id !== request.id && !!r.forwardedTo && !!r.deliveredTo
+    && Date.parse(request.createdAt) >= Date.parse(r.createdAt)
+    && r.answerDigest === opts.digest && opts.askerOf(r.fromSessionId) === asker && opts.askerOf(r.deliveredTo) !== asker
     && answeredBy(r, opts.by) && recent(r, opts.now, opts.windowMs));
 }
 
-type Who = { title?: string | null; taskId?: string | null };
-const named = (w: Who, fallback: string): string =>
-  w.title ? `"${w.title}"${w.taskId ? ` (${w.taskId})` : ''}` : (w.taskId ?? fallback);
+/**
+ * What an answer about to go out means for a chain it is part of (performReply): going past the
+ * asks in between (`passed`: up the chain, or past the asks that handed a request on to the task
+ * answering it directly), the nearest of their askers that read these words itself (`nearer`);
+ * going to an asker with none, its handed-on request these words already went past (`farther`).
+ */
+export async function chainAnswerMarks(request: SessionRequest, passed: readonly SessionRequest[], opts: Omit<MarkInput, 'askerOf'>): Promise<{ nearer?: SessionRequest; farther?: SessionRequest }> {
+  const { listAllSessionRequests } = await import('../session-requests.js');
+  const rows = (await listAllSessionRequests()).filter((r) => r.answerDigest === opts.digest);
+  if (!rows.length) return {};
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const tasks = new Map<string, string>();
+  for (const sid of new Set([request.fromSessionId, ...passed.map((r) => r.fromSessionId), ...rows.flatMap((r) => [r.fromSessionId, r.deliveredTo ?? ''])])) {
+    if (sid) tasks.set(sid, (await getSessionByClaudeId(sid).catch(() => undefined))?.taskId ?? sid);
+  }
+  const input: MarkInput = { ...opts, askerOf: (sid) => tasks.get(sid) ?? sid };
+  return passed.length
+    ? { nearer: sameAnswerNearer(rows, passed, input) }
+    : { farther: sameAnswerFarther(rows, request, input) };
+}
 
 /** In the farther asker's copy: the nearer asker has this answer too and handles it. */
 export function handledByNearerLine(nearer: Who): string {
