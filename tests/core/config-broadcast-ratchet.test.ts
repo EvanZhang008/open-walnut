@@ -139,6 +139,8 @@ describe('the source: config:changed carries a config only through the helper', 
       // A plugin's config.patch: the one implementation, run on this server or on the leader for a placed backend.
       'src/core/plugins/plugin-walnut-writes.ts',
       'src/core/stt/auto-setup.ts',
+      // The moment threads_holding_ack came on, recorded by the server beside the switch (experimental_on).
+      'src/core/user-status-sync.ts',
       'src/web/routes/config.ts',
       // The phone's write of its ui switches (PUT /api/v1/config/ui), through the Settings wrapper.
       'src/web/routes/console-v1.ts',
