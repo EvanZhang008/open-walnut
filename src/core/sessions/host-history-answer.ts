@@ -26,6 +26,18 @@
  *             or a tail whose answer is larger answers the same last-4-MiB window the legacy path
  *             falls back to past its ceiling (marked windowed), never a failure the legacy path
  *             did not have.
+ *   deltas    a leader that holds an older answer of the same read and says it takes deltas
+ *             (`read.deltas`) gets only what changed: the run of rows its held answer already has
+ *             (`from`, `keep`: a slice of the rows it holds) and the rows around it that it does not
+ *             (`lead` before, `rows` after). The host keeps each answered version's row hashes
+ *             (ROW_HASH_MAX_VERSIONS, ROW_HASH_MAX_TOTAL), never the rows, to find that run. A live
+ *             session's poll used to move its whole answer again for each new or growing row: 5 MB
+ *             for a 44 MB transcript, several MB for each 4 MiB tail window, and on a busy link one
+ *             such read took past the leader's 4.5 s request ceiling (2026-12-08). A delta larger
+ *             than a page, or a version the host no longer knows, answers whole as before.
+ *   timing    every answer says what the host spent on it (`t`: its read and its encoding), so the
+ *             leader's slow-read line names the step; a slow answer is logged here too
+ *             ('host history answer slow': the read, the encoding, the link's wait before it began).
  *   cancel    a leader that gave up sends `cancelRead`: an answer still being made is dropped (the
  *             reply is `cancelled`, a few bytes), and its parked pages go.
  *   asides    a row's `asides` (the transcript's lines no chat draws: lib/raw-reply.ts) cross only
@@ -41,6 +53,8 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
+import { log } from '../../logging/index.js'
+import { findRowDelta } from './host-history-delta.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -57,17 +71,30 @@ export type HistoryWireHead = { k: 'rows'; meta?: HistoryRowsMeta } | { k: 'with
  * carries the first piece of the value's JSON as `text`.
  */
 export type HistoryAnswer =
-  | { k: 'same'; version: string }
-  | { k: 'full'; version: string; chars: number; wire: HistoryWire }
-  | { k: 'paged'; version: string; chars: number; id: string; pages: number; head: HistoryWireHead; rows?: SessionHistoryMessage[]; text?: string }
+  | { k: 'same'; version: string; t?: HostAnswerTiming }
+  | { k: 'full'; version: string; chars: number; wire: HistoryWire; t?: HostAnswerTiming }
+  | { k: 'paged'; version: string; chars: number; id: string; pages: number; head: HistoryWireHead; rows?: SessionHistoryMessage[]; text?: string; t?: HostAnswerTiming }
+  /**
+   * The answer of version `version` as a change of `base` (the version the leader holds): its rows
+   * are `lead`, then the leader's rows `from` to `from + keep`, then `rows`. `chars`: the whole
+   * answer's (what the leader keeps); `sent`: the rows this answer carries.
+   */
+  | { k: 'delta'; version: string; chars: number; base: string; head: HistoryWireHead; lead: SessionHistoryMessage[]; from: number; keep: number; rows: SessionHistoryMessage[]; sent: number; t?: HostAnswerTiming }
   | { k: 'page'; rows?: SessionHistoryMessage[]; text?: string }
   | { k: 'gone' }
   | { k: 'busy' }
   | { k: 'cancelled' }
   | { k: 'too_large'; chars: number }
 
-/** What a leader sends beside the arguments of one read: its id (for a cancel and its pages), the version it holds, and whether it wants each row's asides. */
-export interface HistoryReadTag { id: string; known?: string; asides?: boolean }
+/** What the host spent on one answer, in ms: its read (the reader, its caches and the file) and its encoding (version, hashes, pages). */
+export interface HostAnswerTiming { readMs: number; encodeMs: number }
+
+/**
+ * What a leader sends beside the arguments of one read: its id (for a cancel and its pages), the
+ * version it holds, whether it wants each row's asides, whether it takes a delta of the version it
+ * holds, and when it asked (its clock: the host's log says how long the ask took to begin here).
+ */
+export interface HistoryReadTag { id: string; known?: string; asides?: boolean; deltas?: boolean; at?: number }
 
 /** The rows a leader that asked for no asides gets, by the array the reader handed out: the same array each time, so the version's memo holds. */
 const plainRows = new WeakMap<object, SessionHistoryMessage[]>()
@@ -143,8 +170,8 @@ const READS: Record<HostHistoryRead, (row: SessionRecord, extra: unknown[]) => P
 /** The reads a host answers (the ratchet holds them equal to the readers of HOST_CALL_ALLOWLIST.history). */
 export const HOST_HISTORY_ANSWERED: readonly string[] = Object.keys(READS)
 
-/** The version and size of an answer, memoized by its rows array (see the header's premise). */
-interface Encoded { key: string; version: string; chars: number; head: HistoryWireHead; rows?: SessionHistoryMessage[]; bounds?: number[]; json?: string }
+/** The version and size of an answer, memoized by its rows array (see the header's premise): each row's hash and length too. */
+interface Encoded { key: string; version: string; chars: number; head: HistoryWireHead; rows?: SessionHistoryMessage[]; bounds?: number[]; json?: string; rowHashes?: string[]; rowChars?: number[] }
 const versions = new WeakMap<object, Omit<Encoded, 'rows' | 'head' | 'json'> & { page: number }>()
 
 async function encode(value: unknown): Promise<Encoded> {
@@ -168,20 +195,56 @@ async function encode(value: unknown): Promise<Encoded> {
   if (memo && memo.key === key && memo.page === PAGE_CHARS) return { ...memo, head, rows }
   const hash = crypto.createHash('sha1').update(key)
   const bounds = [0]
+  const rowHashes: string[] = new Array(rows.length)
+  const rowChars: number[] = new Array(rows.length)
   let chars = key.length + 2
   let pageChars = 0
   rows.forEach((row, i) => {
     const one = JSON.stringify(row)
     hash.update('\n').update(one)
+    rowHashes[i] = crypto.createHash('sha1').update(one).digest('base64url').slice(0, 16)
+    rowChars[i] = one.length + 1
     chars += one.length + 1
     if (pageChars > 0 && pageChars + one.length > PAGE_CHARS) { bounds.push(i); pageChars = 0 }
     pageChars += one.length + 1
   })
   bounds.push(rows.length)
-  const out = { key, version: hash.digest('base64url').slice(0, 22), chars, bounds, page: PAGE_CHARS }
+  const out = { key, version: hash.digest('base64url').slice(0, 22), chars, bounds, rowHashes, rowChars, page: PAGE_CHARS }
   versions.set(rows, out)
   return { ...out, head, rows }
 }
+
+/**
+ * The row hashes of the versions answered lately, newest last: what a delta is found against.
+ * Bounded by versions and by hashes (about 40 bytes each): a few MB at most.
+ */
+const ROW_HASH_MAX_VERSIONS = 256
+const ROW_HASH_MAX_TOTAL = 200_000
+const answeredRows = new Map<string, string[]>()
+let answeredRowsTotal = 0
+registerMemoryHolder({ name: 'host-history.row-hashes', budgetBytes: ROW_HASH_MAX_TOTAL * 40, read: () => ({ entries: answeredRows.size, chars: answeredRowsTotal * 16 }) })
+
+function noteAnswered(version: string, hashes: string[] | undefined): void {
+  if (!hashes || hashes.length === 0 || hashes.length > ROW_HASH_MAX_TOTAL) return
+  const had = answeredRows.get(version)
+  if (had) { answeredRows.delete(version); answeredRows.set(version, had); return }
+  answeredRows.set(version, hashes)
+  answeredRowsTotal += hashes.length
+  for (const [v, h] of answeredRows) {
+    if (answeredRows.size <= ROW_HASH_MAX_VERSIONS && answeredRowsTotal <= ROW_HASH_MAX_TOTAL) break
+    answeredRows.delete(v)
+    answeredRowsTotal -= h.length
+  }
+}
+
+/** Tests: forget the answered versions' row hashes. */
+export function _forgetAnsweredRowsForTesting(): void {
+  answeredRows.clear()
+  answeredRowsTotal = 0
+}
+
+/** An answer this slow is logged here, its steps named. */
+export const HOST_ANSWER_SLOW_MS = 1_000
 
 function sweep(now: number): void {
   for (const [id, p] of parked) if (p.until <= now) dropParked(id)
@@ -249,6 +312,7 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   const row = await getSessionByClaudeId(sid)
   if (!row) return { ok: false, error: 'no_row' }
   // JSON writes an absent argument as null: each reader takes it as absent again.
+  const readAt = Date.now()
   let value: unknown
   try {
     value = await READS[member as HostHistoryRead](row, args.map((a) => (a === null ? undefined : a)))
@@ -257,23 +321,59 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     throw err
   }
   const asked = (v: unknown): unknown => (tag?.asides === true ? v : withoutAsidesIn(v))
+  let readMs = Date.now() - readAt
+  let encodeAt = Date.now()
   let e = await encode(asked(value))
   if (e.chars > MAX_CHARS && TAIL_PAST_CEILING.has(member)) {
     // Past the legacy whole read's ceiling: the legacy path's own fallback, its last 4 MiB, marked windowed.
-    e = await encode(asked(await (await sh()).readSessionHistoryTailWindow(row.claudeSessionId, row.cwd, row.host, TAIL_BYTES) ?? []))
+    const tailAt = Date.now()
+    const tail = await (await sh()).readSessionHistoryTailWindow(row.claudeSessionId, row.cwd, row.host, TAIL_BYTES)
+    readMs += Date.now() - tailAt
+    encodeAt += Date.now() - tailAt
+    e = await encode(asked(tail ?? []))
   }
-  if (tag?.id && cancelled.delete(tag.id)) return { ok: true, value: { k: 'cancelled' } }
-  if (tag?.known && tag.known === e.version) return { ok: true, value: { k: 'same', version: e.version } }
+  const t: HostAnswerTiming = { readMs, encodeMs: Date.now() - encodeAt }
+  const answer = answerOf(e, value, tag, now, t)
+  if (answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta') noteAnswered(answer.version, e.rowHashes)
+  // How long ago the leader asked, by its clock: the link's way here and this host's queue before the read began.
+  const askedMsAgo = typeof tag?.at === 'number' ? readAt - tag.at : undefined
+  if (readMs + t.encodeMs >= HOST_ANSWER_SLOW_MS || (askedMsAgo ?? 0) >= HOST_ANSWER_SLOW_MS) {
+    // Which step a slow answer spent its time on (2026-12-08: reads past the leader's 4.5 s ceiling, nothing logged here).
+    const os = await import('node:os')
+    log.session.info('host history answer slow', {
+      sessionId: sid, member, readMs, encodeMs: t.encodeMs, answer: answer.k,
+      ...(askedMsAgo !== undefined ? { askedMsAgo } : {}),
+      chars: e.chars, ...(answer.k === 'delta' ? { sent: answer.sent } : {}), ...(answer.k === 'paged' ? { pages: answer.pages } : {}),
+      rows: e.rows?.length ?? 0, load1: Math.round(os.loadavg()[0]! * 10) / 10,
+    })
+  }
+  return { ok: true, value: answer }
+}
+
+/** The answer for encoded `e`: cancelled, same, too large, a delta of the leader's version, whole, or parked in pages. */
+function answerOf(e: Encoded, value: unknown, tag: HistoryReadTag | undefined, now: number, t: HostAnswerTiming): HistoryAnswer {
+  if (tag?.id && cancelled.delete(tag.id)) return { k: 'cancelled' }
+  if (tag?.known && tag.known === e.version) return { k: 'same', version: e.version, t }
   // Past the ceiling with no window to fall back to (a value is parked as text, so its own smaller cap).
-  if (e.chars > (e.rows ? MAX_CHARS : PARK_MAX_TEXT_CHARS)) return { ok: true, value: { k: 'too_large', chars: e.chars } }
+  if (e.chars > (e.rows ? MAX_CHARS : PARK_MAX_TEXT_CHARS)) return { k: 'too_large', chars: e.chars }
+  const held = tag?.deltas === true && tag.known ? answeredRows.get(tag.known) : undefined
+  if (held && e.rows && e.rowHashes && e.rowChars) {
+    const d = findRowDelta(held, e.rowHashes, e.rowChars, PAGE_CHARS)
+    if (d && d.sent < e.chars) {
+      return {
+        k: 'delta', version: e.version, chars: e.chars, base: tag!.known!, head: e.head,
+        lead: e.rows.slice(0, d.lead), from: d.from, keep: d.keep, rows: e.rows.slice(d.lead + d.keep), sent: d.sent, t,
+      }
+    }
+  }
   if (e.chars <= PAGE_CHARS) {
     const wire = (e.rows ? { ...e.head, rows: e.rows } : { k: 'v', value: value ?? null }) as HistoryWire
-    return { ok: true, value: { k: 'full', version: e.version, chars: e.chars, wire } }
+    return { k: 'full', version: e.version, chars: e.chars, wire, t }
   }
   const id = tag?.id || crypto.randomBytes(12).toString('hex')
   const p = park(id, e, now)
-  if (!p) return { ok: true, value: { k: 'busy' } }
-  return { ok: true, value: { k: 'paged', version: e.version, chars: e.chars, id, pages: pagesOf(p), head: e.head, ...pageOf(p, 0) } }
+  if (!p) return { k: 'busy' }
+  return { k: 'paged', version: e.version, chars: e.chars, id, pages: pagesOf(p), head: e.head, ...pageOf(p, 0), t }
 }
 
 /** Tests: smaller pages, cap, parking and tail window (null: the defaults). */
@@ -282,7 +382,7 @@ export function _setHistoryPagingForTesting(o: { pageChars?: number; maxChars?: 
   PAGE_CHARS = o?.pageChars ?? DEFAULTS.pageChars
   MAX_CHARS = o?.maxChars ?? DEFAULTS.maxChars
   PARK_MAX_ANSWERS = o?.maxAnswers ?? DEFAULTS.maxAnswers
-  if (!o) { parked.clear(); parkedText = 0; parkedTotal = 0; cancelled.clear() }
+  if (!o) { parked.clear(); parkedText = 0; parkedTotal = 0; cancelled.clear(); _forgetAnsweredRowsForTesting() }
 }
 
 /** Tests: what is parked now. */

@@ -14,8 +14,11 @@
  *             legacy remote read's deadline. The answer is kept here by its version, per reader and
  *             arguments, and the version is sent with the next read of the same: an unchanged
  *             transcript answers `same` with no body (a poll of an idle session moves a few bytes).
- *             Concurrent reads of the same share one call. A large answer comes in pages of rows
+ *             Concurrent reads of the same share one call. A changed answer comes as a delta of the
+ *             one kept (the rows the kept answer has are taken from it: a live session's poll moves
+ *             its new rows, never its whole history again). A large answer comes in pages of rows
  *             (a host with its parking full answers `busy`: this read fails as its reader's failed read).
+ *             A read slower than HOST_READ_SLOW_MS logs its steps ('host history read slow').
  *   stale     the session's judge is that host, the host has answered reads before (on disk, so a
  *             restart remembers it), but its service is not running now (a restart, a stand-down,
  *             no link) or did not answer in time: the session is NEVER parsed here. The read
@@ -51,6 +54,7 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
+import { HOST_READ_SLOW_MS, applyDelta, logSlowRead, type ReadSteps } from './host-history-delta.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
@@ -59,6 +63,7 @@ import { experimentalEnabled } from '../experimental.js'
 
 export type { HostHistoryRead }
 export { HOST_HISTORY_ANSWERED, answerHistoryRead } from './host-history-answer.js'
+export { HOST_READ_SLOW_MS } from './host-history-delta.js'
 
 /** How long a leader waits for one answer (or one page): the legacy remote read's budget (session-file-reader.ts READ_TIMEOUT). */
 export const HOST_HISTORY_DEADLINE_MS = 120_000
@@ -284,19 +289,47 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>
   // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
   const asides = (await drawsHiddenParts()) ? { asides: true } : {}
+  const startedAt = Date.now()
+  // The steps of this read, for the slow-read line: each call's time, what the host spent, what moved.
+  const steps: ReadSteps = { calls: 0, firstMs: 0, pages: 0, pagesMs: 0 }
   let answer: HistoryAnswer
   try {
-    answer = await call(member, extra, { id, ...(held ? { known: held.version } : {}), ...asides })
-    if (answer.k === 'same' && !kept.has(key)) answer = await call(member, extra, { id, ...asides })
-    if (answer.k === 'paged') answer = await takePages(answer, call)
+    const ask = async (read: HistoryReadTag): Promise<HistoryAnswer> => {
+      const at = Date.now()
+      const a = await call(member, extra, { ...read, at })
+      steps.calls++
+      steps.firstMs += Date.now() - at
+      steps.kind = a.k
+      if ('t' in a && a.t) steps.host = a.t
+      return a
+    }
+    // A delta is asked only of the version held now: the rows it keeps are taken from that very answer.
+    answer = await ask({ id, ...(held ? { known: held.version, deltas: true } : {}), ...asides })
+    if (answer.k === 'same' && !kept.has(key)) { steps.again = 'same-not-kept'; answer = await ask({ id, ...asides }) }
+    if (answer.k === 'delta') {
+      steps.delta = answer.sent
+      const whole = applyDelta(answer, held)
+      if (whole) answer = whole
+      else { steps.again = 'delta-base-gone'; answer = await ask({ id, ...asides }) }
+    }
+    if (answer.k === 'paged') {
+      const pagesAt = Date.now()
+      steps.pages = answer.pages - 1
+      answer = await takePages(answer, call)
+      steps.pagesMs = Date.now() - pagesAt
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    const failedMs = Date.now() - startedAt
+    if (failedMs >= HOST_READ_SLOW_MS) void logSlowRead(host, sid, member, failedMs, steps, null, msg)
     if (readHere(err)) return READ_HERE_MARK
     // Gave up: the host drops what it still makes or holds of this read, and nothing late is parsed here.
     void caller?.(host, { sid, target: 'history', member: 'cancelRead', args: [id] }, 10_000).catch(() => {})
     return unavailable(host, key, member, `the host ${host} did not answer the read of ${sid}: ${msg}`, linkFailureKind(err) !== null)
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
+  const ms = Date.now() - startedAt
+  if (ms >= HOST_READ_SLOW_MS) void logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
     return kept.get(key)!.value
   }

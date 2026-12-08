@@ -17,6 +17,7 @@
 import type { SessionStartEvent, SessionSendEvent, SessionInterruptEvent } from '../event-types.js'
 import type { SessionProfile, SessionRecord, Task } from '../types.js'
 import type { HostCallTarget } from './host-calls.js'
+import type { HistoryReadTag } from '../sessions/host-history-answer.js'
 
 export const HOST_SESSIONS_PATH = '/host-api/sessions'
 export const HOST_CHANNEL_PATH = '/host-api/session-channel'
@@ -151,8 +152,8 @@ export interface CallBody {
   target: HostCallTarget
   member: string
   args?: unknown[]
-  /** A `history` read only: its id (for a cancel) and the version of its answer the leader holds (sessions/host-history-answer.ts). */
-  read?: { id: string; known?: string }
+  /** A `history` read only: its id (for a cancel), the version of its answer the leader holds, and what it takes (sessions/host-history-answer.ts). */
+  read?: HistoryReadTag
   /** The positions of `args` the caller left undefined (host-calls.ts callArgsOut). */
   unset?: number[]
 }

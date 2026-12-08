@@ -215,7 +215,7 @@ describe('a host-judged session is read on its host', () => {
 })
 
 describe('an unchanged transcript moves no body (B1)', () => {
-  it('two reads of an unchanged session move the rows once; a change moves them again', async () => {
+  it('two reads of an unchanged session move the rows once; a change moves only what changed (a delta)', async () => {
     const first = await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
     const second = await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
     expect(second).toBe(first)
@@ -227,7 +227,8 @@ describe('an unchanged transcript moves no body (B1)', () => {
     expect(a!.chars).toBeGreaterThan(500)
     await writeTranscript([line({ type: 'user', uuid: 'u3', parentUuid: 'a2', timestamp: '2026-11-24T10:00:04.000Z', message: { role: 'user', content: 'One more thing' } })])
     const third = await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
-    expect(reads()[2]!.kind).toBe('full')
+    expect(reads()[2]!.kind).toBe('delta')
+    expect(reads()[2]!.chars).toBeLessThan(a!.chars)
     expect(third.some((m) => m.text.includes('One more thing'))).toBe(true)
     expect(lineParsesOf(SID)).toBe(0)
   })
