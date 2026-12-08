@@ -2111,3 +2111,31 @@ describe('a cut read once before the top has settled', () => {
     expect(onceThenMark("    await expect.poll(async () => (words = await settledWords(top))).toMatch(/^(whole|faded|hidden)$/)")).toEqual([])
   })
 })
+
+describe('a word a spec takes from the source', () => {
+  // A spec that reads a constant out of a source file with a pattern, and takes the match for
+  // granted, throws while Playwright LOADS it once the constant is renamed or removed: then
+  // `playwright test --list` fails and no browser spec of the run is listed, so CI loses the whole
+  // tier, not one test (2026-12-08: task-threads-groups.spec.ts read a label constant a rename had
+  // removed a day earlier; no land runs the list). Import the constant: a rename is then a type error.
+  const takenForGranted = /\.(?:exec|match)\([^\n]*readFileSync\([^\n]*\)\s*!\s*\[|readFileSync\([^\n]*\)\s*\.match\([^\n]*\)\s*!\s*\[/
+
+  it('no spec indexes a pattern match of a source file without checking it', () => {
+    const offenders: string[] = []
+    for (const { file, text } of sources) {
+      text.split('\n').forEach((line, i) => {
+        const t = line.trim()
+        if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/**')) return
+        if (takenForGranted.test(line)) offenders.push(`${file}:${i + 1}`)
+      })
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('catches the shape it was written for', () => {
+    expect(takenForGranted.test("const WORD = /export const SHED_LABEL = '([^']+)'/.exec(fs.readFileSync('src/core/shed.ts', 'utf8'))![1]!")).toBe(true)
+    expect(takenForGranted.test("const WORD = fs.readFileSync('src/core/shed.ts', 'utf8').match(/SHED_LABEL = '([^']+)'/)![1]")).toBe(true)
+    expect(takenForGranted.test("import { SHED_LABEL } from '../../../src/core/shed'")).toBe(false)
+    expect(takenForGranted.test("const found = /SHED_LABEL = '([^']+)'/.exec(fs.readFileSync('src/core/shed.ts', 'utf8'))")).toBe(false)
+  })
+})

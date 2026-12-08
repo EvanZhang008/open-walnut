@@ -27,6 +27,8 @@
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
+// The results group's word, from its one source, so a rename moves it here too.
+import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags, type PageFlags } from './page-flags'
@@ -51,8 +53,6 @@ const PROD = [
 ]
 const PROD_FLAGS = Object.fromEntries(PROD.map((f) => [f, true]))
 /** The Org page's order with every group folding (thread-group-folds.ts FOLD_ORDER), the groups this task has. */
-/** To review's word, read from its one source (thread-groups.ts TO_REVIEW_LABEL), so a rename moves it here too. */
-const TO_REVIEW = /export const TO_REVIEW_LABEL = '([^']+)'/.exec(fs.readFileSync('src/core/org/thread-groups.ts', 'utf8'))![1]!
 const ORDER = ['needs', 'read', 'watching', 'working', 'waiting', 'done', 'triage']
 const T = {
   needs: 'th-00000000f001', read1: 'th-00000000f002', read2: 'th-00000000f003', working: 'th-00000000f004', waiting: 'th-00000000f005',
@@ -248,7 +248,7 @@ for (const view of ['pane', 'only'] as const) {
     await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER).catch(async (e) => { console.log('[drawn]', JSON.stringify(await drawn(root))); throw e })
     // 1. The default: Needs you and To review open, the rest folded with their counts, Pending triage last.
     expect(await drawn(root)).toEqual(DEFAULT)
-    await expect(head(root, 'read')).toContainText(TO_REVIEW)
+    await expect(head(root, 'read')).toContainText(FOR_INFO_LABEL)
     await checkRuns(root)
     // 2. To review folded and Waiting opened by his clicks: kept over a reload.
     await head(root, 'read').click()
