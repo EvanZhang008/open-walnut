@@ -292,6 +292,24 @@ export const GC_NUDGE_GARBAGE_MB = 512;
 let lastNudgeAt = -Infinity;
 /** The lowest reading since the last ask (or since start): a rise is measured from here. */
 let troughMb = Infinity;
+/**
+ * The heap reading now, and the lowest footprint it has been read at. Bun's
+ * process.memoryUsage().heapUsed is the heap after the engine's last collection: it does not move
+ * until the engine collects again. On the Mac (2026-12-07 17:55 to 12-08 00:47) 24 of the 27 climbs
+ * past 3.5 GB read the same heapUsed at every line of the climb (1671 MB from 4.4 to 5.9 GB in 12 s,
+ * 00:28), so the garbage check said none and no collection was asked; the engine took it back by
+ * itself a minute later (5.9 to 2.5 GB). A heap reading that stood still while the footprint rose
+ * GC_NUDGE_RISE_MB says only that nothing collected, so the rise asks.
+ */
+let heapReadingMb: number | null = null;
+let heapReadingFromMb = Infinity;
+/**
+ * A still reading is no proof of garbage: a footprint that grows outside the heap reads the same.
+ * An ask on a still reading whose footprint fell less than GC_NUDGE_RISE_MB / 2 after it holds
+ * further such asks for GC_NUDGE_EVERY_MS (the garbage check still asks meanwhile).
+ */
+let stillAsk = false;
+let stillHeldUntil = -Infinity;
 let nudgedFromMb: number | null = null;
 /** What the last full collection left reachable, in MB (0 before the first, which then comes at the first ask). */
 let liveAfterFullMb = 0;
@@ -314,6 +332,15 @@ function bunGc(): GcFn | null {
 function heapNowMb(): number {
   return process.memoryUsage().heapUsed / MB;
 }
+/** Keep the heap reading and the lowest footprint it was read at; a new reading starts over. */
+function noteHeapReading(rssMb: number, heapMb: number): void {
+  if (heapMb !== heapReadingMb) { heapReadingMb = heapMb; heapReadingFromMb = rssMb; return; }
+  heapReadingFromMb = Math.min(heapReadingFromMb, rssMb);
+}
+/** Whether the heap reading stood still while the footprint rose GC_NUDGE_RISE_MB: nothing collected. */
+function heapStoodStill(rssMb: number): boolean {
+  return rssMb - heapReadingFromMb >= GC_NUDGE_RISE_MB;
+}
 /** Whether a full collection now has GC_NUDGE_GARBAGE_MB to take. Each reading also lowers what
  *  the last one left to the heap now: the heap never reads under what is reachable, so the engine's
  *  own full collections bring it down, and an ask in the middle of a burst does not hold it high. */
@@ -330,11 +357,14 @@ function garbageToTake(heapMb: number | undefined): boolean {
 export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc(), rssMb = memoryReadingMb(), heapMb?: number): void {
   if (process.env.WALNUT_GC_NUDGE === '0' || !gc) return;
   settleNudge(rssMb);
+  const heap = heapMb ?? heapNowMb();
   troughMb = Math.min(troughMb, rssMb);
+  noteHeapReading(rssMb, heap);
   if (rssMb < GC_NUDGE_RSS_MB) return;
   if (now - lastNudgeAt < GC_NUDGE_EVERY_MS && rssMb - troughMb < GC_NUDGE_RISE_MB) return;
-  if (!garbageToTake(heapMb)) return;
+  if (!garbageToTake(heap)) return;
   askGc(now, gc, rssMb, 'tick');
+  stillAsk = false;
 }
 
 /**
@@ -348,11 +378,17 @@ export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc()
  */
 export function nudgeGcOnRise(now = Date.now(), gc: GcFn | null = bunGc(), rssMb = memoryReadingMb(), heapMb?: number): boolean {
   if (process.env.WALNUT_GC_NUDGE === '0' || !gc) return false;
+  const heap = heapMb ?? heapNowMb();
   troughMb = Math.min(troughMb, rssMb);
+  noteHeapReading(rssMb, heap);
   if (rssMb < GC_NUDGE_RSS_MB || rssMb - troughMb < GC_NUDGE_RISE_MB || now - lastNudgeAt < GC_NUDGE_MIN_GAP_MS) return false;
-  if (!garbageToTake(heapMb)) return false;
+  // Both are read: garbageToTake also lowers what the last full collection left.
+  const garbage = garbageToTake(heap);
+  if (!garbage && (!heapStoodStill(rssMb) || now < stillHeldUntil)) return false;
   settleNudge(rssMb);
+  if (!garbage && now < stillHeldUntil) return false;
   askGc(now, gc, rssMb, 'rise');
+  stillAsk = !garbage;
   return true;
 }
 
@@ -365,12 +401,18 @@ function askGc(now: number, gc: GcFn, rssMb: number, via: 'tick' | 'rise'): void
   const left = gc();
   lastGcMs = Date.now() - t0;
   if (typeof left === 'number' && left > 0) liveAfterFullMb = left / MB;
+  // The heap reading after a collection starts over from the next reading.
+  heapReadingMb = null;
+  heapReadingFromMb = Infinity;
 }
 
 let nudgedVia: 'tick' | 'rise' = 'tick';
 /** Log what the last ask gave back, read at the next reading after it. */
 function settleNudge(rssMb: number): void {
   if (nudgedFromMb === null) return;
+  // What it gave back is read at the lowest reading since it, not at a climb that came after.
+  if (stillAsk && nudgedFromMb - Math.min(troughMb, rssMb) < GC_NUDGE_RISE_MB / 2) stillHeldUntil = lastNudgeAt + GC_NUDGE_EVERY_MS;
+  stillAsk = false;
   log.obs.info('memory gc nudge', {
     beforeMb: nudgedFromMb, afterMb: rssMb, freedMb: nudgedFromMb - rssMb, ...(nudgedVia === 'rise' ? { via: 'rise' } : {}),
     ...(liveAfterFullMb > 0 ? { liveMb: Math.round(liveAfterFullMb) } : {}), ...(lastGcMs !== null ? { gcMs: lastGcMs } : {}),
@@ -602,6 +644,10 @@ export function _resetMemoryLedgerForTesting(): void {
   lastBurstHeapWalkRssMb = Infinity;
   lastBurstFootprintAt = -Infinity;
   troughMb = Infinity;
+  heapReadingMb = null;
+  heapReadingFromMb = Infinity;
+  stillAsk = false;
+  stillHeldUntil = -Infinity;
   nudgedVia = 'tick';
   recentRss.length = 0;
 }
