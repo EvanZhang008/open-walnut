@@ -12,7 +12,7 @@
  *      65 % visible);
  *  (f2) the same, the second pressed while the first copy is out of the flow, its fade held there (a
  *      gate on its phase, the same in every engine): no copy moves, the card below stays;
- *  (g) the same two the other way round, the lower one first and the upper one 50, 100 or 200 ms on,
+ *  (g) the same two the other way round, the lower one first and the upper one 50, 100 or 150 ms on,
  *      inside the lower copy's one fade: no copy moves (the lower close, bringing the upper card down,
  *      pauses where it is drawn until that copy leaves the flow: leave-carry.ts; 2026-12-08 it came down
  *      137 px), and the card under the pointer ends where it began;
@@ -39,7 +39,7 @@ const CASES = {
   f2: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   g50: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   g100: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
-  g200: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  g150: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   h: [...fill('up', 6), ...Array.from({ length: 10 }, (_, i): [string, number] => [`k${i}`, 3 + (i % 3)]), ['reader', 5], ...fill('down', 4)] as Layout,
   i: [['above', 8], ['target', 3], ...fill('down', 5)] as Layout,
   j: [...fill('up', 4), ['grow', 3], ['first', 3], ['reader', 3], ...fill('down', 4)] as Layout,
@@ -168,11 +168,12 @@ test('(f2) the second Acknowledge while the first copy is out of the flow, its f
   noOverlap(r, n.order, heights, view, false)
 })
 
-// The lower card first, the upper one 50, 100 and 200 ms on, all inside the lower copy's one fade
-// (230 ms; 200 is past its cover, the rows above already gliding down). 2026-12-06 review, round 2:
+// The lower card first, the upper one 50, 100 and 150 ms on, all inside the lower copy's one fade
+// (230 ms; a second press lands up to about 50 ms past its gate, so the rows above are often already
+// gliding down; a gate past 195 ms often finds no frame drawing both copies). 2026-12-06 review, round 2:
 // the row he read glided up a whole card, -479.88 px, in every one. Until the one fade (2026-12-07)
 // these were 100, 600 and 2000 ms, inside the retired 3 s hold.
-for (const ms of [50, 100, 200] as const) {
+for (const ms of [50, 100, 150] as const) {
   test(`(g) the same two, the lower one first and the upper one ${ms} ms on: no copy moves, and the card below ends where it began`, async ({ page, browserName }) => {
     const { r, n, heights, view, y0, apart } = await twoPresses(page, `g${ms}`, 'second', 'first', ms)
     const jump = copyJumps(r)
