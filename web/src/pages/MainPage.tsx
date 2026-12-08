@@ -156,6 +156,7 @@ import { useFocusView } from '@/focus-spaces/useFocusView';
 import { FocusColumnCover } from '@/focus-spaces/FocusColumnCover';
 import { FocusBanner } from '@/focus-spaces/FocusBanner';
 import { mergeVisibleOrder } from '@/focus-spaces/focus-model';
+import { ICON_CLOSE } from '@/components/common/Icons';
 
 // The session columns, the focused task and the detail choice are layout record fields
 // (utils/layout-record.ts): kept on disk, so a Mac app relaunch (which drops
@@ -3896,12 +3897,11 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
           <div className="routines-panel-header" data-fit-header="">
             <span className="routines-panel-title" data-fit-title="">Routines</span>
             <button
-              className="btn btn-sm"
+              className="btn btn-icon btn-sm"
               onClick={() => setRoutinesVisible(false)}
+              aria-label="Close routines"
               title="Close routines"
-            >
-              &#10005;
-            </button>
+            >{ICON_CLOSE}</button>
           </div>
           <div className="routines-panel-body">
             <RoutinesView compact />

@@ -30,6 +30,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { draftHash, draftKey } from '@/utils/drafts';
 import { CEO_NOTE_MAX, CEO_TARGET, cachedContentTargets, fetchContentTargets, pickTarget, sendToCeo, targetWords, type CeoComposerRequest, type ContentTarget } from '@/utils/content-actions';
 import '@/styles/content-actions.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 // One kept note per piece of content: two mails with one subject are two items.
 const keyOf = ({ item }: CeoComposerRequest) => draftKey('ceo-note', draftHash([item.source, item.title, item.open, item.url, item.from, item.at].join('\n')));
@@ -142,7 +143,7 @@ export function CeoComposer({ req, onClose }: { req: CeoComposerRequest; onClose
     >
       <div className="ceo-composer-head">
         <span>Talk to {target.kind === 'ceo' ? 'CEO' : target.name}</span>
-        <button type="button" className="ceo-composer-close" aria-label="Close" disabled={sending} onClick={() => onClose(false)}>×</button>
+        <button type="button" className="ceo-composer-close" aria-label="Close" disabled={sending} onClick={() => onClose(false)}>{ICON_CROSS}</button>
       </div>
       <ChipGroup className="ceo-composer-to" role="radiogroup" aria-label="Send to" data-testid="ceo-composer-to">
         {targets.map((one) => (

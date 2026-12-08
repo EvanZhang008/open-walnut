@@ -88,6 +88,8 @@ walnut-thread, walnut-mark, walnut-strip, walnut-check, walnut-choice { display:
 .wn-text pre code { padding: 0; background: none; color: inherit; font-size: .88em; }
 .wn-text blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid rgba(128,128,128,.45); opacity: .85; }
 .wn-text .wn-md-h { margin: 6px 0 2px; font-weight: 700; }
+/* The drawn cross of a close or remove key (kit.CROSS): a page's own svg rule never resizes it. */
+.wn-cross { width: .6em; height: .6em; flex: none; }
 .wn-del {
   padding: 0 5px; border: 0; border-radius: 4px; background: transparent;
   color: inherit; font: inherit; line-height: 1.4; cursor: pointer; opacity: 0;

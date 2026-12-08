@@ -7,6 +7,7 @@ import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { IMAGE_ACCEPT, pastedImageFiles, type ImageAttachments } from './image-attachments';
 import { NoticeClose } from './NoticeClose';
 import '@/styles/picture-strip.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 /**
  * The pictures waiting to be sent, each with its ×, and the line saying what the last add left
@@ -37,7 +38,7 @@ export function PictureStrip({ pictures, className, testId, readOnly }: {
           <div key={i} className="chat-image-preview">
             <img src={`data:${img.mediaType};base64,${img.data}`} alt={img.name} />
             {!readOnly && (
-              <button type="button" className="chat-image-remove" aria-label="Remove image" onClick={() => pictures.remove(i)}>&times;</button>
+              <button type="button" className="chat-image-remove" aria-label="Remove image" onClick={() => pictures.remove(i)}>{ICON_CROSS}</button>
             )}
           </div>
         ))}

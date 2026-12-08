@@ -99,8 +99,6 @@
 
 .mail-compose-drafts-chip { flex: 0 0 auto; }
 
-.mail-compose-close-glyph { font-size: var(--font-size-xl); line-height: 1; }
-
 /* An accessible name for an icon-only control, off screen but in the accessibility tree. */
 .mail-visually-hidden {
   position: absolute;

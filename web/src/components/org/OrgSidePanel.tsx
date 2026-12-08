@@ -17,7 +17,7 @@ import type { Task } from '@open-walnut/core';
 import { fetchTask } from '@/api/tasks';
 import { ApiError } from '@/api/api-error';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
-import { ICON_LOCK, ICON_UNLOCK } from '@/components/common/Icons';
+import { ICON_LOCK, ICON_UNLOCK, ICON_CROSS } from '@/components/common/Icons';
 import '@/styles/header-fit.css';
 import { locateTaskOnHome, openSessionOnHome } from '@/utils/open-session';
 import { resolveTaskSessionId } from '@/utils/session-status';
@@ -149,7 +149,7 @@ export const OrgSidePanel = memo(function OrgSidePanel({ panelId, onClose, onOpe
             {locked ? ICON_LOCK : ICON_UNLOCK}
           </button>
         )}
-        <button type="button" className="org-side-close" data-testid="org-side-close" aria-label="Close" title="Close" onClick={close}>×</button>
+        <button type="button" className="org-side-close" data-testid="org-side-close" aria-label="Close" title="Close" onClick={close}>{ICON_CROSS}</button>
       </header>
       {task && (
         <div className="org-side-card-body">

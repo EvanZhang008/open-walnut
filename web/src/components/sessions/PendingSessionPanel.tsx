@@ -19,6 +19,7 @@ import { hostDisplayLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import '@/styles/header-fit.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 /** Timeout thresholds (ms) */
 const SLOW_THRESHOLD_MS = 20_000;    // 20s → "Taking longer than expected..."
@@ -71,7 +72,7 @@ export function PendingHeader({ cwd, dirName, hostTag, status, onClose }: {
           {status}
         </div>
         <div data-fit-actions="">
-          <button className="session-panel-close" onClick={onClose} title="Close panel">&times;</button>
+          <button className="session-panel-close" onClick={onClose} title="Close panel">{ICON_CROSS}</button>
         </div>
       </div>
     </div>

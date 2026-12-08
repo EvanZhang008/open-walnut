@@ -39,6 +39,8 @@ export const LOOK_ICONS = {
   caret: sv(11, `<path d="m6 9 6 6 6-6"/>`),
   pointer: sv(13, `<path d="m4 4 7 17 2.5-7.5L21 11z"/>`),
   plus: sv(18, `<path d="M12 5v14"/><path d="M5 12h14"/>`),
+  /** The one drawn cross of a close or remove key, as the view draws it (ICON_CROSS, web/src/components/common/Icons.tsx). */
+  cross: `<svg class="wn-cross" width="0.6em" height="0.6em" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2.25 2.25l7.5 7.5M9.75 2.25l-7.5 7.5"/></svg>`,
   mic: sv(18, `<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>`),
   send: sv(18, `<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>`),
   file: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3"/></svg>`,
@@ -125,7 +127,7 @@ export function drawAskLook(o: AskLook, el?: HTMLElement): HTMLElement {
       h('span', { class: 'look-fav look-fav-file', 'aria-hidden': 'true' }, svg(LOOK_ICONS.file)),
       h('span', { class: 'look-chip-kind' }, pageOn ? 'Page' : 'Add page'),
       h('span', { class: 'look-chip-label' }, o.page.title ? `${o.page.title} · ${site}` : site),
-      pageOn ? h('span', { class: 'look-chip-x' }, '×') : null)) : null
+      pageOn ? h('span', { class: 'look-chip-x' }, svg(LOOK_ICONS.cross)) : null)) : null
   const chips = h('span', { class: 'look-chips' },
     o.page ? h('span', { class: 'look-chip look-chip-act' }, ico('pointer'), h('span', {}, 'Act in tab')) : null)
   // The mode and model pills (2026-11-09), as they read last time; blank capsules before Walnut said them.

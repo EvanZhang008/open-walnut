@@ -10,6 +10,7 @@ import { memo } from 'react';
 import type { ComposerTarget } from '@/hooks/useSessionThreads';
 import '@/styles/thread-map.css';
 import '@/styles/thread-card.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 export interface ComposerThreadPillProps {
   target: ComposerTarget;
@@ -28,9 +29,7 @@ export const ComposerThreadPill = memo(function ComposerThreadPill({ target, onO
         title="Send to the main conversation instead"
         aria-label="Send to the main conversation instead"
         data-testid="composer-thread-target-clear"
-      >
-        &times;
-      </button>
+      >{ICON_CROSS}</button>
       <span className="pill-verb">{verb}</span>
       <button
         type="button"

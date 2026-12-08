@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Radio, SegmentedControl, type SegmentedOption } from '@/components/controls';
 import { localHostLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 interface RoutineFormProps {
   /** Prefill from an AI draft or an existing routine (edit mode). */
@@ -565,7 +566,7 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
       <div className="modal card routine-modal">
         <div className="routine-modal-header" data-fit-header="">
           <h3 data-fit-title="">{routine ? 'Edit routine' : 'New routine'}</h3>
-          <button type="button" className="routine-modal-close" onClick={requestClose} disabled={saving} aria-label="Close">✕</button>
+          <button type="button" className="routine-modal-close" onClick={requestClose} disabled={saving} aria-label="Close">{ICON_CROSS}</button>
         </div>
         <form onSubmit={handleSubmit} ref={formRef}>
           {restored && (

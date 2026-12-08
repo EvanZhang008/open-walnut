@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 interface LightboxProps {
   src: string;
@@ -12,7 +13,7 @@ export function Lightbox({ src, alt, onClose }: LightboxProps) {
 
   return createPortal(
     <div className="lightbox-overlay" role="dialog" aria-modal="true" aria-label="Image preview" onClick={onClose}>
-      <button className="lightbox-close" onClick={onClose} aria-label="Close image preview">&times;</button>
+      <button className="lightbox-close" onClick={onClose} aria-label="Close image preview">{ICON_CROSS}</button>
       <img
         className="lightbox-image"
         src={src}

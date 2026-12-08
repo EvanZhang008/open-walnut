@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 /**
  * A note's picture, zoomed. It wears the Lightbox's look (`.lightbox-*`) and is a
@@ -112,7 +113,7 @@ export function NoteZoom({ src, alt, caption, onClose }: NoteZoomProps) {
 
   return createPortal(
     <div ref={overlayRef} className={filled ? 'lightbox-overlay lightbox-overlay--scroll' : 'lightbox-overlay'} role="dialog" aria-modal="true" aria-label="Image preview" onClick={close}>
-      <button ref={closeRef} className="lightbox-close" onClick={close} aria-label="Close image preview">&times;</button>
+      <button ref={closeRef} className="lightbox-close" onClick={close} aria-label="Close image preview">{ICON_CROSS}</button>
       {filled ? <div className="lightbox-scroll">{picture}</div> : picture}
       {caption && <div className="lightbox-caption" onClick={(e) => e.stopPropagation()}>{caption}</div>}
     </div>,

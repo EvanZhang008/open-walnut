@@ -1,4 +1,4 @@
-import { ICON_WARNING } from '@/components/common/Icons';
+import { ICON_WARNING, ICON_CROSS } from '@/components/common/Icons';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
@@ -1266,7 +1266,7 @@ export function ModelPicker({
       {/* In place (not a popout), one × closes the picker; a popout closes on Escape or an outside click. */}
       {!popped && (
         <div className="model-picker-header model-picker-header-bare">
-          <button className="model-picker-close" onClick={onClose} type="button" aria-label="Close">&times;</button>
+          <button className="model-picker-close" onClick={onClose} type="button" aria-label="Close">{ICON_CROSS}</button>
         </div>
       )}
       {isAcpPane ? acpPane : (<>

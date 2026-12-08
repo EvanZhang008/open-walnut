@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, useLayoutEffect } from 'react';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
-import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS, ICON_LIGHTNING } from '@/components/common/Icons';
+import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS, ICON_LIGHTNING, ICON_CROSS } from '@/components/common/Icons';
 import { returnInsertsNewline } from './touch-return';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { searchCommands, getCommand } from '@/commands/index';
@@ -2283,9 +2283,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
             onClick={(e) => { e.stopPropagation(); setQueueDismissed(true); }}
             type="button"
             aria-label="Dismiss queue indicator"
-          >
-            &times;
-          </button>
+          >{ICON_CROSS}</button>
         </div>
       )}
       {/* Composer card (D6): ONE bordered card holding everything —
@@ -2306,9 +2304,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                 title="Clear task focus"
                 type="button"
                 aria-label="Clear task focus"
-              >
-                &times;
-              </button>
+              >{ICON_CROSS}</button>
               <StatusBadge status={focusedTask.status} phase={focusedTask.phase} task={focusedTask} />
               <span className="pill-title wn-title">{focusedTask.title}</span>
             </div>

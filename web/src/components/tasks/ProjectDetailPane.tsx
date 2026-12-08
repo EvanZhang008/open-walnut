@@ -38,6 +38,7 @@ import { AgentText } from '@/components/common/AgentText';
 import { ProjectLaunchDefaults } from './ProjectLaunchDefaults';
 import { ProjectCodeSource } from './ProjectCodeSource';
 import { useExperimental } from '@/hooks/useExperimental';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 interface ProjectDetailPaneProps {
   /** The project's name; the Inbox's is `Inbox` ('' reads as the Inbox too). */
@@ -224,7 +225,7 @@ export function ProjectDetailPane({ project, tasks, onClose, style }: ProjectDet
             <span className="badge detail-source-badge"><span>{source}</span></span>
           );
         })()}
-        <button className="todo-detail-close" onClick={onClose} title="Close">&times;</button>
+        <button className="todo-detail-close" onClick={onClose} title="Close">{ICON_CROSS}</button>
       </div>
 
       {/* Settings section */}

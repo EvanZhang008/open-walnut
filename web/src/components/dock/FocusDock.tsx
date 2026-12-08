@@ -14,7 +14,7 @@ import { useFullscreen } from '@/hooks/useFullscreen';
 import type { ImageAttachment } from '@/api/chat';
 import type { UseFocusBarReturn } from '@/hooks/useFocusBar';
 import { useTasksContext } from '@/contexts/TasksContext';
-import { ICON_CHAT, ICON_PLUS } from '@/components/common/Icons';
+import { ICON_CHAT, ICON_PLUS, ICON_CROSS } from '@/components/common/Icons';
 import { EmptyState } from '@/components/common/EmptyState';
 import { readHomeChatVisible, showHomeChatToggle } from '@/pages/home-panel-flags';
 import { useSessionStatus } from '@/hooks/useSessionStatus';
@@ -160,9 +160,7 @@ const DockTaskCard = memo(function DockTaskCard({ task, isActive, onActivate, on
           onClick={isFullscreen ? (e) => { e.stopPropagation(); exitFullscreen(); } : handleUnpin}
           title={isFullscreen ? 'Exit full screen' : 'Unpin from Focus Dock'}
           aria-label={isFullscreen ? 'Exit full screen' : 'Unpin task'}
-        >
-          &times;
-        </button>
+        >{ICON_CROSS}</button>
       </div>
       <div className="dock-task-body">
         {sessionId ? (

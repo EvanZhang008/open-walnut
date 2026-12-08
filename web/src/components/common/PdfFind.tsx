@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 import { log } from '@/utils/log';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 export function PdfFind({ pdf, root }: { pdf?: PDFDocumentProxy; root: React.RefObject<HTMLDivElement | null> }) {
   const [open, setOpen] = useState(false);
@@ -100,7 +101,7 @@ export function PdfFind({ pdf, root }: { pdf?: PDFDocumentProxy; root: React.Ref
       <span role="status">{searching ? 'Searching…' : error ? 'Search failed. Try again.' : matches.length ? `${index + 1} / ${matches.length} pages` : query ? 'No matches' : ''}</span>{/* empty-state-ok: the find bar's match count */}
       <button type="button" className="btn btn-ghost btn-sm" aria-label="Previous matching page" disabled={!matches.length} onClick={() => next(-1)}>↑</button>
       <button type="button" className="btn btn-ghost btn-sm" aria-label="Next matching page" disabled={!matches.length} onClick={() => next(1)}>↓</button>
-      <button type="button" className="btn btn-ghost btn-sm" aria-label="Close PDF search" onClick={() => setOpen(false)}>×</button>
+      <button type="button" className="btn btn-ghost btn-sm" aria-label="Close PDF search" onClick={() => setOpen(false)}>{ICON_CROSS}</button>
     </div>}
   </>;
 }

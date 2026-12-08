@@ -21,7 +21,7 @@ import { apiPost } from '@/api/client';
 import { fetchSession, fetchSessionsForTask } from '@/api/sessions';
 import { createTask } from '@/api/tasks';
 import { sendSessionMessage } from '@/api/session-send';
-import { ICON_CHEVRON_LEFT, ICON_CLOSE } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT, ICON_CLOSE, ICON_CROSS } from '@/components/common/Icons';
 import { DraftSessionPanel } from '@/components/sessions/DraftSessionPanel';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
 import { draftComposerKey } from '@/components/sessions/draft-column';
@@ -434,9 +434,7 @@ export function AskObjectDrawer(props: AskObjectDrawerProps) {
           aria-label="Leave the selection out"
           title="Leave the selection out of the message"
           onClick={props.onDropQuote}
-        >
-          &times;
-        </button>
+        >{ICON_CROSS}</button>
       )}
     </blockquote>
   );

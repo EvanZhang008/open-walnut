@@ -13,6 +13,7 @@ import { AgentText } from '@/components/common/AgentText';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/header-fit.css';
 import { DisclosureChevron } from '@/components/controls';
+import { ICON_CLOSE } from '@/components/common/Icons';
 
 interface TriagePanelProps {
   onClose: () => void;
@@ -208,12 +209,10 @@ export function TriagePanel({ onClose, taskId, onSessionClick }: TriagePanelProp
           <span className="badge badge-count triage-panel-count">{total}</span>
         </div>
         <button
-          className="btn btn-sm"
+          className="btn btn-icon btn-sm"
           onClick={onClose}
           aria-label="Close triage panel"
-        >
-          &times;
-        </button>
+        >{ICON_CLOSE}</button>
       </div>
 
       <div className="triage-panel-body">

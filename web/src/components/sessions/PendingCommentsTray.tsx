@@ -10,6 +10,7 @@
 import type { SessionPassageComment } from '@/types/session';
 import { countLabel, snippetOf } from '@/utils/passage-comments';
 import '@/styles/passage-comments.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 interface Props {
   pending: SessionPassageComment[];
@@ -76,9 +77,7 @@ export function PendingCommentsTray({ pending, onJump, onEdit, onRemove }: Props
               title={c.doc ? 'Do not send it (it stays in the doc)' : 'Remove'}
               data-testid="pending-comment-remove"
               onClick={() => onRemove(c.id)}
-            >
-              ×
-            </button>
+            >{ICON_CROSS}</button>
           </li>
         ))}
       </ul>

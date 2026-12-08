@@ -6681,6 +6681,8 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 .mic-error-retry:hover {
   background: var(--accent-fill-hover);
 }
+/* The bubble's `svg` rule above is its warning mark's: the dismiss key's drawn cross keeps the key's colour. */
+.mic-error-bubble .mic-error-dismiss svg { color: inherit; }
 .mic-error-dismiss {
   flex-shrink: 0;
   padding: 0 2px;
@@ -23111,6 +23113,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font-weight: 600;
 }
 
+/* These five keys typed the heavy cross of a symbol font (0.70em of ink, where the system font's is 0.47em):
+   their drawn cross keeps that size, so a panel's close key stays as large as it was. */
+.routine-modal-close .wn-cross, .fh-close .wn-cross, .ref-panel-close .wn-cross, .mic-error-dismiss .wn-cross, .session-diff-pending-remove .wn-cross { width: 0.9em; height: 0.9em; }
 .routine-modal-close {
   border: none;
   background: transparent;

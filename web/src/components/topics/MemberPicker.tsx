@@ -6,7 +6,7 @@
  */
 import { useMemo, useRef, useState } from 'react';
 import { MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
-import { ICON_PLUS } from '@/components/common/Icons';
+import { ICON_PLUS, ICON_CROSS } from '@/components/common/Icons';
 import { Checkbox } from '@/components/controls';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
@@ -64,7 +64,7 @@ export function MemberPicker({ picked, onChange, host, onHost, exclude, autoFocu
                 <button type="button" className="topic-chip-host" data-testid="topic-make-host" aria-pressed={host === i}
                   title={host === i ? 'Hosts this topic' : 'Make this member the host'} onClick={() => onHost(i)}>★</button>
               )}
-              <button type="button" className="topic-chip-x" data-testid="topic-unpick" aria-label={`Remove ${p.name}`} onClick={() => remove(i)}>×</button>
+              <button type="button" className="topic-chip-x" data-testid="topic-unpick" aria-label={`Remove ${p.name}`} onClick={() => remove(i)}>{ICON_CROSS}</button>
             </li>
           ))}
         </ul>

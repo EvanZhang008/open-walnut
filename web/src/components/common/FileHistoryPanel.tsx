@@ -27,6 +27,7 @@ import { log } from '@/utils/log';
 import { badge, type BadgeTone } from '@/components/common/badge';
 import '@/styles/file-history.css';
 import '@/styles/header-fit.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 export interface FileHistoryPanelProps {
   path: string;
@@ -201,7 +202,7 @@ export function FileHistoryPanel({
       <div className="fh-header" data-fit-header="">
         <span className="fh-title" data-fit-title="">History</span>
         <span className="fh-file" title={path} data-fit-sub="">{fileName}</span>
-        <button type="button" className="fh-close" onClick={onClose} title="Close history" aria-label="Close history">✕</button>
+        <button type="button" className="fh-close" onClick={onClose} title="Close history" aria-label="Close history">{ICON_CROSS}</button>
       </div>
 
       {loading && <LoadingState size="section" title="Loading history…" />}

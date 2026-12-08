@@ -2,6 +2,7 @@ import React, { type RefObject } from 'react';
 import { linkKindGroup, linkPathOfTag, linkTagKey, linkTagName, linkUrlOfTag } from '../../../../src/core/link-tags';
 import { useLinkHoverCard } from './LinkHoverCard';
 import { LinkKindIcon } from './LinkKindIcon';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 interface TagChipProps {
   tag: string;
@@ -181,9 +182,7 @@ export function TagChip({ tag, inline, onRemove, onClick, active, hiddenOnTasks,
           className="tag-chip-remove"
           onClick={(e) => { e.stopPropagation(); onRemove(); }}
           title={`Remove "${tag}"`}
-        >
-          ×
-        </button>
+        >{ICON_CROSS}</button>
       )}
     </span>
   );

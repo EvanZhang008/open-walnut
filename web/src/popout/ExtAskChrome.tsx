@@ -8,7 +8,7 @@
  * (the vault's token never enters a Walnut page), so a press sends the button's place up.
  */
 import { forwardRef, type ReactNode, type RefObject } from 'react';
-import { ICON_CHEVRON_LEFT, ICON_FILE } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT, ICON_FILE, ICON_CROSS } from '@/components/common/Icons';
 import { Chip, MenuCaret } from '@/components/controls';
 import { timeAgo } from '@/utils/time';
 import { askActivityAt, askProjectDisplay } from '@open-walnut/ask-list';
@@ -199,7 +199,7 @@ export function ExtComposerChips({ page, pageOn, onPage, act }: ChipsProps) {
             <span className="ext-chip-kind">{pageOn ? 'Page' : 'Add page'}</span> {page.title ? `${page.title} · ${site}` : site}
           </Chip>
           {pageOn && (
-            <button type="button" className="ext-chip-x" data-testid="ext-panel-page-drop" aria-label="Leave the page out of the next message" title="Leave the page out of the next message" onClick={() => onPage(false)}>&times;</button>
+            <button type="button" className="ext-chip-x" data-testid="ext-panel-page-drop" aria-label="Leave the page out of the next message" title="Leave the page out of the next message" onClick={() => onPage(false)}>{ICON_CROSS}</button>
           )}
         </span>
       )}

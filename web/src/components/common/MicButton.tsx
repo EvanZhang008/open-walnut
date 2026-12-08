@@ -21,7 +21,7 @@ import { draftKey } from '@/utils/drafts';
 import { KEEP_SELECTION_ATTR } from '@/utils/selection-guard';
 import { notifyDictationActivity, type DictationControl } from '@/hooks/useSendAfterDictation';
 import { DisclosureChevron, MenuCaret } from '@/components/controls';
-import { ICON_PLUS, ICON_COPY } from './Icons';
+import { ICON_PLUS, ICON_COPY, ICON_CROSS } from './Icons';
 import { lineStart, pointInTime } from '@/utils/time';
 
 /** How long the mic may take to send its first sound before the button says so in words. */
@@ -583,9 +583,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
               Retry
             </button>
           )}
-          <button type="button" className="mic-error-dismiss" aria-label="Dismiss" onClick={() => setErrorDismissed(true)}>
-            ✕
-          </button>
+          <button type="button" className="mic-error-dismiss" aria-label="Dismiss" onClick={() => setErrorDismissed(true)}>{ICON_CROSS}</button>
         </MicPopover>
       )}
       {/* Chevron badge — appears after transcription (outside button to avoid nested interactive elements) */}

@@ -38,6 +38,7 @@ import { autoGivesWay, defaultIsolationOn, suggestedText } from './draft-workspa
 import { WORKSPACE_HINT } from './draft-workspace-model';
 import { Chip, ChipGroup, ToggleSwitch } from '@/components/controls';
 import '@/styles/workspaces.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 export function DraftWorkspaceRow({ draftId, cwd, host, boundTaskId, project }: {
   draftId: string; cwd?: string; host?: string | null;
@@ -216,9 +217,7 @@ export function DraftWorkspaceRow({ draftId, cwd, host, boundTaskId, project }: 
                 aria-label="Turn off the isolated workspace"
                 title="Turn off: run in the folder itself"
                 onClick={() => pick(false, 'body-pill')}
-              >
-                ×
-              </button>
+              >{ICON_CROSS}</button>
             </span>
           )}
           {choice.loading && <LoadingState size="row" title="Checking this folder…" testId="draft-workspace-loading" />}
@@ -360,7 +359,7 @@ export function DraftWorkspaceAutoChip({ draftId }: { draftId: string }) {
           setDraftWorkspace(draftId, { enabled: false, touched: true, auto: false });
           log.info('workspace', 'draft option toggled', { draftId, enabled: false, via: 'auto-chip' });
         }}
-      >×</button>
+      >{ICON_CROSS}</button>
     </span>
   );
 }

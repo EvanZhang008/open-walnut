@@ -22,6 +22,7 @@ import { ChatInput } from '@/components/chat/ChatInput';
 import type { ImageAttachment } from '@/api/chat';
 import { readDraft, writeDraft } from '@/utils/drafts';
 import '@/styles/header-fit.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 export interface BoardReplyTarget {
   /** The thread the reply goes to; '' when the box answers a choice. */
@@ -217,7 +218,7 @@ export function BoardReplyDock({
           aria-label="Close the reply box"
           title={noting ? 'Close (Esc). The note keeps what you wrote.' : 'Close (Esc). The draft is kept.'}
           data-testid="board-reply-close"
-        >×</button>
+        >{ICON_CROSS}</button>
       </div>
       <SeededDraft key={draftKey} draftKey={draftKey} text={answering || noting ? target.text : undefined} replace={noting}>
         {/* A note's slot sits in a table cell far narrower than the pane, so a composer

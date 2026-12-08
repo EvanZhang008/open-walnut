@@ -49,7 +49,7 @@ import {
   wordAtPoint, claimSearchOwner, onSearchOwnerLost, SYMBOL_RE,
 } from '@/utils/dom-text-search';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
+import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CROSS } from '@/components/common/Icons';
 import { log } from '@/utils/log';
 import { pointerOwnedElsewhere } from '@/utils/find-scope';
 import { SessionCommitButton } from '@/components/sessions/SessionCommitDialog';
@@ -487,7 +487,7 @@ function PendingCommentCard({ loc, code, comment, onCopy, onRemove }: {
           <button className="session-diff-pending-copy" onClick={copy} title="Copy this comment">
             {copied ? 'Copied' : 'Copy'}
           </button>
-          <button className="session-diff-pending-remove" onClick={onRemove} title="Remove this comment">✕</button>
+          <button className="session-diff-pending-remove" onClick={onRemove} title="Remove this comment">{ICON_CROSS}</button>
         </div>
       </div>
       <div className="session-diff-pending-body">{comment}</div>
@@ -3176,7 +3176,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
                       onClick={closeGhost}
                       title="Close context file"
                       aria-label="Close context file"
-                    >×</button>
+                    >{ICON_CROSS}</button>
                   </div>
                 )}
               </div>

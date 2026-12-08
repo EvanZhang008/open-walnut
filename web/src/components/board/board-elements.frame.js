@@ -325,7 +325,7 @@
         return head + '<button type="button" class="wn-del wn-armed" data-id="' + esc(id)
           + '" aria-label="Click again to delete this message">Delete?</button>';
       }
-      return head + '<button type="button" class="wn-del" data-id="' + esc(id) + '" aria-label="Delete this message">×</button>';
+      return head + '<button type="button" class="wn-del" data-id="' + esc(id) + '" aria-label="Delete this message">' + kit.CROSS + '</button>';
     }
     wnRow(m, cls, extra) {
       var unread = !cls && m.author !== 'user' && m.ts > (state.seen[this.wnId] || '');

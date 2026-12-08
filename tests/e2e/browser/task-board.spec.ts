@@ -318,7 +318,9 @@ test('the Board tab: a lead only, live components, threads, re-render, marks and
   await expect(mdRow.locator('.wn-text')).not.toContainText('**')
   // The first click arms only this row's ×; left alone, it disarms after 4 s.
   const del = mdRow.locator('.wn-del')
-  await expect(del).toHaveText('×')
+  // At rest the key draws the one cross (an icon, never a typed character) and holds no words.
+  await expect(del.locator('svg.wn-cross')).toHaveCount(1)
+  await expect(del).toHaveText('')
   await expect(del).toHaveAttribute('aria-label', 'Delete this message')
   await del.click()
   await expect(del).toHaveText('Delete?')
@@ -326,7 +328,8 @@ test('the Board tab: a lead only, live components, threads, re-render, marks and
   // The thread element, not the row: a row is rebuilt whenever its html changes (its
   // relative time ticks over), and a screenshot of the replaced node fails.
   await thread.screenshot({ path: `${SHOT_DIR}/${engine}-4b-markdown-armed.png` })
-  await expect(del).toHaveText('×', { timeout: 8_000 })
+  await expect(del).toHaveText('', { timeout: 8_000 })
+  await expect(del.locator('svg.wn-cross')).toHaveCount(1)
   expect((await getBoard(leader)).threads['area-a'].map((m) => m.id)).toContain(mdId)
   // Armed, the second click deletes: gone from the frame and from the store; the rest stay.
   await del.click()
@@ -370,7 +373,7 @@ test('the Board tab: a lead only, live components, threads, re-render, marks and
   expect(JSON.stringify(stored.threads)).not.toContain('forged')
   expect(stored.marks['area-a']).toEqual({ note: 'Check the rollout tomorrow', updated_at: expect.any(String) })
   expect(stored.threads['area-a'].map((m) => m.id)).toContain(victim)
-  await expect(thread.locator(`.wn-msg[data-id="${victim}"] .wn-del`)).toHaveText('×')
+  await expect(thread.locator(`.wn-msg[data-id="${victim}"] .wn-del svg.wn-cross`)).toHaveCount(1)
 
   // ── 6. A chip opens its task on Home, as every task reference does (useOpenTask) ──
   // The worker has no session, so it is selected in the task list; no details popup opens.

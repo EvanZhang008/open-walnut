@@ -12,6 +12,7 @@
  */
 import { useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { chipLabel, withChips, type AddressChip } from './mail-address';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 interface Props {
   label: string;
@@ -92,9 +93,7 @@ export function AddressChipsField({ label, name, chips, onChange, autoFocus, tra
               className="mail-chip-x"
               aria-label={`Remove ${chip.address || chip.raw}`}
               onClick={() => onChange(chips.filter((one) => one.key !== chip.key))}
-            >
-              &times;
-            </button>
+            >{ICON_CROSS}</button>
           </span>
         ))}
         <input

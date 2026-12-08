@@ -44,6 +44,7 @@ import { StartQueueLine } from './StartQueueLine';
 import { AnsweredForLine } from './AnsweredForLine';
 import { badge, priorityTone } from '@/components/common/badge';
 import '@/styles/task-detail-pane.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 type Task = CoreTask & { has_description?: boolean; has_summary?: boolean; has_ext?: boolean; has_note?: boolean };
 
@@ -219,7 +220,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
           {/* Watch: keep it at the top of the task panel whatever its state. */}
           <WatchButton task={task} className="tdp-watch" />
           {onClose && (
-            <button className="todo-detail-close" onClick={onClose} aria-label="Close detail panel" title="Close">&times;</button>
+            <button className="todo-detail-close" onClick={onClose} aria-label="Close detail panel" title="Close">{ICON_CROSS}</button>
           )}
         </div>
         <h2 className="todo-detail-title">{orgDisplayTitle(task)}</h2>

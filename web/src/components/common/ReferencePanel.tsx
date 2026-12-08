@@ -9,6 +9,7 @@ import { useMemo } from 'react';
 import type { ReferencesResponse, ReferenceMatch } from '@/api/files';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/header-fit.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 interface ReferencePanelProps {
   /** null = loading (the header still names the symbol). */
@@ -116,7 +117,7 @@ export function ReferencePanel({ result, symbol, currentFile, loading, error, on
             {result.matches.length}{result.truncated ? '+' : ''} in {new Set(result.matches.map((m) => m.file)).size} files
           </span>
         )}
-        <button type="button" className="ref-panel-close" onClick={onClose} title="Close (Esc)" aria-label="Close references">✕</button>
+        <button type="button" className="ref-panel-close" onClick={onClose} title="Close (Esc)" aria-label="Close references">{ICON_CROSS}</button>
       </div>
       <div className="ref-panel-body">
         {loading && <LoadingState size="section" title="Searching for references…" />}

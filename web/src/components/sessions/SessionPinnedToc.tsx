@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { lineStart, pointInTime } from '@/utils/time';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 /**
  * The transcript outline: one tick per pinned message, parked in the timeline's
@@ -130,9 +131,7 @@ export const SessionPinnedToc = memo(function SessionPinnedToc({
                   title="Remove from the outline"
                   aria-label={`Unpin ${entry.label}`}
                   onClick={(e) => { e.stopPropagation(); onUnpin(entry.key); }}
-                >
-                  ×
-                </button>
+                >{ICON_CROSS}</button>
               )}
             </div>
           ))}

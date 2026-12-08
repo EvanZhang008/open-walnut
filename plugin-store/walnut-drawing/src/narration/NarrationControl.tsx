@@ -36,6 +36,13 @@ export const NARRATION_CSS = `
 .walnut-narration-strip-close { pointer-events: auto; flex: 0 0 auto; margin-right: -8px; }
 `
 
+/** The family's close icon (the app's ICON_CLOSE), drawn here: a plugin carries its own icons. */
+const CloseIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" style={{ flex: '0 0 auto' }}>
+    <line x1="4" y1="4" x2="12" y2="12" /><line x1="12" y1="4" x2="4" y2="12" />
+  </svg>
+)
+
 const MicIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: '0 0 auto' }}>
     <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
@@ -121,7 +128,7 @@ export function NarrationStrip({ recorder }: { recorder: NarrationRecorder }) {
     return (
       <div className="walnut-narration-strip" data-tone="error" role="alert">
         <span className="walnut-narration-strip-text" title={state.error}>{state.error}</span>
-        <button type="button" className="btn btn-icon btn-sm walnut-narration-strip-close" aria-label="Dismiss" title={state.canRetry ? 'Let this walkthrough go' : 'Dismiss'} onClick={() => recorder.dismiss()}>{'\u00d7'}</button>
+        <button type="button" className="btn btn-icon btn-sm walnut-narration-strip-close" aria-label="Dismiss" title={state.canRetry ? 'Let this walkthrough go' : 'Dismiss'} onClick={() => recorder.dismiss()}><CloseIcon /></button>
       </div>
     )
   }

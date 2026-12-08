@@ -56,7 +56,7 @@ import { taskPath } from '@/utils/task-path';
 import { openAgentRef, type AgentRef } from '@/utils/agent-ref-open';
 import { letterTypeBadge } from '@/components/common/badge';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
-import { ICON_PIN, ICON_PIN_FILLED } from '@/components/common/Icons';
+import { ICON_PIN, ICON_PIN_FILLED, ICON_CROSS } from '@/components/common/Icons';
 import { ThreadArchiveIcon, ThreadReopenIcon } from '@/components/sessions/ThreadIcons';
 
 /** Where a file reference in a letter body should open. */
@@ -353,9 +353,7 @@ export function LetterView({
               </>
             )}
             {onClose && (
-              <button className="hib-reader-close" onClick={onClose} aria-label="Close letter">
-                &times;
-              </button>
+              <button className="hib-reader-close" onClick={onClose} aria-label="Close letter">{ICON_CROSS}</button>
             )}
           </div>
         </div>

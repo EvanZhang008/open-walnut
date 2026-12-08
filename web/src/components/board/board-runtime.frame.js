@@ -86,6 +86,10 @@
   }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ESC[c]; }); }
+  // The one drawn cross of a close or remove key (the app's ICON_CROSS, components/common/Icons.tsx): it takes the
+  // key's own text size and colour, as the typed character it replaces did. Never a typed cross: tests/web/typed-cross-guard.test.ts.
+  var CROSS = '<svg class="wn-cross" width="0.6em" height="0.6em" viewBox="0 0 12 12" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2.25 2.25l7.5 7.5M9.75 2.25l-7.5 7.5"/></svg>';
 
   /**
    * "9:40 PM" today, "Nov 20, 9:40 PM" on another day ("Nov 20, 2025, 9:40 PM" in another year):
@@ -536,7 +540,7 @@
   // `richText` (the message renderer) is added by board-markdown.frame.js, `Remind` by board-items.frame.js.
   window.__wnBoardKit = {
     state: state, flags: flags, live: live, Base: Base, DEFAULT_LABELS: DEFAULT_LABELS,
-    send: send, request: request, trusted: trusted, nextId: nextId, esc: esc, clock: clock, when: when,
+    send: send, request: request, trusted: trusted, nextId: nextId, esc: esc, CROSS: CROSS, clock: clock, when: when,
     parsePairs: parsePairs, whoOf: whoOf, unreadIn: unreadIn, markSeen: markSeen, addMessage: addMessage,
     removeMessage: removeMessage, renderAll: renderAll, setHtml: setHtml, registerMessageRows: registerMessageRows, openAncestors: openAncestors, topSections: topSections,
     threadEls: threadEls, applyFilter: applyFilter, applyProjects: applyProjects, projectStatus: projectStatus,

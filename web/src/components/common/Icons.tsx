@@ -58,6 +58,11 @@ export const ICON_BOOKMARK = <svg width="14" height="14" viewBox="0 0 16 16" fil
 export const ICON_PIN = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="8" cy="5.5" r="3.5"/><path d="M8 9v5"/></svg>;
 export const ICON_PIN_FILLED = <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" strokeWidth="0.5" strokeLinecap="round"><circle cx="8" cy="5.5" r="3.5"/><path d="M8 9v5" stroke="currentColor" strokeWidth="1.5"/></svg>;
 export const ICON_CLOSE = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="4" y1="4" x2="12" y2="12"/><line x1="12" y1="4" x2="4" y2="12"/></svg>;
+/** The cross of a close or remove key that has no box of the family's: it stands where a typed × stood, so it
+ *  takes the key's own text size and colour (0.6em wide, the character's advance; on the baseline its centre is
+ *  where the character's ink was) and no host's box changes. A typed cross had three shapes by character and
+ *  font (×, ✕, &times;); this is the one. A family key draws ICON_CLOSE. Guard: tests/web/typed-cross-guard.test.ts. */
+export const ICON_CROSS = <svg className="wn-cross" width="0.6em" height="0.6em" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M2.25 2.25l7.5 7.5M9.75 2.25l-7.5 7.5" /></svg>;
 /** The send key's arrow, in every input box (styles/input-box.css `wn-input-send`). */
 export const ICON_SEND = <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>;
 /** Add (a task, a lane): the close glyph's stroke, upright. */

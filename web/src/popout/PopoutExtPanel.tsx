@@ -64,6 +64,7 @@ import { ExtControl } from './ExtControl';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import './ext-panel.css';
 import '@/styles/walnut-agent.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 // The panel is a desktop browser's, however narrow: Home's task panel acts as on a desktop here,
 // and every row says what it needs (design C).
@@ -615,7 +616,7 @@ function ExtPanel() {
   const selectionPill = attach ? (
     <div className="ext-panel-selection" data-testid="ext-panel-selection">
       <span className="ext-panel-selection-text" title={attach}><span className="ext-panel-selection-label">Selected on the page:</span> {attach}</span>
-      <button type="button" className="ext-panel-selection-drop" data-testid="ext-panel-selection-drop" aria-label="Leave the selection out" title="Leave the selection out of the next message" onClick={() => setLeftOut(attach)}>&times;</button>
+      <button type="button" className="ext-panel-selection-drop" data-testid="ext-panel-selection-drop" aria-label="Leave the selection out" title="Leave the selection out of the next message" onClick={() => setLeftOut(attach)}>{ICON_CROSS}</button>
     </div>
   ) : undefined;
 

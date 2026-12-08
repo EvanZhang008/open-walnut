@@ -14,7 +14,7 @@
  * Navigation (into dir / go up) is internal; selection returns an absolute
  * path via onSelect (the chat input inserts it as an "@" ref).
  */
-import { ICON_HISTORY, ICON_FOLDER, ICON_FILE } from '@/components/common/Icons';
+import { ICON_HISTORY, ICON_FOLDER, ICON_FILE, ICON_CLOSE } from '@/components/common/Icons';
 import {
   useState,
   useEffect,
@@ -457,9 +457,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
             className="btn btn-icon btn-sm fmp-close"
             onMouseDown={(e) => { e.preventDefault(); onClose(); }}
             title="Close (Esc)"
-          >
-            &times;
-          </button>
+          >{ICON_CLOSE}</button>
         </div>
 
         <div className="file-mention-body">

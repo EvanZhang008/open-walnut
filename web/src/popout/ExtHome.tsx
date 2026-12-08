@@ -18,7 +18,7 @@ import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import { apiPost } from '@/api/client';
 import { quickStartSession } from '@/api/sessions';
-import { ICON_FILE } from '@/components/common/Icons';
+import { ICON_FILE, ICON_CROSS } from '@/components/common/Icons';
 import { createTask } from '@/api/tasks';
 import { DraftSessionPanel } from '@/components/sessions/DraftSessionPanel';
 import { useAskObjectDraft } from '@/components/chat/useAskObjectDraft';
@@ -260,7 +260,7 @@ export function ExtHome(p: Props) {
   const quotePill = quote ? (
     <div className="ext-panel-selection" data-testid="ext-panel-selection">
       <span className="ext-panel-selection-text" title={quote}><span className="ext-panel-selection-label">Selected on the page:</span> {quote}</span>
-      <button type="button" className="ext-panel-selection-drop" data-testid="ext-panel-selection-drop" aria-label="Leave the selection out" title="Leave the selection out of the task" onClick={() => setLeftOut(quote)}>&times;</button>
+      <button type="button" className="ext-panel-selection-drop" data-testid="ext-panel-selection-drop" aria-label="Leave the selection out" title="Leave the selection out of the task" onClick={() => setLeftOut(quote)}>{ICON_CROSS}</button>
     </div>
   ) : null;
   const pills = quotePill || page ? (

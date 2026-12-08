@@ -34,6 +34,7 @@ import { useImageAttachments } from '@/components/common/image-attachments';
 import '@/styles/quickbar.css';
 import { taskPath } from '@/utils/task-path';
 import { MenuCaret } from '@/components/controls';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 export interface OpenOptions {
   /** Start listening at once (the key, the magnifier); Cmd-K opens it with the mic as it was left. */
@@ -424,7 +425,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       {spec ? (
         <button type="button" className={`qb-to qb-mode-chip qb-mode-${mode}`} onClick={() => enterMode('send')} aria-label={`${spec.chip}. Back to the message`} title="Back to the message (Esc)">
           <span className="qb-to-name">{spec.chip}</span>
-          <span className="qb-mode-x" aria-hidden="true">×</span>
+          <span className="qb-mode-x" aria-hidden="true">{ICON_CROSS}</span>
         </button>
       ) : (
         <button

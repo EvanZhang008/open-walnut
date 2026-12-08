@@ -1,4 +1,5 @@
 import { usageDisplayName } from '@/utils/usageLabels';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 export interface Chip {
   key: string;
@@ -26,7 +27,7 @@ export function UsageFilterChips({ chips, onClearAll }: Props) {
         <button key={c.key} className="btn btn-sm usage-chip" onClick={c.onRemove} title="Remove filter">
           <span className="usage-chip-dim">{c.label}</span>
           <span className="usage-chip-val">{c.value}</span>
-          <span className="usage-chip-x">×</span>
+          <span className="usage-chip-x">{ICON_CROSS}</span>
         </button>
       ))}
       {chips.length > 1 && onClearAll && (

@@ -34,7 +34,7 @@ import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterD
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { ContextMenu } from '@/components/common/ContextMenu';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
-import { ICON_FILE, ICON_INFO } from '@/components/common/Icons';
+import { ICON_FILE, ICON_INFO, ICON_CLOSE } from '@/components/common/Icons';
 import { providerIdOf, type MailDraftDto, type MailboxDto } from '@/api/mail';
 import { BackIcon, ClipIcon, SentIcon, TrashIcon } from '../mail-icons';
 import { selectMailbox, selectSmartMailbox } from '../mail-actions';
@@ -261,7 +261,7 @@ export function ComposerPanel({ composer, mailboxes, drafts, narrow, canSend, ca
               aria-label="Close the composer"
               onClick={() => { void closeMailComposer(); }}
             >
-              <span className="mail-compose-close-glyph" aria-hidden="true">&times;</span>
+              {ICON_CLOSE}
             </button>
           </div>
 

@@ -10,6 +10,7 @@ import { formatBytes } from '@/api/file-upload';
 import { clipDetail } from '@/components/common/composer-clip';
 import { isConnectionReason } from '@/api/upload-retry';
 import '@/styles/attachments.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 function percent(a: ComposerAttachment): number {
   return a.size > 0 ? Math.min(100, Math.round((a.sent / a.size) * 100)) : 0;
@@ -49,9 +50,7 @@ function RetryButton({ a, onRetry, iconOnly }: { a: ComposerAttachment; onRetry:
 
 function RemoveButton({ a, onRemove, className }: { a: ComposerAttachment; onRemove: (id: string) => void; className: string }) {
   return (
-    <button type="button" className={className} onClick={() => onRemove(a.id)} aria-label={`Remove ${a.name}`} title="Remove">
-      &times;
-    </button>
+    <button type="button" className={className} onClick={() => onRemove(a.id)} aria-label={`Remove ${a.name}`} title="Remove">{ICON_CROSS}</button>
   );
 }
 

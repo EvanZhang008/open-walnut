@@ -45,7 +45,7 @@ import { SessionNotesBar, SessionNotesPill, useSessionNote } from '@/components/
 import { useEnabledModes } from '@/hooks/useEnabledModes';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
-import { ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH } from '@/components/common/Icons';
+import { ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS } from '@/components/common/Icons';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
 import { useSessionSend } from '@/hooks/useSessionSend';
@@ -762,9 +762,7 @@ function SideQuestionDrawerBody({
                       onClick={() => void fileThread(t.id)}
                       title="Archive this side chat (kept, and restorable)"
                       aria-label={`Archive side chat: ${sideThreadLabel(t)}`}
-                    >
-                      {'×'}
-                    </button>
+                    >{ICON_CROSS}</button>
                   )}
                 </span>
               );

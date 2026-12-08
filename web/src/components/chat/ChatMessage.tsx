@@ -1,4 +1,4 @@
-import { ICON_HEART } from '@/components/common/Icons';
+import { ICON_HEART, ICON_CROSS } from '@/components/common/Icons';
 import { matchIdRef } from '../../../../src/lib/id-ref';
 import { useMemo, useState, useCallback, memo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -1294,7 +1294,7 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
             {queued && (
               <span className="badge chat-queued-badge">
                 queued
-                {onCancel && <button className="chat-queued-cancel" onClick={onCancel} type="button" aria-label="Cancel queued message">&times;</button>}
+                {onCancel && <button className="chat-queued-cancel" onClick={onCancel} type="button" aria-label="Cancel queued message">{ICON_CROSS}</button>}
               </span>
             )}
             {failed && <SendFailedNote key={failed} reason={failed} onRetry={onRetry} />}

@@ -155,14 +155,15 @@ describe('dense rows (N1)', () => {
     await render(createElement(SingleHostRow, { row, onDismiss: noop, onOpenSettings: noop, ...props } as never))
     return host.querySelector('li.hpb-row')!
   }
-  const texts = (li: Element) => Array.from(li.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim())
+  // A key's words; the dismiss key has none: it draws the one cross (an icon), read here as 'x'.
+  const texts = (li: Element) => Array.from(li.querySelectorAll('button')).map((b) => (b.querySelector('svg.wn-cross') ? 'x' : (b.textContent ?? '').trim()))
 
   it('a dense row starts closed: its headline, its primary action, Show details, the x; no hint', async () => {
     const li = await mount({ dense: true, defaultExpanded: false })
     expect(li.classList.contains('hpb-dense')).toBe(true)
     expect(li.classList.contains('hpb-open')).toBe(false)
     // Fix with agent is one of the row's actions: behind Show details with the rest (BP-R3-N1).
-    expect(texts(li)).toEqual(['Retry', 'Show details', '×'])
+    expect(texts(li)).toEqual(['Retry', 'Show details', 'x'])
     expect(li.querySelector('.hft-hint')).toBeNull()
   })
 
@@ -179,9 +180,9 @@ describe('dense rows (N1)', () => {
   it('a dense row with no words to open still offers Show details when it keeps an action back', async () => {
     const bare = { ...keybox, hint: undefined, summary: undefined, actions: ['retry'] } as unknown as BannerRow
     const li = await mount({ dense: true, defaultExpanded: false }, bare)
-    expect(texts(li)).toEqual(['Retry', 'Show details', '×'])
+    expect(texts(li)).toEqual(['Retry', 'Show details', 'x'])
     await click(byText('Show details')!)
-    expect(texts(host.querySelector('li.hpb-row')!)).toEqual(['Retry', 'Fix with agent', 'Hide details', '×'])
+    expect(texts(host.querySelector('li.hpb-row')!)).toEqual(['Retry', 'Fix with agent', 'Hide details', 'x'])
   })
 
   it('a lone row (not dense) opens by position with all of its actions', async () => {

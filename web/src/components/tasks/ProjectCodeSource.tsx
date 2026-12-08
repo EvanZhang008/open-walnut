@@ -16,6 +16,7 @@ import { refreshProjectRegistry, type ProjectRegistryRow } from '@/hooks/useProj
 import { log } from '@/utils/log';
 import { Checkbox, Chip, ChipGroup } from '@/components/controls';
 import '@/styles/project-start.css';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 const FOLDER = '';
 
@@ -169,7 +170,7 @@ function InputField({ name, field, value, onChange }: { name: string; field: Fie
             <span key={v} className="draft-source-value" data-testid="project-code-source-value">
               <span className="draft-source-star" aria-hidden>★</span>
               <span className="draft-source-value-name">{v}</span>
-              <button type="button" className="draft-source-remove" aria-label={`Remove ${v}`} onClick={() => onChange(list.filter((x) => x !== v))}>×</button>
+              <button type="button" className="draft-source-remove" aria-label={`Remove ${v}`} onClick={() => onChange(list.filter((x) => x !== v))}>{ICON_CROSS}</button>
             </span>
           ))}
           <input className="pcs-input is-sm" data-no-draft="autosave" data-testid={`project-code-source-add-${name}`}

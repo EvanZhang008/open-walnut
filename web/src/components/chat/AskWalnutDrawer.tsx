@@ -31,7 +31,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode, type 
 import type { Task } from '@open-walnut/core';
 import { holdOrder, matchesAskQuery, nextHeldOrder, type HeldOrder, askProjectDisplay, } from '@open-walnut/ask-list';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
-import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS } from '@/components/common/Icons';
+import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_CLOSE } from '@/components/common/Icons';
 import { MenuCaret } from '@/components/controls';
 import { GENERAL_AGENT_ID, type AskAgent } from './ask-walnut-slot-model';
 import { DrawerItem, heldRowView, TaskDot } from './AskWalnutDrawerItem';
@@ -296,9 +296,7 @@ export function AskWalnutDrawer({
               onClick={onClose}
               aria-label="Close the quick question list"
               title="Close"
-            >
-              &times;
-            </button>
+            >{ICON_CLOSE}</button>
           )}
         </div>
 

@@ -168,7 +168,7 @@
       var tip = (due ? 'Reminder was due ' : 'Reminder at ') + kit.when(r.at) + (r.note ? ': ' + r.note : '') + '. Click to change it.';
       html = '<button type="button" class="wn-remind-btn ' + (due ? 'wn-remind-due' : 'wn-remind-on') + '"' + expanded + dis
         + ' title="' + esc(tip) + '">' + (due ? 'Reminder due' : 'Reminder ' + esc(kit.when(r.at))) + '</button>'
-        + '<button type="button" class="wn-remind-clear" aria-label="Clear the reminder" title="Clear the reminder"' + dis + '>×</button>';
+        + '<button type="button" class="wn-remind-clear" aria-label="Clear the reminder" title="Clear the reminder"' + dis + '>' + kit.CROSS + '</button>';
     }
     kit.setHtml(this.trigger, html);
   };
@@ -401,7 +401,7 @@
             return '<button type="button" class="wn-proj-opt' + (on ? ' wn-on' : '') + '" data-pick="' + esc(l.key)
               + '" data-proj-status="' + esc(l.key) + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + dis + '>' + esc(l.label) + '</button>';
           }).join('')
-          + '<button type="button" class="wn-proj-cancel" aria-label="Close" title="Close"' + dis + '>×</button>'
+          + '<button type="button" class="wn-proj-cancel" aria-label="Close" title="Close"' + dis + '>' + kit.CROSS + '</button>'
           + (this.wnError ? '<span class="wn-proj-error" role="alert">' + esc(this.wnError) + '</span>' : '')
           + '</span>';
       }

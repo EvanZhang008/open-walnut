@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { MenuCaret } from '@/components/controls';
+import { ICON_CROSS } from '@/components/common/Icons';
 
 /**
  * NotesChatSwitcher — dropdown selector for the /notes chat column.
@@ -117,9 +118,7 @@ export function NotesChatSwitcher({ sessions, agentChats = [], active, onSelect,
                 title="Delete chat"
                 aria-label={`Delete chat ${c.label}`}
                 onClick={(e) => { e.stopPropagation(); onCloseSession(c.key); }}
-              >
-                ×
-              </button>
+              >{ICON_CROSS}</button>
             </div>
           ))}
 
@@ -149,9 +148,7 @@ export function NotesChatSwitcher({ sessions, agentChats = [], active, onSelect,
                 title="Close session"
                 aria-label={`Close session ${s.label}`}
                 onClick={(e) => { e.stopPropagation(); onCloseSession(s.key); }}
-              >
-                ×
-              </button>
+              >{ICON_CROSS}</button>
             </div>
           ))}
         </div>
