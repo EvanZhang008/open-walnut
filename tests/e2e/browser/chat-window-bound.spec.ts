@@ -131,16 +131,8 @@ async function btnOnScreen(panel: Locator, btn: Locator): Promise<boolean> {
   return !!b && !!h && b.y >= h.y && b.y + b.height <= h.y + h.height;
 }
 
-/** Scroll up, press "Load earlier turns", and check the row the reader was on did not move. */
-async function pressEarlier(panel: Locator): Promise<boolean> {
-  const btn = panel.locator('.session-show-earlier-btn', { hasText: /earlier/ }).first();
-  // At the top with the button on screen: rows still opening above (the first open's steps) keep
-  // the reader's row, so the box can move off the top again; a click would then scroll first.
-  for (let i = 0; i < 10; i++) {
-    await scrollToTop(panel);
-    if ((await btn.count()) === 0) return false;
-    if (await btnOnScreen(panel, btn)) break;
-  }
+/** Checks the button is on screen, takes the reader's row and starts its per-frame offset trail. */
+async function readyToPress(panel: Locator, btn: Locator) {
   if (!(await btnOnScreen(panel, btn))) {
     const at = await panel.locator('.session-history').evaluate((el) => ({ top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight }));
     expect(false, `the button is on screen, so the click scrolls nothing (box ${JSON.stringify(at)}, drawn ${JSON.stringify(await drawn(panel))})\n${scrollTrail()}`).toBe(true);
@@ -162,6 +154,20 @@ async function pressEarlier(panel: Locator): Promise<boolean> {
     };
     requestAnimationFrame(tick);
   }, row!.id);
+  return { row, before };
+}
+
+/** Scroll up, press "Load earlier turns", and check the row the reader was on did not move. */
+async function pressEarlier(panel: Locator): Promise<boolean> {
+  const btn = panel.locator('.session-show-earlier-btn', { hasText: /earlier/ }).first();
+  // At the top with the button on screen: rows still opening above (the first open's steps) keep
+  // the reader's row, so the box can move off the top again; a click would then scroll first.
+  for (let i = 0; i < 10; i++) {
+    await scrollToTop(panel);
+    if ((await btn.count()) === 0) return false;
+    if (await btnOnScreen(panel, btn)) break;
+  }
+  const { row, before } = await readyToPress(panel, btn);
   await btn.click({ timeout: 60_000 }).catch(async (e: Error) => {
     // What the box did meanwhile: a box that keeps moving shows here, sampled over a few frames.
     const states: string[] = [];
