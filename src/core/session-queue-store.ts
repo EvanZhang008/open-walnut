@@ -11,7 +11,7 @@ import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { FileLockTimeoutError, withFileLock } from '../utils/file-lock.js';
 import { SESSION_QUEUE_FILE } from '../constants.js';
 import { log } from '../logging/index.js';
-import { exitsBetween, placesOf, recordQueueExits } from './session-queue-exits.js';
+import { exitsBetween, placesOf, recordQueueExits, type QueueExit } from './session-queue-exits.js';
 import type { RelayFates } from './relay-fates.js';
 
 // ── Types ──
@@ -340,6 +340,14 @@ async function commitWaiting(): Promise<void> {
   }
 }
 
+/**
+ * The exits of a write that reached the disk, told once the cache holds it too (commit): a reader
+ * of an exit (sessions/undelivered-tell.ts reads the row) told before that read the row as it was,
+ * a parked one as still 'processing', and told its asker "not delivered" of a row that waited on
+ * its folder and went a moment later (2026-12-08, on production).
+ */
+const wroteExits: QueueExit[] = [];
+
 async function commit(batch: Waiting[]): Promise<void> {
   const results: unknown[] = [];
   let fnThrew = false;
@@ -349,7 +357,11 @@ async function commit(batch: Waiting[]): Promise<void> {
         try { results.push(w.fn(s)); } catch (err) { fnThrew = true; throw err; }
       }
     }, () => {}, batch.some((w) => w.durable));
+    await recordQueueExits(wroteExits.splice(0));
   } catch (err) {
+    // A write that reached the disk before the throw (the lock's release) still tells its exits,
+    // once the cache below took the changes too.
+    const written = wroteExits.splice(0);
     // One mutation of several threw: each goes alone, so the others are not failed with it.
     if (fnThrew && batch.length > 1) {
       for (const w of batch) await commit([w]);
@@ -376,6 +388,7 @@ async function commit(batch: Waiting[]): Promise<void> {
       }
     }
     if (replays.length > 0) scheduleReplayFlush();
+    await recordQueueExits(written);
     return;
   }
   batch.forEach((w, i) => w.resolve(results[i]));
@@ -506,7 +519,7 @@ async function persist<R>(fn: (s: QueueStore) => R, take: (r: R) => void, durabl
         take(fn(s));
         if (JSON.stringify(s) !== before) {
           await writeJsonFile(SESSION_QUEUE_FILE, s, { durable });
-          recordQueueExits(exitsBetween(places, s));
+          wroteExits.push(...exitsBetween(places, s));
         }
         // On disk now (or nothing to write): those replays are done.
         if (replays === waiting) replays = [];

@@ -215,7 +215,7 @@ export async function discardQueued(sessionId: string, messageId: string, caller
   // records it, and a reply row he deleted himself is withdrawn at once (org/thread-reply.ts).
   const exit = removalExit(caller)
   const { recordQueueExits } = await import('../session-queue-exits.js')
-  recordQueueExits([{ step: 'removed', id: messageId, sessionId, ...(exit.why ? { why: exit.why } : {}), ...(exit.via ? { via: exit.via } : {}) }])
+  void recordQueueExits([{ step: 'removed', id: messageId, sessionId, ...(exit.why ? { why: exit.why } : {}), ...(exit.via ? { via: exit.via } : {}) }])
   return true
 }
 

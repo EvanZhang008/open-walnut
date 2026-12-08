@@ -83,8 +83,10 @@ describe('every row that leaves the queue is told', () => {
     const writes = sites('writeJsonFile\\(SESSION_QUEUE_FILE')
     expect(writes.map((s) => s.file)).toEqual(['src/core/session-queue-store.ts'])
     const store = read('src/core/session-queue-store.ts')
-    // The fresh read's places are taken before this process's changes, and the exits told after the write.
-    expect(store).toMatch(/const places = placesOf\(s\);[\s\S]*applyPatch\(s, patch\);[\s\S]*await writeJsonFile\(SESSION_QUEUE_FILE, s, \{ durable \}\);\s*recordQueueExits\(exitsBetween\(places, s\)\);/)
+    // The fresh read's places are taken before this process's changes, the exits kept after the write,
+    // and told once the cache holds the write (a reader of an exit reads the row as written).
+    expect(store).toMatch(/const places = placesOf\(s\);[\s\S]*applyPatch\(s, patch\);[\s\S]*await writeJsonFile\(SESSION_QUEUE_FILE, s, \{ durable \}\);\s*wroteExits\.push\(\.\.\.exitsBetween\(places, s\)\);/)
+    expect(store).toMatch(/store = await persist\([\s\S]*?\n\s*await recordQueueExits\(wroteExits\.splice\(0\)\);/)
     // Nothing else names the queue file but its spool's path (rows stored beside it, merged in by the store).
     const named = sites('SESSION_QUEUE_FILE').map((s) => s.file).filter((f) => f !== 'src/core/session-queue-store.ts' && f !== 'src/constants.ts')
     expect([...new Set(named)]).toEqual(['src/core/session-queue-spool.ts'])

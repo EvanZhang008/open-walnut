@@ -114,8 +114,8 @@ function parkStep(
  * ledger write: a host's queue (a host that judges its sessions) reaches its leader's ledger only as
  * a channel fact (session-channel/event-classes.ts). Never throws.
  */
-export function recordQueueExits(exits: readonly QueueExit[]): void {
-  if (exits.length === 0) return;
+export function recordQueueExits(exits: readonly QueueExit[]): Promise<void> {
+  if (exits.length === 0) return Promise.resolve();
   const bySession = new Map<string, SessionQueueLeftEvent>();
   for (const e of exits) {
     const ev = bySession.get(e.sessionId) ?? { sessionId: e.sessionId, messageIds: [], exits: {} };
@@ -123,7 +123,9 @@ export function recordQueueExits(exits: readonly QueueExit[]): void {
     ev.exits[e.id] = { step: e.step, ...(e.why ? { why: e.why } : {}), ...(e.via ? { via: e.via } : {}) };
     bySession.set(e.sessionId, ev);
   }
-  void import('./event-bus.js').then(({ bus, EventNames }) => {
+  // Resolves once every event is out: the queue's write resolves its callers after that, so a
+  // caller's own later event (a batch delivered or failed) never reaches the ledger before these.
+  return import('./event-bus.js').then(({ bus, EventNames }) => {
     for (const ev of bySession.values()) {
       try { bus.emit(EventNames.SESSION_QUEUE_LEFT, ev, ['main-ai'], { source: 'session-queue' }); } catch { /* best effort */ }
     }
