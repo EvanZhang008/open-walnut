@@ -261,11 +261,17 @@ strict start and trigger resume. What does not:
   `<host root>/data` from before the split when its `.walnut-id` mark names the spec's whole walnut id
   (`legacyDataOwnerScript`). A spec whose data dir is a Walnut's own home, the production data dir or
   another server's is refused at configure;
-- the companion bridge's gate reads the home the latest spawn here named, unmapped
-  (`sessionStartHomeOf`: the live spawn, else the resume record, else the journal's first line): the
-  bridge never sends to, attaches to, resumes or answers a prompt of a session the host's own server
-  started or took over by a resume, also after the daemon restarts; that server and its leader's
-  channel operate it;
+- the companion bridge's gate for operating a session reads the home the latest spawn here named,
+  unmapped (`sessionStartHomeOf`: the live spawn, else the resume record, else the journal's first
+  line): the bridge never sends to, attaches to, resumes or answers a prompt of a session the host's
+  own server started or took over by a resume, also after the daemon restarts; that server and its
+  leader's channel operate it. A read of its history (`read-history`) goes by the Walnut of that
+  same latest spawn instead (`sessionReaderOf`, `bridgeReadsSession`): reading is no authority, and
+  the leader reads the same file, so the companion reads a host-run session's fresh transcript while
+  the leader is away (2026-12-08: every such read was refused and the phone showed a copy without
+  the last turn). A session of another Walnut stays refused for every command, and one another
+  Walnut resumed last is that Walnut's to read, also after a restart (the journal's first home
+  would hand it back to the Walnut that started it);
 - a stop asked from the data dir (the host's replica) reaches only a session that server spawned last
   here (`servedStopRefusal`, the same latest-spawn home): one the Mac started and runs stays the Mac's
   to stop. The replica is that
@@ -978,6 +984,25 @@ run, a terminal, a service update) and a tool allowed in a session there go only
 call (`core/session-channel/person-call.ts`), never a session's, a routine's, a trigger's or a
 peer's. Only a person's own lines and a stop reach a session already running there; every other row
 is parked with why. Reads that only bring an answer back stay.
+
+**Reading a host-run session while the leader is away.** Reads go by the session's Walnut or by
+the host's own word; operations go by the server that runs the session. With the host linked to
+the companion's listener door, the phone's stream, detail, queue (the rows the host keeps parked,
+lifecycle `readParkedRows` in `listener-wire.ts` LISTENER_CALLS) and controls (its row's mode,
+changed through the host's `changeSessionModeOf`; an ACP session's own controls answer 409, read
+and change, since no listener call changes them) answer from the host, in the leader's own answer shape
+(`core/session-channel/companion-host-rows.ts`). A parked row's Withdraw and Send now go to the
+host (`discardQueuedRow` with who asked, so the host's ledger step says so; `sendQueuedRowNow`); an edit is refused as the leader refuses an edit of a
+host's row. The fresh transcript is read over the host's bridge, which the daemon allows by Walnut
+(above), bounded by the bridge request's own deadline. A live read asked of a host that did not
+come (refused, failed, timed out, or the bridge down while the session runs or idles) serves the
+synced copy marked `degraded`, as on the leader; where no live read applies (the companion's own
+session, an ACP stream keyed by another id, a stopped session, no host) the copy is unmarked. A
+row, a turn's end or a state the listener link tells moves the read cache's generation
+(`web/ws/bridge-read-history.ts`), as a line the bridge forwards does. A host or daemon older than
+this answers as before (a call refused `not_callable`, the history read `not_owner`), and the
+companion answers as before: the 503 or 501, or the copy, now marked. Every session read route says
+how it answers such a session: `tests/core/session-channel/host-run-reads-ratchet.test.ts`.
 
 ## One daemon source, and auto-deploy
 

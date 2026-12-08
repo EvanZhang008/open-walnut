@@ -148,6 +148,23 @@ describe('a Retry and a Discard of a row the leader does not have go to its host
     expect(sessionOfHostRow(HOST_ROW.id)).toBeNull()
   })
 
+  it('a row that moved to another session on the host: the newest listing names its session, and Send now goes there', async () => {
+    const SID2 = '51000000-0000-4000-8000-0000000000a2'
+    await createSessionRecord(SID2, 't-host-rows-2', 'Acme', '/work/ws', { initialProcessStatus: 'idle' })
+    noteHostJudged(SID, 'devbox')
+    noteHostJudged(SID2, 'devbox')
+    answer = (b) => (b.member === 'readParkedRows' && b.sid === SID ? [HOST_ROW] : null)
+    await getSessionQueuePayload(SID)
+    // The row moved on the host (its session id changed): the next read of the new session lists it,
+    // while the old session's last listing, never read again, still names it.
+    answer = (b) => (b.member === 'readParkedRows' && b.sid === SID2 ? [{ ...HOST_ROW, sessionId: SID2 }] : null)
+    await getSessionQueuePayload(SID2)
+    expect(sessionOfHostRow(HOST_ROW.id)).toBe(SID2)
+    answer = (b) => (b.member === 'sendQueuedRowNow' && b.sid === SID2 ? { sent: true, sessionId: SID2 } : { sent: false, why: 'gone' })
+    expect(await sendQueuedNow({ sessionId: sessionOfHostRow(HOST_ROW.id)!, messageId: HOST_ROW.id, source: 'web-ui-retry', unpark: true })).toEqual({ sent: true, sessionId: SID2 })
+    expect(calls.filter((c) => c.member === 'sendQueuedRowNow').map((c) => c.sid)).toEqual([SID2])
+  })
+
   it('Discard: removed on the host; a row the leader still has that is taken is never asked there', async () => {
     noteHostJudged(SID, 'devbox')
     answer = (b) => (b.member === 'discardQueuedRow' ? true : null)
@@ -205,6 +222,27 @@ describe('on the host: its own parked rows', () => {
     }
     expect(await discardQueuedRow(SID, b.id)).toBe(true)
     expect((await getQueue(SID)).map((m) => `${m.id}:${m.status}`)).toEqual([`${a.id}:pending`, `${c.id}:pending`])
+  })
+
+  it('a Discard that names who asked (the companion\'s, for the person): the ledger\'s step says so, as the leader\'s own Discard does', async () => {
+    const row = await enqueueMessage(SID, 'parked d', { sentBy: 'person' })
+    await parkMessages([row], { reason: 'Working directory no longer exists: /work/ws', code: 'cwd_missing' })
+    const left: Array<Record<string, { step?: string; why?: string; via?: string }>> = []
+    bus.subscribe('host-rows-left', (e) => { if (e.name === EventNames.SESSION_QUEUE_LEFT) left.push((e.data as { exits: Record<string, { step?: string; why?: string; via?: string }> }).exits) }, { global: true, interest: [EventNames.SESSION_QUEUE_LEFT] })
+    // Each park is a step too: the one sought is the row's removal.
+    const removal = (id: string) => left.map((x) => x[id]).find((e) => e?.step === 'removed')
+    const other = await enqueueMessage(SID, 'parked e')
+    await parkMessages([other], { reason: 'Working directory no longer exists: /work/ws', code: 'cwd_missing' })
+    try {
+      expect(await discardQueuedRow(SID, row.id, { step: 'removed', why: 'discarded by human from the api', via: 'api' })).toBe(true)
+      // A note of any other step is no word on who asked: the queue's own step stands.
+      expect(await discardQueuedRow(SID, other.id, { step: 'read', why: 'forged' })).toBe(true)
+      await vi.waitFor(() => expect(removal(row.id) && removal(other.id)).toBeTruthy())
+    } finally {
+      bus.unsubscribe('host-rows-left')
+    }
+    expect(removal(row.id)).toEqual({ step: 'removed', why: 'discarded by human from the api', via: 'api' })
+    expect(removal(other.id)).toMatchObject({ step: 'removed', why: expect.stringMatching(/^left the queue unsent/) })
   })
 })
 

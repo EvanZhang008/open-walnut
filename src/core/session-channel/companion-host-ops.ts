@@ -5,6 +5,10 @@
  *   list / detail   the rows a host stands for (companion-listener.ts standsFor) join the phone's
  *                   session list and its push feed while the Mac is away, over the copy's own fields
  *                   (overCopy), and answer its detail with the prompts of the `live` state
+ *   reads           the queue and the controls, and a parked row's actions (companion-host-rows.ts),
+ *                   only while the Mac is away, in the Mac's own answer shape. Every session read
+ *                   route says how it answers such a session:
+ *                   tests/core/session-channel/host-run-reads-ratchet.test.ts
  *   operate         only while the Mac is away (macAway): a send, an interrupt and a prompt's answer
  *                   go to the host's own routes as call frames on the listener link (listener-wire.ts
  *                   LISTENER_CALLS), answered by the same route table and checks the leader's calls
@@ -185,6 +189,9 @@ const v1Error = (status: number, code: string, message: string): HostAnswer => (
 
 /** The code of a call the session's host is too old to take (nothing was done there). */
 export const NEEDS_UPDATE = 'needs_upgrade'
+
+/** For the reads and row actions of companion-host-rows.ts: a call to the session's host, and a refusal in the phone's shape. */
+export { call as callOperatedHost, v1Error as hostError }
 
 async function call(t: OperatedSession, path: string, body: unknown, timeoutMs: number): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; answer: HostAnswer }> {
   try {

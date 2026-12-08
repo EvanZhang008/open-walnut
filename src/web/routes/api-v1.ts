@@ -4341,20 +4341,23 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       }
     }
     if (wantFresh && CLOUD_MODE && safeId) {
-      // Cloud fresh path: read the live jsonl over the daemon bridge. Falls
-      // back to the git-synced file on any failure (bridge down, unknown sid).
-      try {
-        const { buildTranscriptViaBridge } = await import('./session-stream-v1.js')
-        const viaBridge = await buildTranscriptViaBridge(sessionId)
-        if (viaBridge) {
-          // A replica's bridge builder is a separate slim implementation, so a rich
-          // request gets a truthful `rich: false` here rather than a silent slim
-          // answer. The row's `detailRef` is what the drawer falls back to (the
-          // detail read relays to the primary), and absent that, the excerpt.
-          answer(viaBridge, false)
-          return
-        }
-      } catch { /* fall back to the exported file */ }
+      // Cloud fresh path: read the live jsonl over the daemon bridge, bounded by the
+      // bridge request's own deadline (a slow host's read still lands). Falls back to
+      // the git-synced file when it gives nothing, and a copy served for a live read
+      // that was asked of a host and did not come says it is the copy, as on the
+      // primary: a phone must never take it for the fresh rows and drop a reply it
+      // just showed (2026-12-08). Where no live read applies, the copy is unmarked.
+      const { buildTranscriptViaBridge } = await import('./session-stream-v1.js')
+      const viaBridge = await buildTranscriptViaBridge(sessionId).catch(() => null)
+      if (viaBridge?.ok) {
+        // A replica's bridge builder is a separate slim implementation, so a rich
+        // request gets a truthful `rich: false` here rather than a silent slim
+        // answer. The row's `detailRef` is what the drawer falls back to (the
+        // detail read relays to the primary), and absent that, the excerpt.
+        answer(viaBridge.transcript, false)
+        return
+      }
+      freshMissed = viaBridge?.missed
     }
     let transcript = await readSessionTranscript(sessionId)
     /** The sweep file is slim by definition; only an inline build can be rich. */

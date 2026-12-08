@@ -158,12 +158,28 @@ function ensureBusSubscriber(): void {
 // (the parse: core/sessions/transcript-from-jsonl.ts)
 
 /**
- * Build a SessionTranscript-shaped payload by reading the session's live
- * jsonl over the daemon bridge (read-history RPC). Returns null when the
- * bridge is down or the session is unknown — caller falls back to the
- * git-synced file. Main lane only, mirroring buildSessionTranscript's shape.
+ * What a fresh read over the bridge gave: the transcript, or why not. `missed` only when a live
+ * read was asked of a host and did not come: the daemon refused it, the request failed or timed
+ * out (`slow_source`), or the host's bridge is down while the session runs or idles. The copy the
+ * caller serves then says it is the copy (api-v1.ts degradedMark). No `missed` where no live read
+ * applies: a session the companion runs itself (its CLI is here, no bridge), an engine whose stream
+ * is not keyed by the session id (the read answers no lines), a stopped session (its copy is the
+ * whole of it), no host resolved.
  */
-export async function buildTranscriptViaBridge(sessionId: string): Promise<Record<string, unknown> | null> {
+export type BridgeTranscriptRead =
+  | { ok: true; transcript: Record<string, unknown> }
+  | { ok: false; why: 'refused' | 'failed' | 'timeout' | 'offline' | 'companion_owned' | 'no_lines' | 'stopped' | 'no_host'; missed?: 'slow_source' | 'source_failed' }
+
+/** The daemon answered the read with a refusal (an older daemon's `not_owner`, an unknown sid). */
+class ReadRefusedError extends Error {}
+
+/**
+ * Build a SessionTranscript-shaped payload by reading the session's live jsonl over the daemon
+ * bridge (read-history RPC), bounded by the bridge request's own deadline. A session its host's own
+ * server runs is read too: the daemon judges a read by the Walnut of the session's latest spawn
+ * (daemon-cloud-bridge.ts bridgeReadsSession). Main lane only, mirroring buildSessionTranscript's shape.
+ */
+export async function buildTranscriptViaBridge(sessionId: string): Promise<BridgeTranscriptRead> {
   // A session outside the projection's retention window resolves through the
   // primary; an unreachable primary is just another "no live read available
   // right now", and this caller already degrades to the synced file.
@@ -172,19 +188,35 @@ export async function buildTranscriptViaBridge(sessionId: string): Promise<Recor
     throw err
   })
   const host = resolved?.host
-  if (!host) return null
-  const { bridgeForHost } = await import('../ws/bridge-registry.js')
-  if (!bridgeForHost(host).connected) return null
+  if (!host) return { ok: false, why: 'no_host' }
+  const { cloudOwnedHostAlias } = await import('../../core/cloud-owned-session.js')
+  if (host === cloudOwnedHostAlias) return { ok: false, why: 'companion_owned' }
+  const status = resolved.processStatus
+  const live = status === 'running' || status === 'idle'
+  // A stopped session is still read (its last turn may be newer than the copy), never marked.
+  const stopped = !!status && !live
+  const { bridgeForHost, BridgeTimeoutError } = await import('../ws/bridge-registry.js')
+  if (!bridgeForHost(host).connected) return live ? { ok: false, why: 'offline', missed: 'source_failed' } : { ok: false, why: stopped ? 'stopped' : 'offline' }
   // One read per session however many phones (or retries) ask at once, reused
-  // while nothing new reached the session (ws/bridge-read-history.ts).
+  // while nothing new reached the session (ws/bridge-read-history.ts). A refusal
+  // throws, so it is shared with joiners but never reused.
   const { coalescedSessionRead } = await import('../ws/bridge-read-history.js')
-  return coalescedSessionRead(host, sessionId, () => readTranscriptViaBridge(host, sessionId))
+  try {
+    const transcript = await coalescedSessionRead(host, sessionId, () => readTranscriptViaBridge(host, sessionId))
+    return transcript ? { ok: true, transcript } : { ok: false, why: 'no_lines' }
+  } catch (err) {
+    if (stopped) return { ok: false, why: 'stopped' }
+    if (err instanceof BridgeTimeoutError) return { ok: false, why: 'timeout', missed: 'slow_source' }
+    return { ok: false, why: err instanceof ReadRefusedError ? 'refused' : 'failed', missed: 'source_failed' }
+  }
 }
 
+/** The transcript of the read, or null when it answered no lines (a stream keyed by another id, or none yet). */
 async function readTranscriptViaBridge(host: string, sessionId: string): Promise<Record<string, unknown> | null> {
   const { bridgeRequest } = await import('../ws/bridge-registry.js')
   const res = await bridgeRequest(host, 'read-history', { sid: sessionId, tailBytes: TRANSCRIPT_TAIL_BYTES })
-  if (res.ok !== true || typeof res.main !== 'string' || res.main === '') return null
+  if (res.ok !== true) throw new ReadRefusedError(typeof res.error === 'string' ? res.error : 'read-history refused')
+  if (typeof res.main !== 'string' || res.main === '') return null
   return transcriptFromJsonl(sessionId, res.main)
 }
 

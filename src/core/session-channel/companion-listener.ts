@@ -21,7 +21,10 @@
  * until its credential is revoked (forgetHostListener), which drops the view at once.
  *
  * Applied to the phone's streams and these maps only: never to the companion's stores and never to
- * its bus (no second judge: nothing here acts on a session). The companion never confirms anything
+ * its bus (no second judge: nothing here acts on a session). A changed row, a state and every fact
+ * event (a turn's end among them; never a delta) move the session's content generation, so the
+ * next fresh transcript read is a new bridge read (web/ws/bridge-read-history.ts), as a line the
+ * bridge forwards does. The companion never confirms anything
  * (it sends `listen`, never `ack`), so the host's log is trimmed by its leader alone.
  *
  * Calls: the companion's call frames to the host (send, interrupt, a prompt's answer; the host
@@ -36,6 +39,7 @@ import { judgedByHost, mergeHostFacts } from '../sessions/session-row-owner.js'
 import type { LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
 import { cutRowFields, type FactRecord } from './fact-log.js'
+import { noteSessionContentChanged } from '../../web/ws/bridge-read-history.js'
 
 /** What the listener door hands this module: the welcomed socket. */
 export interface ListenerSocket {
@@ -140,6 +144,7 @@ async function openTurn(v: HostView, sid: string): Promise<void> {
 async function told(v: HostView, row: SessionRecord, before: SessionRecord | undefined): Promise<void> {
   if (row.process_status === 'running' && before?.process_status !== 'running') await openTurn(v, row.claudeSessionId)
   if (before && JSON.stringify(before) === JSON.stringify(row)) return
+  noteSessionContentChanged(row.claudeSessionId)
   const ops = await import('./companion-host-ops.js')
   await ops.pushListenedRow(row)
 }
@@ -174,7 +179,10 @@ async function applyRecord(v: HostView, rec: { sid?: unknown; name?: unknown; da
   }
   if (name === 'live') {
     const state = data?.state
-    if (state && typeof state === 'object' && v.rows.has(sid)) v.live.set(sid, state as LiveState)
+    if (state && typeof state === 'object' && v.rows.has(sid)) {
+      v.live.set(sid, state as LiveState)
+      noteSessionContentChanged(sid)
+    }
     return
   }
   if (name === 'rename') {
@@ -196,7 +204,10 @@ async function applyRecord(v: HostView, rec: { sid?: unknown; name?: unknown; da
     release(v, sid)
     return
   }
-  if (channelClassOf(name) === 'fact' && v.rows.has(sid)) await sayOnStream(v, sid, name, data)
+  if (channelClassOf(name) === 'fact' && v.rows.has(sid)) {
+    noteSessionContentChanged(sid)
+    await sayOnStream(v, sid, name, data)
+  }
 }
 
 /** Take a welcomed listener link of `alias` (one per host: a newer one replaces the one before). */

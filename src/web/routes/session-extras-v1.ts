@@ -179,6 +179,14 @@ sessionExtrasV1Router.get('/sessions/:id/controls', async (req: Request, res: Re
         res.json(fixed)
         return
       }
+      // A session its host runs and judges, the Mac away and the host linked: the host's word
+      // (companion-host-rows.ts controlsViaHost), never the daemon's direct path around its judge.
+      const operated = await (await import('../../core/session-channel/companion-host-ops.js')).hostOperated(sessionId)
+      if (operated) {
+        const a = await (await import('../../core/session-channel/companion-host-rows.js')).controlsViaHost(operated)
+        res.status(a.status).json(a.body)
+        return
+      }
       // While this companion leads the session's host: the mode it knows of.
       const lead = await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
       if (lead) {
@@ -219,6 +227,14 @@ sessionExtrasV1Router.post('/sessions/:id/controls', async (req: Request, res: R
         }
         sendError(res, 409, 'conflict',
           'The cloud companion answers in a fixed mode, so this chat\'s mode cannot be changed while it answers')
+        return
+      }
+      // A session its host runs and judges, the Mac away and the host linked: the host takes the
+      // mode (companion-host-rows.ts applyControlViaHost), as GET reads it.
+      const operated = await (await import('../../core/session-channel/companion-host-ops.js')).hostOperated(sessionId)
+      if (operated) {
+        const a = await (await import('../../core/session-channel/companion-host-rows.js')).applyControlViaHost(operated, body.id, body.value)
+        res.status(a.status).json(a.body)
         return
       }
       // While this companion leads the session's host, that host takes the mode.
@@ -478,6 +494,24 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
     if (!sessionId) return
     if (CLOUD_MODE) {
       const held = await companionHeldRows(sessionId)
+      // A session its host runs and judges, the Mac away and the host linked: the rows the host
+      // keeps parked (companion-host-rows.ts queueViaHost), with what the companion holds. A host
+      // older than that read answers as before; one that does not answer is no empty list.
+      const operated = await (await import('../../core/session-channel/companion-host-ops.js')).hostOperated(sessionId)
+      const onHost = operated ? await (await import('../../core/session-channel/companion-host-rows.js')).queueViaHost(operated) : null
+      if (onHost?.ok) {
+        const ids = new Set(held.map((row) => row.id))
+        res.json({ messages: [...onHost.messages.filter((m) => !ids.has(String(m.id))), ...held] })
+        return
+      }
+      if (onHost && held.length === 0) {
+        res.status(onHost.answer.status).json(onHost.answer.body)
+        return
+      }
+      if (onHost) {
+        res.json({ messages: held, partial: true })
+        return
+      }
       if (held.length === 0) {
         await relayControlAction(res, 'queue', sessionId, undefined, 200)
         return
@@ -541,6 +575,9 @@ sessionExtrasV1Router.patch('/sessions/:id/queue/:messageId', async (req: Reques
     const text = (req.body ?? {}).text
     const caller = await rowCallerOf(req)
     if (CLOUD_MODE) {
+      // A host-run session, the Mac away: refused as the Mac refuses an edit of a host's row (companion-host-rows.ts).
+      const onHost = await (await import('../../core/session-channel/companion-host-rows.js')).editViaHost(sessionId)
+      if (onHost) { res.status(onHost.status).json(onHost.body); return }
       await relayControlAction(res, 'queue.edit', sessionId, { messageId, text, by: caller.by }, 200)
       return
     }
@@ -559,6 +596,9 @@ sessionExtrasV1Router.delete('/sessions/:id/queue/:messageId', async (req: Reque
     const messageId = String(req.params.messageId ?? '')
     const caller = await rowCallerOf(req)
     if (CLOUD_MODE) {
+      // A host-run session, the Mac away: its host removes its row (companion-host-rows.ts discardViaHost).
+      const onHost = await (await import('../../core/session-channel/companion-host-rows.js')).discardViaHost(sessionId, messageId, caller)
+      if (onHost) { res.status(onHost.status).json(onHost.body); return }
       await relayControlAction(res, 'queue.delete', sessionId, { messageId, by: caller.by }, 200)
       return
     }

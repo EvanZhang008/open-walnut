@@ -72,8 +72,17 @@ export async function dropLinesHandedBack(_sid: string, taken: unknown): Promise
   return (await import('./handed-holds-back.js')).dropLinesHandedBack(t)
 }
 
-/** A person's Discard of a row this host keeps for `sid` (session-message-queue.ts deleteMessage). */
-export async function discardQueuedRow(sid: string, messageId: string): Promise<boolean> {
+/**
+ * A person's Discard of a row this host keeps for `sid` (session-message-queue.ts deleteMessage).
+ * `exit`: who asked and from where (person-row-guard.ts removalExit), when the asker names it (the
+ * companion does): the ledger's step for the row says so, as the leader's own Discard records it.
+ * Only a `removed` step with plain words is taken; anything else leaves the queue's own step.
+ */
+export async function discardQueuedRow(sid: string, messageId: string, exit?: unknown): Promise<boolean> {
   const { deleteMessage } = await import('../session-message-queue.js')
-  return deleteMessage(sid, String(messageId), { discarded: true })
+  const e = exit && typeof exit === 'object' ? exit as { step?: unknown; why?: unknown; via?: unknown } : null
+  const named = e?.step === 'removed' && typeof e.why === 'string'
+    ? { step: 'removed' as const, why: e.why, ...(typeof e.via === 'string' ? { via: e.via } : {}) }
+    : undefined
+  return deleteMessage(sid, String(messageId), { discarded: true, ...(named ? { exit: named } : {}) })
 }

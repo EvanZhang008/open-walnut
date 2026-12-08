@@ -305,13 +305,16 @@ describe('class guard: every surface that lists queue rows to a person says thei
         if (!/\bgetQueue\(/.test(line) || /function getQueue\(|^\s*(?:\/\/|\*)/.test(line) || /\/\/.*getQueue\(/.test(line)) return
         counts[rel] = (counts[rel] ?? 0) + 1
         // A listing site: rows of the queue filtered for a person (withoutWalnutRows).
-        if (/withoutWalnutRows\(/.test(line) && !/queueRowView\(|queueRowFacts\(/.test(lines.slice(i, i + 9).join('\n'))) unprojected.push(`${rel}:${i + 1}`)
+        if (/withoutWalnutRows\(/.test(line) && !/queueRowView\(|queueRowFacts\(|presentQueueRows\(/.test(lines.slice(i, i + 9).join('\n'))) unprojected.push(`${rel}:${i + 1}`)
       })
     }
     const expected: Record<string, number> = { ...INTERNAL_QUEUE_READS }
     for (const [f, n] of Object.entries(DISPLAY_QUEUE_READS)) expected[f] = (expected[f] ?? 0) + n
     expect(counts).toEqual(expected)
     expect(unprojected).toEqual([])
+    // presentQueueRows (the leader's and the companion's queue reads) projects every row it shows.
+    const present = readFileSync(path.join(root, 'core/sessions/host-queue-rows.ts'), 'utf8')
+    expect(present.slice(present.indexOf('export async function presentQueueRows'))).toMatch(/^[\s\S]*?queueRowView\(row, sessionId, live\)/)
     // The listing sites in the table are listing ones.
     for (const f of Object.keys(DISPLAY_QUEUE_READS)) {
       expect(readFileSync(path.join(root, f), 'utf8'), f).toMatch(/withoutWalnutRows\(await getQueue\(/)

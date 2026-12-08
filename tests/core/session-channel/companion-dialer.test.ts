@@ -58,15 +58,17 @@ describe('the companion link the runtime keeps', () => {
     for (const bad of ['ws://box.example/bridge', 'ws://10.0.0.5/bridge', 'https://box.example/bridge', 'wss://u:p@box.example/bridge', '', 7]) expect(listenerUrlOf(bad), String(bad)).toBeNull()
   })
 
-  it('a companion\'s call reaches a send, an interrupt, a prompt\'s answer, a stop and a mode change only', () => {
+  it('a companion\'s call reaches a send, an interrupt, a prompt\'s answer, a stop, a mode change and the parked rows (read, Withdraw, Send now) only', () => {
     expect(listenerCallRefusal('POST', '/host-api/sessions/send', {})).toBeNull()
     expect(listenerCallRefusal('POST', '/host-api/sessions/interrupt', {})).toBeNull()
-    for (const member of ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf']) {
+    for (const member of ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow']) {
       expect(listenerCallRefusal('POST', '/host-api/sessions/call', { member }), member).toBeNull()
     }
     for (const [m, p, b] of [
       ['POST', '/host-api/sessions/start', {}], ['POST', '/host-api/sessions/drop', {}], ['POST', '/host-api/credential', {}],
       ['POST', '/host-api/doors', {}], ['POST', '/host-api/sessions/call', { member: 'kill' }], ['POST', '/host-api/sessions/call', { member: 'killSession' }], ['POST', '/host-api/sessions/call', { member: 'changeSessionMode' }],
+      // Never the leader's own lifecycle reads or steps on rows of sessions the host no longer runs.
+      ['POST', '/host-api/sessions/call', { member: 'heldLinesForLeader' }], ['POST', '/host-api/sessions/call', { member: 'dropLinesHandedBack' }], ['POST', '/host-api/sessions/call', { member: 'queuedRowOf' }],
       ['GET', '/host-api/sessions/send', {}], ['POST', '/host-api/sessions/send/../credential', {}],
     ] as const) expect(listenerCallRefusal(m, p, b), `${m} ${p}`).toBe('not_callable')
   })

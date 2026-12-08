@@ -38,6 +38,7 @@ class BridgeOfflineError extends Error {
 vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   bridgeRequest: bridgeRequestMock,
   BridgeOfflineError,
+  BridgeTimeoutError: class extends Error {},
   bridgeForHost: () => ({ connected: true }),
   bridgePhoneState: () => 'connected',
   noteStreamWithoutBridge: () => {},
@@ -280,15 +281,15 @@ describe('(f) stream + transcript for a session outside the projection window', 
       if (cmd === 'read-history') return { ok: true, main: jsonl }
       throw new Error('unexpected command: ' + cmd)
     })
-    const transcript = await buildTranscriptViaBridge(SID)
-    expect(transcript).not.toBeNull()
-    expect((transcript as { messages: Array<{ text: string }> }).messages.map((m) => m.text))
+    const read = await buildTranscriptViaBridge(SID)
+    expect(read.ok).toBe(true)
+    expect(((read as { transcript: unknown }).transcript as { messages: Array<{ text: string }> }).messages.map((m) => m.text))
       .toEqual(['and the photos?', 'on it'])
     expect(calls().find((c) => c[1] === 'read-history')?.[0]).toBe('devbox')
   })
 
-  it('the transcript read degrades to null (synced file) when the primary is unreachable', async () => {
+  it('the transcript read gives none (the synced file, unmarked: no host to ask) when the primary is unreachable', async () => {
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
-    expect(await buildTranscriptViaBridge(SID)).toBeNull()
+    expect(await buildTranscriptViaBridge(SID)).toEqual({ ok: false, why: 'no_host' })
   })
 })

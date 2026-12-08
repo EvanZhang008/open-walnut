@@ -11,6 +11,8 @@
  *               companion answers from the host's word (detail `viaHost`), and the list still shows it
  *   P3 stream   a send from the phone is queued on the host under the phone's id and answered; its
  *               stream shows the turn's text and its end; a retry of the same id is queued once
+ *   P3b reads   then the phone's fresh transcript holds the answer (over the host's bridge, not the
+ *               Mac's older copy), and its queue and controls answer from the host (2026-12-08)
  *   P4 stop     an interrupt from the phone stops a running turn on the host
  *   P5 prompt   a permission prompt the host's session raises shows in the phone's detail, and the
  *               phone's answer reaches the host, which runs the tool
@@ -20,6 +22,10 @@
  *   P5c too big a picture past the host's cap is refused as on every path, and nothing is sent
  *   P5d start   while the Mac is away a session on the host makes and starts a task with its own
  *               `walnut` call (the away start, src/replica/away-starts.ts), the daemon journals it
+ *   P5e rows    a parked row's Withdraw and Send now through the host's real dialer and route table:
+ *               another session's row (P5d's) is refused and stays; a session's Withdraw of the
+ *               person's own row is refused by the person-row guard and it stays; the person's
+ *               Withdraw removes it and the host's ledger step says who; his Send now runs it there
  *   P6 back     the Mac woken: it has every fact of the session once and in order (the phone's
  *               turns included), its history shows the pictures as a legacy send's, and the
  *               companion relays to the Mac again (no `viaHost`)
@@ -130,6 +136,21 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     expect(sent.status, JSON.stringify(sent.json)).toBe(202)
     expect(sent.json).toMatchObject({ messageId: id, viaHost: true })
     await waitFor(() => textOn(stream!).includes('echo: ROUND phone') && stream!.frames.some((f) => f.event === 'turn-end'), 120_000, 'the answer on the phone\'s stream').catch(fail)
+    // P3b, the reads the phone makes once a turn ends (2026-12-08: the reply vanished after a second
+    // and the message read Queued): the fresh transcript holds the answer, read over the host's bridge
+    // (its daemon lets this Walnut's companion read the session), never the Mac's older copy; the
+    // queue and the controls answer from the host's own word.
+    const fresh = await waitFor(async () => {
+      const r = await h.phone('GET', `/api/v1/sessions/${sid}/transcript?fresh=1`)
+      return r.status === 200 && JSON.stringify(r.json.messages ?? []).includes('echo: ROUND phone') ? r.json : null
+    }, 30_000, 'the fresh transcript to hold the answer').catch(fail)
+    expect(fresh.degraded, JSON.stringify(fresh.degraded)).toBeUndefined()
+    const queue1 = await h.phone('GET', `/api/v1/sessions/${sid}/queue`)
+    expect(queue1.status, JSON.stringify(queue1.json)).toBe(200)
+    expect((queue1.json.messages as Array<{ id: string }>).filter((m) => m.id === id)).toEqual([])
+    const controls = await h.phone('GET', `/api/v1/sessions/${sid}/controls`)
+    expect(controls.status, JSON.stringify(controls.json)).toBe(200)
+    expect(controls.json).toMatchObject({ engine: 'claude', controls: [{ id: 'mode', currentValue: 'default' }] })
     // The retry the phone makes after a lost answer: the same id, queued once on the host, answered once.
     const again = await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'ROUND phone', messageId: id })
     expect(again.status, JSON.stringify(again.json)).toBe(202)
@@ -221,6 +242,53 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     expect(start).toMatchObject({ run: 'task', host: HOST_KEY })
     awaySid = String(start.sid)
     await waitFor(() => hostStream(h.c, awaySid).some((l) => l.type === 'result' && String(l.result).includes('ROUND away start')), 120_000, 'the away start\'s session to answer on the host').catch(fail)
+  }, 300_000)
+
+  it('P5e: a parked row\'s Withdraw and Send now go through the host\'s dialer and route table, each only on its own session\'s row', async () => {
+    const park = async (s: string, text: string) => (await h.host(`/park-gone?sid=${s}&text=${encodeURIComponent(text)}&cwd=${encodeURIComponent('/fixture/gone')}&unmarked=1`)).id as string
+    const onHost = async (s: string) => ((await h.host(`/queue?sid=${s}`)) as Array<{ id: string; status: string }>)
+    const own = await park(sid, 'ROW withdrawn')
+    const kept = await park(sid, 'ROW kept')
+    const retried = await park(sid, 'ROW retried')
+    // A row of another session of the same host (P5d's away start): never this session's to act on.
+    const otherSid = awaySid
+    expect(otherSid).not.toBe('')
+    const other = await park(otherSid, 'ROW of another session')
+    const listed = await h.phone('GET', `/api/v1/sessions/${sid}/queue`)
+    expect(listed.status, JSON.stringify(listed.json)).toBe(200)
+    const ids = (listed.json.messages as Array<{ id: string; onHost?: boolean }>).filter((m) => m.onHost).map((m) => m.id)
+    expect(ids).toEqual(expect.arrayContaining([own, kept, retried]))
+    expect(ids).not.toContain(other)
+
+    const delOther = await h.phone('DELETE', `/api/v1/sessions/${sid}/queue/${other}`)
+    expect(delOther.status, JSON.stringify(delOther.json)).toBe(409)
+    const sendOther = await h.phone('POST', `/api/v1/messages/${other}/send-now`, { sessionId: sid })
+    expect(sendOther.status, JSON.stringify(sendOther.json)).toBe(409)
+    expect(sendOther.json.error.code).toBe('not_queued')
+    expect((await onHost(otherSid)).filter((r) => r.id === other).map((r) => r.status)).toEqual(['parked'])
+
+    // A session's Withdraw of the person's own words: refused by the person-row guard, the row stays.
+    const asSession = await h.phone('DELETE', `/api/v1/sessions/${sid}/queue/${kept}`, undefined, { headers: { 'x-walnut-caller-sid': otherSid } })
+    expect(asSession.status, JSON.stringify(asSession.json)).toBe(409)
+    expect(asSession.json.error.code).toBe('person_words_kept')
+    expect((await onHost(sid)).some((r) => r.id === kept && r.status === 'parked')).toBe(true)
+
+    // The person's Withdraw: removed on the host, and the host's ledger step says who asked.
+    const del = await h.phone('DELETE', `/api/v1/sessions/${sid}/queue/${own}`)
+    expect(del.status, JSON.stringify(del.json)).toBe(200)
+    expect((await onHost(sid)).some((r) => r.id === own)).toBe(false)
+    // Its park was a step too: the one sought is its removal.
+    const removed = (r: HostFactRecord) => r.sid === sid && r.name === 'session:queue-left' && (r.data?.exits as Record<string, { step?: string }> | undefined)?.[own]?.step === 'removed'
+    const left = await waitFor(async () => (await hostFacts()).recs.find(removed) ?? null, 30_000, 'the host\'s step for the withdrawn row').catch(fail)
+    expect((left.data!.exits as Record<string, unknown>)[own]).toMatchObject({ step: 'removed', why: 'discarded by human from the api', via: 'api' })
+
+    // The person's Send now: the host puts its row back in line and runs it.
+    const now = await h.phone('POST', `/api/v1/messages/${retried}/send-now`, {})
+    expect(now.status, JSON.stringify(now.json)).toBe(200)
+    expect(now.json).toEqual({ sent: true, messageId: retried, sessionId: sid })
+    await waitFor(async () => resultsOf((await hostFacts()).recs, sid, 'echo: ROW retried').length === 1, 120_000, 'the retried row to run on the host').catch(fail)
+    // The kept row is withdrawn by the person, so later phases see a clean queue.
+    expect((await h.phone('DELETE', `/api/v1/sessions/${sid}/queue/${kept}`)).status).toBe(200)
   }, 300_000)
 
   it('P6: the Mac woken has every fact once and in order, and the companion relays to it again', async () => {

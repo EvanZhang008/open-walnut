@@ -303,7 +303,7 @@ const HOLD_FILES: Record<string, string> = {
   'src/core/session-queue-park.ts': 'reads and sets aside held rows in the durable queue; moves rows between session ids',
   'src/core/sessions/delivery-retry.ts': 'reads: never retries a held row',
   'src/core/sessions/event-rows.ts': 'reads: a held row is no event row',
-  'src/core/sessions/session-extras.ts': 'reads: presents a held row as pending',
+  'src/core/sessions/host-queue-rows.ts': 'reads: presents a held row as pending (presentQueueRows, the leader\'s queue read and the companion\'s of a host-run session)',
   'src/web/routes/session-chat.ts': 'reads: presents a held row as pending',
   'src/web/routes/session-send-v1.ts': 'reads: answers a send that was held',
   'src/core/sessions/session-lifecycle.ts': 'sets held rows aside at a Stop',

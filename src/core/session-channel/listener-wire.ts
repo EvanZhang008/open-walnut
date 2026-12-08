@@ -72,11 +72,19 @@ export function listenerUrlOf(bridgeUrl: unknown): string | null {
  * machine credential is no API credential there), and the host's route table checks the session is
  * its own. Never a start (a start's bundle is the leader's to make), a drop, any other call member,
  * or the credential and doors routes.
+ *
+ * The rows the host keeps parked for its own session, which the phone's queue lists while the Mac
+ * is away, and a person's actions on his own row there, the ones the Mac hands the host for such a
+ * row (host-queue-rows.ts): `readParkedRows` (a read: it changes nothing), `discardQueuedRow` (his
+ * Withdraw) and `sendQueuedRowNow` (his Send now or Retry); companion-host-rows.ts, 2026-12-08. The
+ * route table's own-session check covers each, and the host's queue acts only on a row of that
+ * session (session-message-queue.ts deleteMessage by session; send-now.ts refuses another
+ * session's row). A host older than one refuses it `not_callable`, and the companion answers as before.
  */
 export const LISTENER_CALLS: Readonly<Record<string, readonly string[] | null>> = {
   [`${HOST_SESSIONS_PATH}/send`]: null,
   [`${HOST_SESSIONS_PATH}/interrupt`]: null,
-  [`${HOST_SESSIONS_PATH}/call`]: ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf'],
+  [`${HOST_SESSIONS_PATH}/call`]: ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow'],
 }
 
 /** Why a companion's call is refused (null: it may go to the host's routes). */

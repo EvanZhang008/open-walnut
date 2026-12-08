@@ -16,10 +16,15 @@
  *            and the host's runner swallowed the next turn's result)
  *   durable  the journal line names A beside D, so with the spec removed and the daemon restarted A
  *            still stops it as its own
- *   bridge   A's companion bridge never operates such a session directly (send, attach, history,
- *            status, resume, prompt answer): the host's server and its leader's channel do
+ *   bridge   A's companion bridge never operates such a session directly (send, attach, status,
+ *            resume, prompt answer): the host's server and its leader's channel do
+ *   read     ...but it reads its history, before and after a restart: reading is no authority, and
+ *            A's leader reads the same file (2026-12-08); a session of another home stays refused
  *   taken    a session the Mac started and the host took over by a resume spawn from D stays fenced
  *            from A's bridge after the daemon restarts (the journal keeps the Mac's first home)
+ *   swapped  a session first spawned for Walnut A and later resumed from Walnut B's home is B's to
+ *            read, and refused to A's bridge, before and after a daemon restart (the read is judged
+ *            by the LATEST spawn's Walnut; the journal's first home would hand it back to A)
  *   replica  a stop asked from D (the host's replica) of a session the Mac started and runs is
  *            refused: the replica stops only what its server spawned last here, by its resume record
  *            or, when that record is gone, by the journal's home
@@ -47,6 +52,9 @@ const OTHER = 'cccccccc-2c2c-4c2c-8c2c-2c2c2c2c2c2c'
 const MACS = 'dddddddd-3d3d-4d3d-8d3d-3d3d3d3d3d3d'
 const TAKEN = 'eeeeeeee-4e4e-4e4e-8e4e-4e4e4e4e4e4e'
 const AGED = 'ffffffff-5f5f-4f5f-8f5f-5f5f5f5f5f5f'
+const SWAPPED = '99999999-6a6a-4a6a-8a6a-6a6a6a6a6a6a'
+const HOME_B = '/fixture/acme-home'
+const WALNUT_B = 'wacmehost02'
 const BUN: string | undefined = testBun()
 
 /** A Claude CLI stand-in: init, a turn's end, idle, and gone with its stdin. */
@@ -236,6 +244,26 @@ for (const [n, layout] of LAYOUTS.entries()) {
       expect(resumed.ok, JSON.stringify(resumed)).toBe(true)
       const taken = await until(async () => { const st = await cmd(leader, { cmd: 'status', sid: TAKEN }); return st.alive && st.pid !== first.pid ? st : null }, 30_000, 'the host\'s resume of the taken session')
       if (typeof taken.pid === 'number') pids.add(taken.pid)
+      // swapped: Walnut B's server on this host too, with its own companion link; A's session is
+      // stopped and resumed from B's home (a non-strict start may resume any id).
+      const leaderB = await connect(d.port)
+      expect((await cmd(leaderB, { cmd: 'leader.configure', home: HOME_B, walnutId: WALNUT_B, backup: true })).ok).toBe(true)
+      const cloudB = await companion()
+      expect((await cmd(leaderB, { cmd: 'bridge.configure', enabled: true, url: cloudB.url, token: 'fixture-only', hostAlias: 'fixture-host', home: HOME_B })).ok).toBe(true)
+      await startAs(SWAPPED, HOME_A)
+      const firstA = await cmd(leader, { cmd: 'status', sid: SWAPPED })
+      expect(await cmd(leader, { cmd: 'stop', sid: SWAPPED, reason: 'user', home: HOME_A })).toMatchObject({ ok: true, stopped: true })
+      await waitFor(() => typeof firstA.pid !== 'number' || !alive(firstA.pid), 20_000, 'the first CLI of the swapped session to end')
+      const resumedB = await cmd(leaderB, { cmd: 'start', sid: SWAPPED, cwd, message: 'resume', args: [process.execPath, mock, SWAPPED], origin: { home: HOME_B, task: 'mwtask-0002' } })
+      expect(resumedB.ok, JSON.stringify(resumedB)).toBe(true)
+      const swapped = await until(async () => { const st = await cmd(leader, { cmd: 'status', sid: SWAPPED }); return st.alive && st.pid !== firstA.pid ? st : null }, 30_000, 'B\'s resume of the swapped session')
+      if (typeof swapped.pid === 'number') pids.add(swapped.pid)
+      /** The swapped session is B's to read and refused to A's link. */
+      const swappedReads = async (linkA: WebSocket, linkB: WebSocket, when: string) => {
+        const b = await cmd(linkB, { cmd: 'read-history', sid: SWAPPED, tailBytes: 65_536 })
+        expect(b, `${when}: B reads the session it resumed ${JSON.stringify({ ok: b.ok, error: b.error, errorKind: b.errorKind })}`).toMatchObject({ ok: true })
+        expect(await cmd(linkA, { cmd: 'read-history', sid: SWAPPED }), `${when}: A's link is refused the session B resumed`).toMatchObject({ ok: false, errorKind: 'not_owner' })
+      }
       const ownLine = JSON.parse(read(journal).split('\n').find((l) => l.includes(OWN))!)
       expect(ownLine, 'the journal keeps the home as it was asked, and names the Walnut it was for').toMatchObject({ home: data, walnut: HOME_A })
       expect(JSON.parse(read(journal).split('\n').find((l) => l.includes(OTHER))!).walnut).toBeUndefined()
@@ -262,19 +290,35 @@ for (const [n, layout] of LAYOUTS.entries()) {
         expect(r[OTHER]!.status, `${when}: another home's status`).toMatchObject({ ok: false, errorKind: 'not_found' })
       }
       judge(await reads(d.port), 'before the restart')
+      /** A's companion reads the stream of each session of A's the host's server started or took over. */
+      const readsOwn = async (on: WebSocket, when: string) => {
+        for (const sid of [OWN, TAKEN, AGED]) {
+          const r = await cmd(on, { cmd: 'read-history', sid, tailBytes: 65_536 })
+          expect(r, `${when}: read-history of ${sid} answered ${JSON.stringify({ ok: r.ok, error: r.error, errorKind: r.errorKind })}`).toMatchObject({ ok: true })
+          expect(typeof r.main === 'string' && r.main.length > 0, `${when}: ${sid}'s stream is read`).toBe(true)
+        }
+        // The stream it answers is the session's own (a resume's stream opens with Walnut's own line first).
+        expect(String((await cmd(on, { cmd: 'read-history', sid: OWN, tailBytes: 65_536 })).main), `${when}: the lines of ${OWN}`).toContain(`"session_id":"${OWN}"`)
+      }
 
-      // bridge: A's companion reaches A's own session, never the one the host's server started.
+      // bridge: A's companion reaches A's own session, and never operates the one the host's server started.
       const link = await cloud.link()
       expect(await cmd(link, { cmd: 'status', sid: MACS }), 'the bridge reaches a session of its Walnut').toMatchObject({ ok: true, exists: true })
       for (const frame of [
         { cmd: 'send', sid: OWN, message: 'from the companion', messageId: 'qm-companion-1' },
         { cmd: 'attach', sid: OWN },
-        { cmd: 'read-history', sid: OWN },
         { cmd: 'status', sid: OWN },
         { cmd: 'bridgeResume', sid: OWN, message: 'from the companion', cwd },
         { cmd: 'session.permission', sid: OWN, requestId: 'r-1', allow: true },
       ]) expect(await cmd(link, frame), String(frame.cmd)).toMatchObject({ ok: false, errorKind: 'not_owner' })
       expect(await cmd(link, { cmd: 'status', sid: TAKEN }), 'the taken session, live').toMatchObject({ ok: false, errorKind: 'not_owner' })
+      // read: reading the conversation is no authority, and A's leader reads the same file: A's companion
+      // reads a session of A's Walnut whichever server of A started it (2026-12-08: the phone's fresh
+      // transcript of a host-run session was refused, and it showed the copy without the turn that ended).
+      await readsOwn(link, 'before the restart')
+      expect(await cmd(link, { cmd: 'read-history', sid: OTHER }), 'a session of another home stays refused').toMatchObject({ ok: false, errorKind: 'not_owner' })
+      const linkB = await cloudB.link()
+      await swappedReads(link, linkB, 'before the restart')
 
       // replica: a stop asked from D of the session the Mac started and runs is refused, and it runs on.
       const refused = await cmd(leader, { cmd: 'stop', sid: MACS, reason: 'user', home: data })
@@ -283,7 +327,9 @@ for (const [n, layout] of LAYOUTS.entries()) {
 
       // The host's service restarts: a new daemon on the same dirs, the spec file read again at boot.
       leader.close()
+      leaderB.close()
       const hellosBefore = cloud.count()
+      const hellosBeforeB = cloudB.count()
       // The aged session's resume record is gone (pruned after its 30 days) while the daemon is down.
       d = await restartDaemon(dir, d, () => fs.rmSync(path.join(dir, 'resume-records', `${AGED}.json`), { force: true }))
       judge(await reads(d.port), 'after the restart')
@@ -300,6 +346,13 @@ for (const [n, layout] of LAYOUTS.entries()) {
         { cmd: 'attach', sid: TAKEN },
         { cmd: 'session.permission', sid: TAKEN, requestId: 'r-2', allow: true },
       ]) expect(await cmd(link2, frame), `${frame.cmd} on the taken session after the restart`).toMatchObject({ ok: false, errorKind: 'not_owner' })
+      await readsOwn(link2, 'after the restart')
+      expect(await cmd(link2, { cmd: 'read-history', sid: OTHER }), 'another home, after the restart').toMatchObject({ ok: false, errorKind: 'not_owner' })
+      const backB = await connect(d.port)
+      expect((await cmd(backB, { cmd: 'leader.configure', home: HOME_B, walnutId: WALNUT_B, backup: true })).ok).toBe(true)
+      expect((await cmd(backB, { cmd: 'bridge.configure', enabled: true, url: cloudB.url, token: 'fixture-only', hostAlias: 'fixture-host', home: HOME_B })).ok).toBe(true)
+      await swappedReads(link2, await cloudB.link(hellosBeforeB), 'after the restart')
+      backB.close()
       // aged: with no resume record and no spawn of this daemon, the replica's stop reads the journal's home.
       const aged = await cmd(back, { cmd: 'stop', sid: AGED, reason: 'user', home: data })
       expect(aged, JSON.stringify(aged)).toMatchObject({ ok: true })

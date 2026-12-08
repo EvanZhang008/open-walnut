@@ -44,6 +44,8 @@ export interface CloudSessionHost {
   cwd?: string;
   model?: string;
   stopRequest?: SessionRecord['stopRequest'];
+  /** The session's process status as the source that placed it says (`running`, `idle`, `stopped`, ...), when it says one. */
+  processStatus?: string;
 }
 
 /**
@@ -109,6 +111,7 @@ export async function resolveCloudSessionHost(sessionId: string): Promise<CloudS
       ...(r.cwd ? { cwd: r.cwd } : {}),
       ...(r.model ? { model: r.model } : {}),
       ...(r.stopRequest ? { stopRequest: r.stopRequest } : {}),
+      ...(r.process_status ? { processStatus: r.process_status } : {}),
     };
   }
 
@@ -118,6 +121,7 @@ export async function resolveCloudSessionHost(sessionId: string): Promise<CloudS
     return {
       host: hostAlias(row.host), cwd: row.cwd, model: row.model, stopRequest: row.stopRequest,
       ...(row.host_label ? { hostLabel: row.host_label } : {}),
+      ...(row.process_status ? { processStatus: row.process_status } : {}),
     };
   }
 
@@ -152,6 +156,7 @@ async function askPrimary(sessionId: string): Promise<CloudSessionHost | null> {
       ...(s.stopRequest && typeof s.stopRequest === 'object'
         ? { stopRequest: s.stopRequest as SessionRecord['stopRequest'] }
         : {}),
+      ...(typeof s.process_status === 'string' && s.process_status ? { processStatus: s.process_status } : {}),
     };
   }
   // Only the primary can say "no such session". Everything else — no bridge, a

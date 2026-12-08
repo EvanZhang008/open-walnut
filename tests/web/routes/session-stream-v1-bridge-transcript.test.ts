@@ -17,6 +17,7 @@ const bridgeRequestMock = vi.fn()
 vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   bridgeRequest: bridgeRequestMock,
   BridgeOfflineError: class extends Error {},
+  BridgeTimeoutError: class extends Error {},
   bridgeForHost: () => ({ connected: true }),
   bridgeHosts: () => [],
   bridgeAttachSession: async () => {},
@@ -42,7 +43,13 @@ vi.mock('../../../src/core/session-projection.js', async (importOriginal) => {
   }
 })
 
-import { buildTranscriptViaBridge } from '../../../src/web/routes/session-stream-v1.js'
+import { buildTranscriptViaBridge as readViaBridge } from '../../../src/web/routes/session-stream-v1.js'
+
+/** The transcript a bridge read gave, or null when it gave none. */
+async function buildTranscriptViaBridge(sid: string): Promise<Record<string, unknown> | null> {
+  const r = await readViaBridge(sid)
+  return r.ok ? r.transcript : null
+}
 import { _resetBridgeReadHistoryForTesting } from '../../../src/web/ws/bridge-read-history.js'
 
 function jsonl(lines: Array<Record<string, unknown>>): string {

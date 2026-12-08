@@ -490,8 +490,10 @@ describe.skipIf(!bunPath)('one bridge link per Walnut (standalone daemon, bun)',
       expect(await linkA.rpc(frame), String(frame.cmd)).toMatchObject({ ok: false, errorKind: 'not_owner' })
     }
     expect(await linkB.rpc({ cmd: 'status', sid })).toMatchObject({ ok: true, exists: true })
-    // A session whose Walnut is not recorded stays reachable, as before.
+    // A session whose Walnut is not recorded stays reachable, as before (its history read too).
     expect(await linkA.rpc({ cmd: 'status', sid: crypto.randomUUID() })).toMatchObject({ ok: true, exists: false })
+    const unrecorded = await linkA.rpc({ cmd: 'read-history', sid: crypto.randomUUID() })
+    expect(unrecorded.errorKind, JSON.stringify(unrecorded)).not.toBe('not_owner')
     await sleep(300)
     expect(fs.existsSync(inbox) ? fs.readFileSync(inbox, 'utf8') : '').not.toContain('from the wrong companion')
   }, 90_000)
@@ -514,6 +516,9 @@ describe.skipIf(!bunPath)('one bridge link per Walnut (standalone daemon, bun)',
     expect(fs.existsSync(path.join(dir, 'streams', sid + '.jsonl'))).toBe(false)
     const res = await linkA.rpc({ cmd: 'bridgeResume', sid, message: 'from the wrong companion', cwd: dir })
     expect(res, JSON.stringify(res)).toMatchObject({ ok: false, errorKind: 'not_owner' })
+    // Its history read goes by its Walnut, read from the journal as it is now: B's, refused to A.
+    const read = await linkA.rpc({ cmd: 'read-history', sid })
+    expect(read, JSON.stringify(read)).toMatchObject({ ok: false, errorKind: 'not_owner' })
     expect(a, 'server A stays connected').toBeTruthy()
     void b
   }, 90_000)

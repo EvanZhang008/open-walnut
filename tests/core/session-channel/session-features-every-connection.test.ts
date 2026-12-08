@@ -104,14 +104,26 @@ const NOT_A_CONTROL: Record<string, string> = {
   'lifecycle.cancelPendingStart': 'an unconfirmed start\'s cancel, the leader\'s own retry step',
   'lifecycle.continueFolderHere': 'the move of a session its host judges into its task directory, made by that host where its row is written (task-dir-bring-back.ts): Walnut\'s own after a sweep, and the Continue button\'s, whose route is the leader\'s',
   'lifecycle.sendFolderWaiting': 'the leader\'s ask, after it made a released workspace again, that the host send the lines it parked for the gone folder (folder-gone.ts)',
-  'lifecycle.readParkedRows': 'a read of the rows the host keeps parked, listed in the leader\'s queue view (host-queue-rows.ts)',
-  'lifecycle.sendQueuedRowNow': 'a queued row\'s Retry or Send now on the host that keeps it (host-queue-rows.ts), not a control of a running session',
+  'lifecycle.readParkedRows': 'a read of the rows the host keeps parked, listed in the leader\'s queue view (host-queue-rows.ts) and, the Mac away, in the companion\'s (a listener read)',
+  'lifecycle.sendQueuedRowNow': 'a queued row\'s Retry or Send now on the host that keeps it (host-queue-rows.ts; the Mac away, the companion\'s, a listener row call), not a control of a running session',
   'lifecycle.queuedRowOf': 'a read of where one row is on the host, asked by the leader\'s thread reply sweep for a reply claimed a day ago (org/thread-reply-rows.ts)',
   'lifecycle.heldLinesForLeader': 'the leader\'s read of the held lines a host keeps for sessions it took back (sessions/handed-holds-back.ts), not a control of a running session',
   'lifecycle.dropLinesHandedBack': 'the leader\'s word that it holds those lines now, so the host removes its copies (sessions/handed-holds-back.ts), not a control a person calls',
   'lifecycle.discardQueuedRow': 'a queued row\'s Discard on the host that keeps it (host-queue-rows.ts), as the route `drop` is for the leader\'s rows',
   'lifecycle.takeCompletionStop': 'the leader\'s stop of a completed task\'s session, decided by the completion and carried out by the host (host-judged-complete.ts), not a control a person calls',
   'lifecycle.completionSummaryDone': 'the leader\'s word that a completed task\'s last turn is summarized, so its host may stop the session (host-judged-complete.ts), not a control a person calls',
+}
+
+/**
+ * The listener calls on the rows the host keeps parked (a read, a Withdraw, a Send now), so they
+ * carry no feature of the matrix (no control of a running session): each is a NOT_A_CONTROL member,
+ * and the test that proves it at the companion's route is named (host-run-reads-ratchet.test.ts lists
+ * every session read route).
+ */
+const LISTENER_ROW_CALLS: Record<string, { file: string; test: string }> = {
+  'lifecycle.readParkedRows': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'lists the rows the host keeps parked' },
+  'lifecycle.discardQueuedRow': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'Withdraw goes to the host' },
+  'lifecycle.sendQueuedRowNow': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'Send now of a row the queue listed goes to the host' },
 }
 
 const testsOf = (file: string): string[] => {
@@ -162,6 +174,12 @@ describe('every session feature on every connection', () => {
       const f = ROUTE_FEATURE[op]
       if (typeof f === 'string') callable.add(f)
       for (const m of members ?? []) {
+        const row = LISTENER_ROW_CALLS[`lifecycle.${m}`]
+        if (row) {
+          expect(`lifecycle.${m}` in NOT_A_CONTROL, `listener row call ${m} is no control`).toBe(true)
+          expect(testsOf(row.file).some((t) => t.includes(row.test)), `listener row call ${m}: no test "${row.test}" in ${row.file}`).toBe(true)
+          continue
+        }
         const viaCall = CALL_FEATURE[`session.${m}`] ?? CALL_FEATURE[`lifecycle.${m}`]
         expect(viaCall, `listener call ${p} ${m} maps to no feature`).toBeTruthy()
         callable.add(viaCall!)

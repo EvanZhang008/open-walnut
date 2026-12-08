@@ -74,6 +74,7 @@ function buildDaemon(initial: Pending | null = pending(), owner = '') {
     demoQuiesce: { fenced: false, allows: () => true, quiesce: async () => ({ ok: false, error: 'not a Demo', errorKind: 'demo_quiesce_refused' }) },
     BRIDGE_ALLOWED_COMMANDS: new Set(literals(SRC, 'BRIDGE_ALLOWED_COMMANDS')),
     BRIDGE_SESSION_COMMANDS: new Set(literals(SRC, 'BRIDGE_SESSION_COMMANDS')),
+    BRIDGE_READ_COMMANDS: new Set(literals(SRC, 'BRIDGE_READ_COMMANDS')),
     FOLLOWER_ALLOWED_COMMANDS: new Set(literals(SRC, 'FOLLOWER_ALLOWED_COMMANDS')),
     LANE_ALLOWED_COMMANDS: new Set(literals(SRC, 'LANE_ALLOWED_COMMANDS')),
     // The per-Walnut pushes handleCommand notes (served-walnuts-core.ts); session.permission is none.
@@ -82,8 +83,9 @@ function buildDaemon(initial: Pending | null = pending(), owner = '') {
     followerScope: vi.fn(() => false),
     // The Walnut the session belongs to ('' = none recorded). The bridge gate reads the Walnut that
     // spawned it here last (sessionStartHomeOf, the served-dir owner rule of the restart fix), the
-    // same owner in this run.
+    // same owner in this run; a history read, the Walnut of that spawn (sessionReaderOf).
     sessionHomeOf: () => owner,
+    sessionReaderOf: () => owner,
     sessionStartHomeOf: () => owner,
     // bridgeHearsSession re-reads the spawn journal on a miss; no journal here.
     journaledIds: () => new Set<string>(),
@@ -104,7 +106,7 @@ function buildDaemon(initial: Pending | null = pending(), owner = '') {
   // The daemon parses a socket line in handleCommand and handles the frame in handleCommandFrame
   // (a client in this process hands the frame itself) after its gates (passCommandGates,
   // admitCommand); its replies are built by okFrame / errorFrame and go through sendFrame.
-  const names = ['handleCommand', 'handleCommandFrame', 'passCommandGates', 'admitCommand', 'handlerThrew', 'answerFnOf', 'sendFrame', 'dispatchCommand', 'cmdSessionPermission', 'answerPermission', 'isJournalSid', 'sendOk', 'sendError', 'sendAnswer', 'answerFrame', 'okFrame', 'errorFrame', 'bridgeSpeaksFor', 'bridgeHomeOf', 'bridgeHearsSession', 'isServerClient']
+  const names = ['handleCommand', 'handleCommandFrame', 'passCommandGates', 'admitCommand', 'handlerThrew', 'answerFnOf', 'sendFrame', 'dispatchCommand', 'cmdSessionPermission', 'answerPermission', 'isJournalSid', 'sendOk', 'sendError', 'sendAnswer', 'answerFrame', 'okFrame', 'errorFrame', 'bridgeSpeaksFor', 'bridgeHomeOf', 'bridgeHearsSession', 'bridgeReadsSession', 'linkOwns', 'isServerClient']
   const code = names.map((name) => functionText(SRC, name)).join('\n')
   // Every module-level name the extracted functions read is handed in, whichever branch
   // reads it, judged against the vm context's own globals (no process, timers or Buffer).

@@ -131,8 +131,8 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
     servedWalnuts: { note: vi.fn() }, walnutScope: { askedHome: () => '' }, gatewayClientHomes: new WeakMap(),
     // Every command names its Walnut by its first home here (walnut-scope-core.ts): none is aliased in this run.
     adoptCommandHome: (_ws: unknown, cmd: unknown) => cmd,
-    BRIDGE_ALLOWED_COMMANDS: new Set(), BRIDGE_SESSION_COMMANDS: new Set(), FOLLOWER_ALLOWED_COMMANDS: new Set(), LANE_ALLOWED_COMMANDS: new Set(),
-    bridgeHearsSession: () => true, followerScope: () => false, safeSend: vi.fn(), sendError: vi.fn(), logMsg: vi.fn(),
+    BRIDGE_ALLOWED_COMMANDS: new Set(), BRIDGE_SESSION_COMMANDS: new Set(), BRIDGE_READ_COMMANDS: new Set(), FOLLOWER_ALLOWED_COMMANDS: new Set(), LANE_ALLOWED_COMMANDS: new Set(),
+    bridgeHearsSession: () => true, bridgeReadsSession: () => true, followerScope: () => false, safeSend: vi.fn(), sendError: vi.fn(), logMsg: vi.fn(),
     // host_exec runs: none here is resumable, so every read is admitted like other work.
     hostExec: { resumableJob: () => false },
     ...environment,

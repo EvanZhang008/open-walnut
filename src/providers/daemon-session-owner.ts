@@ -192,10 +192,30 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
    * host server's after the daemon restarts (the journal keeps the first spawn's home). The
    * companion bridge's gate (bridgeHearsSession, session.permission): a session the host's own
    * server started or took over is operated by that server and its leader's channel only, never by
-   * the bridge's direct send, attach, resume or prompt answer.
+   * the bridge's direct send, attach, resume or prompt answer. A read of its history is judged by
+   * the Walnut of that same latest spawn instead (sessionReaderOf, daemon-cloud-bridge.ts
+   * bridgeReadsSession).
    */
   function sessionStartHomeOf(sid: string): string {
     return walnutScope.canonical(lastSpawnHomeOf(sid) || offlineHost.ownerOf(sid) || '')
+  }
+
+  /**
+   * The Walnut whose link may read `sid`'s history: the one its LATEST spawn here asked for (the
+   * home sessionStartHomeOf names, mapped to its Walnut), so a host server's own session is its
+   * Walnut's to read, and a session resumed from another Walnut's home is that Walnut's alone, the
+   * daemon restarted or not. sessionHomeOf takes the journal's FIRST home first and would hand such
+   * a session back to the Walnut that started it. The journal's Walnut still names a respawn from
+   * the journal's first home whose spec is gone (as sessionHomeOf does).
+   */
+  function sessionReaderOf(sid: string): string {
+    const spawn = sessions.get(sid)?.spawnInfo
+    if (spawn?.walnut) return walnutScope.canonical(spawn.walnut)
+    const last = lastSpawnHomeOf(sid)
+    const firstWalnut = journaledWalnuts.get(sid)
+    // Only once no server here serves that home (its spec gone): a served data dir is its server's Walnut's.
+    if (last && firstWalnut && last === journaledHomes.get(sid) && servedWalnutOf(last) === undefined) return walnutScope.canonical(firstWalnut)
+    return walnutOfHome(last || offlineHost.ownerOf(sid) || '')
   }
 
   /** The home of the latest spawn of `sid` here: live, else the resume record, else the journal's first line. */
@@ -216,5 +236,5 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
     return last && walnutScope.canonical(last) === walnutScope.canonical(home) ? null : { reason: 'not_owned', detail: 'not_this_server' }
   }
 
-  return { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, lastSpawnHomeOf, servedStopRefusal }
+  return { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, sessionReaderOf, lastSpawnHomeOf, servedStopRefusal }
 }

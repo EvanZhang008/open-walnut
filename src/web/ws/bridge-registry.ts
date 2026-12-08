@@ -1036,6 +1036,9 @@ export class BridgeOfflineError extends Error {
   constructor(hostAlias: string) { super(`No live bridge for host: ${hostAlias}`) }
 }
 
+/** No answer came within the request's deadline (the same words as before, for callers that read them). */
+export class BridgeTimeoutError extends Error {}
+
 /** The bridge closed while a request on it waited for its answer. */
 export class BridgeLostError extends Error {
   constructor() { super('bridge disconnected') }
@@ -1140,7 +1143,7 @@ function dispatchBridgeRequest(conn: BridgeConn, id: number, cmd: string, frame:
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       conn.pending.delete(id)
-      reject(new Error(`bridge request timed out: ${cmd} → ${conn.hostAlias}`))
+      reject(new BridgeTimeoutError(`bridge request timed out: ${cmd} → ${conn.hostAlias}`))
     }, timeoutMs)
     conn.pending.set(id, { resolve, reject, timer })
     try {

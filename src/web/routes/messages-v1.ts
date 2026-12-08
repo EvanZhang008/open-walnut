@@ -182,6 +182,10 @@ messagesV1Router.get('/requests/:id', async (req: Request, res: Response, next: 
 messagesV1Router.post('/messages/:id/send-now', async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (isFollower()) {
+      // A parked row of a session a linked host runs, the Mac away: the host sends it
+      // (companion-host-rows.ts sendNowViaHost). Any other row: the Mac's to send, as before.
+      const onHost = await sendNowOnOperatedHost(req)
+      if (onHost) { res.status(onHost.status).json(onHost.body); return }
       sendError(res, 501, 'not_supported_cloud', 'Session sends run on the primary box')
       return
     }
@@ -252,3 +256,21 @@ messagesV1Router.post('/messages/:id/send-now', async (req: Request, res: Respon
     next(err)
   }
 })
+
+/**
+ * The companion's Send now of a `qm-` row a linked host keeps for its session, the Mac away: the
+ * session the body names, or the one whose host listed the row in the last queue read
+ * (host-queue-rows.ts sessionOfHostRow). Null for anything else (the route's 501, as before).
+ */
+async function sendNowOnOperatedHost(req: Request): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  const id = String(req.params.id ?? '')
+  if (!/^qm-[A-Za-z0-9-]{1,64}$/.test(id)) return null
+  const bodySid = (req.body ?? {}).sessionId
+  const { sessionOfHostRow } = await import('../../core/sessions/host-queue-rows.js')
+  const sessionId = typeof bodySid === 'string' && bodySid ? bodySid : sessionOfHostRow(id)
+  if (!sessionId) return null
+  // As the Mac's: a session caller's Send now is a peer's nudge; the person's puts a parked row back in line.
+  const callerSid = wordsCallerSid(req)
+  const { sendNowViaHost } = await import('../../core/session-channel/companion-host-rows.js')
+  return sendNowViaHost(sessionId, id, callerSid ? 'peer' : 'web-ui-retry', !callerSid)
+}

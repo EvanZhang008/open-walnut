@@ -65,6 +65,17 @@ function isRow(v: unknown, sessionId: string): v is QueuedMessage {
 }
 
 /**
+ * The parked rows of `sessionId` in a host's `readParkedRows` answer (anything else in it is
+ * dropped), kept as the host's last answer (keepRows). Also the companion's read of a host-run
+ * session (session-channel/companion-host-rows.ts queueViaHost), so its Send now finds the session.
+ */
+export function parkedRowsOf(answer: unknown, sessionId: string): QueuedMessage[] {
+  const rows = (Array.isArray(answer) ? answer : []).filter((r): r is QueuedMessage => isRow(r, sessionId))
+  keepRows(sessionId, rows)
+  return rows
+}
+
+/**
  * The host's last answer per session: a read the host does not answer in time lists these, marked
  * partial, so a panel neither drops a parked bubble nor calls a row the host still holds delivered
  * (review S3). Also how a send-now that names only the row finds its session (review S4).
@@ -81,14 +92,19 @@ function keepRows(sessionId: string, rows: QueuedMessage[]): void {
   if (lastRows.size > LAST_ROWS_MAX) lastRows.delete(lastRows.keys().next().value!)
 }
 
-function forgetRow(sessionId: string, messageId: string): void {
+/** Row `messageId` left the host (sent or discarded there): no list or Send now names it again. */
+export function forgetRow(sessionId: string, messageId: string): void {
   const rows = lastRows.get(sessionId)
   if (rows) keepRows(sessionId, rows.filter((r) => r.id !== messageId))
 }
 
-/** The session whose host last listed row `messageId` as parked there, if any. */
+/**
+ * The session whose host last listed row `messageId` as parked there, if any: the NEWEST listing
+ * (keepRows puts each read last), so a row that moved to another session on the host is that
+ * session's, not the one an older listing still names.
+ */
 export function sessionOfHostRow(messageId: string): string | null {
-  for (const [sid, rows] of lastRows) if (rows.some((r) => r.id === messageId)) return sid
+  for (const [sid, rows] of [...lastRows].reverse()) if (rows.some((r) => r.id === messageId)) return sid
   return null
 }
 
@@ -101,9 +117,7 @@ export async function hostParkedRows(sessionId: string, known: ReadonlySet<strin
   if (!host) return { rows: [] }
   const shown = (rows: QueuedMessage[]) => rows.filter((r) => !known.has(r.id)).map((r) => ({ ...r, sessionId, onHost: true as const }))
   try {
-    const answer = await askHost(sessionId, 'readParkedRows', [], HOST_ROWS_MS)
-    const rows = (Array.isArray(answer) ? answer : []).filter((r): r is QueuedMessage => isRow(r, sessionId))
-    keepRows(sessionId, rows)
+    const rows = parkedRowsOf(await askHost(sessionId, 'readParkedRows', [], HOST_ROWS_MS), sessionId)
     loggedHosts.delete(host)
     return { rows: shown(rows) }
   } catch (err) {
@@ -124,6 +138,20 @@ export async function hostParkedRows(sessionId: string, known: ReadonlySet<strin
 export async function withHostParkedRows<T extends { id: string }>(sessionId: string, own: T[]): Promise<{ rows: Array<T | (QueuedMessage & { onHost: true })>; partial?: true }> {
   const onHost = await hostParkedRows(sessionId, new Set(own.map((m) => m.id)))
   return { rows: [...own, ...onHost.rows], ...(onHost.partial ? { partial: true as const } : {}) }
+}
+
+/**
+ * A queue read's rows as the panel shows them (GET /api/v1/sessions/:id/queue, the console's
+ * session:get-queue): a row held for the end of a turn as waiting, a cold hold with why and until
+ * when, each with its words and how far it got (`live`), a host's row marked `onHost`. The
+ * leader's read and the companion's read of a host-run session (companion-host-ops.ts
+ * queueViaHost) show rows alike.
+ */
+export async function presentQueueRows<T extends Pick<QueuedMessage, 'id' | 'message' | 'status' | 'parkedReason' | 'parkedAt' | 'enqueuedAt'>>(
+  rows: T[], sessionId: string, live: import('./queue-row-view.js').LiveLineWords,
+): Promise<Array<Record<string, unknown>>> {
+  const [{ presentAfterTurn }, { presentColdHolds }, { queueRowView }] = await Promise.all([import('./queue-after-turn.js'), import('./cold-hold.js'), import('./queue-row-view.js')])
+  return presentColdHolds(rows.map(presentAfterTurn)).map((row) => ({ ...queueRowView(row, sessionId, live), ...('onHost' in row ? { onHost: true } : {}) }))
 }
 
 /** Where a row is on the host that runs its session (hostRowOf); `unknown`: no host, an older one, or it did not answer. */

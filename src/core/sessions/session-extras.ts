@@ -580,23 +580,21 @@ export async function getSessionQueuePayload(sessionId: string): Promise<{ messa
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   if (!(await getSessionByClaudeId(sessionId))) throw new SessionControlError('session not found', 404);
   const { getQueue } = await import('../session-message-queue.js');
-  const { presentAfterTurn } = await import('./queue-after-turn.js');
   // Each row says how far it got (waiting, written, taken by the CLI) and what it
   // carries (pictures, files), with the typed words alone as `words` (queue-row-view.ts).
   // The line state is read after the rows: a row taken and answered in between reads
   // waiting for this one read (liveLineWordsOf).
-  const { queueRowView, liveLineWordsOf } = await import('./queue-row-view.js');
+  const { liveLineWordsOf } = await import('./queue-row-view.js');
   // Rows not in the queue yet (a move, a host hand, the spool) still read as waiting here (session-queue-transit.ts).
   const { rowsOnTheWay } = await import('../session-queue-transit.js');
   // After this server's own rows, the ones the host that runs the session keeps parked there
-  // (host-queue-rows.ts); `partial` when that host did not answer in time.
-  const { withHostParkedRows } = await import('./host-queue-rows.js');
+  // (host-queue-rows.ts); `partial` when that host did not answer in time. A row held for the
+  // end of a turn or a cold session's next wake reads as queued (presentQueueRows).
+  const { withHostParkedRows, presentQueueRows } = await import('./host-queue-rows.js');
   const { rows, partial } = await withHostParkedRows(sessionId, [...await withoutWalnutRows(await getQueue(sessionId)), ...await withoutWalnutRows(await rowsOnTheWay(sessionId))]);
   const live = await liveLineWordsOf(sessionId);
-  // A row held for a cold session's next wake reads as queued, with why and until when (cold-hold.ts).
-  const { presentColdHolds } = await import('./cold-hold.js');
   return {
-    messages: presentColdHolds(rows.map(presentAfterTurn)).map((row) => ({ ...queueRowView(row, sessionId, live), ...('onHost' in row ? { onHost: true } : {}) })),
+    messages: await presentQueueRows(rows, sessionId, live),
     ...(partial ? { partial: true as const } : {}),
   };
 }

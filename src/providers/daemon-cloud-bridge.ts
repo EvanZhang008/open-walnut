@@ -99,6 +99,8 @@ export interface DaemonCloudBridgeDeps<W extends { data: WsData }> extends Daemo
   /** Drop the runtime's cached spawn-journal ids: the next journaledIds() reads the file again. */
   forgetJournaledSids: () => void
   sessionStartHomeOf: (sid: string) => string
+  /** The Walnut of the session's latest spawn (daemon-session-owner.ts sessionReaderOf): what a history read is judged by. */
+  sessionReaderOf: (sid: string) => string
   handleCommand: (ws: W, msg: string) => void
   handleDisconnect: (ws: W) => void
   /** The runtime's timers. */
@@ -111,7 +113,7 @@ export interface DaemonCloudBridgeDeps<W extends { data: WsData }> extends Daemo
 }
 
 export function createDaemonCloudBridge<W extends { data: WsData }>(deps: DaemonCloudBridgeDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, HOOKS_DIR, TRIGGER_STATE_DIR, TRIGGERS_BASE_DIR, WORKSPACE_STATE_DIR, DAEMON_VERSION, DAEMON_INSTANCE_ID, BRIDGE_CAPABILITIES, BRIDGE_OWN_TCP, walnutScope, sessions, wsClients, gatewayClientHomes, socketWalnut, wsId, isJournalSid, journaledIds, forgetJournaledSids, sessionStartHomeOf, handleCommand, handleDisconnect, setTimeout, setInterval, clearTimeout, clearInterval, logMsg, sendOk, sendError, sendFrame } = deps
+  const { daemonEnv, DAEMON_DIR, HOOKS_DIR, TRIGGER_STATE_DIR, TRIGGERS_BASE_DIR, WORKSPACE_STATE_DIR, DAEMON_VERSION, DAEMON_INSTANCE_ID, BRIDGE_CAPABILITIES, BRIDGE_OWN_TCP, walnutScope, sessions, wsClients, gatewayClientHomes, socketWalnut, wsId, isJournalSid, journaledIds, forgetJournaledSids, sessionStartHomeOf, sessionReaderOf, handleCommand, handleDisconnect, setTimeout, setInterval, clearTimeout, clearInterval, logMsg, sendOk, sendError, sendFrame } = deps
 
   // The bridge makes this daemon reachable from the cloud box WITHOUT the Mac
   // relaying: phone → cloud → this socket → handleCommand(). The outbound
@@ -184,11 +186,31 @@ export function createDaemonCloudBridge<W extends { data: WsData }>(deps: Daemon
    * of its own Walnut's sessions, or of one whose Walnut is not recorded (as before).
    */
   function bridgeHearsSession(client: W, sid: string): boolean {
+    return linkOwns(client, sid, sessionStartHomeOf)
+  }
+
+  /**
+   * Whether bridge socket `client` may READ session `sid`'s history (`read-history`): by the Walnut
+   * of the session's latest spawn (sessionReaderOf: a data dir of a server this daemon runs for a
+   * leader is that leader's Walnut), not by the home itself. Reading the conversation is no
+   * authority over the session, and the leader itself reads the same file; a session the host's
+   * own server runs is read by its Walnut's companion while the leader is away (2026-12-08: every
+   * fresh transcript of one was refused, and the phone showed a copy without the turn that ended).
+   * A session of another Walnut stays refused (one another Walnut resumed last is that Walnut's,
+   * the daemon restarted or not); one whose Walnut is not recorded stays open, as before. Every
+   * command that reaches or operates a session keeps bridgeHearsSession.
+   */
+  function bridgeReadsSession(client: W, sid: string): boolean {
+    return linkOwns(client, sid, sessionReaderOf)
+  }
+
+  /** A named link's own Walnut is the one `ownerOf` names for `sid` (or none is recorded); an unnamed link hears all, as before. */
+  function linkOwns(client: W, sid: string, ownerOf: (sid: string) => string): boolean {
     const own = bridgeHomeOf(client)
     if (!own) return true
     // Another daemon may have journaled it since this one read the journal: judge on the file as it is now.
     if (isJournalSid(sid) && !journaledIds().has(sid)) forgetJournaledSids()
-    const owner = sessionStartHomeOf(sid)
+    const owner = ownerOf(sid)
     return !owner || owner === own
   }
 
@@ -379,5 +401,5 @@ export function createDaemonCloudBridge<W extends { data: WsData }>(deps: Daemon
     })
   }
 
-  return { BRIDGE_FILE, bridgeLinks, bridgeFileFor, bridgeLinkOf, bridgeLinkFor, servesBridgeHome, bridgeHearsSession, bridgeSpeaksFor, bridgeHomeOf, loadBridgeConfig, startBridges, stopBridges, bridgeConfigKey, cmdBridgeConfigure, stopBridge, startBridge, cmdBridgePeer, cmdBridgeStatus }
+  return { BRIDGE_FILE, bridgeLinks, bridgeFileFor, bridgeLinkOf, bridgeLinkFor, servesBridgeHome, bridgeHearsSession, bridgeReadsSession, bridgeSpeaksFor, bridgeHomeOf, loadBridgeConfig, startBridges, stopBridges, bridgeConfigKey, cmdBridgeConfigure, stopBridge, startBridge, cmdBridgePeer, cmdBridgeStatus }
 }

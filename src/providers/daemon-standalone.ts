@@ -767,6 +767,8 @@ type AgentSub = AgentSubOf<ServerWebSocket<WsData>>
 
 /** Bridge commands that name a session by `sid` (checked against the link's Walnut). */
 const BRIDGE_SESSION_COMMANDS = new Set(['status', 'appendUserMarker', 'send', 'attach', 'read-history', 'bridgeResume', 'markers.find', 'session.permission'])
+/** Of those, the reads of a session's history, judged by its Walnut (bridgeReadsSession); the rest by its latest spawn's home. */
+const BRIDGE_READ_COMMANDS = new Set(['read-history'])
 
 /**
  * Commands the cloud bridge is allowed to invoke. This MUST stay a subset of
@@ -1784,9 +1786,10 @@ function passCommandGates(ws: ServerWebSocket<WsData>, frame: unknown, reply: (f
     return null
   }
   // A named bridge link reaches only its own Walnut's sessions (or one whose Walnut
-  // is not recorded, as before).
+  // is not recorded, as before): a read of one by its Walnut, every other command
+  // by the home of its latest spawn (daemon-cloud-bridge.ts bridgeReadsSession).
   if (ws.data?.origin === 'bridge' && BRIDGE_SESSION_COMMANDS.has(cmd.cmd as string)
-    && typeof cmd.sid === 'string' && !bridgeHearsSession(ws, cmd.sid)) {
+    && typeof cmd.sid === 'string' && !(BRIDGE_READ_COMMANDS.has(cmd.cmd as string) ? bridgeReadsSession(ws, cmd.sid) : bridgeHearsSession(ws, cmd.sid))) {
     reply(errorFrame(ws, id as number, `${cmd.cmd}: a session of another Walnut`, { errorKind: 'not_owner' }))
     return null
   }
@@ -2263,7 +2266,7 @@ const sessionOwner = createDaemonSessionOwner({ daemonEnv, HOME_DIR, DAEMON_DIR,
   journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope,
   // Made further down (the offline host), so asked on use.
   offlineHost: { ownerOf: (sid) => offlineHost.ownerOf(sid) }, setTimeout, logMsg })
-const { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, lastSpawnHomeOf, servedStopRefusal } = sessionOwner
+const { RESUME_RECORD_DIR, hostResume, cliArgvFiles, cliOwner, strictStartRefusal, waitForStoppedProcess, spawnRecordOf, sessionHomeOf, sessionStartHomeOf, sessionReaderOf, lastSpawnHomeOf, servedStopRefusal } = sessionOwner
 
 // ── The usage budget of the sessions here (daemon-usage-budget.ts) ──
 // What is defined further down in the body is asked on use.
@@ -6753,9 +6756,9 @@ function handleDisconnect(ws: ServerWebSocket<WsData>) {
 const BRIDGE_OWN_TCP = Bun.semver.satisfies(Bun.version, '>=1.4.4')
 const cloudBridge = createDaemonCloudBridge({ daemonEnv, DAEMON_DIR, HOOKS_DIR, TRIGGER_STATE_DIR, TRIGGERS_BASE_DIR, WORKSPACE_STATE_DIR, DAEMON_VERSION,
   DAEMON_INSTANCE_ID, BRIDGE_CAPABILITIES, BRIDGE_OWN_TCP, walnutScope, sessions, wsClients, gatewayClientHomes, socketWalnut, wsId, isJournalSid, journaledIds,
-  forgetJournaledSids, sessionStartHomeOf, handleCommand, handleDisconnect, setTimeout, setInterval, clearTimeout, clearInterval,
+  forgetJournaledSids, sessionStartHomeOf, sessionReaderOf, handleCommand, handleDisconnect, setTimeout, setInterval, clearTimeout, clearInterval,
   logMsg, sendOk, sendError, sendFrame })
-const { BRIDGE_FILE, bridgeLinks, bridgeFileFor, bridgeLinkOf, bridgeLinkFor, servesBridgeHome, bridgeHearsSession, bridgeSpeaksFor, bridgeHomeOf,
+const { BRIDGE_FILE, bridgeLinks, bridgeFileFor, bridgeLinkOf, bridgeLinkFor, servesBridgeHome, bridgeHearsSession, bridgeReadsSession, bridgeSpeaksFor, bridgeHomeOf,
   loadBridgeConfig, startBridges, stopBridges, bridgeConfigKey, cmdBridgeConfigure, stopBridge, startBridge, cmdBridgePeer, cmdBridgeStatus } = cloudBridge
 
 // ── Bridge relays: STT, launch, control, message, mobile events (daemon-bridge-relays.ts) ──

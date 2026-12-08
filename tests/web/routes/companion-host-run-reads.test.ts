@@ -1,0 +1,496 @@
+/**
+ * The phone's reads of a session its host runs and judges, on the cloud companion while the Mac is
+ * away and the host is linked (2026-12-08: a phone reply showed for a second and vanished, and the
+ * sent message still read Queued). The stream and the detail already answered from the host's word
+ * (companion-host-ops.ts); the transcript, the queue and the controls did not:
+ *
+ *   transcript  a fresh read goes over the host's bridge (`read-history`), bounded by the bridge
+ *               request's own deadline only; one asked of a host that did not come (an older daemon
+ *               that still refuses it, a failed or timed-out request, the bridge down while the
+ *               session runs or idles) serves the synced copy marked `degraded`, the field and
+ *               values the Mac's own fresh path sets. Where no live read applies (a session the
+ *               companion runs itself, an engine whose stream is not keyed by the session id, a
+ *               stopped session, no host at all) the copy is served unmarked. A row, a turn's end or
+ *               a state the host's link tells makes the next read a new one (the read cache)
+ *   queue       the rows the host keeps parked for the session (lifecycle `readParkedRows`, a read
+ *               call on the listener link), the way the Mac's own answer lists them (`onHost`)
+ *   controls    the mode the host keeps on its row, changed through the host (changeSessionModeOf);
+ *               an ACP session's controls are left out: no host call changes them yet
+ *   row actions Withdraw, edit and Send now of a parked row go to the host (discardQueuedRow,
+ *               sendQueuedRowNow); an edit is refused as the Mac refuses one for a host's row
+ *   older host  a host that does not take the read call: today's answer (the relay's 503)
+ *   unlinked    the host's link down: today's 503, its sentence unchanged
+ *   mac here    nothing changes: every read is relayed to the Mac (one path at a time)
+ *
+ * Real: the routes, the companion's listener view (companion-listener.ts) with a stand-in socket that
+ * answers call frames as the host's dialer does, the projection and transcript copies on disk.
+ * Stand-ins: the bridge registry, the backup leader (its view of the Mac).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-run-reads', { CLOUD_MODE: true }))
+
+const k = vi.hoisted(() => ({
+  macHere: false,
+  hostBridge: true,
+  calls: [] as Array<[string, string, Record<string, unknown>]>,
+  /** The host daemon's answer to `read-history` (today's daemon refuses it for a host-run session). */
+  readHistory: (_sid: string): Record<string, unknown> | Promise<Record<string, unknown>> => ({ ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' }),
+  /** The sends the companion holds (send-queue.ts listBankedSends). */
+  banked: [] as Array<{ messageId: string; sessionId: string; message: string; at: string }>,
+  /** The Mac's answer to a relayed control action. */
+  macAnswer: (_action: string): Record<string, unknown> => ({ ok: true, result: {} }),
+}))
+
+vi.mock('../../../src/web/ws/bridge-registry.js', async (orig) => {
+  const mod = await orig<typeof import('../../../src/web/ws/bridge-registry.js')>()
+  return {
+    ...mod,
+    bridgeRequest: async (host: string, cmd: string, params: Record<string, unknown> = {}) => {
+      k.calls.push([host, cmd, params])
+      if (host === '__local__') {
+        if (!k.macHere) throw new mod.BridgeOfflineError(host)
+        return k.macAnswer(String(params.action))
+      }
+      if (!k.hostBridge) throw new mod.BridgeOfflineError(host)
+      if (cmd === 'read-history') return k.readHistory(String(params.sid))
+      throw new Error(`unexpected ${cmd} to ${host}`)
+    },
+    // The companion's own sessions have no bridge (`__cloud__` is this box).
+    bridgeForHost: (host: string) => ({ connected: host === '__local__' ? k.macHere : host === '__cloud__' ? false : k.hostBridge }),
+    // No bridge was ever lost in this process: a relay answers at once, with no redial grace.
+    lastBridgeLossAt: () => null,
+  }
+})
+vi.mock('../../../src/core/leader/backup-leader.js', () => ({
+  getBackupLeader: async () => ({
+    status: () => ({
+      leading: [{ host: 'devbox', epoch: 3, since: 0 }],
+      primaryLastSeenAt: k.macHere ? Date.now() : Date.now() - 120_000, primaryHeard: true, backupAllowed: true,
+      restartingUntil: null, lastDecision: null, takeoverMs: 60_000,
+    }),
+    leadFor: (host: string) => (host === 'devbox' ? { walnutId: 'wtest', epoch: 3 } : null),
+    lostHost: () => {},
+  }),
+}))
+vi.mock('../../../src/core/replication/kinds/gate.js', async (orig) => ({ ...(await orig<object>()), copyKindOff: async () => false }))
+vi.mock('../../../src/core/send-queue.js', async (orig) => ({
+  ...(await orig<object>()),
+  listBankedSends: async () => k.banked,
+  heldFor: async () => null,
+}))
+/** A session the companion runs itself (cloud-owned-session.ts). */
+const OWNED = 'eeeeeeee-5555-4555-8555-555555555555'
+vi.mock('../../../src/core/cloud-owned-session.js', async (orig) => ({
+  ...(await orig<object>()),
+  cloudOwnedSession: async (sid: string) => (sid === OWNED ? { sessionId: sid, processStatus: 'idle' } : null),
+}))
+
+import express from 'express'
+import request from 'supertest'
+import { apiV1Router } from '../../../src/web/routes/api-v1.js'
+import { sessionExtrasV1Router } from '../../../src/web/routes/session-extras-v1.js'
+import { messagesV1Router } from '../../../src/web/routes/messages-v1.js'
+import { errorHandler } from '../../../src/web/middleware/error-handler.js'
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { writeProjectionCache, writeTranscriptCache } from '../../../src/core/projection-cache.js'
+import { _resetBridgeReadHistoryForTesting } from '../../../src/web/ws/bridge-read-history.js'
+import { _resetCompanionListenerForTesting, attachHostListener } from '../../../src/core/session-channel/companion-listener.js'
+import { _resetHostSessionControlForTesting } from '../../../src/core/leader/host-session-control.js'
+import { BridgeTimeoutError } from '../../../src/web/ws/bridge-registry.js'
+import { _resetHostQueueRowsForTesting } from '../../../src/core/sessions/host-queue-rows.js'
+
+const SID = 'aaaaaaaa-1111-4111-8111-111111111111'
+const ACP = 'bbbbbbbb-2222-4222-8222-222222222222'
+/** A host's session that stopped, and one no host is known for: only the copy has them. */
+const STOPPED = 'cccccccc-3333-4333-8333-333333333333'
+const NOHOST = 'dddddddd-4444-4444-8444-444444444444'
+const WALNUT = 'cd'.repeat(16)
+const SAVED_AT = '2026-12-08T10:00:00.000Z'
+const PARKED = { id: 'qm-mobile-parked-1', sessionId: SID, message: 'parked on the host', status: 'parked', enqueuedAt: '2026-12-08T10:05:00.000Z' }
+const PARKED2 = { ...PARKED, id: 'qm-mobile-parked-2', message: 'parked second', enqueuedAt: '2026-12-08T10:06:00.000Z' }
+
+const hostRow = (sid: string, over: Record<string, unknown> = {}) => ({
+  claudeSessionId: sid, taskId: 't1', judge: 'host', host: 'devbox', process_status: 'idle', startedAt: SAVED_AT, lastActiveAt: SAVED_AT, mode: 'accept', ...over,
+})
+
+/** How the host's dialer answers a call frame (companion-dialer.ts answerCall); `older`: a host before these calls. */
+const host = { older: false, answered: true, frames: [] as Array<Record<string, unknown>>, parked: [PARKED] as Array<typeof PARKED> }
+function hostReply(f: Record<string, unknown>): { status: number; body: unknown } {
+  const body = (f.body ?? {}) as { member?: unknown; sid?: unknown; args?: unknown[] }
+  const notCallable = { status: 403, body: { ok: false, error: 'not_callable' } }
+  if (host.older || f.path !== '/host-api/sessions/call' || body.sid !== SID) return notCallable
+  const id = body.args?.[0]
+  const has = host.parked.some((r) => r.id === id)
+  switch (body.member) {
+    case 'readParkedRows': return { status: 200, body: { ok: true, value: host.parked } }
+    case 'changeSessionModeOf': return { status: 200, body: { ok: true, value: { mode: id } } }
+    case 'discardQueuedRow': host.parked = host.parked.filter((r) => r.id !== id); return { status: 200, body: { ok: true, value: has } }
+    case 'sendQueuedRowNow': return { status: 200, body: { ok: true, value: has ? { sent: true, sessionId: SID } : { sent: false, why: 'gone' } } }
+    default: return notCallable
+  }
+}
+
+let link: ReturnType<typeof attachHostListener> | null = null
+async function linkHost(): Promise<void> {
+  const h = attachHostListener('devbox', WALNUT, {
+    send: (text) => {
+      const f = JSON.parse(text) as Record<string, unknown>
+      host.frames.push(f)
+      if (f.op !== 'call' || !host.answered) return
+      const r = hostReply(f)
+      setTimeout(() => h.onText(JSON.stringify({ ch: 'door', op: 'reply', id: f.id, status: r.status, body: r.body })), 0)
+    },
+    close: () => {},
+  })
+  link = h
+  h.onText(JSON.stringify({ ch: 'sf', op: 'rows', rows: [hostRow(SID), hostRow(ACP, { engine: 'codex', mode: undefined })], upTo: 1, rowsAt: 1, logId: 'L' }))
+  h.onText(JSON.stringify({ ch: 'sf', op: 'facts', recs: [
+    { seq: 2, sid: ACP, name: 'live', data: { state: { acp: { sessionControls: [
+      { id: 'mode', name: 'Mode', type: 'select', currentValue: 'auto', options: [{ value: 'auto', name: 'Auto' }] },
+      { id: 'model', name: 'Model', type: 'select', currentValue: 'gpt', options: [] },
+    ] } } } },
+  ] }))
+  await h.idle()
+}
+
+const app = () => {
+  const a = express()
+  a.use(express.json())
+  a.use('/api/v1', apiV1Router)
+  a.use('/api/v1', sessionExtrasV1Router)
+  a.use('/api/v1', messagesV1Router)
+  a.use(errorHandler)
+  return a
+}
+const get = (path: string) => request(app()).get(`/api/v1${path}`)
+const macCalls = () => k.calls.filter((c) => c[0] === '__local__').map((c) => c[2].action)
+const hostCalls = (member: string) => host.frames.filter((f) => f.op === 'call' && (f.body as { member?: unknown })?.member === member)
+
+beforeEach(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fs.mkdir(WALNUT_HOME, { recursive: true })
+  k.macHere = false
+  k.hostBridge = true
+  k.calls.length = 0
+  k.readHistory = () => ({ ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' })
+  k.macAnswer = () => ({ ok: true, result: {} })
+  k.banked = []
+  host.older = false
+  host.answered = true
+  host.frames.length = 0
+  host.parked = [PARKED]
+  _resetBridgeReadHistoryForTesting()
+  _resetCompanionListenerForTesting()
+  _resetHostSessionControlForTesting()
+  _resetHostQueueRowsForTesting()
+  await writeProjectionCache('sessions', {
+    version: 1, exportedAt: SAVED_AT,
+    sessions: [
+      { id: SID, host: 'devbox', judge: 'host', title: 'Fix the build', process_status: 'idle', started_at: SAVED_AT, last_active_at: SAVED_AT, message_count: 2, mode: 'accept' },
+      { id: ACP, host: 'devbox', judge: 'host', process_status: 'idle', started_at: SAVED_AT, last_active_at: SAVED_AT, message_count: 1, engine: 'codex' },
+      { id: STOPPED, host: 'devbox', process_status: 'stopped', started_at: SAVED_AT, last_active_at: SAVED_AT, message_count: 2 },
+    ],
+  })
+  // The synced copy: written before the turn that just ended on the host.
+  for (const sid of [SID, ACP, STOPPED, NOHOST, OWNED]) {
+    await writeTranscriptCache(sid, {
+      version: 1, sessionId: sid, exportedAt: SAVED_AT, truncated: false,
+      messages: [{ role: 'user', text: 'first question', timestamp: SAVED_AT }, { role: 'assistant', text: 'first answer', timestamp: SAVED_AT }],
+    })
+  }
+  await linkHost()
+})
+afterEach(async () => {
+  link = null
+  _resetCompanionListenerForTesting()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('the transcript of a host-run session, the Mac away', () => {
+  const jsonl = (lines: Array<Record<string, unknown>>) => lines.map((l) => JSON.stringify(l)).join('\n') + '\n'
+
+  it('a fresh read the host\'s daemon answers holds the turn that just ended', async () => {
+    k.readHistory = () => ({ ok: true, main: jsonl([
+      { type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'second question' } },
+      { type: 'assistant', timestamp: '2026-12-08T10:30:05Z', message: { content: [{ type: 'text', text: 'second answer' }] } },
+    ]) })
+    const res = await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(res.status).toBe(200)
+    expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['second question', 'second answer'])
+    expect(res.body.degraded).toBeUndefined()
+    expect(k.calls.filter((c) => c[1] === 'read-history').map((c) => c[0])).toEqual(['devbox'])
+  })
+
+  for (const query of ['fresh=1', 'fresh=1&rich=1']) {
+    it(`a fresh read the daemon refuses serves the synced copy marked as the copy (${query})`, async () => {
+      const res = await get(`/sessions/${SID}/transcript?${query}`)
+      expect(res.status).toBe(200)
+      expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['first question', 'first answer'])
+      expect(res.body.degraded).toMatchObject({ reason: 'source_failed', savedAt: SAVED_AT })
+      expect(typeof res.body.degraded.ageSeconds).toBe('number')
+    })
+  }
+
+  it('the host\'s bridge down: the copy, marked', async () => {
+    k.hostBridge = false
+    const res = await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(res.status).toBe(200)
+    expect(res.body.degraded).toMatchObject({ reason: 'source_failed', savedAt: SAVED_AT })
+  })
+
+  it('a read slower than the old 5 s cut still answers fresh: only the bridge request\'s own deadline bounds it', async () => {
+    k.readHistory = () => new Promise((resolve) => setTimeout(() => resolve({ ok: true, main: jsonl([
+      { type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'slow question' } },
+    ]) }), 6_000))
+    const res = await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(res.status).toBe(200)
+    expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['slow question'])
+    expect(res.body.degraded).toBeUndefined()
+  }, 30_000)
+
+  it('a read the bridge request timed out on: the copy, marked slow_source', async () => {
+    k.readHistory = () => { throw new BridgeTimeoutError('bridge request timed out: read-history → devbox') }
+    const res = await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(res.status).toBe(200)
+    expect(res.body.degraded).toMatchObject({ reason: 'slow_source', savedAt: SAVED_AT })
+  })
+
+  it('a request that failed: the copy, marked source_failed', async () => {
+    k.readHistory = () => { throw new Error('socket hang up') }
+    const res = await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(res.status).toBe(200)
+    expect(res.body.degraded).toMatchObject({ reason: 'source_failed', savedAt: SAVED_AT })
+  })
+
+  it('no mark where no live read applies: the companion\'s own session, an ACP stream, a stopped session, no host', async () => {
+    // An ACP session's stream is keyed by its runtime id: a read by the session id answers no lines.
+    k.readHistory = (sid) => (sid === ACP ? { ok: true, main: '' } : { ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' })
+    for (const sid of [OWNED, ACP, STOPPED, NOHOST]) {
+      const res = await get(`/sessions/${sid}/transcript?fresh=1`)
+      expect(res.status, `${sid}: ${JSON.stringify(res.body)}`).toBe(200)
+      expect((res.body.messages as Array<{ text: string }>).map((m) => m.text), sid).toEqual(['first question', 'first answer'])
+      expect(res.body.degraded, sid).toBeUndefined()
+    }
+    // The stopped one was still asked (its last turn may be newer than the copy); the companion's own never was.
+    expect(k.calls.filter((c) => c[1] === 'read-history').map((c) => c[2].sid).sort()).toEqual([ACP, STOPPED].sort())
+  })
+
+  it('a stopped session whose host\'s bridge is down: the copy, unmarked', async () => {
+    k.hostBridge = false
+    const res = await get(`/sessions/${STOPPED}/transcript?fresh=1`)
+    expect(res.status).toBe(200)
+    expect(res.body.degraded).toBeUndefined()
+  })
+
+  it('a row the host\'s link tells makes the next fresh read a new one, inside the read cache\'s window', async () => {
+    k.readHistory = () => ({ ok: true, main: jsonl([{ type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'q' } }]) })
+    const reads = () => k.calls.filter((c) => c[1] === 'read-history').length
+    await get(`/sessions/${SID}/transcript?fresh=1`)
+    await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(reads(), 'nothing changed: the read is reused').toBe(1)
+    link!.onText(JSON.stringify({ ch: 'sf', op: 'facts', recs: [{ seq: 3, sid: SID, name: 'row', data: { patch: { process_status: 'running' } } }] }))
+    await link!.idle()
+    await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(reads(), 'a row changed: read again').toBe(2)
+    link!.onText(JSON.stringify({ ch: 'sf', op: 'facts', recs: [{ seq: 4, sid: SID, name: 'session:result', data: { result: 'done' } }] }))
+    await link!.idle()
+    await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(reads(), 'a turn ended: read again').toBe(3)
+    link!.onText(JSON.stringify({ ch: 'sf', op: 'facts', recs: [{ seq: 5, sid: SID, name: 'live', data: { state: { turnRunning: false } } }] }))
+    await link!.idle()
+    await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(reads(), 'a state changed: read again').toBe(4)
+    // A text delta is no new line of the transcript: the read is reused.
+    link!.onText(JSON.stringify({ ch: 'sf', op: 'flow', sid: SID, name: 'session:text-delta', data: { delta: 'x' } }))
+    await link!.idle()
+    await get(`/sessions/${SID}/transcript?fresh=1`)
+    expect(reads(), 'a delta: reused').toBe(4)
+  })
+
+  it('a read that did not ask for fresh rows is the copy as before, unmarked', async () => {
+    const res = await get(`/sessions/${SID}/transcript`)
+    expect(res.status).toBe(200)
+    expect(res.body.degraded).toBeUndefined()
+    expect(k.calls.filter((c) => c[1] === 'read-history')).toEqual([])
+  })
+})
+
+describe('the queue of a host-run session, the Mac away', () => {
+  it('lists the rows the host keeps parked, as the Mac\'s answer lists them', async () => {
+    const res = await get(`/sessions/${SID}/queue`)
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(res.body.messages).toHaveLength(1)
+    expect(res.body.messages[0]).toMatchObject({ id: PARKED.id, status: 'parked', message: 'parked on the host', words: 'parked on the host', onHost: true })
+    expect(res.body.partial).toBeUndefined()
+    expect(hostCalls('readParkedRows')).toHaveLength(1)
+    expect(hostCalls('readParkedRows')[0]).toMatchObject({ method: 'POST', path: '/host-api/sessions/call', body: { sid: SID, target: 'lifecycle', member: 'readParkedRows' } })
+    expect(k.calls.filter((c) => c[0] === '__local__')).toEqual([])
+  })
+
+  it('a host that does not take the read call gets today\'s answer', async () => {
+    host.older = true
+    const res = await get(`/sessions/${SID}/queue`)
+    expect(res.status).toBe(503)
+    expect(res.body.error.code).toBe('bridge_offline')
+  })
+
+  it('a host that does not answer in time is today\'s 503, not an empty list', async () => {
+    host.answered = false
+    const res = await get(`/sessions/${SID}/queue`)
+    expect(res.status).toBe(503)
+    expect(res.body.error.code).toBe('bridge_offline')
+  }, 20_000)
+
+  it('the sends the companion holds join the host\'s rows: the host\'s first, then the held ones, a held id listed once', async () => {
+    host.parked = [PARKED, PARKED2]
+    k.banked = [
+      { messageId: 'qm-held-1', sessionId: SID, message: 'held here', at: '2026-12-08T10:07:00.000Z' },
+      { messageId: PARKED2.id, sessionId: SID, message: 'parked second', at: '2026-12-08T10:06:00.000Z' },
+      { messageId: 'qm-held-other', sessionId: ACP, message: 'another session', at: '2026-12-08T10:07:00.000Z' },
+    ]
+    const res = await get(`/sessions/${SID}/queue`)
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect((res.body.messages as Array<{ id: string; status: string }>).map((m) => [m.id, m.status])).toEqual([[PARKED.id, 'parked'], ['qm-held-1', 'held'], [PARKED2.id, 'held']])
+    expect(res.body.partial).toBeUndefined()
+  })
+
+  it('the host silent while the companion holds sends: the held ones, marked partial', async () => {
+    host.answered = false
+    k.banked = [{ messageId: 'qm-held-1', sessionId: SID, message: 'held here', at: '2026-12-08T10:07:00.000Z' }]
+    const res = await get(`/sessions/${SID}/queue`)
+    expect(res.status).toBe(200)
+    expect((res.body.messages as Array<{ id: string }>).map((m) => m.id)).toEqual(['qm-held-1'])
+    expect(res.body.partial).toBe(true)
+  }, 20_000)
+})
+
+describe('a parked row\'s actions on a host-run session, the Mac away', () => {
+  const del = (mid: string) => request(app()).delete(`/api/v1/sessions/${SID}/queue/${mid}`)
+  const sendNow = (mid: string, body: Record<string, unknown> = {}) => request(app()).post(`/api/v1/messages/${mid}/send-now`).send(body)
+
+  it('Withdraw goes to the host, which removes its row', async () => {
+    const res = await del(PARKED.id)
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(res.body).toEqual({ ok: true })
+    expect(hostCalls('discardQueuedRow')).toHaveLength(1)
+    // Who asked and from where, for the ledger's step on the host (person-row-guard.ts removalExit), as the Mac records it.
+    expect(hostCalls('discardQueuedRow')[0]).toMatchObject({ body: { sid: SID, target: 'lifecycle', member: 'discardQueuedRow', args: [PARKED.id, { step: 'removed', why: 'discarded by human from the api', via: 'api' }] } })
+    expect(macCalls()).toEqual([])
+  })
+
+  it('a session\'s Withdraw of the person\'s own row is refused (his words stay); of an agent\'s row it goes', async () => {
+    host.parked = [{ ...PARKED, sentBy: 'person' } as typeof PARKED, { ...PARKED2, sentBy: 'agent' } as typeof PARKED]
+    const asSession = (mid: string) => request(app()).delete(`/api/v1/sessions/${SID}/queue/${mid}`).set('x-walnut-caller-sid', ACP)
+    const kept = await asSession(PARKED.id)
+    expect(kept.status, JSON.stringify(kept.body)).toBe(409)
+    expect(kept.body.error.code).toBe('person_words_kept')
+    expect(hostCalls('discardQueuedRow')).toEqual([])
+    expect((await asSession(PARKED2.id)).status).toBe(200)
+    expect(hostCalls('discardQueuedRow').map((f) => (f.body as { args: unknown[] }).args[0])).toEqual([PARKED2.id])
+  })
+
+  it('Withdraw of a row the host no longer has: the Mac\'s 409', async () => {
+    const res = await del('qm-mobile-gone-1')
+    expect(res.status).toBe(409)
+    expect(res.body.error.message).toBe('Message not deletable (already processing or not found)')
+  })
+
+  it('an edit is refused as the Mac refuses an edit of a host\'s row, and nothing goes anywhere', async () => {
+    const res = await request(app()).patch(`/api/v1/sessions/${SID}/queue/${PARKED.id}`).send({ text: 'new words' })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toMatchObject({ code: 'conflict', message: 'Message not editable (already processing or not found)' })
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+    expect(macCalls()).toEqual([])
+  })
+
+  it('Send now of a row the queue listed goes to the host, the person\'s Retry that puts it back in line', async () => {
+    await get(`/sessions/${SID}/queue`)
+    const res = await sendNow(PARKED.id, { interrupt: false })
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(res.body).toEqual({ sent: true, messageId: PARKED.id, sessionId: SID })
+    expect(hostCalls('sendQueuedRowNow')[0]).toMatchObject({ body: { sid: SID, member: 'sendQueuedRowNow', args: [PARKED.id, 'web-ui-retry', true] } })
+  })
+
+  it('Send now naming its session sends without a list read first; a row the host lost is the Mac\'s not_queued', async () => {
+    expect((await sendNow(PARKED.id, { sessionId: SID })).status).toBe(200)
+    const gone = await sendNow('qm-mobile-gone-1', { sessionId: SID })
+    expect(gone.status).toBe(409)
+    expect(gone.body.error.code).toBe('not_queued')
+  })
+
+  it('an older host, or a row of no known session: today\'s answers (the relay for Withdraw, 501 for Send now)', async () => {
+    expect((await sendNow('qm-mobile-unknown-1')).body.error.code).toBe('not_supported_cloud')
+    host.older = true
+    const res = await del(PARKED.id)
+    expect(res.status).toBe(503)
+    expect(macCalls()).toEqual(['queue.delete'])
+    expect((await sendNow(PARKED.id, { sessionId: SID })).body.error.code).toBe('not_supported_cloud')
+  })
+})
+
+describe('the controls of a host-run session, the Mac away', () => {
+  it('a Claude session: the mode the host keeps on its row', async () => {
+    const res = await get(`/sessions/${SID}/controls`)
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(res.body).toMatchObject({ engine: 'claude', controls: [{ id: 'mode', type: 'select', currentValue: 'accept' }] })
+  })
+
+  it('an ACP session: its controls cannot be changed while the Mac is away, so the read says why (409), never an empty list', async () => {
+    const res = await get(`/sessions/${ACP}/controls`)
+    expect(res.status, JSON.stringify(res.body)).toBe(409)
+    expect(res.body.error).toEqual({ code: 'conflict', message: 'Codex controls change only while the Mac answers' })
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+  })
+
+  it('a Claude session\'s mode change goes to the host and answers the mode it kept', async () => {
+    const res = await request(app()).post(`/api/v1/sessions/${SID}/controls`).send({ id: 'mode', value: 'plan' })
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(res.body).toMatchObject({ engine: 'claude', controls: [{ id: 'mode', type: 'select', currentValue: 'plan' }] })
+    expect(hostCalls('changeSessionModeOf')[0]).toMatchObject({ body: { sid: SID, target: 'lifecycle', member: 'changeSessionModeOf', args: ['plan'] } })
+    expect(macCalls()).toEqual([])
+  })
+
+  it('a control other than the mode, or an ACP session\'s: refused here, nothing goes to the host or the Mac', async () => {
+    const other = await request(app()).post(`/api/v1/sessions/${SID}/controls`).send({ id: 'effort', value: 'high' })
+    expect(other.status).toBe(400)
+    const acp = await request(app()).post(`/api/v1/sessions/${ACP}/controls`).send({ id: 'mode', value: 'auto' })
+    expect(acp.status).toBe(409)
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+    expect(macCalls()).toEqual([])
+  })
+})
+
+describe('what stays as it was', () => {
+  it('the host\'s link down: the queue and the controls answer today\'s 503 with its sentence', async () => {
+    _resetCompanionListenerForTesting()
+    const queue = await get(`/sessions/${SID}/queue`)
+    const controls = await get(`/sessions/${SID}/controls`)
+    for (const r of [queue, controls]) {
+      expect(r.status).toBe(503)
+      expect(r.body.error.code).toBe('bridge_offline')
+    }
+    expect(queue.body.error.message).toBe(controls.body.error.message)
+  })
+
+  it('the host\'s link down: a parked row\'s Withdraw and edit are relayed as before, and Send now is today\'s 501', async () => {
+    _resetCompanionListenerForTesting()
+    expect((await request(app()).delete(`/api/v1/sessions/${SID}/queue/${PARKED.id}`)).status).toBe(503)
+    expect((await request(app()).patch(`/api/v1/sessions/${SID}/queue/${PARKED.id}`).send({ text: 'x' })).status).toBe(503)
+    const now = await request(app()).post(`/api/v1/messages/${PARKED.id}/send-now`).send({ sessionId: SID })
+    expect(now.body.error.code).toBe('not_supported_cloud')
+    expect(macCalls()).toEqual(['queue.delete', 'queue.edit'])
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+  })
+
+  it('the Mac here: every read is relayed to it, and nothing goes to the host\'s link', async () => {
+    k.macHere = true
+    k.macAnswer = (action) => (action === 'queue' ? { ok: true, result: { messages: [] } } : action === 'controls' ? { ok: true, result: { engine: 'claude', controls: [] } } : { ok: false, error: 'unexpected' })
+    expect((await get(`/sessions/${SID}/queue`)).body).toEqual({ messages: [] })
+    expect((await get(`/sessions/${SID}/controls`)).body).toEqual({ engine: 'claude', controls: [] })
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+    expect(k.calls.filter((c) => c[0] === '__local__').map((c) => c[2].action)).toEqual(['queue', 'controls'])
+  })
+})
