@@ -798,6 +798,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_below',
+    name: 'A leader hears your words on its tasks\' threads, in batches',
+    description: 'When you write on a thread of a task below a leader (Main, a VP, a lead), wherever you wrote it, the leader is told what you said, in one notice for several messages: it goes once 5 of your messages wait or the oldest waited 15 minutes, whichever comes first (both can be changed in config.yaml, org.below_notice_messages and org.below_notice_minutes). It rides the leader\'s next message, or goes on its own as a quiet turn; it is kept over a restart and retried until it goes. An agent\'s words are never told as yours. The leader\'s Threads can also list every open thread of its tasks below. Off: the leader gets one line per answered thread on its next message, as before.',
+    summary: 'A leader is told your words on its tasks\' threads, batched by 15 minutes or 5 messages.',
+    default: false,
+  },
+  {
     id: 'phone_plugin_apps',
     name: 'Plugin apps on the phone',
     summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',

@@ -216,6 +216,32 @@ yet. "Every experiment on" turns it on.
 - **Off**: nothing new is written; what was written is kept (an older build spreads the fields
   through its rewrite) and read by nobody.
 
+## A leader holds its tasks' threads (`threads_below`, 2026-12-08)
+
+Step 1b of the new model. A leader (Main, a VP, a lead) holds every thread of the tasks below it,
+and his words on them reach it in batches.
+
+- **The list**: `GET /api/v1/tasks/:id/threads?below=all` (with `threads_pop_up` on, so a reply on a
+  row reaches its owner) adds `below_threads`: every other open thread of the tasks below, a done
+  task's too (`src/core/org/thread-below-list.ts`), as summary rows (id, title, state, owner, message
+  count, the newest message's first 160 characters), at most 200, newest change first, `below_more`
+  for the rest. Never counted; the threads that wait on him stay listed above it (`thread-popup.ts`).
+- **The notice**: every message of his a write files on a thread of a task below (his chat filed
+  under it, a post on the task's own Threads, a reply from a card above, a follow-up, a letter
+  answer) is found at the one threads write (`threads-store.ts` mutateThreads,
+  `thread-below-heard.ts`) and held for each open leader's session as ONE quiet notice
+  (`thread-below-notice.ts`, key `quiet-note:threads-below`) quoting his words, its task and thread.
+  An agent's words are never told as his (a card reply with `delivery.by`, a post whose caller is a
+  session). It rides the leader's next message, or goes on its own once 5 of his messages wait or
+  the oldest waited 15 minutes, whichever comes first (`held-notices-store.ts` quietDue, on the cold
+  hold's lap), worded and logged by that reason ("held quiet notes delivered on their own: a batch
+  fell due", with `why`, `parts` and `bytes`). Kept on disk over a restart and retried until it goes,
+  like every held notice. A leader that cannot take a quiet turn (it waits on him, runs a long turn,
+  or is stopped) gets it on its next message; one notice keeps the newest 12 and says how many older
+  ones it dropped. `org.below_notice_minutes` and `org.below_notice_messages` in config.yaml change
+  the rule (the count at most 12).
+- **Off**: the leader gets one line per answered thread on its next message, as before.
+
 ## Experiments that change Threads
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,

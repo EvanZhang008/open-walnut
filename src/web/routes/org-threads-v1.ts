@@ -82,6 +82,8 @@ import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn } from '../../core/org/thread-popup.js'
+import { belowThreads } from '../../core/org/thread-below-list.js'
+import { threadsBelowOn } from '../../core/org/thread-below-switch.js'
 import { oneIdOn } from '../../core/org/thread-one-id.js'
 import { handedRows } from '../../core/org/thread-one-id-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
@@ -418,10 +420,17 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // Acknowledge while it waits on him, and To read. Additive; absent means off.
   const { oneCardOn } = await import('../../core/org/one-card.js')
   const oneCard = await oneCardOn()
+  // threads_below + `below=all`: every other open thread of its tasks below, as summary rows, for its
+  // "below" filter (core/org/thread-below-list.ts). Additive, outside `limit`, never counted; absent
+  // otherwise. Only where a reply on such a row reaches its owner (threads_pop_up).
+  const belowAll = req.query.below === 'all' && popUp && await threadsBelowOn()
+    ? await belowThreads(task.id, new Set([...mine, ...below].map((t) => t.id)), { answerable: true })
+    : null
   res.json({
     task_id: task.id, title: task.title, threads: oneCard ? out.map((t) => ({ ...t, one_card: true })) : out,
     closed_count: file.threads.filter((t) => !!t.closed).length,
     shown_count: inViewMemo(vm, () => threadCounts([...mine, ...below], now)).shown,
+    ...(belowAll ? { below_threads: belowAll.rows, ...(belowAll.more ? { below_more: belowAll.more } : {}) } : {}),
   })
 }))
 
@@ -625,6 +634,8 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
   if (refused) throw new ThreadError('bad_input', 409, refused)
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
+    // threads_below: his post here is told to the leaders above; an agent's never as his.
+    writer: await writerOf(req),
   })
   log.task.info('org thread message filed', { taskId: task.id, threadId: out.thread.id, created: out.created, by: await writerOf(req) })
   res.status(out.created ? 201 : 200).json({ task_id: task.id, thread: out.thread, message: out.message, created: out.created, duplicate: out.duplicate })

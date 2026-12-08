@@ -106,6 +106,12 @@ export interface PartMeta {
   topic?: string;
   /** A quiet note's sender kind (quiet-notes.ts QuietNoteBy): see goesAlone. */
   by?: string;
+  /**
+   * A batched notice (org/thread-below-notice.ts): it goes on its own, once its key holds `count`
+   * parts or its oldest part waited `afterMs`, whichever comes first (quietDueAt), not after the
+   * cold hold's max.
+   */
+  batch?: { afterMs: number; count: number };
 }
 
 /**
@@ -156,8 +162,50 @@ const WALNUT_QUIET_KEY = `${QUIET_NOTE_KEY}Walnut (`;
 export function goesAlone(key: string, part: unknown): boolean {
   if (key === DROP_TELL_KEY) return true;
   if (!key.startsWith(QUIET_NOTE_KEY)) return false;
+  if (metaOf(part).batch) return true;
   const by = metaOf(part).by;
   return by === undefined ? !key.startsWith(WALNUT_QUIET_KEY) : by !== 'walnut';
+}
+
+/** A part's batch rule, when it is a batched notice's, kept sane (a hand-edited file). */
+function batchOf(part: unknown): { afterMs: number; count: number } | null {
+  const b = metaOf(part).batch;
+  if (!b || typeof b !== 'object') return null;
+  const afterMs = Number.isFinite(b.afterMs) && b.afterMs >= 0 ? b.afterMs : null;
+  const count = Number.isInteger(b.count) && b.count >= 1 ? b.count : null;
+  return afterMs === null || count === null ? null : { afterMs, count };
+}
+
+/**
+ * When the notes held for a session that go alone fall due (deliverDueQuietNotes), or null: a
+ * batched notice's key once it holds its `count` parts (at once) or its oldest part waited its
+ * `afterMs`; every other one once its oldest note waited `maxHoldMs`. A sender's tell counts only
+ * when nothing else is held (as oldestQuietAt).
+ */
+export function quietDueAt(sid: string, maxHoldMs: number): number | null {
+  return quietDue(sid, maxHoldMs)?.at ?? null;
+}
+
+/** Why the notes held for a session fall due when they do: a batch's count or time, or the max hold. */
+export type QuietDueWhy = 'batch-count' | 'batch-time' | 'max-hold';
+
+/** quietDueAt with its reason, and how many parts the batch that decides it holds. */
+export function quietDue(sid: string, maxHoldMs: number): { at: number; why: QuietDueWhy; parts: number } | null {
+  let due: { at: number; why: QuietDueWhy; parts: number } | null = null;
+  let tellDue: { at: number; why: QuietDueWhy; parts: number } | null = null;
+  for (const [key, v] of held.get(sid) ?? []) {
+    const parts = (v.parts ?? []).filter((p) => goesAlone(key, p));
+    if (!parts.length) continue;
+    const ats = parts.map((p) => metaOf(p).at ?? v.at).filter((at): at is number => typeof at === 'number' && Number.isFinite(at));
+    if (!ats.length) continue;
+    const oldest = Math.min(...ats);
+    const rule = parts.map(batchOf).find((b) => !!b);
+    const one = rule
+      ? (parts.length >= rule.count ? { at: -Infinity, why: 'batch-count' as const, parts: parts.length } : { at: oldest + rule.afterMs, why: 'batch-time' as const, parts: parts.length })
+      : { at: oldest + maxHoldMs, why: 'max-hold' as const, parts: parts.length };
+    if (key === DROP_TELL_KEY) { if (!tellDue || one.at < tellDue.at) tellDue = one; } else if (!due || one.at < due.at) due = one;
+  }
+  return due ?? tellDue;
 }
 
 export const held = new Map<string, Map<string, Held>>();

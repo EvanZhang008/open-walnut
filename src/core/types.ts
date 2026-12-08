@@ -1592,7 +1592,12 @@ export interface Config {
    *  org's own messages; org-enabled.ts). Absent = on, so an install that never set it keeps it. */
   /** The org's own settings (core/org/org-settings.ts). `directors_layout` / `directors_projects`: how
    *  the Org page lists Directors (default 'fold' / true; only the other value is written). */
-  org?: { name?: string; founder_title?: string; enabled?: boolean; directors_layout?: 'fold' | 'sections'; directors_projects?: boolean };
+  org?: {
+    name?: string; founder_title?: string; enabled?: boolean; directors_layout?: 'fold' | 'sections'; directors_projects?: boolean;
+    /** threads_below (org/thread-below-notice.ts): his words on threads of tasks below a leader reach it batched,
+     *  after this many minutes (default 15) or this many messages (default 5), whichever comes first. */
+    below_notice_minutes?: number; below_notice_messages?: number;
+  };
   /** Whether an agent's step waits for the person's yes (core/approvals/ask-me.ts). `ask_me`
    *  absent or false: none of Walnut's own steps waits (a post, a send, a browser step), each is
    *  recorded as done without asking; true: every one asks. A script's `walnut approve` asks

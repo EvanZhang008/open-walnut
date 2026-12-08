@@ -1835,7 +1835,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
 
 ### An Org node's Threads (additive, 2026-11): `/tasks/:id/threads`
 
-- `GET /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N]` →
+- `GET /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N][&below=all]` →
   `200 { task_id, title, threads, closed_count, shown_count }`: Main's or a lead's Threads,
   open first (newest change first, pinned on top), then the closed ones (newest close first).
   `open=1` keeps the open ones, `closed=1` the closed ones; `limit` keeps the first N.
@@ -1843,7 +1843,12 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   that answer); an answer his card shows (not reacted to yet) stays whole. Each thread carries
   `shown` (additive, 2026-11-06): his view lists it, judged over ALL the node's threads, and
   `counted` (additive, 2026-11-21): it waits on him (Needs you, or Done: a result he has not read;
-  `src/core/org/thread-groups.ts` threadsForHim). With experiment `threads_card_stream` in force each also carries
+  `src/core/org/thread-groups.ts` threadsForHim). `below=all` with experiment `threads_below` in
+  force, and `threads_pop_up` (additive, 2026-12-08), adds `below_threads`: every other open thread
+  of the tasks below this node as a summary row `{ id, title, state, createdAt, updatedAt, owner:
+  { task_id, title, done? }, message_count, last?: { at, text }, can_answer_now?, tno? }`, newest change
+  first, at most 200 (`below_more`: how many were left out), for a "below" filter; never counted,
+  outside `limit` (`src/core/org/thread-below-list.ts`). Absent otherwise. With experiment `threads_card_stream` in force each also carries
   `cards_read` (additive, 2026-12-05): `{ <session id>: n }`, how many turn ends of the node's
   sessions had their card lines written since the server started (`src/core/org/turn-cards-read.ts`):
   the web's live card keeps a thread's words after a turn until its stored answer changes or this

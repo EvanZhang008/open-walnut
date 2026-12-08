@@ -34,6 +34,8 @@ import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-b
 import { withRequests, type RequestActs } from './thread-requests-write.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
+import { threadsBelowNow } from './thread-below-switch.js';
+import { hisNewWords, type HeardWords } from './thread-below-heard.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
@@ -223,7 +225,15 @@ export async function listThreadNodes(): Promise<string[]> {
  * this write ended, in the same write (joinsDue; tests/core/org/thread-join-later-guard.test.ts).
  */
 /** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
-interface WriteOpts { acts?: RequestActs | null; move?: { from?: string } | null }
+interface WriteOpts {
+  acts?: RequestActs | null;
+  move?: { from?: string } | null;
+  /**
+   * threads_below: false, the new words are an agent's, never told to the leaders above as his;
+   * 'posted', he wrote them now on the node's own Threads (filed as `import`, told too).
+   */
+  heard?: boolean | 'posted';
+}
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
   leaderOnly();
@@ -264,7 +274,15 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const latestKept = mutate;
   const titleLang = await letterLang();
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
+  // threads_below: his new words this write files, told to the leaders above once it is written.
+  const hear = threadsBelowNow() && opts.heard !== false && !opts.move;
+  let heard: HeardWords[] = [];
   const step = (read: ThreadsFile): ThreadsFile => {
+    const final = stepRequests(read);
+    if (hear) heard = hisNewWords(read, final, opts.heard === 'posted');
+    return final;
+  };
+  const stepRequests = (read: ThreadsFile): ThreadsFile => {
     const made = stepCore(read);
     if (!requests) return made;
     const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null });
@@ -319,6 +337,12 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
         if (own.length) await (await import('../push/thread-push.js')).onThreadsEnteredNeeds(taskId, own);
       })
       .catch(() => {});
+  }
+  if (heard.length) {
+    const words = heard;
+    // Never fails or slows the write: held for each leader above, batched (thread-below-notice.ts).
+    void import('./thread-below-notice.js').then((m) => m.tellBelow(taskId, words))
+      .catch((err) => log.task.warn('threads below: the leaders above were not told his words', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   if (later.due) reportJoinsDue(taskId, later.due);
   for (const f of folds.ended) {
@@ -520,7 +544,7 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
     // Joined to a thread that waited on him: his answer to it, whatever its words (review 2026-11-24).
     answeredAsk = cur.threads.find((t) => t.id === r.thread.id)?.state === 'needs';
     return { file: r.file, out: r };
-  });
+  }, { heard: !input.writer ? true : input.writer === 'human' ? 'posted' : false });
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
   if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');

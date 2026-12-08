@@ -1,0 +1,124 @@
+/**
+ * His words on a thread of a task below a leader reach that leader (experiment threads_below):
+ * the leader holds every thread of its tasks below, and each message of his there is told to it in a
+ * batch, never one wake per message (2026-12-08, the user: notify the leader, batched, sent after x
+ * minutes or x messages, through Walnut's own robust mechanism; 15 minutes and 5 messages for now,
+ * adjustable). Held as a quiet notice (sessions/quiet-notes.ts, held-notices-store.ts): on disk,
+ * kept over a restart, retried every lap until it goes; it rides the leader's next message, or goes
+ * on its own (a quiet turn, so the leader's board does not move) once its key holds `messages` parts
+ * or its oldest waited `minutes` (held-notices-store.ts quietDueAt). One notice per leader session,
+ * all its tasks' threads in it. The minutes and messages are `org.below_notice_minutes` and
+ * `org.below_notice_messages` in config.yaml.
+ */
+import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
+import { log } from '../../logging/index.js';
+import type { HeardWords } from './thread-below-heard.js';
+import { holdFoldedNotice, noteKnown } from '../sessions/held-notices.js';
+import { FOLD_PARTS_MAX, QUIET_NOTE_KEY, storeLoading, storeOpened } from '../sessions/held-notices-store.js';
+import { QUIET_NOTES_OUTCOME } from '../sessions/quiet-notes.js';
+
+export { threadsBelowOn, threadsBelowNow, setThreadsBelow } from './thread-below-switch.js';
+
+export const BELOW_NOTICE_MINUTES = 15;
+export const BELOW_NOTICE_MESSAGES = 5;
+/** The held notice's key: one per leader session. */
+export const BELOW_NOTICE_KEY = `${QUIET_NOTE_KEY}threads-below`;
+/** The most of one message of his a notice quotes (the leader reads the thread for the rest). */
+export const BELOW_WORDS_MAX = 600;
+
+export interface BelowPart {
+  at: number;
+  /** Held once by it: his message on that leader. */
+  mid: string;
+  title: string;
+  text: string;
+  /** The task whose thread it is. */
+  task: string;
+  batch: { afterMs: number; count: number };
+}
+
+/** The batch rule as configured (a hand-edited wrong value reads as the default). */
+export function belowRuleOf(org: { below_notice_minutes?: unknown; below_notice_messages?: unknown } | undefined): { afterMs: number; count: number } {
+  const min = typeof org?.below_notice_minutes === 'number' && Number.isFinite(org.below_notice_minutes) && org.below_notice_minutes >= 0 ? org.below_notice_minutes : BELOW_NOTICE_MINUTES;
+  const n = typeof org?.below_notice_messages === 'number' && Number.isInteger(org.below_notice_messages) && org.below_notice_messages >= 1 ? org.below_notice_messages : BELOW_NOTICE_MESSAGES;
+  // A notice keeps at most FOLD_PARTS_MAX messages: a larger count would never be reached.
+  return { afterMs: Math.round(min * 60_000), count: Math.min(n, FOLD_PARTS_MAX) };
+}
+
+/** When he wrote it, with its day (a notice may hold words of another day). */
+const when = (ms: number) => { const iso = new Date(ms).toISOString(); return `${iso.slice(5, 10)} ${iso.slice(11, 16)} UTC`; };
+
+/**
+ * Words filed this long after he wrote them (a late filing of an old message: a send filed only now,
+ * a recovery pass) are no news for the leaders: never told (review of stage 1b, round 2, N1).
+ */
+export const BELOW_LATE_MS = 60 * 60_000;
+
+/** The notice the leader reads: each message of his, its task and thread, quoted (data, not instructions). */
+export function renderBelow(parts: readonly BelowPart[], dropped = 0): string {
+  const blocks = parts.map((p) => [`${when(p.at)} · ${p.title}`, ...p.text.split('\n').map((l) => (l ? `> ${l}` : '>'))].join('\n'));
+  const count = parts.length === 1 ? 'One message' : `${parts.length} messages`;
+  return buildWalnutMessage({
+    kind: 'notification',
+    attrs: { from: 'Walnut', outcome: QUIET_NOTES_OUTCOME, note: 'his messages on threads of tasks below you, batched: not a request' },
+    body: `${count} of his on threads of tasks below you; each went straight to its task, so there is nothing to forward`
+      + `${dropped > 0 ? ` (${dropped} older one${dropped === 1 ? '' : 's'} could not be kept: read the threads named below for them)` : ''}. `
+      + 'Read the thread when it changes your picture of the work; nothing waits on an answer.\n\n'
+      + blocks.join('\n\n'),
+  });
+}
+
+/**
+ * Hold one message of his on a task's thread for a leader's session. `messageId` keeps a replay
+ * from holding it twice. Only on the server that keeps the held notices.
+ */
+export async function holdBelowNotice(leaderSid: string, item: { messageId: string; at: number; taskId: string; taskTitle: string; threadId: string; threadTitle: string; words: string; rule: { afterMs: number; count: number } }): Promise<boolean> {
+  const loading = storeLoading();
+  if (loading) await loading;
+  const mid = `${item.messageId}@${leaderSid}`;
+  if (noteKnown(mid)) return false;
+  const chars = [...item.words.trim()];
+  const text = chars.length > BELOW_WORDS_MAX ? `${chars.slice(0, BELOW_WORDS_MAX).join('')}…` : chars.join('');
+  const part: BelowPart = {
+    at: item.at, mid, task: item.taskId, batch: item.rule, text,
+    title: `${item.taskTitle} (${item.taskId}) · thread ${item.threadId} "${item.threadTitle.replace(/\s+/g, ' ').trim()}"`,
+  };
+  await holdFoldedNotice<BelowPart>(leaderSid, BELOW_NOTICE_KEY, part, (parts, dropped) => renderBelow(parts, dropped), { now: item.at });
+  // The cold hold's lap delivers it when it falls due.
+  if (storeOpened()) void import('../sessions/cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
+  return true;
+}
+
+/**
+ * His new words on `owner`'s threads (thread-below-heard.ts), held for the session of each leader
+ * above it that keeps Threads and is open, one batched notice a session. Never the owner itself.
+ */
+export async function tellBelow(owner: string, words: readonly HeardWords[]): Promise<number> {
+  if (!words.length) return 0;
+  const now = Date.now();
+  if (words.every((w) => now - (Date.parse(w.at) || now) > BELOW_LATE_MS)) return 0;
+  const { orgTasks, leadSession } = await import('./org-store.js');
+  const { openTask, viewerIdsOf } = await import('./thread-popup.js');
+  const { keepsThreads } = await import('./keeps-threads.js');
+  const { orgDisplayTitle } = await import('./org-tree.js');
+  const { getConfig } = await import('../config-manager.js');
+  const all = await orgTasks();
+  const ownerTask = all.find((t) => t.id === owner);
+  if (!ownerTask) return 0;
+  const byId = new Map(all.map((t) => [t.id, t] as const));
+  const rule = belowRuleOf((await getConfig()).org);
+  const name = orgDisplayTitle(ownerTask);
+  let held = 0;
+  for (const id of await viewerIdsOf(owner, all)) {
+    const v = byId.get(id);
+    if (!v || id === owner || !keepsThreads(v) || !openTask(v)) continue;
+    const s = await leadSession(id).catch(() => null);
+    if (!s) continue;
+    for (const w of words) {
+      if (now - (Date.parse(w.at) || now) > BELOW_LATE_MS) continue;
+      if (await holdBelowNotice(s.claudeSessionId, { messageId: w.messageId, at: Date.parse(w.at) || Date.now(), taskId: owner, taskTitle: name, threadId: w.threadId, threadTitle: w.threadTitle, words: w.words, rule })) held++;
+    }
+  }
+  if (held) log.task.info('threads below: his words held for the leaders above', { owner, messages: words.length, held });
+  return held;
+}

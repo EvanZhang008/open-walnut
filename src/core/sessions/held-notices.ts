@@ -23,7 +23,7 @@
  * goes on its own (held-notices-sweep.ts deliverDueQuietNotes).
  */
 import {
-  DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, expiredByAge, goesAlone, fateOf, held, heldTellOf, metaOf, oldestQuietAt, persist, queueTell,
+  DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, expiredByAge, goesAlone, fateOf, held, heldTellOf, metaOf, oldestQuietAt, persist, quietDueAt, queueTell,
   quietWaitWhyOf, recordFate, setFolded, setPushedOutHandler, slotOf, storeLoading, taken, takeTells, waitingNote, mergeOlder,
   clearNow, type DropTell, type Held, type PartMeta, type TellKind,
 } from './held-notices-store.js';
@@ -495,8 +495,9 @@ async function quietWaitWhy(sid: string): Promise<string> {
   const said = quietWaitWhyOf(sid);
   if (said) return said;
   const { COLD_HOLD_MAX_MS } = await import('./cold-hold.js');
-  const oldest = oldestQuietAt(sid) ?? Date.now();
-  return `it rides its target's next message, or goes on its own at ${new Date(oldest + COLD_HOLD_MAX_MS).toISOString()}`;
+  // A batched notice falls due by its own count or time (held-notices-store.ts quietDueAt).
+  const due = quietDueAt(sid, COLD_HOLD_MAX_MS) ?? (oldestQuietAt(sid) ?? Date.now()) + COLD_HOLD_MAX_MS;
+  return `it rides its target's next message, or goes on its own ${Number.isFinite(due) ? `at ${new Date(due).toISOString()}` : 'on the next lap'}`;
 }
 
 /** Test seam: forget every held notice (and the file, when this process opened it). */

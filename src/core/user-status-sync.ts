@@ -1822,6 +1822,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-feed-switch.js')).setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'));
   // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
   (await import('./org/thread-requests-switch.js')).setThreadsRequests(experimentalEnabled(flags, 'threads_requests'));
+  // A leader told his words on its tasks' threads, batched (org/thread-below-notice.ts): read by every reply's tell above.
+  (await import('./org/thread-below-switch.js')).setThreadsBelow(experimentalEnabled(flags, 'threads_below'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.
   const asThreads = experimentalEnabled(flags, 'letters_as_threads');
   const lettersMoved = lettersAsThreadsSeen !== undefined && lettersAsThreadsSeen !== asThreads;

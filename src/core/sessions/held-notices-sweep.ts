@@ -33,8 +33,8 @@
  */
 import { log } from '../../logging/index.js';
 import {
-  DROP_TELL_KEY, TELL_KEEP_MS, closeStore, expiredByAge, goesAlone, held, keptWhole, metaOf, oldestQuietAt, openStore, persist, pruneFates,
-  setQuietWaitWhy, settleTells, storeLoading, storeOpened, taken, waitingNote, type DropTell, type Held, type TellKind,
+  DROP_TELL_KEY, quietDue, quietDueAt, TELL_KEEP_MS, closeStore, expiredByAge, goesAlone, held, keptWhole, metaOf, oldestQuietAt, openStore, persist, pruneFates,
+  setQuietWaitWhy, settleTells, storeLoading, storeOpened, taken, waitingNote, type DropTell, type Held, type QuietDueWhy, type TellKind,
 } from './held-notices-store.js';
 import {
   DROP_WHY, TELL_OUTCOME, dropParts, holdFoldedNotice, moveHeldNotices, pendingHeldNotices, putBack, renderTell, takeDropTells, tellStillWaiting,
@@ -539,10 +539,13 @@ async function quietCarries(rec: SessionRecord, sid: string): Promise<boolean> {
   return !(await getQueue(sid)).some((m) => m.status === 'pending' || m.status === 'processing' || isColdHold(m));
 }
 
-/** The words the delivery carries behind the notes. */
-function deliveryNote(minutes: number): string {
-  return `The notes above asked for no reply and waited ${minutes} minutes for this session's next message. None came, `
-    + 'so Walnut delivers them now, together, in one message. Nothing waits on an answer.';
+/** The words the delivery carries behind the notes: why they go now (a batch's count or time, or the max hold). */
+function deliveryNote(minutes: number, why: QuietDueWhy = 'max-hold'): string {
+  if (why === 'max-hold') {
+    return `The notes above asked for no reply and waited ${minutes} minutes for this session's next message. None came, `
+      + 'so Walnut delivers them now, together, in one message. Nothing waits on an answer.';
+  }
+  return `The notes above asked for no reply. Walnut sends them now, together, because a batch of them ${why === 'batch-count' ? 'reached its number of messages' : 'reached its time'}. Nothing waits on an answer.`;
 }
 
 let quietListening = false;
@@ -588,20 +591,26 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, min
   if (oldestQuietAt(sid) === null) return 'none';
   // Only Walnut's tells (read in the same tick as the take): a row that never goes alone past its quiet turn.
   const tells = onlyTells(sid);
+  // Why they go now, read before the take empties the hold.
+  const { COLD_HOLD_MAX_MS } = await import('./cold-hold.js');
+  const due = quietDue(sid, COLD_HOLD_MAX_MS);
+  const why: QuietDueWhy = due?.why ?? 'max-hold';
   const notes = await pendingHeldNotices(sid);
   if (!notes) return 'none';
-  const body = `${notes.text}\n\n${buildWalnutNote(deliveryNote(minutes))}`;
+  const body = `${notes.text}\n\n${buildWalnutNote(deliveryNote(minutes, why))}`;
   const rowId = quiet ? `${tells ? qt.RIDING_QUIET_ROW_PREFIX : `${qt.KEPT_QUIET_ROW_PREFIX}held-notes-`}${randomUUID()}` : undefined;
   try {
     if (rowId) qt.beginQuietTurn(sid, 'held-notes', HELD_NOTES_SOURCE, Date.now(), rowId);
     const row = await sendMessageToSession(sid, body, {
       source: HELD_NOTES_SOURCE, ...(rec.taskId ? { taskId: rec.taskId } : {}),
       // Notices that ask nothing would ride again: this one goes (sessions/wake-policy.ts rowRides).
-      wakeReason: `quiet notes held for the session's next message waited ${minutes} minutes`,
+      wakeReason: why === 'max-hold' ? `quiet notes held for the session's next message waited ${minutes} minutes` : `a batch of quiet notes fell due (${why === 'batch-count' ? 'its number of messages' : 'its time'})`,
       ...(rowId ? { messageId: rowId, bare: true, hinted: true } : {}),
     });
     // Off the file before the lap goes on: a crash after the row is stored never sends them twice.
     await notes.markTold(row.id);
+    // One line a delivery, so a batch's rule can be read off the log and tuned (threads_below: 15 min, 5 messages).
+    log.session.info(why === 'max-hold' ? 'held quiet notes delivered on their own: the oldest waited the max hold' : 'held quiet notes delivered on their own: a batch fell due', { sessionId: sid, why, parts: due?.parts ?? 0, ...(why === 'max-hold' ? { waitedMin: minutes } : {}), bytes: body.length, quiet: !!rowId });
     return 'sent';
   } catch (err) {
     notes.release();
@@ -701,7 +710,8 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
   for (const sid of [...held.keys()]) {
     const oldest = oldestQuietAt(sid);
     if (oldest === null) { quietRetryAt.delete(sid); failingSince.delete(sid); continue; }
-    if (now - oldest < COLD_HOLD_MAX_MS || (quietRetryAt.get(sid) ?? 0) > now) continue;
+    // A batched notice falls due by its own count or time (quietDueAt); every other note at the max hold.
+    if (now < (quietDueAt(sid, COLD_HOLD_MAX_MS) ?? Infinity) || (quietRetryAt.get(sid) ?? 0) > now) continue;
     due.push({ sid, oldest, tells: onlyTells(sid) });
   }
   due.sort((a, b) => Number(a.tells) - Number(b.tells) || a.oldest - b.oldest);
@@ -712,10 +722,7 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
       const out = await lookAtQuiet(sid, now, minutes, COLD_HOLD_MAX_MS, (t) => { target = t; });
       failingSince.delete(sid);
       if (out.changed) changed = true;
-      if (out.sent) {
-        sent++;
-        log.session.info('held quiet notes delivered on their own: the oldest waited the max hold', { sessionId: sid, waitedMs: now - oldest, quiet: out.quiet });
-      }
+      if (out.sent) sent++;
     } catch (err) {
       // Tried again every QUIET_RETRY_MS, never given up; once it has failed for a max hold its senders hear.
       quietRetryAt.set(sid, now + QUIET_RETRY_MS);

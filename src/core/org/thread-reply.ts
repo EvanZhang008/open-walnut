@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { SessionRecord } from '../types.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
+import { threadsBelowNow } from './thread-below-switch.js';
 import { oneIdNow } from './thread-one-id.js';
 import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
@@ -418,6 +419,9 @@ async function tellAbove(owner: string): Promise<void> {
     if (!ownerTask) return;
     const byId = new Map(all.map((t) => [t.id, t] as const));
     const name = orgDisplayTitle(ownerTask);
+    // threads_below: his words reached the leaders above when they were filed, batched
+    // (threads-store.ts mutateThreads, thread-below-notice.ts): no line of its own here.
+    if (threadsBelowNow()) return;
     for (const id of await viewerIdsOf(owner, all)) {
       const v = byId.get(id);
       if (!v || !keepsThreads(v) || !openTask(v)) continue;
