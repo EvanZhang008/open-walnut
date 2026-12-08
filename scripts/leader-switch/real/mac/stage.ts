@@ -121,8 +121,8 @@ S4  pull and verify (background job or foreground under 10 minutes):
     cd ${R}/stage && for n in ${files.join(' ')}; do ${ssh} ${i.cd} "cat ${stg}/$n" > $n || exit 1; done && shasum -a 256 -c manifest.txt && tar -xzf code.tgz -C ${R}/code && tar -xzf dist.tgz -C ${R}/code && tar -xzf nm.tgz -C ${R}/code && tar -xzf run.tgz -C ${R}/run && cp bun ${R}/bin/bun && chmod 755 ${R}/bin/bun && rm -f code.tgz dist.tgz nm.tgz run.tgz bun
 S4b the ps broker, as its own background job OUTSIDE the sandbox (wait_for file ${psSocketOf(R)}), cwd ${R}/run: the root's ps
     (S5 writes it as ${R}/psbin/ps) asks it, and it runs the real /bin/ps with that argv once it passed its check (mac-ps-broker.ts);
-    no system program is copied. It writes nothing but its socket and ends when the root is gone (C1) or when its job is stopped:
-    cd ${R}/run && exec ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/ps-broker.ts ${R}
+    no system program is copied, and it runs with the root's home and temp folder, never the account's. It writes nothing but its socket and ends when the root is gone (C1) or when its job is stopped:
+    cd ${R}/run && exec /usr/bin/env -i HOME=${R}/machine TMPDIR=${R}/tmp PATH=/usr/bin:/bin:/usr/sbin LC_ALL=C BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/ps-broker.ts ${R}
     The job ended, or no socket: stop here (C1, then report; nothing of the run has started).
 S5  prepare (a staged file; it and its sandboxed children write to a file of the root and read /dev/null, never this job's own log,
     which the sandbox denies): sh ${R}/code/scripts/leader-switch/real/mac/prepare.sh ${R} </dev/null >${R}/run/selftest.out 2>&1 ; rc=$? ; cat ${R}/run/selftest.out ; exit $rc
