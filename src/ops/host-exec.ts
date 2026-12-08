@@ -137,6 +137,7 @@ defineOp({
     host: z.string().min(1).describe('The host the job runs on'),
     job_id: z.string().min(1).describe('The jobId host_exec returned'),
     offset: z.number().int().min(0).optional().describe('Byte offset into the log (default: the tail)'),
+    limit: z.number().int().min(1).optional().describe('With offset: at most about this many bytes of the log after it, in whole lines (a tail read already shows only the end; not with wait_for)'),
     wait_ms: z.number().int().min(0).optional().describe('Wait up to this long for the job to end: 60000 at most without wait_for (a longer one waits 60000), 600000 with it'),
     wait_for: WAIT_FOR.optional().describe('Return as soon as one holds: {output: a JavaScript regular expression tested on each output line, flags, partial, port: a TCP port listening there, file: a path there}'),
   },

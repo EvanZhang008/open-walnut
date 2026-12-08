@@ -324,6 +324,48 @@ describe('reading a stored document never loses text silently, on every surface'
       }
     }
   }
+
+  /**
+   * An agent pages by `offset` and `limit`, as its own file reader does (2026-12-08: a subagent's
+   * loop of skill_read {offset, limit} was refused 16 times in four seconds, so skill_read rang the
+   * bad-arguments alarm). Every paging op takes `limit`: each page is no longer than it, `next`
+   * asks the same, and following them gives back the document exactly.
+   */
+  const LIMIT = 3_000
+  for (const read of READS) {
+    for (const [kind, text] of [DOCS[2], DOCS[3]]) {
+      it(`${read.label} (${read.op}), ${kind}, in pages of limit ${LIMIT}`, async () => {
+        const routes = read.routes(text)
+        const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+          const url = new URL(String(input instanceof Request ? input.url : input))
+          const route = url.pathname.replace(/^\/api(\/v1)?/, '')
+          const body = routes[decodeURIComponent(route)] ?? routes['*']
+          return body === undefined ? new Response('{"error":"not found"}', { status: 404 }) : new Response(JSON.stringify(body), { status: 200 })
+        })
+        try {
+          let joined = ''
+          let args: Record<string, unknown> = { ...read.args, offset: 0, limit: LIMIT }
+          let pages = 0
+          for (; pages < 200; pages++) {
+            const r = await executeOp(read.op, args, { origin: LOCAL_ORIGIN, callerSid: 's-1', forAgent: 'mcp' })
+            expect(r.ok, r.ok ? '' : r.message).toBe(true)
+            const answer = r.result as Record<string, unknown>
+            const shown = pageText(read.text(answer))
+            expect(JSON.stringify(shown).length - 2).toBeLessThanOrEqual(LIMIT)
+            joined += shown
+            const next = String((answer.page as { next?: string } | undefined)?.next ?? '')
+            const call = /^(\w+) (\{.*\})$/.exec(next)
+            if (!call) break
+            const more = JSON.parse(call[2]) as Record<string, unknown>
+            expect(more.limit).toBe(LIMIT)
+            args = { ...read.args, ...more }
+          }
+          expect(joined).toBe(text)
+          expect(pages).toBeGreaterThan(Math.floor(JSON.stringify(text).length / LIMIT) - 1)
+        } finally { fetcher.mockRestore() }
+      })
+    }
+  }
 })
 
 describe('cutToFit', () => {

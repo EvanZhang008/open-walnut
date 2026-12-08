@@ -4,7 +4,7 @@
  *
  *   POST   /api/v1/hosts/:host/exec                  { command | argv, cwd?, timeout_ms?, background?, allow_prompts?, strict?, resumable?, keep?, job_id?, wait_for?, wait_ms? } → the run
  *   GET    /api/v1/hosts/:host/exec                  → { jobs } this task's runs there, running and recent
- *   GET    /api/v1/hosts/:host/exec/:jobId?offset=&wait_ms=&wait_for= → the job's output
+ *   GET    /api/v1/hosts/:host/exec/:jobId?offset=&limit=&wait_ms=&wait_for= → the job's output
  *
  * `wait_for` ({ output?, port?, file? }; JSON in the query of a read) answers as soon as the job's
  * output has a line matching `output` (a regular expression), `port` on that host accepts a
@@ -162,7 +162,7 @@ hostExecV1Router.get('/hosts/:host/exec', (req: Request, res: Response, next: Ne
 hostExecV1Router.get('/hosts/:host/exec/:jobId', (req: Request, res: Response, next: NextFunction) => {
   if (leaderOnly(res)) return
   void answer(req, res, next, async () => (await import('../../core/hosts/host-exec-jobs.js')).readHostJob({
-    host: param(req.params.host), job_id: param(req.params.jobId), offset: num(req.query.offset), wait_ms: num(req.query.wait_ms),
+    host: param(req.params.host), job_id: param(req.params.jobId), offset: num(req.query.offset), limit: num(req.query.limit), wait_ms: num(req.query.wait_ms),
     ...(req.query.wait_for !== undefined ? { wait_for: json(req.query.wait_for) } : {}),
     // An agent's op call reads a cut answer: a read from an offset asks its host for no more than it shows.
     ...answerMaxOf(req),

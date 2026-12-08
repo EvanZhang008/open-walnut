@@ -107,7 +107,7 @@ async function finalIfUnknown<T>(caller: { taskId: string }, host: string, jobId
  * `wait_for`, also until its output matches, a port listens or a file exists (host-exec-wait.ts),
  * by default as long as a read may hold.
  */
-export async function readHostJob(params: { host: string; job_id: string; offset?: number; wait_ms?: number; wait_for?: unknown; answer_max?: number }, callerSid: string | undefined): Promise<Record<string, unknown>> {
+export async function readHostJob(params: { host: string; job_id: string; offset?: number; limit?: number; wait_ms?: number; wait_for?: unknown; answer_max?: number }, callerSid: string | undefined): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   const waits = await import('./host-exec-wait.js')
   const waitFor = waits.checkWaitFor(params.wait_for, 'Nothing was read.')
@@ -133,7 +133,7 @@ const UNKNOWN_HOLD_MAX_MS = 15_000
  * id that never started goes at the pace of its own wait, not as fast as the 404s come back
  * (2026-11-22: one task's script read an id 201 times in 105 s while its start was in flight).
  */
-async function readOnceKnown(params: { job_id: string; offset?: number; wait_ms?: number; answer_max?: number }, caller: Caller, callerSid: string | undefined, host: string,
+async function readOnceKnown(params: { job_id: string; offset?: number; limit?: number; wait_ms?: number; answer_max?: number }, caller: Caller, callerSid: string | undefined, host: string,
   waitFor: import('./host-exec-wait.js').WaitFor | null, t0: number): Promise<Record<string, unknown>> {
   const asked = typeof params.wait_ms === 'number' && params.wait_ms >= 0 ? params.wait_ms : waitFor ? HOST_WAIT_MAX_MS : 0
   // The unknown id is held at most UNKNOWN_HOLD_MAX_MS; once found, the read waits what is left of its own.
@@ -152,7 +152,7 @@ async function readOnceKnown(params: { job_id: string; offset?: number; wait_ms?
   }
 }
 
-async function readOn(params: { job_id: string; offset?: number; wait_ms?: number; answer_max?: number }, caller: Caller, callerSid: string | undefined, host: string,
+async function readOn(params: { job_id: string; offset?: number; limit?: number; wait_ms?: number; answer_max?: number }, caller: Caller, callerSid: string | undefined, host: string,
   waitFor: import('./host-exec-wait.js').WaitFor | null, t0: number): Promise<Record<string, unknown>> {
   const waits = await import('./host-exec-wait.js')
   const conn = await dial(host, budgetLeft(caller, t0) - 2_000)
@@ -181,7 +181,7 @@ async function readOn(params: { job_id: string; offset?: number; wait_ms?: numbe
   }
   const reply = await readJob(conn, host, caller.taskId, {
     jobId: params.job_id, taskId: caller.taskId, ...(fromOffset ? { offset: params.offset } : {}), ...(wait ? { wait } : {}),
-    ...(fromOffset ? shownReadBytes(params.answer_max) : {}),
+    ...(fromOffset ? shownReadBytes(params.answer_max, params.limit) : {}),
   }, wait + Math.min(REPLY_MARGIN_MS, Math.max(2_000, budgetLeft(caller, t0) - wait)))
   seen(reply)
   if (!reply.ok) throw daemonError(reply, 'the host could not read the job')
@@ -206,8 +206,13 @@ async function readOn(params: { job_id: string; offset?: number; wait_ms?: numbe
  */
 export const SHOWN_AFTER_BYTES = 4 * 6_000 + 8 * 1024 // 4 x SHOWN_OUTPUT_CHARS (ops/host-exec-shown.ts; a test holds them together)
 
-export function shownReadBytes(answerMax: number | undefined): { afterBytes?: number } {
-  return typeof answerMax === 'number' && answerMax > 0 ? { afterBytes: SHOWN_AFTER_BYTES } : {}
+export function shownReadBytes(answerMax: number | undefined, limit?: number): { afterBytes?: number } {
+  // `limit` (the caller's own, in bytes) only ever shortens it: agents page by offset and limit. A tail
+  // read never takes it as the host's window (`maxBytes`): a tail that short starts inside a line.
+  const asked = typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : undefined
+  const cap = typeof answerMax === 'number' && answerMax > 0 ? SHOWN_AFTER_BYTES : undefined
+  const after = asked !== undefined && cap !== undefined ? Math.min(asked, cap) : asked ?? cap
+  return after !== undefined ? { afterBytes: after } : {}
 }
 
 /**

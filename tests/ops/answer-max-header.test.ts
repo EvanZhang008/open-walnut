@@ -59,6 +59,6 @@ describe('the answer cap header', () => {
     const route = fs.readFileSync(path.join(__dirname, '../../src/web/routes/host-exec-v1.ts'), 'utf8')
     expect(route).toContain('...answerMaxOf(req),')
     const jobs = fs.readFileSync(path.join(__dirname, '../../src/core/hosts/host-exec-jobs.ts'), 'utf8')
-    expect(jobs).toContain('...(fromOffset ? shownReadBytes(params.answer_max) : {})')
+    expect(jobs).toContain('...(fromOffset ? shownReadBytes(params.answer_max, params.limit) : {})')
   })
 })

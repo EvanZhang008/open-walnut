@@ -41,10 +41,17 @@ export function tailText(text: string, max: number, lines = Number.MAX_SAFE_INTE
 export const DOC_PART_INPUT = {
   offset: z.number().int().min(0).optional().describe('Characters into the text to start from (a page\'s `next` gives it)'),
   section: z.string().min(1).max(200).optional().describe('Only the part under this Markdown heading (its title, or a part of it)'),
+  // Every agent's own file reader pages by offset and limit, so an agent reading on guesses `limit`
+  // (2026-12-08: a subagent looped skill_read over offset/limit 16 times and each was refused).
+  limit: z.number().int().min(1).optional().describe('At most about this many characters on the page (200 at least, never more than your answer holds; `next` keeps it)'),
 }
 
+/** The page length a call asked for (`limit`), when it asked for one. */
+const limitOf = (args: Record<string, unknown>): number | undefined =>
+  typeof args.limit === 'number' && Number.isFinite(args.limit) && args.limit >= 1 ? Math.floor(args.limit) : undefined
+
 /** The call asked for a part of the document. */
-export const askedPart = (args: Record<string, unknown>): boolean => typeof args.offset === 'number' || typeof args.section === 'string'
+export const askedPart = (args: Record<string, unknown>): boolean => typeof args.offset === 'number' || typeof args.section === 'string' || limitOf(args) !== undefined
 
 /**
  * A result already paged goes as it is: a part was asked for, so the handler paged it, for an
@@ -261,7 +268,9 @@ export function pagedResult(
   if (text === undefined) return result
   const asked = typeof args.offset === 'number' || typeof args.section === 'string'
   const fit = opts.fit
-  if (!asked && (fit ? text.length <= fit.max && jsonLength(text, fit.surface) <= fit.max && printedSize(result, fit.surface) <= fit.max : jsonLength(text) <= DOC_PAGE_CHARS)) return result
+  const limit = limitOf(args)
+  const fitsLimit = limit === undefined || jsonLength(text, fit?.surface) <= limit
+  if (!asked && fitsLimit && (fit ? text.length <= fit.max && jsonLength(text, fit.surface) <= fit.max && printedSize(result, fit.surface) <= fit.max : jsonLength(text) <= DOC_PAGE_CHARS)) return result
   const heads = headingsOf(text)
   const build = (max: number) => pageAnswer(result as Record<string, unknown>, keys, text, heads, args, again, max, fit?.surface, opts.changeWith)
   if (!fit) return build(DOC_PAGE_CHARS).answer
@@ -285,10 +294,12 @@ function pageAnswer(
   again: (more: Record<string, unknown>) => string, max: number, surface: AnswerSurface | undefined, changeWith: string | undefined,
 ): { answer: unknown; used: number } {
   const asked = typeof args.offset === 'number' || typeof args.section === 'string'
-  const page = pageOf(text, { offset: typeof args.offset === 'number' ? args.offset : undefined, section: typeof args.section === 'string' ? args.section : undefined, max, surface, heads })
+  // A page asked to be shorter (`limit`) is, and the call that reads on asks the same.
+  const limit = limitOf(args)
+  const page = pageOf(text, { offset: typeof args.offset === 'number' ? args.offset : undefined, section: typeof args.section === 'string' ? args.section : undefined, max: limit === undefined ? max : Math.min(max, limit), surface, heads })
   if ('error' in page) return { answer: withAt({ page: { error: page.error, sections: page.sections }, ...withoutPage(partOnly(result, keys).out) }, keys, ''), used: 0 }
   const section = page.section ? { section: page.section } : {}
-  const next = page.next_offset !== undefined ? again({ ...section, offset: page.next_offset }) : undefined
+  const next = page.next_offset !== undefined ? again({ ...section, offset: page.next_offset, ...(limit === undefined ? {} : { limit }) }) : undefined
   const whole = page.offset === 0 && page.end === page.total
   const shown = `characters ${page.offset} to ${page.end} of ${page.total}${page.section ? `, in section ${page.section}` : ''}`
   const change = changeWith ? ` To change it use ${changeWith}; never write this part back whole.` : ''
@@ -313,7 +324,7 @@ function pageAnswer(
       shown: `${shown[0].toUpperCase()}${shown.slice(1)}.`,
       ...(next ? { next } : { next: page.section ? 'This is the end of that section.' : 'This is the end of it.' }),
       ...(part.had ? { hash: 'Left out of a part: a whole write (expectedHash) needs the hash of a whole read ("_full": true).' } : {}),
-      ...(page.sections && !asked ? { sections: page.sections, by_section: again({ section: '<a heading above>' }) } : {}),
+      ...(page.sections && !asked ? { sections: page.sections, by_section: again({ section: '<a heading above>', ...(limit === undefined ? {} : { limit }) }) } : {}),
     },
     ...rest,
   }, keys, `${page.text}${mark}`)

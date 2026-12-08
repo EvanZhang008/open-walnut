@@ -14,7 +14,7 @@
 
 import { z } from 'zod'
 import { defineOp } from './registry.js'
-import { DOC_ANSWER_MAX_CHARS, clipText, pagedResult } from './doc-page.js'
+import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, clipText, pagedResult } from './doc-page.js'
 import { MCP_ANSWER_OUTSIDE } from './outside-answer.js'
 import { isFramedOutside } from '../core/outside-content.js'
 
@@ -125,8 +125,9 @@ defineOp({
     + 'A long `text` answer comes in pages: `page.next` is the call that reads on (`offset`).',
   input: {
     server: SERVER, tool: TOOL, arguments: ARGUMENTS, timeout_ms: TIMEOUT,
-    // Walnut's own paging of a long text answer, never passed to the tool (the route reads only tool, arguments, timeout_ms).
-    offset: z.number().int().min(0).optional().describe('A long text answer from this many characters on (its page.next names it)'),
+    // Walnut's own paging of a long text answer (doc-page.ts), never passed to the tool (the route reads only tool, arguments, timeout_ms).
+    ...DOC_PART_INPUT,
+    // An empty section was always taken here (as none): kept, so no call that worked is refused.
     section: z.string().max(200).optional().describe('A long Markdown text answer: only the part under this heading'),
   },
   bind: { method: 'POST', path: '/api/mcp/servers/:server/read' },
