@@ -95,6 +95,14 @@ export interface HostLoad {
   diskFreeBytes: number | null
   diskTotalBytes: number | null
   /**
+   * Free and total inodes of that disk (df -Pi; null where the filesystem has no count or the host
+   * is not Linux; absent from a daemon older than this field). A disk can refuse every new file
+   * with bytes to spare: 2026-12-07 a dev host held 275 GB free and 0 inodes, and every test, land
+   * and host command on it failed with ENOSPC for minutes.
+   */
+  inodesFree?: number | null
+  inodesTotal?: number | null
+  /**
    * Runnable threads of our own processes and of every other, averaged over the samples (macOS;
    * null elsewhere or unreadable; absent from a daemon older than this field). Gates judge the
    * load line by our share of the load (hosts/own-load.ts).
@@ -238,6 +246,20 @@ export function createHostFacts(deps: HostFactsDeps) {
     return isFinite(kb) && cols.length >= 4 ? { free: kb * 1024, total: isFinite(totalKb) ? totalKb * 1024 : 0 } : null
   }
 
+  /** Inodes of the disk holding dir, from `df -Pi` (Linux: Filesystem Inodes IUsed IFree IUse% Mounted on). */
+  async function inodesOf(dir: string): Promise<{ free: number; total: number } | null> {
+    if (deps.platform !== 'linux') return null
+    var r = await exec('df', ['-Pi', dir], PROBE_MS)
+    if (!r || r.code !== 0) return null
+    var lines = r.stdout.trim().split('\n')
+    if (lines.length < 2 || lines[0].indexOf('Inodes') < 0) return null
+    var cols = lines[lines.length - 1].trim().split(/\s+/)
+    // Counted from the end: a filesystem name with a space shifts the columns from the front.
+    var total = Number(cols[cols.length - 5]), free = Number(cols[cols.length - 3])
+    // A filesystem with no inode count reports 0 or a dash: nothing to judge.
+    return cols.length >= 6 && isFinite(total) && isFinite(free) && total > 0 && free >= 0 ? { free: free, total: total } : null
+  }
+
   async function diskFree(): Promise<number | null> {
     var d = await diskOf(deps.home)
     return d ? d.free : null
@@ -354,13 +376,15 @@ export function createHostFacts(deps: HostFactsDeps) {
       within(cpuBusy(), PROBE_MS, null),
       within(memAvailable(), PROBE_MS, null),
       within(diskOf(dir), PROBE_MS, null),
+      within(inodesOf(dir), PROBE_MS, null),
       // About 1.3 s at load 100; bounded under the 4 s a placement waits for the whole answer.
       within(ownThreads(), OWN_MS + 100, null),
     ])
     return {
       cpus: cpus, load: avg, cpuBusy: got[0], memTotalBytes: deps.os.totalmem(), memAvailBytes: got[1],
       diskPath: dir, diskFreeBytes: got[2] ? got[2].free : null, diskTotalBytes: got[2] ? got[2].total || null : null,
-      ownThreads: got[3],
+      inodesFree: got[3] ? got[3].free : null, inodesTotal: got[3] ? got[3].total : null,
+      ownThreads: got[4],
       at: new Date(now()).toISOString(),
     }
   }

@@ -67,12 +67,40 @@ export function placeMinDiskBytes(config?: { placement_min_disk_gb?: number }, e
   return DEFAULT_PLACE_MIN_DISK_GB * 1024 ** 3;
 }
 
+/**
+ * Free inodes under which a host takes no new work, unless env WALNUT_PLACE_MIN_FREE_INODES says
+ * otherwise (0 turns it off). A disk can take no new file with bytes to spare: 2026-12-07 the big
+ * dev host ran out of all 524 million inodes with 275 GB free, from the build output of review
+ * workspaces (one holds 1 to 2 million), and every test, land and command there failed with
+ * ENOSPC for minutes. The free count had fallen from 98 million to 15 million over three weeks
+ * and nothing looked at it. 10 million is five such builds; a small disk is judged by
+ * INODE_FLOOR_SHARE of its own total instead (see inodeFloors).
+ */
+export const DEFAULT_PLACE_MIN_FREE_INODES = 10_000_000;
+/** A disk's own total sets the floor when it is smaller: this share of it is free at least. */
+export const INODE_FLOOR_SHARE = 0.05;
+/** No room even for an automatic start: this many free inodes (or 1/10 of the share above of a small disk). */
+export const INODE_FULL_FREE = 1_000_000;
+
+export function placeMinFreeInodes(env: NodeJS.ProcessEnv = process.env): number {
+  const n = env.WALNUT_PLACE_MIN_FREE_INODES === undefined || env.WALNUT_PLACE_MIN_FREE_INODES === '' ? NaN : Number(env.WALNUT_PLACE_MIN_FREE_INODES);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_PLACE_MIN_FREE_INODES;
+}
+
+/** The two free-inode lines for a disk of `total` inodes: new work stops under `busy`, any start under `full`. */
+export function inodeFloors(total: number, busyLine = DEFAULT_PLACE_MIN_FREE_INODES): { busy: number; full: number } {
+  if (busyLine <= 0) return { busy: 0, full: 0 };
+  const busy = Math.min(busyLine, Math.floor(total * INODE_FLOOR_SHARE));
+  return { busy, full: Math.min(INODE_FULL_FREE, Math.floor(busy / 10)) };
+}
+
 export function placementCaps(env: NodeJS.ProcessEnv = process.env, config?: { placement_min_disk_gb?: number }) {
   return {
     loadPerCpu: num(env.WALNUT_PLACE_MAX_LOAD_PER_CPU, 3),
     cpuBusy: Math.min(1, num(env.WALNUT_PLACE_MAX_CPU_BUSY, 0.95)),
     memAvailShare: Math.min(1, num(env.WALNUT_PLACE_MIN_MEM_SHARE, 0.05)),
     diskFreeBytes: placeMinDiskBytes(config, env),
+    inodesFree: placeMinFreeInodes(env),
   };
 }
 
@@ -93,6 +121,8 @@ export interface HostLoadView {
   freeCpus?: number | null;
   memAvailShare?: number | null;
   diskFreeBytes?: number | null;
+  /** Free inodes of that disk (Linux hosts; absent elsewhere and from an older daemon). */
+  inodesFree?: number | null;
   /** Sessions in a turn on it, plus the starts admitted there that are not running yet. */
   running: number;
   /** Its slots (hostSlots). */
@@ -284,6 +314,7 @@ export function judgeHost(
     cpus, load1, loadPerCpu: perCpu, ...(own.rawPerCpu != null ? { ownLoadPerCpu: judged } : {}),
     ...(load.ownThreads !== undefined ? { ownThreads: load.ownThreads } : {}), cpuBusy: load.cpuBusy,
     freeCpus: load.cpuBusy != null ? Math.round(cpus * (1 - load.cpuBusy) * 10) / 10 : null, memAvailShare: memShare, diskFreeBytes: load.diskFreeBytes, at: load.at,
+    ...(typeof load.inodesFree === 'number' ? { inodesFree: load.inodesFree } : {}),
     ...(load.memTotalBytes > 0 ? { memTotalBytes: load.memTotalBytes } : {}),
   });
   if (judged >= caps.loadPerCpu) {
@@ -295,6 +326,15 @@ export function judgeHost(
   if (memShare != null && memShare <= caps.memAvailShare) view.reasons.push(`${Math.round(memShare * 100)}% memory available`);
   if (load.diskFreeBytes != null && load.diskFreeBytes < caps.diskFreeBytes) {
     view.reasons.push(`${(load.diskFreeBytes / 1024 ** 3).toFixed(1)} GB disk free (floor ${Number((caps.diskFreeBytes / 1024 ** 3).toFixed(1))} GB)`);
+  }
+  // Inodes the same way as bytes (see DEFAULT_PLACE_MIN_FREE_INODES): the disk that takes no new
+  // file turns work away before it takes none at all.
+  if (typeof load.inodesFree === 'number' && typeof load.inodesTotal === 'number' && load.inodesTotal > 0) {
+    const lines = inodeFloors(load.inodesTotal, caps.inodesFree ?? DEFAULT_PLACE_MIN_FREE_INODES);
+    if (lines.busy > 0 && load.inodesFree < lines.busy) {
+      view.reasons.push(`${load.inodesFree.toLocaleString('en-US')} inodes free (floor ${lines.busy.toLocaleString('en-US')})`);
+    }
+    if (lines.full > 0 && load.inodesFree < lines.full) view.fullReasons.push('disk nearly out of inodes');
   }
   if (running >= runningLimit) view.reasons.push(`${running} sessions in a turn (limit ${runningLimit})`);
   if (liveReason) view.reasons.push(liveReason);

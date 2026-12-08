@@ -363,3 +363,33 @@ describe('host.load: our own share of the runnable threads', () => {
     expect(mac.ownThreads).toBeNull()
   })
 })
+
+describe('host.load inodes', () => {
+  const dfInodes = (out: string, code = 0) => ((file: string, args: string[], _o: unknown, cb: (e: Error | null, out: string, err: string) => void) => {
+    const reply = (o: string, c = 0) => setImmediate(() => cb(c ? Object.assign(new Error('exit'), { code: c }) : null, o, ''))
+    if (file === 'df' && args[0] === '-Pi') return reply(out, code)
+    if (file === 'df') return reply('Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/nvme0n1p1 100 40 2048 2% /\n')
+    return reply('', 1)
+  }) as unknown as HostFactsDeps['execFile']
+  const loadOn = (platform: string, out: string, code = 0) => createHostFacts({
+    fs, os, execFile: dfInodes(out, code), http: {} as never, https: {} as never,
+    env: {}, home: tmp, platform, arch: 'x64', timeouts: { probeMs: 1000 },
+  }).load()
+  // 2026-12-07: a dev host with 275 GB free and 282 of 524,288,000 inodes free refused every new file.
+  const FULL = 'Filesystem Inodes IUsed IFree IUse% Mounted on\n/dev/nvme0n1p1 524288000 524287718 282 100% /\n'
+
+  it('a Linux host reports its free and total inodes beside its bytes', async () => {
+    const r = await loadOn('linux', FULL)
+    expect(r.inodesFree).toBe(282)
+    expect(r.inodesTotal).toBe(524288000)
+    expect(r.diskFreeBytes).toBe(2048 * 1024)
+  })
+  it('no count (a filesystem that reports 0 inodes, an error, macOS) is null, never zero free', async () => {
+    const none = await loadOn('linux', 'Filesystem Inodes IUsed IFree IUse% Mounted on\nnfs:/vol 0 0 0 - /mnt\n')
+    expect([none.inodesFree, none.inodesTotal]).toEqual([null, null])
+    const bad = await loadOn('linux', '', 1)
+    expect(bad.inodesFree).toBeNull()
+    const mac = await loadOn('darwin', FULL)
+    expect(mac.inodesFree).toBeNull()
+  })
+})

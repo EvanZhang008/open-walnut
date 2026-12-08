@@ -18,7 +18,7 @@ vi.mock('../../../src/core/config-manager.js', async (orig) => {
 
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { choosePlacement } from '../../../src/core/hosts/placement.js';
-import { DEFAULT_PLACE_MIN_DISK_GB, MAX_HOST_SLOTS, __setHostLoadProberForTesting, hostLoads, hostSlots, judgeHost, localLoadPerCpu, placeMinDiskBytes, placementCaps, placementWeight, CLOUD_BOX_MOVE_NOTE } from '../../../src/core/hosts/host-loads.js';
+import { DEFAULT_PLACE_MIN_DISK_GB, DEFAULT_PLACE_MIN_FREE_INODES, MAX_HOST_SLOTS, inodeFloors, placeMinFreeInodes, __setHostLoadProberForTesting, hostLoads, hostSlots, judgeHost, localLoadPerCpu, placeMinDiskBytes, placementCaps, placementWeight, CLOUD_BOX_MOVE_NOTE } from '../../../src/core/hosts/host-loads.js';
 import { macOnlyReason, needsMacTools } from '../../../src/core/hosts/mac-tools-place.js';
 import os from 'node:os';
 import { HostsFullError, __resetHostAdmissionForTesting, __setWaitStepForTesting, admitHostStart, holdSlotFor, isAutomaticStart, slotHoldersOn } from '../../../src/core/sessions/host-admission.js';
@@ -102,6 +102,37 @@ describe('judgeHost', () => {
     // The Mac at 13 GB free while its tasks build: room, no disk reason.
     expect(judgeHost('__local__', 'this Mac', load({ diskFreeBytes: 13 * GB }), 0, 7, placementCaps({})).reasons).toEqual([]);
     expect(judgeHost('__local__', 'this Mac', load({ diskFreeBytes: 2.9 * GB }), 0, 7, placementCaps({})).reasons).toEqual(['2.9 GB disk free (floor 3 GB)']);
+  });
+  it('a disk with bytes to spare but nearly no inodes takes no new work (2026-12-07: 275 GB free, 0 inodes, every file write failed)', () => {
+    const total = 524_288_000;
+    const caps2 = placementCaps({});
+    // Plenty of bytes and 15 million free of 524 million: the three-week slide, still room.
+    expect(judgeHost('devbox', 'Dev box', load({ inodesFree: 15_000_000, inodesTotal: total }), 0, 7, caps2).reasons).toEqual([]);
+    // Under 10 million: busy, in plain words, and the hint says how many.
+    const low = judgeHost('devbox', 'Dev box', load({ inodesFree: 9_000_000, inodesTotal: total }), 0, 7, caps2);
+    expect(low.busy).toBe(true);
+    expect(low.reasons).toEqual(['9,000,000 inodes free (floor 10,000,000)']);
+    expect(low.full).toBe(false);
+    expect(low.inodesFree).toBe(9_000_000);
+    // Under a million: not even an automatic start.
+    const out = judgeHost('devbox', 'Dev box', load({ inodesFree: 282, inodesTotal: total, diskFreeBytes: 275 * GB }), 0, 7, caps2);
+    expect(out.full).toBe(true);
+    expect(out.fullReasons).toEqual(['disk nearly out of inodes']);
+  });
+  it('inodes: a host that reports none, a small disk and the off switch are judged fairly', () => {
+    const caps2 = placementCaps({});
+    // An older daemon, macOS, a filesystem with no count: no inode fields, no reason.
+    expect(judgeHost('h', 'H', load({}), 0, 7, caps2).reasons).toEqual([]);
+    expect(judgeHost('h', 'H', load({ inodesFree: null, inodesTotal: null }), 0, 7, caps2).reasons).toEqual([]);
+    // A 4 million inode disk is judged by 5% of itself, never by the absolute 10 million.
+    expect(inodeFloors(4_000_000)).toEqual({ busy: 200_000, full: 20_000 });
+    expect(judgeHost('h', 'H', load({ inodesFree: 3_000_000, inodesTotal: 4_000_000 }), 0, 7, caps2).reasons).toEqual([]);
+    expect(judgeHost('h', 'H', load({ inodesFree: 100_000, inodesTotal: 4_000_000 }), 0, 7, caps2).busy).toBe(true);
+    // WALNUT_PLACE_MIN_FREE_INODES: a number sets the line, 0 turns it off, junk keeps the default.
+    expect(placeMinFreeInodes({})).toBe(DEFAULT_PLACE_MIN_FREE_INODES);
+    expect(placeMinFreeInodes({ WALNUT_PLACE_MIN_FREE_INODES: 'x' })).toBe(DEFAULT_PLACE_MIN_FREE_INODES);
+    const off = placementCaps({ WALNUT_PLACE_MIN_FREE_INODES: '0' });
+    expect(judgeHost('h', 'H', load({ inodesFree: 5, inodesTotal: 524_288_000 }), 0, 7, off).reasons).toEqual([]);
   });
   it('the floor is a setting: config placement_min_disk_gb, an env override first, 0 turns it off', () => {
     expect(placeMinDiskBytes({ placement_min_disk_gb: 8 }, {})).toBe(8 * GB);
