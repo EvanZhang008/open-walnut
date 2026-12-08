@@ -23,9 +23,9 @@ export interface WitnessReading {
   leading?: boolean
 }
 
-/** The server a command may ask: its port, and a request to it. */
+/** The server a command may ask: its port, and a request to it (`timeoutMs`: longer than the caller's default, for a long read). */
 export interface ReadingServer {
-  api(method: string, urlPath: string): Promise<{ status: number; json: unknown }>
+  api(method: string, urlPath: string, timeoutMs?: number): Promise<{ status: number; json: unknown }>
 }
 
 /** Remote witnesses are listed and no leader server of this Walnut is running to read them. */
@@ -39,20 +39,25 @@ export class NoLeaderServerToRead extends Error {
 /**
  * A reader over `settings.witnesses`. `servers`: the running servers to ask, in order, when any witness is
  * remote (the first that answers wins). `own`: the read with no server and no link (null: no majority
- * that way); neither usable throws NoLeaderServerToRead.
+ * that way); neither usable throws NoLeaderServerToRead. A read's `waitMs` (default one ask, READ_WAIT_MS) is the
+ * server's or this process's read wait: one longer than READ_WAIT_MS asks a witness that has not answered again on
+ * its next way (permit-ops.ts readStanding). `own` keeps its own waits.
  */
-export function makeWitnessReader(id: string, settings: LeaderSwitchSettings, servers: () => ReadingServer[], own?: () => Promise<WitnessReading | null>): () => Promise<WitnessReading> {
+export function makeWitnessReader(id: string, settings: LeaderSwitchSettings, servers: () => ReadingServer[], own?: () => Promise<WitnessReading | null>): (waitMs?: number) => Promise<WitnessReading> {
   const remote = settings.witnesses.filter(isRemoteWitness)
   if (!remote.length) {
     const h = openPermitClient(id, settings.witnesses, settings.params)
-    return async () => {
-      const r = await readStanding(h)
+    return async (waitMs) => {
+      const r = await readStanding(h, waitMs)
       return { standing: r.standing, answered: r.answered }
     }
   }
-  return async () => {
+  return async (waitMs) => {
+    const route = waitMs === undefined ? '/api/leader/witnesses' : `/api/leader/witnesses?waitMs=${Math.round(waitMs)}`
+    // A long read may also wait its turn behind a renewal in the server's permission queue: the request outlasts both.
+    const timeoutMs = waitMs === undefined ? undefined : waitMs + 10_000
     for (const server of servers()) {
-      const r = await server.api('GET', '/api/leader/witnesses').catch(() => null)
+      const r = await server.api('GET', route, timeoutMs).catch(() => null)
       const j = r?.json as { ok?: boolean; standing?: PermitRecord | null; agreed?: boolean; answered?: number; behind?: unknown; leading?: unknown } | null | undefined
       if (r?.status === 200 && j?.ok && typeof j.answered === 'number') {
         const behind = Array.isArray(j.behind) ? j.behind.filter((w): w is string => typeof w === 'string') : undefined

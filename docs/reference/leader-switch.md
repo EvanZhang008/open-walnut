@@ -2722,9 +2722,9 @@ next after one that did not: here, direct, here, link, here, relay while none an
 read nothing and a door that stops answering never cuts a process from its own machine's witness (kept on
 the door that answered first while way a still said no witness here before the setup, a leader missed its own renewals and
 handover there while its door was cut: the remote rehearsal's witness-down, 2026-11-30). One ask takes one way (a witness kept here: way a, and one other when way a says no): a read that waits longer than a renew's (init's setup read, 10 s;
-a candidate's probe, 5 s) asks again every 1.5 s the witnesses that have neither answered nor been found absent, each time on
+a candidate's probe, 5 s; the switch preflight's read through the old leader's server, 4.5 s, `GET /api/leader/witnesses?waitMs=`) asks again every 1.5 s the witnesses that have neither answered nor been found absent, each time on
 their next way (`permit-ops.ts` `readStanding`), so a witness whose turn sits on a way that cannot answer yet (a link that opens
-only once this server leads, a relay with nothing parked) is still heard within that read:
+only once this server leads, a relay with nothing parked, a door that just went down while the link is up) is still heard within that read:
 
 | way | config | how | who uses it |
 |---|---|---|---|

@@ -16,6 +16,7 @@ import { olderVersion } from './self-check.js'
 import { LocalSide, type SwitchSide } from './side.js'
 import { isRemoteWitness, machineByHome, machineById, readHomeSwitchConfig, type LeaderSwitchSettings } from './settings.js'
 import { majorityAnswered, makeWitnessReader, type WitnessReading } from './witness-reader.js'
+import { READ_WAIT_MS } from './permit-ops.js'
 import { alive, processStartMark, sameProcess } from '../../trial-start/process.js'
 import {
   SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, gatedKnob, gatedVersion, killPoint, lateCancelWords, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
@@ -42,7 +43,7 @@ export interface SourceJobOptions {
   /** This machine (default LocalSide of the home's machine). */
   side?: SwitchSide
   /** Tests: the witnesses, the notes, the service role, where it dies (a test kill point), how long the new leader may take to say it saw the handover. */
-  readWitnesses?: () => Promise<WitnessReading>
+  readWitnesses?: (waitMs?: number) => Promise<WitnessReading>
   notes?: NotesAccess | null
   setServiceRole?: SetServiceRole
   diesAt?: (name: string) => void
@@ -208,7 +209,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
   const note = (step: string, why?: string) => notes ? writeSwitchNote(notes, { switchId: s.id, machine: s.from, step, ...(why ? { why } : {}) }).catch(() => 0) : Promise.resolve(0)
   const theirs = async () => notes ? (await readSwitchNotes(notes, s.id).catch(() => new Map())).get(s.to) ?? null : null
   // The witnesses: through this machine's server while it runs (its links), else by this machine's own ways a and b.
-  const read = o.readWitnesses ?? makeWitnessReader(`${s.from}-source-job`, settings, () => (side.runningServer() ? [{ api: (m: string, p: string) => side.api(m, p) }] : []), async () => {
+  const read = o.readWitnesses ?? makeWitnessReader(`${s.from}-source-job`, settings, () => (side.runningServer() ? [{ api: (m: string, p: string, t?: number) => side.api(m, p, undefined, t) }] : []), async () => {
     const r = await side.reachWitnesses(home).catch(() => null)
     return r?.majority ? { standing: r.standing, answered: r.answered } : null
   })
@@ -577,7 +578,17 @@ export async function waitForWitnessesBehind(first: WitnessReading, read: () => 
   return { outcome, first: first0, witnesses: behind, waitedMs }
 }
 
-async function preflight(st: SwitchState, settings: LeaderSwitchSettings, src: SwitchSide, read: () => Promise<WitnessReading>, out: (line: string) => void = () => {}): Promise<void> {
+/**
+ * The preflight's read of the witnesses through the old leader's server: three asks (at 0, READ_WAIT_MS and twice that), each
+ * on a witness's next way when the last did not answer. A witness whose current way stopped answering at once (its door
+ * down, its link up) is read over the other within this one read: the old leader still reaches it, and a one-ask read would
+ * refuse the switch for a reach the old leader has (the no-link e2e's red control, where only A's link reaches w-c).
+ * The job's later reads stay one ask: by then this read moved such a witness's turn to the way that answers, and a
+ * witness down for the whole switch would make each of them three times as long.
+ */
+export const PREFLIGHT_READ_WAIT_MS = 3 * READ_WAIT_MS
+
+async function preflight(st: SwitchState, settings: LeaderSwitchSettings, src: SwitchSide, read: (waitMs?: number) => Promise<WitnessReading>, out: (line: string) => void = () => {}): Promise<void> {
   const problems: string[] = []
   const running = src.runningServer()
   st.sourceWasRunning = !!running
@@ -592,7 +603,7 @@ async function preflight(st: SwitchState, settings: LeaderSwitchSettings, src: S
     else if (!j.permit.mayAct) problems.push(`the old leader may not act now (${j.permit.state})`)
     if (j?.version) st.sourceVersion = j.version
   }
-  const reading: WitnessReading = await read().catch((err: Error) => { problems.push(err.message); return { standing: undefined, answered: 0 } })
+  const reading: WitnessReading = await read(PREFLIGHT_READ_WAIT_MS).catch((err: Error) => { problems.push(err.message); return { standing: undefined, answered: 0 } })
   const { standing, answered } = reading
   if (answered < majorityOf(settings.witnesses.map((w) => w.id))) problems.push(`only ${answered} of ${settings.witnesses.length} witnesses answered`)
   else if (!standing) problems.push(standing === null ? 'the witnesses hold no record yet: start the leader once with the permission' : 'the witnesses do not agree on a record')

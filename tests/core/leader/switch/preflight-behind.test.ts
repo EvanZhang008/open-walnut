@@ -10,7 +10,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import YAML from 'yaml'
-import { runSourceJob } from '../../../../src/core/leader/switch/source-job.js'
+import { PREFLIGHT_READ_WAIT_MS, runSourceJob } from '../../../../src/core/leader/switch/source-job.js'
+import { READ_WAIT_MS } from '../../../../src/core/leader/switch/permit-ops.js'
 import { readSwitchState } from '../../../../src/core/leader/switch/flow.js'
 import { writeMarker } from '../../../../src/core/leader/switch/records.js'
 import type { ServerMode, StartResult, SwitchSide } from '../../../../src/core/leader/switch/side.js'
@@ -67,14 +68,15 @@ class OldLeader implements SwitchSide {
   async reachWitnesses(): Promise<never> { throw new Error('not used') }
 }
 
-/** Readings in turn (the last one repeats), each with the time it was read. */
+/** Readings in turn (the last one repeats), each with the time it was read and the wait it was asked with. */
 function readings(list: WitnessReading[]) {
   const at: number[] = []
-  return { at, read: async (): Promise<WitnessReading> => { at.push(Date.now()); return list[Math.min(at.length - 1, list.length - 1)]! } }
+  const waits: Array<number | undefined> = []
+  return { at, waits, read: async (waitMs?: number): Promise<WitnessReading> => { at.push(Date.now()); waits.push(waitMs); return list[Math.min(at.length - 1, list.length - 1)]! } }
 }
 const reading = (o: Partial<WitnessReading>): WitnessReading => ({ standing: LEASE, answered: 3, leading: true, ...o })
 
-async function run(side: OldLeader, read: () => Promise<WitnessReading>): Promise<{ lines: string[]; error: string }> {
+async function run(side: OldLeader, read: (waitMs?: number) => Promise<WitnessReading>): Promise<{ lines: string[]; error: string }> {
   const lines: string[] = []
   const error = await runSourceJob({ home, to: 'machine-b', side, env, out: (l) => lines.push(l), notes: null, readWitnesses: read, setServiceRole: async () => ({ changed: true }) })
     .then(() => '', (err: Error) => err.message)
@@ -95,6 +97,17 @@ describe('the preflight and a witness behind the old leader', () => {
     expect(begin!.at).toBeGreaterThanOrEqual(r.at[2]!)
     // Saved with the preflight's pass, so --status and the job's log on resume say it.
     expect(side.atHandover, JSON.stringify(side.asked.map((a) => a.route))).toMatchObject({ witnessesBehind: { outcome: 'caught-up', first: ['w2'], witnesses: [] } })
+  }, 30_000)
+
+  it('reads the witnesses with a wait that asks each one again on its next way', async () => {
+    // One ask would miss a witness the old leader reaches only on its next way (its door just down, its link up), and
+    // refuse the switch for a reach the old leader has: witness-reader.test.ts proves the longer read hears it.
+    const side = new OldLeader()
+    const r = readings([reading({})])
+    await run(side, r.read)
+    // At least three asks (at 0, READ_WAIT_MS and twice that), each on a witness's next way.
+    expect(PREFLIGHT_READ_WAIT_MS).toBeGreaterThan(2 * READ_WAIT_MS)
+    expect(r.waits[0]).toBe(PREFLIGHT_READ_WAIT_MS)
   }, 30_000)
 
   it('refuses a home that carries a marker at once, before any wait', async () => {

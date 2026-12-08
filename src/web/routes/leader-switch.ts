@@ -536,11 +536,14 @@ leaderSwitchRouter.post('/witnesses/init', thisMachineOnly, async (_req, res) =>
   res.status('results' in r ? 200 : 409).json(r)
 })
 
-leaderSwitchRouter.get('/witnesses', thisMachineOnly, async (_req, res) => {
+leaderSwitchRouter.get('/witnesses', thisMachineOnly, async (req, res) => {
   const p = currentLeaderPermit()
   // A trial start opens no host link, so it cannot read remote witnesses.
   if (!p || p.trial) { res.status(409).json({ ok: false, why: 'this server is not running the write permission as a leader' }); return }
-  res.json({ ok: true, ...(await p.runtime.readWitnesses()) })
+  // `waitMs`: the read's wait (witness-reader.ts), from one ask (permit-ops.ts READ_WAIT_MS, 1.5 s) to init's setup read
+  // (witness-init.ts SETUP_READ_WAIT_MS, 10 s); absent or not a number, one ask.
+  const wait = Number(req.query.waitMs)
+  res.json({ ok: true, ...(await p.runtime.readWitnesses(Number.isFinite(wait) ? Math.min(Math.max(wait, 1_500), 10_000) : undefined)) })
 })
 
 /** withdrawConsole, logged and never failing the answer it rides on (core/leader/switch/console-credential.ts). */

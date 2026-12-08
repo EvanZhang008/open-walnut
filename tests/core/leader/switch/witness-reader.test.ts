@@ -17,6 +17,8 @@ import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/lea
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { setUpRemoteWitness } from '../../../../src/core/leader/switch/witness-transport.js'
 import { NoLeaderServerToRead, makeWitnessReader } from '../../../../src/core/leader/switch/witness-reader.js'
+import { PREFLIGHT_READ_WAIT_MS } from '../../../../src/core/leader/switch/source-job.js'
+import type { RemoteCall } from '../../../../src/core/leader/switch/witness-transport.js'
 import type { LeaderSwitchSettings, RemoteWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 
 let current: { runtime: PermitRuntime; machine: string; trial: boolean } | null = null
@@ -104,6 +106,38 @@ describe('reading remote witnesses through the running leader server', () => {
     const dead = makeWitnessReader('x', settings, () => [{ api: () => Promise.reject(new Error('ECONNREFUSED')) }])
     await expect(dead()).rejects.toBeInstanceOf(NoLeaderServerToRead)
   })
+
+  it('the preflight\'s read hears a witness whose door just went down over its link; a one-ask read does not', async () => {
+    // Each witness has a door (way b, tried first) and a link (way c) to the same record. While the doors answer, the
+    // leader's reads go by them; then w3's door closes every connection at once (the no-link e2e's red control: dev box 2's
+    // door down, A's link to it up). The leader still reaches w3, so the switch's preflight must count it.
+    await runtime!.stop()
+    const link = loopbackCall(Object.fromEntries(machines.map((m) => [m.host, m])))
+    const doorDown = new Set<string>()
+    const doorAsked: string[] = []
+    const door: RemoteCall = (place, urlPath, body, done) => {
+      doorAsked.push(place.id)
+      if (doorDown.has(place.id)) { done(null); return }
+      return link(place, urlPath, body, done)
+    }
+    const twoWays = { ...settings, witnesses: PLACES.map((p) => ({ ...p, url: `https://${p.host}.invalid/leader-witness`, key: 'k'.repeat(43) })) }
+    const start = () => startPermitRuntime({ home: settings.machines[0]!.home, holderId: 'machine-a', settings: twoWays, trial: false, net: { remote: link, direct: door, walnutId: WALNUT } })
+    const read = makeWitnessReader('machine-a-source-job', twoWays, () => [{ api }])
+    for (const [waitMs, answered] of [[undefined, 2], [PREFLIGHT_READ_WAIT_MS, 3]] as const) {
+      // A fresh leader each time: its reads went by the doors, and w3's door is the way it would ask next.
+      await runtime!.stop()
+      doorDown.clear()
+      runtime = await start()
+      current = { runtime, machine: 'machine-a', trial: false }
+      expect(runtime.decision, JSON.stringify(runtime.status())).toMatchObject({ kind: 'lead' })
+      expect(await read()).toMatchObject({ answered: 3 })
+      doorDown.add('w3')
+      doorAsked.length = 0
+      const got = await read(waitMs)
+      expect(doorAsked, `wait ${waitMs}`).toContain('w3')
+      expect(got, `wait ${waitMs}`).toMatchObject({ answered, standing: { holder: 'machine-a' } })
+    }
+  }, 30_000)
 
   it('a trial start or no permit runtime answers 409: it cannot read remote witnesses', async () => {
     current = { ...current!, trial: true }
