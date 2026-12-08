@@ -212,7 +212,7 @@ import { buildSessionSettings, sessionHooksVersion, subagentModelEnv } from './c
 import { CLI_VALUE_RE } from './host-start-core.js'
 import { currentOutwardLanguage } from '../core/sessions/reply-language-context.js'
 import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
-import type { SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
+import type { AutoPermissionDenial, SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
 import {
   SESSION_MODEL_CLI_MAP, modelSupportsEffort, VALID_SESSION_EFFORT_IDS,
   SESSION_MODE_CLI_MAP, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE,
@@ -477,6 +477,9 @@ interface StreamMessageEvent {
   session_id: string
 }
 
+/** The name the Auto notice gives a refused call whose tool it cannot tell. */
+const AUTO_DENIAL_PLACEHOLDER = 'a tool call'
+
 /** Final result event — last line */
 interface StreamResultEvent {
   type: 'result'
@@ -488,7 +491,9 @@ interface StreamResultEvent {
   total_cost_usd?: number
   num_turns?: number
   terminal_reason?: string
-  permission_denials?: Array<{ tool_name: string; tool_use_id: string; tool_input: Record<string, unknown> }>
+  // auto_mode_unchecked (Claude Code 2.1.339+): auto mode refused the call because its safety check
+  // could not run, not because the call was judged unsafe.
+  permission_denials?: Array<{ tool_name: string; tool_use_id: string; tool_input: Record<string, unknown>; auto_mode_unchecked?: string }>
   usage?: {
     input_tokens: number
     output_tokens: number
@@ -3223,6 +3228,51 @@ export class ClaudeCodeSession {
     if (this._spawnSettled) await this._spawnSettled
   }
 
+  /** The refusals of this turn so far (one per turn, `_turnSeq`), so each adds to the notice
+   *  instead of replacing it, and the notice is written again only when what it says changed. */
+  private _autoDenialSeen: { turn: number; tools: Set<string>; unchecked: Map<string, string>; said: string } | null = null
+  /** Claude Code said auto mode's check does not run in this session: later refusals read so too,
+   *  until a turn ends with none. */
+  private _autoNoCheckInSession = false
+
+  private saveAutoDenial(tools: string[] | null, uncheckedReason?: string): void {
+    const sid = this.claudeSessionId
+    if (!sid || this._mode !== 'auto' || this._isHistoryLine()) return
+    const turn = this._turnSeq
+    let autoPermissionDenial: AutoPermissionDenial | null = null
+    if (tools?.length) {
+      if (uncheckedReason === 'no_check_in_session') this._autoNoCheckInSession = true
+      const reason = uncheckedReason ?? (this._autoNoCheckInSession ? 'no_check_in_session' : undefined)
+      const seen = this._autoDenialSeen?.turn === turn ? this._autoDenialSeen : { turn, tools: new Set<string>(), unchecked: new Map<string, string>(), said: '' }
+      for (const tool of tools) {
+        seen.tools.add(tool)
+        if (reason) seen.unchecked.set(tool, reason)
+      }
+      this._autoDenialSeen = seen
+      // A named tool says more than the placeholder the tool-result text gives.
+      const named = [...seen.tools].filter(tool => tool !== AUTO_DENIAL_PLACEHOLDER)
+      const shown = named.length ? named : [AUTO_DENIAL_PLACEHOLDER]
+      const uncheckedTools = shown.filter(tool => seen.unchecked.has(tool))
+      const reasons = uncheckedTools.map(tool => seen.unchecked.get(tool)!)
+      const unchecked = uncheckedTools.length
+        ? { tools: uncheckedTools, reason: reasons.includes('no_check_in_session') ? 'no_check_in_session' : reasons[0] }
+        : undefined
+      const said = JSON.stringify([shown, unchecked ?? null])
+      if (said === seen.said) return
+      seen.said = said
+      autoPermissionDenial = { tools: shown, at: new Date().toISOString(), ...(unchecked ? { unchecked } : {}) }
+    } else {
+      this._autoDenialSeen = null
+      this._autoNoCheckInSession = false
+    }
+    sessionPort().records.loadTracker().then(({ updateSessionRecord }) => {
+      if (turn !== this._turnSeq || this._mode !== 'auto') return
+      return updateSessionRecord(sid, { autoPermissionDenial })
+    })
+      .then(() => { if (turn === this._turnSeq && this._mode === 'auto') bus.emit(EventNames.SESSION_SETTINGS_APPLIED, { sessionId: sid, autoPermissionDenial }, ['web-ui'], { source: 'session-runner' }) })
+      .catch(err => log.session.warn('auto permission denial could not be saved', { sessionId: sid, error: String(err) }))
+  }
+
   /**
    * Send a message to Claude Code via detached spawn.
    * stdout is redirected to a JSONL file; a tailer reads it for streaming.
@@ -3231,19 +3281,6 @@ export class ClaudeCodeSession {
    * a remote machine via SSH. The JSONL stdout is piped back through the SSH
    * connection to the local output file, so JsonlTailer works identically.
    */
-  private saveAutoDenial(tools: string[] | null): void {
-    const sid = this.claudeSessionId
-    if (!sid || this._mode !== 'auto' || this._isHistoryLine()) return
-    const generation = this._turnGen
-    const autoPermissionDenial = tools?.length ? { tools: [...new Set(tools)], at: new Date().toISOString() } : null
-    sessionPort().records.loadTracker().then(({ updateSessionRecord }) => {
-      if (generation !== this._turnGen || this._mode !== 'auto') return
-      return updateSessionRecord(sid, { autoPermissionDenial })
-    })
-      .then(() => { if (generation === this._turnGen && this._mode === 'auto') bus.emit(EventNames.SESSION_SETTINGS_APPLIED, { sessionId: sid, autoPermissionDenial }, ['web-ui'], { source: 'session-runner' }) })
-      .catch(err => log.session.warn('auto permission denial could not be saved', { sessionId: sid, error: String(err) }))
-  }
-
   send(
     message: string,
     cwd?: string,
@@ -8184,6 +8221,12 @@ export class ClaudeCodeSession {
         // rotate): the resumed CLI revives those crons and that wakeup without a line of its own.
         // The daemon's note that a process began (line-answer-v1, line-fate-core.ts): nothing to show or do.
         if (sys.subtype === 'walnut_process') break
+        // Claude Code's own report of a call it refused without asking: 'classifier' is auto mode's
+        // safety check, which judged the call or could not run for it. Any other reason (a rule, a
+        // hook, another mode) is not Auto's, so it earns no notice.
+        if (sys.subtype === 'permission_denied' && sys.decision_reason_type === 'classifier') {
+          this.saveAutoDenial([typeof sys.tool_name === 'string' && sys.tool_name ? sys.tool_name : AUTO_DENIAL_PLACEHOLDER])
+        }
         if (sys.subtype === 'walnut_fold_carry') {
           const ids = Array.isArray(sys.cron_ids) ? sys.cron_ids.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
           for (const id of ids) this._cronJobIds.add(id)
@@ -9632,7 +9675,7 @@ export class ClaudeCodeSession {
             // The CLI emits this text for a classifier refusal before the turn ends.
             // Do not infer it from an ordinary tool failure or a person's Deny.
             if ((block as { is_error?: boolean }).is_error === true && /^(This action was blocked by|Permission for this action was denied by) the dangerous action safety classifier\./.test(resultContent)) {
-              this.saveAutoDenial(['a tool call'])
+              this.saveAutoDenial([AUTO_DENIAL_PLACEHOLDER])
             }
             log.session.debug('JSONL event: tool-result', {
               // DUP-DEBUG: same ccsId scheme as tool-use — see emit above.
@@ -9660,6 +9703,11 @@ export class ClaudeCodeSession {
         // permission_denials also contains human, hook and policy refusals. Only
         // the classifier's own tool-result text earns the mode recovery notice.
         if (Array.isArray(result.permission_denials) && result.permission_denials.length === 0) this.saveAutoDenial(null)
+        // A refusal because the check could not run says so on the denial itself (2.1.339+).
+        const unchecked = Array.isArray(result.permission_denials) ? result.permission_denials.filter(d => typeof d?.auto_mode_unchecked === 'string') : []
+        for (const reason of new Set(unchecked.map(d => d.auto_mode_unchecked!))) {
+          this.saveAutoDenial(unchecked.filter(d => d.auto_mode_unchecked === reason).map(d => d.tool_name || AUTO_DENIAL_PLACEHOLDER), reason)
+        }
 
         // Harvest the CLI's raw context window (context% denominator) BEFORE any
         // early-exit guard: replayed/followup results carry a correct modelUsage

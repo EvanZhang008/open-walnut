@@ -131,7 +131,7 @@ export interface SessionPinnedMessage {
 export interface SessionRecord {
   /** A mode was named at the start or picked since (session-lifecycle.ts); absent = the engine's own default. */
   modeChosen?: boolean;
-  autoPermissionDenial?: { tools: string[]; at: string } | null;
+  autoPermissionDenial?: { tools: string[]; at: string; unchecked?: { tools: string[]; reason: string } } | null;
   claudeSessionId: string;
   taskId: string;
   project: string;

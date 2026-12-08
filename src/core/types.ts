@@ -4005,6 +4005,17 @@ export interface TemporaryModel {
   at: string;
 }
 
+/** Tools Auto mode refused in a turn. `unchecked`: those of them refused because auto mode's
+ *  safety check could not run for them (Claude Code 2.1.339+), so they were not judged unsafe, with
+ *  Claude Code's reason: 'no_check_in_session' (the check does not run in this session, e.g. behind
+ *  a gateway that does not pass it through), 'no_verdict' (no verdict, as in an outage); new
+ *  reasons may come. */
+export interface AutoPermissionDenial {
+  tools: string[];
+  at: string;
+  unchecked?: { tools: string[]; reason: string };
+}
+
 export interface SessionRecord {
   claudeSessionId: string;
   taskId: string;
@@ -4020,7 +4031,7 @@ export interface SessionRecord {
    *  (src/core/sessions/acp-recorded-mode.ts). */
   modeChosen?: boolean;
   /** Latest Auto turn that refused tools. Null clears it after a successful turn. */
-  autoPermissionDenial?: { tools: string[]; at: string } | null;
+  autoPermissionDenial?: AutoPermissionDenial | null;
   provider?: SessionProvider;
   /** Which coding-agent CLI backs this session. Only set when provider='cli'. Undefined = 'claude' (default). */
   engine?: SessionEngine;

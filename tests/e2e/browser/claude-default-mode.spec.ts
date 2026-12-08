@@ -109,6 +109,37 @@ test('Auto denial remains after a failed switch, then one click switches to aski
   await expect(panel.getByTestId('auto-permission-denial')).toBeHidden()
 })
 
+// A refusal because auto mode's check could not run (Claude Code 2.1.339+) says so, never "no reason".
+test('an unchecked Auto refusal says the check could not run, with the same one-click switch', async ({ page }) => {
+  const sid = 'pw-mode-test-session'
+  for (const unchecked of [true, false]) {
+    await page.unroute(`**/api/sessions/${sid}`)
+    await page.route(`**/api/sessions/${sid}`, async route => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      const record = await response.json()
+      await route.fulfill({ response, json: { ...record, session: { ...record.session, engine: 'claude', provider: 'cli', mode: 'auto', autoPermissionDenial: { tools: ['Bash'], at: new Date().toISOString(), ...(unchecked ? { unchecked: { tools: ['Bash'], reason: 'no_check_in_session' } } : {}) } } } })
+    })
+    await page.route('**/api/sessions/status?**', async route => {
+      const response = await route.fetch()
+      const body = await response.json()
+      if (body.statuses?.[sid]) { body.statuses[sid].mode = 'auto'; body.statuses[sid].engine = 'claude'; body.statuses[sid].provider = 'cli'; }
+      await route.fulfill({ response, json: body })
+    })
+    await page.goto(`/sessions?id=${sid}`)
+    const notice = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).last().getByTestId('auto-permission-denial')
+    await expect(notice).toBeVisible()
+    if (unchecked) {
+      await expect(notice).toContainText('Auto mode could not check these tool calls, so Claude Code refused them: Bash. Its safety check does not run in this session')
+      await expect(notice).not.toContainText('did not provide a reason')
+    } else {
+      await expect(notice).toContainText('Tool calls were refused in Auto mode: Bash. Claude Code did not provide a reason.')
+    }
+    await expect(notice).toContainText('Switch to asking, then retry the action.')
+    await expect(page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).last().getByRole('button', { name: 'Switch to asking' })).toBeVisible()
+  }
+})
+
 // Preview follows the draft's host/folder, without turning it into a mode choice.
 test('a draft previews the saved engine mode and still allows a session choice', async ({ page, request }) => {
   await request.patch('/api/engines/claude/settings', { data: { set: { 'permissions.defaultMode': 'plan' } } })

@@ -216,6 +216,7 @@ import { SessionHeaderLabels, type LabelsInMenu, type LabelsOpener } from './Ses
 import { titleRowBandProps, useTitleRowTight } from './useTitleRowTight';
 import { NoticeToken, PanelNotice } from './PanelNotice';
 import { useSessionPanelCloses } from './session-panel-closes';
+import { autoDenialWords } from './auto-denial-words';
 import '@/styles/session-header-fit.css';
 import '@/styles/session-plain-chat.css';
 import '@/styles/session-scroll-glass.css';
@@ -3998,8 +3999,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
               {modeSwitchBusy ? 'Switching...' : 'Switch to asking'}
             </button>}>
             <span className="session-error-banner-text panel-notice-prose" data-testid="auto-permission-denial">
-              Tool calls were refused in Auto mode: {session.autoPermissionDenial.tools.join(', ')}. Claude Code did not provide a reason.
-              Switch to asking, then retry the action.
+              {autoDenialWords(session.autoPermissionDenial)} Switch to asking, then retry the action.
               {modeSwitchError && <span role="alert"> {modeSwitchError}</span>}
             </span>
           </PanelNotice>
