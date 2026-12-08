@@ -45,4 +45,28 @@ describe('experimental config writes', () => {
     expect(await fs.readFile(CONFIG_FILE, 'utf8')).toBe(before);
     expect(spy.mock.calls.filter(([event]) => event.name === 'config:changed')).toHaveLength(0);
   });
+
+  describe('experimental_on, when an experiment came on (core/org/holding-ack-switch.ts)', () => {
+    const PAST = '2026-12-08T05:00:00.000Z';
+    const stored = async () => (await request(app()).get('/api/config')).body.config.experimental_on;
+    it('takes a past ISO time, and null removes it', async () => {
+      await request(app()).put('/api/config').send({ experimental_on: { threads_holding_ack: PAST } }).expect(200);
+      expect(await stored()).toEqual({ threads_holding_ack: PAST });
+      await request(app()).put('/api/config').send({ experimental_on: { threads_holding_ack: null } }).expect(200);
+      expect((await stored())?.threads_holding_ack).toBeUndefined();
+    });
+    it.each([123, 'not a time', new Date(Date.now() + 10 * 60_000).toISOString(), true])('refuses %j with a 400 naming the key, and keeps what was stored', async (bad) => {
+      await request(app()).put('/api/config').send({ experimental_on: { threads_holding_ack: PAST } }).expect(200);
+      const res = await request(app()).put('/api/config').send({ user: { name: 'Ada' }, experimental_on: { threads_holding_ack: bad } }).expect(400);
+      expect(res.body.error).toContain('experimental_on.threads_holding_ack');
+      expect(res.body.error).toContain('not in the future');
+      const c = (await request(app()).get('/api/config')).body.config;
+      expect(c.experimental_on).toEqual({ threads_holding_ack: PAST });
+      expect(c.user?.name).not.toBe('Ada');
+    });
+    it('refuses a map that is not one', async () => {
+      for (const bad of ['2026-12-08T05:00:00Z', [PAST]]) await request(app()).put('/api/config').send({ experimental_on: bad }).expect(400);
+      await expect(fs.stat(CONFIG_FILE)).rejects.toThrow();
+    });
+  });
 });

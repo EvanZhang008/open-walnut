@@ -641,6 +641,12 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
       res.status(400).json({ error: 'experimental must be an object of boolean flags' })
       return
     }
+    // When an experiment came on (core/org/holding-ack-switch.ts): a past ISO time, or null to remove it.
+    const momentRefused = (await import('../../core/org/holding-ack-switch.js')).clientMomentRefusal(body.experimental_on)
+    if (momentRefused) {
+      res.status(400).json({ error: momentRefused, field: 'experimental_on' })
+      return
+    }
 
     // The only hosts offered their one Walnut service (providers/service-launcher-flag.ts): host keys, [] for none,
     // null to remove the list (every host is offered, but one whose hosts.<name>.service_offer is false).

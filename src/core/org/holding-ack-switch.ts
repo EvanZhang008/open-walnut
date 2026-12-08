@@ -32,10 +32,31 @@ export const holdingAckNow = (): boolean => flag.now() && boxes.now() && replyIs
  * (or one that does not parse) records `now`; not in force with one recorded takes it off (`write`
  * null). Pure.
  */
-export function holdingAckMoment(inForce: boolean, recorded: string | undefined, now: string): { since: string | undefined; write?: string | null } {
+export function holdingAckMoment(inForce: boolean, recorded: unknown, now: string): { since: string | undefined; write?: string | null } {
   if (!inForce) return recorded !== undefined ? { since: undefined, write: null } : { since: undefined };
-  if (recorded !== undefined && Number.isFinite(Date.parse(recorded))) return { since: recorded };
+  // Only a string is a moment (the page reads only a string: useExperimental.ts experimentOnAt).
+  if (typeof recorded === 'string' && Number.isFinite(Date.parse(recorded))) return { since: recorded };
   return { since: now, write: now };
+}
+
+/** One clock-slack minute: a moment a client sends may be this far ahead of this server's clock. */
+export const MOMENT_SLACK_MS = 60_000;
+
+/**
+ * Why a client's `experimental_on` cannot be stored (PUT /api/config), or null when it can: a map
+ * whose every value is null (removes it) or a string that parses as an instant not in the future
+ * (MOMENT_SLACK_MS of slack). The server records the moment itself; a client may set one, such as
+ * the operator in the write that turns the switch on. Pure.
+ */
+export function clientMomentRefusal(sent: unknown, now: number = Date.now()): string | null {
+  if (sent === undefined) return null;
+  if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return 'experimental_on must be an object of experiment ids to ISO times';
+  for (const [id, v] of Object.entries(sent)) {
+    if (v === null) continue;
+    const t = typeof v === 'string' ? Date.parse(v) : NaN;
+    if (!Number.isFinite(t) || t > now + MOMENT_SLACK_MS) return `experimental_on.${id} must be an ISO time that is not in the future, or null to remove it`;
+  }
+  return null;
 }
 
 /** Both experiments as the status sync read them, and the moment it keeps (holdingAckMoment). */
@@ -50,15 +71,32 @@ export const holdingAckSince = (): string | undefined => (holdingAckNow() ? sinc
 setHoldingAckRead(holdingAckSince);
 
 /**
- * At boot, before the server answers a route (web/server.ts): the switches it needs read from the
- * config now (each experiment cache's own read, the reply-is-card three included) and the moment
- * recorded there, so the first read of a card already agrees with the page's (which follows the
- * moment). No write here: the status sync's first read records a missing moment.
+ * The switch and its moment read from the config now, read only (no write: only the leader's status
+ * sync records a moment, user-status-sync.ts syncHoldingAck): at boot, before the server answers a
+ * route (web/server.ts), and on every config change where the status sync does not run (a replica, a
+ * leader with it off: followHoldingAck), so the server's readers agree with its pages. A fallback
+ * config is no reading: nothing changes. In force with none recorded, the moment kept in memory
+ * stays (else now). True when what is in force or the moment moved.
  */
-export async function readHoldingAckAtBoot(readConfig: () => Promise<{ experimental_on?: Record<string, string> }>): Promise<void> {
-  const [on, boxed, , config] = await Promise.all([flag.on(), boxes.on(), replyIsCardOn(), readConfig()]);
+export async function readHoldingAck(readConfig: () => Promise<{ experimental_on?: Record<string, unknown> }>, isFallback: (c: object) => boolean = () => false): Promise<boolean> {
+  const config = await readConfig();
+  if (isFallback(config)) return false;
+  const was = holdingAckSince();
+  const [on, boxed] = await Promise.all([flag.on(), boxes.on(), replyIsCardOn()]);
   setHoldingAck(on, boxed);
-  setHoldingAck(on, boxed, holdingAckMoment(holdingAckNow(), config.experimental_on?.[HOLDING_ACK_ID], new Date().toISOString()).since);
+  const recorded = config.experimental_on?.[HOLDING_ACK_ID];
+  setHoldingAck(on, boxed, holdingAckMoment(holdingAckNow(), recorded === undefined ? was : recorded, new Date().toISOString()).since);
+  return was !== holdingAckSince();
+}
+
+/**
+ * Read again (readHoldingAck, one at a time) each time `onChange` says the config changed; `moved`
+ * when what is in force or the moment moved. Returns the reads still running (tests).
+ */
+export function followHoldingAck(onChange: (fn: () => void) => void, read: () => Promise<boolean>, moved: () => void): () => Promise<void> {
+  let chain: Promise<void> = Promise.resolve();
+  onChange(() => { chain = chain.then(read).then((m) => { if (m) moved(); }).catch(() => {}); });
+  return () => chain;
 }
 
 /** Tests only: back to the boot state. */

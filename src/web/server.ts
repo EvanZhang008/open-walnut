@@ -2856,11 +2856,20 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   if (role() === 'leader') void import('../core/offline-merge/asked-starts.js').then((m) => m.startAskedStarts())
     .catch((err) => log.web.warn('asked starts: not started', { error: String(err) }))
 
-  // ── Holding words' own Acknowledge (src/core/org/holding-ack-switch.ts): read before any route asks it.
+  // ── Holding words' own Acknowledge (src/core/org/holding-ack-switch.ts): read before any route asks it,
+  // and where the status sync does not run (a replica, a leader with it off) again on each config change,
+  // the leader's copy arriving included: read only, the leader's status sync records the moment.
   {
-    const { readHoldingAckAtBoot } = await import('../core/org/holding-ack-switch.js')
-    const { getConfig } = await import('../core/config-manager.js')
-    await readHoldingAckAtBoot(getConfig).catch((err: unknown) => log.web.warn('holding-ack switch: not read at boot', { error: String(err) }))
+    const ha = await import('../core/org/holding-ack-switch.js')
+    const { getConfig, isFallbackConfig } = await import('../core/config-manager.js')
+    const read = () => ha.readHoldingAck(getConfig, isFallbackConfig)
+    await read().catch((err: unknown) => log.web.warn('holding-ack switch: not read at boot', { error: String(err) }))
+    if (!bootPolicy('user-status')) {
+      ha.followHoldingAck((fn) => {
+        bus.subscribe('holding-ack-follow', (e) => { if (e.name === EventNames.CONFIG_CHANGED && e.source !== 'holding-ack') fn() }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+        if (isHostReplica()) void import('../core/replication/kinds/config.js').then((m) => m.onConfigCopyChanged(fn)).catch(() => {})
+      }, read, () => bus.emit(EventNames.CONFIG_CHANGED, { key: 'experimental_on' }, ['web-ui'], { source: 'holding-ack' }))
+    }
   }
 
   // ── The one status the user sees per task (src/core/user-status-sync.ts).

@@ -1722,14 +1722,16 @@ let askThreadsSeen: boolean | undefined;
  * taken off when it is not (never from a fallback config, which is no reading, nor on a replica). A move of what is in
  * force, or of the moment, changes what every card counts.
  */
-async function syncHoldingAck(m: typeof import('./org/holding-ack-switch.js'), config: { experimental_on?: Record<string, string> }, flags: Parameters<typeof experimentalEnabled>[0], was: string | undefined, fallback: boolean): Promise<void> {
+export async function syncHoldingAck(m: typeof import('./org/holding-ack-switch.js'), config: { experimental_on?: Record<string, unknown> }, flags: Parameters<typeof experimentalEnabled>[0], was: string | undefined, fallback: boolean): Promise<void> {
+  // A fallback config (config.yaml unreadable) is no reading: what was in force and its moment stay.
+  if (fallback) return;
   const on = experimentalEnabled(flags, m.HOLDING_ACK_ID);
   const boxed = experimentalEnabled(flags, 'threads_card_boxes');
   m.setHoldingAck(on, boxed);
   const moment = m.holdingAckMoment(m.holdingAckNow(), config.experimental_on?.[m.HOLDING_ACK_ID], new Date().toISOString());
   m.setHoldingAck(on, boxed, moment.since);
   // A replica's copy brings the leader's moment (replication/config-allowlist.ts): only the leader records it.
-  if (moment.write !== undefined && !fallback && !(await import('./server-role.js')).isFollower()) {
+  if (moment.write !== undefined && !(await import('./server-role.js')).isFollower()) {
     const { updateConfig } = await import('./config-manager.js');
     const { emitConfigChanged } = await import('./config-broadcast.js');
     const experimental_on = { [m.HOLDING_ACK_ID]: moment.write } as Record<string, string>;
