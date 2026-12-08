@@ -38,6 +38,16 @@
  * 360 rows in one task: 1.8 s on the Mac app beside the Org page (2026-11-16,
  * task 9bceb9f2), 2.2 s on a 4x slower Chromium. The caller draws the next step
  * after the frame; `held` says how many rows the window still owes.
+ *
+ * The window has an END too (`bound`): a reader who does not follow the bottom keeps at most
+ * `cap` rows. Without it every "Load earlier turns" press added rows for good (2026-12-08: 48
+ * presses on a 940-turn session drew 1,880 rows, about 53,000 elements; the page grew 824 to
+ * 2,789 MB in the Mac app's WebKit, which keeps its peak after the rows go). Rows far BELOW the
+ * reader drop first and come back as the reader scrolls down to them (`edge`, `below`): nothing
+ * on screen moves when rows below change. Rows far ABOVE drop only once the box is still
+ * (`settled`), since that moves what the reader sees and the caller puts the reader's row back.
+ * The end is anchored to content like the start. A reader who follows the bottom while rows
+ * below are dropped is taken to the tail (`toEnd`).
  */
 
 export interface RenderWindowAnchor {
@@ -52,10 +62,22 @@ export interface RenderWindow {
   start: number;
   /** Content anchor for `start`, or null when no row near the start had a msgId. */
   anchor: RenderWindowAnchor | null;
+  /** One past the last row drawn: `messages.length` unless `bound` dropped rows below. */
+  end: number;
+  /** Content anchor for `end`; null when the window runs to the tail (new rows join it). */
+  endAnchor: RenderWindowAnchor | null;
   /** The window was cut back to the tail for a reader following the bottom. */
   trimmed?: boolean;
+  /** That cut was a jump: rows below were dropped, so the tail is new to the box (scroll to its end). */
+  toEnd?: boolean;
+  /** `bound` dropped rows above the reader in this pass (the caller lowers its request to match). */
+  cutAbove?: boolean;
+  /** More rows than `bound.cap` are drawn, and the cut above waits for the box to be still. */
+  cutWaits?: boolean;
   /** Rows the window still owes above `start`, held back by `growth`: drawn in a later pass. */
   held: number;
+  /** The previous pass's start in this pass's rows (null on a fresh view or when its rows are gone). */
+  before: number | null;
 }
 
 /** How far one pass may grow the window above the rows already drawn. */
@@ -78,12 +100,39 @@ export interface RenderWindowFollow {
   slack: number;
   /** Whether every row above `tailStart` is off screen; asked only when a cut is due. */
   canCut?: (tailStart: number) => boolean;
+  /** Rows kept above the end when the reader is taken to the tail from a window that held rows
+   *  below the ones it drew (`bound.cap`); the default tail when absent. */
+  cap?: number;
+}
+
+/** A reader who does not follow the bottom: the window keeps at most `cap` rows around them. */
+export interface RenderWindowBound {
+  /** Most rows drawn at once (rows of a skipped stretch count as none). */
+  cap: number;
+  /** Rows kept below the reader's row when the end is cut or drawn again. */
+  below: number;
+  /** Fewer drawn rows than this below the reader (and more held): the end is drawn again, at
+   *  least this many rows past where it was. */
+  edge: number;
+  /** The box is near the drawn end on screen (rows taller than the box): draw on below too. */
+  nearEnd?: boolean;
+  /** The row the reader reads, or the row a jump or a restore goes to; null when unknown. Asked
+   *  only when the end matters (rows below dropped, or more rows than `cap`). */
+  focus: () => number | null;
+  /** The box is still: rows above the reader may drop now (else only past half the cap again,
+   *  since dropping them moves the box under a scroll that is still going). */
+  settled: boolean;
+  /** Stretches that count as no rows, sorted, not overlapping, in this pass's rows: those the
+   *  window leaves out (render-skips.ts) and rows drawn inside another (`runStretches`). */
+  skipped?: ReadonlyArray<{ start: number; end: number }>;
 }
 
 /** The PREVIOUS pass — may be the fresh-view state (nothing rendered yet). */
 export interface RenderWindowState {
   start: number | null;
   anchor: RenderWindowAnchor | null;
+  /** Where the previous pass ended: null or absent = at the tail. */
+  endAnchor?: RenderWindowAnchor | null;
   /** What the previous pass drew, when the caller kept it: how many rows from the end, and the id
    *  of the newest of them. */
   drawn?: { rows: number; tailId?: string };
@@ -101,6 +150,9 @@ const ANCHOR_SCAN = 20;
  *                 (INITIAL_RENDER_LIMIT + truncationOffset)
  * @param prev     the previous pass's state (`{start: null, anchor: null}` on
  *                 a fresh session view)
+ * @param follow   the reader follows the bottom (cut back to the tail)
+ * @param growth   how far one pass may grow the window upward
+ * @param bound    the reader does not follow the bottom: at most `cap` rows around them
  */
 export function computeRenderWindow(
   messages: ReadonlyArray<{ msgId?: string }>,
@@ -108,7 +160,9 @@ export function computeRenderWindow(
   prev: RenderWindowState,
   follow?: RenderWindowFollow,
   growth?: RenderWindowGrowth,
+  bound?: RenderWindowBound,
 ): RenderWindow {
+  const total = messages.length;
   const natural = Math.max(0, messages.length - limit);
 
   // Re-base the ratchet onto the row it was actually pinning. Found = the
@@ -127,13 +181,142 @@ export function computeRenderWindow(
   const lowest = ratchet === null
     ? messages.length - Math.max(growth?.first ?? 0, slid ? prev.drawn!.rows : 0)
     : ratchet - (growth?.rows ?? 0);
-  const start = growth ? Math.max(wanted, Math.min(lowest, messages.length - growth.mustShow)) : wanted;
-  const held = start - wanted;
+  let start = growth ? Math.max(wanted, Math.min(lowest, messages.length - growth.mustShow)) : wanted;
+  let held = start - wanted;
+  // Where the previous pass ended, in these rows (the tail when it ran to the tail or its row is gone).
+  const prevEnd = prev.endAnchor ? endAt(messages, prev.endAnchor) : total;
   if (follow) {
     const tail = Math.max(0, messages.length - follow.tailLimit);
-    if (tail - start > follow.slack && (follow.canCut?.(tail) ?? true)) return { start: tail, anchor: anchorAt(messages, tail), trimmed: true, held: 0 };
+    // Rows below were dropped: the tail is not drawn, so the reader is taken there, with as many
+    // of the rows asked for above it as the cap keeps.
+    if (prevEnd < total) {
+      const at = Math.min(tail, Math.max(start, total - (follow.cap ?? 0)));
+      return { start: at, anchor: anchorAt(messages, at), end: total, endAnchor: null, trimmed: true, toEnd: true, held: 0, before: ratchet };
+    }
+    if (tail - start > follow.slack && (follow.canCut?.(tail) ?? true)) return { start: tail, anchor: anchorAt(messages, tail), end: total, endAnchor: null, trimmed: true, held: 0, before: ratchet };
   }
-  return { start, anchor: anchorAt(messages, start), held };
+  let end = total;
+  let cutAbove = false;
+  let waits = false;
+  if (bound && total > 0) {
+    const skipped = bound.skipped ?? [];
+    end = prevEnd > start ? prevEnd : total;
+    // Where the reader is not known (no box, no row drawn), nothing is cut: a guess could drop
+    // the rows they read.
+    const at = end < total || drawnRows(start, end, skipped) > bound.cap ? bound.focus() : null;
+    if (at !== null) {
+      const f = Math.min(total - 1, Math.max(start, at));
+      // What stays below the reader: `below` rows, or all this pass drew on.
+      let keep = advance(f, bound.below, skipped);
+      // The reader (or a jump) is near the drawn end with rows held below: draw them again.
+      if (f >= end || (end < total && (bound.nearEnd || drawnRows(f, end, skipped) < bound.edge))) {
+        end = Math.min(total, Math.max(keep, advance(end, bound.edge, skipped)));
+        keep = end;
+      }
+      if (drawnRows(start, end, skipped) > bound.cap) {
+        // Rows far below the reader drop first: nothing on screen moves.
+        end = Math.min(end, Math.max(advance(start, bound.cap, skipped), keep));
+        const over = drawnRows(start, end, skipped) - bound.cap;
+        // Then rows far above, once the box is still (or far past the cap). Never the reader's row.
+        if (over > 0 && (bound.settled || over > bound.cap / 2)) {
+          const top = Math.min(f, retreat(end, bound.cap, skipped));
+          if (top > start) { start = top; held = 0; cutAbove = true; }
+        }
+        if (!cutAbove && over > 0 && !bound.settled) waits = true;
+      }
+    }
+  }
+  return {
+    start, anchor: anchorAt(messages, start), end, endAnchor: end < total ? anchorBefore(messages, end) : null,
+    held, before: ratchet, ...(cutAbove ? { cutAbove } : {}), ...(waits ? { cutWaits: true } : {}),
+  };
+}
+
+type Stretch = { start: number; end: number };
+
+/**
+ * Rows that draw as one: each stretch of consecutive rows `light` says draw inside one row (a
+ * turn's tool calls, drawn as one run or inside the turn's fold), all but its first, for
+ * `bound.skipped`. A 100-call turn is then three rows (the question, its steps, the answer), as
+ * it is on screen, and "Load earlier turns" on such turns opens what it asked for.
+ */
+export function runStretches(count: number, light: (i: number) => boolean): Stretch[] {
+  const out: Stretch[] = [];
+  let i = 0;
+  while (i < count) {
+    if (!light(i)) { i++; continue; }
+    let j = i + 1;
+    while (j < count && light(j)) j++;
+    if (j - i > 1) out.push({ start: i + 1, end: j });
+    i = j;
+  }
+  return out;
+}
+
+/** Two sorted lists of stretches as one sorted list with no overlap (rows in both count once). */
+export function mergeStretches(a: ReadonlyArray<Stretch>, b: ReadonlyArray<Stretch>): Stretch[] {
+  if (a.length === 0) return b.slice();
+  if (b.length === 0) return a.slice();
+  const all = [...a, ...b].sort((x, y) => x.start - y.start);
+  const out: Stretch[] = [];
+  for (const s of all) {
+    const last = out[out.length - 1];
+    if (last && s.start <= last.end) last.end = Math.max(last.end, s.end);
+    else out.push({ start: s.start, end: s.end });
+  }
+  return out;
+}
+
+/** Rows drawn in [a, b): those not inside a skipped stretch. */
+function drawnRows(a: number, b: number, skipped: ReadonlyArray<Stretch>): number {
+  let n = Math.max(0, b - a);
+  for (const s of skipped) n -= Math.max(0, Math.min(b, s.end) - Math.max(a, s.start));
+  return n;
+}
+
+/** The index just past `n` drawn rows from `from` (skipped stretches are stepped over). */
+function advance(from: number, n: number, skipped: ReadonlyArray<Stretch>): number {
+  let i = from;
+  let left = n;
+  for (const s of skipped) {
+    if (s.end <= i) continue;
+    const gap = s.start - i;
+    if (gap >= left) break;
+    if (gap > 0) left -= gap;
+    i = s.end;
+  }
+  return i + left;
+}
+
+/** The index `n` drawn rows before `to` (skipped stretches are stepped over). */
+function retreat(to: number, n: number, skipped: ReadonlyArray<Stretch>): number {
+  let i = to;
+  let left = n;
+  for (let k = skipped.length - 1; k >= 0; k--) {
+    const s = skipped[k]!;
+    if (s.start >= i) continue;
+    const gap = i - s.end;
+    if (gap >= left) break;
+    if (gap > 0) left -= gap;
+    i = s.start;
+  }
+  return Math.max(0, i - left);
+}
+
+/** The end an anchor names in these rows; the tail when its row is gone. */
+function endAt(messages: ReadonlyArray<{ msgId?: string }>, anchor: RenderWindowAnchor): number {
+  const at = indexOfMsgId(messages, anchor.msgId);
+  return at >= 0 ? Math.min(messages.length, at + anchor.offset + 1) : messages.length;
+}
+
+/** An anchor for an end: a row at (or just before) `end - 1`, and how far before it sits. */
+function anchorBefore(messages: ReadonlyArray<{ msgId?: string }>, end: number): RenderWindowAnchor | null {
+  const stop = Math.max(0, end - ANCHOR_SCAN);
+  for (let i = end - 1; i >= stop; i--) {
+    const msgId = messages[i].msgId;
+    if (msgId) return { msgId, offset: end - 1 - i };
+  }
+  return null;
 }
 
 function indexOfMsgId(messages: ReadonlyArray<{ msgId?: string }>, msgId: string): number {

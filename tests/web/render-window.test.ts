@@ -195,7 +195,7 @@ describe('computeRenderWindow: a reader following the bottom', () => {
     expect(w.start).toBe(10); // 15 rows past the tail: still inside the slack
     expect(w.trimmed).toBeFalsy();
     w = computeRenderWindow(rows(56), 30, w, follow);
-    expect(w).toEqual({ start: 26, anchor: { msgId: 'm26', offset: 0 }, trimmed: true, held: 0 });
+    expect(w).toMatchObject({ start: 26, anchor: { msgId: 'm26', offset: 0 }, end: 56, endAnchor: null, trimmed: true, held: 0 });
   });
 
   it('rows stay bounded however long the session runs', () => {

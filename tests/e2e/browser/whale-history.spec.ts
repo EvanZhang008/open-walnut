@@ -105,6 +105,28 @@ async function readToTheStart(panel: Locator): Promise<number> {
   return clicks;
 }
 
+/**
+ * Every marker from where the box is down to the newest row, read with real wheels. A reader off
+ * the live end draws at most a cap of rows (render-window.ts `bound`), so a long history is never
+ * in the DOM at once: rows below come back as the box goes down, and this reads each once.
+ */
+async function readDown(panel: Locator): Promise<string[]> {
+  const page = panel.page();
+  const history = panel.locator('.session-history');
+  const box = (await history.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const order = (m: string) => Number(m.split(':')[1]) * 2 + (m.startsWith('reply') ? 1 : 0);
+  const seen: string[] = [];
+  for (let i = 0; i < 3000; i++) {
+    for (const m of await markers(panel)) if (seen.length === 0 || order(m) > order(seen[seen.length - 1]!)) seen.push(m);
+    const atEnd = await history.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 4);
+    if (atEnd && seen[seen.length - 1] === `reply:${WHALE_TURNS - 1}`) break;
+    // Rows drawn below the screen are read too, so a step may pass several screens.
+    await page.mouse.wheel(0, 3000);
+  }
+  return seen;
+}
+
 function expectedTurns(from: number, to: number): string[] {
   const out: string[] = [];
   for (let t = from; t < to; t++) out.push(`ask:${t}`, `reply:${t}`);
@@ -163,6 +185,8 @@ test('a click shows older rows at once and the reader keeps their place', async 
 });
 
 test('paging to the start yields every turn exactly once, in order, then the button is gone', async ({ page, baseURL }) => {
+  // Pages back to the start and reads the whole history down.
+  test.setTimeout(480_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const pageReqs: Array<{ status: number; reachedStart: boolean | undefined }> = [];
@@ -182,13 +206,16 @@ test('paging to the start yields every turn exactly once, in order, then the but
   expect(pageReqs[pageReqs.length - 1].reachedStart).toBe(true);
   expect(await earlierBtn(panel).count()).toBe(0);
 
-  // Every turn once, in order: no hole at a window seam, no row doubled.
-  const got = await markers(panel);
+  // Every turn once, in order: no hole at a window seam, no row doubled (read down through the
+  // render window, which drops and draws rows again as the box goes).
+  const got = await readDown(panel);
   expect(got).toEqual(expectedTurns(0, WHALE_TURNS));
   expect(errors).toEqual([]);
 });
 
 test('a turn after paging extends the view by delta and keeps the pages', async ({ page, baseURL }) => {
+  // Pages back to the start twice and reads the whole history down once.
+  test.setTimeout(480_000);
   const panel = await openWhale(page, baseURL!);
   await readToTheStart(panel);
   const held = await markers(panel);
@@ -205,19 +232,24 @@ test('a turn after paging extends the view by delta and keeps the pages', async 
   await box.press('Enter');
   await expect(panel.locator('.session-history')).toContainText('processed your message', { timeout: 60_000 });
 
-  // The pages are still there, untouched, and the new turn arrived once.
-  await expect.poll(async () => (await markers(panel)).length).toBe(held.length);
-  expect(await markers(panel)).toEqual(expectedTurns(0, WHALE_TURNS));
-  // The mock CLI echoes the words in its reply, so count the user's own bubble, not the text.
+  // The send took the box to the live end. The mock CLI echoes the words in its reply, so count
+  // the user's own bubble, not the text: the new turn is shown once.
   await expect(panel.locator('.session-msg-user', { hasText: prompt }), 'the new turn is shown once').toHaveCount(1);
   // It got there by delta, not by a full rebuild that would have dropped the pages.
   // The delta request follows the stream's batch-completed event, so wait for it.
   await expect.poll(() => fetches.some((u) => u.includes('since=')), { timeout: 30_000 }).toBe(true);
   await page.waitForTimeout(1500);
   expect(fetches.filter((u) => !u.includes('since=') && !u.includes('before='))).toEqual([]);
-  expect(await markers(panel)).toEqual(expectedTurns(0, WHALE_TURNS));
+  // The pages are still held, untouched: back up to the start without one more page from the
+  // server, then every turn once, in order, down to the new turn shown once.
+  await readToTheStart(panel);
+  expect(fetches.filter((u) => u.includes('before=')), 'the pages were kept, not fetched again').toEqual([]);
+  expect((await markers(panel))[0]).toBe(held[0]);
+  expect(await readDown(panel)).toEqual(expectedTurns(0, WHALE_TURNS));
   await expect(panel.locator('.session-msg-user', { hasText: prompt })).toHaveCount(1);
-  expect(await earlierBtn(panel).count()).toBe(0);
+  // Back at the live end the window draws at most its cap (render-window.ts `bound`), so "Load
+  // earlier turns" may show the rows held above it: still no page was asked of the server.
+  expect(fetches.filter((u) => u.includes('before=')), 'reading down asked for no page').toEqual([]);
 });
 
 test('a failed page keeps the button and a retry pages normally', async ({ page, baseURL }) => {
@@ -328,7 +360,8 @@ test('once the start is reached, leaving and coming back shows no Load earlier a
   await page.locator('.todo-search-input').fill(WHALE_SESSION);
   await page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"] .todo-item-title`).click();
   const back = page.locator(`.main-page-session-column [data-session-id="${WHALE_SESSION}"]`);
-  await expect(back.locator('.session-history')).toContainText(`whale reply ${WHALE_TURNS - 1}`, { timeout: 60_000 });
+  // Its kept place is the start: the box lands there, drawing the rows around it.
+  await expect(back.locator('.session-history')).toContainText('whale ask 0', { timeout: 60_000 });
   // Let the cache-verifying fetch land, then scroll to the very top: no dead button.
   await page.waitForTimeout(2500);
   await expandHeld(back);

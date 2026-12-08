@@ -145,7 +145,7 @@
   "web/src/components/sessions/QuotePinSelectionBar.tsx": [13, 0],
   "web/src/components/sessions/SessionBrowserCard.tsx": [3, 0],
   "web/src/components/sessions/SessionChangedTab.tsx": [1, 0],
-  "web/src/components/sessions/SessionChatHistory.tsx": [47, 1],
+  "web/src/components/sessions/SessionChatHistory.tsx": [46, 1],
   "web/src/components/sessions/SessionCodeView.tsx": [2, 0],
   "web/src/components/sessions/SessionCommitDialog.tsx": [2, 0],
   "web/src/components/sessions/SessionDiffView.tsx": [62, 1],

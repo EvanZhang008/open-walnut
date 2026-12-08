@@ -56,7 +56,9 @@ import { EngineSignInNote, parseNotSignedIn } from './EngineSignInNote';
 import { HistoryGapDivider } from './HistoryGapDivider';
 import { gapIndex, type HistoryGap } from '@/hooks/history-gap';
 import { typedUserText } from '@open-walnut/history-injected-banner';
-import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
+import { computeRenderWindow, mergeStretches, runStretches, type RenderWindowAnchor } from './render-window';
+import { placeIn, putPlaceBack, readerRowIndex, rowIdOf, type ReaderPlace, type RowFocus } from './reader-row';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
@@ -641,6 +643,8 @@ function buildTimeline(
   return items;
 }
 
+/** The live end, while the window holds rows below the ones it draws. */
+const NO_TIMELINE: ReturnType<typeof buildTimeline> = [];
 /** No live block is placed by a taken line (a stream without markers). */
 const NO_LINE_OWNERS: Array<string | null> = [];
 const NO_MID_TURN_LINES: ReadonlySet<string> = new Set();
@@ -654,6 +658,16 @@ const FOLLOW_TRIM_MIN_SLACK = 40;
  *  then a step a frame up to the turn window, a dozen rows at a time. */
 const WINDOW_FIRST_ROWS = 40;
 const WINDOW_STEP_ROWS = 12;
+/** The most rows the window draws for a reader who does not follow the bottom (render-window.ts
+ *  `bound`), or the session's own turn window when that is more (what its first screen draws
+ *  anyway). The whale fixture's rows are about 28 elements each: 500 rows, about 14,000. */
+const WINDOW_MAX_ROWS = 500;
+/** Rows kept below the reader when rows below drop or are drawn again... */
+const WINDOW_BELOW_ROWS = 150;
+/** ...once fewer than this many are left below the reader's row, or the box is this many
+ *  screens from the drawn end. */
+const WINDOW_EDGE_ROWS = 60;
+const WINDOW_EDGE_SCREENS = 1.5;
 /** The id of the newest row that has one. */
 function newestId(rows: ReadonlyArray<{ msgId?: string }>): string | undefined {
   for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.msgId) return rows[i]!.msgId;
@@ -661,18 +675,6 @@ function newestId(rows: ReadonlyArray<{ msgId?: string }>): string | undefined {
 }
 /** A step waits until the box has not scrolled for this long. */
 const STEP_SCROLL_QUIET_MS = 150;
-/** The reader's place in a chat box: the row at its top and how far below the top it sits, and the
- *  distance from the bottom for when that row is gone. */
-function placeIn(el: HTMLElement): { row: Element | null; top: number; dist: number } {
-  const box = el.getBoundingClientRect();
-  let row: Element | null = null;
-  for (const x of [box.left + box.width / 2, box.left + 24]) {
-    const hit = document.elementFromPoint(x, box.top + 8);
-    // The row itself, not a sticky header inside it (a code block's), which keeps its place.
-    if (hit && el.contains(hit) && hit !== el) { row = hit.closest('[data-msg-index], [data-turn-fold-index]'); if (row) break; }
-  }
-  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, dist: el.scrollHeight - el.scrollTop };
-}
 /**
  * Every row above `tailStart` is above the box's top edge, so a cut removes nothing the
  * reader sees (ten short turns in a tall column leave older rows on screen at the bottom).
@@ -844,12 +846,6 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
 
   // ── Message truncation — render only the tail to keep DOM count low ──
   const [truncationOffset, setTruncationOffset] = useState(0);
-  // Keep the reader's distance from the bottom while rows open above them.
-  // overflow-anchor:none, so without this the browser keeps scrollTop
-  // numerically fixed and the newly inserted messages shove the user's
-  // reading position out of view. Bottom distance is invariant to any
-  // content inserted above the viewport.
-  const pendingBottomDistance = useRef<number | null>(null);
   // Counts the passes that may grow the window by a step (render-window.ts `growth`); the rows
   // still owed after a pass are drawn by the next tick, one a frame.
   const [windowGrowth, setWindowGrowth] = useState(0);
@@ -859,14 +855,54 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const [trimCheck, setTrimCheck] = useState(0);
   const trimCheckFor = useRef<unknown>(null);
   const trimCheckWanted = useRef(false);
-  // Where the reader is before a step opens rows above them, for the session it was taken in: the
+  // Where the reader is before rows open or drop above them, for the session it was taken in: the
   // row at the box's top and how far below the top it sits (else, no such row, the distance from
-  // the bottom). Kept current by their own scrolling; held until the step's own pass commits, so a
-  // pass that drew the step first (React set the step's render aside) is put back too.
-  const stepPlace = useRef<{ sid: string; row: Element | null; top: number; dist: number; step: number } | null>(null);
+  // the bottom). overflow-anchor is none, so without it the browser keeps scrollTop fixed and the
+  // rows shove the reader's place out of view. The one place every change above the reader keeps:
+  // a step, "Load earlier turns", an older page, the review's reach back, and the window's own
+  // cuts (render-window.ts `bound`, taken during render, before the commit changes the rows). Kept
+  // current by their own scrolling; held until the change's own pass commits, so a pass that drew
+  // a step first (React set the step's render aside) is put back too.
+  const stepPlace = useRef<(ReaderPlace & { sid: string; step: number }) | null>(null);
+  // The window's end (render-window.ts `bound`): its anchor (null = at the tail), how many rows
+  // below it are held but not drawn, and the row a jump or a restore moved it to, kept on screen
+  // until the reader's own input. A scroll near the drawn end asks for one more pass (`windowNudge`).
+  const renderWindowEndAnchor = useRef<RenderWindowAnchor | null>(null);
+  const windowBelow = useRef(0);
+  const windowFocus = useRef<RowFocus | null>(null);
+  const [windowNudge, setWindowNudge] = useState(0);
+  const windowNudgeAsked = useRef(false);
+  const windowNearEnd = useRef(false);
+  // The last pass dropped rows above (its request is lowered to match) or jumped to the tail.
+  const windowCutAbove = useRef(false);
+  const windowToEnd = useRef(false);
+  // The rows the DOM was last drawn from (a row's `data-msg-index` counts in them), and this render's.
+  const drawnRows = useRef<ReadonlyArray<{ msgId?: string; walnutMessageId?: string }> | null>(null);
+  const shownMessages = useRef<ReadonlyArray<{ msgId?: string; walnutMessageId?: string }>>([]);
+  /** Keep the reader's row where it is through a change about to open rows above them. */
+  const holdPlace = () => {
+    const el = containerRef.current;
+    if (el) stepPlace.current = { sid: sessionId, ...placeIn(el), step: Math.max(windowGrowth, stepPlace.current?.step ?? 0) };
+  };
+  /**
+   * A jump or a restore: the window reaches back to row `from` and moves to row `focus`, which it
+   * keeps on screen until the reader's own input (render-window.ts `bound`), whether the row is
+   * above the drawn rows or below them. Rows by index in this render's `messages`.
+   */
+  const showRows = useLeanCallback((from: number, focus: number) => {
+    const rows = shownMessages.current;
+    windowFocus.current = { id: rowIdOf(rows[focus]), at: focus };
+    const count = rows.length - from;
+    setTruncationOffset((t) => (count > t ? count : t));
+    setWindowNudge((n) => n + 1);
+  }, []);
+  /** The reader asked for the live end while rows below are not drawn: one pass takes the window there. */
+  const toLiveEnd = useLeanCallback(() => { if (windowBelow.current > 0) setWindowNudge((n) => n + 1); }, []);
   // The last time a person moved the box (their input) or a jump scrolled it away from the end;
   // no step lands under one. The box's own writes to the end (following a live turn) are neither.
+  // `boxScrolling`: within STEP_SCROLL_QUIET_MS of it (the window drops no rows above then).
   const lastScrollAt = useRef(0);
+  const boxScrolling = useRef(false);
   // What the window drew, for the session it drew it in (render-window.ts `drawn`).
   const renderWindowDrawn = useRef<{ sid: string; rows: number; tailId?: string } | null>(null);
   // Monotonic render-window start: once computed, only ratchets DOWN (older)
@@ -964,6 +1000,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const held = useMemo(() => heldReplies(blocks, isStreaming, holdScript), [blocks, isStreaming, holdScript]);
   const unshownReplyIds = useMemo(() => withHeldTailId(sentBackMsgIds, held), [sentBackMsgIds, held]);
   const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript, stepVersion]);
+  shownMessages.current = messages;
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;
@@ -972,6 +1009,11 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // Stretches of the window left out after a far jump (render-skips.ts).
   const [renderSkips, setRenderSkips] = useState<readonly RenderSkip[]>([]);
   const resolvedSkips = useMemo(() => resolveSkips(messages, renderSkips, isHistoryUserTurn), [messages, renderSkips]);
+  // What the window's cap counts (render-window.ts `bound`): a turn's tool calls draw as one run
+  // (or inside its fold), the rule the parts below merge by, so a stretch of tool-only rows counts
+  // as one row; skipped rows as none.
+  const windowSkips = useMemo(() => mergeStretches(resolvedSkips,
+    runStretches(messages.length, (i) => isToolOnlyMessage(messages[i]!) || isThinkingOnlyMessage(messages[i]!))), [messages, resolvedSkips]);
   // Where each gap inside the loaded rows sits: the index of the row after it.
   // A stretch left out on purpose is a break of the same kind: rows on either
   // side never merge across it.
@@ -1687,9 +1729,11 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     clearPromptRefetchRetries();
     setEditingId(null);
     setTruncationOffset(0);
-    pendingBottomDistance.current = null;
     renderWindowStart.current = null;
     renderWindowAnchor.current = null;
+    renderWindowEndAnchor.current = null;
+    windowBelow.current = 0;
+    windowFocus.current = null;
     stepPlace.current = null;
     blockIndexMap.current.clear();
     consumedQueueIds.current.clear();
@@ -1720,46 +1764,17 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     if (shrinkChaseRaf.current !== null) cancelAnimationFrame(shrinkChaseRaf.current);
   }, []);
 
-  // Restore the user's reading position after "Show earlier" expands the
-  // truncation window. Runs before paint (useLayoutEffect) so there is no
-  // visible jump: same distance-to-bottom ⇒ the message the user was reading
-  // stays exactly where it was, with the revealed batch above the viewport.
-  // `messages` is a dep too: "Load N earlier" (lazy-tail backfill) replaces the
-  // whole array while the old rows keep their content anchor. Null-guarded, so ordinary
-  // appends (dist === null) are a no-op.
-  useLayoutEffect(() => {
-    const dist = pendingBottomDistance.current;
-    if (dist === null) return;
-    pendingBottomDistance.current = null;
-    const el = containerRef.current;
-    if (!el) return;
-    // Tripwire: a target above the viewport start clamps to 0 = teleport to
-    // the very top. Happens when content COLLAPSED between the "Show earlier"
-    // click (dist captured against the tall layout) and this restore (short
-    // layout: sh - dist < 0). Always-on — this is the exact reported symptom.
-    if (el.scrollHeight - dist < 0) {
-      jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(dist)}`);
-    }
-    el.scrollTop = el.scrollHeight - dist;
-    // A programmatic scrollTop write fires a scroll event; the handler would
-    // recompute isAtBottom correctly (we're far from bottom), but suppress the
-    // resize-window race anyway so a concurrent sibling resize can't misread it.
-    ignoreScrollUntil.current = Date.now() + 100;
-  }, [truncationOffset, messages, jumpForensics]);
-
   // A page of older history lands ABOVE the rows held, and the render window counts
   // from the newest row, so the page would sit behind "Show N earlier" and the click
   // that loaded it would change nothing the reader can see. Open the newest batch of
-  // it right away, holding the reader's place (declared after the restore effect
-  // above so the distance is read from the layout that effect has just settled).
+  // it right away, holding the reader's place (stepPlace: the row at the box's top).
   const seenOlderPageSeq = useRef(0);
   const olderRenderStart = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (olderPageSeq === seenOlderPageSeq.current) return;
     seenOlderPageSeq.current = olderPageSeq;
     if (olderPageSeq === 0) return;
-    const el = containerRef.current;
-    if (el) pendingBottomDistance.current = el.scrollHeight - el.scrollTop;
+    holdPlace();
     const start = olderRenderStart.current ?? renderWindowStart.current ?? messages.length;
     olderRenderStart.current = null;
     const added = earlierRows(messages, start,
@@ -1773,13 +1788,10 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     if (!el) return;
     const handler = (e: Event) => {
       const { messageIndex } = (e as CustomEvent).detail;
-      // Expand truncation to include the target message
-      const needed = messages.length - messageIndex;
       // Off the live end, as every jump is: a window following the bottom would cut the row back out.
       isAtBottom.current = false;
-      if (needed > truncationOffset) {
-        setTruncationOffset(needed);
-      }
+      // The window moves to the target message.
+      showRows(messageIndex, messageIndex);
       // After React re-render, scroll to the target
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -1790,7 +1802,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     };
     el.addEventListener('expand-to-message', handler);
     return () => el.removeEventListener('expand-to-message', handler);
-  }, [messages.length, truncationOffset]);
+  }, [showRows]);
 
   // ── Thread tree ────────────────────────────────────────────────────────────
   // Derived from the loaded rows + the record's anchors. Memoised on exactly those
@@ -1895,12 +1907,9 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // Each page goes back to where the reader left it, in whichever box shows it
   // (reading-place.ts). While a kept place owns the landing, no load path forces
   // the box to the bottom (`readingPlace.held`, read next to onQuestionPageRef).
-  const widenWindow = useCallback((count: number) => {
-    setTruncationOffset((t) => (count > t ? count : t));
-  }, []);
   const readingPlace = useReadingPlace({
     sessionId, pageKey: readerPlaceKey(placeKeyOf(stackMode, currentKey), !!readerPane), view: stackMode ? 'stack' : 'linear',
-    containerRef, isAtBottom, messages, renderNonce: `${messages.length}:${truncationOffset}`, widenWindow,
+    containerRef, isAtBottom, messages, renderNonce: `${messages.length}:${truncationOffset}:${windowNudge}`, showRow: showRows,
     loaded: !loading && !phase2Pending && messages.length > 0,
     older: (olderHidden > 0 || olderWindowed) && !olderUnavailable, loadOlder: loadFullHistory,
   });
@@ -2217,7 +2226,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // window growing/shrinking; the hook's own MutationObserver covers everything
   // else that re-renders a body (streaming deltas, the MD⇄Rich toggle).
   const quotePaint = useQuotePinPaint(
-    containerRef, pinsApi.pins, quotePanelKey, messages.length + truncationOffset,
+    containerRef, pinsApi.pins, quotePanelKey, messages.length + truncationOffset + windowNudge,
   );
 
   /** Jump to a place in the transcript: reveal its message (the render window is
@@ -2285,10 +2294,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       setRenderSkips((list) => planSkipsForReveal(messages, list, start, index, isHistoryUserTurn));
       from = turnStart(messages, index, isHistoryUserTurn, 0);
     }
-    const needed = messages.length - from;
-    if (needed > truncationOffset) {
-      setTruncationOffset(needed);
-    }
+    // The window moves to the row, from the turn's start (render-window.ts `bound`).
+    showRows(from, index);
     revealFolded(msgId);
     if (opts?.quiet) {
       lastUserInput.current = Date.now();
@@ -2343,7 +2350,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         setTimeout(() => target.classList.remove('user-messages-highlight'), 1500);
       });
     });
-  }, [messages, truncationOffset, sessionId, quotePaint, olderHidden, olderWindowed, loadFullHistory, revealFolded]);
+  }, [messages, sessionId, quotePaint, olderHidden, olderWindowed, loadFullHistory, revealFolded, showRows]);
 
   // The second half of a jump to an unloaded row: the full history has landed (or
   // the load ended without it). Keyed on `messages` because that is what the load
@@ -2582,7 +2589,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       if (!routeShownRef.current) return;
       const height = el.scrollHeight;
       const client = el.clientHeight;
-      setShowScrollArrow(height > client && el.scrollTop + client < height - NEAR_BOTTOM_PX);
+      // Rows held below the drawn end are below the box too.
+      setShowScrollArrow(windowBelow.current > 0 || (height > client && el.scrollTop + client < height - NEAR_BOTTOM_PX));
     };
     // Jump tripwire state: previous geometry, to detect teleports between
     // consecutive scroll events. User scrolling (incl. momentum fling) moves
@@ -2641,8 +2649,9 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       // resize echo, so the quiet window must not swallow it.
       ignoreScrollUntil.current = 0;
       // Already at the end: the push moves nothing, so no scroll event will
-      // carry it. Read it here.
-      if (downInputResumesAtEnd(leave, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight)) {
+      // carry it. Read it here. Not at the drawn end of a window that holds rows
+      // below it: those are drawn as the reader goes on down (render-window.ts `bound`).
+      if (windowBelow.current === 0 && downInputResumesAtEnd(leave, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight)) {
         isAtBottom.current = true;
         leave = null;
       }
@@ -2748,7 +2757,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       else if (leave) leave.highestSinceLeft = Math.min(leave.highestSinceLeft, rawTop);
       // Skip scroll events triggered by ResizeObserver-induced geometry shifts
       if (Date.now() < ignoreScrollUntil.current) return;
-      const nearBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX;
+      // The drawn end is no live end while rows below it are held (render-window.ts `bound`).
+      const nearBottom = windowBelow.current === 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX;
       // Echo guard: leaving-the-bottom requires recent user input. A no-input
       // "left bottom" is our own write racing content growth — heal it by
       // re-closing the gap instead of surrendering follow-bottom.
@@ -3205,9 +3215,10 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       releasePlace();
       isAtBottom.current = true;
       setShowScrollArrow(false);
+      toLiveEnd();
     }
     prevOptimisticLen.current = len;
-  }, [ownBubbleCount, currentKey, releasePlace]);
+  }, [ownBubbleCount, currentKey, releasePlace, toLiveEnd]);
 
   // 送达标记和等待提示会在后续帧增高内容，保持原本贴底的阅读位置。
   useEffect(() => {
@@ -3382,7 +3393,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     el.scrollTop = el.scrollHeight;
     isAtBottom.current = true;
     setShowScrollArrow(false);
-  }, [releasePlace]);
+    toLiveEnd();
+  }, [releasePlace, toLiveEnd]);
 
   // Parent-requested jump to the bottom (a quote-to-ask prefill). Deliberately
   // NOT gated on isAtBottom or the selection guard: those protect the AUTOMATIC
@@ -3394,6 +3406,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   useEffect(() => {
     if (!scrollToBottomNonce) return;
     releasePlace();
+    isAtBottom.current = true;
+    toLiveEnd();
     let frames = 0;
     let raf = 0;
     const chase = () => {
@@ -3508,7 +3522,6 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   })), [queuedRows]);
   const liveBubbles = queuedRowBubbles.length > 0 && !timelineOptimistic.some((m) => m.status !== 'failed')
     ? [...timelineOptimistic, ...queuedRowBubbles] : timelineOptimistic;
-  const timeline = buildTimeline(blocks, liveBubbles, blockIndexMap.current, isStreaming, isResuming, shownHiddenBlocks, takenLines);
 
   // Prepare both render partitions together so a persisted tool run can absorb
   // the unpersisted run at the streaming boundary instead of producing two rows.
@@ -3561,7 +3574,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // What the pass mints keeps its identity from pass to pass (part-identity.ts),
   // so a page of older rows re-renders the new rows only.
   const partIdentity = useMemo(() => new PartIdentity(), [sessionId]);
-  const { historyParts, hiddenCount, heldRows } = useMemo(() => {
+  const { historyParts, hiddenCount, heldRows, rowsBelow, cutWaits } = useMemo(() => {
     const ids = partIdentity;
     const keyOf = rowThreadKeyRef.current;
     const rawLimit = truncationOffset;
@@ -3579,13 +3592,27 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     // What the reader asked for (rawLimit) is always drawn at once.
     const stepping = windowGrowth !== seenWindowGrowth.current;
     seenWindowGrowth.current = windowGrowth;
+    // A reader off the live end keeps at most a cap of rows around them (render-window.ts `bound`);
+    // a question page and the review pane hold their own rows, and a selection keeps every row it
+    // is in (the window may still grow, never drop).
+    const box = containerRef.current;
+    const bounded = !follows && !stackMode && !reviewHoldsWindow.current;
+    const cap = Math.max(WINDOW_MAX_ROWS, turnLimit);
+    const settled = !boxScrolling.current;
+    const nearEnd = windowNearEnd.current;
+    windowNearEnd.current = false;
+    windowNudgeAsked.current = false;
     const window = computeRenderWindow(
       messages,
       limit,
-      { start: renderWindowStart.current, anchor: renderWindowAnchor.current, drawn: renderWindowDrawn.current?.sid === sessionId ? renderWindowDrawn.current : undefined },
+      {
+        start: renderWindowStart.current, anchor: renderWindowAnchor.current, endAnchor: renderWindowEndAnchor.current,
+        drawn: renderWindowDrawn.current?.sid === sessionId ? renderWindowDrawn.current : undefined,
+      },
       follows ? {
         tailLimit: turnLimit,
         slack: Math.max(FOLLOW_TRIM_MIN_SLACK, Math.ceil(turnLimit / 2)),
+        cap,
         canCut: (tailStart) => {
           const offscreen = rowsAboveAreOffscreen(containerRef.current, tailStart);
           if (offscreen === null && trimCheckFor.current !== messages) { trimCheckFor.current = messages; trimCheckWanted.current = true; }
@@ -3593,9 +3620,30 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         },
       } : undefined,
       { rows: stepping ? WINDOW_STEP_ROWS : 0, first: WINDOW_FIRST_ROWS, mustShow: rawLimit },
+      bounded ? {
+        cap: selectionInside(box) ? Infinity : cap,
+        below: WINDOW_BELOW_ROWS,
+        edge: WINDOW_EDGE_ROWS,
+        nearEnd,
+        focus: () => readerRowIndex(box, messages, windowFocus.current, drawnRows.current),
+        settled,
+        skipped: windowSkips,
+      } : undefined,
     );
     if (window.trimmed) renderWindowTrimmed.current = true;
+    if (window.toEnd) { windowToEnd.current = true; windowFocus.current = null; stepPlace.current = null; }
+    if (window.cutAbove) windowCutAbove.current = true;
+    // Rows open or drop above the reader: their row stays where it is (the restore below). Taken
+    // now, while the DOM still shows the previous pass.
+    // A jump or a restore lands the box itself (windowFocus).
+    if (!follows && box && window.before !== null && window.start !== window.before
+      && !stepPlace.current && !windowFocus.current && renderWindowDrawn.current?.sid === sessionId) {
+      holdPlace();
+    }
     const visibleStart = window.start;
+    const visibleEnd = window.end;
+    windowBelow.current = messages.length - visibleEnd;
+    renderWindowEndAnchor.current = window.endAnchor;
     if (olderPageSeq !== seenOlderPageSeq.current && renderWindowAnchor.current) {
       const at = messages.findIndex(m => m.msgId === renderWindowAnchor.current!.msgId);
       if (at >= 0) olderRenderStart.current = Math.max(0, at - renderWindowAnchor.current.offset);
@@ -3606,7 +3654,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     renderWindowStart.current = messages.length > 0 ? visibleStart : null;
     renderWindowAnchor.current = window.anchor;
     renderWindowDrawn.current = messages.length > 0 ? { sid: sessionId, rows: messages.length - visibleStart, tailId: newestId(messages) } : null;
-    const visibleMessages = messages.slice(visibleStart);
+    const visibleMessages = messages.slice(visibleStart, visibleEnd);
     const parts: HistoryPart[] = [];
     // A row cut in two (its words a part of their own, its calls or its reasoning a run's member)
     // is one row: the piece in a run draws none of the row's hidden lines (asideIds).
@@ -3743,10 +3791,12 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       part.asideIds = part.members.filter(({ m }) => !pieces.has(m)).map(({ m }) => m.msgId);
       part.memberMsgs = ids.list('run', part.memberMsgs);
     }
-    return { historyParts: parts, hiddenCount: visibleStart, heldRows: window.held };
+    // More rows than the cap while the box scrolled: the rows above drop once it is still (a pass then).
+    const cutWaits = !!window.cutWaits;
+    return { historyParts: parts, hiddenCount: visibleStart, heldRows: window.held, rowsBelow: messages.length - visibleEnd, cutWaits };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rowThreadKeyRef: see above; windowAnchors stands for it
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- trimCheck asks for one more pass
-  }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- trimCheck and windowNudge ask for one more pass
+  }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowSkips, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
   useEffect(() => {
     if (!trimCheckWanted.current) return;
     // After the frame that drew the new rows; a commit before it schedules it again.
@@ -3777,38 +3827,116 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const moved = () => { lastScrollAt.current = Date.now(); };
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const moved = () => {
+      lastScrollAt.current = Date.now();
+      boxScrolling.current = true;
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { boxScrolling.current = false; }, STEP_SCROLL_QUIET_MS);
+    };
+    // The reader's own input: a row a jump or a restore moved the window to is his to leave.
+    const input = () => { moved(); windowFocus.current = null; };
     const onScroll = () => {
       if (!isAtBottom.current && Date.now() >= ignoreScrollUntil.current) moved();
       const p = stepPlace.current;
       if (p) Object.assign(p, placeIn(el));
+      // The row a jump or a restore moved the window to is on screen: from now on the window
+      // keeps the reader's own row (a find step to a match drawn already moves no window).
+      const focus = windowFocus.current;
+      if (focus) {
+        const row = focus.id ? el.querySelector(`[data-message-id="${CSS.escape(focus.id)}"]`) : el.querySelector(`[data-msg-index="${focus.at}"]`);
+        if (row) {
+          const r = row.getBoundingClientRect();
+          const b = el.getBoundingClientRect();
+          if (r.bottom > b.top && r.top < b.bottom) windowFocus.current = null;
+        }
+      }
+      // Near the drawn end with rows held below it: one pass draws them (render-window.ts `bound`).
+      if (windowBelow.current > 0 && !windowNudgeAsked.current
+        && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * WINDOW_EDGE_SCREENS) {
+        windowNudgeAsked.current = true;
+        windowNearEnd.current = true;
+        setWindowNudge((n) => n + 1);
+      }
     };
     const inputs = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
     el.addEventListener('scroll', onScroll, { passive: true });
-    for (const e of inputs) el.addEventListener(e, moved, { passive: true });
+    for (const e of inputs) el.addEventListener(e, input, { passive: true });
     return () => {
+      clearTimeout(quiet);
+      boxScrolling.current = false;
       el.removeEventListener('scroll', onScroll);
-      for (const e of inputs) el.removeEventListener(e, moved);
+      for (const e of inputs) el.removeEventListener(e, input);
     };
   }, [sessionId]);
-  // Rows opened above (the step, or a pass that drew it before the step's own did): the row at the
-  // reader's top goes back where it was before the frame paints.
+  // The live end (the running turn, bubbles on their way) goes after the last row: not drawn while
+  // the window holds rows below the ones drawn, which would put it under an old row.
+  const timeline = rowsBelow > 0 ? NO_TIMELINE
+    : buildTimeline(blocks, liveBubbles, blockIndexMap.current, isStreaming, isResuming, shownHiddenBlocks, takenLines);
+  // A turn running at the live end: while rows below are held, the drawn rows end in an old turn,
+  // which is never the running one (no live fold, no working lead under it).
+  const liveHere = isStreaming && rowsBelow === 0;
+  // A row's `data-msg-index` counts in the rows of the pass the DOM shows.
+  useLayoutEffect(() => { drawnRows.current = messages; }, [messages]);
+  // More rows than the cap while the box scrolled: once it has been still, one pass drops the rows
+  // far above the reader (their row is put back, below).
+  useEffect(() => {
+    if (!cutWaits) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const since = Date.now() - lastScrollAt.current;
+      if (since < STEP_SCROLL_QUIET_MS) { timer = setTimeout(check, STEP_SCROLL_QUIET_MS - since); return; }
+      setWindowNudge((n) => n + 1);
+    };
+    timer = setTimeout(check, STEP_SCROLL_QUIET_MS);
+    return () => clearTimeout(timer);
+  }, [cutWaits, historyParts]);
+  // Any path that puts the reader at the live end (a kept place at the bottom, the first open's
+  // scroll, the arrow) while rows below are not drawn: one pass takes the window to the tail. Once
+  // per nudge, so a pass that cannot follow yet (a jump in flight) asks no second one.
+  const belowNudgedAt = useRef(-1);
+  useLayoutEffect(() => {
+    if (!isAtBottom.current || windowBelow.current === 0 || belowNudgedAt.current === windowNudge) return;
+    belowNudgedAt.current = windowNudge + 1;
+    setWindowNudge(windowNudge + 1);
+  });
+  // Rows opened or dropped above (a step, "Load earlier turns", an older page, the window's own
+  // cut): the row at the reader's top goes back where it was before the frame paints. A message
+  // row on screen by its id when the pass drew that row again; the distance from the bottom only
+  // when none is left.
   useLayoutEffect(() => {
     const p = stepPlace.current;
     if (!p) return;
     const el = containerRef.current;
     if (!el || p.sid !== sessionId) { stepPlace.current = null; return; }
-    if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;
-    else el.scrollTop = el.scrollHeight - p.dist;
+    if (!putPlaceBack(el, p)) {
+      // Tripwire: content that collapsed since the place was taken clamps the box to its top
+      // (the reported "scrolling up suddenly jumps to top").
+      if (el.scrollHeight - p.dist < 0) jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(p.dist)}`);
+      el.scrollTop = el.scrollHeight - p.dist;
+    }
     ignoreScrollUntil.current = Date.now() + 100;
     if (windowGrowth >= p.step) stepPlace.current = null;
-  }, [hiddenCount, sessionId, windowGrowth]);
+  }, [hiddenCount, rowsBelow, sessionId, windowGrowth, jumpForensics]);
   // A cut window forgets how far "Load earlier turns" or a jump had widened it,
   // else the next pass after the reader scrolls up would grow it straight back.
+  // Rows dropped above a reader off the live end do the same down to the rows still drawn: what is
+  // above them comes back with "Load earlier turns", never by itself under a scroll.
+  // A cut that took the reader to the live end puts the box at its end.
   useLayoutEffect(() => {
+    if (windowCutAbove.current) {
+      windowCutAbove.current = false;
+      const drawnFrom = messages.length - hiddenCount;
+      setTruncationOffset((t) => Math.min(t, drawnFrom));
+    }
     if (!renderWindowTrimmed.current) return;
     renderWindowTrimmed.current = false;
     setTruncationOffset(0);
+    if (windowToEnd.current) {
+      windowToEnd.current = false;
+      const el = containerRef.current;
+      if (el) { el.scrollTop = el.scrollHeight; ignoreScrollUntil.current = Date.now() + 100; }
+    }
   }, [historyParts]);
   // What `Show N earlier` counts: on the root page only root rows (N9), since
   // the rows of questions above it render on their own pages.
@@ -4218,7 +4346,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // gives way to its saved twin, render-filter.ts) and only the working line is
   // left: the turn's fold keeps holding history's tail for the seconds until the
   // next block, instead of unfolding and folding again.
-  const liveTurnAbsorbed = isStreaming && stepKinds.every((k, i) => k === 'silent' || timeline[i].kind === 'indicator')
+  const liveTurnAbsorbed = liveHere && stepKinds.every((k, i) => k === 'silent' || timeline[i].kind === 'indicator')
     && blocks.some((b, i) => i >= completedLen && shownHiddenBlocks.has(i) && b.type === 'tool_call' && !b.parentToolUseId);
   const leadingGroup = leadingStepGroup(stepKinds, streamItemKey) ?? (liveTurnAbsorbed ? EMPTY_STEP_GROUP : null);
 
@@ -4291,7 +4419,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     if (stackMode || boundaryHasForkDivider || !leadingGroup) return -1;
     // Runtime lines left in the stream once the turn is over (an endpoint wait, an
     // execution error) are no running turn: each shows as its own line.
-    if (!isStreaming && leadingGroup.members.every((k) => stepKinds[k] === 'notice')) return -1;
+    if (!liveHere && leadingGroup.members.every((k) => stepKinds[k] === 'notice')) return -1;
     let s = historyParts.length;
     let inbound = false;
     let context = false;
@@ -5033,9 +5161,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     const keepPlace = () => {
       const el = containerRef.current;
       if (!el) return;
-      const fromBottom = el.scrollHeight - el.scrollTop;
-      if (fromBottom - el.clientHeight > 2) isAtBottom.current = false;
-      pendingBottomDistance.current = fromBottom;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) isAtBottom.current = false;
+      holdPlace();
     };
     if (earliest >= 0 && earliest < hiddenCount && messages.length - earliest > truncationOffset) {
       log.info('threads', 'review column: the window reaches back to the earliest question', {
@@ -5053,7 +5180,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   }, [review.on, messages, anchorsForReview, metaForReview, hiddenCount, truncationOffset, olderHidden, olderWindowed, phase2Pending, loadFullHistory, sessionId]);
   const markTips = useThreadMarks({
     sessionId, panelKey: quotePanelKey, enabled: stackMode || convMode, containerRef, specs: markSpecs,
-    renderNonce: `${messages.length}:${truncationOffset}:${currentKey}`,
+    renderNonce: `${messages.length}:${truncationOffset}:${windowNudge}:${currentKey}`,
     locatePassage,
     onOpen: (key) => {
       if (stackMode) stack.pushTo(key, 'mark');
@@ -5211,7 +5338,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     : part.asideIds ?? (part.kind === 'msg' ? [part.m.msgId] : part.members.map((x) => x.m.msgId)));
   /** Under the chat's last part: the lines the transcript holds after its last row (what the engine
    *  wrote when the turn ended). Once, whatever pieces that row was drawn in. */
-  const hiddenAfterLast = (part: HistoryPart) => (writtenReplies && part === lastHistoryPart
+  const hiddenAfterLast = (part: HistoryPart) => (writtenReplies && part === lastHistoryPart && rowsBelow === 0
     ? <HiddenAsides ids={[historyRows[historyRows.length - 1]?.msgId]} after />
     : null);
   const renderHistoryPart = (part: HistoryPart, trailing?: { blocks: StreamRunMember[]; live: boolean }) => {
@@ -5793,7 +5920,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     const head = headOf(items[0].part);
     // A call with no result yet folds with the rest (fold-rows.ts); the row breathes
     // for it only while the session runs a turn (a dead session's leftover never does).
-    const running = isStreaming && items.some((x) => rowsOf(x.part).some((m) => (m.tools ?? []).some((t) => toolRole(t, isFoldableCall) === 'running')));
+    const running = liveHere && items.some((x) => rowsOf(x.part).some((m) => (m.tools ?? []).some((t) => toolRole(t, isFoldableCall) === 'running')));
     // How long the turn worked: from the row the reader read before it, when that row is of
     // the same turn (the person's message), else its first step, to the row after it of the
     // same turn (the answer), else its last step.
@@ -5900,7 +6027,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const sentBeforeLive = timeline.some((x) => x.kind === 'user' && (!firstShownBlock || x.at <= firstShownBlock.index));
   const newInputFirst = sentBeforeLive
     || (firstLiveItem?.kind === 'block' && blocks.slice(0, firstLiveItem.index).some((b) => b.type === 'user_line'));
-  const answerGoesOn = (t: TurnShape) => t === newestTurn && isStreaming && t.kind === 'answered'
+  const answerGoesOn = (t: TurnShape) => t === newestTurn && liveHere && t.kind === 'answered'
     && t.answer === lastRowOfTurn(t) && liveTailStart >= 0 && !!firstLiveKind && firstLiveKind !== 'card' && !newInputFirst;
   const askedTurns = new Set<TurnShape>();
   visibleHistoryParts.forEach((part, i) => {
@@ -5922,7 +6049,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       afterPerson: !!t && personAt.has(t) && g >= personAt.get(t)!,
       narration: isWordsPart(item.part) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
       // Only the turn running now has words on the way; a finished turn's last words show.
-      beforeEnd: !!t && ((t === newestTurn && isStreaming && !newInputFirst
+      beforeEnd: !!t && ((t === newestTurn && liveHere && !newInputFirst
         && (g < lastRowOfTurn(t) || (liveTailStart >= 0 && (leadingGroup?.members.length ?? 0) > 0)))
         || (t.watchedStepsTo !== undefined && g <= t.watchedStepsTo)),
     });
@@ -5930,7 +6057,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     // person has to act on, so it shows under the turn's fold as an answer would.
     const lastOfPart = rowsOf(item.part)[rowsOf(item.part).length - 1];
     const lastG = item.part.kind === 'msg' ? g : item.part.members[item.part.members.length - 1].globalIndex;
-    const endsOnError = !!t && t.kind !== 'answered' && lastG === lastRowOfTurn(t) && !(isStreaming && t === newestTurn)
+    const endsOnError = !!t && t.kind !== 'answered' && lastG === lastRowOfTurn(t) && !(liveHere && t === newestTurn)
       && lastOfPart?.role === 'system' && lastOfPart.systemVariant === 'error';
     if (quietRow && !endsOnError) pushQuiet(item);
     else pushVisible(item);
@@ -5995,13 +6122,14 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         const phrase = foldStepsPhrase([...(tailCarry ? envelopeSteps(tailCarry.riders) : []), ...tail.flatMap(foldStepsOf), ...streamFoldStepsOf(group)], waitingTools, { quietSends: threadLineOn }) + streamHeldPhrase(group);
         // Keyed like the answered turn's fold, so the row and its open state carry
         // over when the turn ends and history takes the tools. A step that stopped on
-        // the person stands above it while the turn runs too.
+        // the person stands above it while the turn runs too. With no history row in it, its
+        // index is -1: it comes after every row (reader-row.ts).
         return [...liftedSteps(tail, id, streamToolsOf(members)), (
-          <div key={`turn-${id}`} data-turn-fold-index={head?.globalIndex ?? 0} {...threadWrapperProps(head ? head.m.msgId ?? head.m.walnutMessageId : undefined, 'session-msg-bare')}>
+          <div key={`turn-${id}`} data-turn-fold-index={head?.globalIndex ?? -1} {...threadWrapperProps(head ? head.m.msgId ?? head.m.walnutMessageId : undefined, 'session-msg-bare')}>
             <ProcessFoldRow foldId={id} foldKey={turnFoldKey(id)} testId="turn-fold" failed={failed}
               findMembers={findMembersAttr(tail.flatMap(rowsOf))}
-              running={isStreaming || live}
-              lead={isStreaming ? WORKING_LEAD : undefined} phrase={phrase}>
+              running={liveHere || live}
+              lead={liveHere ? WORKING_LEAD : undefined} phrase={phrase}>
               {tailCarry && carriedRow(tailCarry)}
               {tail.map((part, k) => {
                 // The group's first steps continue history's last run: one run,
@@ -7056,7 +7184,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
             containerRef={containerRef}
             comments={commentsApi.comments}
             panelKey={quotePanelKey}
-            renderNonce={messages.length + truncationOffset}
+            renderNonce={messages.length + truncationOffset + windowNudge}
             onRemove={commentsApi.remove}
             onUpdate={commentsApi.update}
             jump={commentsApi.jump}
@@ -7176,8 +7304,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
             className="session-show-earlier-btn"
             onClick={() => {
               isAtBottom.current = false;
-              const el = containerRef.current;
-              if (el) pendingBottomDistance.current = el.scrollHeight - el.scrollTop;
+              holdPlace();
               const added = earlierRows(messages, hiddenCount,
                 mainLineWindow ? (i) => onMainLine(rowThreadKey, messages[i], questionIds) : undefined);
               setTruncationOffset(messages.length - hiddenCount + added);
@@ -7198,8 +7325,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
             disabled={olderLoading}
             onClick={() => {
               isAtBottom.current = false;
-              const el = containerRef.current;
-              if (el) pendingBottomDistance.current = el.scrollHeight - el.scrollTop;
+              holdPlace();
               loadFullHistory();
             }}
           >
@@ -7238,7 +7364,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         {/* The resolved / failed strip after the page's turns (spec 4, item 5),
             when the last answer has no Asked-from list to go before. */}
         {!stripPlaced && pageStrip}
-        {!isStreaming && <SessionWorkingIndicator sessionId={sessionId} />}
+        {!isStreaming && rowsBelow === 0 && <SessionWorkingIndicator sessionId={sessionId} />}
         {/* Floating scroll-to-bottom arrow — sticky to bottom of scroll viewport */}
         {/* Phone: a prompt pill stacked over the jump pill (PhoneTimelinePills). */}
         <TimelineBottomPills containerRef={containerRef} arrow={scrollArrow} onJump={handleScrollToBottom} />

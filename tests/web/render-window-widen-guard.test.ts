@@ -6,8 +6,9 @@
  * looped widen/cut until React's update depth limit, and a click in the user messages list
  * jumped nowhere).
  *
- * The scan lists each widening call (`setTruncationOffset(<not 0>)`, `widenWindow(`) and needs
- * `isAtBottom.current = false` in the 14 lines before it, or a reason below.
+ * The scan lists each widening call (`setTruncationOffset(<not 0>)`, `showRows(` / `showRow(`, the
+ * moves of the window to a row) and needs `isAtBottom.current = false` in the 14 lines before it,
+ * or a reason below.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +18,8 @@ const DIR = path.resolve(__dirname, '../../web/src/components/sessions')
 
 /** A widening that needs no `isAtBottom = false`, keyed by text on its own line, with why. */
 const EXEMPT: Record<string, string> = {
-  'setTruncationOffset((t) => (count > t ? count : t))': 'the widenWindow definition; its caller (useReadingPlace) leaves the live end',
+  'setTruncationOffset((t) => (count > t ? count : t))': 'the showRows definition; each caller leaves the live end',
+  'setTruncationOffset((t) => Math.min(t, drawnFrom))': 'lowers the request to the rows drawn after a cut above; never widens',
   'setTruncationOffset(messages.length - start + added)': 'an older page landing: reached after Load earlier or a jump (both leave the live end) or a reading-place restore (held)',
   'setTruncationOffset(messages.length - earliest)': 'the review pane holds the window (reviewHoldsWindow excludes the follow cut)',
 }
@@ -31,8 +33,8 @@ describe('render window widenings', () => {
     for (const file of fs.readdirSync(DIR).filter((f) => /\.(ts|tsx)$/.test(f))) {
       const lines = fs.readFileSync(path.join(DIR, file), 'utf8').split('\n')
       lines.forEach((line, i) => {
-        const widens = (/setTruncationOffset\(/.test(line) && !/setTruncationOffset\(0\)/.test(line)) || /\bwidenWindow\(/.test(line)
-        if (!widens || /^\s*(\/\/|\*)/.test(line) || /widenWindow\??:|const widenWindow|widenWindow: /.test(line)) return
+        const widens = (/setTruncationOffset\(/.test(line) && !/setTruncationOffset\(0\)/.test(line)) || /\bshowRows?\(/.test(line)
+        if (!widens || /^\s*(\/\/|\*)/.test(line) || /showRows?\??:|const showRows|showRow: /.test(line)) return
         sites++
         const before = lines.slice(Math.max(0, i - 14), i + 1).join('\n')
         if (/isAtBottom\.current = false/.test(before)) return

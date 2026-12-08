@@ -33,6 +33,6 @@ describe('a follow cut over a tail that is not drawn yet', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/sessions/SessionChatHistory.tsx'), 'utf8');
     expect(src).toMatch(/offscreen === null && trimCheckFor\.current !== messages/);
     expect(src).toMatch(/requestAnimationFrame\(\(\) => \{ trimCheckWanted\.current = false; setTrimCheck/);
-    expect(src).toMatch(/windowGrowth, sessionId, trimCheck\]\);/);
+    expect(src).toMatch(/windowGrowth, sessionId, trimCheck, windowNudge\]\);/);
   });
 });

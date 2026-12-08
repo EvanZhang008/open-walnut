@@ -21,7 +21,7 @@
  * Restores: before paint whenever the box shows a page (mount, another page, the
  * other view). A page with a kept place goes back there: the first kept row it
  * draws at the same height, or its end when the reader left it at the end. A kept
- * row older than the box's render window widens the window first. Then it holds
+ * row outside the box's render window moves the window to it first. Then it holds
  * that place against late layout (row heights, pictures, the map gutter, a new width) until
  * the reader moves, at most HOLD_MS, and owns the landing meanwhile: the
  * initial-load bottom pin and the forced load scrolls stand down (`held`).
@@ -68,8 +68,8 @@ export interface UseReadingPlaceArgs {
   messages: ReadonlyArray<{ msgId?: string; walnutMessageId?: string }>;
   /** Changes whenever the drawn rows may have (a wider window, more rows). */
   renderNonce: string;
-  /** Draw at least the last `count` rows. */
-  widenWindow: (count: number) => void;
+  /** Move the render window to the row at `index` (its request reaches back to `from`). */
+  showRow: (from: number, index: number) => void;
   /** The load has settled: a kept row it does not hold is in no page of it yet... */
   loaded: boolean;
   /** ...unless the history has older rows than it holds (the lazy tail): then those are fetched. */
@@ -218,12 +218,13 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     }
     const giveUp = () => { pending.current = null; held.current = false; };
     if (performance.now() > p.until) { giveUp(); return; }
-    // Not drawn: a kept row the timeline holds but its window leaves out.
-    const { messages, widenWindow, loaded, older, loadOlder } = argsRef.current;
+    // Not drawn: a kept row the timeline holds but its window leaves out. The window moves to it
+    // (never widens to the end: a place at the top of a long session drew every row below it).
+    const { messages, showRow, loaded, older, loadOlder } = argsRef.current;
     for (const kept of p.place.rows) {
       const at = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === kept.id);
-      // Off the live end first: a window following the bottom would cut the widening back.
-      if (at >= 0) { isAtBottom.current = false; widenWindow(messages.length - at); return; }
+      // Off the live end first: a window following the bottom would cut the row back out.
+      if (at >= 0) { isAtBottom.current = false; showRow(at, at); return; }
     }
     if (!loaded) return; // a reload still loading: wait for its rows
     // Older than the rows held (a long session after a reload, whose cache keeps
