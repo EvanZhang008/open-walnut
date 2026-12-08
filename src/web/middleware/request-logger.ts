@@ -41,6 +41,7 @@ import { routeLogMessage, routeRecoveryKey } from '../../core/notifications/rout
 import { createRecoveryTransitionTracker } from '../../core/notifications/recovery-transition.js'
 import { isHandledFailure, isRepeatAnswer, isRepeatJudged } from './handled-failure.js'
 import { noteRouteAnswered, noteRouteAway, routeAwayCounted } from './away-repeat.js'
+import { isQuietLookupMiss, noteLookupMiss } from './lookup-miss.js'
 import { registerBurstContext } from '../../core/observability/memory-ledger.js'
 import { noteWireText } from '../../core/observability/wire-text.js'
 import { isLongPoll } from '../../core/usage-watch/normalize.js'
@@ -333,6 +334,9 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // a host call's refusal is counted by its host (markHostRefusalRepeat).
     const awayRepeats = routeAwayCounted(req) ?? (isHostUnreachableAnswer(res) && !isRepeatJudged(res) ? noteRouteAway(req) : undefined)
     if (awayRepeats) meta.repeats = awayRepeats
+    // An agent's read of an id Walnut does not hold: a sweep of many ids is a few warn lines per route (lookup-miss.ts).
+    const misses = status === 404 && !aborted && !isRepeatAnswer(res) ? noteLookupMiss(req, routeShape(fullPath)) : undefined
+    if (misses) meta.misses = misses
     if (isServerStopAnswer(res)) meta.serverStop = true
     // A session's MCP tool call, for the line its next compaction reads (core/sessions/loaded-tools.ts).
     if (req.headers[MCP_TOOL_HEADER]) noteMcpToolRequest(req.headers)
@@ -421,7 +425,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // So is a 503 saying its host is away that its route marked as a repeat (a poll through an outage).
       // A 503 for work this server's own stop cut short is info: the stop is logged once (`SERVER EXIT`).
       // So is a host-away answer (or a link failure's 504) repeated to the same caller by the same route.
-      if (status >= 400 && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !(awayRepeats && awayRepeats > 0) && !isServerStopAnswer(res)) log.web.warn(line, meta)
+      // So is an agent's 404 read past its first few on one route (a sweep of ids: lookup-miss.ts).
+      if (status >= 400 && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !(awayRepeats && awayRepeats > 0) && !isQuietLookupMiss(misses) && !isServerStopAnswer(res)) log.web.warn(line, meta)
       else if (isQuietPath(req.path)) log.web.debug(line, meta)
       else log.web.info(line, meta)
       // Recovery edge: this endpoint answered. A 4xx (or a designed 501, or a
