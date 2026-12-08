@@ -322,6 +322,37 @@ describe('render window end (bound)', () => {
     expect(runStretches(6, (i) => i !== 2)).toEqual([{ start: 1, end: 2 }, { start: 4, end: 6 }])
   })
 
+  it('a reader who asks for the live end goes there in one pass, at most the cap, held rows above or not', () => {
+    for (const keepAbove of [false, true]) {
+      const sim = opened(3760)
+      for (let i = 0; i < 30; i++) { const r = sim.w.start; press(sim, 40); pass(sim, r, true, { keepAbove }) }
+      expect(sim.w.end, 'rows below are held').toBeLessThan(3760 - CAP)
+      // The arrow, End or a send while the review pane holds the window (no follow): one pass.
+      const w = pass(sim, sim.w.start, false, { keepAbove, toEnd: true })
+      expect(w).toMatchObject({ end: 3760, endAnchor: null, toEnd: true, cutAbove: true })
+      expect(span(w), `keepAbove ${keepAbove}`).toBeLessThanOrEqual(CAP)
+      expect(w.start).toBe(3760 - CAP)
+      // The next pass stays there.
+      const next = pass(sim, 3700, true, { keepAbove })
+      expect(next).toMatchObject({ start: 3760 - CAP, end: 3760 })
+    }
+    // Already at the live end: nothing moves.
+    const sim = opened(300)
+    press(sim, 40)
+    expect(pass(sim, 250, true, { toEnd: true })).toMatchObject({ start: 220, end: 300 })
+  })
+
+  it('an end that reaches a run takes all of it, so a run is never cut after its first call', () => {
+    // A run of 100 calls at 599..698 (its first counted, the rest a skipped stretch), then its
+    // answer at 699: the cap's last row is the run's first call.
+    const msgs = conv(1000)
+    const run = [{ start: 600, end: 699 }]
+    const w = computeRenderWindow(msgs, 900, fresh, undefined, { rows: 0, first: 40, mustShow: 900 },
+      { cap: CAP, below: BELOW, edge: EDGE, focus: () => 100, settled: true, skipped: run })
+    expect(w.start).toBe(100)
+    expect(w.end, 'the whole run is drawn').toBe(699)
+  })
+
   it('a short session off the live end draws exactly what it drew before', () => {
     const sim = opened(300)
     press(sim, 40)

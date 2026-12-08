@@ -131,6 +131,9 @@ export interface RenderWindowBound {
   /** Whether a row starts a turn: cut points move to a turn's start, so a turn is drawn whole at
    *  either end (looked for within a few rows, and only where it draws no more rows). */
   turnStart?: (i: number) => boolean;
+  /** The reader asked for the live end (the arrow, End, a send) while rows below are held: this
+   *  pass draws the tail, at most `cap` rows of it, whatever is held above. */
+  toEnd?: boolean;
 }
 
 /** How far a cut point looks for a turn's start. */
@@ -207,6 +210,18 @@ export function computeRenderWindow(
   let end = total;
   let cutAbove = false;
   let waits = false;
+  if (bound && total > 0 && bound.toEnd && prevEnd < total) {
+    // To the live end in one pass, not a step of `edge` rows a pass; rows above drop past the cap,
+    // held on purpose or not (the live end is what was asked for).
+    const skipped = bound.skipped ?? [];
+    let top = Math.max(start, retreat(total, bound.cap, skipped));
+    if (bound.turnStart && top > start) top = turnAt(top, Math.min(total - 1, top + TURN_ALIGN_ROWS), bound.turnStart, 1) ?? top;
+    const cut = top > start;
+    return {
+      start: top, anchor: anchorAt(messages, top), end: total, endAnchor: null, toEnd: true,
+      held: cut ? 0 : held, before: ratchet, ...(cut ? { cutAbove: true } : {}),
+    };
+  }
   if (bound && total > 0) {
     const skipped = bound.skipped ?? [];
     end = prevEnd > start ? prevEnd : total;
@@ -252,7 +267,8 @@ export function computeRenderWindow(
   };
 }
 
-type Stretch = { start: number; end: number };
+/** Rows [start, end) of a pass's rows. */
+export type Stretch = { start: number; end: number };
 
 /** The first row from `from` toward `to` (inclusive, `dir` 1 or -1) that starts a turn; null when none. */
 function turnAt(from: number, to: number, turnStart: (i: number) => boolean, dir: 1 | -1): number | null {
@@ -300,14 +316,18 @@ function drawnRows(a: number, b: number, skipped: ReadonlyArray<Stretch>): numbe
   return n;
 }
 
-/** The index just past `n` drawn rows from `from` (skipped stretches are stepped over). */
+/**
+ * The index just past `n` drawn rows from `from` (skipped stretches are stepped over). An end that
+ * reaches a skipped stretch takes all of it: the stretch is the rest of a run whose first row is
+ * the last one counted (a run cut after its first call drew a one-step fold with no answer).
+ */
 function advance(from: number, n: number, skipped: ReadonlyArray<Stretch>): number {
   let i = from;
   let left = n;
   for (const s of skipped) {
     if (s.end <= i) continue;
     const gap = s.start - i;
-    if (gap >= left) break;
+    if (gap > left) break;
     if (gap > 0) left -= gap;
     i = s.end;
   }

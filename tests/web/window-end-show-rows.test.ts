@@ -95,7 +95,8 @@ describe('showRows', () => {
  * run saw no ask, put them back, and the reader jumped up 16,000 px.
  */
 let nearSeen: Array<boolean | undefined> = []
-function PassHarness() {
+let toEndSeen: Array<boolean | undefined> = []
+function PassHarness({ box = false }: { box?: boolean }) {
   const [, setTruncationOffset] = useState(0)
   const containerRef = useRef<HTMLElement | null>(null)
   const isAtBottom = useRef(false)
@@ -107,11 +108,11 @@ function PassHarness() {
   const events = useMemo(() => {
     const bound = end.boundFor({ bounded: true, messages: ROWS, turnLimit: 10, resolvedSkips: [], keepAbove: false, tailLive: false, runRow: () => false })
     nearSeen.push(bound?.nearEnd)
-    return end.took({ start: 0, end: 30, anchor: null, endAnchor: null, held: 0, before: 0 }, ROWS)
+    toEndSeen.push(bound?.toEnd)
+    return end.took({ start: 0, end: 30, anchor: null, endAnchor: null, held: 0, before: 0 }, ROWS, null)
   }, [end.nudge]) // eslint-disable-line react-hooks/exhaustive-deps
   useWindowEndCommit(end, events, () => {})
-  // No box: the pass reads none (linkedom has no selection to look for).
-  return createElement('div')
+  return createElement('div', box ? { ref: containerRef } : {})
 }
 
 describe('a pass of the window', () => {
@@ -134,5 +135,42 @@ describe('a pass of the window', () => {
     await act(async () => { api!.askBelow(box) })
     expect(nearSeen.length).toBeGreaterThanOrEqual(1)
     expect(nearSeen.every((n) => n === true), JSON.stringify(nearSeen)).toBe(true)
+  })
+})
+
+describe('the live end and a jump\'s row', () => {
+  it('the arrow, End or a send asks one pass for the live end, read the same by each run of it', async () => {
+    await act(async () => { root!.render(createElement(StrictMode, null, createElement(PassHarness))) })
+    toEndSeen = []
+    await act(async () => { api!.toLiveEnd() })
+    expect(toEndSeen.length).toBeGreaterThanOrEqual(2)
+    expect(toEndSeen.every((n) => n === true), JSON.stringify(toEndSeen)).toBe(true)
+    toEndSeen = []
+    await act(async () => { api!.setNudge((n) => n + 1) })
+    expect(toEndSeen.every((n) => n === false), JSON.stringify(toEndSeen)).toBe(true)
+  })
+
+  it('a jump to a row drawn inside a run lets go once the run is on screen (2026-12-08 review)', async () => {
+    const g = globalThis as unknown as Record<string, unknown>
+    g.CSS ??= { escape: (x: string) => x }
+    const doc = document as unknown as { getSelection?: () => null }
+    doc.getSelection ??= () => null
+    const proto = (window as unknown as { HTMLElement: { prototype: { getBoundingClientRect: () => unknown } } }).HTMLElement.prototype
+    const was = proto.getBoundingClientRect
+    proto.getBoundingClientRect = () => ({ top: 0, bottom: 600, left: 0, right: 600, width: 600, height: 600 })
+    try {
+      await act(async () => { root!.render(createElement(PassHarness, { box: true })) })
+      // A jump to m5, a tool call drawn inside the run that starts at row 3 (no element of its own).
+      await act(async () => { api!.showRows(5, 5) })
+      expect(api!.focus.current).toEqual({ id: 'm5', at: 5 })
+      const box = api!.containerRef.current as HTMLElement
+      const run = document.createElement('div')
+      run.setAttribute('data-msg-index', '3')
+      box.appendChild(run)
+      await act(async () => { box.dispatchEvent(new window.Event('scroll')) })
+      expect(api!.focus.current, 'the run is on screen: the reader\'s own row from now on').toBeNull()
+    } finally {
+      proto.getBoundingClientRect = was
+    }
   })
 })

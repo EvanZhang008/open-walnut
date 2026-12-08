@@ -9,7 +9,7 @@
  * attributes and its box on screen.
  */
 import { describe, expect, it } from 'vitest'
-import { readerRowIndex } from '../../web/src/components/sessions/reader-row'
+import { focusElement, placeAfterScroll, readerRowIndex, type ReaderPlace } from '../../web/src/components/sessions/reader-row'
 
 type Box = { top: number; bottom: number }
 interface FakeRow { attrs: Record<string, string>; box: Box; inner: FakeRow[] }
@@ -23,6 +23,7 @@ function flat(rows: FakeRow[]): FakeRow[] {
 }
 function asEl(r: FakeRow): unknown {
   return {
+    attrs: r.attrs,
     getAttribute: (k: string) => r.attrs[k] ?? null,
     getBoundingClientRect: () => rect(r.box),
     querySelectorAll: () => flat(r.inner).map(asEl),
@@ -32,8 +33,15 @@ function boxOf(rows: FakeRow[], top = 0, bottom = 700): HTMLElement {
   return {
     getBoundingClientRect: () => rect({ top, bottom }),
     querySelectorAll: () => flat(rows).map(asEl),
+    // `[data-message-id="<id>"]`, the one selector by id these ask.
+    querySelector: (sel: string) => {
+      const id = /data-message-id="([^"]+)"/.exec(sel)?.[1]
+      const hit = flat(rows).find((r) => id !== undefined && r.attrs['data-message-id'] === id)
+      return hit ? asEl(hit) : null
+    },
   } as unknown as HTMLElement
 }
+;(globalThis as { CSS?: { escape: (s: string) => string } }).CSS ??= { escape: (s: string) => s }
 
 const msgs = Array.from({ length: 10 }, (_, i) => ({ msgId: `m${i}` }))
 
@@ -71,5 +79,42 @@ describe('readerRowIndex', () => {
   it('nothing drawn, or no box: unknown, so the window cuts nothing', () => {
     expect(readerRowIndex(boxOf([]), msgs, null, msgs)).toBeNull()
     expect(readerRowIndex(null, msgs, null, msgs)).toBeNull()
+  })
+})
+
+describe('focusElement', () => {
+  // Rows 0..9: the question m2, then a run of calls m3..m6 drawn as one row (index 3, no ids of
+  // its members), the answer m7.
+  const drawn = () => boxOf([
+    row({ 'data-msg-index': '2', 'data-message-id': 'm2' }, 0, 90),
+    row({ 'data-msg-index': '3' }, 90, 200),
+    row({ 'data-msg-index': '7', 'data-message-id': 'm7' }, 200, 300),
+  ])
+  const attrsOf = (e: HTMLElement | null) => (e as unknown as { attrs?: Record<string, string> } | null)?.attrs
+
+  it('a row with its own element, by id', () => {
+    expect(attrsOf(focusElement(drawn(), { id: 'm7', at: 7 }, msgs, 8))?.['data-message-id']).toBe('m7')
+  })
+
+  it('a row drawn inside a run: the run it is drawn in (2026-12-08 review: never found, so a jump\'s focus stayed)', () => {
+    expect(attrsOf(focusElement(drawn(), { id: 'm5', at: 5 }, msgs, 8))?.['data-msg-index']).toBe('3')
+    expect(attrsOf(focusElement(drawn(), { at: 4 }, msgs, 8))?.['data-msg-index']).toBe('3')
+  })
+
+  it('a row not drawn: none, above the drawn rows or below them', () => {
+    expect(focusElement(drawn(), { id: 'm1', at: 1 }, msgs, 8)).toBeNull()
+    // Below the drawn end, the last row drawn is not where it is drawn.
+    expect(focusElement(drawn(), { id: 'm9', at: 9 }, msgs, 8)).toBeNull()
+  })
+})
+
+describe('placeAfterScroll', () => {
+  const el = (scrollTop: number) => ({ scrollTop, scrollHeight: 5000, clientHeight: 700 }) as unknown as HTMLElement
+  const p: ReaderPlace = { row: null, top: 20, marks: [{ id: 'm4', top: 40, el: {} as Element }], dist: 3000, scrollTop: 2000 }
+
+  it('a place by rows moves with a small scroll, with no new measure', () => {
+    const q = placeAfterScroll(el(2100), p, true)
+    expect(q).toMatchObject({ top: -80, dist: 2900, scrollTop: 2100 })
+    expect(q.marks[0]!.top).toBe(-60)
   })
 })

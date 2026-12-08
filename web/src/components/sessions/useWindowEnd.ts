@@ -18,8 +18,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type Mutab
 import { isHistoryUserTurn } from '@open-walnut/history-turn-window';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { SessionHistoryMessage } from '@/types/session';
-import { mergeStretches, runStretches, type RenderWindow, type RenderWindowAnchor, type RenderWindowBound } from './render-window';
-import { readerRowIndex, rowIdOf, type RowFocus } from './reader-row';
+import { mergeStretches, runStretches, type RenderWindow, type RenderWindowAnchor, type RenderWindowBound, type Stretch } from './render-window';
+import { focusElement, readerRowIndex, rowIdOf, type ReaderPlace, type RowFocus } from './reader-row';
 import { selectionInside } from './timeline-rows';
 
 /** The most rows drawn for a reader who does not follow the bottom, or the session's own turn
@@ -32,8 +32,6 @@ const WINDOW_BELOW_ROWS = 150;
  *  screens from the drawn end. */
 const WINDOW_EDGE_ROWS = 60;
 const WINDOW_EDGE_SCREENS = 1.5;
-
-type Stretch = { start: number; end: number };
 
 export interface WindowEndArgs {
   sessionId: string;
@@ -55,13 +53,17 @@ export interface WindowEndArgs {
 export interface WindowEvents {
   /** The rows the pass was cut from. */
   rows: ReadonlyArray<SessionHistoryMessage>;
-  /** Rows from the drawn start to the end of `rows`. */
-  drawnFrom: number;
+  /** Rows from the drawn start to the end of `rows` (what the request is lowered to on a cut). */
+  fromStart: number;
   /** Where the pass ended, and how many rows are held below it. */
   endAnchor: RenderWindowAnchor | null;
   below: number;
-  /** The near-end asks the pass answered (see `nearAsked`). */
+  /** The near-end and live-end asks the pass answered (see `nearAsked`, `endAsked`). */
   nearAt: number;
+  endAt: number;
+  /** The reader's place before this pass changed the rows above them (taken in the pass, put
+   *  back at commit); null when nothing above them changed. */
+  place: ReaderPlace | null;
   toEnd: boolean;
   cutAbove: boolean;
   cutWaits: boolean;
@@ -93,12 +95,16 @@ export function useWindowEnd(a: WindowEndArgs) {
   const nearAsked = useRef(0);
   const nearSeen = useRef(0);
   const passNearAt = useRef(0);
+  // Asks for the live end, counted the same way.
+  const endAsked = useRef(0);
+  const endSeen = useRef(0);
+  const passEndAt = useRef(0);
   // The box moved since the last cut above waited for it. A pass may not read the clock
   // (render-clock ratchet): the listener sets it, and the waiting cut's own check, which reads
   // `lastScrollAt`, clears it once the box has been still for `quietMs`.
   const boxScrolling = useRef(false);
   // The rows the DOM was last drawn from (a row's `data-msg-index` counts in them), and this render's.
-  const drawnFrom = useRef<ReadonlyArray<SessionHistoryMessage> | null>(null);
+  const domRows = useRef<ReadonlyArray<SessionHistoryMessage> | null>(null);
   const shown = useRef<ReadonlyArray<SessionHistoryMessage>>([]);
   const skips = useRef<{ rows: unknown; skipped: unknown; list: Stretch[] } | null>(null);
   const belowNudgedAt = useRef(-1);
@@ -124,8 +130,13 @@ export function useWindowEnd(a: WindowEndArgs) {
     setNudge((n) => n + 1);
   }, [on, setTruncationOffset]);
 
-  /** The reader asked for the live end while rows below are not drawn: one pass takes the window there. */
-  const toLiveEnd = useLeanCallback(() => { if (below.current > 0) setNudge((n) => n + 1); }, []);
+  /** The reader asked for the live end while rows below are not drawn: one pass takes the window
+   *  there (render-window.ts `bound.toEnd`), whether it follows the bottom or not. */
+  const toLiveEnd = useLeanCallback(() => {
+    if (below.current === 0) return;
+    endAsked.current += 1;
+    setNudge((n) => n + 1);
+  }, []);
 
   /** The box is near the drawn end with rows held below it: one pass draws them. */
   const askBelow = useLeanCallback((el: HTMLElement) => {
@@ -143,6 +154,7 @@ export function useWindowEnd(a: WindowEndArgs) {
     focus.current = null;
     asked.current = null;
     nearSeen.current = nearAsked.current;
+    endSeen.current = endAsked.current;
   }, []);
 
   /** This render's rows (what `showRows` indexes). Called during render. */
@@ -155,6 +167,7 @@ export function useWindowEnd(a: WindowEndArgs) {
    */
   const boundFor = (b: BoundArgs): RenderWindowBound | undefined => {
     passNearAt.current = nearAsked.current;
+    passEndAt.current = endAsked.current;
     if (!on || !b.bounded) return undefined;
     const box = containerRef.current;
     const { messages } = b;
@@ -171,18 +184,38 @@ export function useWindowEnd(a: WindowEndArgs) {
       below: WINDOW_BELOW_ROWS,
       edge: WINDOW_EDGE_ROWS,
       nearEnd: nearAsked.current !== nearSeen.current,
-      focus: () => readerRowIndex(box, messages, focus.current, drawnFrom.current),
+      // Reads the box as the previous pass drew it, so it is read in the pass, before the commit
+      // changes the rows (no hook runs between the two); asked only when the end matters.
+      focus: () => readerRowIndex(box, messages, focus.current, domRows.current),
       settled: !boxScrolling.current,
       skipped: list,
       tailLive: b.tailLive,
       keepAbove: b.keepAbove,
       turnStart: (i) => isHistoryUserTurn(messages[i]!),
+      toEnd: endAsked.current !== endSeen.current,
     };
   };
 
+  /**
+   * The row a jump or a restore moved the window to is on screen: from now on the window keeps the
+   * reader's own row (a find step to a match drawn already moves no window). A row drawn inside a
+   * run (its calls, the calls split off its words) has no element of its own: the run counts.
+   */
+  const focusReached = useLeanCallback((el: HTMLElement) => {
+    const f = focus.current;
+    if (!f) return;
+    const drawn = domRows.current;
+    const row = focusElement(el, f, drawn, drawn ? drawn.length - below.current : 0);
+    if (!row) return;
+    const r = row.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    if (r.bottom > b.top && r.top < b.bottom) focus.current = null;
+  }, []);
+
   /** What the pass did, kept by `useWindowEndCommit`. Called in the pass. */
-  const took = (w: RenderWindow, rows: ReadonlyArray<SessionHistoryMessage>): WindowEvents => ({
-    rows, drawnFrom: rows.length - w.start, endAnchor: w.endAnchor, below: rows.length - w.end, nearAt: passNearAt.current,
+  const took = (w: RenderWindow, rows: ReadonlyArray<SessionHistoryMessage>, place: ReaderPlace | null): WindowEvents => ({
+    rows, fromStart: rows.length - w.start, endAnchor: w.endAnchor, below: rows.length - w.end,
+    nearAt: passNearAt.current, endAt: passEndAt.current, place,
     toEnd: !!w.toEnd, cutAbove: !!w.cutAbove, cutWaits: !!w.cutWaits,
   });
 
@@ -194,17 +227,7 @@ export function useWindowEnd(a: WindowEndArgs) {
     const input = () => { boxScrolling.current = true; focus.current = null; asked.current = null; };
     const onScroll = () => {
       if (!isAtBottom.current && Date.now() >= ignoreScrollUntil.current) boxScrolling.current = true;
-      // The row a jump or a restore moved the window to is on screen: from now on the window
-      // keeps the reader's own row (a find step to a match drawn already moves no window).
-      const f = focus.current;
-      if (f) {
-        const row = f.id ? el.querySelector(`[data-message-id="${CSS.escape(f.id)}"]`) : el.querySelector(`[data-msg-index="${f.at}"]`);
-        if (row) {
-          const r = row.getBoundingClientRect();
-          const b = el.getBoundingClientRect();
-          if (r.bottom > b.top && r.top < b.bottom) focus.current = null;
-        }
-      }
+      focusReached(el);
       askBelow(el);
     };
     // End and Cmd/Ctrl+Down go to the live end in one press, as they did before the window had an
@@ -236,12 +259,12 @@ export function useWindowEnd(a: WindowEndArgs) {
       doc.removeEventListener('pointerdown', away, { capture: true });
       doc.removeEventListener('keydown', onKey);
     };
-  }, [a.sessionId, on, containerRef, isAtBottom, ignoreScrollUntil, askBelow]);
+  }, [a.sessionId, on, containerRef, isAtBottom, ignoreScrollUntil, askBelow, focusReached]);
 
   return {
-    on, nudge, below, focus, endAnchor, drawnFrom, boxScrolling, lastScrollAt: a.lastScrollAt, quietMs: a.quietMs, setNudge, setTruncationOffset, containerRef, ignoreScrollUntil,
-    isAtBottom, nudgeAsked, nearSeen, belowNudgedAt,
-    showRows, toLiveEnd, askBelow, reset, setShown, boundFor, took,
+    on, nudge, below, focus, endAnchor, domRows, boxScrolling, lastScrollAt: a.lastScrollAt, quietMs: a.quietMs, setNudge, setTruncationOffset, containerRef, ignoreScrollUntil,
+    isAtBottom, nudgeAsked, nearSeen, endAsked, endSeen, belowNudgedAt,
+    showRows, toLiveEnd, askBelow, focusReached, reset, setShown, boundFor, took,
   };
 }
 
@@ -255,22 +278,26 @@ export type WindowEnd = ReturnType<typeof useWindowEnd>;
  */
 export function useWindowEndCommit(end: WindowEnd, events: WindowEvents, onToEnd: () => void): void {
   const {
-    drawnFrom, focus, boxScrolling, setTruncationOffset, containerRef, ignoreScrollUntil, lastScrollAt, quietMs, setNudge,
-    endAnchor, below, nudgeAsked, nearSeen, isAtBottom, belowNudgedAt, nudge,
+    domRows, focus, boxScrolling, setTruncationOffset, containerRef, ignoreScrollUntil, lastScrollAt, quietMs, setNudge,
+    endAnchor, below, nudgeAsked, nearSeen, endAsked, endSeen, isAtBottom, belowNudgedAt, nudge, focusReached,
   } = end;
   useLayoutEffect(() => {
-    drawnFrom.current = events.rows;
+    domRows.current = events.rows;
     endAnchor.current = events.endAnchor;
     below.current = events.below;
     nearSeen.current = events.nearAt;
+    endSeen.current = events.endAt;
     nudgeAsked.current = false;
-    if (events.cutAbove) setTruncationOffset((t) => Math.min(t, events.drawnFrom));
+    if (events.cutAbove) setTruncationOffset((t) => Math.min(t, events.fromStart));
     if (events.toEnd) {
       focus.current = null;
       onToEnd();
       const el = containerRef.current;
       if (el) { el.scrollTop = el.scrollHeight; ignoreScrollUntil.current = Date.now() + 100; }
     }
+    // A jump's row drawn on screen already: no scroll of its own will say so.
+    const box = containerRef.current;
+    if (box && end.on) focusReached(box);
   }, [events]); // eslint-disable-line react-hooks/exhaustive-deps -- once per pass
   // Any path that puts the reader at the live end (a kept place at the bottom, the first open's
   // scroll, the arrow) while rows below are not drawn: one pass takes the window to the tail. Once
@@ -279,6 +306,7 @@ export function useWindowEndCommit(end: WindowEnd, events: WindowEvents, onToEnd
   useLayoutEffect(() => {
     if (!isAtBottom.current || below.current === 0 || belowNudgedAt.current === nudge) return;
     belowNudgedAt.current = nudge + 1;
+    endAsked.current += 1;
     setNudge(nudge + 1);
   });
   useEffect(() => {

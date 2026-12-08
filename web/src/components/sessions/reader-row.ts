@@ -8,15 +8,17 @@
 /** A row of the chat's history, as these read it. */
 type Row = { msgId?: string; walnutMessageId?: string };
 
-/** The reader's place in a chat box: the first message rows that start on screen, by id (a pass
- *  can draw a row again as a new element, and a row that starts above the box can take in rows
- *  drawn above it: a folded turn whose first rows were not drawn yet), the row at its top, and the
- *  distance from the bottom for when none of them is left. */
+/** The reader's place in a chat box: the first message rows that start on screen, by the element
+ *  measured and by id (a pass can draw a row again as a new element, and a row that starts above
+ *  the box can take in rows drawn above it: a folded turn whose first rows were not drawn yet), the
+ *  row at its top, the distance from the bottom for when none of them is left, and where the box
+ *  was scrolled when it was measured. */
 export interface ReaderPlace {
   row: Element | null;
   top: number;
-  marks: Array<{ id: string; top: number }>;
+  marks: Array<{ id: string; top: number; el: Element }>;
   dist: number;
+  scrollTop: number;
 }
 /** How many message rows on screen a place remembers by id. */
 const PLACE_MARKS = 4;
@@ -29,9 +31,45 @@ export function placeIn(el: HTMLElement): ReaderPlace {
   for (let i = firstWith(ided, (r) => r.top >= box.top - 1); i < ided.length && marks.length < PLACE_MARKS; i++) {
     const rect = ided[i]!.getBoundingClientRect();
     if (rect.top >= box.bottom) break;
-    if (rect.height > 0 && rect.top >= box.top - 1) marks.push({ id: ided[i]!.getAttribute('data-message-id')!, top: rect.top - box.top });
+    if (rect.height > 0 && rect.top >= box.top - 1) marks.push({ id: ided[i]!.getAttribute('data-message-id')!, top: rect.top - box.top, el: ided[i]! });
   }
-  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks, dist: el.scrollHeight - el.scrollTop };
+  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks, dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop };
+}
+
+/**
+ * Today's place, with the experiment chat_render_window_bound off: the row under the box's top
+ * edge by a hit test, and the distance from the bottom. No marks: it is put back by that row alone.
+ */
+export function placeUnderTop(el: HTMLElement): ReaderPlace {
+  const box = el.getBoundingClientRect();
+  let row: Element | null = null;
+  for (const x of [box.left + box.width / 2, box.left + 24]) {
+    const hit = document.elementFromPoint(x, box.top + 8);
+    // The row itself, not a sticky header inside it (a code block's), which keeps its place.
+    if (hit && el.contains(hit) && hit !== el) { row = hit.closest('[data-msg-index], [data-turn-fold-index]'); if (row) break; }
+  }
+  return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks: [], dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop };
+}
+
+/** The reader's place as the experiment has it: by rows (`placeIn`) when on, today's when off. */
+export function takePlace(el: HTMLElement, bound: boolean): ReaderPlace {
+  return bound ? placeIn(el) : placeUnderTop(el);
+}
+
+/**
+ * The place after the reader scrolled the box: every row moved up by what the box scrolled, so a
+ * place by rows moves with them, with no new measure; measured again past half a screen, where the
+ * rows it names leave the screen. Today's place (experiment off) is measured again on every scroll,
+ * as it was.
+ */
+export function placeAfterScroll(el: HTMLElement, p: ReaderPlace, bound: boolean): ReaderPlace {
+  if (!bound) return placeUnderTop(el);
+  const d = el.scrollTop - p.scrollTop;
+  if (Math.abs(d) > el.clientHeight / 2) return placeIn(el);
+  return {
+    row: p.row, top: p.top - d, marks: p.marks.map((m) => ({ ...m, top: m.top - d })),
+    dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop,
+  };
 }
 
 /**
@@ -42,7 +80,9 @@ export function placeIn(el: HTMLElement): ReaderPlace {
 export function putPlaceBack(el: HTMLElement, place: ReaderPlace): boolean {
   const boxTop = el.getBoundingClientRect().top;
   for (const m of place.marks) {
-    const r = el.querySelector(`[data-message-id="${CSS.escape(m.id)}"]`);
+    // The element measured while it is still drawn: a row's live stream block wears the id of its
+    // saved twin, so the first element with the id may be the other one.
+    const r = m.el.isConnected && el.contains(m.el) ? m.el : el.querySelector(`[data-message-id="${CSS.escape(m.id)}"]`);
     if (!r) continue;
     el.scrollTop += r.getBoundingClientRect().top - boxTop - m.top;
     return true;
@@ -94,17 +134,41 @@ export function indexOfRowId(rows: ReadonlyArray<Row>, id: string): number {
 }
 /** The row a jump or a restore moved the window to: by id, or by index when the row has none. */
 export interface RowFocus { id?: string; at: number }
+
+/**
+ * The element a jump's row is drawn in, or null when it is not drawn: its own element by id, else
+ * the row it is drawn inside (a run of tool calls, the calls split off a row's words), the last
+ * row at or before its index. Indexes count in the rows the DOM was drawn from (`domRows`), whose
+ * rows up to `drawnEnd` are drawn.
+ */
+export function focusElement(
+  el: HTMLElement, focus: RowFocus, domRows: ReadonlyArray<Row> | null, drawnEnd: number,
+): HTMLElement | null {
+  if (focus.id) {
+    const own = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focus.id)}"]`);
+    if (own) return own;
+  }
+  const at = focus.id && domRows ? indexOfRowId(domRows, focus.id) : focus.at;
+  if (at < 0 || at >= drawnEnd) return null;
+  let best: HTMLElement | null = null;
+  let bestAt = -1;
+  for (const r of el.querySelectorAll<HTMLElement>('[data-msg-index]')) {
+    const i = Number(r.getAttribute('data-msg-index'));
+    if (Number.isInteger(i) && i <= at && i > bestAt) { best = r; bestAt = i; }
+  }
+  return best;
+}
 /**
  * The row the window keeps on screen (render-window.ts `bound.focus`), as an index into `rows`:
  * the row a jump or a restore named (`focus`), else the reader's row at the box's top, else the
  * last row drawn when the reader is below every row (the live turn under the history). A row's
- * `data-msg-index` counts in the rows the DOM was drawn from (`drawnFrom`), which may not be these
+ * `data-msg-index` counts in the rows the DOM was drawn from (`domRows`), which may not be these
  * any more (an older page prepends), so it is read back by the row's id. Null when nothing is
  * drawn: the window then cuts nothing.
  */
 export function readerRowIndex(
   el: HTMLElement | null, rows: ReadonlyArray<Row>,
-  focus: RowFocus | null, drawnFrom: ReadonlyArray<Row> | null,
+  focus: RowFocus | null, domRows: ReadonlyArray<Row> | null,
 ): number | null {
   if (focus) {
     const at = focus.id ? indexOfRowId(rows, focus.id) : focus.at < rows.length ? focus.at : -1;
@@ -123,11 +187,11 @@ export function readerRowIndex(
     if (at >= 0) return at;
   }
   const index = Number(row.getAttribute('data-msg-index') ?? row.getAttribute('data-turn-fold-index'));
-  if (!Number.isInteger(index) || !drawnFrom) return null;
+  if (!Number.isInteger(index) || !domRows) return null;
   // The live turn's fold with no history row in it (-1): after every row.
   if (index < 0) return rows.length > 0 ? rows.length - 1 : null;
-  if (drawnFrom === rows) return index < rows.length ? index : null;
-  const was = rowIdOf(drawnFrom[index]);
+  if (domRows === rows) return index < rows.length ? index : null;
+  const was = rowIdOf(domRows[index]);
   const at = was ? indexOfRowId(rows, was) : -1;
   return at >= 0 ? at : null;
 }
