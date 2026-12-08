@@ -11,10 +11,13 @@
  *      his follow-up typed in their box reads those words, and his new question waits; his
  *      Acknowledge of such words leaves the card in Waiting, the result still owed;
  *   3. two messages that one holding part answers: one box, one Acknowledge reads both;
- *   4. a bare holding line: out of his sight, as before;
+ *   4. a short holding line (words are words, 2026-12-08): his to read with its Acknowledge; his press
+ *      leaves the card to Working;
  *   5. the switch off: the same data reads as today;
  *   6. the moment the switch came on is recorded in config.yaml (`experimental_on`) by the server:
- *      off takes it away, on again records a later one, and words filed before it read as read.
+ *      off takes it away, on again records a later one, and words filed before it read as read;
+ *   7. the overdue "no reply" notice: listed for him but drawn where the work stands (Working), never in
+ *      the results group, no Acknowledge, its box "No answer yet" (nothing there has words of the node).
  * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -157,10 +160,18 @@ describe('holding words he can read get their own Acknowledge', () => {
     const after = await listed(pump)
     expect(after.messages[0]!.readAt).toBe(q.answer!.at)
     expect(exchangesOf(after)[0]!.known).toBe(true)
-    // His new question is the node's to answer (`working`); the card is with the pump task, which is
-    // not working now, so it reads Waiting (threads_working_by_task), out of his sight.
-    expect(after).toMatchObject({ shown: false, state: 'working', group: 'waiting' })
-    expect(boxes(after).map((b) => b.ack)).toEqual([null, null])
+    // The short working line under his new question is words of the node: his to read, its own
+    // Acknowledge (2026-12-08, words are words), so the card is in the results group.
+    const second = after.messages[1]!
+    expect(after).toMatchObject({ shown: true, counted: true, state: 'working', group: 'read' })
+    expect(boxes(after).map((b) => b.ack)).toEqual([null, second.id])
+    // His press: the card is with the pump task, which is not working now, so it reads Waiting
+    // (threads_working_by_task), out of his sight, not closed.
+    await ack(pump, [{ id: second.id, at: second.answer!.at }])
+    const pressed = await listed(pump)
+    expect(pressed.closed).toBeFalsy()
+    expect(pressed).toMatchObject({ shown: false, counted: false, state: 'working', group: 'waiting' })
+    expect(boxes(pressed).map((b) => b.ack)).toEqual([null, null])
   }, 90_000)
 
   it('his Acknowledge of a hand-off\'s words: Waiting, the result still owed, not closed', async () => {
@@ -207,7 +218,7 @@ describe('holding words he can read get their own Acknowledge', () => {
     expect(after).toMatchObject({ shown: false, group: 'working' })
   }, 60_000)
 
-  it('a bare holding line: out of his sight, no Acknowledge, as before', async () => {
+  it('a short holding line: his to read with its Acknowledge; his press leaves the card to Working', async () => {
     await say('Paint the shed door green')
     const rows = await cliTakes()
     const shed = filedUnder(rows[0]!)
@@ -215,8 +226,14 @@ describe('holding words he can read get their own Acknowledge', () => {
     await vi.waitFor(async () => { expect((await listed(shed)).messages[0]!.answer).toMatchObject({ interim: true }) }, { timeout: 20_000, interval: 300 })
     await asked
     const t = await listed(shed)
-    expect(t).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
-    expect(boxes(t)).toEqual([{ kind: 'holding', messages: [t.messages[0]!.id], ack: null }])
+    const q = t.messages[0]!
+    expect(t).toMatchObject({ state: 'working', shown: true, counted: true, group: 'read', stands: 'working' })
+    expect(boxes(t)).toEqual([{ kind: 'holding', messages: [q.id], ack: q.id }])
+    await ack(shed, [{ id: q.id, at: q.answer!.at }])
+    const after = await listed(shed)
+    expect(after.closed).toBeFalsy()
+    expect(after).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
+    expect(boxes(after)).toEqual([{ kind: 'holding', messages: [q.id], ack: null }])
   }, 60_000)
 
   it('the switch off: a hand-off with words reads as today, out of his sight', async () => {
@@ -246,5 +263,20 @@ describe('holding words he can read get their own Acknowledge', () => {
     const again = await listed(hose)
     expect(exchangesOf(again)[0]!.known).toBe(true)
     expect(again).toMatchObject({ shown: false, counted: false })
+  }, 60_000)
+
+  it('the overdue "no reply" notice: listed, drawn in Working where the work stands, never the results group', async () => {
+    // Last: his message stays with no reply (the turn never ends) and the clock is moved past the reminder.
+    await say('When do the bulbs go in?')
+    const rows = await cliTakes()
+    const bulbs = filedUnder(rows[0]!)
+    const fresh = await listed(bulbs)
+    expect(fresh).toMatchObject({ shown: false, counted: false, group: 'working' })
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 3600_000 })
+    try {
+      const t = await listed(bulbs)
+      expect(t).toMatchObject({ state: 'new', shown: true, counted: false, group: 'working' })
+      expect(boxes(t)).toEqual([{ kind: 'waiting', messages: [t.messages[0]!.id], ack: null }])
+    } finally { vi.useRealTimers() }
   }, 60_000)
 })

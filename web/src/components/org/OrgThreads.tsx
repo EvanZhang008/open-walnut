@@ -55,7 +55,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, exchangesOf, hasUnreadReply, isInterim, messagesOnEntries, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
+import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -99,7 +99,6 @@ import { AskedIn, DecisionChoices, FollowUp, NeedsAnswer, ThreadTools, type OnFo
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, inputBoxes } from './thread-card-boxes-model';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, inEntryOrder, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
@@ -123,7 +122,8 @@ import { ThreadDupRecord } from './ThreadDupRecord';
 import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
-import { ackSeenOfEntry, ThreadReplyLive, fromLabel } from './thread-reply-entries';
+import { ThreadReplyLive, fromLabel } from './thread-reply-entries';
+import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
 import { answeredByLive } from './card-stream-model';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
@@ -265,22 +265,15 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const desc = replyCard && card.summary.whole ? card.summary : null;
   const latest = replyCard ? latestLine(t, desc) : null;
   const headLatest = replyCard ? openCardLatest(t, desc) : null;
-  // Phase 2: the card is its unread entries, oldest first, each answer whole (thread-reply-entries.tsx).
-  const entries = useMemo(() => (replyCard && !asked && !held && !known ? card.entries ?? [] : []), [card, replyCard, asked, held, known]);
-  // His messages on holding words only: drawn among the entries as still waiting, never one to acknowledge.
-  const holding = useMemo(() => (replyCard && !asked && !held && !known ? card.waiting.filter(isInterim) : []), [card, replyCard, asked, held, known]);
+  // Phase 2: the card is its unread entries, oldest first, each answer whole (thread-reply-entries.tsx);
+  // his messages on holding words only are drawn among them as still waiting. What the card's own
+  // Acknowledge sends and whether it is drawn: one rule with the results group's guard (thread-card-ack.ts).
+  const ackGates = { replyCard, asked: !!asked, held: !!held, known, needs, choice, letter: !!letter };
+  const { entries, holding } = useMemo(() => cardDrawn(card, ackGates), [card, replyCard, asked, held, known]); // eslint-disable-line react-hooks/exhaustive-deps -- the gates it reads
   const drawn = entries.length > 0 || holding.length > 0;
-  // What the card's Acknowledge sends: with a question on holding words, the answers drawn (an entry of
-  // his message among them), so the card stays; with a question of his that has no answer yet (the
-  // card owes him one, owesHim), every entry drawn, so the card stays as the server keeps it (never
-  // drawn closed and back); else every entry when there are several, or the close.
-  const owes = replyCard && !asked && !held && !known && owesHim(card);
-  const ackPatch: OrgThreadPatch | null = holding.length
-    ? (entries.some((e) => e.ackId) ? { ack_answers: entries.map(ackSeenOfEntry) } : null)
-    : owes ? (entries.length ? { ack_answers: entries.map(ackSeenOfEntry) } : null)
-    : entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' };
+  const ackPatch: OrgThreadPatch | null = cardAckPatch(card, ackGates);
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
-  const cardAck = !needs && !choice && !closed && !letter && !known && showsAcknowledge(t) && !!ackPatch;
+  const cardAck = cardAckDrawn(t, ackGates, ackPatch);
   // Boxed (threads_card_boxes): its follow-ups as boxes; a card whose body is its ask or its
   // acknowledgement keeps it, its words behind Earlier. Worked out once: the footer asks them too.
   const boxCard = useMemo(() => (asked || held || known ? { ...card, entries: [], waiting: [] } : card), [card, asked, held, known]);

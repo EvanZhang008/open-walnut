@@ -8,15 +8,20 @@
  *  2. on: the card whose two questions share one holding reply, the card whose reply handed the
  *     question to a task with words of its own, and the follow-up with a long reply: each in the
  *     results group, its box with an Acknowledge; "Still working" (the hand-off: its "Waiting for the
- *     result from" line and the time alone); a bare holding line: no Acknowledge, not in that group;
+ *     result from" line and the time alone); a short holding line and a run of four hand-offs with
+ *     words (short ones too): each box its own Acknowledge, none reads "No answer yet" (one rule: a box
+ *     with words of the node has its Acknowledge, 2026-12-08); his press on the short line greys it and
+ *     after the stay the card is in Working; the overdue card (his message, no reply): drawn in Working
+ *     where the work stands, never the results group, "No answer yet" and no Acknowledge;
  *  3. his Acknowledge of its only box: the card greys "Acknowledged" in place, and when the stay ends it is in
  *     Working, not closed, its box "Still working" with no Acknowledge;
  *  4. the final answer (the node's own write): the card is back in the results group, an Acknowledge
  *     on that box;
  *  5. a follow-up typed in the hand-off's box: the message is filed with that box, and its words are
  *     read; drawn again, the box keeps its hand-off line with no Acknowledge;
- *  6. beside a task's chat (its own Threads pane): the follow-up's card with its Acknowledge; his
- *     press there greys it, the card stays open.
+ *  6. beside a task's chat (its own Threads pane, 1440 and 800): the follow-up's card, a short holding
+ *     line and a hand-off with words, each box with its Acknowledge; his press there greys it, the card
+ *     stays open.
  * The stay is ended the way a page shown again after a sleep does (thread-ack-stays.spec.ts endTimer).
  * Seeds write each card's summary with its answer, at the same time (the summary is that answer).
  */
@@ -36,8 +41,15 @@ const STILLS = process.env.HOLDACK_STILLS ?? 'test-results/holdack-stills'
 /** Production's switches (all on), and this one. */
 const PROD = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_stays', 'threads_ask_is_needs', 'threads_audit', 'threads_auto_merge', 'threads_box_input', 'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_close_motion', 'threads_close_settled', 'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted', 'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_merge_lossless', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_reply_is_card', 'threads_reply_tag', 'threads_sqlite']
 const ON = [...PROD, 'threads_holding_ack']
-const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804' }
-const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1' }
+const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807' }
+const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1' }
+/** Four questions of his, each handed to the pump task with words of the node (two short, two long). */
+const RUN = [
+  { id: 'tm-00000000c8g1', text: 'Is the pump filter clogged?', words: 'Handed to the pump task.' },
+  { id: 'tm-00000000c8g2', text: 'Which impeller does it take?', words: 'The pump task is checking the model plate for the impeller size and will order the matching one.' },
+  { id: 'tm-00000000c8g3', text: 'Can the pump run on a timer?', words: 'Asked the pump task.' },
+  { id: 'tm-00000000c8g4', text: 'Does the pond need a second pump?', words: 'The pump task is measuring the flow at the outlet; one pump moves the whole pond twice an hour, which is enough.' },
+]
 const LONG = 'The north bed gets the tomatoes and the beans: the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking which compost the farm shop has in stock this week.'
 const HANDED = 'The pond pump question went to the pump task with your words: it will say whether the filter or the impeller is worn, and order the part that is worn.'
 const FOLLOW = 'The far bed is nine metres from the tap, so the twelve metre hose reaches it with room to spare; I am still checking whether the spray head fits that hose.'
@@ -88,9 +100,16 @@ test.beforeAll(async ({ request }) => {
       { id: M.f0, at: at(40), text: 'Do we have a hose?', via: 'chat', readsNothing: true, answer: { text: 'Yes, a twelve metre one in the shed.', at: at(39), part: true }, readAt: at(38) },
       { id: M.f1, at: at(11), text: 'Is it long enough for the far bed?', via: 'follow-up', answer: held(FOLLOW, 10) },
     ] },
-    // A bare holding line.
+    // A short holding line.
     { ...base(T.bare, 'The shed door', 'working', at(5), BARE), messages: [
       { id: M.b1, at: at(6), text: 'Paint the shed door green', via: 'chat', readsNothing: true, answer: held(BARE, 5) },
+    ] },
+    // A run of four hand-offs, each with words of the node.
+    { ...base(T.run, 'The pond pump parts', 'working', at(8), RUN[3]!.words, { tasks: [pump] }), messages: RUN.map((r, i) => (
+      { id: r.id, at: at(9 - i * 0.1), text: r.text, via: 'chat', readsNothing: true, answer: held(r.words, 8 - i * 0.1, { handedTo: [pump] }) })) },
+    // His message with no reply for two hours: overdue, nothing of the node's on it.
+    { id: T.overdue, title: `The bulbs ${STAMP}`, titled: true, state: 'new', createdAt: at(110), updatedAt: at(110), messages: [
+      { id: M.o1, at: at(110), text: 'When do the bulbs go in?', via: 'chat', readsNothing: true },
     ] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -119,7 +138,8 @@ const LOOKS: Look[] = [{ width: 1440, theme: 'light' }, { width: 1440, theme: 'd
 
 /** The lead's Threads on the Org page, the flags pinned (`off`: pinned off). */
 async function openOrg(page: Page, look: Look, off: string[] = []): Promise<Locator> {
-  await page.setViewportSize({ width: look.width, height: 900 })
+  // Tall enough that the run of four boxes is drawn whole in its still.
+  await page.setViewportSize({ width: look.width, height: 1400 })
   await isolateUiPrefs(page)
   await page.emulateMedia({ colorScheme: look.theme })
   await page.addInitScript((theme) => { try { localStorage.setItem('open-walnut-theme', theme) } catch { /* storage blocked */ } }, look.theme)
@@ -190,7 +210,7 @@ test('switch off: today\'s card, "No answer yet" and no Acknowledge', async ({ c
     const tag = `${look.width}-${look.theme}`
     await still(card, `before-shared-${tag}`)
     // The hand-off and the follow-up: wherever today's groups draw them, with no Acknowledge on their box.
-    for (const [id, name] of [[T.handed, 'handed'], [T.follow, 'follow']] as const) {
+    for (const [id, name] of [[T.handed, 'handed'], [T.follow, 'follow'], [T.bare, 'short'], [T.run, 'run'], [T.overdue, 'overdue']] as const) {
       for (const g of ['working', 'waiting']) if (await groupIn(rail, g).count()) await openGroup(rail, g)
       const c = await whole(cardIn(rail, id))
       await expect(boxesOf(c).first()).toBeVisible()
@@ -201,7 +221,7 @@ test('switch off: today\'s card, "No answer yet" and no Acknowledge', async ({ c
   }
 })
 
-test('on: each shape in the results group with an Acknowledge and "Still working"; a bare hold stays the node\'s', async ({ context }) => {
+test('on: each shape with words in the results group with its Acknowledge, never "No answer yet"; the overdue card in Working', async ({ context }) => {
   for (const look of LOOKS) {
     const page = await context.newPage()
     const rail = await openOrg(page, look)
@@ -228,15 +248,50 @@ test('on: each shape in the results group with an Acknowledge and "Still working
     await expect(boxOf(follow, M.f1).getByTestId('org-thread-entry-ack')).toBeVisible()
     await expect(footOf(boxOf(follow, M.f1))).toContainText('Still working')
     await still(follow, `after-follow-${tag}`)
-    // A bare holding line: not his to read.
-    await expect(cardIn(read, T.bare)).toHaveCount(0)
+    // A short holding line: words of the node, his to read like any other.
+    const bare = await whole(cardIn(read, T.bare))
+    await expect(boxOf(bare, M.b1).getByTestId('org-thread-entry-ack')).toBeVisible()
+    await expect(footOf(boxOf(bare, M.b1))).toContainText('Still working')
+    await expect(footOf(boxOf(bare, M.b1))).not.toContainText('No answer yet')
+    await still(bare, `after-short-${tag}`)
+    // The run of four hand-offs: each box its own Acknowledge, none "No answer yet".
+    const run = await whole(cardIn(read, T.run))
+    for (const r of RUN) {
+      await expect(boxOf(run, r.id).getByTestId('org-thread-entry-ack')).toBeVisible()
+      await expect(footOf(boxOf(run, r.id))).not.toContainText('No answer yet')
+    }
+    await still(run, `after-run-${tag}`)
+    // The overdue card: listed where the work stands (Working), never in the results group.
+    await expect(cardIn(read, T.overdue)).toHaveCount(0)
     await openGroup(rail, 'working')
-    const bare = await whole(cardIn(groupIn(rail, 'working'), T.bare))
-    await expect(bare.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-    await expect(footOf(boxOf(bare, M.b1))).toContainText('No answer yet')
-    await still(bare, `bare-${tag}`)
+    const overdue = await whole(cardIn(groupIn(rail, 'working'), T.overdue))
+    await expect(overdue.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+    await expect(footOf(boxOf(overdue, M.o1))).toContainText('No answer yet')
+    // His reply field is its button.
+    await expect(boxOf(overdue, M.o1).getByTestId('org-thread-box-follow-input')).toBeVisible()
+    await still(overdue, `after-overdue-${tag}`)
     await page.close()
   }
+})
+
+test('his Acknowledge of a short holding line greys it; after the stay the card is in Working, not closed', async ({ page, request }) => {
+  const rail = await openOrg(page, LOOKS[0]!)
+  const card = await whole(cardIn(groupIn(rail, 'read'), T.bare))
+  const written = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.bare), { timeout: 30_000 })
+  await boxOf(card, M.b1).getByTestId('org-thread-entry-ack').click()
+  expect((await written).status()).toBe(200)
+  await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText('Acknowledged')
+  const s = await stored(request, T.bare)
+  expect(s.closed).toBeFalsy()
+  expect(s.state).toBe('working')
+  expect(s.messages[0]!.readAt).toBeTruthy()
+  await endStay(page)
+  await expect(cardIn(groupIn(rail, 'read'), T.bare)).toHaveCount(0, { timeout: 15_000 })
+  await openGroup(rail, 'working')
+  const working = await whole(cardIn(groupIn(rail, 'working'), T.bare))
+  await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await expect(footOf(boxOf(working, M.b1))).toContainText('Still working')
+  await still(working, 'short-after-ack-1440-light')
 })
 
 test('his Acknowledge greys the box, then the card is in Working, not closed; the final answer brings it back with an Acknowledge', async ({ page, context, request }) => {
@@ -314,30 +369,56 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   const id = 'th-00000000c805'
-  const words = (text: string) => ({ text, at: at(10), part: true, interim: true })
+  const shortId = 'th-00000000c808'
+  const handId = 'th-00000000c809'
+  const words = (text: string, extra: object = {}) => ({ text, at: at(10), part: true, interim: true, ...extra })
   fs.writeFileSync(`${walnutHome}/org/threads/${task}.json`, JSON.stringify({ version: 1, taskId: task, threads: [{
     id, title: `The far bed ${STAMP}`, titled: true, state: 'working', createdAt: at(60), updatedAt: at(10), reply: FOLLOW, replyAt: at(10),
     messages: [
       { id: 'tm-00000000c8e0', at: at(40), text: 'Do we have a hose?', via: 'chat', readsNothing: true, answer: { text: 'Yes, a twelve metre one in the shed.', at: at(39), part: true }, readAt: at(38) },
       { id: 'tm-00000000c8e1', at: at(11), text: 'Is it long enough for the far bed?', via: 'follow-up', answer: words(FOLLOW) },
     ],
+  }, {
+    id: shortId, title: `The rain barrel ${STAMP}`, titled: true, state: 'working', createdAt: at(30), updatedAt: at(10), reply: BARE, replyAt: at(10),
+    messages: [{ id: 'tm-00000000c8h1', at: at(12), text: 'Is the rain barrel full?', via: 'chat', readsNothing: true, answer: words(BARE) }],
+  }, {
+    id: handId, title: `The pump timer ${STAMP}`, titled: true, state: 'working', createdAt: at(30), updatedAt: at(10), reply: 'Handed to the pump task.', replyAt: at(10), tasks: [pump],
+    messages: [{ id: 'tm-00000000c8i1', at: at(12), text: 'Can the pump run at night?', via: 'chat', readsNothing: true, answer: words('Handed to the pump task.', { handedTo: [pump] }) }],
   }] }))
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task })
   let sid = ''
   await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await isolateUiPrefs(page)
-  await pinPageFlags(page, ON)
-  await seedColumns(page, [sid])
-  await loadHome(page)
-  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
-  const chip = panel.getByTestId('session-threads-chip')
-  await expect(chip).toBeVisible({ timeout: 30_000 })
-  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
-  const pane = panel.getByTestId('session-threads-pane')
-  await expect(pane).toBeVisible()
-  // A task's own list of one thread draws no group heads: the card is its row, with its unread dot.
-  await expect(cardIn(pane, id).getByTestId('org-thread-folded-unread')).toBeVisible({ timeout: 30_000 })
+  const openPane = async (p: Page, width: number): Promise<Locator> => {
+    await p.setViewportSize({ width, height: 900 })
+    await isolateUiPrefs(p)
+    await pinPageFlags(p, ON)
+    await seedColumns(p, [sid])
+    await loadHome(p)
+    const panel = p.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+    const chip = panel.getByTestId('session-threads-chip')
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+    const pane = panel.getByTestId('session-threads-pane')
+    await expect(pane).toBeVisible()
+    await expect(cardIn(pane, id)).toBeVisible({ timeout: 30_000 })
+    return pane
+  }
+  // At 800 first, then at 1440 where he presses.
+  const narrow = await page.context().newPage()
+  const small = await openPane(narrow, 800)
+  for (const [tid, mid, name] of [[id, 'tm-00000000c8e1', 'follow'], [shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
+    const c = await whole(cardIn(small, tid))
+    await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
+    await expect(footOf(boxOf(c, mid))).not.toContainText('No answer yet')
+    await still(c, `pane-${name}-800-light`)
+  }
+  await narrow.close()
+  const pane = await openPane(page, 1440)
+  for (const [tid, mid, name] of [[shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
+    const c = await whole(cardIn(pane, tid))
+    await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
+    await still(c, `pane-${name}-1440-light`)
+  }
   const card = await whole(cardIn(pane, id))
   const box = boxOf(card, 'tm-00000000c8e1')
   await expect(footOf(box)).toContainText('Still working')

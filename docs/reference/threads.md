@@ -1479,19 +1479,42 @@ With the switch in force (`src/core/org/holding-ack-switch.ts` on the server, th
 
 | Part | What happens | Where |
 |---|---|---|
-| Words he can read | ONE predicate: a result, or holding words that are not bare (`bareHold`), a hand-off's row with words of its own too. `answerForHim` asks it, so the unread reply rule (`unreadReplyOf`, `hasUnreadReply`) and every reader of it (his sight, the group, the counts, the tab's dot, a task row's card, the compact card, v1 `shown`, `counted`, `group`) follow. The readers of the holding fact that decide something else (the question still owed, the writers, a snooze) are listed with why in `tests/core/org/unread-reply-readers-guard.test.ts`, which also finds every new reader of `.interim` or `hasOwnAnswer` | `thread-answer-facts.ts` `readableWords`, `answerForHim` |
+| Words he can read | ONE predicate (`hasNodeWords`: words after trimming, of any length; 2026-12-08, the one rule below): a result, holding words, a hand-off's row with words of its own, a reply's part or not. `answerForHim` asks it, so the unread reply rule (`unreadReplyOf`, `hasUnreadReply`) and every reader of it (his sight, the group, the counts, the tab's dot, a task row's card, the compact card, v1 `shown`, `counted`, `group`) follow. The readers of the holding fact that decide something else (the question still owed, the writers, a snooze) are listed with why in `tests/core/org/unread-reply-readers-guard.test.ts`, which also finds every new reader of `.interim` or `hasOwnAnswer` | `thread-answer-facts.ts` `readableWords`, `answerForHim` |
 | The box | Such words he has not read: their box (`holding`) has an Acknowledge and its Follow up field, as an answer's box, instead of the seen mark; the card is in the results group (`read`) whatever its state. The time line is decided in one helper for every box kind: "Still working · time" (the card waits: "Still waiting · time"), the time alone under a hand-off's "Waiting for the result from" line, "No answer yet" only where no words are | `web/src/components/org/thread-card-boxes-model.ts` `plainBox`, `boxFootOf` |
 | His Acknowledge, his follow-up | `ack_answers` reads the words as of their own time (`thread-answer-ack.ts`); the question is still owed, never closed. The state after it is one rule for the store and the web (`ackOwedState`; the web's `thread-left.ts` `answersReadOn`): Waiting (`pending`) when every question still owed waits on a hand-off (its words name the task it went to, `handedTo`), Working when an answered card owes one the node itself is on; a working card stays working. The box keeps its time line with no Acknowledge. A follow-up typed in that box reads them (its Acknowledge rule, `thread-box-follow-up.ts`). The final answer takes the held answer's place, is unread, and brings the card back with an Acknowledge | `thread-answer-ack.ts` `ackOwedState`, `thread-box-follow-up.ts` |
 | Read as an answer is | Holding words are read by exactly the rules that read an answer (`thread-view.ts` `exchangesOf`: his reaction after them by the time rule, his Acknowledge of the card, a read mark on their own message, his close), never by rules of their own: his Acknowledge of another box, a follow-up typed in another box, a chat message filed `readsNothing`, a join not checked yet, a word of his a second later read nothing of them, as of an answer | `thread-view.ts` `exchangesOf` |
 | The moment it came on | Words filed before the switch came on for this install read as read (`heldBeforeSwitch`), so turning it on brings back no pile of old cards. The moment is recorded in config.yaml beside the switch (`experimental_on.threads_holding_ack`, written by the server only, `merge` section): the status sync writes it on the read that finds the switch in force with none (the write that turned it on, or a server that starts with it on), takes it off when it is no longer in force, so off and on again moves it forward. It survives a restart and syncs with the config; the server reads it at boot before it answers a route (`readHoldingAck`, `src/web/server.ts`), and where the status sync does not run (a replica, a leader with it off) the same read follows every config change, read only (`followHoldingAck`); a fallback config changes nothing; every reader asks the value kept in memory, never the file. A client may set it (`PUT /api/config`) only to an ISO time not in the future, or `null`; anything else is a 400 and nothing of the write is stored; a value that is not a string is no moment. Times are compared as instants (`Date.parse`), so `00:00:00.500Z` is after `00:00:00Z`. The page is in force only with the moment the server recorded (`useExperimental.ts` `experimentOnAt`), so it never draws an Acknowledge the server would refuse | `thread-answer-facts.ts` `heldBeforeSwitch`, `holding-ack-switch.ts` `holdingAckMoment` |
-| The time line | "Still working" / "Still waiting" only where the Acknowledge would read the words (`answerForHim`: a reply's part), so a reply from before parts keeps "No answer yet" | `boxFootOf` |
-| Bare words | "On it" and a hand-off with no words of its own: nothing changes (no Acknowledge, Working or Waiting, "No answer yet") | `bareHold` |
+| The time line | "No answer yet" only on a box with no words of the node (`hasNodeWords`); a box with words reads "Still working" / "Still waiting" or, under a hand-off's line, the time | `boxFootOf` |
+| No words | His question nobody answered, a hand-off Walnut recorded with no words: no Acknowledge, "No answer yet" (or the hand-off line and the time), never what puts a card in the results group. With the switch off, a bare line ("On it", `bareHold`, `BARE_HOLD_MAX`) is still kept out as before; `bareHold`'s readers: `answerForHim`'s off branch (kept, today's rule), `reply-part.ts` `partWords` (a writer: whether a bare working part becomes the description when the turn answered none of his messages; the words are not on a box, so no Acknowledge is owed) | `hasNodeWords`, `bareHold` |
 | His phone | No buzz of its own: a phone push goes only on a move into needs (`src/core/push/thread-push.ts`), and none of this moves a card there. The overdue reminder keeps the clock of the owed question (`threadOverdue` asks `heldOpen`) | |
+
+**One rule (2026-12-08, the user, paraphrased: anything in front of him to act on has a button; a card
+in the results group always has an Acknowledge; a box with a reply never reads "No answer yet").** With
+the switch in force: a box with words of the node has its own Acknowledge until read, whatever the box
+kind (`hasNodeWords`); the results group is exactly "something here has an Acknowledge". Every reason a
+card is drawn there is named (`thread-groups.ts` `READ_REASONS`, entered only through `reads`) and says
+what carries it:
+
+| Reason | What carries his Acknowledge |
+|---|---|
+| `unread_reply`: a reply to his words he has not read, whatever the state (the card still says where the work stands on each box's foot) | the box's own Acknowledge (words are words) |
+| `result_in`: an answered card listed for him | the unread box's Acknowledge, else the card's own (`thread-card-ack.ts` `cardAckDrawn`, `cardAckKept`) |
+| the finished kind drawn inside it (`drawnGroups`, `threads_done_group` off) | the same as `result_in` |
+| a reply after his Acknowledge | `unread_reply`: its box |
+| the overdue "no reply" notice | not a reason: listed (shown) but never counted, drawn where the work stands (Working or Waiting); it has no words of the node, so no Acknowledge; its card offers his reply field |
+| words from before the recorded moment | not a reason: read as read (`heldBeforeSwitch`), the card goes by its state |
+
+Where the card offers it is one function for the card and the guard (`thread-card-ack.ts` `ackOffer`:
+a box's, the card's, or none). `tests/web/results-ack-guard.test.ts` holds a row for every box kind
+(`BOX_KINDS`), every group (`THREAD_GROUPS`) and every reason (`READ_REASONS` and the finished kind),
+checked against the source, and over generated threads asserts: a card in the results group offers an
+Acknowledge, one in Needs you its decision box, a box with unread words its own Acknowledge, no box with
+words "No answer yet", a box with no words none, and old words never put a card in the results group.
 
 Off: every reader above reads as before, byte for byte. Tests: `tests/core/org/holding-ack.test.ts`
 (the rules, each reading against the same words as an answer, the moment, the state after his
 Acknowledge), `tests/core/org/holding-ack-switch.test.ts` (the boot read),
-`tests/e2e/thread-holding-ack.test.ts` (a real server, the three shapes, the recorded moment), `tests/e2e/browser/thread-holding-ack.spec.ts` (the Org page and
+`tests/web/results-ack-guard.test.ts` (the one rule, above), `tests/e2e/thread-holding-ack.test.ts` (a real server: the shapes, a short holding line, the overdue card, the recorded moment), `tests/e2e/browser/thread-holding-ack.spec.ts` (the Org page and
 the Threads pane beside a chat, production's switches).
 
 ### threads_seen_check

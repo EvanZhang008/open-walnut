@@ -243,7 +243,9 @@ describe('thread card words', () => {
     const mounts = tags(org, 'ThreadReplyBody')
     expect(mounts).toHaveLength(1)
     expect(mounts[0]!.text).toMatch(/entries=\{entries\}/)
-    expect(org).toMatch(/card\.entries/)
+    // The entries it draws are the card view's own (thread-card-ack.ts cardDrawn, the one rule the card's Acknowledge reads too).
+    expect(org).toMatch(/cardDrawn\(card, /)
+    expect(read(path.join(ORG, 'thread-card-ack.ts'))).toMatch(/card\.entries/)
     expect(read(path.join(ORG, 'TopThread.tsx')), 'the card above the chat draws through ThreadItem').toMatch(/<ThreadItem\b/)
     expect(read(path.join(WEB, 'components/sessions/ThreadsOnlyView.tsx')), 'Threads only draws the Threads view itself').toMatch(/<OrgThreads\b/)
     // Its own Acknowledge goes through the card's one leave path (useLeaveCard.ts), naming its answer.

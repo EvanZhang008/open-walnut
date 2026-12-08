@@ -11,7 +11,8 @@
  *      hand-off's result is owed, Working when the node is on it; the box keeps its time line and has
  *      no Acknowledge; the final answer is a new unread answer;
  *   H3 a follow-up of his after them reads them;
- *   H4 a bare holding line, a hand-off with no words of its own, a reply from before parts: nothing changes;
+ *   H4 words of any length are words (a short line, a hand-off's short words); a box with no words has no
+ *      Acknowledge and is never what puts a card in the results group; a reply from before parts has none;
  *   H5 two messages that share one holding part are one box, one Acknowledge;
  *   H6 they are read by exactly the rules that read an answer, each case against the same words as
  *      an answer (review of round 1, R1);
@@ -170,26 +171,53 @@ describe('H3: a follow-up of his after holding words reads them', () => {
   })
 })
 
-describe('H4: a bare holding line and a hand-off with no words of its own change nothing', () => {
-  it('no Acknowledge, out of his sight in Working, "No answer yet"', () => {
-    for (const a of [held(BARE), held('Handed to the pump task.', { handedTo: ['task-pump'] })]) {
-      const t = card([{ ...q1, answer: a }])
-      expect(answerForHim(a)).toBe(false)
-      expect(readableWords(a)).toBe(false)
-      expect(groupOf(t)).toBe('working')
+describe('H4: words of any length are words (one rule, 2026-12-08); a box with none has no Acknowledge', () => {
+  it('a short holding line and a hand-off\'s short words: an Acknowledge, in the results group, never "No answer yet"', () => {
+    for (const [a, line] of [[held(BARE), 'Still working · at 09:01'], [held('Handed to the pump task.', { handedTo: ['task-pump'] }), 'at 09:01']] as const) {
+      const t = card([{ ...q1, answer: a }], 'working', { tasks: ['task-pump'] } as Partial<T>)
+      expect(answerForHim(a)).toBe(true)
+      expect(readableWords(a)).toBe(true)
+      expect(groupOf(t)).toBe('read')
       const b = boxesOf(t).open[0]!
-      expect(b.ack).toBeNull()
-      expect(foot(b, t)).toBe('No answer yet · at 09:00')
+      expect(b.ack).toEqual({ id: q1.id, at: a.at })
+      expect(foot(b, t)).toBe(line)
     }
   })
 
-  it('a reply from before parts (no `part`): no Acknowledge, and its time line stays "No answer yet" as the Acknowledge says', () => {
-    const { part: _p, ...old } = held(LONG)
-    const t = card([{ ...q1, answer: old }])
-    expect(answerForHim(old)).toBe(false)
+  it('his Acknowledge of a short holding line: read, the card leaves for Working', () => {
+    const t = card([{ ...q1, answer: held(BARE) }], 'answered')
+    const seen = [{ id: q1.id, at: t.messages[0]!.answer!.at }]
+    const { patch } = ackPatchNow(t, NONE, { ack_answers: seen } as { ack_answers: typeof seen; state?: string }, { seen, fields: { ack_answers: seen }, closes: false }, '2026-12-09T09:30:00.000Z', true)
+    expect(patch.state).toBe('working')
+    const acked = ackAnswersOn(t, seen, '2026-12-09T09:30:00.000Z', NONE)
+    expect(groupOf(card(acked.ok ? acked.messages : [], 'working'))).toBe('working')
+  })
+
+  it('no words of the node: no Acknowledge, never what puts a card in the results group; "No answer yet", or the hand-off line\'s time', () => {
+    const none = card([q1])
+    expect(boxesOf(none).open[0]!).toMatchObject({ kind: 'waiting', ack: null })
+    expect(foot(boxesOf(none).open[0]!, none)).toBe('No answer yet · at 09:00')
+    const empty = held('', { handedTo: ['task-pump'] })
+    const t = card([{ ...q1, answer: empty }], 'working', { tasks: ['task-pump'] } as Partial<T>)
+    expect(answerForHim(empty)).toBe(false)
+    expect(groupOf(t)).toBe('working')
+    expect(boxesOf(t).open[0]!.ack).toBeNull()
+    expect(foot(boxesOf(t).open[0]!, t)).toBe('at 09:01')
+    const nowhere = held('  ', { handedTo: [] })
+    const u = card([{ ...q1, answer: nowhere }])
+    expect(foot(boxesOf(u).open[0]!, u)).toBe('No answer yet · at 09:00')
+  })
+
+  it('holding words with no `part` (filed by another writer): his to read too, by the one rule; filed before the moment: read', () => {
+    const { part: _p, ...words } = held(LONG)
+    const t = card([{ ...q1, answer: words }])
+    expect(answerForHim(words)).toBe(true)
     const b = boxesOf(t).open[0]!
-    expect(b.ack).toBeNull()
-    expect(foot(b, t)).toBe('No answer yet · at 09:00')
+    expect(b.ack).toEqual({ id: q1.id, at: words.at })
+    expect(foot(b, t)).toBe('Still working · at 09:01')
+    since = '2026-12-09T09:30:00.000Z'
+    expect(exchangesOf(t)[0]!.known).toBe(true)
+    expect(groupOf(t)).toBe('working')
   })
 })
 

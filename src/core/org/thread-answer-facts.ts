@@ -22,8 +22,10 @@
  *  - answerForHim: the answer has words for him to read: written as a reply's part (with the switch
  *    on, so older answers never count), not a hand-off row, and not bare holding words.
  *  - bareHold: words above a working or waiting line that only say someone is on it (measured).
- *  - readableWords: words he can read, a result or (threads_holding_ack) holding words that are not
- *    bare; heldBeforeSwitch: such holding words filed before the switch came on (read).
+ *  - hasNodeWords: words of the node are on it (any, trimmed): with threads_holding_ack in force,
+ *    every box with them is his to read;
+ *  - readableWords: words he can read, a result or (threads_holding_ack) holding words with words
+ *    (hasNodeWords); heldBeforeSwitch: such holding words filed before the switch came on (read).
  *  - personsReply: a reply he wrote himself, not one an agent sent in his place (ThreadDelivery.by).
  *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
  */
@@ -217,6 +219,18 @@ export function bareHold(text: string | undefined): boolean {
   return Array.from((text ?? '').trim()).length < BARE_HOLD_MAX;
 }
 
+/**
+ * Words of the node are on it: any, of any length, once trimmed (threads_holding_ack in force; 2026-12-08,
+ * the user, paraphrased: every box that has a reply, interim, a hand-off or final, has its own
+ * Acknowledge, and a reply never reads "No answer yet"). The ONE reading of "this box has words for
+ * him" for every reader with the switch in force (readableWords, the boxes' time line); the measured
+ * bare-holding cut (bareHold) stays only for the switch off and for what the writer puts on a card
+ * (reply-part.ts). Pure.
+ */
+export function hasNodeWords(text: string | undefined): boolean {
+  return !!text && text.trim().length > 0;
+}
+
 /** An answer as answerForHim reads it. `handedTo`: the row of a turn that handed his request on (ThreadAnswer.handedTo, thread-handed-on.ts). */
 interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handedTo?: readonly string[] }
 
@@ -253,14 +267,14 @@ export function heldBeforeSwitch(a: { at: string; filedAt?: string }): boolean {
 /**
  * Words he can read (threads_holding_ack in force; 2026-12-07, the user, paraphrased: a question
  * has two things, the first response he reads and acknowledges, and the final result he waits for):
- * a result, or holding words that say more than that someone is on it (bareHold), a hand-off's row
- * with words of its own too. Off: a result only, as before. The ONE reading of "may this box be
+ * a result, or holding words of any length (hasNodeWords), a hand-off's row with words of its own
+ * too. Off: a result only, as before. The ONE reading of "may this box be
  * acknowledged, is there something on it to read" for every reader (answerForHim, the boxes and
  * their time line; tests/core/org/unread-reply-readers-guard.test.ts). Pure but for the switch.
  */
 export function readableWords(a: Pick<AnswerWords, 'text' | 'interim'> | undefined): boolean {
   if (!a) return false;
-  return a.interim !== true || (holdingAckRead() && !bareHold(a.text));
+  return a.interim !== true || (holdingAckRead() && hasNodeWords(a.text));
 }
 
 /**
@@ -268,11 +282,16 @@ export function readableWords(a: Pick<AnswerWords, 'text' | 'interim'> | undefin
  * writes `part`, so an answer written before it never counts and no pile of old cards comes back),
  * holding words only when they say more than that someone is on it (BARE_HOLD_MAX), and a row that
  * says it was handed on only with threads_holding_ack in force and words of its own (readableWords).
+ * With threads_holding_ack in force, holding words of any length are, a reply's part or not.
  * A result is always for him. Pure but for the switch.
  */
 export function answerForHim(a: AnswerWords | undefined): boolean {
-  if (!a || a.part !== true) return false;
-  if (holdingAckRead()) return readableWords(a);
+  if (!a) return false;
+  // threads_holding_ack in force: holding words with words are his to read whatever wrote them (one
+  // rule: a box with words has its Acknowledge); words filed before the switch came on read as read
+  // (heldBeforeSwitch), so no old card comes back.
+  if (holdingAckRead()) return (a.part === true || a.interim === true) && readableWords(a);
+  if (a.part !== true) return false;
   return a.handedTo === undefined && (a.interim !== true || !bareHold(a.text));
 }
 

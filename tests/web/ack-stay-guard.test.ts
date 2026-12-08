@@ -131,7 +131,7 @@ describe('every group count', () => {
 const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why: string }> = {
   'web/src/components/org/thread-card-boxes.tsx': { kind: 'greys', uses: 2, why: 'a box\'s own Acknowledge (two unread answers on one card); its quiet seen write is no press of his and moves nothing (useAckStay update: quiet)' },
   'web/src/components/org/thread-reply-entries.tsx': { kind: 'greys', uses: 2, why: 'the card without boxes: an entry\'s own Acknowledge, a holding row\'s Acknowledge' },
-  'web/src/components/org/OrgThreads.tsx': { kind: 'moves nothing', uses: 3, why: 'the card\'s own Acknowledge (one answer, or all of them): when it takes the card it greys whole; when the card stays (a question on holding words) its entries grey as rows of thread-reply-entries.tsx' },
+  'web/src/components/org/thread-card-ack.ts': { kind: 'moves nothing', uses: 3, why: 'the card\'s own Acknowledge (cardAckPatch, drawn by OrgThreads.tsx ThreadCard; one answer, or all of them): when it takes the card it greys whole; when the card stays (a question on holding words) its entries grey as rows of thread-reply-entries.tsx' },
   'web/src/components/org/useAckStay.tsx': { kind: 'moves nothing', uses: 3, why: 'the stay itself: it reads the patch, and judges it with the boxes still greyed on the card (no write); a box\'s Follow up (threads_box_input) judged the same way' },
   'web/src/components/org/thread-left.ts': { kind: 'moves nothing', uses: 2, why: 'which patch takes the card (patchLeaves), pure' },
   'web/src/components/org/useOrgThreads.ts': { kind: 'moves nothing', uses: 5, why: 'the store\'s own prediction of the read, drawn under the stay' },

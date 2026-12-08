@@ -26,7 +26,7 @@ import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldOpen, holdReplaced, hol
 import { boxAskWaits, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { BARE_HOLD_MAX, answerForHim, handedResultIn, heldBeforeSwitch, heldOpen, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, answerForHim, handedResultIn, hasNodeWords, heldBeforeSwitch, heldOpen, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';

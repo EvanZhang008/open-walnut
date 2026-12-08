@@ -108,7 +108,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/threads-model.ts > updateThread': 'the writer: a summary fills a held answer',
   'src/ops/org-answer-shapes.ts > messageView': 'the op\'s shape marks holding words as such',
   'web/src/components/org/thread-exchange.tsx > Exchange': 'the conversation draws holding words as holding words',
-  'web/src/components/org/OrgThreads.tsx > ThreadCard': 'hands the held rows to the entries, whose key asks unreadReplyOf',
+  'web/src/components/org/thread-card-ack.ts > cardDrawn': 'hands the held rows to the entries, whose key asks unreadReplyOf (the card, OrgThreads.tsx ThreadCard, draws them through it)',
   'web/src/components/org/card-stream-model.ts > answerSig': 'a signature of what the stored card answers with, read to tell when the turn\'s write replaced the live words: never what he sees or counts',
 }
 
@@ -153,13 +153,17 @@ describe('a reply for him he has not read: one predicate, every reader', () => {
     for (const line of ['type A = { text: string; interim?: boolean }', 'const interimCount = 3', 'if (a == b) {}']) expect(HOLD.test(line), line).toBe(false)
   })
 
-  it('words he can read are one predicate (readableWords): answerForHim asks it, every box\'s time line asks answerForHim (the Acknowledge\'s own), and the box row draws no time line of its own', () => {
+  it('words he can read are one predicate (hasNodeWords, through readableWords): answerForHim asks it, every box\'s time line asks it, and the box row draws no time line of its own', () => {
     const facts = code(FACTS)
     expect(/export function answerForHim[\s\S]*?\n\}/.exec(facts)?.[0]).toMatch(/\breadableWords\(/)
+    // threads_holding_ack in force: words of any length are words (2026-12-08, one rule), no measured cut.
+    const readable = /export function readableWords[\s\S]*?\n\}/.exec(facts)?.[0]
+    expect(readable).toMatch(/\bhasNodeWords\(/)
+    expect(readable).not.toMatch(/\bbareHold\(/)
     const model = 'web/src/components/org/thread-card-boxes-model.ts'
     const foot = ALL.get(`${model} > boxFootOf`)
-    expect(foot, 'the one helper of a box\'s time line').toMatch(/\banswerForHim\(/)
-    expect(foot, 'the time line asks what the Acknowledge asks, never the words alone').not.toMatch(/\breadableWords\(/)
+    expect(foot, 'the one helper of a box\'s time line: "No answer yet" only with no words').toMatch(/\bhasNodeWords\(/)
+    expect(foot).not.toMatch(/\b(?:readableWords|bareHold)\(/)
     const row = ALL.get('web/src/components/org/thread-card-boxes.tsx > CardBoxRow')!
     expect(row).toMatch(/\bboxFootOf\(/)
     expect(row).not.toMatch(/No answer yet|Still working|Still waiting/)

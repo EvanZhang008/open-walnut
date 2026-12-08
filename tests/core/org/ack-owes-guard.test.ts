@@ -77,7 +77,7 @@ const NOT_HIS_PRESS: Record<string, string> = {
   'src/core/org/reply-card-decision.ts > applyCloseCard': 'a close he asked for in words (user_words): his words close it, as the rule allows',
   'src/core/sessions/status-thread-line.ts > linePatch': "the node's done line on a card he acknowledged with its result: a node's close, through the store's close checks (checkClose)",
   'src/core/sessions/status-thread-line.ts > planThreadWrites': "the node's own done line: a node's close, through the store's close checks (checkClose)",
-  'web/src/components/org/useOrgThreads.ts > optimistic': 'draws the close the client sent; the card that sends it asks the rule (OrgThreads.tsx ThreadCard), and the server keeps an owed card open (threads-store.ts owedAckKeepsCard), whose row is then drawn (keptOpen)',
+  'web/src/components/org/useOrgThreads.ts > optimistic': 'draws the close the client sent; the card that sends it asks the rule (thread-card-ack.ts cardAckPatch, drawn by OrgThreads.tsx ThreadCard), and the server keeps an owed card open (threads-store.ts owedAckKeepsCard), whose row is then drawn (keptOpen)',
   'web/src/components/org/PoppedThreadCard.tsx > PoppedThreadCard': 'a result a task below carries for his thread: its Acknowledge sends the close, and the server keeps an owed card open (threads-store.ts owedAckKeepsCard), whose row is then drawn',
 }
 
@@ -94,7 +94,7 @@ describe('his press never closes a card that still owes him an answer: one rule,
   })
 
   it('the card-wide Acknowledge, "Acknowledge all", a box\'s own and the web\'s prediction each ask it', () => {
-    for (const k of ['src/core/org/threads-store.ts > owedAckKeepsCard', `${RULE_FILE} > owedCardAck`, `${RULE_FILE} > nodeEntriesAck`, 'web/src/components/org/thread-left.ts > answersReadOn', 'web/src/components/org/OrgThreads.tsx > ThreadCard']) {
+    for (const k of ['src/core/org/threads-store.ts > owedAckKeepsCard', `${RULE_FILE} > owedCardAck`, `${RULE_FILE} > nodeEntriesAck`, 'web/src/components/org/thread-left.ts > answersReadOn', 'web/src/components/org/thread-card-ack.ts > cardAckPatch']) {
       expect(ALL.has(k), `${k} is gone: update this guard`).toBe(true)
       expect(asks(k), `${k} no longer asks owesHim`).toBe(true)
     }

@@ -48,6 +48,8 @@ const unreadWords = (n: number): string => `${n} ${n === 1 ? 'answer' : 'answers
 /** The reason in a few words: an unread reply's count (`unread`: its answers), else its Waiting or Working reason, else its group's words. */
 export function groupWhyWords(g: GroupWhy, unread: number): string {
   if (g.why === 'unread_reply') return unreadWords(Math.max(1, unread));
+  // The result in: its group's own words, as before the reason had a name (thread-groups.ts READ_REASONS).
+  if (g.why === 'result_in') return GROUP_WORDS.read;
   return g.why ? REASON_WORDS[g.why] : GROUP_WORDS[g.group];
 }
 

@@ -112,19 +112,33 @@ export const WORK_REASONS = {
 export type WorkReason = keyof typeof WORK_REASONS;
 
 /**
+ * Why a thread is in the results group (Done, "For your information"), the same way: every way into it
+ * goes through `reads` (tests/web/results-ack-guard.test.ts reads the source for it, and asks each
+ * reason's Acknowledge: a box's or the card's; 2026-12-08, the user, paraphrased: a card there always
+ * has an Acknowledge). The web also draws the finished kind inside it (drawnGroups), with the card's own
+ * quiet Acknowledge.
+ */
+export const READ_REASONS = {
+  unread_reply: 'a reply to his own words he has not read: the box of those words has its Acknowledge',
+  result_in: 'the node says the result is in and it has news for him (listed): the unread entry\'s box, else the card, has its Acknowledge',
+} as const;
+export type ReadReason = keyof typeof READ_REASONS;
+
+/**
  * A thread's group, and what put it in Waiting or Working (the other groups need no reason). With an
  * unread reply for him (`why: 'unread_reply'`, threads_reply_is_card) it is drawn in Done, for him,
  * and `stands` is the group its state keeps: the word its card reads (Working, Waiting), since the
  * work goes on beside the words for him.
  */
-export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason | 'unread_reply'; stands?: StandsGroup }
+export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason | ReadReason; stands?: StandsGroup }
 /** The word a card drawn for him for an unread reply keeps: where its work stands. */
 export type StandsGroup = 'working' | 'waiting';
 /** The word an unread reply on a card he acknowledged keeps, by the thread's state (threadGroupWhy). */
 const STANDS_OF_STATE: Readonly<Partial<Record<string, StandsGroup>>> = { working: 'working', pending: 'waiting' };
 const waits = (why: WaitReason): GroupWhy => ({ group: 'waiting', why });
 const works = (why: WorkReason): GroupWhy => ({ group: 'working', why });
-const only = (group: Exclude<ThreadGroup, 'waiting' | 'working'>): GroupWhy => ({ group });
+const reads = (why: ReadReason): GroupWhy => ({ group: 'read', why });
+const only = (group: Exclude<ThreadGroup, 'waiting' | 'working' | 'read'>): GroupWhy => ({ group });
 
 /**
  * The group of a thread and the reason behind Waiting or Working. `working`: the tasks he reads as
@@ -144,7 +158,7 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
   // His Acknowledge covered what was on the card then: a reply after it is unread, and the card reads
   // its state's word (working, waiting), never Acknowledged (review S1).
   const stands = by.group !== 'known' ? (by.group as StandsGroup) : STANDS_OF_STATE[t.state];
-  return { group: 'read', why: 'unread_reply', ...(stands ? { stands } : {}) };
+  return { ...reads('unread_reply'), ...(stands ? { stands } : {}) };
 }
 
 /** The group its state and its tasks give a thread (threadGroupWhy before an unread reply). */
@@ -173,7 +187,7 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
   }
   if (t.state === 'needs') return only('needs');
   // The finished kind waits on nothing of his (thread-done-kind.ts): never counted.
-  if (t.state === 'answered') return !listed ? (live ? works('task_working') : waits('result_read')) : only(doneKindCounts() && doneKind(t) ? 'finished' : 'read');
+  if (t.state === 'answered') return !listed ? (live ? works('task_working') : waits('result_read')) : (doneKindCounts() && doneKind(t) ? only('finished') : reads('result_in'));
   if (inAcknowledged(t)) return only('known');
   if (isKnown(t)) {
     const to = placedSinceAck(t)?.to;

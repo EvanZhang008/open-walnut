@@ -3,7 +3,7 @@
  * threads_feed_stable; src/core/org/thread-entered.ts, thread-entry-read.ts): no change event marks
  * it, so the feed probe's kinds do not cover it. For every way the read's group function can put a
  * thread in a group (its branches read from the source of thread-groups.ts threadGroupWhy: every
- * `waits('…')`, `works('…')`, `only(…)` and the unread reply), on both paths a list reads:
+ * `waits('…')`, `works('…')`, `reads('…')` and `only(…)`), on both paths a list reads:
  *  - the node's own threads (its stored file, by their own stamp), and
  *  - the threads of a task below drawn on the node's list (stored in that task's file, held by their
  *    record for this list); a branch no thread of a task below can reach is named with why,
@@ -100,13 +100,13 @@ const FIXTURES: Record<string, Fixture> = {
   'only:needs': () => ({ t: base('needs', { ask: 'Net the row now or in May?', messages: [exchange(-10, false)] }), working: [] }),
   'waits:result_read': () => ({ t: base('answered', { messages: [], opener: { text: 'Row checked', at: OLD, from: 'node', by: 'agent' }, reactedAt: at(-1) }), working: [] }),
   'only:finished': () => ({ t: base('answered', { doneAt: at(-30), replyAt: at(-31), messages: [exchange(-31, true)] }), working: [] }),
-  'only:read': () => ({ t: base('answered', { replyAt: at(-20), messages: [exchange(-20, true)] }), working: [] }),
+  'reads:result_in': () => ({ t: base('answered', { replyAt: at(-20), messages: [exchange(-20, true)] }), working: [] }),
   'only:known': () => ({ t: base('pending', acked()), working: [] }),
   'waits:placed_closed': () => ({ t: base('pending', acked('closed')), working: [] }),
   'waits:pending': () => ({ t: base('pending'), working: [] }),
   'works:node_working': () => ({ t: base('working', { tasks: ['task-hedge'] }), working: [NODE] }),
   'works:own_word': () => ({ t: base('working'), working: [] }),
-  'unread_reply': () => ({ t: base('working', { messages: [unreadPart()] }), working: [] }),
+  'reads:unread_reply': () => ({ t: base('working', { messages: [unreadPart()] }), working: [] }),
 }
 
 /**
@@ -126,11 +126,11 @@ const BELOW_FIXTURES: Record<string, Fixture> = {
   'works:placed_working': () => ({ t: base('pending', acked('working')), working: [] }),
   'only:needs': () => ({ t: base('needs', { ask: 'Net the row now or in May?', messages: [exchange(-10, false)] }), working: [] }),
   'only:finished': () => ({ t: base('answered', { carries: 'th-subject', doneAt: at(-30), replyAt: at(-31), messages: [exchange(-31, true)] }), working: [] }),
-  'only:read': () => ({ t: base('answered', { carries: 'th-subject', replyAt: at(-20), messages: [exchange(-20, true)] }), working: [] }),
+  'reads:result_in': () => ({ t: base('answered', { carries: 'th-subject', replyAt: at(-20), messages: [exchange(-20, true)] }), working: [] }),
   'only:known': () => ({ t: base('pending', { ...acked(), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) } }] }), working: [] }),
   'waits:placed_closed': () => ({ t: base('pending', { ...acked('closed'), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) } }] }), working: [] }),
   'waits:pending': () => ({ t: base('pending', { messages: [exchange(-3 * 24 * 60, true), onItsWay()] }), working: [] }),
-  'unread_reply': () => ({ t: base('working', { messages: [unreadPart('follow-up')] }), working: [] }),
+  'reads:unread_reply': () => ({ t: base('working', { messages: [unreadPart('follow-up')] }), working: [] }),
 }
 /** Branches no thread of a task below reaches, with why (read from threadGroupWhy's order of tests). */
 const NOT_BELOW: Record<string, string> = {
@@ -145,7 +145,7 @@ function branches(): string[] {
   const from = src.indexOf('export function threadGroupWhy')
   const body = src.slice(from, src.indexOf('export const threadGroupOf', from))
   const out = new Set<string>()
-  for (const m of body.matchAll(/\b(waits|works)\('([a-z_]+)'\)/g)) out.add(`${m[1]}:${m[2]}`)
+  for (const m of body.matchAll(/\b(waits|works|reads)\('([a-z_]+)'\)/g)) out.add(`${m[1]}:${m[2]}`)
   // only(...): its argument up to the matching paren (a ternary of two groups is two branches).
   for (const m of body.matchAll(/\bonly\(/g)) {
     let depth = 1
@@ -157,7 +157,7 @@ function branches(): string[] {
   return [...out].filter((b) => b !== 'only:waiting' && b !== 'only:working').sort()
 }
 
-const label = (why: { group: string; why?: string }) => (why.why === 'unread_reply' ? 'unread_reply' : why.why ? `${why.group === 'waiting' ? 'waits' : 'works'}:${why.why}` : `only:${why.group}`)
+const label = (why: { group: string; why?: string }) => (why.why ? `${why.group === 'waiting' ? 'waits' : why.group === 'read' ? 'reads' : 'works'}:${why.why}` : `only:${why.group}`)
 
 function writeFile(node: string, threads: unknown[]): void {
   const dir = path.join(String(H.constants!.WALNUT_HOME), 'org', 'threads')
