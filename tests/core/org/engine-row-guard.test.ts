@@ -48,7 +48,7 @@ const VETTED: Array<{ file: string; fn: string; asks: RegExp }> = [
   // A turn's end is judged by its own error mark, never its text (a refusal runs past any text cap,
   // and a real reply may begin "API Error: 529 was transient"): derive/session.ts sets `endedOnError`.
   { file: 'src/core/org/reply-card.ts', fn: 'turnEndedWith', asks: /\bturnEndWords\(/ },
-  { file: 'src/core/org/reply-card.ts', fn: 'turnEndWords', asks: /\bendedOnError\b/ },
+  { file: 'src/core/org/turn-end-late.ts', fn: 'turnEndWords', asks: /\bendedOnError\b/ },
   { file: 'src/core/topics/topic-replies.ts', fn: 'replyFromRows', asks: /\bisEngineRow\(/ },
   // Stored answers: both stores read one that is an error line as none.
   { file: 'src/core/org/threads-model.ts', fn: 'normalizeMessage', asks: /\bwithoutErrorAnswer\(/ },

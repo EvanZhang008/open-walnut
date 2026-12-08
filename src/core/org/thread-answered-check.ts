@@ -63,7 +63,7 @@ import { quotedEvidence, verdictWord } from './judge-line.js';
 import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js';
 import { titledForAll } from './thread-one-reply.js';
 import { answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { snoozedNow } from './thread-view.js';
+import { seenFrom, snoozedNow } from './thread-view.js';
 import { readsNothing } from './reads-nothing.js';
 import { heldOpen, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import { QUOTE_MARK_MAX_MS } from './thread-hand-quote-settle.js';
@@ -181,9 +181,9 @@ const OUT_OF_SIGHT: ReadonlySet<OrgThread['state']> = new Set(['new', 'working',
 function judgedUnseen(t: OrgThread, q: ThreadMessage, replyAt: string, hisLastAt: string): boolean {
   const a = q.answer;
   if (t.state !== 'answered' || !a?.judged || a.at >= replyAt) return false;
-  if (Date.parse(replyAt) - Date.parse(a.at) > JUDGED_REOPEN_MS || hisLastAt > a.at) return false;
-  if (t.ackedAt || t.known || (t.reactedAt && t.reactedAt >= a.at) || (t.replyAt && t.replyAt > a.at)) return false;
-  return !t.messages.some((m) => !!m.readAt && m.readAt >= a.at);
+  if (Date.parse(replyAt) - Date.parse(a.at) > JUDGED_REOPEN_MS || hisLastAt > seenFrom(a)) return false;
+  if (t.ackedAt || t.known || (t.reactedAt && t.reactedAt >= seenFrom(a)) || (t.replyAt && t.replyAt > a.at)) return false;
+  return !t.messages.some((m) => !!m.readAt && m.readAt >= seenFrom(a));
 }
 
 /**

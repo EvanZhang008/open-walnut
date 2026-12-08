@@ -55,6 +55,17 @@ export function readMsFor(text: string | undefined): number {
 }
 
 /**
+ * The moment he could first see `word` (an answer, a first post): the later of its own time and
+ * when this leader filed it (`filedAt`, thread-answer-write.ts ThreadAnswer.filedAt). A turn's end
+ * heard late is dated when it ended, for order, but he saw nothing of it before it was filed, so
+ * every reader of his reactions and of what he saw by timing asks this (review round 1 of Part A,
+ * S4; tests/core/org/seen-from-readers-guard.test.ts). Pure.
+ */
+export function seenFrom(word: { at: string; filedAt?: string }): string {
+  return word.filedAt && word.filedAt > word.at ? word.filedAt : word.at;
+}
+
+/**
  * His message at `hisAt` came long enough after `word` to have read it. `word.filedAt`: when this
  * leader filed an answer (thread-answer-write.ts ThreadAnswer.filedAt); the later of it and `at`
  * counts, so an answer attached after his message, or written on a host whose clock runs behind, is
@@ -65,7 +76,7 @@ export function readAfter(word: { at: string; text?: string; filedAt?: string },
   const filed = word.filedAt ? Date.parse(word.filedAt) : NaN;
   const a = Math.max(Date.parse(word.at), Number.isFinite(filed) ? filed : -Infinity);
   const h = Date.parse(hisAt);
-  if (!Number.isFinite(a) || !Number.isFinite(h)) return hisAt > (word.filedAt && word.filedAt > word.at ? word.filedAt : word.at);
+  if (!Number.isFinite(a) || !Number.isFinite(h)) return hisAt > seenFrom(word);
   return h - a >= readMsFor(word.text);
 }
 
@@ -376,9 +387,9 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     const messages = t.messages.slice(i, j);
     const answer = first.answer as NonNullable<M['answer']> | undefined;
     const later = !!answer && !!reactsFrom[j] && readAfter(answer, reactsFrom[j]);
-    const read = messages.some((m) => !!answer && !!m.readAt && m.readAt >= answer.at);
+    const read = messages.some((m) => !!answer && !!m.readAt && m.readAt >= seenFrom(answer));
     const marked = !t.reactedAt && !anyRead && knownThrough >= i
-      && (!t.known?.at || !answer || t.known.at >= answer.at);
+      && (!t.known?.at || !answer || t.known.at >= seenFrom(answer));
     // His Acknowledge covers every answer given before it, one Walnut attached from the chat later too
     // (2026-11-24, the threads inspection, item 10: such an answer reopened a card closed for his Acknowledge).
     const beforeAck = !!answer && !!t.ackedAt && t.ackedAt >= answer.at;
@@ -601,7 +612,7 @@ export function supersededBySummary(t: ViewThread, x: Pick<ThreadExchange, 'mess
   if (!x.answer) return false;
   // An old summary cannot cover a late answer arriving after the user's reaction.
   const reaction = threadReactionAt(t);
-  if (reaction && s <= reaction && x.answer.at > reaction) return false;
+  if (reaction && s <= reaction && seenFrom(x.answer) > reaction) return false;
   if (t.messages.some((m) => m.readAt) && s < x.answer.at) return false;
   // A thread no write has touched since replyAt existed: the node's last change stands in, newer
   // than the answer. Any write stamps replyAt first (stampLegacyReplyAt), so an answer that came

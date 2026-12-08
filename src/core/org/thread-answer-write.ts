@@ -184,6 +184,9 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     // from the thread), or by the result of the task it was handed to (resultOfHandOff).
     const messages = t.messages.map((m) => {
       const a = given.get(m.id) ?? runs.get(m.id);
+      // One end's words already filed under another of his messages here: that end heard again (a restart forgot it), never a second
+      // copy; a hand-off's result still fills every question handed with it.
+      if (a && !resultOfHandOff(m.answer, a) && t.messages.some((o) => o.id !== m.id && !!o.answer && sameEndPart(o.answer, a))) return m;
       return a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && (mayFillHeld(t, m) || resultOfHandOff(m.answer, a)), ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) }) : m;
     });
     const hit = messages.some((m, i) => m !== t.messages[i]);
@@ -239,6 +242,11 @@ export function replacesAnswer(m: Pick<ThreadMessage, 'via'>, was: ThreadAnswer,
 }
 
 const sameReply = (was: ThreadAnswer, a: ThreadAnswer): boolean => was.at === a.at && was.text === a.text;
+/**
+ * The same end's part: the same words, holding or not, dated by the same end (a late end is dated
+ * when it ended, however often it is heard: org/turn-end-late.ts; review round 1 of Part A, S3). Pure.
+ */
+export const sameEndPart = (was: ThreadAnswer, a: ThreadAnswer): boolean => !!was.part && !!a.part && was.text === a.text && !!was.interim === !!a.interim && was.at === a.at;
 /**
  * The same reply filed again is no change, but for the answered check's verdict on the reply the
  * chat's read filed first: it is written, judged, keeping when it reached his card (2026-12-05: once

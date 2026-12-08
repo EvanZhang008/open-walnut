@@ -6667,7 +6667,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // The reply as a person reads it: Walnut's own lines (a status report, an old version tag) left out.
       const { stripInternalLines } = await import('../lib/internal-lines.js')
       const result = typeof rawResult === 'string' ? stripInternalLines(rawResult) : rawResult
-      log.web.info('session result received', { sessionId, taskId, resultLength: result?.length ?? 0 })
+      log.web.info('session result received', { sessionId, taskId, resultLength: result?.length ?? 0, ...(event.late ? { late: true } : {}) })
+      // A result heard late (a host's fact read back long after it happened): no notice, and no phase move behind a newer end (core/sessions/late-result.ts).
+      const steps = await (await import('../core/sessions/late-result.js')).lateResultSteps(event, sessionId)
+      if (!steps.phase) log.web.info('late session result: a newer turn end is known, the task is left as it stands', { sessionId, taskId })
 
       // Record session cost (external Claude Code CLI process).
       // Bill the per-result INCREMENT (costDelta), never the cumulative totalCost:
@@ -6769,6 +6772,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       if (isError) {
         if (takenBy) {
           log.session.info('session error card held: Walnut continues this turn', { sessionId, taskId, reason: takenBy })
+        } else if (!steps.notify) {
+          log.session.info('session error card not raised: the result was heard late', { sessionId, taskId })
         } else {
           await publishSessionErrorNotification({
             title: 'Session Error',
@@ -6790,7 +6795,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         // A lane's turn (a side conversation on the task) says nothing of the task's own sessions.
         recoverSessionErrors(sessionId, taskId, { taskMovedOn: !isLaneSession })
       }
-      if (!isError && result && !willBeTriage && !isLaneSession) {
+      if (!isError && result && !willBeTriage && !isLaneSession && steps.notify) {
         const content = taskRef
           ? `**Session Result** (${taskRef}):\n\n${result}`
           : `**Session Result**:\n\n${result}`
@@ -6814,7 +6819,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       if (isError || !taskId) {
         // A foreground error does not mean that background work still running has ended; the error notification is kept on its own.
         // A turn the endpoint wait holds keeps its session and phase: Walnut continues it (endpoint-wait.ts).
-        if (taskId && sessionId && !workContinues && !turnKept) {
+        if (taskId && sessionId && !workContinues && !turnKept && steps.phase) {
           try {
             const { clearSessionSlot, clearSession } = await import('../core/task-manager.js')
             const { task } = await clearSessionSlot(taskId, sessionId)
@@ -6862,7 +6867,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         // An ACP turn the model's safeguards refused ends "clean" (stopReason refusal): while the
         // safeguard switch moves the session, its task keeps its phase (sessions/safeguard-switch.ts).
         if (turnKept) log.session.info('session result phase held: Walnut continues this turn', { sessionId, taskId, reason: takenBy })
-        if (!workContinues && !turnKept) {
+        if (!workContinues && !turnKept && steps.phase) {
           try {
             const { applySessionPhase } = await import('../core/phase.js')
             // turnGen threads the emitting session's turn generation into the
@@ -6874,7 +6879,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           } catch (err) {
             log.web.warn('failed to apply session:result phase', { taskId, error: String(err) })
           }
-        } else {
+        } else if (steps.phase) {
           log.web.info(teamActive
             ? 'team active — skipping NEED_ACTION phase transition'
             : detachedBgActive

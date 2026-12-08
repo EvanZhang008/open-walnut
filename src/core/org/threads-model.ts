@@ -65,7 +65,7 @@ import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
-import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
@@ -1394,7 +1394,7 @@ function recordReaction(t: OrgThread, at: string): OrgThread {
   const messages = t.messages.map((m) => m.answer && readAfter(m.answer, at)
     ? { ...m, readAt: m.readAt && m.readAt > at ? m.readAt : at } : m);
   // The known mark covers the answers before the first one he could not have read yet.
-  const firstUnread = messages.findIndex((m) => m.answer && !m.readAt && m.answer.at <= at);
+  const firstUnread = messages.findIndex((m) => m.answer && !m.readAt && seenFrom(m.answer) <= at);
   const last = [...(firstUnread < 0 ? messages : messages.slice(0, firstUnread))].reverse().find((m) => m.answer && m.readAt);
   return { ...t, reactedAt, messages,
     ...(last && (!t.known || messages.findIndex((m) => m.id === last.id) >= messages.findIndex((m) => m.id === t.known!.through))
@@ -1421,7 +1421,7 @@ function preserveReaction(t: OrgThread): OrgThread {
   if (t.known && !t.messages.some((m) => m.readAt) && !t.reactedAt) {
     const through = t.messages.findIndex((m) => m.id === t.known!.through);
     next = { ...next, messages: next.messages.map((m, i) => i <= through && m.answer
-      && (!t.known!.at || m.answer.at <= t.known!.at) ? { ...m, readAt: m.readAt && m.readAt > (t.known!.at ?? m.answer.at) ? m.readAt : t.known!.at ?? m.answer.at } : m) };
+      && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: m.readAt && m.readAt > (t.known!.at ?? seenFrom(m.answer)) ? m.readAt : t.known!.at ?? seenFrom(m.answer) } : m) };
   }
   return next;
 }
@@ -2011,7 +2011,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (by === 'human') next.reactedAt = at;
     const readAt = by === 'human' ? at : lastReactionAt(file) ?? '';
     // His own mark covers what he marked; the node's covers only what his last message could follow.
-    next.messages = next.messages.map((m, i) => i <= through && m.answer && (by === 'human' ? m.answer.at <= readAt : readAfter(m.answer, readAt))
+    next.messages = next.messages.map((m, i) => i <= through && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
   if (patch.close && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {

@@ -1,0 +1,122 @@
+/**
+ * A late turn end's messages from the transcript, by the transcript's own structure
+ * (src/core/org/turn-lines-durable.ts turnRows; review round 1 of Part A, M2).
+ *
+ * 2026-12-08: the rows of a late turn were cut by the leader's clock (after when it heard the end
+ * before), so a turn whose first message came before the leader heard the previous turn end lost
+ * that message and the card line in it, with no word to the session. The rows here are the real
+ * row shapes the history parser makes (history-parse.ts parseSessionMessages) from transcript lines
+ * written as Claude Code writes them. Invented garden data.
+ */
+import { describe, it, expect } from 'vitest'
+import { parseSessionMessages } from '../../../src/core/session-history.js'
+import { turnRows } from '../../../src/core/org/turn-lines-durable.js'
+
+const at = (min: number, s = 0) => new Date(Date.UTC(2026, 11, 8, 1, min) + s * 1000).toISOString()
+const ms = (min: number, s = 0) => Date.parse(at(min, s))
+let seq = 0
+const user = (text: string, when: string, fields: Record<string, unknown> = {}) => ({ type: 'user', uuid: `u-${++seq}`, timestamp: when, ...fields, message: { role: 'user', content: fields.isMeta ? text : [{ type: 'text', text }] } })
+const reply = (id: string, text: string, when: string) => ({ type: 'assistant', uuid: `a-${++seq}`, timestamp: when, message: { id, type: 'message', role: 'assistant', model: 'claude', content: [{ type: 'text', text }] } })
+const tool = (id: string, when: string) => ({ type: 'assistant', uuid: `a-${++seq}`, timestamp: when, message: { id, type: 'message', role: 'assistant', model: 'claude', content: [{ type: 'tool_use', id: `toolu_${seq}`, name: 'Bash', input: { command: 'ls beds' } }] } })
+const toolResult = (when: string) => ({ type: 'user', uuid: `u-${++seq}`, timestamp: when, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_${seq - 1}`, content: 'beds' }] } })
+const parse = (lines: object[]) => parseSessionMessages(lines.map((l) => JSON.stringify(l)).join('\n'))
+
+const LINE_A = '<walnut-card thread="th-0000000000b1" state="answered" latest="Beds take loam"/>'
+const LINE_B = '<walnut-card thread="th-0000000000b2" state="working" latest="Turning the compost"/>'
+
+describe('a late turn\'s rows: from the row that opens it to its own end, never cut by the leader\'s clock', () => {
+  it('the 01:26 case: the turn\'s first message, before the leader heard the turn before it end, is read with its line', () => {
+    const rows = parse([
+      user('how deep should the beds be?', at(10)),
+      reply('msg-e0', 'Thirty centimetres.', at(20)),
+      // His next message, answered in two messages: the first at 01:26 carries a line.
+      user('and what soil goes in them?', at(24)),
+      reply('msg-e1a', `Loam, mixed with compost.\n\n${LINE_A}`, at(26)),
+      tool('msg-e1t', at(28)),
+      toolResult(at(28, 5)),
+      reply('msg-e1b', `The compost needs another week.\n\n${LINE_B}`, at(35)),
+    ])
+    // The leader heard the end before (E0) only at 01:30: the old clock cut dropped the 01:26 message.
+    const turn = turnRows(rows, { ids: ['msg-e1b'], words: 'The compost needs another week.', sinceMs: ms(30), untilMs: ms(35) })
+    expect(turn.texts).toHaveLength(2)
+    expect(turn.texts[0]).toContain(LINE_A)
+    expect(turn.texts[1]).toContain(LINE_B)
+    expect(turn.ids).toEqual(['msg-e1a', 'msg-e1b'])
+    expect(turn.whole).toBe(true)
+  })
+
+  it('the end\'s row is found by its words when no id is known; by its time only, the read is not whole', () => {
+    const rows = parse([
+      user('and what soil goes in them?', at(24)),
+      reply('msg-e1a', `Loam.\n\n${LINE_A}`, at(26)),
+      reply('msg-e1b', `Done for today.\n\n${LINE_B}`, at(35)),
+    ])
+    const byWords = turnRows(rows, { words: 'Done for today.', untilMs: ms(35) })
+    expect(byWords).toEqual({ texts: [expect.stringContaining(LINE_A), expect.stringContaining(LINE_B)], ids: ['msg-e1a', 'msg-e1b'], whole: true })
+    const byTime = turnRows(rows, { words: 'Words the transcript does not hold.', untilMs: ms(35) })
+    expect(byTime.texts).toHaveLength(2)
+    expect(byTime.whole).toBe(false)
+  })
+
+  it('a tail window that starts inside the turn: what it holds, by the clock as a tie-break, and not whole', () => {
+    const rows = parse([
+      reply('msg-e0', 'Thirty centimetres.', at(20)),
+      reply('msg-e1a', `Loam.\n\n${LINE_A}`, at(26)),
+      reply('msg-e1b', `Compost next week.\n\n${LINE_B}`, at(35)),
+    ])
+    const turn = turnRows(rows, { ids: ['msg-e1b'], words: 'Compost next week.', sinceMs: ms(22), untilMs: ms(35) })
+    expect(turn.ids).toEqual(['msg-e1a', 'msg-e1b'])
+    expect(turn.whole).toBe(false)
+  })
+
+  it('a compaction inside the turn keeps the turn whole: the rows before and after it are the turn\'s', () => {
+    const rows = parse([
+      user('and what soil goes in them?', at(24)),
+      reply('msg-e1a', `Loam.\n\n${LINE_A}`, at(26)),
+      tool('msg-e1t', at(27)),
+      toolResult(at(27, 5)),
+      { type: 'system', subtype: 'compact_boundary', uuid: `s-${++seq}`, timestamp: at(28), content: 'Conversation compacted', compactMetadata: { trigger: 'auto', preTokens: 180000 } },
+      user('This session is being continued from a previous conversation. Summary: beds and soil.', at(28, 1), { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+      reply('msg-e1b', `Compost next week.\n\n${LINE_B}`, at(35)),
+    ])
+    const turn = turnRows(rows, { ids: ['msg-e1b'], words: 'Compost next week.', untilMs: ms(35) })
+    expect(turn.ids).toEqual(['msg-e1a', 'msg-e1b'])
+    expect(turn.whole).toBe(true)
+  })
+
+  it('a Stop hook\'s sent-back note (isMeta, a string) and a message that came while the turn worked are inside it', () => {
+    const rows = parse([
+      user('and what soil goes in them?', at(24)),
+      tool('msg-e1t', at(25)),
+      // He wrote again while the turn ran a tool: the same turn goes on.
+      user('also some sand?', at(25, 30)),
+      toolResult(at(25, 40)),
+      reply('msg-e1a', `Loam with some sand.\n\n${LINE_A}`, at(26)),
+      user('Stop hook feedback:\nwrite the line for th-0000000000b2', at(26, 10), { isMeta: true }),
+      reply('msg-e1b', `Compost next week.\n\n${LINE_B}`, at(27)),
+    ])
+    const turn = turnRows(rows, { ids: ['msg-e1b'], words: 'Compost next week.', untilMs: ms(27) })
+    expect(turn.ids).toEqual(['msg-e1a', 'msg-e1b'])
+    expect(turn.whole).toBe(true)
+  })
+
+  it('two ends under 2 s apart are two turns: each end reads only its own rows', () => {
+    const rows = parse([
+      user('how deep should the beds be?', at(30)),
+      reply('msg-a', `Thirty centimetres.\n\n${LINE_A}`, at(31)),
+      user('and the compost?', at(31, 0.5)),
+      reply('msg-b', `Turning it weekly.\n\n${LINE_B}`, at(31, 1)),
+    ])
+    expect(turnRows(rows, { ids: ['msg-a'], words: 'Thirty centimetres.', untilMs: ms(31) })).toEqual({ texts: [expect.stringContaining(LINE_A)], ids: ['msg-a'], whole: true })
+    expect(turnRows(rows, { ids: ['msg-b'], words: 'Turning it weekly.', untilMs: ms(31, 1) })).toEqual({ texts: [expect.stringContaining(LINE_B)], ids: ['msg-b'], whole: true })
+  })
+
+  it('a message the leader streamed for the turn that is not among its rows: not whole; no end row at all: nothing', () => {
+    const rows = parse([
+      user('and what soil goes in them?', at(24)),
+      reply('msg-e1b', `Compost next week.\n\n${LINE_B}`, at(35)),
+    ])
+    expect(turnRows(rows, { ids: ['msg-gone', 'msg-e1b'], words: 'Compost next week.', untilMs: ms(35) }).whole).toBe(false)
+    expect(turnRows(parse([user('hello', at(24))]), { ids: ['msg-x'], untilMs: ms(35) })).toEqual({ texts: [], ids: [], whole: false })
+  })
+})

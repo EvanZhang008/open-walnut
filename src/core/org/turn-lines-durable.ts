@@ -12,53 +12,117 @@
  * folded into the row before it with its lines in order). The host-held rows (host-held-lines.ts)
  * hold his lines only, and the host's stream file is the stream's own (not read here).
  *
- * Read only for such an end, with a deadline (a host read never holds the turn's write), between the
- * end before it and its own end. Null when it cannot be read or the turn's start is unknown: then the
- * session is told which turn's lines were not read (reply-card-told.ts refusal.turnUnread).
+ * Read only for such an end, with a deadline (a host read never holds the turn's write). Its rows are
+ * the transcript's own (review round 1 of Part A, M2: the leader's clock cut a turn whose first
+ * message came before the leader heard the turn before it end): this end's row, found by its message
+ * ids or its words, and back from it to the row that opens the turn by the history's one turn rule
+ * (lib/turn-end-marker.ts turnStartsOf, spanEndsInAnswer: his message after a span that ended in an
+ * answer; one that came while the turn worked is inside it, as is a Stop hook's sent-back note). The
+ * leader's clock is only a tie-break where that structure is missing. A read that is not provably
+ * whole (the turn's opening row is not among the rows read, a message the leader streamed for this
+ * turn is not among them, or the end's row is found only by its time) still gives what it holds, and
+ * the session is told which turn's lines may be unread (reply-card-told.ts refusal.turnUnread).
  */
 import { log } from '../../logging/index.js';
 import { withDeadline } from '../../lib/with-deadline.js';
 import { rawTextOf } from '../../lib/raw-reply.js';
+import { spanEndsInAnswer, turnStartsOf } from '../../lib/turn-end-marker.js';
 import { keepsThreads } from './keeps-threads.js';
 import type { Task } from '../types.js';
+import type { SessionHistoryMessage } from '../history-parse.js';
 
 /** The longest the read waits: past it the turn is read from what is in memory, and the session is told. */
 export const TURN_READ_MS = 8_000;
 /** A row a moment after the end's own time is still the turn's (the host's clock against the transcript's). */
 const END_SLACK_MS = 1_000;
 
-/** The turn's messages, oldest first, as written, and their ids. */
-export interface TurnFromTranscript { texts: string[]; ids: string[] }
+/** The turn's messages, oldest first, as written, and their ids; `whole`: the rows read provably hold the whole turn. */
+export interface TurnFromTranscript { texts: string[]; ids: string[]; whole: boolean }
 
-/** The rows of a turn among `rows`: assistant words after `sinceMs`, up to `untilMs` (with the slack). Pure. */
-export function turnRows(rows: ReadonlyArray<{ role: string; text: string; timestamp: string; msgId?: string; cliError?: true; rawText?: string; rawTail?: string }>, sinceMs: number, untilMs: number): TurnFromTranscript {
+/** A transcript row as the turn rule reads it (history-parse.ts SessionHistoryMessage). */
+export type TurnRow = Pick<SessionHistoryMessage, 'role' | 'text' | 'timestamp' | 'msgId' | 'cliError' | 'rawText' | 'rawTail' | 'injected' | 'queued' | 'opensTurn' | 'tools' | 'systemVariant'>;
+
+/** What this end is known by: its chat messages the leader streamed, and its last words (the result's text). */
+export interface TurnEndKnown { ids?: readonly string[]; words?: string; sinceMs?: number; untilMs: number }
+
+const fold = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** How much of the end's words a row must hold (its start, spaces folded) to be the end's row. */
+const WORDS_HEAD = 160;
+const textOf = (r: TurnRow): string => rawTextOf(r) ?? r.text;
+const isReply = (r: TurnRow): boolean => r.role === 'assistant' && !r.cliError;
+/** A row sent into the session (his message, a peer's, a notice): never a line the CLI injected, nor one still in its queue. */
+const isSent = (r: TurnRow): boolean => r.role === 'user' && !r.injected && !r.queued;
+
+/** This end's row: the newest reply row of its message ids, else of its words; by time only as the last resort (`byTime`). -1: none. Pure. */
+function endRow(rows: readonly TurnRow[], end: TurnEndKnown): { at: number; byTime: boolean } {
+  const ids = new Set(end.ids ?? []);
+  for (let i = rows.length - 1; i >= 0; i--) if (isReply(rows[i]!) && rows[i]!.msgId && ids.has(rows[i]!.msgId!)) return { at: i, byTime: false };
+  const head = fold(end.words ?? '').slice(0, WORDS_HEAD);
+  if (head) for (let i = rows.length - 1; i >= 0; i--) if (isReply(rows[i]!) && fold(textOf(rows[i]!)).startsWith(head)) return { at: i, byTime: false };
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const at = Date.parse(rows[i]!.timestamp);
+    if (isReply(rows[i]!) && Number.isFinite(at) && at <= end.untilMs + END_SLACK_MS) return { at: i, byTime: true };
+  }
+  return { at: -1, byTime: true };
+}
+
+/**
+ * The exclusive lower bound of the turn that ends at row `e` (the row before its first row), by the
+ * history's turn rule (lib/turn-end-marker.ts: as the agent-ack fold walks back over deliveries that came
+ * in while the turn worked); null when the turn's opening row is not among `rows`. Pure.
+ */
+function turnFrom(rows: readonly TurnRow[], e: number): number | null {
+  const upTo = rows.slice(0, e + 1);
+  const bounds = turnStartsOf(upTo, (m) => isSent(m));
+  if (!bounds.length) return null;
+  let j = bounds.length - 1;
+  while (j > 0 && bounds[j]!.sent && !spanEndsInAnswer(upTo, bounds[j - 1]!.from, bounds[j]!.at)) j--;
+  // The first start read is a message that came in while an earlier, unread part of the turn worked.
+  if (j === 0 && bounds[0]!.sent && bounds[0]!.at > 0 && !spanEndsInAnswer(upTo, -1, bounds[0]!.at)) return null;
+  return bounds[j]!.from;
+}
+
+/**
+ * The rows of the turn that ended with `end` among `rows` (the transcript as read, oldest first):
+ * its reply rows from the row that opens it to the end's own row, by structure (see the header).
+ * Where the opening row is not among them, the end's row was found by its time only, or a message
+ * the leader streamed for it is not among the turn's rows, it is not `whole`; where no opening is
+ * found at all, the leader's clock bounds it (`sinceMs`, the end before it, as a tie-break). Pure.
+ */
+export function turnRows(rows: readonly TurnRow[], end: TurnEndKnown): TurnFromTranscript {
+  const e = endRow(rows, end);
+  if (e.at < 0) return { texts: [], ids: [], whole: false };
+  const from = turnFrom(rows, e.at);
   const texts: string[] = [];
   const ids: string[] = [];
-  for (const r of rows) {
-    const at = Date.parse(r.timestamp);
-    if (r.role !== 'assistant' || r.cliError || !Number.isFinite(at) || at <= sinceMs || at > untilMs + END_SLACK_MS) continue;
-    const text = rawTextOf(r) ?? r.text;
+  for (let i = (from ?? -1) + 1; i <= e.at; i++) {
+    const r = rows[i]!;
+    if (!isReply(r)) continue;
+    if (from === null) {
+      const at = Date.parse(r.timestamp);
+      if (end.sinceMs !== undefined && Number.isFinite(at) && at <= end.sinceMs) continue;
+    }
+    const text = textOf(r);
     if (!text.trim()) continue;
     texts.push(text);
     if (r.msgId) ids.push(r.msgId);
   }
-  return { texts, ids };
+  const streamedRead = (end.ids ?? []).every((id) => ids.includes(id));
+  return { texts, ids, whole: from !== null && !e.byTime && streamedRead };
 }
 
 /**
- * The turn of `sessionId` that ended at `untilMs` and began at `sinceMs` (the end before it), read
- * from its transcript. Null: its start is unknown, the read failed or timed out, or it holds no
- * message of the turn. Never throws.
+ * The turn of `sessionId` that ended with `end`, read from its transcript. Null: the read failed or
+ * timed out, or it holds no message of the turn. Never throws.
  */
-export async function turnFromTranscript(sessionId: string, sinceMs: number | undefined, untilMs: number): Promise<TurnFromTranscript | null> {
-  if (sinceMs === undefined) return null;
+export async function turnFromTranscript(sessionId: string, end: TurnEndKnown): Promise<TurnFromTranscript | null> {
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const rec = await getSessionByClaudeId(sessionId).catch(() => null);
     const { readSessionHistoryTail } = await import('../session-history.js');
     const rows = await withDeadline(readSessionHistoryTail(sessionId, rec?.cwd, rec?.host ?? undefined).catch(() => null), TURN_READ_MS, () => null);
     if (!rows) return null;
-    const turn = turnRows(rows, sinceMs, untilMs);
+    const turn = turnRows(rows, end);
     return turn.texts.length ? turn : null;
   } catch (err) {
     log.task.warn('reply card lines: a late turn\'s messages could not be read', { sessionId, error: err instanceof Error ? err.message : String(err) });
@@ -69,13 +133,15 @@ export async function turnFromTranscript(sessionId: string, sinceMs: number | un
 /**
  * The messages a late end of `end`'s session is read with (session-hooks/builtins.ts, its late
  * branch): the transcript's rows of the turn, which take the place of what streamed (the link was
- * down), with their ids beside the streamed ones; else what streamed, and `earlierUnread` for an end
- * with words, so the session is told. A task that keeps no Threads reads nothing.
+ * down), with their ids beside the streamed ones; else what streamed. For an end with words, the
+ * session is told (`earlierUnread`) when the read failed or is not provably whole. A task that keeps
+ * no Threads reads nothing.
  */
 export async function lateTurnMessages(end: { sessionId: string; task?: Task; result?: string; replies?: readonly string[]; replyIds?: readonly string[] }, sinceMs: number | undefined, untilMs: number): Promise<{ replies?: readonly string[]; replyIds?: readonly string[]; earlierUnread?: true }> {
   const kept = { ...(end.replies ? { replies: end.replies } : {}), ...(end.replyIds ? { replyIds: end.replyIds } : {}) };
   if (!end.result?.trim() || !keepsThreads(end.task)) return kept;
-  const turn = await turnFromTranscript(end.sessionId, sinceMs, untilMs);
+  const turn = await turnFromTranscript(end.sessionId, { ...(end.replyIds ? { ids: end.replyIds } : {}), words: end.result, ...(sinceMs !== undefined ? { sinceMs } : {}), untilMs });
   if (!turn) return { ...kept, earlierUnread: true };
-  return { replies: turn.texts, replyIds: [...new Set([...(end.replyIds ?? []), ...turn.ids])] };
+  const replyIds = [...new Set([...(end.replyIds ?? []), ...turn.ids])];
+  return { replies: turn.texts, replyIds, ...(turn.whole ? {} : { earlierUnread: true as const }) };
 }

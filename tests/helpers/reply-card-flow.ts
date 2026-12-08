@@ -163,13 +163,15 @@ export const filedUnder = (row: QueuedMessage): string => {
 }
 
 /** The chat as its CLI writes it: his lines as they reached the model, then the answer (`error`: Claude Code's own error reply, as its transcript marks it). */
-async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string; error?: true; tool?: true }>): Promise<void> {
+async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string; error?: true; tool?: true; meta?: true }>): Promise<void> {
   const lines = rows.map((r) => {
     seq += 1
     return {
       type: r.type, uuid: `${flow.sid.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(Date.now() + seq).toISOString(),
       ...(r.error ? { isApiErrorMessage: true } : {}),
-      message: r.type === 'user' ? { role: 'user', content: [{ type: 'text', text: r.text }] }
+      // A line the CLI injected (a Stop hook's reason) is written as Claude Code writes it: isMeta, its text a string.
+      ...(r.meta ? { isMeta: true } : {}),
+      message: r.type === 'user' ? { role: 'user', content: r.meta ? r.text : [{ type: 'text', text: r.text }] }
         : { id: `msg-${seq}`, role: 'assistant', ...(r.error ? { model: '<synthetic>' } : {}),
           content: r.tool ? [{ type: 'tool_use', id: `toolu_${seq}`, name: 'Bash', input: { command: r.text } }] : [{ type: 'text', text: r.text }] },
     }
@@ -264,11 +266,11 @@ export async function streamPieces(pieces: readonly string[], rows: QueuedMessag
 
 /**
  * A Stop hook that is not Walnut's sends the turn on (its reason reaches the model as a user line, as
- * Claude Code records it): in the transcript only, between two messages of the same turn; the turn
- * goes on with its next message (streamMessage) and ends on its result (resultEnds).
+ * Claude Code records it: isMeta, the text a string): in the transcript only, between two messages
+ * of the same turn; the turn goes on with its next message (streamMessage) and ends on its result (resultEnds).
  */
 export async function stopHookContinues(reason: string): Promise<void> {
-  await writeChat([{ type: 'user', text: `Stop hook feedback:\n${reason}` }])
+  await writeChat([{ type: 'user', text: `Stop hook feedback:\n${reason}`, meta: true }])
 }
 
 /** A message of the turn that reached only its transcript (the leader's link to the host was down while it streamed). */
@@ -301,13 +303,14 @@ export function hostLineStarts(rows: QueuedMessage[]): void {
 /**
  * A host's turn ends: its transcript holds `rows` and the reply, and the leader's channel says its
  * result (source 'host-channel'; `late`: read back long after it happened). Then, in the same tick
- * as the channel's batch would, the facts in `next` (the next line's start). Answers when it ended.
+ * as the channel's batch would, the facts in `next` (the next line's start). `endedAt`: when the
+ * late fact happened (its time as the channel says it), else now. Answers when it ended.
  */
-export async function hostTurnEnds(rows: QueuedMessage[], reply: string, opts: { late?: true; next?: () => void } = {}): Promise<number> {
+export async function hostTurnEnds(rows: QueuedMessage[], reply: string, opts: { late?: true; next?: () => void; endedAt?: number } = {}): Promise<number> {
   await writeChat([...rows.map((r) => ({ type: 'user' as const, text: r.message })), { type: 'assistant' as const, text: reply }])
   turnGen += 1
-  const at = Date.now()
-  bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen, result: reply, isError: false, totalCost: 0.01 * turnGen, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'host-channel', ...(opts.late ? { late: true } : {}) })
+  const at = opts.endedAt ?? Date.now()
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen, result: reply, isError: false, totalCost: 0.01 * turnGen, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'host-channel', ...(opts.late ? { late: true } : {}), ...(opts.endedAt !== undefined ? { timestamp: opts.endedAt } : {}) })
   opts.next?.()
   return at
 }

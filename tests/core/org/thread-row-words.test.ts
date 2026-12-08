@@ -315,6 +315,7 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/thread-answered-check.ts': 'reads the turn\'s rows: the node\'s reply, and readByNode through rowMatches',
     'src/core/org/reply-thread-index.ts': 'the history index: a served row\'s thread, his rows through rowMatches',
     'src/core/org/reflection/context.ts': 'the reflection\'s turns, for its judge: never matched to a thread message',
+    'src/core/org/turn-lines-durable.ts': 'a late turn\'s own reply rows from the transcript, by the turn rule: never matched to a thread message',
   }
   /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
   const TEXT_READS: Record<string, [number, string]> = {
@@ -338,6 +339,7 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/reflection/context.ts threadTurns': [2, 'thread messages into turns'],
     'src/core/org/reflection/context.ts threadLater': [4, 'answers kept once each, answer against answer'],
     'src/core/org/reflection/context.ts splitCardAnswers': [1, 'a card answer split into its ask and his words'],
+    'src/core/org/turn-lines-durable.ts textOf': [1, 'a reply row\'s words as the session wrote them, its lines in place'],
   }
 
   it('every file of the threads code that gets transcript rows is listed', () => {

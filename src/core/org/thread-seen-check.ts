@@ -63,7 +63,8 @@ const LAST_WINDOW_MS = 5_000;
 export const SEEN_DIRECT_MS = 5_000;
 export const SEEN_CAP_MS = 6_000;
 
-type Word = { at: string; text?: string };
+/** A word of the node's, with when it was filed (thread-view.ts seenFrom: what he could see by timing counts from then). */
+type Word = { at: string; text?: string; filedAt?: string };
 
 /**
  * The node's words in `t` that only the time of his later messages vouches for: its answers he
@@ -75,7 +76,7 @@ export function timingOnlyWords(file: ThreadsFile, t: OrgThread): Word[] {
   if (!t.messages.length) return [];
   return exchangesOf(t).filter((x) => !x.known).flatMap((x): Word[] => {
     const w = x.answer ?? x.opener;
-    return w && reactedSince(file, w) ? [{ at: w.at, text: w.text }] : [];
+    return w && reactedSince(file, w) ? [{ at: w.at, text: w.text, ...('filedAt' in w && w.filedAt ? { filedAt: w.filedAt } : {}) }] : [];
   });
 }
 

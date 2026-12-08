@@ -9,14 +9,15 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-turn-end-late'))
 
-import { heardAgain, resetTurnEndsHeard, sameEnd, SAME_END_WINDOW_MS, writtenSince } from '../../../src/core/org/turn-end-late.js'
+import { endOutrun, heardAgain, noteEndWritten, olderEndLines, resetTurnEndsHeard, sameEnd, writtenSince } from '../../../src/core/org/turn-end-late.js'
+import { SAME_END_MS } from '../../../src/core/sessions/turn-ends.js'
+import { refusal } from '../../../src/core/org/reply-card-told.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
-import { noteRead, replyTurnOf, resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
+import { noteRead, noteTurnRead, replyTurnOf, resetReadMarks, turnAgain } from '../../../src/core/org/reply-turn-read.js'
 import { refusalText } from '../../../src/core/org/reply-card-told.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { NO_LINE_REPLY } from '../../../src/core/org/thread-known.js'
-import { turnRows } from '../../../src/core/org/turn-lines-durable.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a7e01'
 const at = (min: number) => new Date(Date.UTC(2026, 11, 8, 1, min)).toISOString()
@@ -34,45 +35,64 @@ function garden(): { file: ThreadsFile; beds: string; compost: string } {
   return { file: f, beds: f.threads[1].id, compost }
 }
 
-describe('one end, one hearing: by its identity, never by time alone', () => {
+describe('one end, one hearing: by its messages, never by words or time alone', () => {
   const words = 'The beds are thirty centimetres deep.\n\n<walnut-card thread="th-0000000000c1" state="answered"/>'
 
-  it('the same words of the same runner turn, heard twice: the second is a hearing again', () => {
-    expect(heardAgain(SID, { words, gen: 4, endedMs: ms(35) })).toBe(false)
-    expect(heardAgain(SID, { words, gen: 4, endedMs: ms(47) })).toBe(true)
-  })
-
-  it('the same words in another runner turn, or with no message in common, are another end', () => {
-    expect(heardAgain(SID, { words, gen: 4, endedMs: ms(35) })).toBe(false)
-    expect(heardAgain(SID, { words, gen: 5, endedMs: ms(36) })).toBe(false)
-    // Told apart by their messages (a session whose ends name no runner turn).
-    const other = `${SID}-ids`
-    expect(heardAgain(other, { words, ids: ['msg-a'], endedMs: ms(40) })).toBe(false)
-    expect(heardAgain(other, { words, ids: ['msg-b'], endedMs: ms(41) })).toBe(false)
-    expect(heardAgain(other, { words, ids: ['msg-b', 'msg-c'], endedMs: ms(42) })).toBe(true)
-  })
-
-  it('a hearing that names neither (a settle after the result that took the messages) is the same end', () => {
+  it('the same words with a chat message in common, heard twice: the second is a hearing again', () => {
     expect(heardAgain(SID, { words, ids: ['msg-a'], gen: 4, endedMs: ms(35) })).toBe(false)
-    expect(heardAgain(SID, { words, endedMs: ms(36) })).toBe(true)
+    expect(heardAgain(SID, { words, ids: ['msg-a', 'msg-b'], gen: 4, endedMs: ms(47) })).toBe(true)
+    // An hour later too: the same message is the same end, whenever it is heard again.
+    expect(heardAgain(SID, { words, ids: ['msg-a'], endedMs: ms(35) + 3_600_000 })).toBe(true)
   })
 
-  it('other words are another end, whatever the time; another session is its own', () => {
-    expect(heardAgain(SID, { words, endedMs: ms(35) })).toBe(false)
-    expect(heardAgain(SID, { words: `${words} `, endedMs: ms(35) })).toBe(false)
-    expect(heardAgain(`${SID}-2`, { words, endedMs: ms(35) })).toBe(false)
+  it('the same words and the same runner turn with no message ids are two ends (the turn number restarts with every process)', () => {
+    expect(heardAgain(SID, { words, gen: 4, endedMs: ms(35) })).toBe(false)
+    expect(heardAgain(SID, { words, gen: 4, endedMs: ms(36) })).toBe(false)
+    expect(heardAgain(SID, { words, endedMs: ms(37) })).toBe(false)
   })
 
-  it('an end with no words is never kept (it reads no line)', () => {
-    expect(heardAgain(SID, { words: '  ', endedMs: ms(35) })).toBe(false)
-    expect(heardAgain(SID, { words: '  ', endedMs: ms(35) })).toBe(false)
+  it('a message in common but another runner turn: two ends; no message in common: two ends', () => {
+    expect(heardAgain(SID, { words, ids: ['msg-a'], gen: 4, endedMs: ms(35) })).toBe(false)
+    expect(heardAgain(SID, { words, ids: ['msg-a'], gen: 5, endedMs: ms(36) })).toBe(false)
+    expect(heardAgain(SID, { words, ids: ['msg-z'], endedMs: ms(37) })).toBe(false)
   })
 
-  it('the same words far apart in time, with nothing else known, are two ends', () => {
-    const a = { key: 'k', ids: [], endedMs: 0 }
-    expect(sameEnd(a, { ...a, endedMs: SAME_END_WINDOW_MS })).toBe(true)
-    expect(sameEnd(a, { ...a, endedMs: SAME_END_WINDOW_MS + 1 })).toBe(false)
-    expect(sameEnd({ ...a, gen: 2 }, { ...a, gen: 2, endedMs: SAME_END_WINDOW_MS + 1 })).toBe(false)
+  it('other words are another end; another session is its own; an end with no words is never kept', () => {
+    expect(heardAgain(SID, { words, ids: ['m1'], endedMs: ms(35) })).toBe(false)
+    expect(heardAgain(SID, { words: `${words} `, ids: ['m1'], endedMs: ms(35) })).toBe(false)
+    expect(heardAgain(`${SID}-2`, { words, ids: ['m1'], endedMs: ms(35) })).toBe(false)
+    expect(heardAgain(SID, { words: '  ', ids: ['m9'], endedMs: ms(35) })).toBe(false)
+    expect(heardAgain(SID, { words: '  ', ids: ['m9'], endedMs: ms(35) })).toBe(false)
+  })
+
+  it('sameEnd: words and a message in common, never either alone', () => {
+    const a = { key: 'k', ids: ['m1'], endedMs: 0 }
+    expect(sameEnd(a, { ...a, endedMs: 99 * 3_600_000 })).toBe(true)
+    expect(sameEnd({ ...a, ids: [] }, { ...a, ids: [] })).toBe(false)
+    expect(sameEnd(a, { ...a, key: 'other' })).toBe(false)
+    expect(sameEnd({ ...a, gen: 1 }, { ...a, gen: 2 })).toBe(false)
+  })
+})
+
+describe('the order of ends of one session is judged when each one writes (M1)', () => {
+  it('an end older than one already written is outrun, whichever arrived first; one written first is not', () => {
+    // E2 (ended 45) was written first: E1 (ended 35), whose read was slower, is outrun.
+    expect(endOutrun(SID, ms(35))).toBe(false)
+    noteEndWritten(SID, ms(45))
+    expect(endOutrun(SID, ms(35))).toBe(true)
+    expect(endOutrun(SID, ms(45))).toBe(false)
+    expect(endOutrun(SID, ms(45) - SAME_END_MS + 1)).toBe(false)
+    // An older end written after it never moves the newest back.
+    noteEndWritten(SID, ms(35))
+    expect(endOutrun(SID, ms(40))).toBe(true)
+    // The caller's own word stands: a newer end was known when it arrived.
+    expect(endOutrun(`${SID}-x`, ms(35), true)).toBe(true)
+  })
+
+  it('the turn read mark never moves back: an older turn read after a newer one leaves the newer', () => {
+    noteTurnRead(SID, { sid: SID, upTo: at(45), after: at(36) })
+    noteTurnRead(SID, { sid: SID, upTo: at(35), after: at(20) })
+    expect(turnAgain(SID, { sid: SID, upTo: at(50) })).toEqual({ turn: { sid: SID, upTo: at(50), after: at(36) }, filedAt: at(45) })
   })
 })
 
@@ -121,20 +141,60 @@ describe('the turn a late end reads starts where it began, never after its own e
   })
 })
 
-describe('a late end\'s messages from the transcript: its own rows, as written', () => {
-  it('assistant rows after the end before it and up to its own end, each with its lines in place, oldest first', () => {
-    const line = '<walnut-card thread="th-0000000000c2" state="answered"/>'
-    const rows = [
-      { role: 'assistant', text: 'An older turn.', timestamp: at(20), msgId: 'm0' },
-      { role: 'user', text: 'and the beds?', timestamp: at(28) },
-      { role: 'assistant', text: 'Thirty centimetres.', rawTail: `\n\n${line}`, timestamp: at(29), msgId: 'm1' },
-      { role: 'user', text: 'Stop hook feedback: a line is owed', timestamp: at(30) },
-      { role: 'assistant', text: 'Claude Code could not answer.', cliError: true as const, timestamp: at(31) },
-      { role: 'assistant', text: 'Checking the compost too.', timestamp: at(34), msgId: 'm2' },
-      { role: 'assistant', text: 'The next turn.', timestamp: at(40), msgId: 'm3' },
-    ]
-    expect(turnRows(rows, ms(25), ms(35))).toEqual({ texts: [`Thirty centimetres.\n\n${line}`, 'Checking the compost too.'], ids: ['m1', 'm2'] })
-    expect(turnRows(rows, ms(35), ms(36))).toEqual({ texts: [], ids: [] })
+describe('an older end\'s structural lines on a thread a newer turn wrote: told, never written (S5, S6)', () => {
+  const Y = 'th-0000000000a1'
+  const Z = 'th-0000000000a2'
+  const lines = (text: string) => {
+    const read = readCardTags(`Edges and beds.\n\n${text}`, { under: true, reply: true })
+    expect(read.errors).toEqual([])
+    return read.cards
+  }
+
+  it('a merge, a close and a decision line there are refused and told; its state line goes on to the state lines\' own refusal', () => {
+    // One line per thread in a reply: each kind is its own end's line here.
+    const merge = lines(`<walnut-card thread="${Y}" merge="${Z}"/>`)
+    const close = lines(`<walnut-card thread="${Y}" state="done" words="close the bed thread" latest="Closed"/>`)
+    const needs = lines(`<walnut-card thread="${Y}" state="needs" ask="Larch or oak for the bed edges?" options="Larch; Oak" kind="choice" why="his garden" latest="Larch or oak?"/>`)
+    const other = lines(`<walnut-card thread="${Z}" state="answered" latest="Edges in larch"/>`)
+    const out = olderEndLines([...merge, ...close, ...needs, ...other], new Set([Y]))
+    expect(out.cards.map((c) => c.thread)).toEqual([Z])
+    expect(out.refused.map((r) => [r.kind, r.thread, r.key])).toEqual([['newer', Y, `newer:merge:${Y}`], ['newer', Y, `newer:close:${Y}`], ['newer', Y, `newer:needs:${Y}`]])
+  })
+
+  it('a line\'s under="..." there is dropped and told, its state kept for the state lines', () => {
+    const cards = lines(`<walnut-card thread="${Y}" state="working" under="${Z}" latest="Edging"/>`)
+    const out = olderEndLines(cards, new Set([Y]))
+    expect(out.cards).toHaveLength(1)
+    expect(out.cards[0]!.under).toBeUndefined()
+    expect(out.cards[0]!.state).toBe('working')
+    expect(out.refused.map((r) => r.key)).toEqual([`newer:under:${Y}`])
+  })
+
+  it('nothing written since: every line as it is', () => {
+    const cards = lines(`<walnut-card thread="${Y}" merge="${Z}"/>`)
+    expect(olderEndLines(cards, new Set())).toEqual({ cards, refused: [] })
+    expect(olderEndLines(cards, undefined)).toEqual({ cards, refused: [] })
+  })
+
+  it('the told words of a refused decision line say it was not put to him, and how to ask it again (its thread and its ask)', async () => {
+    const ask = 'Larch or oak for the bed edges?'
+    const text = await refusalText(refusal.newer(Y, { ask }))
+    expect(text).toContain(Y)
+    expect(text).toContain(ask)
+    expect(text).toMatch(/NOT put to him/)
+    expect(text).toMatch(/next reply/)
+    expect(text).toContain(`needs line again in your next reply, on ${Y}, asking: "${ask}"`)
+    // A state line's own words say its words are still filed.
+    expect(await refusalText(refusal.newer(Y))).toContain('its words are still filed under his message')
+  })
+
+  it('writtenSince names a thread whose place moved after the end: split out, merged into, moved here, given a parent, closed', () => {
+    const { file, beds } = garden()
+    const set = (patch: Partial<ThreadsFile['threads'][number]>) => ({ ...file, threads: file.threads.map((t) => (t.id === beds ? { ...t, ...patch } : t)) })
+    expect([...writtenSince(set({ splitOut: at(40) }), at(35))]).toEqual([beds])
+    expect([...writtenSince(set({ wasBy: { 'th-0000000000ff': { by: 'task:lead-1', at: at(41) } } }), at(35))]).toEqual([beds])
+    expect([...writtenSince(set({ movedFrom: { task: 'lead-2', at: at(42) } as never }), at(35))]).toEqual([beds])
+    expect([...writtenSince(set({ branchOf: { id: 'th-0000000000fe', at: at(43) } as never }), at(35))]).toEqual([beds])
+    expect([...writtenSince(set({ splitOut: at(30) }), at(35))]).toEqual([])
   })
 })
-

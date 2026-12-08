@@ -27,7 +27,7 @@
  */
 import type { Task } from '../types.js';
 import { isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { changedForHimAt, hasUnseenAnswer, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
+import { changedForHimAt, hasUnseenAnswer, seenFrom, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
 import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
 import { ownResult } from './thread-words-over.js';
@@ -149,7 +149,7 @@ export function endedWhy(t: OrgThread, node: string, tasks: ReadonlyMap<string, 
 
 /** An answer on `t` he has not read yet (its message's readAt before it): still his to read there. Pure. */
 export function answerUnread(t: Pick<OrgThread, 'messages'>): boolean {
-  return t.messages.some((m) => !!m.answer && !(m.readAt && m.readAt >= m.answer.at));
+  return t.messages.some((m) => !!m.answer && !(m.readAt && m.readAt >= seenFrom(m.answer)));
 }
 
 /**

@@ -99,8 +99,10 @@ export function resetReadMarks(): void {
 /** The turn each session's last end with words read (its start, '' for none, and its end, when its parts were filed). */
 const turnsRead = new Map<string, { after: string; upTo: string }>();
 
-/** A turn end with words read `turn` (org/reply-card.ts turnEndedWith). */
+/** A turn end with words read `turn` (org/reply-card.ts turnEndedWith). Never back: an older turn read after a newer one leaves the newer (a late end, org/turn-end-late.ts). */
 export function noteTurnRead(sessionId: string, turn: ReplyTurn): void {
+  const was = turnsRead.get(sessionId);
+  if (was && was.upTo > turn.upTo) return;
   turnsRead.delete(sessionId);
   turnsRead.set(sessionId, { after: turn.after ?? '', upTo: turn.upTo });
   if (turnsRead.size > READ_MAX) turnsRead.delete(turnsRead.keys().next().value!);

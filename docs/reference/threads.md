@@ -100,35 +100,67 @@ the dispatcher picks hooks by (`firesLate`, `firesWithheld`).
   live one's (`org/host-held-lines.ts`): its facts still come in the host's order. 2026-12-08,
   production: before this a late end reached no card line at all, so a reply heard 12 minutes late
   was filed nowhere and its merge line never ran.
-- **Twice**: an end is known by its identity, the words it is read with, its chat messages
-  (`replyIds`) and the runner's turn (`turnGen`) (`org/turn-end-late.ts` `heardAgain`). The same
-  identity heard again reads no line and files no part, and logs `reply card lines: a turn end heard
-  again, read once`. Never by time alone; in memory only (the channel applies a host's fact once by
-  its sequence, and a restart's own settle carries no words).
-- **Behind a newer one** (`outrun`: an end of the session newer than this one was read first,
-  `sessions/turn-ends.ts`): what was written on a thread after this end stands. Its state line,
-  latest line, title and decision line on such a thread are refused (`newer`, told to the session
-  like every refusal); its words are still filed under his message they answer; a merge, an under
-  and a close line still run where the threads are open (a merge or an under is about where the
-  thread belongs, which no newer line changes; a close is his own request). The turn it reads starts
-  where it began, never after its own end (`reply-turn-read.ts` `replyTurnOf`), and the settle of
-  the threads Walnut opened for his messages (`thread-for-now.ts`) is left to the newer end. An end
-  that is late but in order is written as a live one.
-- **Never silent** (A3): a late end's own record of the turn is what streamed to the leader, which
-  the down link did not carry. So its messages are read from the session's transcript, each as
-  the session wrote it, its lines in place (`org/turn-lines-durable.ts`: the assistant rows after
-  the end before it, up to its own end, within 8 seconds), and every line of the turn is applied
-  as at any end. When the transcript cannot be read, or the turn's start is unknown, its last
-  message's lines are applied and the session is told, once, on its next message, which turn's
-  earlier lines were not read and to write them again (`refusal.turnUnread`, through the riding
-  refusals of `reply-card-told.ts`). The host-held rows hold his lines only, and the host's stream
-  file is the stream's own, so neither is read.
+- **Twice**: an end is known by its chat messages (`replyIds`, from what streamed or from the
+  transcript) with the same words (`org/turn-end-late.ts` `heardAgain`). The same words with a
+  message in common read no line and file no part, and log `reply card lines: a turn end heard
+  again, read once`. With no message ids on either hearing it is a new end: never by words and time
+  alone, and the runner's turn (`turnGen`) only tells two ends apart (it restarts with every process).
+  That memory is gone after a restart, so the store keeps a second hearing harmless: the same part on
+  the same message is kept (`thread-answer-write.ts` `earlierTurnAnswer`), the same end's part
+  already under another of his messages on the thread is not filed again (`sameEndPart`: same words,
+  same end time), and a state line that changes nothing writes nothing.
+- **Order** (M1, review round 1 of Part A): late ends of one session read their transcripts side by
+  side and are handed to the session's write queue in the order they ended (`inEndOrder`), so a
+  slow read never lets a newer end write first. An end heard live reads nothing and may write
+  first; every end is then judged inside the queue, when it writes, against the newest end already
+  written for the session (`endOutrun`, `SAME_END_MS` apart), never when it arrived. The read marks
+  never move back (`reply-turn-read.ts` `noteTurnRead`, `noteRead`), and an outrun end reads no
+  turn again (the turn read last is a newer end's).
+- **Behind a newer one** (`outrun`): what was written on a thread after this end stands. Its state
+  line, latest line and title there are refused (`newer`); so are its merge, under and close lines
+  and its decision line there (`olderEndLines`: a newer turn may have split, moved or answered the
+  thread since). A refused decision line tells the session the decision was NOT put to him and
+  gives the line to write again, with its thread and its ask. Its words are still filed under his
+  message they answer. The settle of the threads Walnut opened for his messages (`thread-for-now.ts`)
+  is left to the newer end. An end that is late but in order is written as a live one. A thread
+  counts as written since the end by any write but his messages: a summary, a latest, a line's state
+  or words, a decision, a done, a split, a merge into it, a move, a parent, a close (`writtenSince`).
+- **Never silent** (A3, M2): a late end's own record of the turn is what streamed to the leader,
+  which the down link did not carry. So its messages are read from the session's transcript, each as
+  the session wrote it, its lines in place (`org/turn-lines-durable.ts`, within 8 seconds). The rows
+  are the transcript's own structure: this end's row, found by its message ids or its words, and back
+  from it to the row that opens the turn by the history's one turn rule (`lib/turn-end-marker.ts`
+  `turnStartsOf`, `spanEndsInAnswer`: a message that came while the turn worked, a Stop hook's
+  sent-back note and a compaction stay inside it); the leader's clock is only a tie-break where that
+  structure is missing. When the transcript cannot be read, or the read is not provably whole (the
+  turn's opening row is not among the rows read, a message the leader streamed for it is not among
+  them, or the end's row is found by its time only), what it holds is applied and the session is
+  told, once, on its next message, which turn's lines may be unread and to write them again
+  (`refusal.turnUnread`). 2026-12-08: the clock cut dropped a turn's first message when it came
+  before the leader heard the turn before it end.
+- **Seen** (S4): an answer filed late is dated when its turn ended, for order (`at`), and filed when
+  the leader heard it (`filedAt`). Whether he saw or reacted to it is judged from the later of the two
+  (`thread-view.ts` `seenFrom`), by every reader of his read marks, reactions and messages; a
+  message of his written between the end and its hearing is no sign he saw it. His Acknowledge keeps
+  covering every answer given before it (2026-11-24).
+- **A late result's other steps** (S8): the server's result handler raises no notice for a result
+  heard late (no error card, no result note), and moves no phase and clears no session slot when a
+  newer end of the session is known (`sessions/late-result.ts`). The phase's own stale-result gate
+  (`phase.ts` `superseded-turn`) reads only a session this server's runner holds, so it does not stop
+  a host-run session's late result.
 - **No backfill**: only turn ends heard after this change count.
 
 Guards: `tests/core/org/turn-end-filing-guard.test.ts` (every way reaches the one entry with the
-turn's identity), `tests/core/org/turn-end-late.test.ts` (the order and identity rules),
-`tests/e2e/reply-card-late-host.test.ts` (the production shape on a real server: a late end while
-the next turn runs, two ends in one batch, a restart between, the same end twice).
+turn's identity) and its behavioural twin `tests/core/session-hooks/turn-end-filing-dispatch.test.ts`
+(the real dispatcher with the built-in hooks runs the filing hook for every way, live and late),
+`tests/core/org/turn-end-late.test.ts` (the order, identity and older-line rules),
+`tests/core/org/turn-lines-durable.test.ts` (a late turn's rows by structure),
+`tests/core/org/seen-from-readers-guard.test.ts` (every seen reader asks `seenFrom`),
+`tests/core/sessions/late-result.test.ts`, `tests/e2e/reply-card-late-host.test.ts` (the production
+shape on a real server: a late end while the next turn runs, two ends in one batch, a restart
+between, the same end heard again across a restart, a late result's phase and notice, a message of
+his between an end and its hearing) and `tests/e2e/reply-card-late-order.test.ts` (an older end's
+read finishing last, late then late and late then live).
 
 ## Experiments that change Threads
 

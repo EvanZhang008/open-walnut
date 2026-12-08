@@ -18,8 +18,13 @@
  * that message), a Stop check sends it on, it calls tools and ends on a message about another
  * thread while the link is down; the leader hears that end late. The turn's messages come from its
  * transcript (src/core/org/turn-lines-durable.ts), so the first message's line is written too; when
- * the transcript cannot be read, the session is told which turn's lines were not read. Invented
- * garden data.
+ * the transcript cannot be read, the session is told which turn's lines were not read.
+ *
+ * Review round 1 of Part A: the same end heard again after a restart (S3: the store writes nothing
+ * twice); a late result never moves the task's phase back nor raises a notice (S8); his message in
+ * another thread between a late end and its hearing is no sign he saw its answer (S4). The order of
+ * two ends whose reads finish out of order (M1) is tests/e2e/reply-card-late-order.test.ts.
+ * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -45,6 +50,9 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
 import { encodeProjectPath } from '../../src/core/session-history.js'
+import { getTask, updateTask } from '../../src/core/task-manager.js'
+import { exchangesOf } from '../../src/core/org/thread-view.js'
+import { settleVerdict } from '../../src/core/org/thread-settle.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a7e02'
 const HOST = 'shed-box'
@@ -78,9 +86,9 @@ async function answerOf(text: string): Promise<{ thread?: string; answer?: strin
 }
 const threadNow = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)
 
-/** A host turn end said again exactly as it was (its words and its runner turn), read back late. */
-function sayAgainLate(reply: string, gen: number): void {
-  bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: flow.taskId, turnGen: gen, result: reply, isError: false, totalCost: 0.01, costDelta: 0, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'host-channel', late: true })
+/** A host turn end said again exactly as it was (its words and its runner turn, and when it ended), read back late. */
+function sayAgainLate(reply: string, gen: number, endedAt?: number): void {
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: flow.taskId, turnGen: gen, result: reply, isError: false, totalCost: 0.01, costDelta: 0, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'host-channel', late: true, ...(endedAt !== undefined ? { timestamp: endedAt } : {}) })
 }
 
 /** Every card write of the session is over, and `n` more turn ends wrote their lines. */
@@ -193,11 +201,33 @@ describe('a host turn end the leader hears late is filed once, on the threads it
     resetHostHeldForTesting()
     noteHostReportsLines(HOST, true)
     was = rows('reply card lines applied')
-    await hostTurnEnds(two.q, `The peas go in next week, by the fence.\n\n<walnut-card thread="${bean}" state="answered" latest="Peas: next week"/>`, { late: true })
+    const peas = `The peas go in next week, by the fence.\n\n<walnut-card thread="${bean}" state="answered" latest="Peas: next week"/>`
+    const peasAt = await hostTurnEnds(two.q, peas, { late: true })
+    const peasGen = runnerGen()
     await written(was)
     await vi.waitFor(async () => { expect((await answerOf('And the peas?')).answer).toContain('peas go in next week') }, { timeout: 15_000, interval: 200 })
     expect((await answerOf('When do the beans go in?')).answer).toContain('after the last frost')
     expect(await threadNow(bean)).toMatchObject({ state: 'answered', latest: 'Peas: next week' })
+
+    // S3: the leader restarts again and hears the peas end once more (its words, its turn, when it
+    // ended): nothing it remembers knows the end, so the store is what keeps it from being written twice.
+    const before = JSON.stringify((await readThreads(flow.taskId)).threads)
+    resetHeldCards()
+    resetTurnEnds()
+    resetHostHeldForTesting()
+    noteHostReportsLines(HOST, true)
+    const refused = rows('reply card lines: refused')
+    was = rows('reply card lines applied')
+    sayAgainLate(peas, peasGen, peasAt)
+    await written(was)
+    expect(JSON.stringify((await readThreads(flow.taskId)).threads)).toBe(before)
+    expect(rows('reply card lines: refused')).toBe(refused)
+    // And a third time: now the end is known by its messages, read once.
+    const again = rows('reply card lines: a turn end heard again, read once')
+    sayAgainLate(peas, peasGen, peasAt)
+    await vi.waitFor(() => { expect(rows('reply card lines: a turn end heard again, read once')).toBe(again + 1) }, { timeout: 15_000, interval: 100 })
+    expect(await cardsWritten(SID, 30_000)).toBe(true)
+    expect(JSON.stringify((await readThreads(flow.taskId)).threads)).toBe(before)
   }, 120_000)
 })
 
@@ -238,5 +268,58 @@ describe('A3: a late end reads its turn\'s messages from the transcript, or tell
     await vi.waitFor(() => { expect(rows('reply card lines: refused')).toBeGreaterThan(told) }, { timeout: 15_000, interval: 100 })
     const info = vi.mocked(log.task.info).mock.calls.filter((c) => c[0] === 'reply card lines: refused').at(-1)
     expect(JSON.stringify(info?.[1])).toContain('turnunread')
+  }, 120_000)
+})
+
+describe('S8: a late result never moves the task\'s phase back, and never raises a notice', () => {
+  it('a newer end is known: an older result heard late (an error, then words) leaves the phase and the session slot, and raises no error card', async () => {
+    const webInfo = vi.spyOn(log.web, 'info')
+    const sessionInfo = vi.spyOn(log.session, 'info')
+    const q = await ask('Should the hedge be cut now?')
+    hostLineStarts(q.q)
+    const was = rows('reply card lines applied')
+    await hostTurnEnds(q.q, `Cut the hedge after the birds have nested.\n\n<walnut-card thread="${q.thread}" state="answered" latest="Hedge: after nesting"/>`)
+    await written(was)
+    // The next turn runs.
+    await updateTask(flow.taskId, { phase: 'IN_PROGRESS' })
+    const slot = (await getTask(flow.taskId)).session_id
+    const lateOne = (isError: boolean, words: string) => bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: flow.taskId, turnGen: runnerGen() - 1, result: words, isError, totalCost: 0.01, costDelta: 0, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'host-channel', late: true, timestamp: Date.now() - 60_000 })
+    const known = () => webInfo.mock.calls.filter((c) => c[0] === 'late session result: a newer turn end is known, the task is left as it stands').length
+    lateOne(true, 'The garden tool stopped before it was done.')
+    await vi.waitFor(() => { expect(known()).toBe(1) }, { timeout: 15_000, interval: 50 })
+    await vi.waitFor(() => { expect(sessionInfo.mock.calls.some((c) => c[0] === 'session error card not raised: the result was heard late')).toBe(true) }, { timeout: 15_000, interval: 50 })
+    lateOne(false, 'The hedge can wait.')
+    await vi.waitFor(() => { expect(known()).toBe(2) }, { timeout: 15_000, interval: 50 })
+    await new Promise((r) => setTimeout(r, 500))
+    const task = await getTask(flow.taskId)
+    expect(task.phase).toBe('IN_PROGRESS')
+    expect(task.session_id).toBe(slot)
+    webInfo.mockRestore()
+    sessionInfo.mockRestore()
+  }, 120_000)
+})
+
+describe('S4: his message elsewhere between a late end and its hearing is no sign he saw its answer', () => {
+  it('ended, then he wrote in another thread, then the leader heard it: the answer is unseen and its thread does not settle', async () => {
+    await apart()
+    const q = await ask('How long does compost take to be ready?')
+    hostLineStarts(q.q)
+    // The turn ends on the host now; the leader hears it only later.
+    const endedAt = Date.now()
+    await new Promise((r) => setTimeout(r, 3000))
+    // He writes about something else in the meantime (past the time reading the answer would take).
+    const other = await ask('Is the fence paint dry yet?')
+    expect(other.thread).not.toBe(q.thread)
+    await new Promise((r) => setTimeout(r, 3000))
+    const was = rows('reply card lines applied')
+    await hostTurnEnds(q.q, `About three months.\n\n<walnut-card thread="${q.thread}" state="answered" latest="Compost: three months"/>`, { late: true, endedAt })
+    await written(was)
+    const file = await readThreads(flow.taskId)
+    const t = file.threads.find((x) => x.id === q.thread)!
+    const m = t.messages.find((x) => x.text === 'How long does compost take to be ready?')!
+    expect(m.answer?.text).toContain('About three months')
+    expect(Date.parse(m.answer!.filedAt!)).toBeGreaterThan(Date.parse(file.threads.find((x) => x.id === other.thread)!.messages[0]!.at))
+    expect(exchangesOf(t).at(-1)?.known).toBe(false)
+    expect(settleVerdict(t, file, { now: Date.now() })).toEqual({ closes: false, why: 'not_seen_since' })
   }, 120_000)
 })

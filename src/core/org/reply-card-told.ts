@@ -98,10 +98,17 @@ export const refusal = {
   waits: (thread: string): LineRefusal => ({ kind: 'waits', thread, key: `waits:${thread}`, reason: `${thread} waits on his decision: a state line does not end it` }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
   yielded: (c: Pick<CardTag, 'thread'>, unbounded = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, its line was not written`, ...(unbounded ? { unbounded: true as const } : {}) }),
-  /** A line of a turn end read after a newer one (turn-end-late.ts): what was written on its thread since that turn ended stands. */
-  newer: (thread: string): LineRefusal => ({ kind: 'newer', thread, key: `newer:${thread}`, reason: `${thread}: this line comes from a turn that ended before one already written there, so it was not written over what stands now; its words are still filed under his message` }),
-  /** A turn end heard late whose earlier messages could not be read (turn-lines-durable.ts): their lines, if any, were not written. Told once, after the turn. */
-  turnUnread: (endedAt: string): LineRefusal => ({ kind: 'turnunread', key: `turnunread:${endedAt}`, reason: `Walnut heard the end of your turn that ended at ${endedAt} late and could not read that turn's messages before its last one: if one of them had a card line, write that line again in your next reply (its last message's lines were read)` }),
+  /**
+   * A line of a turn end read after a newer one (turn-end-late.ts): what was written on its thread
+   * since that turn ended stands. `ask`: it was a decision line (state needs), which then was NOT put
+   * to him: the session hears so, and that a decision that still stands goes in its next reply again
+   * (review round 1 of Part A, S5). `what`: the kind of line (a merge, under or close line).
+   */
+  newer: (thread: string, opts: { ask?: string; what?: 'merge' | 'under' | 'close' } = {}): LineRefusal => ({ kind: 'newer', thread, key: `newer:${opts.ask !== undefined ? 'needs:' : opts.what ? `${opts.what}:` : ''}${thread}`, reason: opts.ask !== undefined
+    ? `${thread}: this decision line comes from a turn that ended before one already written there, so the decision was NOT put to him. If it still stands, write its needs line again in your next reply, on ${thread}, asking: "${opts.ask}"`
+    : `${thread}: this ${opts.what ? `${opts.what} ` : ''}line comes from a turn that ended before one already written there, so it was not written over what stands now; its words are still filed under his message` }),
+  /** A turn end heard late whose messages could not all be read for sure (turn-lines-durable.ts): their lines, if any, may be unwritten. Told once, after the turn. */
+  turnUnread: (endedAt: string): LineRefusal => ({ kind: 'turnunread', key: `turnunread:${endedAt}`, reason: `Walnut heard the end of your turn that ended at ${endedAt} late and could not be sure it read every message of that turn: if one of them had a card line, write that line again in your next reply (the lines it could read were written)` }),
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
   nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */

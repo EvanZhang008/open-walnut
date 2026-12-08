@@ -36,7 +36,7 @@ import { awayAfterMs } from './away-after.js';
 import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, heldOpen, readAfter, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
+import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
 import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
@@ -221,7 +221,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
     const m = x.messages[x.messages.length - 1];
     const a = m.answer!;
     const why: SettleStay | null = !typedInChat(m, composerOnly) || a.from === 'letter' || (a.sid && a.sid !== m.sid) || a.at < m.at ? 'not_chat'
-      : a.judged ? 'judged' : !presentAt(his, a.at, awayMs) ? 'away' : null;
+      : a.judged ? 'judged' : !presentAt(his, seenFrom(a), awayMs) ? 'away' : null;
     const after = why ? null : wroteAfter(his, m.sid!, a);
     // A known one (he reacted to it) needs nothing more; it still dates the turn a summary was written in.
     if (after) turns.push({ asked: m.at, answered: a.at, sid: m.sid! });

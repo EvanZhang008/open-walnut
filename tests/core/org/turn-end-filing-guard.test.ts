@@ -85,6 +85,8 @@ describe('every turn end reaches the one filing entry, with its identity', () =>
     expect(late).toMatch(/outrun/)
     // A3: a late end's messages are read from the transcript, and when they are not, the session is told.
     expect(late).toMatch(/\blateTurnMessages\(/)
+    // M1: late ends of one session are handed to the write queue in the order they ended.
+    expect(late).toMatch(/\binEndOrder\(p\.sessionId, at, lateTurnMessages\(/)
     expect(late).toMatch(/\bearlierUnread \? \{ earlierUnread: true \}/)
     const entry = code(read('src/core/org/reply-card.ts'))
     expect(entry).toMatch(/if \(input\.earlierUnread\) refuse\(refusal\.turnUnread\(/)

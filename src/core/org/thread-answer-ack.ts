@@ -16,7 +16,7 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { answerForHim, cardView, exchangesOf, holdingAckRead, isInterim, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -67,8 +67,8 @@ export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: str
   if (x.known) return { ok: false, code: 'already_read', status: 409, message: `The answer to ${messageId}${where} is read already: it is with the earlier messages, and nothing is left to acknowledge on it.` };
   const own = new Set(x.messages.map((m) => m.id));
   // A read mark covers the words he read, never a later text: holding words are read as of their own
-  // time, so a result filed after his click with an earlier time (the turn's end) is unread again.
-  const markAt = isInterim(x) ? x.answer.at : at;
+  // time (when he could first see them, seenFrom), so a result filed after his click with an earlier time (the turn's end) is unread again.
+  const markAt = isInterim(x) ? seenFrom(x.answer) : at;
   const messages = legacyReadMarks(t).map((m) => (own.has(m.id) && !(m.readAt && m.readAt >= markAt) ? { ...m, readAt: markAt } : m));
   const after = cardView({ ...t, messages }, shared, { reply: true });
   // Last only with nothing left for him on it: no entry, and no answer still owed him (owesHim).
@@ -333,5 +333,5 @@ export function cardSeenOf<M extends ViewMessage>(card: CardView<M>): AckSeen[] 
 function legacyReadMarks<M extends ViewMessage>(t: ViewThread<M>): M[] {
   if (!t.known || t.reactedAt || t.messages.some((m) => m.readAt)) return t.messages;
   const through = t.messages.findIndex((m) => m.id === t.known!.through);
-  return t.messages.map((m, i) => (i <= through && m.answer && (!t.known!.at || m.answer.at <= t.known!.at) ? { ...m, readAt: t.known!.at ?? m.answer.at } : m));
+  return t.messages.map((m, i) => (i <= through && m.answer && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: t.known!.at ?? seenFrom(m.answer) } : m));
 }

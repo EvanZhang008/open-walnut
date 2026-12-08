@@ -27,6 +27,7 @@
 import { eachQuestionNow, ownQuestionOf } from './thread-question.js';
 import { mergeThreads, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { heldOpen } from './thread-answer-facts.js';
+import { seenFrom } from './thread-view.js';
 
 const TITLE_JOIN = ' \u00b7 ';
 
@@ -78,8 +79,8 @@ function saysReply(t: OrgThread): SaysReply | null {
   const answer = question?.answer;
   if (!question || !answer) return null;
   // Every word of his there has its answer, and he has read none of them yet.
-  if (t.messages.some((m) => !m.answer || heldOpen(t, m) || (!!m.readAt && m.readAt >= m.answer.at))) return null;
-  if (t.reactedAt && t.reactedAt >= answer.at) return null;
+  if (t.messages.some((m) => !m.answer || heldOpen(t, m) || (!!m.readAt && m.readAt >= seenFrom(m.answer)))) return null;
+  if (t.reactedAt && t.reactedAt >= seenFrom(answer)) return null;
   return { thread: t, question, key: `${answer.at}\n${answer.text}` };
 }
 

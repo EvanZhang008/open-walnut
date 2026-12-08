@@ -125,9 +125,11 @@ describe('reading time', () => {
     // known mark from before read times is copied to the answers it covered, as preserveReaction does.
     // Holding words he acknowledged are read as of their own time, never the click's, so a result
     // filed after the click with the turn's earlier end is unread again (unread-reply review r1, M1).
+    // "Their own time" is when he could first see them (thread-view.ts seenFrom: a late end's words
+    // are filed after the time they carry; review round 1 of the late-turn-end fix, S4).
     const ack = fs.readFileSync('src/core/org/thread-answer-ack.ts', 'utf8');
-    expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: markAt', 'readAt: t.known!.at ?? m.answer.at']);
-    expect(ack).toMatch(/const markAt = isInterim\(x\) \? x\.answer\.at : at;/);
+    expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: markAt', 'readAt: t.known!.at ?? seenFrom(m.answer)']);
+    expect(ack).toMatch(/const markAt = isInterim\(x\) \? seenFrom\(x\.answer\) : at;/);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && f !== 'threads-model.ts' && f !== 'thread-answer-ack.ts')) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);
