@@ -10,7 +10,8 @@
  *  - every write of a scroll in web/src/components/org (every file, every form: `=`, `+=`, `-=`, `++`,
  *    `--`, `.scroll(`, `.scrollTo(`, `.scrollBy(`, `scrollIntoView(`, an object's `scrollTop:`) is listed
  *    in WRITES with why; a new one fails until it is listed. The close motion has one, writeScroll in
- *    leave-scroll.ts, which moves every copy placed in the box by what the scroll moved;
+ *    leave-scroll.ts, which moves every copy placed in the box by what the scroll moved; it is called by
+ *    closeUp, takeFraction and leave-grow.ts (a card above the one he reads growing while a close holds the box);
  *  - closeUp asks readsBelow once, and only closeUp does: when he reads below the card, the scroll
  *    takes the gap (never past its top) through writeScroll, and the rows above glide down; else, or
  *    with a copy of another close among the rows above, the rows below glide up as before;
@@ -67,7 +68,8 @@ describe('a close keeps what he reads where it is', () => {
     const scroll = read('leave-scroll.ts')
     expect(scroll).toMatch(/const moved = b\.scrollTop - from;[\s\S]*?querySelectorAll<HTMLElement>\(`\[\$\{PLACED_ATTR\}\]`\)[\s\S]*?if \(scrollBoxOf\(c\) === b\) c\.style\.top = `\$\{parseFloat\(c\.style\.top\) \+ moved\}px`;/)
     const callers = files.flatMap((f) => (read(f).match(/\bwriteScroll\(/g) ?? []).map(() => f))
-    expect(callers.sort(), 'closeUp, and takeFraction beside it').toEqual(['leave-motion-run.ts', 'leave-scroll.ts', 'leave-scroll.ts'])
+    // leave-grow.ts: a card above the one he reads that grows while a close holds the box (2026-12-08).
+    expect(callers.sort(), 'closeUp, takeFraction beside it, and the growth a close takes while it holds the box').toEqual(['leave-grow.ts', 'leave-motion-run.ts', 'leave-scroll.ts', 'leave-scroll.ts'])
     expect(read('leave-motion-run.ts')).toContain("if (!surface) { out.style.zIndex = String(z); out.setAttribute(PLACED_ATTR, ''); }")
   })
 
