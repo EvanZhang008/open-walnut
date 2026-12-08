@@ -19,7 +19,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { FROM_BELOW, ORIGIN_ALL, ORIGIN_OWN, fromOrigin, originChoices, shownOrigin, threadOrigin } from '../../web/src/components/org/thread-origin'
+import { FROM_BELOW, ORIGIN_ALL, ORIGIN_OWN, fromOrigin, originChoices, pickBrings, shownOrigin, threadOrigin } from '../../web/src/components/org/thread-origin'
 
 const ORG = join(__dirname, '..', '..', 'web', 'src', 'components', 'org')
 const AT = '2026-11-23T10:00:00.000Z'
@@ -85,6 +85,24 @@ describe('where a thread came from', () => {
     expect(shownOrigin(ORIGIN_OWN, choices)).toBe(ORIGIN_OWN)
     expect(shownOrigin('gone-task', choices)).toBe(ORIGIN_ALL)
     expect(shownOrigin('child', null)).toBe(ORIGIN_ALL)
+  })
+
+  it('a pick draws at once only the cards the pick before it hid; a card it showed (one held as new) is not among them', () => {
+    const list = [
+      { id: 'th-own-a' },
+      { id: 'th-own-new' },
+      { id: 'th-bed', owner: { task_id: 'bed', title: 'Raised bed' } },
+      { id: 'th-pond', owner: { task_id: 'pond', title: 'Pond pump' } },
+    ]
+    // All to This task, or one task to All: what All showed was in view; only the hidden ones come.
+    expect(pickBrings(list, ORIGIN_ALL, ORIGIN_OWN)).toEqual([])
+    expect(pickBrings(list, ORIGIN_OWN, ORIGIN_ALL)).toEqual(['th-bed', 'th-pond'])
+    expect(pickBrings(list, 'bed', ORIGIN_ALL)).toEqual(['th-own-a', 'th-own-new', 'th-pond'])
+    // This task to one task: that task's cards; and back: the own cards, the other task's never.
+    expect(pickBrings(list, ORIGIN_OWN, 'bed')).toEqual(['th-bed'])
+    expect(pickBrings(list, 'bed', ORIGIN_OWN)).toEqual(['th-own-a', 'th-own-new'])
+    // The same pick again brings nothing: a card waiting as new under it stays waiting.
+    for (const p of [ORIGIN_ALL, ORIGIN_OWN, 'bed']) expect(pickBrings(list, p, p)).toEqual([])
   })
 
   it('every card file draws its origin line through threadOrigin', () => {

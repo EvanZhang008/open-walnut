@@ -55,6 +55,16 @@ export function fromOrigin(t: Pick<OrgThread, 'owner'>, pick: string): boolean {
 }
 
 /**
+ * The cards a pick of the filter brings into view that the pick before it hid: his own action shows
+ * them, so they are drawn at once, never held behind the feed's dot as new (useFeedHold.ts land). A
+ * card the pick before it showed is not one of them: a card held behind the dot for being new (it
+ * came while he read) stays held there. Pure.
+ */
+export function pickBrings(threads: readonly Pick<OrgThread, 'id' | 'owner'>[], was: string, now: string): string[] {
+  return threads.filter((t) => !fromOrigin(t, was) && fromOrigin(t, now)).map((t) => t.id);
+}
+
+/**
  * The filter over a node's Threads: All, This task, then each task below that has a thread in the
  * list, in the list's order (newest change first). Each counts its threads the view lists for him
  * (`listed`, the Threads tab's own count), so All reads the tab's number. Null when every thread is

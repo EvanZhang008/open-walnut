@@ -136,6 +136,12 @@ export function somethingUnder(root: HTMLElement | null, pointer: { x: number; y
   if (active && active !== doc.body && root.contains(active) && focusReads(active)) return true;
   if (!pointer) return false;
   if (last && last !== root && last.isConnected && root.contains(last) && last.getClientRects().length > 0) return true;
+  // What he pointed at left the page: a row that came under the still pointer since is the layout's
+  // move, not his, and no room holds it (2026-12-08, a task's own Threads grouped by state: his click
+  // opened Pending triage, its card being written came down into it from the top and the head he
+  // clicked was held with 243 px of room; at the reply's end that head left with its group, Working's
+  // head was drawn where it stood, under the pointer, and the room stayed for good).
+  if (last && last !== root && last.isConnected === false) return false;
   const hit = doc.elementFromPoint(pointer.x, pointer.y);
   if (!hit || !root.contains(hit)) return false;
   if (hit !== root) return true;

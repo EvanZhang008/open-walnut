@@ -146,6 +146,19 @@ describe('something of the list where he is (the keeper may make room at the top
     for (const last of [gone, hidden, root, d.body]) expect(somethingUnder(root, { x: 5, y: 900 }, past, last as unknown as Element)).toBe(false)
     expect(somethingUnder(root, null, past, shown as unknown as Element), 'no pointer').toBe(false)
   })
+  // 2026-12-08, a task's own Threads grouped by state: the head he clicked (Pending triage) left the
+  // page with its group at a reply's end, Working's head was drawn where it stood, under the still
+  // pointer, and the room kept for the head he clicked stayed above the list for good.
+  it('is nothing when what he pointed at left the page, whatever row the layout put under the still pointer since', () => {
+    const part = (drawn: boolean, connected = true) => ({ isConnected: connected, getClientRects: () => (drawn ? [{}] : []) })
+    const gone = part(true, false), hidden = part(false)
+    const root = { ...d.root, contains: (x: unknown) => x === gone || x === hidden || d.root.contains(x) } as unknown as HTMLElement
+    const onRow = d.doc(d.body, at(d.els[0]))
+    expect(somethingUnder(root, { x: 5, y: 50 }, onRow), 'the layout alone: a row under the pointer').toBe(true)
+    expect(somethingUnder(root, { x: 5, y: 50 }, onRow, gone as unknown as Element), 'what he pointed at is gone').toBe(false)
+    // Still in the page but drawn no more (inside a fold), the list's own box, outside the list: the layout answers.
+    for (const last of [hidden, root, d.body]) expect(somethingUnder(root, { x: 5, y: 50 }, onRow, last as unknown as Element)).toBe(true)
+  })
   // 2026-12-05 review: a wheel scroll with a still pointer moves the rows, and an engine may send no
   // pointer move after it; the remembered element would then answer for a place he no longer points at.
   it('what was under the pointer is dropped at every input that scrolls the rows under it (the wheel, a finger, a scrolling key)', () => {

@@ -16,7 +16,10 @@
  *  4. the heads, counts and folded lines fit: the pane at 360, 480 and 720 px, Threads only at 1440
  *     and 800 windows; light and dark stills (TG_STILLS, TG_LABEL names them before or after).
  * In the pane: an Acknowledge greys the card, it stays, then leaves its group; a Follow up from a
- * box; a new answer arriving enters To review last and nothing in view moves. In Threads only: his
+ * box; a new answer arriving enters To review last and nothing in view moves. The feed's rules in the
+ * grouped pane (useFeedHold.ts): a new card waits behind one dot at its place and a click or Enter
+ * lands it (R1); the window focused or the page shown again lands it (R5); a chip pick leaves a new
+ * card waiting behind its dot (thread-origin.ts pickBrings). In Threads only: his
  * message in the box is a card in Pending triage at once. With the switch off: the flat list.
  * Invented garden data, written into the tasks' files before their first read (each reply with its
  * answer in the same write); never production.
@@ -402,6 +405,93 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   const read = (await cardRuns(root)).filter((c) => c.in === 'read')
   expect(read.at(-1)?.id, 'the new card is last in To review').toBe(await fresh.getAttribute('data-thread-id'))
   await checkRuns(root)
+})
+
+/** A new answered thread of the task, opened by its agent: its id. */
+async function answered(request: APIRequestContext, words: string): Promise<string> {
+  const title = `${words} ${STAMP}`
+  const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.task}/threads/open`, { title, text: `${title}: done.`, from: 'node', state: 'answered', reply: `${words}: done this morning.`, separate_reason: 'Its own bed.' })
+  return thread.id
+}
+
+test('pane, grouped: a new card waits behind one dot at its place (R1), his return lands it (R5), a chip pick leaves it waiting', async ({ page, request }) => {
+  const { root } = await open(page, request, 'pane')
+  await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
+  // Needs you folded by his click: To review and the heads below it in view, so a card entering To
+  // review lands among rows he sees.
+  await head(root, 'needs').click()
+  await expect(head(root, 'needs')).toHaveAttribute('aria-expanded', 'false')
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(800)
+  const dotOf = (id: string) => root.locator(`[data-testid="thread-feed-dot"][data-ids*="${id}"]`)
+  const anyDot = root.locator('[data-testid="thread-feed-dot"]')
+  /** A new answer waits behind its dot, not drawn, nothing in view moved. */
+  const waits = async (id: string) => {
+    await expect(dotOf(id)).toHaveCount(1, { timeout: 30_000 })
+    await expect(cardIn(root, id)).toHaveCount(0)
+  }
+  // Landed last in To review, then closed from another screen, so To review stays short and the next
+  // card's place stays in view.
+  const lastInReview = async (id: string) => {
+    await expect(cardIn(root, id)).toBeVisible({ timeout: 15_000 })
+    expect((await cardRuns(root)).filter((c) => c.in === 'read').at(-1)?.id, `${id} is last in To review`).toBe(id)
+    await send(request, 'patch', `/api/v1/tasks/${ids.task}/threads/${id}`, { close: 'acked' })
+    await expect(cardIn(root, id)).toHaveCount(0, { timeout: 15_000 })
+    // Its close motion played out before the next card comes.
+    await page.waitForTimeout(1500)
+  }
+
+  // R1: the dot waits at its place, nothing he sees moves; his click lands it there.
+  const tops = await topsInView(root)
+  const one = await answered(request, 'Bean poles')
+  await waits(one)
+  const after = await topsInView(root)
+  for (const [id, y] of Object.entries(tops)) if (id in after) expect(Math.abs(after[id]! - y), `${id} did not move`).toBeLessThanOrEqual(2)
+  await dotOf(one).click()
+  await lastInReview(one)
+  await expect(anyDot).toHaveCount(0)
+  // R1 by the keyboard: focus on the dot, Enter.
+  await page.mouse.move(5, 5)
+  const two = await answered(request, 'Pea sticks')
+  await waits(two)
+  await page.keyboard.press('Tab')
+  await dotOf(two).focus()
+  await expect(dotOf(two)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await lastInReview(two)
+
+  // R5: the window focused again, then the page shown again, lands what waits.
+  await page.mouse.move(5, 5)
+  const three = await answered(request, 'Leek trench')
+  await waits(three)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await lastInReview(three)
+  await expect(anyDot).toHaveCount(0)
+  const four = await answered(request, 'Onion sets')
+  await waits(four)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await lastInReview(four)
+  await expect(anyDot).toHaveCount(0)
+
+  // A chip pick lands what the pick brings back, never a new card waiting behind its dot.
+  const chip = (o: string) => root.locator(`[data-testid="org-threads-origin-chip"][data-origin="${o}"]`)
+  const five = await answered(request, 'Cold frame lid')
+  await waits(five)
+  await chip('own').click()
+  await page.mouse.move(5, 5)
+  await expect.poll(async () => (await drawn(root)).find((g) => g.group === 'needs')?.count).toBe('1')
+  await page.waitForTimeout(600)
+  await waits(five)
+  await chip('all').click()
+  await page.mouse.move(5, 5)
+  await expect.poll(async () => (await drawn(root)).find((g) => g.group === 'needs')?.count).toBe('2')
+  await page.waitForTimeout(600)
+  await waits(five)
+  await dotOf(five).click()
+  await lastInReview(five)
+  await checkRuns(root)
+  await head(root, 'needs').click()
+  await expect(head(root, 'needs')).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('Threads only: his message in the box is a card in Pending triage at once, inside its group', async ({ page, request }) => {

@@ -73,7 +73,7 @@ import { titleSaysQuestion } from './thread-ask-model';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
 import { AtWorkProvider, useAtWork, useWorkingTasksOf } from './at-work-hooks';
-import { ORIGIN_ALL, fromOrigin, threadOrigin } from './thread-origin';
+import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { ThreadIdMark } from './ThreadIdMark';
@@ -666,8 +666,8 @@ export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: 
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
-      {/* His pick draws the cards it shows at once: they are his, never news held behind the feed's dot (an empty list read as nothing). */}
-      {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land((all ?? []).map((t) => t.id)); origin.setPick(p); }} />}
+      {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
+      {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {lifted.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
       {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
