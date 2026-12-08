@@ -18,10 +18,12 @@ import type { SessionRecord } from './types.js';
 import { registerMemoryHolder, sampledStringChars } from './observability/memory-ledger.js';
 
 /**
- * The rows looked up most are the live sessions' (about a hundred on the Mac). 96 whole live rows
- * are about 11M characters, their prompt texts included (most shared with session-db's text cache).
+ * The rows looked up most are the live sessions' (93 on the Mac, 2026-12-08), and a stopped one now
+ * and then. At 96 the first 31 minutes had 24,435 hits and 4,424 misses, the misses mostly live rows
+ * pushed out (25 KB each), and the holder stayed under 15 MB; 160 holds every live row and the
+ * stopped ones looked up beside them, within its 24 MB budget.
  */
-export const WHOLE_RECORDS_MAX = 96;
+export const WHOLE_RECORDS_MAX = 160;
 
 const held = new Map<string, SessionRecord>();
 let heldVersion: string | null = null;
