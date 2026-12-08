@@ -36,7 +36,7 @@ import { engineCaps } from '../agents/engine-registry.js';
 import { rememberAskWalnutSessionPick } from './ask-walnut-launch.js';
 import { parseCompanionFields } from '../offline-merge/companion-op.js';
 import { parseTaskWriter } from '../user-ask-park.js';
-import { RemoteReadError } from '../hosts/remote-read-error.js';
+import { RemoteReadError, saysHostAway } from '../hosts/remote-read-error.js';
 import { isPersonSource } from './send-sent-by.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
 import { acpMenu, listsOwnModels } from './acp-model-rows.js';
@@ -1999,8 +1999,9 @@ export async function handleSessionControlRelay(
     // A host that did not answer a read is the host's condition, not a relay
     // fault: answered 503 like the primary's own transcript route, logged at
     // warn like the web history route, with the alias so it groups by host.
-    if (err instanceof RemoteReadError && err.unreachable) {
-      log.session.warn('session control relay: the host did not answer a read', { action, host: err.host, error: err.detail });
+    if (saysHostAway(err)) {
+      const host = err instanceof RemoteReadError ? err.host : undefined;
+      log.session.warn('session control relay: the host did not answer a read', { action, host, error: err instanceof RemoteReadError ? err.detail : message });
       return { ok: false, error: message, errorKind: 'unavailable' };
     }
     log.session.error('session control relay failed', { action, error: message });

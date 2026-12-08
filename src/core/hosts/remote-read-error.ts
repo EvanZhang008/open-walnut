@@ -25,3 +25,15 @@ export class RemoteReadError extends Error {
     this.name = 'RemoteReadError'
   }
 }
+
+/**
+ * Whether a reader's error says its host is not answering now: any error with `unreachable: true`
+ * (RemoteReadError; a host-judged read's HistoryReadFailedError, session-history.ts). Every caller
+ * that tells a host's outage from a real failure asks this one test, so a new reader error that
+ * carries the flag is an outage everywhere at once (2026-12-08: the session control relay checked
+ * RemoteReadError alone, and a host-judged read of clouddev while it was away logged "session
+ * control relay failed" at error and raised a Health alarm).
+ */
+export function saysHostAway(err: unknown): boolean {
+  return (err as { unreachable?: unknown } | null)?.unreachable === true
+}

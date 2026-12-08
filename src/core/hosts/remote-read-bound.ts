@@ -51,6 +51,7 @@ import { hostDisplayNameFor } from './host-display-name.js'
 import { ReadProgress, currentReadProgress, runWithReadAsk, runWithReadProgress } from './read-progress.js'
 import { linkFailureKind } from '../../providers/link-failure.js'
 import { isSelfHost } from '../../replica/self-host.js'
+import { saysHostAway } from './remote-read-error.js'
 
 /** How long a request waits on a dial it started itself. */
 export const HOST_READ_DIAL_CAP_MS = 5_000
@@ -712,7 +713,7 @@ async function degraded(
   // A reader's own error that says its host is not answering (RemoteReadError, a host-judged read's
   // HistoryReadFailedError: `unreachable`) is the same outage, never the route's 502 (2026-11-24:
   // a deploy's closed dial gate and a host-judged read with its host away both answered 502).
-  const saysAway = (err as { unreachable?: unknown } | null)?.unreachable === true
+  const saysAway = saysHostAway(err)
   const unreachable = link !== null || saysAway
     || (before === 'connected' ? after !== 'connected' : after === 'fails-fast' || after === 'dialing')
   if (!unreachable) return err
