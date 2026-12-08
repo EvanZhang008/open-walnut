@@ -10,7 +10,12 @@ import { keepEqual } from '@/utils/keep-equal';
  * One app-wide copy of `config.experimental`: one fetch and one `config:changed`
  * subscription for the whole page (read again after a reconnect, which may have
  * missed a change), the last read kept in localStorage so a switch that is on does
- * not flash off while the config loads. A test run's tab keeps nothing: its flags
+ * not flash off while the config loads. The moments the server recorded (`experimental_on`,
+ * experimentOnAt) are kept in the same entry with the switches (one entry, one writer, read at the
+ * first render), so what the page knew at its last visit it knows before the first answer
+ * (2026-12-08: a cold load drew the results group's cards folded and their holding boxes with no
+ * Acknowledge until the config answered). An entry an older build wrote holds no moments: that first
+ * load reads them as unknown, as before, once. A test run's tab keeps nothing: its flags
  * are its own, and the next ordinary tab must not start on them.
  *
  * The newest read always wins. A change announced while a read is out starts a read of
@@ -25,8 +30,8 @@ import { keepEqual } from '@/utils/keep-equal';
  */
 
 let cached: ExperimentalFlags | null = null;
-/** config.yaml `experimental_on` as last read (experimentOnAt). */
-let onAt: Record<string, string> = {};
+/** config.yaml `experimental_on` as last read (experimentOnAt); before the first answer, as last kept (lastRead). */
+let onAt: Record<string, string> | null = null;
 let inflight: Promise<void> | null = null;
 /** Reads started, and the newest one whose answer is on the page. */
 let started = 0;
@@ -34,19 +39,36 @@ let shown = 0;
 let wsBound = false;
 const listeners = new Set<() => void>();
 const LAST_KEY = 'walnut:experimental-flags';
+/**
+ * The key the moments are kept under, inside the switches' entry. No switch has this id, and an
+ * older build reading the entry reads switches by id only (experimentalEnabled), so it skips it.
+ */
+const ON_AT_KEY = 'experimental_on';
 
-function lastRead(): ExperimentalFlags {
-  if (testRunLabel()) return {};
+/** The switches and the moments last kept, parsed once (a test run's tab keeps nothing). */
+let kept: { flags: ExperimentalFlags; on: Record<string, string> } | null = null;
+function lastRead(): { flags: ExperimentalFlags; on: Record<string, string> } {
+  if (kept) return kept;
+  kept = { flags: {}, on: {} };
+  if (testRunLabel()) return kept;
   try {
-    const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}');
-    return v && typeof v === 'object' ? v as ExperimentalFlags : {};
-  } catch { return {}; }
+    const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}') as Record<string, unknown> | null;
+    if (!v || typeof v !== 'object') return kept;
+    const { [ON_AT_KEY]: on, ...flags } = v;
+    const moments = on && typeof on === 'object' ? Object.fromEntries(Object.entries(on).filter(([, x]) => typeof x === 'string')) as Record<string, string> : {};
+    kept = { flags: flags as ExperimentalFlags, on: moments };
+  } catch { /* a broken entry: nothing kept */ }
+  return kept;
 }
 
-/** The flags a view reads before the first answer: the last read kept, parsed once. */
-let firstRead: ExperimentalFlags | null = null;
+/** The flags a view reads before the first answer: the last read kept. */
 function current(): ExperimentalFlags {
-  return cached ?? (firstRead ??= lastRead());
+  return cached ?? lastRead().flags;
+}
+
+/** The moments: the last answer's, else the last kept. */
+function moments(): Record<string, string> {
+  return onAt ?? lastRead().on;
 }
 
 function publish(v: ExperimentalFlags, onMoved = false) {
@@ -56,7 +78,7 @@ function publish(v: ExperimentalFlags, onMoved = false) {
   const changed = next !== current();
   cached = next;
   if (!testRunLabel()) {
-    try { localStorage.setItem(LAST_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...next, [ON_AT_KEY]: moments() })); } catch { /* private mode */ }
   }
   if (changed) for (const l of [...listeners]) l();
 }
@@ -69,7 +91,7 @@ function read(fresh: boolean): Promise<void> {
       if (seq < shown) return; // a newer read already answered
       shown = seq;
       const on = (c as { experimental_on?: Record<string, string> }).experimental_on;
-      const was = JSON.stringify(onAt);
+      const was = JSON.stringify(moments());
       onAt = on && typeof on === 'object' ? on : {};
       publish((c as { experimental?: ExperimentalFlags }).experimental ?? {}, JSON.stringify(onAt) !== was);
     })
@@ -94,11 +116,12 @@ function bindConfigChanges() {
 
 /**
  * When the server says an experiment came on for this install (config.yaml `experimental_on`, written
- * by the server only: core/org/holding-ack-switch.ts), from the page's last read; undefined before the
- * first read or when none is recorded. Read with the flags, so a view that redraws on them sees it.
+ * by the server only: core/org/holding-ack-switch.ts), from the page's last read, else as the page kept
+ * it at its last visit; undefined when none is recorded or known. Read with the flags, so a view that
+ * redraws on them sees it.
  */
 export function experimentOnAt(id: ExperimentalFeatureId): string | undefined {
-  const v = onAt[id];
+  const v = moments()[id];
   return typeof v === 'string' ? v : undefined;
 }
 

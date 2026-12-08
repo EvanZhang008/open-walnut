@@ -19,6 +19,8 @@
  *     on that box;
  *  5. a follow-up typed in the hand-off's box: the message is filed with that box, and its words are
  *     read; drawn again, the box keeps its hand-off line with no Acknowledge;
+ *  5c. a cold load with the config held back: the moment kept with the switches draws the results
+ *     group right in every frame (no fold, no box without its Acknowledge);
  *  5b. open by default (round 2): every card in the results group is drawn open with its Acknowledge in
  *     view, no Show to click; his own fold of one is kept over a reload;
  *  6. beside a task's chat (its own Threads pane, 1440 and 800): the follow-up's card, a short holding
@@ -286,6 +288,69 @@ test('on: each shape with words in the results group with its Acknowledge, never
     await still(overdue, `after-overdue-${tag}`)
     await page.close()
   }
+})
+
+test('a cold load knows the kept moment: with the config held back two seconds, no results card is folded and no holding box lacks its Acknowledge in any frame', async ({ context }) => {
+  const page = await context.newPage()
+  // A person's window (the tab's test-run label turned off, web/src/api/test-run.ts): a test-run window
+  // keeps nothing in localStorage, so it never has a last visit. This fixture server is no one's own.
+  await page.addInitScript(() => { try { sessionStorage.setItem('walnut-test-run', '0') } catch { /* storage blocked */ } })
+  const rail = await openOrg(page, LOOKS[0]!)
+  await openByDefault(cardIn(groupIn(rail, 'read'), T.bare))
+  // The visit kept the moment with the switches (web/src/hooks/useExperimental.ts, one entry).
+  const entry = await page.evaluate(() => JSON.parse(localStorage.getItem('walnut:experimental-flags') ?? '{}') as { threads_holding_ack?: boolean; experimental_on?: Record<string, string> })
+  expect(entry.experimental_on?.threads_holding_ack).toBeTruthy()
+  // Every frame of the next load is checked: each watched card, once drawn, is in the results group,
+  // not folded, and its open boxes carry an Acknowledge.
+  const watched = [T.bare, T.follow, T.shared, T.handed, T.run]
+  await page.addInitScript((ids) => {
+    const w = window as unknown as { __r6: { frames: number; drawn: number; bad: string[] } }
+    w.__r6 = { frames: 0, drawn: 0, bad: [] }
+    const look = () => {
+      w.__r6.frames++
+      for (const id of ids) {
+        const card = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+        if (!card) continue
+        w.__r6.drawn++
+        if (card.getAttribute('data-group') !== 'read') w.__r6.bad.push(`${id}: in ${card.getAttribute('data-group')}`)
+        if (card.getAttribute('data-user-folded') === 'true') w.__r6.bad.push(`${id}: folded`)
+        const boxes = card.querySelectorAll('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
+        if (boxes.length && !card.querySelector('[data-testid="org-thread-boxes"] [data-testid="org-thread-entry-ack"]')) w.__r6.bad.push(`${id}: no Acknowledge`)
+        for (const b of boxes) if (/No answer yet/.test(b.textContent ?? '')) w.__r6.bad.push(`${id}: a box reads No answer yet`)
+      }
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  }, watched)
+  // The config's answer held back two seconds, and until the list is checked.
+  let held = true
+  let answeredAt = 0
+  await page.route(/\/api\/config(\?|$)/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const until = Date.now() + 2_000
+    while (held || Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+    answeredAt = Date.now()
+    await route.fallback().catch(() => {})
+  })
+  await page.reload()
+  const r = page.locator(RAIL)
+  let shownAt = 0
+  try {
+    await expect(cardIn(r, T.bare)).toBeVisible({ timeout: 30_000 })
+    shownAt = Date.now()
+    await expect(cardIn(r, T.bare).getByTestId('org-thread-entry-ack')).toBeVisible()
+  } finally { held = false }
+  // The list was drawn while the config was still held back: the kept moment drew it.
+  expect(answeredAt === 0 || shownAt < answeredAt).toBe(true)
+  await expect.poll(() => answeredAt, { timeout: 15_000 }).toBeGreaterThan(0)
+  // A second after the answer, still the same: nothing folded or lost its button at any frame.
+  await page.waitForFunction((n) => (window as unknown as { __r6: { frames: number } }).__r6.frames > n, (await page.evaluate(() => (window as unknown as { __r6: { frames: number } }).__r6.frames)) + 30)
+  const seen = await page.evaluate(() => (window as unknown as { __r6: { frames: number; drawn: number; bad: string[] } }).__r6)
+  test.info().annotations.push({ type: 'frames', description: `${seen.frames} frames, ${seen.drawn} card draws checked, the list drawn ${answeredAt - shownAt} ms before the config answered` })
+  expect(seen.drawn).toBeGreaterThan(0)
+  expect([...new Set(seen.bad)]).toEqual([])
+  await still(await openByDefault(cardIn(groupIn(r, 'read'), T.bare)), 'cold-load-held-config-1440-light')
+  await page.close()
 })
 
 test('his own fold of a card in the results group is kept over a reload; Show opens it again', async ({ context }) => {
