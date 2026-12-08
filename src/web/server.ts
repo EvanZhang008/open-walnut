@@ -8131,10 +8131,12 @@ function startPluginSyncPolling(): void {
         }
         // A service others read sees a task's note, summary and log masked (private-tasks/sync-exit-mask.ts), and
         // the masked lines a pull brings back are traced to the local lines, or the local text stays whole.
-        const { exitEchoGuardOn, exitMaskedTask, exitMaskedText, exitMasksFor, reportExitConflict, EXIT_MASKED_FIELDS } = await import('../core/private-tasks/sync-exit-mask.js')
+        const { buildExitViews, exitEchoGuardOn, exitMaskedTask, exitMaskedText, exitMasksFor, reportExitConflict, EXIT_MASKED_FIELDS } = await import('../core/private-tasks/sync-exit-mask.js')
         const exitMasks = await exitMasksFor(plugin.id)
         const exitEchoes = await exitEchoGuardOn()
-        const exitViews = new WeakMap<object, typeof localTasks[number]>()
+        // Built here, breathing, so getTasks() (synchronous) only looks them up.
+        const exitViews: WeakMap<object, typeof localTasks[number]> = exitMasks
+          ? await buildExitViews(localTasks, breathe) : new WeakMap()
         const shown = <T extends typeof localTasks[number]>(t: T): T => {
           if (!exitMasks || !t) return t
           let view = exitViews.get(t)

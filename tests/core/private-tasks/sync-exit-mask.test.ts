@@ -24,7 +24,7 @@ vi.mock('../../../src/core/config-manager.js', async (importOriginal) => ({
 }))
 
 import { guardSync, setSyncGuardHooksForTest, SYNC_METHOD_DOORS, TASK_ARG_METHODS } from '../../../src/core/private-tasks/sync-guard.js'
-import { exitMaskedTask, exitMaskedText, restoreExitEcho } from '../../../src/core/private-tasks/sync-exit-mask.js'
+import { buildExitViews, exitMaskedTask, exitMaskedText, exitRuleRuns, restoreExitEcho } from '../../../src/core/private-tasks/sync-exit-mask.js'
 import { keepLocalText } from '../../../src/core/pulled-patch.js'
 import type { IntegrationSync } from '../../../src/core/integration-types.js'
 import type { Task } from '../../../src/core/types.js'
@@ -307,5 +307,43 @@ describe('every way a plugin writes a note back holds the echo', () => {
       .filter(({ text }) => /:\s*SyncPollContext\s*=\s*\{/.test(text) || /typeof patch\.note === 'string'/.test(text))
       .map(({ rel }) => rel)
     expect(writers.filter((r) => !listed.has(r)), 'list the path in ECHO_PATHS with what holds the echo back').toEqual([])
+  })
+})
+
+// 2026-12-08: with the experiment on, every 30 s sync poll ran the rule's regexes over every task's note, summary
+// and log (1.4 s of loop each time on a real install). The rule is fixed for the process, so a text runs it once.
+describe('the exit mask runs the rule once per text, and a poll never holds the loop on it', () => {
+  it('a second poll over the same tasks runs the rule no more', async () => {
+    const tasks = Array.from({ length: 50 }, (_, i) => ({ id: `t${i}`, note: `${NOTE}\nrow ${i}`, summary: `${SUMMARY} ${i}`, conversation_log: `${LOG} ${i}` }))
+    const breathe = async (): Promise<void> => {}
+    await buildExitViews(tasks, breathe)
+    const after = exitRuleRuns()
+    // A later poll reads the store again: new objects, the same words.
+    const views = await buildExitViews(tasks.map((t) => ({ ...t })), breathe)
+    expect(exitRuleRuns()).toBe(after)
+    const t0 = tasks[0]
+    expect(views).toBeInstanceOf(WeakMap)
+    expect(exitMaskedTask(t0).note).not.toContain(PASSWORD)
+    expect(exitRuleRuns()).toBe(after)
+  })
+
+  it('a changed text runs the rule for itself only', () => {
+    const before = exitRuleRuns()
+    exitMaskedText(`${NOTE}\nfresh line ${Date.now()}`)
+    expect(exitRuleRuns()).toBe(before + 1)
+  })
+
+  it('the views of a poll are built giving the loop back between tasks', async () => {
+    const tasks = Array.from({ length: 5 }, (_, i) => ({ id: `b${i}`, note: `${NOTE} ${i}` }))
+    let breaths = 0
+    const views = await buildExitViews(tasks, async () => { breaths++ })
+    expect(breaths).toBe(tasks.length)
+    for (const t of tasks) expect(views.get(t)?.note).not.toContain(PASSWORD)
+  })
+
+  it('the sync poll builds its masked views before getTasks, never inside it', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/web/server.ts'), 'utf8')
+    expect(src).toMatch(/await buildExitViews\(localTasks, breathe\)/)
+    expect(src.indexOf('await buildExitViews(localTasks, breathe)')).toBeLessThan(src.indexOf('getTasks: () => (exitMasks'))
   })
 })

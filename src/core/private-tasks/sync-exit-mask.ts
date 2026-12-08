@@ -19,6 +19,7 @@
  * The title is masked in the store already (task-manager.ts), and the description is the request the
  * task starts from, which a pull writes back whole (sync-reconciler.ts): neither is changed here.
  */
+import { createHash } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { CREDENTIAL_MASK, isBareCredentialLine, maskCredentialsUntold } from '../credential-text.js';
 import type { Task } from '../types.js';
@@ -29,11 +30,59 @@ export const EXIT_MASKED_FIELDS = ['note', 'summary', 'conversation_log'] as con
 export type ExitMaskedField = typeof EXIT_MASKED_FIELDS[number];
 type ExitFields = Partial<Pick<Task, ExitMaskedField>>;
 
+/**
+ * Masked copies by a hash of their text. A sync poll hands the plugin every task it can see, every 30 s, and the
+ * rule's regexes over every note, summary and log cost 1.4 to 1.9 s of loop per poll on a real install (2026-12-08:
+ * 8,788 tasks, 31 M characters, a stall every 30 to 35 s while the experiment was on). The rule is fixed for the
+ * process, so a text masks the same way every time: only a text not seen yet runs it. The key is the text's length
+ * and a 64-bit hash, never the text itself (31 M characters held twice would cost the server 60 MB or more); the
+ * value is the masked copy, or null when the rule left the text alone, which is nearly every text.
+ */
+const exitCache = new Map<string, string | null>();
+export const EXIT_CACHE_ENTRIES = 50_000;
+let ruleRuns = 0;
+/** How many times the rule ran (tests: a text already masked never runs it again). */
+export const exitRuleRuns = (): number => ruleRuns;
+
+const textKey = (text: string): string => {
+  const bun = (globalThis as { Bun?: { hash: (s: string) => number | bigint } }).Bun;
+  return bun
+    ? `${text.length}:${bun.hash(text).toString(36)}`
+    : `${text.length}:${createHash('sha1').update(text).digest('base64')}`;
+};
+
 /** The text a service others read gets: a line that is nothing but a credential becomes the mask, then the rule's mask. */
 export function exitMaskedText(text: string): string {
   if (typeof text !== 'string' || !text) return text;
+  const key = textKey(text);
+  const hit = exitCache.get(key);
+  if (hit !== undefined) {
+    exitCache.delete(key);
+    exitCache.set(key, hit);
+    return hit ?? text;
+  }
+  ruleRuns++;
   const bare = text.split('\n').map((line) => (isBareCredentialLine(line) ? CREDENTIAL_MASK : line)).join('\n');
-  return maskCredentialsUntold(bare);
+  const masked = maskCredentialsUntold(bare);
+  exitCache.set(key, masked === text ? null : masked);
+  if (exitCache.size > EXIT_CACHE_ENTRIES) exitCache.delete(exitCache.keys().next().value as string);
+  return masked;
+}
+
+/**
+ * The masked view of each task, built before a poll hands them over, giving the loop back every ~20 ms
+ * (`breathe`), so the first poll after a start, when no text is cached yet, never holds it either.
+ */
+export async function buildExitViews<T extends ExitFields>(
+  tasks: readonly T[], breathe: () => Promise<void>,
+): Promise<WeakMap<T, T>> {
+  const views = new WeakMap<T, T>();
+  for (const t of tasks) {
+    if (!t || views.has(t)) continue;
+    views.set(t, exitMaskedTask(t));
+    await breathe();
+  }
+  return views;
 }
 
 /** The task as a service others read gets it: a copy with its exit fields masked, or the task itself when nothing changes. */
