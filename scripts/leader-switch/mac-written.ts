@@ -33,6 +33,22 @@ const NOT_UP = '(?!.*/\\.\\.(?:/|$))'
 /** The folders of ~/.cache/walnut-cloud the pipeline writes (each as a pattern alternative; `land/` is separate, for its checkout). */
 /** A file in a per-user temp folder (`/var/folders/<a>/<b>/T/...`, as written-since.sh prints it, or under /private): listed for a person. */
 export const MAC_USER_TEMP = /^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/T\/.+$/
+/**
+ * The places outside the run's root where the run's sandbox lets a run process write (mac-sandbox.ts renderSandboxProfile denies
+ * file-write* everywhere else): this account's per-user folders under /var/folders (T, C and 0: the system's temp and cache folders
+ * for the account). A file there may be the run's own, so it is judged as before (in-temp.txt, or of unknown source); a file written
+ * anywhere else outside the root was not written by a sandboxed run process (the sandbox refuses it and logs a denial).
+ * Keep this in step with the profile's own allow list.
+ */
+export const MAC_RUN_WRITABLE_OUTSIDE_ROOT = /^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/.+$/
+/**
+ * Whether the self test (prepare.sh, S5; mac-sandbox.ts SELFTEST_CHECKS) showed the sandbox refusing a write outside the root, with
+ * its control (the same write outside the sandbox works): both lines `selftest: PASS ...`, exactly. Old evidence has neither.
+ */
+export const selftestRefusedWrite = (selftest: string | undefined): boolean => selftest !== undefined
+  && /^selftest: PASS a file outside the root cannot be written\s*$/m.test(selftest) && /^selftest: PASS control: a file outside the root can be written outside the sandbox\s*$/m.test(selftest)
+/** The self test's own write outside the root (its control, outside the sandbox): /private/tmp/wrb-<run>-decoy-w/, removed by the cleanup. */
+export const SELFTEST_WRITE_DECOY = /^\/(?:private\/)?tmp\/wrb-[0-9a-f]+-decoy-w(?:\/|$)/
 
 export const PIPELINE_FOLDERS: readonly string[] = ['deploy/', 'follow/', 'gate/', 'deep/', 'queue/', 'tmp/', 'link/', 'link-relay/']
 

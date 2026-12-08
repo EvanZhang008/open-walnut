@@ -25,8 +25,11 @@ export interface GateSpec {
   runner?: string
   /** The gate's own clock (`now_ms`, epoch ms); default is a fixed time in 2026-12. */
   nowMs?: number
-  /** The tz part (`date +%z`, then the zone /etc/localtime names); absent leaves the part out (a gate from before it). */
-  tz?: string
+  /**
+   * The tz part (`date +%z`, then the zone /etc/localtime names); default UTC (a gate of today's gate.sh: a run refuses one without a
+   * zone, mac-clock.ts gateClockRefusal); null leaves the part out (a gate from before it).
+   */
+  tz?: string | null
 }
 
 export const PS_PROD = [
@@ -63,7 +66,7 @@ export function gateText(g: GateSpec = {}): string {
     '@@ root_exists', g.rootExists ? 'yes' : 'no',
     ...(g.root === undefined ? [] : ['@@ root', g.root]),
     ...(g.runner === undefined ? [] : ['@@ runner', g.runner]),
-    ...(g.tz === undefined ? [] : ['@@ tz', g.tz]),
+    ...(g.tz === null ? [] : ['@@ tz', g.tz ?? '+0000\n/var/db/timezone/zoneinfo/UTC']),
     '@@ now_ms', String(g.nowMs ?? 1796391230591),
     ...(g.self === undefined ? [] : ['@@ self', String(g.self)]),
     ...(g.ephemeral === null ? [] : ['@@ ephemeral', g.ephemeral ?? '49152\n65535']),

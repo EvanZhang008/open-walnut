@@ -6,11 +6,14 @@
  */
 import { describe, expect, it } from 'vitest'
 import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
-import { describeChanged, parseGate } from '../../scripts/leader-switch/mac-judge.js'
+import { describeChanged, gateClockRefusal, judgeMacGate, parseGate } from '../../scripts/leader-switch/mac-judge.js'
+import { writesByCommand } from '../../scripts/leader-switch/mac-evidence.js'
 import { gateText } from '../helpers/mac-fixtures.js'
 
 const H = '/Users/sam'
 const TASK = '0a1b2c3d-1111-2222-3333-444455556666'
+/** This run's own task (the judge's --task): its host_exec jobs are the run's, never other work. */
+const RUN_TASK = 'feedfeed-1111-2222-3333-444455556666'
 const SESSION = '11111111-2222-4333-8444-555555555555'
 const row = (pid: number, ppid: number, start: string, cmd: string, tty = '??') => `${String(pid).padStart(6)} ${String(ppid).padStart(5)} ${start}   501 ${tty.padEnd(8)} ${cmd}`
 /** The production: its launcher, the server holding 3456 (and its own children), its daemon; and a person's editor. */
@@ -41,8 +44,9 @@ const LISTEN = 'p110\nn*:3456\np101\nn127.0.0.1:50123'
 const TZ_LA = '-0800\n/var/db/timezone/zoneinfo/America/Los_Angeles'
 const cleanup = 'TERM pid 700 started 1 cwd /private/tmp/wrb-x exe /private/tmp/wrb-x/bin/bun cmd bun\ncleanup: no process of the rehearsal left\ncleanup: /private/tmp/wrb-x removed\n[exit 0]\nroot_gone\n'
 const DENIALS = 'run denials: 0\nrun processes: 2\nrun processes recorded: 2\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n'
-const gate = (ps: string[], o: { tz?: string; listeners?: string; paths?: string } = {}) => gateText({ ps: ps.join('\n'), listeners: o.listeners ?? LISTEN, ...(o.paths !== undefined ? { paths: o.paths } : {}), ...(o.tz !== undefined ? { tz: o.tz } : {}) })
-const judge = (before: string, after: string, over: Record<string, string> = {}) => judgeMacEvidence({ 'preflight.txt': before, 'post.txt': after, 'cleanup.txt': cleanup, 'written-since.txt': '', 'sandbox-denials.txt': DENIALS, ...over }, { during: [] })
+/** A gate; `tz` absent: an older gate.sh's, with no tz part (the c509f8 shape). */
+const gate = (ps: string[], o: { tz?: string; listeners?: string; paths?: string } = {}) => gateText({ ps: ps.join('\n'), listeners: o.listeners ?? LISTEN, ...(o.paths !== undefined ? { paths: o.paths } : {}), tz: o.tz ?? null })
+const judge = (before: string, after: string, over: Record<string, string> = {}, task: string | null = RUN_TASK) => judgeMacEvidence({ 'preflight.txt': before, 'post.txt': after, 'cleanup.txt': cleanup, 'written-since.txt': '', 'sandbox-denials.txt': DENIALS, ...over }, { during: [], ...(task ? { task } : {}) })
 const prodCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: the production processes are the same/.test(x.name))!
 const otherNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /process\(es\) of other work came or went/.test(x.name))
 
@@ -61,6 +65,30 @@ describe('the production verdict judges the production server and its daemons, n
       expect.stringMatching(/^came: pid 502 .*: a Walnut CLI call \(walnut tools call host_exec_read\)/),
     ]))
     expect(n.filesFile).toBe('other-work-processes.txt')
+  })
+  it('red: only a recognised kind is other work: an unrecognised Walnut-shaped process outside the production (ppid 1) that came is still a production change, with no generic name', () => {
+    const sync = row(760, 1, 'Mon Dec  7 19:50:00 2026', `${H}/bin/walnut-sync --watch`)
+    const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, sync], { tz: TZ_LA }))
+    expect(prodCheck(c).ok).toBe(false)
+    expect(prodCheck(c).detail).toContain('came: pid 760 ')
+    expect(otherNote(c)).toBeUndefined()
+  })
+  it('red: a host_exec job of this run\'s own task folder (the id, or the id and a worktree suffix) is no other work, and with no task given no host_exec job is', () => {
+    const own = (pid: number, folder: string) => row(pid, 1, 'Mon Dec  7 19:05:59 2026', `/bin/bash ${H}/.local/state/open-walnut/tasks/${folder}/host-exec/hx-9.sh`)
+    for (const folder of [RUN_TASK, `${RUN_TASK}-psb`]) {
+      const c = judge(gate([...PROD, own(420, folder)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))
+      expect(prodCheck(c).ok, folder).toBe(false)
+    }
+    const other = judge(gate([...PROD, own(421, TASK)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }), {}, null)
+    expect(prodCheck(other).ok).toBe(false)
+    // The same job with the run's task known is another task's: other work.
+    expect(prodCheck(judge(gate([...PROD, own(421, TASK)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))).ok).toBe(true)
+  })
+  it('a process below a recognised kind of other work (a child of another task\'s job) is other work too, named by the kind above it', () => {
+    const child = row(430, 402, 'Mon Dec  7 19:06:10 2026', '/bin/sh -c walnut-fleet-step 3')
+    const c = judge(gate([...PROD, ...OTHER, child], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))
+    expect(prodCheck(c).ok).toBe(true)
+    expect(otherNote(c)!.files).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^went: pid 430 .*: below another task's host_exec job \\(task ${TASK.slice(0, 8)}\\) \\(pid 402\\)`))]))
   })
   it('never loosens the production: the server holding 3456 gone, one of its own children gone, or its daemon gone is still a FAIL', () => {
     const without = (pid: number) => PROD.filter((l) => !l.startsWith(String(pid).padStart(6)))
@@ -89,9 +117,23 @@ describe('the start times the judge prints are UTC, or say they are the Mac\'s l
     // Summer time (UTC-7), though the gate ran in winter (-0800): the zone's rules, not the gate's offset.
     expect(g.rows.find((r) => r.pid === 601)!.start).toBe(Date.UTC(2026, 6, 4, 19, 0, 0) / 1000)
     expect(g.startsUtc).toBe(true)
-    // An offset alone (no zone): that offset.
-    const o = parseGate(gate([row(600, 1, 'Mon Dec  7 19:05:59 2026', 'walnut x')], { tz: '-0800' }))
-    expect(o.rows[0]!.start).toBe(Date.UTC(2026, 11, 8, 3, 5, 59) / 1000)
+    expect(gateClockRefusal(g)).toBeNull()
+  })
+  it('red: a gate with no zone is refused by the run (an older gate.sh, or the offset alone): its starts are no true UTC; the judge of old evidence keeps its fallback', () => {
+    const ps = [row(600, 1, 'Sat Jul  4 12:00:00 2026', 'walnut y')]
+    // The offset alone is the gate's own moment's (-0800 in winter): a summer start would be an hour off, so it is not used.
+    const o = parseGate(gate(ps, { tz: '-0800' }))
+    expect(o.startsUtc).toBe(false)
+    expect(o.rows[0]!.start).toBe(Date.UTC(2026, 6, 4, 12, 0, 0) / 1000)
+    expect(gateClockRefusal(o)).toMatch(/offset but no zone/)
+    const old = parseGate(gate(ps))
+    expect(old.startsUtc).toBe(false)
+    expect(gateClockRefusal(old)).toMatch(/gate\.sh too old: regenerate/)
+    // The run's own gate check refuses both; the judge of evidence already made does not.
+    expect(judgeMacGate(old).refuse.join(' | ')).toMatch(/gate\.sh too old/)
+    expect(judgeMacGate(o).refuse.join(' | ')).toMatch(/offset but no zone/)
+    expect(judgeMacGate(old, { rejudge: true }).refuse.join(' | ')).not.toMatch(/too old|no zone/)
+    expect(judgeMacGate(parseGate(gate(ps, { tz: TZ_LA }))).refuse.join(' | ')).not.toMatch(/too old|no zone/)
   })
   it('red: the FAIL detail prints true UTC with the zone, and says "the Mac\'s local time" without it (never a local time with a Z)', () => {
     const gone = PROD.filter((l) => !l.startsWith('   110'))
@@ -119,20 +161,42 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
   ]
   const unknownCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: this account wrote nothing outside the run's root/.test(x.name))!
   const proofNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /written by other work/.test(x.name))
-  it('red: a file a listed process names, a session folder of a listed session, and a file in a folder the run\'s sandbox denies are a NOTE with their proof; the rest stays unknown', () => {
+  it('red: a file a listed process writes by its command (started by the file\'s mtime), a session folder of a listed session, and a file in a folder the run\'s sandbox denies are a NOTE with their proof; the rest stays unknown', () => {
     const c = judge(base(), post(), { 'written-since.txt': W(files) })
     const n = proofNote(c)!
     expect(n).toBeDefined()
     expect(n.files).toEqual([
-      expect.stringMatching(/^\/private\/tmp\/sam-job\/w\.txt \(mtime .*\): the command of pid 503 \(tee \/tmp\/sam-job\/w\.txt\), listed by the post gate, names it/),
+      expect.stringMatching(/^\/private\/tmp\/sam-job\/w\.txt \(mtime .*\): pid 503 \(tee \/tmp\/sam-job\/w\.txt\), listed by the post gate and started by the file's mtime, writes it by its command/),
       expect.stringMatching(new RegExp(`^/private/tmp/claude-501/-Users-sam-elsewhere/${SESSION}/.*: a Claude Code session's folder of session ${SESSION}, which pid 500 \\(listed by the gate\\) runs`)),
-      expect.stringMatching(/^\/private\/tmp\/claude-501\/-Users-sam-work-proj-a\/.*: a Claude Code session's folder for .*\/work\/proj-a, the working folder of pid 500 \(listed by the gate\)/),
       expect.stringMatching(/\/\.cache\/walnut-cloud\/push\/.*: in .*\/\.cache\/walnut-cloud, a folder the run's sandbox denies to every run process \(0 run denials\)/),
     ])
     expect(n.filesFile).toBe('other-work-written.txt')
     const u = unknownCheck(c)
     expect(u.ok).toBe(false)
-    expect(u.detail).toMatch(/^2 of unknown source: .*\/\.cache\/some-tool\/state\.json .*fswatch-probe-AbCdEf\/probe/)
+    // The session folder named only by its working folder's encoding (lossy: /a/b-c and /a/b/c are one name) is no proof any more.
+    expect(u.detail).toMatch(/^3 of unknown source: .*-Users-sam-work-proj-a\/.*\/\.cache\/some-tool\/state\.json .*fswatch-probe-AbCdEf\/probe/)
+  })
+  it('red: naming the file is no proof of writing it: a reader (tail -F, cat), a writer that started after the file\'s mtime, a gate with no zone, or a session id inside a longer word', () => {
+    const file = '/private/tmp/sam-job/w.txt'
+    const at = (cmd: string, start = 'Mon Dec  7 19:46:29 2026') => [...PROD, row(510, 1, start, cmd)]
+    const one = (ps: string[], tz: string | null = TZ_LA) => judge(gate([...PROD], tz ? { tz } : {}), gate(ps, tz ? { tz } : {}), { 'written-since.txt': W([file]) })
+    for (const cmd of [`tail -F ${file}`, `cat /tmp/sam-job/w.txt`]) expect(proofNote(one(at(cmd))), cmd).toBeUndefined()
+    // Started a second after the file was last written: it did not write that content.
+    expect(proofNote(one(at(`tee ${file}`, 'Mon Dec  7 19:46:30 2026')))).toBeUndefined()
+    // No zone: the start is not true UTC, so it cannot be held against the mtime.
+    expect(proofNote(one(at(`tee ${file}`), null))).toBeUndefined()
+    expect(proofNote(one(at(`tee ${file}`)))).toBeDefined()
+    const longer = `/private/tmp/claude-501/-Users-sam-x/${SESSION}/tasks/b.output`
+    const ps = [...PROD, row(511, 1, 'Mon Dec  7 17:00:00 2026', `claude --resume ${SESSION}0`)]
+    expect(proofNote(judge(gate(PROD, { tz: TZ_LA }), gate(ps, { tz: TZ_LA }), { 'written-since.txt': W([longer]) }))).toBeUndefined()
+  })
+  it('writesByCommand: the shapes that write a file (tee, touch, > and >>, -o and --output, dd of=, the last argument of cp, mv, install, rsync), and the ones that only name it', () => {
+    const f = '/tmp/x/w.txt'
+    const is = (w: string) => w === f
+    for (const cmd of [`tee ${f}`, `tee -a ${f}`, `/usr/bin/tee ${f}`, `sh -c echo hi > ${f}`, `sh -c echo hi >>${f}`, `curl -o ${f} https://x`, `curl --output ${f} x`, `curl --output=${f} x`, `dd if=/dev/zero of=${f}`, `cp /a ${f}`, `mv -f /a ${f}`, `install -m 644 /a ${f}`, `rsync -a /a ${f}`, `touch ${f}`])
+      expect(writesByCommand(cmd, is), cmd).toBe(true)
+    for (const cmd of [`tail -F ${f}`, `cat ${f}`, `cp ${f} /b`, `grep x ${f}`, `less ${f}`, `tee ${f}.bak`, `ls ${f} | tee /other`])
+      expect(writesByCommand(cmd, is), cmd).toBe(false)
   })
   it('no proof without the run\'s own guarantees: run denials not 0, no sandbox count, or a cleanup that left a process: every file stays unknown', () => {
     const bad = [
@@ -146,7 +210,7 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
       expect(unknownCheck(c).detail).toMatch(/^6 of unknown source/)
     }
   })
-  it('a process that names a file only as part of a longer word is no proof', () => {
+  it('a process that writes a file only as part of a longer word is no proof', () => {
     const ps = [...PROD, row(510, 1, 'Mon Dec  7 19:46:29 2026', 'tee /tmp/sam-job/w.txt.bak')]
     const c = judge(gate(ps, { tz: TZ_LA }), gate(ps, { tz: TZ_LA }), { 'written-since.txt': W(['/private/tmp/sam-job/w.txt']) })
     expect(proofNote(c)).toBeUndefined()
@@ -154,13 +218,47 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
   })
 })
 
+describe('with the sandbox refusing writes outside the root (the self test showed it), a file written elsewhere is no run process\'s', () => {
+  const W = (files: string[]) => files.map((f) => `f 1796701589 ${f}`).join('\n') + '\n'
+  const SELFTEST = 'selftest: PASS control: a file outside the root can be written outside the sandbox\nselftest: PASS a file outside the root cannot be written\n'
+  const files = [`${H}/.cache/some-tool/state.json`, '/private/tmp/claude-501/fswatch-probe-AbCdEf/probe', `${H}/.config/tool/user_state`, '/private/tmp/wrb-ab12cd-decoy-w/w', '/private/var/folders/ab/cdef/C/com.x/cache.db']
+  const run = (over: Record<string, string> = {}) => judge(gate(PROD, { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }), { 'written-since.txt': W(files), 'selftest.txt': SELFTEST, ...over })
+  const unknownCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: this account wrote nothing outside the run's root/.test(x.name))!
+  const note = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /outside the folders its sandbox lets it write/.test(x.name))
+  it('red: with both self-test lines and 0 run denials, every file outside the root and outside the per-user folders is a NOTE naming who writes outside the sandbox; a file in a per-user folder is judged as before', () => {
+    const c = run()
+    const n = note(c)!
+    expect(n).toBeDefined()
+    expect(n.name).toMatch(/^mac: 4 file\(s\) written outside the run's root .*other work on the Mac, the operator's own steps, the ssh master or the ps broker \(which writes only its socket and pid file in the root\)/)
+    expect(n.filesFile).toBe('unsandboxed-written.txt')
+    expect(n.files).toEqual(expect.arrayContaining([expect.stringMatching(/^\/private\/tmp\/wrb-ab12cd-decoy-w\/w .*: the self test's control write/)]))
+    // The per-user cache folder may be the run's own (its sandbox lets it write there): still of unknown source.
+    const u = unknownCheck(c)
+    expect(u.ok).toBe(false)
+    expect(u.detail).toMatch(/^1 of unknown source: \/private\/var\/folders\/ab\/cdef\/C\/com\.x\/cache\.db/)
+  })
+  it('red: without the self test\'s lines (old evidence), with the refusal failed or its control missing, or with a run denial, nothing changes: the files stay of unknown source', () => {
+    const bad = [
+      { 'selftest.txt': '' },
+      { 'selftest.txt': SELFTEST.replace('PASS a file outside', 'FAIL a file outside') },
+      { 'selftest.txt': 'selftest: PASS a file outside the root cannot be written\n' },
+      { 'sandbox-denials.txt': DENIALS.replace('run denials: 0', 'run denials: 1') },
+    ]
+    for (const over of bad) {
+      const c = run(over)
+      expect(note(c), JSON.stringify(over).slice(0, 80)).toBeUndefined()
+      expect(unknownCheck(c).detail).toMatch(/^5 of unknown source/)
+    }
+  })
+})
+
 describe('the driver\'s mid-run watch judges with the same production as the end judge', () => {
-  it('red: real-world.ts passes the gate\'s production pids (productionPids) to productionVerdict, so other work coming or going mid-run is no abort', async () => {
+  it('red: real-world.ts passes the gate\'s production pids (productionPids) and the run\'s task to productionVerdict, so other work coming or going mid-run is no abort and the run\'s own jobs are never other work', async () => {
     const fs = await import('node:fs')
     const path = await import('node:path')
     const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real-world.ts'), 'utf8')
     const calls = [...src.matchAll(/productionVerdict\(([^\n]*)\)/g)].map((m) => m[1]!)
     expect(calls.length).toBeGreaterThan(0)
-    for (const c of calls) expect(c).toMatch(/productionPids\(gate!\)\)?$/)
+    for (const c of calls) expect(c).toMatch(/productionPids\(gate!\), opts\.dial!\.task\)?$/)
   })
 })

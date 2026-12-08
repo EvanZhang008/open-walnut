@@ -39,11 +39,14 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   sync among them), and the MCP server of an agent session (`walnut-core ... mcp-server`): logged only;
  *   the tool with any other verb (or none) is `other`.
  *   other-work      on a Mac whose production is known (`production`: the pids holding its ports 3456, 3457, 3491 at a gate), a
- *                   Walnut-shaped process that is not the production: not one of its programs (PRODUCTION_SHAPES), not its
- *                   daemon, not a holder of its ports, not an ancestor of a holder (its boot chain) and not below any of these
- *                   (run c509f8: another task's host_exec job, the trunk follower, a terminal's ssh control master, a session's
- *                   Walnut CLI call came and went): logged only, and the Mac judge names each in a NOTE. Without a known
- *                   production nothing is other-work (nothing is loosened);
+ *                   Walnut-shaped process that is not the production (not one of its programs (PRODUCTION_SHAPES), not its
+ *                   daemon, not a holder of its ports, not an ancestor of a holder (its boot chain) and not below any of these)
+ *                   AND of a kind otherWorkKind recognises by its own command line, or below one of those: another task's
+ *                   host_exec job (its task folder is not this run's `runTask`), an ssh control master (`ssh: ... [mux]`), the
+ *                   Mac's pipeline tool with a verb that is no deploy (trunk-follow), a Walnut CLI call (`walnut tools call`), a
+ *                   Walnut terminal session (walnut-dtach). Run c509f8 saw each come and go. Logged only, and the Mac judge
+ *                   names each in a NOTE. An unrecognised Walnut-shaped process is still `service` (a change ABORTs); without a
+ *                   known production nothing is other-work (nothing is loosened);
  *   service         the production daemon itself, its boot script, walnut-net, a production server: any change ABORTs;
  *   other           anything else listed: any change ABORTs.
  * A process of the production's own shape (the server, the daemon, Walnut.app, walnut-net, the launcher) is never
@@ -56,7 +59,12 @@ export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemo
  * Which snapshots are classified: a Mac's (the Mac judge) adds the classes of the Mac's own pipeline and helpers; with `production`
  * (the pids that held a production port at a gate) also other-work.
  */
-export interface ClassifyOptions { mac?: boolean; production?: ReadonlySet<number> }
+export interface ClassifyOptions {
+  mac?: boolean
+  production?: ReadonlySet<number>
+  /** This run's task id: a host_exec job of its own task folder is never other work (unknown: no host_exec job is). */
+  runTask?: string
+}
 
 const baseOf = (x: string) => x.slice(x.lastIndexOf('/') + 1)
 /** The words that can name the program or its script: the program, and the first three words of the command (`bash <script> ...`). */
@@ -87,6 +95,24 @@ function pipelineVerb(p: SnapProc): string | null {
   if (i >= 0) return w[i + 1] ?? ''
   return PIPELINE_SCRIPT.test(p.program) ? '' : null
 }
+/**
+ * What a process of other work is, by its own command line, or null when it is no kind this knows (then it is no other work: an
+ * unrecognised Walnut-shaped process stays a change of the production). `runTask`: this run's task id; a host_exec job of a task
+ * folder that is this task's (the id, or the id and a suffix: a worktree's folder) is the run's own, never other work, and with no
+ * `runTask` no host_exec job is recognised.
+ */
+export function otherWorkKind(cmd: string, runTask?: string): string | null {
+  const folder = /\/\.local\/state\/open-walnut\/tasks\/([0-9a-z][0-9a-z-]*)\//.exec(cmd)?.[1]
+  if (folder && runTask && folder !== runTask && !folder.startsWith(`${runTask}-`)) return `another task's host_exec job (task ${folder.slice(0, 8)})`
+  if (/^ssh: \S.*\[mux\]$/.test(cmd.trim())) return 'an ssh control master ([mux])'
+  const verb = /(?:^|\s)\S*\/walnut-cloud (\S+)/.exec(cmd)?.[1]
+  if (verb && !DEPLOY_VERB.test(verb)) return `walnut-cloud ${verb} (the Mac's own pipeline)`
+  const tool = /(?:^|\s|\/)walnut tools call (?:--\S+ )*([A-Za-z0-9_.-]+)/.exec(cmd)?.[1]
+  if (tool) return `a Walnut CLI call (walnut tools call ${tool})`
+  if (/(^|\/)walnut-dtach( |$)/.test(cmd)) return 'a Walnut terminal session (walnut-dtach)'
+  return null
+}
+
 const GIT_PROGRAM = /^(git|git-remote-[a-z]+)$/
 const isHelperProgram = (p: SnapProc) => GIT_PROGRAM.test(baseOf(p.program || p.cmd.split(' ')[0] || '')) || (baseOf(p.program) === 'walnut-core' && /(^| )mcp-server( |$)/.test(p.cmd))
 
@@ -101,6 +127,8 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
   // their boot chain (each holder's ancestors), and everything below any of them; every other Walnut-shaped one is other work.
   const holders = o.mac && o.production?.size ? procs.filter((p) => o.production!.has(p.pid)) : []
   const prodRoots = new Set<number>(holders.length ? [...daemons.keys(), ...procs.filter(isProductionShaped).map((p) => p.pid), ...holders.flatMap((p) => [p.pid, ...p.chain])] : [])
+  // The processes of a kind of other work recognised by their own command line (otherWorkKind): they and what runs below them.
+  const workRoots = new Set<number>(prodRoots.size ? procs.filter((p) => !prodRoots.has(p.pid) && otherWorkKind(p.cmd, o.runTask) !== null).map((p) => p.pid) : [])
   const out = new Map<number, ProcClass>()
   for (const p of procs) {
     if (daemons.has(p.pid)) { out.set(p.pid, 'service'); continue }
@@ -110,7 +138,7 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
     else if (o.mac && !isProductionShaped(p) && under(p, deploys)) out.set(p.pid, 'deploy')
     else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
     else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
-    else if (prodRoots.size && p.kind === 'service' && !under(p, prodRoots)) out.set(p.pid, 'other-work')
+    else if (prodRoots.size && p.kind === 'service' && !under(p, prodRoots) && under(p, workRoots)) out.set(p.pid, 'other-work')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out

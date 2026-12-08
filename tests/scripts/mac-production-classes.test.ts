@@ -82,15 +82,14 @@ describe('the production check of the evidence judge', () => {
     const after = gateOf(`${PROD}\n${TRANSIENT}\n${started}\n${GATE_JOB(900)}`, 901)
     expect(production(before, after).ok).toBe(false)
   })
-  it('an unknown Walnut-named process that appeared outside the production (not what holds 3456, 3457, 3491, its programs, its daemon or below them) is other work, named in a NOTE (run c509f8); below the server, or with no port holder known, it is still a change', () => {
+  it('red: an unknown Walnut-named process that appeared is still a change (only the named shapes are logged), with the production known or not', () => {
     const sync = (ppid: number) => row(760, ppid, '/Users/sam/bin/walnut-sync --watch', 'Thu Dec  5 21:00:00 2026')
     const after = gateOf(`${PROD}\n${sync(1)}\n${GATE_JOB(900)}`, 901)
-    expect(production(before, after).ok).toBe(true)
-    const note = judgeMacEvidence(files(before, after)).find((c) => c.note && /of other work came or went/.test(c.name))!
-    expect(note.files).toEqual([expect.stringMatching(/^came: pid 760 .*: a Walnut-shaped process \(walnut-sync\) \| \/Users\/sam\/bin\/walnut-sync --watch$/)])
+    expect(production(before, after).ok).toBe(false)
+    expect(judgeMacEvidence(files(before, after)).find((c) => c.note && /of other work came or went/.test(c.name))).toBeUndefined()
     // Below the 3456 server (pid 110 holds it): the production's own child.
     expect(production(before, gateOf(`${PROD}\n${sync(110)}\n${GATE_JOB(900)}`, 901)).ok).toBe(false)
-    // No port holder in either gate: the production is not known, so nothing is other work.
+    // No port holder in either gate: the production is not known.
     const noHolder = (ps: string, self: number) => gateText({ ps, self, listeners: 'p101\nn127.0.0.1:50123' })
     expect(production(noHolder(`${PROD}\n${GATE_JOB(800)}`, 801), noHolder(`${PROD}\n${sync(1)}\n${GATE_JOB(900)}`, 901)).ok).toBe(false)
   })

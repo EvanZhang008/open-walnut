@@ -9,7 +9,7 @@ import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRu
 import { isUnder } from './mac-proc.js'
 import { sortWritten } from './production-watch.js'
 import { denyFolders, judgeSelfTest } from './mac-sandbox.js'
-import { byOperatorStep, MAC_USER_TEMP, macPipelinePatterns, operatorStepTimes, OPERATOR_STEP_WINDOW_S, splitMtimes, splitPipelineCounts } from './mac-written.js'
+import { byOperatorStep, MAC_RUN_WRITABLE_OUTSIDE_ROOT, MAC_USER_TEMP, macPipelinePatterns, operatorStepTimes, OPERATOR_STEP_WINDOW_S, SELFTEST_WRITE_DECOY, selftestRefusedWrite, splitMtimes, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -165,14 +165,14 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // The production: what holds its ports (3456, 3457, 3491) at either gate, its own programs and daemon, the holders' boot chain and
   // everything below them. Every other Walnut-shaped process that came or went is other work: a NOTE that names each (run c509f8).
   const production = productionPids(before, after)
-  const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production)
+  const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production, o.task)
   // A start second is true UTC when both gates printed the Mac's zone; else it is the Mac's wall time, and said to be local time.
   const local = !(before.startsUtc && after.startsUtc)
   if (v.kind === 'same') add(`mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
   else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
   else add('mac: the production processes are the same before and after', false, [v.why.slice(0, 3).join(' | '), v.changed?.length ? `changed: ${describeChanged(v.changed, 6, { local })}` : v.lines.slice(0, 3).join(' | ')].filter(Boolean).join('; '))
 
-  const other = otherWorkChanges(snapB, later, production)
+  const other = otherWorkChanges(snapB, later, production, o.task)
   if (other.length) out.push({ name: `mac: ${other.length} Walnut-shaped process(es) of other work came or went (not the production: not what holds ${NEVER_PORTS.join(', ')}, its own programs, its daemon or a process below them), not a finding, each named in other-work-processes.txt: ${other.slice(0, 3).map((x) => `pid ${x.pid} ${x.what}`).join(' | ')}${other.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true,
     files: other.map((x) => `${x.sign === '+' ? 'came' : 'went'}: pid ${x.pid} started ${startWhen(x.tick, local)}: ${x.what} | ${x.cmd.slice(0, 200)}`), filesFile: 'other-work-processes.txt' })
 
@@ -223,12 +223,20 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A file of unknown source that other work wrote, with the proof (otherWorkProof); only when the run's own guarantees hold.
   const denials = f['sandbox-denials.txt'] !== undefined ? judgeSandboxDenials(f['sandbox-denials.txt']) : null
   const mayProve = cleanedUp && denials?.ok === true
+  // The sandbox denies the run's processes every write outside the root but MAC_RUN_WRITABLE_OUTSIDE_ROOT, and the self test showed it
+  // refusing one (prepare.sh, S5: a decoy file outside the root, with its control). With that line and 0 run denials, a file written
+  // anywhere else outside the root is no sandboxed run process's: it is a process's outside the sandbox (other work on the Mac, the
+  // operator's own steps, the ssh master, the ps broker: env -i, it writes only its socket and pid file in the root). Old evidence
+  // (no such self-test line) is judged as before.
+  const writesRefused = mayProve && selftestRefusedWrite(f['selftest.txt'])
   const byOther: Array<{ entry: string; file: string; proof: string }> = []
+  const byUnsandboxed: Array<{ entry: string; file: string; decoy: boolean }> = []
   const w = { ...sorted, unknown: sorted.unknown.filter((e) => {
     const file = e.replace(/ \(type \w\)$/, '')
-    const proof = mayProve && !notInWindow.has(file) ? otherWorkProof(file, before, after) : null
-    if (proof) byOther.push({ entry: e, file, proof })
-    return !proof
+    const proof = mayProve && !notInWindow.has(file) ? otherWorkProof(file, before, after, mtimes.get(file)) : null
+    if (proof) { byOther.push({ entry: e, file, proof }); return false }
+    if (writesRefused && file.startsWith('/') && !MAC_RUN_WRITABLE_OUTSIDE_ROOT.test(file)) { byUnsandboxed.push({ entry: e, file, decoy: SELFTEST_WRITE_DECOY.test(file) }); return false }
+    return true
   }) }
   // What only the operator's own known-written list took as another program's (review r1: a wide glob there could hide a file of
   // the run's): every one is named, in the NOTE below and in known-by-list.txt (judge-evidence.ts).
@@ -249,7 +257,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     detail: unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}${unknownFiles.length > 4 ? ' (every one with its mtime: unknown-written.txt)' : ''}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`,
     ...(unknownFiles.length ? { files: unknownFiles, filesFile: 'unknown-written.txt' } : {}) })
 
-  if (byOther.length) out.push({ name: `mac: ${byOther.length} file(s) written by other work while the run ran, not a finding (each with its proof: a process the gates list, which is none of the run's, names the file or its session, or the file is in a folder the run's sandbox denies, with 0 run denials), each in other-work-written.txt: ${byOther.slice(0, 3).map((x) => x.file).join(' | ')}${byOther.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOther.map((x) => `${x.entry} (${when(x.file)}): ${x.proof}`), filesFile: 'other-work-written.txt' })
+  if (byOther.length) out.push({ name: `mac: ${byOther.length} file(s) written by other work while the run ran, not a finding (each with its proof: a process the gates list, which is none of the run's, writes the file by its command and had started by its mtime, or names its Claude Code session exactly, or the file is in a folder the run's sandbox denies, with 0 run denials), each in other-work-written.txt: ${byOther.slice(0, 3).map((x) => x.file).join(' | ')}${byOther.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOther.map((x) => `${x.entry} (${when(x.file)}): ${x.proof}`), filesFile: 'other-work-written.txt' })
+  if (byUnsandboxed.length) out.push({ name: `mac: ${byUnsandboxed.length} file(s) written outside the run's root and outside the folders its sandbox lets it write, not a finding: the sandbox refuses a run process every such write (the self test showed it refused, and the run's processes had 0 denials), so each is a process's outside the sandbox: other work on the Mac, the operator's own steps, the ssh master or the ps broker (which writes only its socket and pid file in the root), or the self test's own control write (/private/tmp/wrb-<run>-decoy-w, which the cleanup removes); the known-written list only names the writer for a person; each in unsandboxed-written.txt: ${byUnsandboxed.slice(0, 3).map((x) => x.file).join(' | ')}${byUnsandboxed.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byUnsandboxed.map((x) => `${x.entry} (${when(x.file)}${why(x.file)})${x.decoy ? ': the self test\'s control write (prepare.sh, outside the sandbox), left by the cleanup' : ''}`), filesFile: 'unsandboxed-written.txt' })
   if (byOperator.length) out.push({ name: `mac: ${byOperator.length} file(s) written by the operator's own quiet window (walnut-cloud quiet on to off), not a finding, each named in operator-written.txt: ${byOperator.slice(0, 3).join(' | ')}${byOperator.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOperator.map((x) => `${x} (${when(x)})`), filesFile: 'operator-written.txt' })
   if (inTemp.length) out.push({ name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
   if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
@@ -267,7 +276,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     if (others && Number(others[1]) > 0) out.push({ name: `mac: ${others[1]} sandbox denial(s) of other programs in the window (not processes of the run's pid list: counted apart in sandbox-denials.txt, never a finding)`, ok: true, detail: '', note: true })
   }
   if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
-  const gate = judgeMacGate(before, o.task ? { quietBy: o.task } : {})
+  const gate = judgeMacGate(before, { rejudge: true, ...(o.task ? { quietBy: o.task } : {}) })
   add('mac: the gate of this run said go (not refused, nothing to wait for)', gate.verdict === 'go', gate.verdict === 'go' ? 'go' : [...gate.refuse, ...gate.wait].slice(0, 3).join(' | '))
   return out
 }
@@ -277,33 +286,61 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
  * run's own guarantees hold: the cleanup ended every process of the run by pid and its root is gone, and the sandbox denied the run's
  * processes nothing (0 run denials, the self test seen). Then no process either gate lists is the run's (the preflight gate ran before
  * the run made anything, the post gate after the cleanup ended all of it), and a proof is one of:
- *   - the command of a process a gate lists names the file itself (a whole word, /tmp and /private/tmp alike: `tee /tmp/x/w.txt`);
- *   - the file is in a Claude Code session's folder (/private/tmp/claude-<uid>/<working folder>/<session id>/), and a process a gate
- *     lists names that session id, or has that working folder as its own (the run never runs Claude Code: prepare.sh's stand-in);
+ *   - a process a gate lists writes the file by its command, and had started by the file's mtime (both in true UTC: a gate whose
+ *     starts are not, or a file with no mtime, proves nothing this way). Writes by its command: the file (a whole word, /tmp and
+ *     /private/tmp alike) is an argument of `tee`, the word after `>` or `>>` (or attached to it), the value of `-o` or `--output`
+ *     (`--output=`), `of=` of dd, the last argument of cp, mv, install or rsync, or an argument of touch. A command that only names
+ *     the file (`tail -F`, `cat`) reads it: no proof;
+ *   - the file is in a Claude Code session's folder (/private/tmp/claude-<uid>/<working folder>/<session id>/), and the command of a
+ *     process a gate lists holds that session id as a whole word (the run never runs Claude Code: prepare.sh's stand-in). The
+ *     working folder's name is no proof (its encoding is lossy: /a/b-c and /a/b/c are one name);
  *   - the file is in a folder the run's sandbox profile denies to every process of the run (mac-sandbox.ts denyFolders): a sandboxed
  *     process of the run trying to write there is denied and counted, and the count is 0; the run's processes outside the sandbox
  *     (the ps broker, the ssh master, caffeinate, the gate, prepare.sh, the cleanup) write nothing there.
  * A path alone (a folder some program is known to use, a name that looks like a tool's) is no proof.
  */
-export function otherWorkProof(file: string, before: GateFacts, after: GateFacts): string | null {
+export function otherWorkProof(file: string, before: GateFacts, after: GateFacts, mtime?: number): string | null {
   const norm = (p: string) => p.replace(/^\/tmp\//, '/private/tmp/').replace(/^\/var\//, '/private/var/')
   const target = norm(file)
   const beforeKeys = new Set(before.rows.map((r) => `${r.pid} ${r.start}`))
-  const listed = [...before.rows.map((r) => ({ r, by: 'the gate', paths: before.paths })), ...after.rows.filter((r) => !beforeKeys.has(`${r.pid} ${r.start}`)).map((r) => ({ r, by: 'the post gate', paths: after.paths }))]
-  const words = (cmd: string) => cmd.split(/\s+/).map((x) => x.replace(/^['"]|['"]$/g, ''))
-  const named = listed.find(({ r }) => words(r.cmd).some((x) => x.startsWith('/') && norm(x) === target))
-  if (named) return `the command of pid ${named.r.pid} (${named.r.cmd.slice(0, 120)}), listed by ${named.by}, names it`
+  const listed = [...before.rows.map((r) => ({ r, by: 'the gate', utc: before.startsUtc })), ...after.rows.filter((r) => !beforeKeys.has(`${r.pid} ${r.start}`)).map((r) => ({ r, by: 'the post gate', utc: after.startsUtc }))]
+  const started = (x: (typeof listed)[number]) => x.utc && mtime !== undefined && x.r.start <= mtime
+  const writer = listed.find((x) => started(x) && writesByCommand(x.r.cmd, (w) => w.startsWith('/') && norm(w) === target))
+  if (writer) return `pid ${writer.r.pid} (${writer.r.cmd.slice(0, 120)}), listed by ${writer.by} and started by the file's mtime, writes it by its command`
   const m = /^\/private\/tmp\/claude-(\d+)\/([^/]+)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//.exec(target)
   if (m && Number(m[1]) === before.uid) {
-    const bySession = listed.find(({ r }) => r.cmd.includes(m[3]!))
+    const whole = new RegExp(`(^|[^0-9a-f-])${m[3]}([^0-9a-f-]|$)`)
+    const bySession = listed.find(({ r }) => whole.test(r.cmd))
     if (bySession) return `a Claude Code session's folder of session ${m[3]}, which pid ${bySession.r.pid} (listed by ${bySession.by}) runs`
-    const encode = (dir: string) => dir.replace(/[^A-Za-z0-9]/g, '-')
-    const byCwd = listed.find(({ r, paths }) => { const cwd = paths.get(r.pid)?.cwd; return cwd !== undefined && encode(cwd) === m[2] })
-    if (byCwd) return `a Claude Code session's folder for ${byCwd.paths.get(byCwd.r.pid)!.cwd}, the working folder of pid ${byCwd.r.pid} (listed by ${byCwd.by})`
   }
   const denied = denyFolders(before.home).find((d) => isUnder(target, d) || isUnder(file, d))
   if (denied) return `in ${denied}, a folder the run's sandbox denies to every run process (0 run denials)`
   return null
+}
+
+/**
+ * Whether a command line writes a file `is` names, by its shape: an argument of tee or touch, the word after `>` or `>>` (or attached:
+ * `>/x`), the value of `-o` or `--output` (or `--output=/x`), dd's `of=/x`, the last argument of cp, mv, install or rsync.
+ */
+export function writesByCommand(cmd: string, is: (word: string) => boolean): boolean {
+  const w = cmd.split(/\s+/).filter(Boolean).map((x) => x.replace(/^['"]|['"]$/g, ''))
+  const prog = (x: string | undefined) => (x ?? '').slice((x ?? '').lastIndexOf('/') + 1)
+  for (let i = 0; i < w.length; i++) {
+    const x = w[i]!
+    if ((x === '>' || x === '>>' || x === '-o' || x === '--output') && w[i + 1] !== undefined && is(w[i + 1]!)) return true
+    const attached = /^(?:>>?|--output=|of=)(.+)$/.exec(x)?.[1]
+    if (attached && is(attached)) return true
+  }
+  // The program's own arguments: the first word, or the word after a wrapper (env, nohup, sudo is never the run's).
+  const at = w.findIndex((x) => ['tee', 'touch', 'cp', 'mv', 'install', 'rsync'].includes(prog(x)))
+  if (at < 0) return false
+  const p = prog(w[at])
+  // The arguments up to a pipe or a list separator.
+  const rest: string[] = []
+  for (const x of w.slice(at + 1)) { if (['|', '||', '&&', ';', '&'].includes(x)) break; rest.push(x) }
+  const args = rest.filter((x) => !x.startsWith('-'))
+  if (p === 'tee' || p === 'touch') return args.some(is)
+  return args.length >= 2 && is(args[args.length - 1]!)
 }
 
 /** The files a person reads, in order (design/mac-step-commands.md section 8). */
