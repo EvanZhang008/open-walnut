@@ -27,6 +27,18 @@ the daemons hold, and the Mac takes the lead back when it returns (`docs/plan/wa
 `src/providers/leader-core.ts`, `src/core/leader/`). Only what a host cannot answer alone (a
 session on another host, a task outside its copy) goes to the leader.
 
+**A machine that just woke takes a host back only once it stayed awake for 45 s** (2026-12-08,
+`TAKE_BACK_AWAKE_MS` in `src/core/leader/primary-leader.ts`). The last wake is the later of the
+sleep ledger's and, on macOS, the kernel's own (`kern.waketime`: a server started in a dark wake saw
+no sleep itself). A closed laptop on battery wakes for a few seconds about every minute; a lead taken
+back in such a dark wake left the host with a sleeping leader for the minute the companion needs to
+take over again. Until the wait is over the Walnut is described to the host, the host's journal is
+taken, and the companion keeps the lead; the host's `leader-lost` nudges start nothing, and one look
+per host at the end of the wait goes the link's own way (its gates, the journal first) and asks for
+the last wake afresh. A machine that knows of no wake claims at once. Not covered: a machine that
+sleeps again after it stayed awake that long (the host waits out the companion's takeover as before).
+Test: `tests/core/leader/primary-leader-claim-permit.test.ts`.
+
 Why (each learned the hard way): raw-bytes-over-tunnel hits the WS frame kills and the 32MB
 read ceiling (whale JSONLs); per-file RPC fan-out floods the daemon socket and starves its
 command timeout; and parse work on the server burns the ONE event loop every route shares.

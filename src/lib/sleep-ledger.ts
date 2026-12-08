@@ -129,6 +129,12 @@ export function sleptBetween(from: number, to: number): number {
   return Math.min(total, Math.max(0, to - from))
 }
 
+/** When this machine last woke (the end of its last sleep this Walnut saw, wall clock); undefined when it saw none. */
+export function lastWokeAt(): number | undefined {
+  noteSleepSinceLastLook()
+  return intervals.length > 0 ? intervals[intervals.length - 1].end : undefined
+}
+
 /** Milliseconds of `[from, to]` (wall clock) this machine was awake. */
 export function awakeBetween(from: number, to: number): number {
   return Math.max(0, to - from) - sleptBetween(from, to)

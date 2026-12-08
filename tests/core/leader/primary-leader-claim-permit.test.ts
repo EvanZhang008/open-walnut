@@ -21,11 +21,15 @@ vi.mock('../../../src/core/leader/home-busy-health.js', () => ({
 }))
 vi.mock('../../../src/core/leader/switch/boot.js', () => ({ currentLeaderPermit: () => null }))
 
-import { configureHostLeader } from '../../../src/core/leader/primary-leader.js'
+import { configureHostLeader, takeBackAwakeMs, takeBackWaitMs, TAKE_BACK_AWAKE_MS, _forgetTakeBackWaitsForTesting, _setMachineWakeForTesting } from '../../../src/core/leader/primary-leader.js'
+import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../../src/lib/sleep-ledger.js'
 import { notifyOutwardDoorsOpened, setOutwardDoorChecker, _forgetDoorsOpenedListenersForTesting } from '../../../src/core/leader/switch/doors.js'
 import { resetHomeMoveForTests } from '../../../src/core/home-move.js'
 
-afterEach(() => { setOutwardDoorChecker(null); _forgetDoorsOpenedListenersForTesting(); resetHomeMoveForTests() })
+afterEach(() => {
+  setOutwardDoorChecker(null); _forgetDoorsOpenedListenersForTesting(); resetHomeMoveForTests()
+  _forgetTakeBackWaitsForTesting(); _setMachineWakeForTesting(null); __resetSleepLedgerForTest(null); delete process.env.WALNUT_TAKE_BACK_AWAKE_MS
+})
 
 /** A host whose leader book says the companion's backup leads it (epoch 2), until a claim. */
 function backupHost() {
@@ -67,6 +71,159 @@ describe('taking a host back from the companion\'s backup lead', () => {
     await vi.waitFor(() => expect(h.sent).toEqual(['leader.configure', 'leader.configure', 'leader.configure', 'leader.claim']))
     notifyOutwardDoorsOpened()
     expect(h.sent.filter((c) => c === 'leader.claim')).toHaveLength(1)
+  })
+})
+
+// 2026-12-08: a closed laptop on battery woke for 4 to 22 s about every minute. In one such dark
+// wake the server took a host back from the companion (01:35:18Z) and the machine slept again 8 s
+// later: that host's calls went to a sleeping leader until the companion took over at 01:36:33Z.
+describe('a machine that just woke takes a host back only once it stayed awake', () => {
+  /** This machine's two clocks: `sleep` moves the wall clock only, `run` both, with a look at them each second as the server's own probe takes. */
+  const clock = { wall: 1_796_700_000_000, mono: 9_000 }
+  const run = (ms: number) => { for (let left = ms; left > 0; left -= 1_000) { const step = Math.min(left, 1_000); clock.wall += step; clock.mono += step; noteSleepSinceLastLook() } }
+  const sleep = (ms: number) => { clock.wall += ms }
+  const fakeClocks = () => { clock.wall = 1_796_700_000_000; clock.mono = 9_000; __resetSleepLedgerForTest({ now: () => clock.wall, monoNow: () => clock.mono }); _setMachineWakeForTesting(async () => undefined) }
+
+  it('a dark wake of 10 s: the Walnut is described, the lead is not claimed, and the next dark wake does not claim either', async () => {
+    fakeClocks()
+    const h = backupHost()
+    run(60_000)
+    sleep(70_000)
+    run(10_000)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', epoch: 2 })
+    expect(h.sent).toEqual(['leader.configure'])
+    // Asleep again, and another short wake a minute later.
+    sleep(65_000)
+    run(8_000)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', epoch: 2 })
+    expect(h.sent.filter((c) => c === 'leader.claim')).toEqual([])
+  })
+
+  it('the lid opened for real: once the machine stayed awake for the wait, the lead is taken back', async () => {
+    fakeClocks()
+    const h = backupHost()
+    run(60_000)
+    sleep(600_000)
+    run(10_000)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    run(TAKE_BACK_AWAKE_MS - 15_000)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    run(6_000)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary', epoch: 3 })
+    expect(h.sent).toEqual(['leader.configure', 'leader.configure', 'leader.configure', 'leader.claim'])
+  })
+
+  /** Real clocks with a sleep of 70 s that just ended, and a wait of `ms`. */
+  const justWoke = (ms: number) => {
+    process.env.WALNUT_TAKE_BACK_AWAKE_MS = String(ms)
+    const real = Date.now.bind(Date)
+    let slept = 0
+    __resetSleepLedgerForTest({ now: () => real() + slept, monoNow: () => real() })
+    noteSleepSinceLastLook()
+    slept += 70_000
+  }
+  /** Resolves once `ms` of real time passed. */
+  const past = async (ms: number) => { const at = Date.now() + ms; await vi.waitFor(() => expect(Date.now()).toBeGreaterThanOrEqual(at), { timeout: ms + 3_000, interval: 25 }) }
+
+  it('the look planned for the end of the wait goes the link\'s own way, once per wake, however often the host connects meanwhile', async () => {
+    justWoke(300)
+    const h = backupHost()
+    let looks = 0
+    const conn = { ...h.conn, retakeLead: () => { looks++ } }
+    expect(await configureHostLeader(conn)).toMatchObject({ holder: 'backup', takeBackInMs: expect.any(Number) })
+    await configureHostLeader(conn)
+    await configureHostLeader(conn)
+    await past(700)
+    expect(looks).toBe(1)
+    // The link's round then describes the Walnut again: awake long enough now, the lead is claimed.
+    expect(await configureHostLeader(conn)).toMatchObject({ holder: 'primary', epoch: 3 })
+    expect(h.sent).toEqual(['leader.configure', 'leader.configure', 'leader.configure', 'leader.configure', 'leader.claim'])
+    await past(400)
+    expect(looks).toBe(1)
+  })
+
+  it('a link with no way of its own (a test double) is described again by the look, and claims once', async () => {
+    justWoke(300)
+    const h = backupHost()
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    await past(900)
+    expect(h.sent).toEqual(['leader.configure', 'leader.configure', 'leader.claim'])
+  })
+
+  it('a server started in a dark wake saw no sleep itself: the kernel\'s wake time still holds the claim', async () => {
+    fakeClocks()
+    run(5_000)
+    const woke = clock.wall - 8_000
+    _setMachineWakeForTesting(async () => woke)
+    const h = backupHost()
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', takeBackInMs: TAKE_BACK_AWAKE_MS - 8_000 })
+    expect(h.sent).toEqual(['leader.configure'])
+    run(TAKE_BACK_AWAKE_MS)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary' })
+  })
+
+  it('the later of the two wakes counts, and a wake time that cannot be read changes nothing', async () => {
+    fakeClocks()
+    run(60_000)
+    sleep(70_000)
+    run(10_000)
+    // The kernel's reading is older than the ledger's: the ledger's holds.
+    const longAgo = clock.wall - 500_000
+    _setMachineWakeForTesting(async () => longAgo)
+    const h = backupHost()
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    _setMachineWakeForTesting(async () => { throw new Error('sysctl failed') })
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    expect(h.sent.filter((c) => c === 'leader.claim')).toEqual([])
+  })
+
+  it('a machine that knows of no wake (a server on a dev box) claims at once, as before; the wait can be turned off and is never longer than itself', async () => {
+    fakeClocks()
+    run(5_000)
+    _setMachineWakeForTesting(async () => undefined)
+    const h = backupHost()
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary', epoch: 3 })
+    expect(takeBackWaitMs(1_000, undefined, 30_000)).toBe(0)
+    expect(takeBackWaitMs(10_000, 4_000, 30_000)).toBe(24_000)
+    expect(takeBackWaitMs(34_000, 4_000, 30_000)).toBe(0)
+    // The clock was set back as the machine woke: the wake reads as in the future.
+    expect(takeBackWaitMs(4_000, 60_000, 30_000)).toBe(30_000)
+    expect(takeBackAwakeMs(undefined)).toBe(TAKE_BACK_AWAKE_MS)
+    expect(takeBackAwakeMs('0')).toBe(0)
+    expect(takeBackAwakeMs('nonsense')).toBe(TAKE_BACK_AWAKE_MS)
+  })
+
+  it('just woke and not allowed to act yet (the write permission): no claim; allowed while still inside the wait: still no claim', async () => {
+    fakeClocks()
+    run(60_000)
+    sleep(70_000)
+    run(5_000)
+    let open = false
+    setOutwardDoorChecker(() => { if (!open) throw Object.assign(new Error('write permission not held'), { name: 'PermitNotHeld' }) }, () => open)
+    const h = backupHost()
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    open = true
+    notifyOutwardDoorsOpened()
+    await vi.waitFor(() => expect(h.sent).toEqual(['leader.configure', 'leader.configure']))
+    expect(h.sent.filter((c) => c === 'leader.claim')).toEqual([])
+    run(TAKE_BACK_AWAKE_MS)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary' })
+  })
+})
+
+// The link's half: the host nudges (`leader-lost`) every few seconds while the companion leads.
+describe('the link while this machine waits out its wake (read from the source)', () => {
+  const link = fs.readFileSync(path.resolve(__dirname, '../../../src/providers/daemon-connection.ts'), 'utf8')
+
+  it('a nudge inside the wait starts nothing, and the planned look and a nudge after it go the same way: the journal first', () => {
+    const handler = link.slice(link.indexOf("if (event.ev === 'leader-lost') {"))
+    const body = handler.slice(0, handler.indexOf('\n      }\n'))
+    expect(body.indexOf('if (Date.now() < this.leadWaitsUntil) return')).toBeGreaterThan(-1)
+    expect(body.indexOf('if (Date.now() < this.leadWaitsUntil) return')).toBeLessThan(body.indexOf('this.retakeLead()'))
+    const retake = link.slice(link.indexOf('private retakeLead(): void {'))
+    expect(retake.slice(0, retake.indexOf('\n  }\n'))).toMatch(/this\.offlineDrainDue = true\s+this\.refreshLeader\(\)/)
+    expect(link).toMatch(/retakeLead: \(\) => this\.retakeLead\(\),/)
+    expect(link).toMatch(/this\.leadWaitsUntil = lead\?\.takeBackInMs \? Date\.now\(\) \+ lead\.takeBackInMs : 0/)
   })
 })
 

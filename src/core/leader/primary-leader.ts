@@ -14,6 +14,10 @@
  *     switch's write permission the claim waits until this server may act (a
  *     restart after a switch rolled back boots waiting for its earlier handover
  *     to run out): a host never follows a leader whose permit record does not stand.
+ *     A machine that just woke claims only once it stayed awake for TAKE_BACK_AWAKE_MS: a
+ *     closed laptop wakes for a few seconds about every minute (a dark wake), and a lead taken
+ *     back in one of those left its hosts with a sleeping leader until the companion took over
+ *     again, a minute later (2026-12-08).
  */
 
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
@@ -21,6 +25,7 @@ import { log } from '../../logging/index.js'
 import { LEADER_HEARTBEAT_KIND, LEADER_HEARTBEAT_MS, LEADER_RESTART_GRACE_MS, type LeaderHeartbeatFrame } from './protocol.js'
 import { isFollower } from '../server-role.js'
 import { doorsClosed, onceOutwardDoorsOpened } from './switch/doors.js'
+import { lastWokeAt, sleepLedgerNow } from '../../lib/sleep-ledger.js'
 
 export interface HostLeaderState {
   epoch: number
@@ -29,9 +34,97 @@ export interface HostLeaderState {
   /** Set when this connect took the lead back from the companion. */
   tookBackAt?: string
   backupLedMs?: number
+  /** The companion leads and this machine just woke: the lead is taken back in this long (TAKE_BACK_AWAKE_MS). */
+  takeBackInMs?: number
 }
 
 const hostState = new Map<string, HostLeaderState>()
+
+/**
+ * How long this machine stays awake after a sleep before it takes a host back from the companion.
+ * 2026-12-08: a closed laptop on battery woke for 4 to 22 s about every minute; in one of those the
+ * server took the lead back at 01:35:18Z and the machine slept again 8 s later, so that host's calls
+ * went to a sleeping leader until the companion took over at 01:36:33Z. Well above the longest such
+ * wake seen; a lid opened for real waits this long from its wake, with the companion leading meanwhile.
+ */
+export const TAKE_BACK_AWAKE_MS = 45_000
+
+/** The wait, or a test's own (`WALNUT_TAKE_BACK_AWAKE_MS`; 0: claim at once, as before). */
+export function takeBackAwakeMs(raw: string | undefined = process.env.WALNUT_TAKE_BACK_AWAKE_MS): number {
+  const n = raw === undefined || raw.trim() === '' ? NaN : Number(raw)
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : TAKE_BACK_AWAKE_MS
+}
+
+/**
+ * How much longer this machine must stay awake before it takes a lead back; 0 when it may now (it
+ * knows of no wake, or woke long enough ago). Never more than the whole wait: a clock set back as
+ * the machine woke does not lengthen it.
+ */
+export function takeBackWaitMs(now: number, wokeAt: number | undefined, awakeMs: number): number {
+  return wokeAt === undefined ? 0 : Math.min(awakeMs, Math.max(0, wokeAt + awakeMs - now))
+}
+
+/**
+ * When the machine last woke, as its kernel says (macOS `kern.waketime`, dark wakes too); undefined
+ * elsewhere or when it cannot be read. The sleep ledger sees only a sleep this server ran through: a
+ * server started in a dark wake (a deploy, a launcher's restart) knows nothing of the sleep before it.
+ */
+const kernelWake = async (): Promise<number | undefined> => {
+  if (process.platform !== 'darwin') return undefined
+  const { execFile } = await import('node:child_process')
+  return new Promise((resolve) => {
+    execFile('sysctl', ['-n', 'kern.waketime'], { timeout: 2_000 }, (err, stdout) => {
+      const sec = err ? null : /sec = (\d+)/.exec(String(stdout))
+      resolve(sec ? Number(sec[1]) * 1_000 : undefined)
+    })
+  })
+}
+
+let readMachineWake = kernelWake
+
+/** Tests: the machine's own wake time (null puts the real reading back). */
+export function _setMachineWakeForTesting(read: (() => Promise<number | undefined>) | null): void {
+  readMachineWake = read ?? kernelWake
+}
+
+/** The latest wake this server knows of: the end of the last sleep its ledger saw, or the kernel's, whichever is later. */
+async function lastWakeKnown(): Promise<number | undefined> {
+  const seen = [lastWokeAt(), await readMachineWake().catch(() => undefined)].filter((t): t is number => typeof t === 'number' && Number.isFinite(t))
+  return seen.length > 0 ? Math.max(...seen) : undefined
+}
+
+/** One pending look per host, while this machine has not stayed awake long enough, and the wake it waits out. */
+const takeBackTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; wokeAt: number }>()
+
+/**
+ * Look again once the wait is over. The timer counts awake time (it stands still while the machine
+ * sleeps), and the look asks for the last wake afresh: a machine that slept again meanwhile waits
+ * again. The look goes the link's own way (`retakeLead`: its gates, the host's journal first), as a
+ * `leader-lost` nudge does.
+ */
+function takeBackOnceAwake(conn: LeaderHostConnection, waitMs: number, wokeAt: number): void {
+  const had = takeBackTimers.get(conn.hostKey)
+  if (had) clearTimeout(had.timer)
+  // One line per wake and host: the host nudges every few seconds while the companion leads.
+  if (had?.wokeAt !== wokeAt) {
+    log.leader.info('leader: the cloud companion leads this host; this machine just woke, the lead is taken back once it stayed awake', {
+      host: conn.hostKey, wokeAt: new Date(wokeAt).toISOString(), takeBackAt: new Date(sleepLedgerNow() + waitMs).toISOString(),
+    })
+  }
+  const timer = setTimeout(() => {
+    if (takeBackTimers.get(conn.hostKey)?.timer === timer) takeBackTimers.delete(conn.hostKey)
+    if (conn.retakeLead) { conn.retakeLead(); return }
+    void configureHostLeader(conn).catch((err: unknown) => log.leader.warn('leader: taking the lead back once this machine stayed awake failed', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) }))
+  }, waitMs)
+  timer.unref?.()
+  takeBackTimers.set(conn.hostKey, { timer, wokeAt })
+}
+
+/** Tests: drop the pending looks. */
+export function _forgetTakeBackWaitsForTesting(): void {
+  for (const t of takeBackTimers.values()) clearTimeout(t.timer)
+  takeBackTimers.clear()
+}
 
 /** Whether the companion may lead while this box is away (config, default on). */
 export async function backupLeaderAllowed(): Promise<boolean> {
@@ -155,6 +248,11 @@ export interface LeaderHostConnection {
    * file use for this Walnut (one-service-mode.ts).
    */
   noteHomeHere?(home: string | null): void
+  /**
+   * Take the host's journal and describe the Walnut to it again on the link's next round, through
+   * the link's own gates (a revoked host, a leader switch's stop): how a look planned for later runs.
+   */
+  retakeLead?(): void
 }
 
 /**
@@ -266,6 +364,19 @@ export async function configureHostLeader(conn: LeaderHostConnection): Promise<H
     })
     log.leader.info('leader: the cloud companion leads this host; the lead is taken back once this server holds the write permission', { host: conn.hostKey, epoch: state.epoch })
   } else if (state.holder === 'backup') {
+    const wokeAt = await lastWakeKnown()
+    const waitMs = takeBackWaitMs(sleepLedgerNow(), wokeAt, takeBackAwakeMs())
+    if (waitMs > 0 && wokeAt !== undefined) {
+      // This machine woke a moment ago and may be asleep again in seconds (a dark wake): the host
+      // stays with the companion, which leads it well, until this machine stayed awake.
+      takeBackOnceAwake(conn, waitMs, wokeAt)
+      state = { ...state, takeBackInMs: waitMs }
+      hostState.set(conn.hostKey, state)
+      return state
+    }
+    const had = takeBackTimers.get(conn.hostKey)
+    if (had) clearTimeout(had.timer)
+    takeBackTimers.delete(conn.hostKey)
     const since = typeof reply.since === 'number' ? reply.since : Date.now()
     const claim = await conn.send('leader.claim', { home: WALNUT_HOME }, 15_000)
     if (claim.ok !== true) throw new Error(`leader.claim refused: ${String(claim.error ?? '')}`)
@@ -276,7 +387,9 @@ export async function configureHostLeader(conn: LeaderHostConnection): Promise<H
       tookBackAt: new Date().toISOString(),
       backupLedMs: Math.max(0, Date.now() - since),
     }
-    log.leader.info('leader: took the lead back from the cloud companion', { host: conn.hostKey, epoch: state.epoch, backupLedMs: state.backupLedMs })
+    log.leader.info('leader: took the lead back from the cloud companion', {
+      host: conn.hostKey, epoch: state.epoch, backupLedMs: state.backupLedMs, ...(wokeAt !== undefined ? { awakeForMs: Math.max(0, sleepLedgerNow() - wokeAt) } : {}),
+    })
   }
   hostState.set(conn.hostKey, state)
   return state

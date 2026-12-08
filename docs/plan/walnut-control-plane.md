@@ -501,7 +501,7 @@ Auto asks for.
 | Mac lid closed mid-turn, companion allowed | after the window the companion leads every host; messages between hosts keep flowing |
 | Only the Mac to companion link is down | a host still hears the Mac, so nothing is taken over |
 | Mac deploy restart | the restart notice holds the takeover off for 5 minutes |
-| Mac wakes on the same sockets | the daemon tells it; it drains, takes the lead back; the companion lets go |
+| Mac wakes on the same sockets | the daemon tells it; it drains and, once it stayed awake for 45 s (a closed lid wakes for seconds every minute), takes the lead back; the companion lets go |
 | Mac wakes after the daemons closed its sockets | it reconnects, drains, takes the lead back |
 | The companion sends at an old epoch | refused by the host |
 | A test server on a shared host | another walnut id: it gets no lead and no copy of the real Walnut |

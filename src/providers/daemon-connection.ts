@@ -3159,14 +3159,28 @@ export class DaemonConnection {
       hostKey: this.hostKey,
       send: (cmd, params, timeoutMs) => this.send(cmd, params, timeoutMs),
       noteHomeHere: (home) => { this._homeHere = home },
+      retakeLead: () => this.retakeLead(),
     }
   }
+
+  /**
+   * The cloud companion leads this host and this server is to lead it again: the host's journal
+   * first, then the description and the claim (core/leader/), on the next host-slice round.
+   */
+  private retakeLead(): void {
+    this.offlineDrainDue = true
+    this.refreshLeader()
+  }
+  /** Until when (wall clock) this machine waits out its wake before it takes this host back; the host's nudges before then start nothing. */
+  private leadWaitsUntil = 0
 
   private async configureLeaderOnce(): Promise<boolean> {
     if (this.leaderConfigured) return true
     if (this.ownSessionsOnly || !this.hasCapability('leader-epoch-v1')) return false
     const { configureHostLeader } = await import('../core/leader/primary-leader.js')
-    if (await configureHostLeader(this.leaderLink())) {
+    const lead = await configureHostLeader(this.leaderLink())
+    this.leadWaitsUntil = lead?.takeBackInMs ? Date.now() + lead.takeBackInMs : 0
+    if (lead) {
       this.leaderConfigured = true
       // A routine run may start on this host now (clock-host-start-v1): the set
       // goes again with its `start` fields (a no-op push when no routine has one).
@@ -9250,9 +9264,11 @@ export class DaemonConnection {
       // The cloud companion led this host while we were silent (a sleep the
       // socket outlived): take the handover, then the lead back (core/leader/).
       if (event.ev === 'leader-lost') {
-        log.session.info('DaemonConnection: the cloud companion leads this host, taking the lead back', { host: this.hostKey })
-        this.offlineDrainDue = true
-        this.refreshLeader()
+        // This machine just woke and waits to see it stays awake (primary-leader.ts TAKE_BACK_AWAKE_MS):
+        // its own look takes the lead back then, and the host's nudges meanwhile start nothing.
+        if (Date.now() < this.leadWaitsUntil) return
+        log.session.info('DaemonConnection: the cloud companion leads this host; taking its journal, then the lead back', { host: this.hostKey })
+        this.retakeLead()
         return
       }
       // One-shot claude runs (oneshot-v1): routed by runId to the caller waiting
