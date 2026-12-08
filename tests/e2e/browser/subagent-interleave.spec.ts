@@ -561,7 +561,8 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
     await expect(chip.locator('.bg-tasks-chip-status')).toHaveText('Done');
     await expect(chip.locator('.task-group-badge')).toHaveText('64 tools');
     await expect(chip.locator('.task-group-streaming-dot')).toHaveCount(0);
-    await expect(chip.locator('.bg-tasks-chip-icon')).toHaveText('✓');
+    await expect(chip).toHaveClass(/bg-tasks-chip--done/);
+    await expect(chip.locator('.bg-tasks-chip-icon svg')).toHaveCount(1);
     // Reopen: the finished agent is listed under Finished, and its reader is now the
     // persisted transcript (the canonical record), not the stream lane.
     await chip.click();

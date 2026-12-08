@@ -14,6 +14,7 @@
  * drills, uses the typed folder, or creates it (path-selector/enter-action.ts); a
  * tab with no history leads its home listing with Quick access (quick-access.ts).
  */
+import { ICON_CHECK, ICON_RETURN } from '@/components/common/Icons';
 import { knownHomeOf, rememberHostHome } from '@/utils/home-folder';
 import { homeFromListing, keptFieldPath, resolvedFieldPath, shownFieldPath } from './path-selector/field-home';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type RefObject } from 'react';
@@ -900,7 +901,7 @@ export function SessionPathSelector({
         {editMode && editingPath && (
           <button
             ref={statusBtnRef}
-            className={`sps-status-btn sps-status-${validity}`}
+            className={`wn-text-icon sps-status-btn sps-status-${validity}`}
             disabled={validity === 'missing' && !createOption}
             onClick={confirmCurrent}
             title={
@@ -910,7 +911,7 @@ export function SessionPathSelector({
               : 'Use this folder (⇧Enter)'
             }
           >
-            {validity === 'valid' ? '✓' : validity === 'missing' ? '+ folder' : '↵'}
+            {validity === 'valid' ? ICON_CHECK : validity === 'missing' ? '+ folder' : ICON_RETURN}
           </button>
         )}
       </div>

@@ -32,6 +32,7 @@ import type { HostLiveState } from './useLiveDirs';
 import { REMOVED_TAB, foundHostDot, tabTitle, type HostTab } from './host-tabs';
 import { Chip } from '@/components/controls';
 import '@/styles/host-picker-settings.css';
+import { ICON_PENCIL } from '@/components/common/Icons';
 
 /**
  * The host row: a "Host" caption, then one chip per host, one title per chip.
@@ -62,7 +63,7 @@ export function HostTabBar({ tabs, selected, dots, onSelect }: {
             {...(dot ? { 'aria-label': title } : {})}
             onClick={() => onSelect(tab.key)}
             leading={dot && <HostStatusDot dot={dot} host={tab.key} decorative />}
-            trailing={tab.rawName && <span className="sps-host-tab-raw" aria-hidden>✎</span>}
+            trailing={tab.rawName && <span className="sps-host-tab-raw wn-text-icon" aria-hidden>{ICON_PENCIL}</span>}
           >
             {tab.label}
           </Chip>

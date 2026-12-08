@@ -10,6 +10,7 @@
  * Keeps the outer `.sps-host-connecting` class, `role="status"` and `data-host` of
  * the row it replaces: those are the anchors the picker's browser tests use.
  */
+import { ICON_CHECK, ICON_PHASE_TODO } from '@/components/common/Icons';
 import { useEffect, useState } from 'react';
 import type { DirListingPending } from '@/api/sessions';
 import { serverNow, useHostStatus } from '@/hooks/useHostStatus';
@@ -88,7 +89,7 @@ export function HostConnectSteps({ hostKey, label, pending, lastHeadline, compac
           >
             {step.status === 'active'
               ? <span className="sps-host-spinner" aria-hidden="true" />
-              : <span className="sps-host-step-mark" aria-hidden="true">{step.status === 'done' ? '✓' : '○'}</span>}
+              : <span className="sps-host-step-mark wn-text-icon" aria-hidden="true">{step.status === 'done' ? ICON_CHECK : ICON_PHASE_TODO}</span>}
             <span className="sps-host-step-label">{step.label}</span>
             {step.status === 'active' && (
               <span className="sps-host-step-elapsed">{` · ${formatElapsed(phaseElapsed)}`}</span>

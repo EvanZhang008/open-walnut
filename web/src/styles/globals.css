@@ -11726,6 +11726,13 @@ body.walnut-dragging {
 }
 
 .todo-group-action-btn {
+  /* One size whatever it draws: the three dots are 3 px wide and 12 px tall, where the typed ones were a
+     character 17 px tall with this padding, and a project's row takes its height from this key. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  min-height: 17px;
   font-size: var(--font-size-md);
   line-height: 1;
   color: var(--fg-muted);
@@ -13469,6 +13476,14 @@ html .task-kebab-section-label.wn-menu-heading {
   vertical-align: -2px;
 }
 .wn-glyph > svg { display: block; }
+
+/* A host whose icon stands where a typed symbol stood (a tick, a star, an arrow, three dots): the icon
+   is as tall as the host's words and sits on their middle, so the host keeps the box the character gave
+   it and nothing about its layout changes. The class goes on the host itself, beside its own
+   (tests/web/typed-symbol-guard.test.ts). A family icon key (`.btn-icon`) sizes its own icon. Which of the
+   two: `.wn-glyph` for an icon in a slot of its own, at the icon's own size; this one for an icon that is
+   the host's only words. */
+.wn-text-icon > svg { width: 1em; height: 1em; vertical-align: -0.125em; flex: none; }
 
 .agent-card-lock {
   color: var(--fg-muted);

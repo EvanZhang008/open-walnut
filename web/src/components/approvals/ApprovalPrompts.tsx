@@ -42,7 +42,7 @@ import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import './approvals.css';
 import { useSnoozedApprovalIds } from './snoozed-approvals';
-import { ICON_CHEVRON_RIGHT, ICON_CLOSE } from '../common/Icons';
+import { ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_MINUS, ICON_PLUS } from '../common/Icons';
 
 export function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -178,7 +178,7 @@ export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0
           <Clock a={a} now={now} />
           {onMinimize && (
             <button type="button" className="approval-minimize" aria-label="Make it smaller" title="Make it smaller: its title, the time and the buttons" data-testid="approval-minimize" onClick={onMinimize}>
-              <span aria-hidden="true">–</span>
+              {ICON_MINUS}
             </button>
           )}
           {onClose && <NoticeClose onClose={onClose} label={CLOSE_WAITING_LABEL} testId="approval-close" />}
@@ -565,13 +565,13 @@ export function ApprovalPrompts() {
                   {/* "+" where the whole card has its "–": the top right corner. */}
                   {!phone && lineFor?.id === card.id && !compact && !summaryInSight && (
                     <button type="button" className="approval-minimize" aria-label="Show the whole card" title="Show the whole card" data-testid="approval-expand" onClick={() => setLineFor(null)}>
-                      <span aria-hidden="true">+</span>
+                      {ICON_PLUS}
                     </button>
                   )}
                   {/* "–" always makes it smaller: the whole card to these two lines, these to one. */}
                   {!phone && (
                     <button type="button" className="approval-minimize" aria-label="Make it smaller" title="Make it smaller: one line until another request comes" data-testid="approval-put-aside" onClick={() => setAsideFor({ id: card.id, n: waiting.length })}>
-                      <span aria-hidden="true">–</span>
+                      {ICON_MINUS}
                     </button>
                   )}
                   <NoticeClose onClose={closeWaiting} label={CLOSE_WAITING_LABEL} testId="approval-close" />

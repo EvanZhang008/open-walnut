@@ -46,6 +46,7 @@ import '@/styles/attention-banner.css';
 import '@/styles/phone-pages.css';
 import '@/styles/pick-and-nav.css';
 import { PhoneNotificationBell } from './PhoneNotificationBell';
+import { ICON_SNOOZE } from '@/components/common/Icons';
 
 // Twins of MainPage's keys: localStorage, so the toggles read the same state the
 // page restores after a relaunch (sessionStorage dies with the Mac app's web view).
@@ -494,7 +495,7 @@ export function Sidebar({
           {...(quietNow ? { 'data-quiet': 'true' } : {})}
         >
           <BellIcon />
-          {quietNow && <span className="quiet-moon" aria-hidden="true">☾</span>}
+          {quietNow && <span className="quiet-moon wn-text-icon" aria-hidden="true">{ICON_SNOOZE}</span>}
           <span className="sidebar-label">Notifications</span>
           {/* The count of what waits on the human (asks + unread letters), the console's one
               needs-you count (`badge-alert`, as on the Org list and the mail icon). Errors never badge

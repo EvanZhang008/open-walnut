@@ -119,6 +119,7 @@
 /* The lane's count and its needs-you count are `.badge badge-count` (styles/badge.css): only placement here. */
 .kanban-lane-count, .kanban-lane-needs { flex: 0 0 auto; }
 .kanban-lane-kebab {
+  display: inline-flex; align-items: center; justify-content: center;
   margin-left: auto; flex: 0 0 auto; width: 24px; height: 24px; border: 0; border-radius: var(--radius-full); background: none;
   color: var(--fg-secondary); cursor: pointer; font-size: var(--font-size-lg); line-height: 1; padding: 0;
 }

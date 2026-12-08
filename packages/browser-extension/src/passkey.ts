@@ -196,7 +196,7 @@ async function approved(r: { ok: boolean; error?: string; code?: string }): Prom
 function done(note?: string): void {
   const create = data?.op === 'create'
   root.replaceChildren(h('div', { class: 'pk' }, header(), h('p', { class: 'pk-done', role: 'status', 'data-testid': 'passkey-done' },
-    h('span', { class: 'logo' }, '✓'), h('span', {}, create ? 'Saved to Walnut. Finish on the site: Walnut cannot see whether it took the passkey.' : 'Passkey sent. Finish on the site.')),
+    h('span', { class: 'logo' }, icon('check')), h('span', {}, create ? 'Saved to Walnut. Finish on the site: Walnut cannot see whether it took the passkey.' : 'Passkey sent. Finish on the site.')),
   ...(note ? [h('p', { class: 'pk-note', 'data-testid': 'passkey-done-note' }, note)] : [])))
   fitWindow()
   setTimeout(() => window.close(), note ? 6000 : create ? 2600 : 1200)

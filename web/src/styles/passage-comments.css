@@ -23,6 +23,8 @@
   cursor: pointer;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
+/* Its mark (a comment's bubble, a quote's marks) is one 10 px icon. */
+.passage-comment-marker > svg { width: 10px; height: 10px; flex: none; }
 .passage-comment-marker.is-sent { background: rgba(240, 100, 20, 0.6); }
 .passage-comment-marker:hover { transform: scale(1.12); }
 

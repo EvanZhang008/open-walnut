@@ -3,6 +3,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import { rawFileContentUrl } from '@/api/files';
 import { log } from '@/utils/log';
 import { PdfFind } from '@/components/common/PdfFind';
+import { ICON_MINUS, ICON_PLUS } from '@/components/common/Icons';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/pdf-preview.css';
 
@@ -372,11 +373,11 @@ export function PdfPreview({ path, host, reloadToken, url, label }: Props) {
   return (
     <div className="fv-pdf-preview" data-scale={scale}>
       <div className="fv-pdf-toolbar" aria-label="PDF controls">
-        <button type="button" className="btn btn-ghost btn-sm" aria-label="Zoom out" disabled={!document || scale <= MIN_SCALE}
-          onClick={() => changeZoom(scale / 1.2)}>−</button>
+        <button type="button" className="btn btn-ghost btn-sm wn-text-icon" aria-label="Zoom out" disabled={!document || scale <= MIN_SCALE}
+          onClick={() => changeZoom(scale / 1.2)}>{ICON_MINUS}</button>
         <output aria-label="PDF zoom">{Math.round(scale * 100)}%</output>
-        <button type="button" className="btn btn-ghost btn-sm" aria-label="Zoom in" disabled={!document || scale >= maxScale}
-          onClick={() => changeZoom(scale * 1.2)}>+</button>
+        <button type="button" className="btn btn-ghost btn-sm wn-text-icon" aria-label="Zoom in" disabled={!document || scale >= maxScale}
+          onClick={() => changeZoom(scale * 1.2)}>{ICON_PLUS}</button>
         <button type="button" className="btn btn-ghost btn-sm" aria-pressed={zoom === null} disabled={!document}
           onClick={() => changeZoom(null)}>Fit width</button>
         <PdfFind pdf={document?.pdf} root={scrollRef} />

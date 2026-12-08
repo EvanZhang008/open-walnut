@@ -4,6 +4,7 @@ import type { CommandDef } from '@/api/commands';
 import { stripMarkdown } from '../../../../src/core/boards/board-summary-text';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/header-fit.css';
+import { KebabIcon } from '@/components/tasks/KebabIcon';
 
 interface CommandCardProps {
   command: CommandDef;
@@ -76,9 +77,7 @@ export function CommandCard({ command, onEdit, onDelete }: CommandCardProps) {
                 title="Actions"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen || confirmDelete}
-              >
-                &#8942;
-              </button>
+              ><KebabIcon /></button>
               {menuOpen && !confirmDelete && (
                 <div className="cmd-menu wn-overlay wn-menu" role="menu">
                   <button className="cmd-menu-item" role="menuitem" onClick={() => { onEdit(command); setMenuOpen(false); }}>

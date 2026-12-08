@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { AgentDefinition } from '@/api/agents';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/header-fit.css';
+import { KebabIcon } from '@/components/tasks/KebabIcon';
 
 interface AgentCardProps {
   agent: AgentDefinition;
@@ -64,9 +65,7 @@ export function AgentCard({ agent, onEdit, onClone, onDelete, onReset }: AgentCa
               aria-label="Actions"
               aria-haspopup="menu"
               aria-expanded={menuOpen || confirmAction !== null}
-            >
-              &#8942;
-            </button>
+            ><KebabIcon /></button>
             {menuOpen && !confirmAction && (
               <div className="agent-menu wn-overlay wn-menu" role="menu">
                 <button className="agent-menu-item" role="menuitem" onClick={() => { onEdit(agent); setMenuOpen(false); }}>

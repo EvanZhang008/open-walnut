@@ -21,7 +21,7 @@ import { draftKey } from '@/utils/drafts';
 import { KEEP_SELECTION_ATTR } from '@/utils/selection-guard';
 import { notifyDictationActivity, type DictationControl } from '@/hooks/useSendAfterDictation';
 import { DisclosureChevron, MenuCaret } from '@/components/controls';
-import { ICON_PLUS, ICON_COPY, ICON_CROSS } from './Icons';
+import { ICON_PLUS, ICON_COPY, ICON_CROSS, ICON_MORE } from './Icons';
 import { lineStart, pointInTime } from '@/utils/time';
 
 /** How long the mic may take to send its first sound before the button says so in words. */
@@ -689,7 +689,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
                       <button type="button" className="btn btn-icon btn-sm" title="Actions"
                         aria-haspopup="menu" aria-expanded={actionMenuId === rec.id}
                         onClick={() => setActionMenuId(actionMenuId === rec.id ? null : rec.id)}>
-                        {retranscribingId === rec.id ? '…' : '⋯'}
+                        {retranscribingId === rec.id ? '…' : ICON_MORE}
                       </button>
                       {actionMenuId === rec.id && (
                         <div className="mic-history-menu wn-overlay wn-menu" role="menu">

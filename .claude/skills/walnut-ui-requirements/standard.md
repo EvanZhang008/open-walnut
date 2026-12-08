@@ -315,6 +315,18 @@ or end of a key's words or a string, fails the guard in any class, and only one 
 ("Settings › Voice") is prose. The session timeline's folds wear `DisclosureChevron` too, never an
 icon set's own chevron.
 
+Every other mark is drawn too, never typed: three dots (`KebabIcon`), a star, a tick, a cross, an
+arrow, a gear, a stop square, a state dot are icons of Icons.tsx. A typed symbol comes from whatever
+font holds it on that machine: the 44 symbols the app typed came from twelve fonts on a Mac, 0.41em
+to 1.08em wide (2026-12-08 UI audit). An icon that stands where a character stood, in a host sized
+by its words (a chip's mark, a state mark, a zoom key), takes `wn-text-icon` on that host: the icon
+is 1em tall on the words' middle, so the host's box does not change. An icon in a slot of its own
+takes `wn-glyph` (the icon at its own 14 px); a family icon key (`btn btn-icon`) sizes its own.
+Under 12 px draw the heavier icon made for that size (`ICON_GEAR_BOLD`, `ICON_STOP_FULL`).
+`tests/web/typed-symbol-guard.test.ts` fails on an element whose only words are a symbol. Still
+typed: a symbol before words in one text ("✓ Saved") and the AI sparkle, in the files the guard
+lists.
+
 A strip taller than its tabs (the Notes page's 42 px column head) centres every key on its middle
 line, tabs and the keys beside them alike; it never stretches them (the 26 px tab then sits at the
 strip's top edge, 8 px above its "+", 2026-11-29). A slot that must reach the strip's edges says so

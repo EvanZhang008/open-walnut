@@ -24,6 +24,7 @@
  * — but a task or a separator works fine in Inbox, so its "+" still appears.
  */
 
+import { KebabIcon } from './KebabIcon';
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -294,7 +295,7 @@ export function ProjectKebabMenu({ project, isFavorite, onToggleFavorite, onView
         aria-busy={busy || undefined}
         disabled={busy}
       >
-        {busy ? '…' : '⋮'}
+        {busy ? '…' : <KebabIcon />}
       </button>
       {open && createPortal(
         <div

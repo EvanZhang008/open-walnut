@@ -3,6 +3,7 @@ import type { TaskWorkspace } from './workspace-text';
 import { workspaceOf, workspacePill } from './workspace-text';
 import { badge } from '@/components/common/badge';
 import '@/styles/workspaces.css';
+import { ICON_FORK } from '@/components/common/Icons';
 
 export function WorkspacePill({ task }: { task: { workspace?: TaskWorkspace } }) {
   const pill = workspacePill(workspaceOf(task));
@@ -16,7 +17,7 @@ export function WorkspacePill({ task }: { task: { workspace?: TaskWorkspace } })
       data-tone={pill.tone}
     >
       {pill.tone === 'busy' && <span className="workspace-pill-spin" aria-hidden />}
-      <span className="workspace-pill-glyph" aria-hidden>⎇</span>
+      <span className="workspace-pill-glyph wn-text-icon" aria-hidden>{ICON_FORK}</span>
       {/* A plain ready workspace is its glyph alone, so a narrow row keeps its title. */}
       <span className={`workspace-pill-text${pill.tone === 'ok' ? ' is-quiet' : ''}`}>{pill.text}</span>
     </span>

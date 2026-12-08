@@ -12,7 +12,7 @@ import { useFullscreen } from '@/hooks/useFullscreen';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { usePageView } from '@/utils/view-memory';
 import { taskStatusLabel, taskUserState } from '@/utils/session-status';
-import { ICON_CLOSE } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_GRIP } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useNoticeDismiss } from '@/utils/notice-dismiss';
 import { OptionPickerFlyout, useCursorFlyout } from './CursorFlyout';
@@ -48,7 +48,7 @@ function BoardTask({ family, mode, onOpen, onMove, onSnooze, onDone, depth = 0, 
   }} style={{ '--board-depth': Math.min(depth, 4) } as CSSProperties}>
     <div className="home-board-card-top">
       <button type="button" className="home-board-title" onClick={() => onOpen(task)}>{orgDisplayTitle(task)}</button>
-      {mode === 'pin' && <button ref={drag.setActivatorNodeRef} type="button" className="home-board-drag" disabled={moving} aria-label={`Drag ${orgDisplayTitle(task)}`} title="Drag to another pin tier" {...drag.attributes} {...drag.listeners}>⠿</button>}
+      {mode === 'pin' && <button ref={drag.setActivatorNodeRef} type="button" className="home-board-drag wn-text-icon" disabled={moving} aria-label={`Drag ${orgDisplayTitle(task)}`} title="Drag to another pin tier" {...drag.attributes} {...drag.listeners}>{ICON_GRIP}</button>}
     </div>
     <div className="home-board-meta"><span className={`home-board-state home-board-state-${state}`}><i />{taskStatusLabel(task)}</span>{mode === 'status' && <span>{tierLabel(task)}</span>}
       {until && <span className="home-board-snoozed" data-board-snoozed>{/^snoozed/i.test(taskStatusLabel(task)) ? `until ${until}` : `Snoozed until ${until}`}</span>}

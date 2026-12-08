@@ -9,6 +9,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { NoteListItem } from '@/api/notes-v2';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
+import { ICON_ARROW_LEFT } from '@/components/common/Icons';
 
 const MAX_RESULTS = 15;
 
@@ -83,12 +84,10 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
     <div className="notes-slash-panel notes-task-search" onKeyDown={handleKeyDown}>
       <div className="notes-task-search-header">
         <button
-          className="notes-task-search-back"
+          className="notes-task-search-back wn-text-icon"
           onMouseDown={(e) => { e.preventDefault(); onBack(); }}
           title="Back to commands"
-        >
-          &larr;
-        </button>
+        >{ICON_ARROW_LEFT}</button>
         <MicInput fieldClassName="mic-field-grow mic-field-compact"
           data-no-draft="picker"
           ref={inputRef}

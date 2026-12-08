@@ -49,6 +49,7 @@ import { AskPager, usePageGestures } from './AskPager';
 import { anyOpen, useAskPages, type AnsweredAsk } from './ask-pages';
 import './action-needed.css';
 import { MenuCaret } from '@/components/controls';
+import { ICON_ARROW_DOWN, ICON_CHECK } from '@/components/common/Icons';
 
 /** How each kind is answered on a row: the surface it reuses (the ratchet reads this). */
 export const ANSWERS: Record<ActionKind, 'approval' | 'prompt' | 'letter' | 'choice' | 'ask'> = {
@@ -209,14 +210,14 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
   if (answered) {
     answer = (
       <div className="ask-card-answered" role="status" tabIndex={-1} data-testid="action-answered">
-        <span className="ask-card-answered-mark" aria-hidden="true">✓</span>
+        <span className="ask-card-answered-mark wn-text-icon" aria-hidden="true">{ICON_CHECK}</span>
         {answered.said ? <>Answered: <span className="ask-card-answered-said">{answered.said}</span></> : 'Answered'}
       </div>
     );
   } else if (!until && below && !answerHere) {
     answer = (
       <button type="button" className="btn btn-sm action-needed-below" data-testid="action-answer-below"
-        onClick={(e) => { if (!showPromptBelow(e.currentTarget)) setAnswerHere(true); }}>Answer below <span aria-hidden="true">↓</span></button>
+        onClick={(e) => { if (!showPromptBelow(e.currentTarget)) setAnswerHere(true); }}>Answer below <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_DOWN}</span></button>
     );
   } else if (!until) {
     answer = ANSWERS[item.kind] === 'approval' ? <ApprovalAnswer item={item} task={task} onDone={(said) => { onAnswer(item.id, said); }} /> : (

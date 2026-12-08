@@ -15,6 +15,7 @@ import { useOrgAvatars } from '@/components/org/useOrgAvatars';
 import { useTaskListSelect } from '@/contexts/TasksContext';
 import { stackedAvatars } from './topic-model';
 import '@/styles/topics.css';
+import { ICON_GEAR_BOLD } from '@/components/common/Icons';
 
 type Who = { name: string; ref?: MemberRef } | 'human' | 'walnut';
 
@@ -54,7 +55,7 @@ export function MemberAvatar({ who, size = 30 }: { who: Who; size?: number }) {
       aria-hidden="true"
     >
       {main ? 'C' : initials(who.name)}
-      {bot && <span className="topic-avatar-bot" title="A bot">⚙</span>}
+      {bot && <span className="topic-avatar-bot wn-text-icon" title="A bot">{ICON_GEAR_BOLD}</span>}
     </span>
   );
 }

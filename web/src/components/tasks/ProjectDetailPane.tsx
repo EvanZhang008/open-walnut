@@ -38,7 +38,7 @@ import { AgentText } from '@/components/common/AgentText';
 import { ProjectLaunchDefaults } from './ProjectLaunchDefaults';
 import { ProjectCodeSource } from './ProjectCodeSource';
 import { useExperimental } from '@/hooks/useExperimental';
-import { ICON_CROSS } from '@/components/common/Icons';
+import { ICON_CROSS, ICON_REFRESH } from '@/components/common/Icons';
 
 interface ProjectDetailPaneProps {
   /** The project's name; the Inbox's is `Inbox` ('' reads as the Inbox too). */
@@ -351,13 +351,13 @@ export function ProjectDetailPane({ project, tasks, onClose, style }: ProjectDet
         <div className="detail-section-title">
           About
           <button
-            className="detail-summary-refresh"
+            className="detail-summary-refresh wn-text-icon"
             onClick={refreshSummary}
             disabled={summaryRefreshing}
             aria-busy={summaryRefreshing || undefined}
             title="Regenerate the AI summary from the current task list"
           >
-            {summaryRefreshing ? '…' : '↻'}
+            {summaryRefreshing ? '…' : ICON_REFRESH}
           </button>
         </div>
         {metadata.summary

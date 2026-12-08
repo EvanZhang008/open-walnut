@@ -47,7 +47,7 @@ import {
   forwardRef,
 } from 'react';
 import { Tab, TabList } from '@/components/controls';
-import { ICON_FILE, ICON_FOLDER, ICON_MAIL, ICON_NOTE, ICON_PERSON } from '@/components/common/Icons';
+import { ICON_FILE, ICON_FOLDER, ICON_MAIL, ICON_NOTE, ICON_PERSON, ICON_ARROW_RIGHT } from '@/components/common/Icons';
 import { fetchDirList, type DirEntry } from '@/api/files';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useSessionStatusEpoch } from '@/hooks/useSessionStatus';
@@ -481,7 +481,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
           <span className="mention-main">
             <span className="mention-title wn-title"><Highlighted text={entry.name} positions={positions} /></span>
           </span>
-          {entry.type === 'dir' && <span className="mention-into">→</span>}
+          {entry.type === 'dir' && <span className="mention-into wn-text-icon">{ICON_ARROW_RIGHT}</span>}
           {entry.type === 'file' && entry.size != null && (
             <span className="mention-size">{formatSize(entry.size)}</span>
           )}

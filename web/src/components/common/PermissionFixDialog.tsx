@@ -23,6 +23,7 @@ import {
   type PermissionStatus,
 } from '@/api/permissions';
 import { log } from '@/utils/log';
+import { ICON_CHECK } from '@/components/common/Icons';
 
 interface PermissionFixDialogProps {
   permission: PermissionStatus;
@@ -145,7 +146,7 @@ export function PermissionFixDialog({ permission, launcherName, onClose, onGrant
 
         {state === 'granted' ? (
           <div className="app-modal-message">
-            <div className="permission-granted-check">✓</div>
+            <div className="permission-granted-check wn-text-icon">{ICON_CHECK}</div>
             <p>All set — Walnut can use {permission.label} now.</p>
           </div>
         ) : (

@@ -488,7 +488,7 @@
       this.wnBox.setAttribute('aria-pressed', read ? 'true' : 'false');
       this.wnBox.setAttribute('aria-label', label);
       this.wnBox.title = label;
-      this.wnBox.textContent = read ? '✓' : '';
+      this.wnBox.innerHTML = read ? kit.CHECK : '';
       this.wnBox.disabled = !!this.wnSaving;
       var hint = this.wnError || (changed ? 'Changed' : '');
       this.wnHint.hidden = !hint;
@@ -696,7 +696,7 @@
         // Whose answer it is: the pick's writer, else the words' (none for the user's own).
         var foldBy = chosen ? pickBy : wordsBy;
         kit.setHtml(this.wnFoldRow, '<button type="button" class="wn-fold-toggle" aria-expanded="false" title="Answered. Click to open the whole choice.">'
-          + '<span class="wn-fold-caret" aria-hidden="true">\u25b8</span>'
+          + '<span class="wn-fold-caret" aria-hidden="true">' + kit.CHEVRON + '</span>'
           + '<span class="wn-fold-title">' + esc(title || id) + '</span></button>'
           + (pick ? '<span class="wn-fold-pick">' + esc(pick) + '</span>' : '')
           + (summary.trim() ? '<span class="wn-fold-sum">' + kit.richText(summary) + '</span>'

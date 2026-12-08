@@ -45,7 +45,7 @@ import { SessionNotesBar, SessionNotesPill, useSessionNote } from '@/components/
 import { useEnabledModes } from '@/hooks/useEnabledModes';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
-import { ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS } from '@/components/common/Icons';
+import { ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS, ICON_UNDO } from '@/components/common/Icons';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
 import { useSessionSend } from '@/hooks/useSessionSend';
@@ -807,13 +807,11 @@ function SideQuestionDrawerBody({
                     {sideThreadLabel(t)}
                   </Chip>
                   <button
-                    className="side-thread-chip-archive"
+                    className="side-thread-chip-archive wn-text-icon"
                     onClick={() => void setSideThreadArchivedOptimistic(sessionId, t.id, false)}
                     title="Restore this side chat (it picks up again on your next follow-up)"
                     aria-label={`Restore side chat: ${sideThreadLabel(t)}`}
-                  >
-                    {'↺'}
-                  </button>
+                  >{ICON_UNDO}</button>
                   <button
                     className="side-thread-chip-archive side-thread-chip-purge"
                     onClick={() => void purgeThread(t)}

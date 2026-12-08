@@ -9,13 +9,14 @@
 import { memo, type ReactNode } from 'react';
 import { fmtElapsed } from './background-ledger';
 import type { Stage, StageLink, StagePhase } from './workflow-stages';
+import { ICON_CHECK } from '@/components/common/Icons';
 
 /** Lines drawn per side of a connector: enough to read a fan at a glance. */
 const MAX_LINES = 5;
 
 function StageIcon({ state }: { state: StagePhase['state'] }) {
   if (state === 'running') return <span className="wf-stage-icon wf-stage-icon--running" aria-hidden="true"><span className="task-group-streaming-dot" /></span>;
-  if (state === 'done') return <span className="wf-stage-icon wf-stage-icon--done" aria-hidden="true">✓</span>;
+  if (state === 'done') return <span className="wf-stage-icon wf-stage-icon--done wn-text-icon" aria-hidden="true">{ICON_CHECK}</span>;
   if (state === 'failed') return <span className="wf-stage-icon wf-stage-icon--failed" aria-hidden="true">!</span>;
   return <span className={`wf-stage-icon wf-stage-icon--${state}`} aria-hidden="true" />;
 }

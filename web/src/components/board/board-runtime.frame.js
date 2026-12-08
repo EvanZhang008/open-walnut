@@ -87,9 +87,17 @@
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ESC[c]; }); }
   // The one drawn cross of a close or remove key (the app's ICON_CROSS, components/common/Icons.tsx): it takes the
-  // key's own text size and colour, as the typed character it replaces did. Never a typed cross: tests/web/typed-cross-guard.test.ts.
+  // key's own text size and colour, as the typed character it replaces did. Never a typed cross: tests/web/typed-symbol-guard.test.ts.
   var CROSS = '<svg class="wn-cross" width="0.6em" height="0.6em" viewBox="0 0 12 12" fill="none" stroke="currentColor"'
     + ' stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2.25 2.25l7.5 7.5M9.75 2.25l-7.5 7.5"/></svg>';
+  // The tick of a point that was read (the app's ICON_CHECK), as tall as its box's words and as heavy as the bold
+  // character it replaces. Never a typed tick: tests/web/typed-symbol-guard.test.ts.
+  var CHECK = '<svg class="wn-tick" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor"'
+    + ' stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>';
+  // The fold mark of a folded row (the app's ICON_CHEVRON_RIGHT), as tall as the row's words. Never a typed triangle:
+  // tests/web/typed-symbol-guard.test.ts.
+  var CHEVRON = '<svg class="wn-chevron" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="6 3 10.5 8 6 13"/></svg>';
 
   /**
    * "9:40 PM" today, "Nov 20, 9:40 PM" on another day ("Nov 20, 2025, 9:40 PM" in another year):
@@ -540,7 +548,7 @@
   // `richText` (the message renderer) is added by board-markdown.frame.js, `Remind` by board-items.frame.js.
   window.__wnBoardKit = {
     state: state, flags: flags, live: live, Base: Base, DEFAULT_LABELS: DEFAULT_LABELS,
-    send: send, request: request, trusted: trusted, nextId: nextId, esc: esc, CROSS: CROSS, clock: clock, when: when,
+    send: send, request: request, trusted: trusted, nextId: nextId, esc: esc, CROSS: CROSS, CHEVRON: CHEVRON, CHECK: CHECK, clock: clock, when: when,
     parsePairs: parsePairs, whoOf: whoOf, unreadIn: unreadIn, markSeen: markSeen, addMessage: addMessage,
     removeMessage: removeMessage, renderAll: renderAll, setHtml: setHtml, registerMessageRows: registerMessageRows, openAncestors: openAncestors, topSections: topSections,
     threadEls: threadEls, applyFilter: applyFilter, applyProjects: applyProjects, projectStatus: projectStatus,

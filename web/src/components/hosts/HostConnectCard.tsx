@@ -24,7 +24,7 @@ import { CORNER_ORDER, CornerSlot, useCornerState } from '@/components/common/co
 import { NoticeCard, NoticeStatus } from '@/components/common/NoticeCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useGroupClose } from '@/utils/notice-dismiss';
-import { ICON_CHECK, ICON_TERMINAL } from '@/components/common/Icons';
+import { ICON_CHECK, ICON_MINUS, ICON_TERMINAL } from '@/components/common/Icons';
 import { SetupProgress } from '@/components/common/SetupProgress';
 import { useAllHostStatus } from '@/hooks/useHostStatus';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
@@ -50,7 +50,7 @@ function Row({ row }: { row: BackgroundConnectRow }) {
   if (row.state === 'connected') {
     return (
       <li className="hcc-row hcc-row-done" data-testid={`host-connect-row-${row.host}`} data-state="connected" role="status">
-        <span className="hcc-ok" aria-hidden="true">✓</span>
+        <span className="hcc-ok wn-text-icon" aria-hidden="true">{ICON_CHECK}</span>
         <span>{`${row.label} is connected`}</span>
       </li>
     );
@@ -151,7 +151,7 @@ export function HostConnectCard() {
               onMouseDown={keepFocus}
               onClick={(e) => choose(e, 'pill')}
             >
-              <span aria-hidden="true">–</span>
+              {ICON_MINUS}
             </button>
           )}
         >

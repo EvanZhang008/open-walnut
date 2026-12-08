@@ -32,7 +32,7 @@ import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { remoteHostTag } from '@/utils/host-display-label';
 import { log } from '@/utils/log';
-import { ICON_CLOSE, ICON_EXPAND, ICON_PANEL_BOTTOM, ICON_PLUS, ICON_SPLIT_DOWN, ICON_SPLIT_RIGHT, ICON_STOP } from '../common/Icons';
+import { ICON_CLOSE, ICON_EXPAND, ICON_PANEL_BOTTOM, ICON_PLUS, ICON_SPLIT_DOWN, ICON_SPLIT_RIGHT, ICON_STOP, ICON_TERMINAL } from '../common/Icons';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { TerminalStatusPill } from './TerminalModeNotices';
 import { useLineClose } from '@/utils/notice-dismiss';
@@ -398,7 +398,7 @@ export function SessionTerminal({ sessionId, label, host, onClose, embedded = fa
   const header = (
     <div className={`session-terminal-header${embedded ? '' : ' wn-dialog-head'}`} ref={headerRef} data-fit-header="">
       <div className="session-terminal-title" data-fit-title="">
-        <span className="session-terminal-icon">&#x2328;</span>
+        <span className="session-terminal-icon wn-text-icon">{ICON_TERMINAL}</span>
         <span className={`session-terminal-label${folderGone ? ' is-gone' : ''}`} title={fullTitle ?? undefined}>{title ?? 'Terminal'}</span>
         {remote && <span className="session-terminal-host">{remoteHostTag(remote, hostName)}</span>}
         <span className="session-terminal-pill-slot" ref={setPillSlot}>

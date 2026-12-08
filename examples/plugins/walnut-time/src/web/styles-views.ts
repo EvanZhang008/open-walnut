@@ -328,7 +328,7 @@ export const VIEWS_CSS = `
 }
 
 .wt-tc-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-.wt-tc-glyph { font-style: normal; font-size: var(--font-size-md, 13px); color: var(--fg-muted); flex: none; }
+.wt-tc-glyph { width: 1em; height: 1em; font-size: var(--font-size-md, 13px); color: var(--fg-muted); flex: none; }
 
 .wt-tc-title {
   min-width: 0;

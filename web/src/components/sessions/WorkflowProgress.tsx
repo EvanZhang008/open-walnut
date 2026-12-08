@@ -13,7 +13,7 @@ import { WorkflowGraph, fmtTokens, agentMeta } from './WorkflowGraph';
 import { phaseCounts } from './workflow-layout';
 import { WorkflowTranscriptModal, type TranscriptTarget } from './WorkflowTranscriptModal';
 import { useFullscreen } from '@/hooks/useFullscreen';
-import { ICON_EXPAND, ICON_COLLAPSE } from '../common/Icons';
+import { ICON_CHECK, ICON_EXPAND, ICON_COLLAPSE, ICON_PHASE_TODO } from '../common/Icons';
 import { useShedToFit } from './shed-to-fit';
 import { DisclosureButton } from '@/components/controls';
 import '@/styles/header-fit.css';
@@ -77,8 +77,8 @@ export const WorkflowProgress = memo(function WorkflowProgress({ sessionId }: { 
   );
   const state = running > 0 ? 'running' : failed > 0 ? 'failed' : done === total ? 'done' : 'pending';
   const stateIcon = (
-    <span className={`wf-card-state wf-card-state--${state}`} aria-hidden="true">
-      {state === 'running' ? <span className="task-group-streaming-dot" /> : state === 'failed' ? '!' : state === 'done' ? '✓' : '○'}
+    <span className={`wn-text-icon wf-card-state wf-card-state--${state}`} aria-hidden="true">
+      {state === 'running' ? <span className="task-group-streaming-dot" /> : state === 'failed' ? '!' : state === 'done' ? ICON_CHECK : ICON_PHASE_TODO}
     </span>
   );
   const meter = total > 0 && (

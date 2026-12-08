@@ -38,7 +38,7 @@ import '@/styles/light-subagent.css';
 import '@/styles/header-fit.css';
 import { agentModelLabel } from './SessionMessage';
 import { TranscriptBody } from './WorkflowTranscriptModal';
-import { ICON_CLOSE } from '../common/Icons';
+import { ICON_CHECK, ICON_CLOSE, ICON_CROSS, ICON_PHASE_TODO, ICON_STATE_DOT } from '../common/Icons';
 import { Tab, TabList } from '@/components/controls';
 import { AgentText } from '../common/AgentText';
 import type { SessionHistoryMessage } from '@/types/session';
@@ -449,7 +449,7 @@ export function BackgroundTasksPanel({
                 <StatusDot status={selected.status} />
                 <span className="bg-tasks-detail-title wn-title" data-fit-title="">{selected.title}</span>
                 <KindPill row={selected} />
-                {detailLive && <span className="wf-modal-live" title="Agent still running — this is its live output">{'●'}</span>}
+                {detailLive && <span className="wf-modal-live wn-text-icon" title="Agent still running — this is its live output">{ICON_STATE_DOT}</span>}
                 {/* The pill already names a command's kind; the meta keeps only the timing. */}
                 <span className="wf-modal-meta" data-fit-sub="">{rowMeta(selected, now).slice(selected.isAgent ? 0 : 1).join(' · ')}</span>
                 {selected.task && RUNNING.has(selected.status) && (
@@ -585,8 +585,8 @@ export function BackgroundTasksChip({ sessionId, agents }: { sessionId: string; 
       onClick={() => openBackgroundPanel(sessionId, agents[0]?.toolUseId ?? agents[0]?.agentId)}
       title={`${titles}\nOpen background tasks`}
     >
-      <span className="bg-tasks-chip-icon">
-        {state === 'running' ? <span className="task-group-streaming-dot" /> : state === 'failed' ? '✗' : state === 'done' ? '✓' : '○'}
+      <span className="bg-tasks-chip-icon wn-text-icon">
+        {state === 'running' ? <span className="task-group-streaming-dot" /> : state === 'failed' ? ICON_CROSS : state === 'done' ? ICON_CHECK : ICON_PHASE_TODO}
       </span>
       <span className="bg-tasks-chip-label">{n === 1 ? 'Agent' : `${n} agents`}</span>
       {types.map(t => <span key={t} className="task-group-agent-type" title="Subagent type">{t}</span>)}

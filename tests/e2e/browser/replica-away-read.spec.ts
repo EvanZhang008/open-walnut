@@ -639,7 +639,7 @@ test('a page loaded while the Mac sleeps shows Routines, Settings, its favorites
     await expect(header).toBeVisible({ timeout: 30_000 })
     const star = header.locator('.todo-group-fav-btn')
     await expect(star).toHaveAttribute('title', 'Unfavorite project')
-    await expect(star).toHaveText('\u2605')
+    await expect(star.locator('svg')).toHaveCount(1)
     await expect(star).toBeVisible()
     await shot(page, 'f1-away-loaded-favorite')
 

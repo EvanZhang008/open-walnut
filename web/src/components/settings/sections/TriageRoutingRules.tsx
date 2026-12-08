@@ -22,6 +22,7 @@ import {
   ROUTING_COPY, pickTasks, provenanceLine, routedLine, senderNeedle, shadowingRule, taskLine, type PickableTask,
 } from './triage-rules-model';
 import './triage-rules.css';
+import { ICON_ARROW_RIGHT } from '@/components/common/Icons';
 
 const NEW = 'new';
 const EDITOR_FIELDS = ['from', 'subject', 'note', 'task-query'] as const;
@@ -292,7 +293,7 @@ export function TriageRoutingRules({ off = false, onGroupIds }: { off?: boolean;
             <div className="trr-rule-line" title={`Rule ${rule.id}`}>
               <span className="trr-match">{rule.matchText}</span>
               <span className="trr-to">
-                <span className="trr-arrow" aria-hidden="true">→</span>
+                <span className="trr-arrow wn-text-icon" aria-hidden="true">{ICON_ARROW_RIGHT}</span>
                 <a className="task-link trr-task" data-task-id={rule.taskId} href={taskPath(rule.taskId)}>{taskLine(rule).text}</a>
               </span>
             </div>

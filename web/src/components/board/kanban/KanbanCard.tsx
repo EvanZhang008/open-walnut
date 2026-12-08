@@ -27,6 +27,7 @@ import { OneCardFrame } from '@/components/actions/AskCard';
 import { KanbanCardEditor } from './KanbanCardEditor';
 import { KanbanCardComposer } from './KanbanCardComposer';
 import { KanbanCardStart } from './KanbanCardStart';
+import { KebabIcon } from '@/components/tasks/KebabIcon';
 
 export interface KanbanCardCtx {
   api: KanbanWriteApi;
@@ -413,7 +414,7 @@ function KanbanCardInner({ vm, laneName, tabStop, handled, moved, flash, overlay
             )}
             <button type="button" ref={moreRef} className="btn btn-icon btn-sm kanban-icon-btn" data-testid="kanban-card-more" aria-label="More"
               aria-haspopup="menu" aria-expanded={!!menu} title="More"
-              onClick={(e) => { e.stopPropagation(); setMenu((m) => (m ? null : { kind: 'button', from: 'kebab' })); }}>⋮</button>
+              onClick={(e) => { e.stopPropagation(); setMenu((m) => (m ? null : { kind: 'button', from: 'kebab' })); }}><KebabIcon /></button>
           </span>
         )}
       </div>

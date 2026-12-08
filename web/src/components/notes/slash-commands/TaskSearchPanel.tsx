@@ -11,6 +11,7 @@ import { projectDisplayName } from '@/utils/project-display';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
+import { ICON_ARROW_LEFT, ICON_STAR_FILLED } from '@/components/common/Icons';
 
 const MAX_RESULTS = 15;
 
@@ -106,12 +107,10 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
     <div className="notes-slash-panel notes-task-search" onKeyDown={handleKeyDown}>
       <div className="notes-task-search-header">
         <button
-          className="notes-task-search-back"
+          className="notes-task-search-back wn-text-icon"
           onMouseDown={(e) => { e.preventDefault(); onBack(); }}
           title="Back to commands"
-        >
-          &larr;
-        </button>
+        >{ICON_ARROW_LEFT}</button>
         <MicInput fieldClassName="mic-field-grow mic-field-compact"
           data-no-draft="picker"
           ref={inputRef}
@@ -139,7 +138,7 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
                 onMouseDown={(e) => { e.preventDefault(); onSelect(task); }}
               >
                 <div className="notes-task-search-title wn-title">
-                  {task.id === focusedTaskId && <span className="notes-task-search-pin" title="Currently selected task">&#x2605;</span>}
+                  {task.id === focusedTaskId && <span className="notes-task-search-pin wn-text-icon" title="Currently selected task">{ICON_STAR_FILLED}</span>}
                   {orgDisplayTitle(task)}
                 </div>
                 <div className="notes-task-search-meta">

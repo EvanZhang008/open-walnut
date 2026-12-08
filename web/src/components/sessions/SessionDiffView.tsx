@@ -49,7 +49,7 @@ import {
   wordAtPoint, claimSearchOwner, onSearchOwnerLost, SYMBOL_RE,
 } from '@/utils/dom-text-search';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CROSS } from '@/components/common/Icons';
+import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CROSS, ICON_ARROW_DOWN } from '@/components/common/Icons';
 import { log } from '@/utils/log';
 import { pointerOwnedElsewhere } from '@/utils/find-scope';
 import { SessionCommitButton } from '@/components/sessions/SessionCommitDialog';
@@ -1404,7 +1404,7 @@ export const FileDiffPane = memo(function FileDiffPane({
             )}
             {onNextUnviewed && (
               <button type="button" className="btn btn-sm session-diff-next-unviewed" onClick={onNextUnviewed} title="Open the next file you have not viewed (N)" aria-label="Next unviewed file">
-                Next<span className="session-diff-next-unviewed-text"> unviewed file</span> <span aria-hidden>{'↓'}</span>
+                Next<span className="session-diff-next-unviewed-text"> unviewed file</span> <span className="wn-text-icon" aria-hidden>{ICON_ARROW_DOWN}</span>
               </button>
             )}
             {onToggleViewed && (
@@ -2977,7 +2977,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
           {/* Its room is kept while idle, so the controls after it never shift when it shows. */}
           {(() => {
             const on = refreshingBg || (loading && !!data && !switching);
-            return <span className={`session-diff-refreshing${on ? '' : ' is-idle'}`} aria-hidden={on ? undefined : true} title={on ? 'List served from cache — re-scanning in the background' : undefined}>↻</span>;
+            return <span className={`wn-text-icon session-diff-refreshing${on ? '' : ' is-idle'}`} aria-hidden={on ? undefined : true} title={on ? 'List served from cache — re-scanning in the background' : undefined}>{ICON_REFRESH}</span>;
           })()}
         </span>
         <div className="session-diff-base-wrap">

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useNoticeDismiss } from '@/utils/notice-dismiss';
+import { ICON_STOP_FULL } from '@/components/common/Icons';
 
 /**
  * "Turn interrupted": the CLI's `[Request interrupted by user]` shown as a muted line, not a "You"
@@ -18,7 +19,7 @@ export function TurnInterruptedRow({ id, time, icon }: { id?: string; time?: str
   if (gone || kept.hidden) return null;
   return (
     <div className="chat-interrupt-banner">
-      {icon && <span className="chat-interrupt-icon">{'\u23F9'}</span>}
+      {icon && <span className="chat-interrupt-icon wn-text-icon">{ICON_STOP_FULL}</span>}
       <span className="chat-interrupt-text">Turn interrupted</span>
       {time && <span className="chat-interrupt-time">{time}</span>}
       <NoticeClose onClose={() => { setGone(true); kept.dismiss(); }} label="Hide this line" testId="chat-interrupt-close" className="chat-interrupt-close" />

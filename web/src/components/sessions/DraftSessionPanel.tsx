@@ -1026,7 +1026,7 @@ export function DraftSessionPanel({
         >
           {/* Three widths, chosen by the controls row (CSS container query):
               the full words, "Todo", or the glyph alone in a ~270px column. */}
-          <span className="draft-later-glyph" aria-hidden="true">◌</span>
+          <span className="draft-later-glyph wn-text-icon" aria-hidden="true">{ICONS.ICON_NOT_STARTED}</span>
           <span className="draft-later-words">Save as task</span>
           <span className="draft-later-short" aria-hidden="true">Todo</span>
         </button>

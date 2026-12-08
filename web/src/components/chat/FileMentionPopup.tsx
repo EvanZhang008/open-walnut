@@ -14,7 +14,7 @@
  * Navigation (into dir / go up) is internal; selection returns an absolute
  * path via onSelect (the chat input inserts it as an "@" ref).
  */
-import { ICON_HISTORY, ICON_FOLDER, ICON_FILE, ICON_CLOSE } from '@/components/common/Icons';
+import { ICON_HISTORY, ICON_FOLDER, ICON_FILE, ICON_CLOSE, ICON_ARROW_RIGHT, ICON_ARROW_UP } from '@/components/common/Icons';
 import {
   useState,
   useEffect,
@@ -418,9 +418,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
             onMouseDown={(e) => { e.preventDefault(); goUp(); }}
             disabled={browseDir === '/'}
             title="Go to parent directory"
-          >
-            ↑
-          </button>
+          >{ICON_ARROW_UP}</button>
           {editingPath ? (
             <input
               className="fmp-breadcrumb-input"
@@ -522,7 +520,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                     >
                       <span className="fmp-icon wn-glyph">{entry.type === 'dir' ? ICON_FOLDER : ICON_FILE}</span>
                       <span className="fmp-name">{entry.name}</span>
-                      {entry.type === 'dir' && <span className="fmp-into">→</span>}
+                      {entry.type === 'dir' && <span className="fmp-into wn-text-icon">{ICON_ARROW_RIGHT}</span>}
                       {entry.type === 'file' && entry.size != null && (
                         <span className="fmp-size">{formatSize(entry.size)}</span>
                       )}

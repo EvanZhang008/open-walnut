@@ -42,7 +42,7 @@ import { useOrgSettings } from './useOrgSettings';
 import { cardOf, ceoLine, dropPlan, nowLine, theVp, vpCards, type DropPlan, type VpCard, type VpProject } from './org-chart-model';
 import type { ChannelRow } from './org-channels-model';
 import '@/styles/org-chart.css';
-import { ICON_CLOSE, ICON_PLUS } from '../common/Icons';
+import { ICON_CLOSE, ICON_PLUS, ICON_MORE } from '../common/Icons';
 import { EmptyState } from '@/components/common/EmptyState';
 import '@/styles/header-fit.css';
 
@@ -272,13 +272,13 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
   const nodeMore = (card: VpCard | null, label: string) => (
     <button
       type="button"
-      className="oc-more"
+      className="oc-more wn-text-icon"
       data-testid={card ? 'org-chart-vp-menu' : 'org-chart-ceo-menu'}
       aria-label={label}
       title={label}
       aria-haspopup="menu"
       onClick={(e) => { e.stopPropagation(); openNodeMenu(card, e.currentTarget); }}
-    >⋯</button>
+    >{ICON_MORE}</button>
   );
 
   const draggingUnder = dragged ? cardOf(cards, dragged.key) : undefined;

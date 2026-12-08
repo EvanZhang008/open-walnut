@@ -174,7 +174,7 @@ test('a project rename from the header kebab reaches the board header, the detai
 
   const header = listHeader(page, before)
   await expect(header).toBeVisible({ timeout: 30_000 })
-  await expect(header.locator('.todo-group-fav-btn')).toHaveText('★')
+  await expect(header.locator('.todo-group-fav-btn')).toHaveAttribute('title', 'Unfavorite project')
 
   // The detail pane is the surface that holds the OLD name in its own state: its
   // host captured `project` when the pane opened and never hears about a rename.
@@ -234,7 +234,7 @@ test('a project rename from the header kebab reaches the board header, the detai
   // 3. The favorite star stays filled. The server rewrites favorites.projects for
   //    us, but it has not answered yet — a name-keyed list that only re-reads REST
   //    shows a hollow star for the whole round trip.
-  await expect(listHeader(page, after).locator('.todo-group-fav-btn')).toHaveText('★')
+  await expect(listHeader(page, after).locator('.todo-group-fav-btn')).toHaveAttribute('title', 'Unfavorite project')
   expect(patchesAnswered, 'the star waited for the server').toBe(0)
 
   // 4. A project PICKER on a third surface: the option list must offer the new
@@ -254,7 +254,7 @@ test('a project rename from the header kebab reaches the board header, the detai
   await expect(listHeader(page, after)).toBeVisible()
   await expect(listHeader(page, before)).toHaveCount(0)
   await expect(detailPane(page).locator('.todo-detail-project')).toHaveText(after)
-  await expect(listHeader(page, after).locator('.todo-group-fav-btn')).toHaveText('★')
+  await expect(listHeader(page, after).locator('.todo-group-fav-btn')).toHaveAttribute('title', 'Unfavorite project')
   await page.screenshot({ path: '/tmp/project-store/rename-after-server-answered.png' })
 
   // Server truth, not just the optimistic view.

@@ -430,7 +430,7 @@ export function TasksPageTable({
         onClick={() => { if (!editing) setAddingIn(ghostKey); }}
       >
         <span className="tp-cell-title">
-          <span className="tp-gplus">＋</span>
+          <span className="tp-gplus wn-text-icon">{ICONS.ICON_PLUS}</span>
           {editing ? (
             <MicField inline fieldClassName="tp-ghost-field mic-field-compact" boxRef={inputRef} text={draft} setText={setDraft} handleRef={ghostMic} target={ghostDraft.key}>
               <input

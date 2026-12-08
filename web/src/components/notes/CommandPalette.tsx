@@ -33,6 +33,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { EmptyState } from '@/components/common/EmptyState';
 import { KeyHints } from '@/components/common/KeyHints';
+import { ICON_REFRESH } from '@/components/common/Icons';
 
 interface CommandPaletteProps {
   /**
@@ -347,7 +348,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
           />
-          {searching && <span className="notes-cmdk-spinner" aria-hidden>{'↻'}</span>}
+          {searching && <span className="notes-cmdk-spinner wn-text-icon" aria-hidden>{ICON_REFRESH}</span>}
         </div>
 
         {degraded && (

@@ -398,14 +398,14 @@ export const SortableTierCard = memo(function SortableTierCard({ task, tier, isF
       {/* Select-mode checkbox — leading affordance, same as the main list rows. */}
       {selectMode ? (
         <button
-          className={`todo-item-select-checkbox${isSelected ? ' checked' : ''}`}
+          className={`wn-text-icon todo-item-select-checkbox${isSelected ? ' checked' : ''}`}
           onClick={(e) => { e.stopPropagation(); onSelectToggle?.(task.id); }}
           role="checkbox"
           aria-checked={!!isSelected}
           aria-label={isSelected ? 'Deselect task' : 'Select task'}
           title={isSelected ? 'Deselect' : 'Select'}
         >
-          {isSelected ? '✓' : ''}
+          {isSelected ? ICONS.ICON_CHECK : null}
         </button>
       ) : null}
       {/* Unread dot — same affordance as the main list row, so the Focus and

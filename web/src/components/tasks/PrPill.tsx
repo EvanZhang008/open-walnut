@@ -15,6 +15,7 @@
  * stops pointerdown (rows are dnd-kit draggables), and closes on an outside pointerdown or Escape.
  */
 import { EmptyState } from '@/components/common/EmptyState';
+import { ICON_CHECK, ICON_CROSS, ICON_NOT_STARTED } from '@/components/common/Icons';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -111,8 +112,8 @@ function StaleGlyph() {
 
 function CheckMark({ status }: { status: PrCheck['status'] }) {
   return (
-    <span className="pr-card-check-mark" data-status={status} aria-hidden="true">
-      {status === 'failed' ? '✕' : status === 'pending' ? '◌' : '✓'}
+    <span className="pr-card-check-mark wn-text-icon" data-status={status} aria-hidden="true">
+      {status === 'failed' ? ICON_CROSS : status === 'pending' ? ICON_NOT_STARTED : ICON_CHECK}
     </span>
   );
 }

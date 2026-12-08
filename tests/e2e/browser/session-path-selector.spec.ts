@@ -333,7 +333,9 @@ test('status button shows existence verdict: green ✓ for real dir, amber "+ fo
   // Existing dir → valid (green ✓)
   await input(page).fill(`${fixtureRoot}/projects/walnut`)
   await expect(page.locator('.sps-status-btn.sps-status-valid')).toBeVisible()
-  await expect(page.locator('.sps-status-btn')).toHaveText('✓')
+  // The mark is the drawn tick (an icon, so the key has no words of its own).
+  await expect(page.locator('.sps-status-btn.sps-status-valid svg')).toHaveCount(1)
+  await expect(page.locator('.sps-status-btn')).toHaveText('')
   // Green and amber are light fills: their words are dark and read on them (white read 2.2:1, 2026-12-05).
   expect((await pixelContrast(page.locator('.sps-status-btn'))).ratio, 'the ✓ reads on its green').toBeGreaterThanOrEqual(4.5)
 

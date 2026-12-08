@@ -10,7 +10,7 @@
  * card and gives the buttons back. The command reads in full: over 6 lines it
  * shows the first 3, an ellipsis and the last 3, with `Show all (N lines)`.
  */
-import { ICON_WARNING } from '@/components/common/Icons';
+import { ICON_CHECK, ICON_DENIED, ICON_WARNING } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useRowDisclosure } from './row-disclosure';
@@ -159,7 +159,7 @@ function AskUserQuestionCard({ questions, onSubmit, onDismiss, onFold, status, b
     return (
       <div className={`permission-request-card${settledCardClass(status)}`}>
         <div className="permission-request-header">
-          <span className="permission-request-icon">{status === 'allowed' ? '\u2713' : '\u2717'}</span>
+          <span className="permission-request-icon wn-text-icon">{status === 'allowed' ? ICON_CHECK : ICON_DENIED}</span>
           <span className="permission-request-tool">AskUserQuestion</span>
         </div>
         {status === 'allowed' ? (
@@ -552,7 +552,7 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
     >
       <div className="permission-request-header">
         {/* The toast's and the panel's warning sign while it waits, so all three read as one ask. */}
-        <span className="permission-request-icon">{face === 'allowed' ? '\u2713' : face === 'denied' ? '\u2298' : ICON_WARNING}</span>
+        <span className="permission-request-icon wn-text-icon">{face === 'allowed' ? ICON_CHECK : face === 'denied' ? ICON_DENIED : ICON_WARNING}</span>
         <span className="permission-request-tool">{toolName}</span>
         {/* Once answered, "requires approval" is no longer true: the outcome below says what happened. */}
         {reason && pending && <span className="permission-request-reason">{reason}</span>}

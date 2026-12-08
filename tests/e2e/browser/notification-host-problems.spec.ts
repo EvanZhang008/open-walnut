@@ -563,7 +563,7 @@ test.describe('the System host list (server fixture)', () => {
     await expect(systemHostLine(page, 'devbox').locator('.nfc-daemon-status')).toHaveText('Connected')
     await expect(systemHostLine(page, 'buildbox').locator('.nfc-daemon-status')).not.toHaveClass(/\b(warn|error)\b/)
     await expect(hosts).toHaveClass(/\bwarn\b/)
-    await expect(hosts.locator('.notification-card-icon')).toHaveText('\u26a0\ufe0e')
+    await expect(hosts.locator('.notification-card-icon svg')).toHaveCount(1)
     const lines = await hosts.locator('.nfc-daemon-row').evaluateAll((els) => els.map((el) => {
       const name = el.querySelector<HTMLElement>('.nfc-daemon-label')!
       const status = el.querySelector<HTMLElement>('.nfc-daemon-status')!

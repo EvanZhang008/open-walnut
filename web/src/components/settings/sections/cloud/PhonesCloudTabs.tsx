@@ -24,6 +24,7 @@ import { badge, type BadgeTone } from '@/components/common/badge';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/styles/devices-ways.css';
 import '@/styles/notice-card.css';
+import { ICON_ARROW_RIGHT } from '@/components/common/Icons';
 
 /** A tab's tag word: the way in use is the accent, one that needs a look amber, a count neutral. */
 const wayTagTone = (dot: WayDot | undefined): BadgeTone => (dot === 'on' ? 'accent' : dot === 'warn' ? 'warning' : 'neutral');
@@ -171,7 +172,7 @@ function NowLineView({ now }: { now: NowLine }) {
         <div className="devices-now-hops" aria-label={now.hops.join(' to ')}>
           {now.hops.map((h, i) => (
             <span key={`${i}-${h}`} className="devices-now-hop-wrap">
-              {i > 0 && <span className="devices-now-arrow" aria-hidden="true">→</span>}
+              {i > 0 && <span className="devices-now-arrow wn-text-icon" aria-hidden="true">{ICON_ARROW_RIGHT}</span>}
               <span className="devices-now-hop">{h}</span>
             </span>
           ))}

@@ -1,3 +1,4 @@
+import { ICON_DOWNLOAD } from '@/components/common/Icons';
 import { lazy, Suspense, useEffect, useReducer, useState } from 'react';
 import { LoadingState } from '@/components/common/EmptyState';
 
@@ -95,7 +96,7 @@ export function AttachmentPreview({ notePath, findQuery }: { notePath: string; f
           />
         ) : failure ? (
           <div className="notes-image-missing notes-attachment-failed">
-            <span className="notes-image-missing-icon" aria-hidden>{failure === 'missing' ? '!' : '\u2193'}</span>
+            <span className="notes-image-missing-icon wn-text-icon" aria-hidden>{failure === 'missing' ? '!' : ICON_DOWNLOAD}</span>
             <span className="notes-image-missing-label">{failure === 'missing' ? 'Image not found' : "Can't preview here"}</span>
             <span className="notes-image-missing-name wn-title">{name}</span>
             {failure === 'undrawable' && (

@@ -1,4 +1,4 @@
-import { ICON_WARNING, ICON_CROSS } from '@/components/common/Icons';
+import { ICON_WARNING, ICON_CHECK, ICON_CROSS, ICON_STATE_DOT, ICON_REFRESH } from '@/components/common/Icons';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
@@ -887,7 +887,7 @@ export function ModelPicker({
         <div className="model-picker-live" data-testid="picker-live-strip">
           {acpLive.live ? (
             <>
-              <span className="model-picker-live-dot" aria-hidden>●</span>
+              <span className="model-picker-live-dot wn-text-icon" aria-hidden>{ICON_STATE_DOT}</span>
               <span>
                 {/* The model is the ticked row above. The effort is what the adapter reports running,
                     which can differ from the ticked (requested) one, so it stays here. */}
@@ -923,7 +923,7 @@ export function ModelPicker({
             <span className="model-picker-live-checking">Checking live session…</span>
           ) : applied ? (
             <>
-              <span className="model-picker-live-dot" aria-hidden>●</span>
+              <span className="model-picker-live-dot wn-text-icon" aria-hidden>{ICON_STATE_DOT}</span>
               <span>
                 {/* The model and effort are the ticked rows above (they follow what the CLI applied). */}
                 Live{appliedEffort ? null : <>{' · '}effort from settings <strong>{configuredEffort}</strong></>}
@@ -936,7 +936,7 @@ export function ModelPicker({
             </span>
           )}
           <button
-            className={`model-picker-refresh model-picker-refresh-${refreshState}`}
+            className={`model-picker-refresh wn-text-icon model-picker-refresh-${refreshState}`}
             onClick={refreshCatalog}
             disabled={refreshing}
             type="button"
@@ -954,7 +954,7 @@ export function ModelPicker({
             data-refresh-state={refreshState}
             data-testid="picker-refresh"
           >
-            {refreshState === 'success' ? '✓' : refreshState === 'failed' ? '!' : '⟳'}
+            {refreshState === 'success' ? ICON_CHECK : refreshState === 'failed' ? '!' : ICON_REFRESH}
           </button>
         </div>
       );

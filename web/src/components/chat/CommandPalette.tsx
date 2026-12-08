@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { SlashCommand } from '../../commands/types';
 import { useMoreBelow } from '@/hooks/useMoreBelow';
 import '@/styles/pick-and-nav.css';
+import { ICON_REFRESH } from '@/components/common/Icons';
 
 /** Minimal shape required for palette rendering. Both SlashCommand and SlashCommandItem satisfy this. */
 export interface PaletteItem {
@@ -94,7 +95,7 @@ export function CommandPalette<T extends PaletteItem = SlashCommand>({ commands,
               disabled={refreshing}
               title="Re-scan skills & commands (e.g. after creating one on the remote host)"
             >
-              <span className={`command-palette-refresh-icon${refreshing ? ' spinning' : ''}`}>{'↻'}</span>
+              <span className={`wn-text-icon command-palette-refresh-icon${refreshing ? ' spinning' : ''}`}>{ICON_REFRESH}</span>
               {refreshing ? 'Refreshing…' : 'Refresh list'}
             </button>
           )}

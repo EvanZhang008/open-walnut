@@ -38,7 +38,7 @@ function size(): void {
 /** The bar becomes one short line (what was done), then closes itself. */
 function done(text: string, ms: number, ...extra: HTMLElement[]): void {
   root.replaceChildren(h('div', { class: 'bar-done', role: 'status' },
-    h('span', { class: 'logo' }, '✓'), h('span', { class: 'bar-done-text' }, text), ...extra))
+    h('span', { class: 'logo' }, icon('check')), h('span', { class: 'bar-done-text' }, text), ...extra))
   size()
   setTimeout(() => void ask({ type: 'savebar-action', action: 'close' }), ms)
 }

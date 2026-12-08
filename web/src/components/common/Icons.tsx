@@ -61,7 +61,7 @@ export const ICON_CLOSE = <svg width="14" height="14" viewBox="0 0 16 16" fill="
 /** The cross of a close or remove key that has no box of the family's: it stands where a typed × stood, so it
  *  takes the key's own text size and colour (0.6em wide, the character's advance; on the baseline its centre is
  *  where the character's ink was) and no host's box changes. A typed cross had three shapes by character and
- *  font (×, ✕, &times;); this is the one. A family key draws ICON_CLOSE. Guard: tests/web/typed-cross-guard.test.ts. */
+ *  font (×, ✕, &times;); this is the one. A family key draws ICON_CLOSE. Guard: tests/web/typed-symbol-guard.test.ts. */
 export const ICON_CROSS = <svg className="wn-cross" width="0.6em" height="0.6em" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M2.25 2.25l7.5 7.5M9.75 2.25l-7.5 7.5" /></svg>;
 /** The send key's arrow, in every input box (styles/input-box.css `wn-input-send`). */
 export const ICON_SEND = <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>;
@@ -285,7 +285,7 @@ export const ICON_ARROW_RIGHT = rowIcon(<path d="M3 8h9.5M8.5 4l4 4-4 4" />);
 export const ICON_ARROW_DOWN = rowIcon(<path d="M8 3v9.5M4 8.5l4 4 4-4" />);
 /** Leave (back up to where it came from). */
 export const ICON_LEAVE = rowIcon(<><path d="M6 4.5L2.5 8 6 11.5" /><path d="M2.5 8h7a4 4 0 0 1 4 4v1" /></>);
-export const ICON_MINUS = rowIcon(<path d="M3 8h10" />);
+export const ICON_MINUS = rowIcon(<path d="M3 8h10" strokeWidth="1.8" />);
 export const ICON_PENCIL = rowIcon(<><path d="M10.5 2.5l3 3-8 8h-3v-3l8-8z" /><path d="M9 4l3 3" /></>);
 /** Walnut's own pick: a spark. */
 export const ICON_SPARKLE = rowIcon(<path d="M8 2l1.4 3.9L13.5 7.3 9.4 8.7 8 12.8 6.6 8.7 2.5 7.3l4.1-1.4L8 2z" />);
@@ -314,3 +314,29 @@ export const DRAW_IMAGE = <><rect x="2" y="3" width="12" height="10" rx="1.5" />
 export const ICON_IMAGE = rowIcon(DRAW_IMAGE);
 /** A checklist item: a ticked box. */
 export const ICON_CHECKBOX = rowIcon(<><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M5.2 8.2l2 2 3.6-4" /></>);
+
+// ── Icons that took the place of a typed symbol (tests/web/typed-symbol-guard.test.ts) ──
+// A symbol typed as an element's only words (a star, a tick, an arrow, three dots) is drawn by whatever
+// font holds it on that machine, so it changed size and height from one machine to the next. Its host
+// takes `wn-text-icon` (globals.css): the icon is as tall as the host's words, so the host keeps the box
+// the character gave it. A family icon key (`btn btn-icon`) sizes its own icon.
+/** A branch off a line: tasks grouped from one, a workspace on its own branch. */
+export const ICON_FORK = rowIcon(<><circle cx="4.5" cy="3.6" r="1.6" /><circle cx="4.5" cy="12.4" r="1.6" /><circle cx="11.5" cy="5.6" r="1.6" /><path d="M4.5 5.2v5.6M11.5 7.2c0 2.6-7 1.4-7 3.6" /></>);
+/** Paused: two bars. */
+export const ICON_PAUSE = rowIcon(<path d="M5.5 3.5v9M10.5 3.5v9" strokeWidth="2.2" />);
+/** A drag handle: six dots. */
+export const ICON_GRIP = rowIcon(<g fill="currentColor" stroke="none"><circle cx="5.5" cy="3.5" r="1.2" /><circle cx="10.5" cy="3.5" r="1.2" /><circle cx="5.5" cy="8" r="1.2" /><circle cx="10.5" cy="8" r="1.2" /><circle cx="5.5" cy="12.5" r="1.2" /><circle cx="10.5" cy="12.5" r="1.2" /></g>);
+/** A plain list: every row. */
+export const ICON_LIST = rowIcon(<path d="M2.5 4h11M2.5 8h11M2.5 12h11" />);
+/** Bring back: an arrow turning back on itself. */
+export const ICON_UNDO = rowIcon(<><path d="M2 8a6 6 0 1 0 1.8-4.3" /><polyline points="2 2 2 4.5 4.5 4.5" /></>);
+/** A state that is on (running, live, unsaved): a full dot, the size the typed one had (0.79em). */
+export const ICON_STATE_DOT = rowIcon(<circle cx="8" cy="8" r="6.3" fill="currentColor" stroke="none" />);
+/** The Return key's arrow: this is what Enter does. */
+export const ICON_RETURN = rowIcon(<path d="M12.5 3.5v4.5a2 2 0 0 1-2 2H3.5M6.5 7l-3 3 3 3" />);
+/** Stopped, as a mark in a line of words: the square at the size the typed one had (0.75em). A key draws ICON_STOP. */
+export const ICON_STOP_FULL = rowIcon(<rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor" stroke="none" />);
+/** A gear for a host under 12 px (a badge, a tool's mark): a thick ring and eight teeth, which still read at 9 px. */
+export const ICON_GEAR_BOLD = rowIcon(<><circle cx="8" cy="8" r="3.9" strokeWidth="2.4" /><path d="M13 8h2.2M.8 8H3M8 .8V3M8 13v2.2M11.54 11.54l1.55 1.55M4.46 4.46L2.91 2.91M11.54 4.46l1.55-1.55M4.46 11.54l-1.55 1.55" strokeWidth="2.6" strokeLinecap="butt" /></>);
+/** Refused: a circle with a bar across it. */
+export const ICON_DENIED = rowIcon(<><circle cx="8" cy="8" r="5.5" /><path d="M4.1 11.9l7.8-7.8" /></>);

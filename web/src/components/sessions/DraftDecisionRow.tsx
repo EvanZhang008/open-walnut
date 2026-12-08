@@ -19,7 +19,7 @@
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { ICON_PIN, tierIcon } from '@/components/common/Icons';
+import { ICON_PIN, tierIcon, ICON_STATE_DOT } from '@/components/common/Icons';
 import type { DraftDecisionChip } from './draft-decisions';
 import type { DraftMenuCloseReason } from './DraftTaskMenu';
 import { MenuCaret } from '@/components/controls';
@@ -207,7 +207,7 @@ function ChipGlyph({ chip }: { chip: DraftDecisionChip }) {
       </>
     );
   }
-  return <span className="draft-decision-glyph" style={{ color: 'var(--accent)' }} aria-hidden="true">●</span>;
+  return <span className="draft-decision-glyph wn-text-icon" style={{ color: 'var(--accent)' }} aria-hidden="true">{ICON_STATE_DOT}</span>;
 }
 
 /**

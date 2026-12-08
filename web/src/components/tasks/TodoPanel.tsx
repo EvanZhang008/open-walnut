@@ -1576,14 +1576,14 @@ function ProjectHeaderRow({
             </div>
             {onToggleFavorite && project && (
               <button
-                className="todo-group-fav-btn"
+                className="todo-group-fav-btn wn-text-icon"
                 // See the chevron above: a 5px slip on the star would arm the row's
                 // drag and the click that was meant to favorite gets eaten.
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => { e.stopPropagation(); onToggleFavorite(project); }}
                 title={isFavorite ? 'Unfavorite project' : 'Favorite project'}
               >
-                {isFavorite ? '★' : '☆'}
+                {isFavorite ? ICONS.ICON_STAR_FILLED : ICONS.ICON_STAR_EMPTY}
               </button>
             )}
             {/* ONE control, not a "+" and a "⋮": both drew from the same verb list,
@@ -8465,7 +8465,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
                   onClick={() => handleUnhideGroup(g.groupId)}
                   title={`Unhide "${g.label}" (${g.count} task${g.count === 1 ? '' : 's'}) back into Focus`}
                 >
-                  <span className="todo-pinned-hidden-chip-icon" aria-hidden="true">⊙</span>
+                  <span className="todo-pinned-hidden-chip-icon wn-text-icon" aria-hidden="true">{ICONS.ICON_EYE_OFF}</span>
                   <span className="todo-pinned-hidden-chip-label">{g.label}</span>
                   <span className="badge badge-count todo-pinned-hidden-chip-count">{g.count}</span>
                 </button>
@@ -8564,7 +8564,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
               data-testid="unpin-drop-zone"
               style={{ left: unpinZone.left, top: unpinZone.top, width: unpinZone.width, height: unpinZone.height }}
             >
-              <span className="todo-unpin-zone-icon" aria-hidden="true">↧</span>
+              <span className="todo-unpin-zone-icon wn-text-icon" aria-hidden="true">{ICONS.ICON_ARROW_DOWN}</span>
               <span>{unpinHot ? 'Release to unpin' : 'Drop here to unpin'}</span>
             </div>,
             document.body,

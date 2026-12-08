@@ -43,7 +43,7 @@ import { FileTreeEditRow } from './FileTreeEditRow';
 import { useFileTreeMutations, judgeRestoredSelection } from './useFileTreeMutations';
 import { parentPath, revealAncestors } from './reveal-ancestors';
 import {
-  ICON_REFRESH, ICON_CLOSE, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_ARROW_UP, ICON_EYE, ICON_CHEVRON_RIGHT, ICON_CHEVRON_LEFT, ICON_FOLDER, ICON_FILE,
+  ICON_REFRESH, ICON_CLOSE, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_ARROW_UP, ICON_EYE, ICON_CHEVRON_RIGHT, ICON_CHEVRON_LEFT, ICON_FOLDER, ICON_FILE, ICON_STATE_DOT
 } from '@/components/common/Icons';
 import { DisclosureChevron } from '@/components/controls';
 import type { ContextMenuItem } from '@/components/common/ContextMenu';
@@ -1875,7 +1875,7 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
                             file can hold work while its editor is closed — the dot is the
                             only way to find it again. */}
                         {node.type === 'file' && draftPaths.has(node.path) && (
-                          <span className="sfe-draft-dot" title="Unsaved changes">●</span>
+                          <span className="sfe-draft-dot wn-text-icon" title="Unsaved changes">{ICON_STATE_DOT}</span>
                         )}
                         {/* size is local-only — daemon fs.ls returns just {name,type} for remote */}
                         {node.type === 'file' && node.size != null && (

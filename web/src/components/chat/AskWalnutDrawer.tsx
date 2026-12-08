@@ -31,7 +31,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode, type 
 import type { Task } from '@open-walnut/core';
 import { holdOrder, matchesAskQuery, nextHeldOrder, type HeldOrder, askProjectDisplay, } from '@open-walnut/ask-list';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
-import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_CLOSE } from '@/components/common/Icons';
+import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_CLOSE, ICON_LOCATE, ICON_ORG_CHART } from '@/components/common/Icons';
 import { MenuCaret } from '@/components/controls';
 import { GENERAL_AGENT_ID, type AskAgent } from './ask-walnut-slot-model';
 import { DrawerItem, heldRowView, TaskDot } from './AskWalnutDrawerItem';
@@ -435,7 +435,7 @@ export function AskWalnutDrawer({
                 onClick={act(onOpenOrg)}
                 title="The CEO and your VPs: what each is doing and what needs you"
               >
-                <span aria-hidden="true">{'⌗'}</span> Org
+                <span className="wn-text-icon" aria-hidden="true">{ICON_ORG_CHART}</span> Org
               </button>
             )}
             {onToggleInspector && (
@@ -447,7 +447,7 @@ export function AskWalnutDrawer({
                 onClick={act(onToggleInspector)}
                 title={inspectorOpen ? 'Hide the launch context' : "Show the selected session's launch context"}
               >
-                <span aria-hidden="true">{'◎'}</span> Context
+                <span className="wn-text-icon" aria-hidden="true">{ICON_LOCATE}</span> Context
               </button>
             )}
             {onFixWalnut && (

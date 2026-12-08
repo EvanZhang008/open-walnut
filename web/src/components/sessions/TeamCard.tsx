@@ -14,6 +14,7 @@ import { wsClient } from '@/api/ws';
 import { BoxMic, type BoxMicHandle } from '@/components/common/BoxMic';
 import { Tabs } from '@/components/controls';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
+import { ICON_CHECK, ICON_CROSS, ICON_STATE_DOT, ICON_GEAR_BOLD, ICON_PHASE_WAITING } from '@/components/common/Icons';
 
 interface TeamCardProps {
   sessionId: string;
@@ -36,10 +37,10 @@ function shortModel(model: string): string {
 
 /** Tab status indicator */
 function StatusDot({ status }: { status?: 'calling' | 'done' | 'error' }) {
-  if (!status) return <span className="team-tab-dot team-tab-dot-pending" title="Pending">{'\u23F3\uFE0E'}</span>;
-  if (status === 'calling') return <span className="team-tab-dot team-tab-dot-running" title="Running">{'\u25CF'}</span>;
-  if (status === 'done') return <span className="team-tab-dot team-tab-dot-done" title="Done">{'\u2713'}</span>;
-  return <span className="team-tab-dot team-tab-dot-error" title="Error">{'\u2717'}</span>;
+  if (!status) return <span className="team-tab-dot team-tab-dot-pending wn-text-icon" title="Pending">{ICON_PHASE_WAITING}</span>;
+  if (status === 'calling') return <span className="team-tab-dot team-tab-dot-running wn-text-icon" title="Running">{ICON_STATE_DOT}</span>;
+  if (status === 'done') return <span className="team-tab-dot team-tab-dot-done wn-text-icon" title="Done">{ICON_CHECK}</span>;
+  return <span className="team-tab-dot team-tab-dot-error wn-text-icon" title="Error">{ICON_CROSS}</span>;
 }
 
 /** Render a single JSONL event for the agent conversation */
@@ -58,7 +59,7 @@ const AgentEventView = memo(function AgentEventView({ event }: { event: TeamAgen
   if (event.type === 'tool_use') {
     return (
       <div className="team-agent-tool">
-        <span className="team-agent-tool-icon">{'\u2699'}</span>
+        <span className="team-agent-tool-icon wn-text-icon">{ICON_GEAR_BOLD}</span>
         <span className="team-agent-tool-name">{event.toolName}</span>
         {event.input && Object.keys(event.input).length > 0 && (
           <span className="team-agent-tool-input">

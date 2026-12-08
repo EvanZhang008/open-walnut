@@ -38,7 +38,7 @@ import { autoGivesWay, defaultIsolationOn, suggestedText } from './draft-workspa
 import { WORKSPACE_HINT } from './draft-workspace-model';
 import { Chip, ChipGroup, ToggleSwitch } from '@/components/controls';
 import '@/styles/workspaces.css';
-import { ICON_CROSS } from '@/components/common/Icons';
+import { ICON_CROSS, ICON_FORK } from '@/components/common/Icons';
 
 export function DraftWorkspaceRow({ draftId, cwd, host, boundTaskId, project }: {
   draftId: string; cwd?: string; host?: string | null;
@@ -349,7 +349,7 @@ export function DraftWorkspaceAutoChip({ draftId }: { draftId: string }) {
   return (
     <span className="draft-workspace-auto" data-testid="draft-workspace-auto"
       title={`Isolated workspace by default: the task gets its own working copy (${picked.displayName}${picked.root ? ` of ${picked.root}` : ''}), so it never edits the folder other tasks use. × works in the folder itself.`}>
-      <span aria-hidden>⑂</span> {picked.displayName}
+      <span className="wn-text-icon" aria-hidden>{ICON_FORK}</span> {picked.displayName}
       <button
         type="button"
         className="draft-workspace-off"

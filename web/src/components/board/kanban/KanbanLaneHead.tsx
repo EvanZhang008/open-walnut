@@ -19,6 +19,7 @@ import { KANBAN_PANE_SELECTOR, emitKanbanToast } from './kanban-toasts';
 import { laneCountText } from './kanban-filter-model';
 import { stateCountLabel } from '@open-walnut/user-status';
 import { MicInput } from '@/components/common/BoxMic';
+import { KebabIcon } from '@/components/tasks/KebabIcon';
 
 /** Why `name` cannot name lane `laneId` ('' = it can). */
 export function laneNameError(lanes: readonly BoardLane[], laneId: string | null, name: string): string {
@@ -178,7 +179,7 @@ export function KanbanLaneHead({ lane: vm, lanes, index, mode, folded, onToggleF
         title={readOnly ? READ_ONLY_TITLE : 'Lane actions'}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => setMenuOpen((v) => !v)}
-      >⋮</button>
+      ><KebabIcon /></button>
       <KanbanLaneMenu
         open={menuOpen}
         anchorRef={kebabRef}

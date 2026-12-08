@@ -98,7 +98,7 @@ function ChapterCard({ chapter, open, minuteOf, nowMin, labelFor, axis, onToggle
         <span className="wt-tc-when">{from} – {to} · {formatDuration(chapter.spanMs)}</span>
         <span className="wt-tc-what">
           {chapter.fragmented || !dominant
-            ? <i className="wt-tc-glyph" aria-hidden>⇄</i>
+            ? <svg className="wt-tc-glyph" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 5.5H13M10.5 3L13 5.5 10.5 8M13.5 10.5H3M5.5 8L3 10.5 5.5 13" /></svg>
             : <i className="wt-tc-dot" style={{ background: taskColor(dominant.taskId) }} />}
           <span className="wt-tc-title" title={title}>{title}</span>
           {chapter.focused && <em className="wt-tc-tag">focused</em>}

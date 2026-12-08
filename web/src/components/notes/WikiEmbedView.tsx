@@ -14,7 +14,7 @@
  * visible, not a broken-image glyph).
  */
 
-import { ICON_PAPERCLIP } from '@/components/common/Icons';
+import { ICON_DOWNLOAD, ICON_PAPERCLIP } from '@/components/common/Icons';
 import { useEffect, useReducer, useState } from 'react';
 import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
 import { attachmentUrl } from '@/api/notes-v2';
@@ -119,7 +119,7 @@ export function WikiEmbedView({ node, editor }: ReactNodeViewProps) {
       ) : failed ? (
         // The same card a markdown image shows (resolved-image.ts).
         <span className="notes-image-missing" title={`![[${target}]]`}>
-          <span className="notes-image-missing-icon" aria-hidden>{failed.kind === 'missing' ? '!' : '\u2193'}</span>
+          <span className="notes-image-missing-icon wn-text-icon" aria-hidden>{failed.kind === 'missing' ? '!' : ICON_DOWNLOAD}</span>
           <span className="notes-image-missing-label">{failed.kind === 'missing' ? 'Image not found' : "Can't preview here"}</span>
           <span className="notes-image-missing-name wn-title">{fileNameOf(target)}</span>
           {retrying && (

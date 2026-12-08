@@ -33,6 +33,7 @@ import type { SessionPassageComment } from '@/types/session';
 import type { SessionCommentsApi } from '@/contexts/SessionCommentsContext';
 import { anchorRectOf, caretAtPoint, pointInRangeRects } from './QuotePinPopover';
 import '@/styles/passage-comments.css';
+import { ICON_QUOTE } from '@/components/common/Icons';
 
 const PENDING_LAYER = panelLayer(HL_COMMENT);
 const SENT_LAYER = panelLayer(HL_COMMENT_SENT);
@@ -377,9 +378,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
             <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path d="M2 2h12a1 1 0 011 1v8a1 1 0 01-1 1H6l-3.5 3V12H2a1 1 0 01-1-1V3a1 1 0 011-1z" />
             </svg>
-          ) : (
-            <span aria-hidden="true">❝</span>
-          )}
+          ) : ICON_QUOTE}
         </button>
       ))}
       {open && openItem && (

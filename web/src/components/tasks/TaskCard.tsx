@@ -12,7 +12,7 @@ import { TaskSessionPill } from './SessionPill';
 import { useIntegrations, getIntegrationMeta } from '@/hooks/useIntegrations';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useShowPriority } from '@/hooks/useShowPriority';
-import { ICON_TRASH } from '../common/Icons';
+import { ICON_TRASH, ICON_FORK, ICON_PHASE_TODO, ICON_PHASE_WAITING, ICON_STATE_DOT } from '../common/Icons';
 import { openTaskHere } from '@/utils/open-session';
 import { projectDisplayName } from '@/utils/project-display';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -95,11 +95,11 @@ export function SyncIndicator({ task }: { task: TaskListProjection }) {
   const synced = isSynced(task);
   return (
     <span
-      className={`sync-indicator ${synced ? 'sync-synced' : 'sync-unsynced'}`}
+      className={`wn-text-icon sync-indicator ${synced ? 'sync-synced' : 'sync-unsynced'}`}
       style={synced && badgeColor ? { background: badgeColor } : undefined}
       title={synced ? `Synced to ${integrationName}` : `Not synced to ${integrationName} — will retry`}
     >
-      {synced ? badge : '\u23F3\uFE0E'}
+      {synced ? badge : ICON_PHASE_WAITING}
     </span>
   );
 }
@@ -139,7 +139,7 @@ export function TaskCard({ task, onComplete, onDelete, childStats, groupInfo, is
         className="task-group-chip"
         title="Forked / grouped tasks — independent tasks shown together"
       >
-        <span className="task-group-chip-icon" aria-hidden="true">⑂</span>
+        <span className="task-group-chip-icon wn-text-icon" aria-hidden="true">{ICON_FORK}</span>
         <span
           className="task-group-chip-label"
           onClick={(e) => { e.stopPropagation(); onRenameGroup?.(groupInfo.groupId, groupInfo.label); }}
@@ -159,14 +159,14 @@ export function TaskCard({ task, onComplete, onDelete, childStats, groupInfo, is
       onKeyDown={(e) => { if (e.key === 'Enter') openTaskHere(task.id, navigate); }}
     >
       <button
-        className="task-checkbox"
+        className="task-checkbox wn-text-icon"
         onClick={(e) => {
           e.stopPropagation();
           onComplete(task.id);
         }}
         aria-label={task.phase === 'COMPLETE' ? 'Reopen' : 'Complete'}
       >
-        {task.phase === 'COMPLETE' ? '\u25CF' : '\u25CB'}
+        {task.phase === 'COMPLETE' ? ICON_STATE_DOT : ICON_PHASE_TODO}
       </button>
 
       {groupInfo && onUngroup && (
@@ -175,9 +175,7 @@ export function TaskCard({ task, onComplete, onDelete, childStats, groupInfo, is
           onClick={(e) => { e.stopPropagation(); onUngroup(task.id); }}
           aria-label="Remove from group"
           title="Remove from group"
-        >
-          ⑂
-        </button>
+        >{ICON_FORK}</button>
       )}
 
       {onDelete && (

@@ -6,6 +6,7 @@ import { buildStages, stripMinWidth } from './workflow-stages';
 import { StageColumn, StageStrip } from './WorkflowStageGraph';
 import { fmtTokens } from './background-ledger';
 import { DisclosureChevron } from '@/components/controls';
+import { ICON_CHECK, ICON_CROSS, ICON_STATE_DOT, ICON_PAUSE, ICON_PHASE_TODO, ICON_STOP_FULL } from '@/components/common/Icons';
 
 export { fmtTokens };
 
@@ -31,12 +32,12 @@ export function agentMeta(agent: WorkflowAgent): string {
 }
 
 export function StatusDot({ status }: { status: string }) {
-  if (status === 'running') return <span className="wf-task-dot wf-task-dot-running" title="Running">{'●'}</span>;
-  if (status === 'completed') return <span className="wf-task-dot wf-task-dot-done" title="Completed">{'✓'}</span>;
-  if (status === 'failed') return <span className="wf-task-dot wf-task-dot-error" title="Failed">{'✗'}</span>;
-  if (status === 'stopped' || status === 'killed') return <span className="wf-task-dot wf-task-dot-stopped" title="Stopped">{'■'}</span>;
-  if (status === 'paused') return <span className="wf-task-dot wf-task-dot-paused" title="Paused">{'⏸\uFE0E'}</span>;
-  return <span className="wf-task-dot wf-task-dot-pending" title="Pending">{'○'}</span>;
+  if (status === 'running') return <span className="wf-task-dot wf-task-dot-running wn-text-icon" title="Running">{ICON_STATE_DOT}</span>;
+  if (status === 'completed') return <span className="wf-task-dot wf-task-dot-done wn-text-icon" title="Completed">{ICON_CHECK}</span>;
+  if (status === 'failed') return <span className="wf-task-dot wf-task-dot-error wn-text-icon" title="Failed">{ICON_CROSS}</span>;
+  if (status === 'stopped' || status === 'killed') return <span className="wf-task-dot wf-task-dot-stopped wn-text-icon" title="Stopped">{ICON_STOP_FULL}</span>;
+  if (status === 'paused') return <span className="wf-task-dot wf-task-dot-paused wn-text-icon" title="Paused">{ICON_PAUSE}</span>;
+  return <span className="wf-task-dot wf-task-dot-pending wn-text-icon" title="Pending">{ICON_PHASE_TODO}</span>;
 }
 
 const statusLabel = (status: string) => {

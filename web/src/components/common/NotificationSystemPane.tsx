@@ -24,6 +24,7 @@ import { NotificationHostRow } from './NotificationHostRow';
 import { HostFixButton } from './HostFixButton';
 import { NotificationUpdateCard } from './NotificationUpdateCard';
 import { LoadingState } from './EmptyState';
+import { ICON_CHECK, ICON_CROSS, ICON_PHASE_TODO, ICON_WARNING } from './Icons';
 import { useUpdateStatus } from '@/hooks/useUpdateStatus';
 import '@/styles/attention-banner.css';
 import '@/styles/attention-banner-dense.css';
@@ -138,8 +139,8 @@ export const NotificationSystemPane = memo(function NotificationSystemPane(
         return (
         <div className={`notification-card ${tone}`} data-testid="nfc-remote-hosts">
           <div className="notification-card-row">
-            <span className={`notification-card-icon ${tone}`}>
-              {tone === 'warn' ? '⚠\uFE0E' : tone === 'ok' ? '✓' : '○'}
+            <span className={`wn-text-icon notification-card-icon ${tone}`}>
+              {tone === 'warn' ? ICON_WARNING : tone === 'ok' ? ICON_CHECK : ICON_PHASE_TODO}
             </span>
             <span className="notification-card-label">Remote hosts</span>
           </div>
@@ -156,8 +157,8 @@ export const NotificationSystemPane = memo(function NotificationSystemPane(
       {/* Git backup status; none where no backup runs by design (the Demo's throwaway home, a test server). */}
       {!gitSync.off && <div className={`notification-card ${gitOk ? 'ok' : 'warn'}`}>
         <div className="notification-card-row">
-          <span className={`notification-card-icon ${gitOk ? 'ok' : 'warn'}`}>
-            {gitOk ? '✓' : '⚠\uFE0E'}
+          <span className={`wn-text-icon notification-card-icon ${gitOk ? 'ok' : 'warn'}`}>
+            {gitOk ? ICON_CHECK : ICON_WARNING}
           </span>
           <span className="notification-card-label">Data Backup</span>
         </div>
@@ -214,12 +215,12 @@ export const NotificationSystemPane = memo(function NotificationSystemPane(
       {indexStatus && (
         <div className={`notification-card ${indexStatus.status === 'error' ? 'warn' : 'ok'}`}>
           <div className="notification-card-row">
-            <span className={`notification-card-icon ${
+            <span className={`wn-text-icon notification-card-icon ${
               indexStatus.status === 'error' ? 'error'
                 : indexStatus.status === 'indexing' ? 'pulsing'
                 : 'ok'
             }`}>
-              {indexStatus.status === 'error' ? '✗' : '✓'}
+              {indexStatus.status === 'error' ? ICON_CROSS : ICON_CHECK}
             </span>
             <span className="notification-card-label">Embedding Search</span>
           </div>

@@ -387,7 +387,7 @@ test('acceptance 1, 6, 7: the mailto rung sends one mail as a console click, and
   await openMessage(page, WRITER, MAILTO)
   await expect(statusLine(page)).toHaveAttribute('data-state', 'done', { timeout: 60_000 })
   // Done is a fact the line says, with a tick; there is nothing left to press in the reader.
-  await expect(statusLine(page)).toContainText('✓')
+  await expect(statusLine(page).locator('.mail-reader-unsub-check svg')).toHaveCount(1)
   await expect(unsubButton(page)).toHaveCount(0)
 
   // The row that was clicked names the RUNG and the day, because that is the fact about this mail.
@@ -414,7 +414,8 @@ test('acceptance 1, 6, 7: the mailto rung sends one mail as a console click, and
   // The reader agrees with the menu, which is the one thing these two surfaces must never do
   // differently: it repeats the menu's own sentence rather than composing a second one.
   await expect(statusLine(page)).toHaveAttribute('data-state', 'done')
-  expect((await statusLine(page).innerText()).trim()).toBe(`✓${sibling.title}`)
+  await expect(statusLine(page).locator('.mail-reader-unsub-check svg')).toHaveCount(1)
+  expect((await statusLine(page).innerText()).trim()).toBe(sibling.title)
   await expect(unsubButton(page)).toHaveCount(0)
   console.log(`shot: ${await shoot(page.getByTestId('mail-reader'), SHOT_DIR, 'reader-done-list')}`)
 

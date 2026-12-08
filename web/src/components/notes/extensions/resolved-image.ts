@@ -52,6 +52,21 @@ import {
   settleLoad,
 } from '../image-load';
 
+/** ICON_DOWNLOAD (components/common/Icons.tsx) for the card this view builds with the DOM: the file can be
+ *  fetched, not shown. Never the typed arrow (tests/web/typed-symbol-guard.test.ts). */
+function downloadMark(): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  const look = { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  for (const [name, value] of Object.entries(look)) svg.setAttribute(name, value);
+  for (const d of ['M8 2v8.5M4.5 7L8 10.5 11.5 7', 'M2.5 13.5h11']) {
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 /** Where a proxied src points. Mirrors `proxyImageSrcs()` in utils/markdown.ts. */
 const PROXY_ROUTE = '/api/local-image';
 /** Where a vault note's relative image points (attachmentUrl in api/notes-v2.ts). */
@@ -487,9 +502,10 @@ export const ResolvedImage = Image.extend<ResolvedImageOptions, ResolvedImageSto
         card.dataset.says = says;
         card.textContent = '';
         const icon = document.createElement('span');
-        icon.className = 'notes-image-missing-icon';
+        icon.className = 'notes-image-missing-icon wn-text-icon';
         icon.setAttribute('aria-hidden', 'true');
-        icon.textContent = kind === 'missing' ? '!' : '\u2193';
+        if (kind === 'missing') icon.textContent = '!';
+        else icon.append(downloadMark());
         const label = document.createElement('span');
         label.className = 'notes-image-missing-label';
         label.textContent = kind === 'missing' ? 'Image not found' : "Can't preview here";

@@ -1,4 +1,4 @@
-import { ICON_FOLDER, ICON_INBOX } from '@/components/common/Icons';
+import { ICON_FOLDER, ICON_INBOX, ICON_LIST, ICON_STAR_FILLED } from '@/components/common/Icons';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
@@ -92,7 +92,7 @@ function SortableRailItem({ p, active, onSelect, onToggleFavorite, onProjectChan
       <span className="tp-ri-icon wn-glyph">{ICON_FOLDER}</span>
       <span className="tp-ri-name wn-title">{projectDisplayName(p.name)}</span>
       <ProjectSourceBadge source={p.source} />
-      {p.favorite && <span className="tp-ri-fav">★</span>}
+      {p.favorite && <span className="tp-ri-fav wn-text-icon">{ICON_STAR_FILLED}</span>}
       <span className="tp-ri-count">{p.openCount}</span>
       {/* Hover ⋮ + row right-click, one menu definition (ProjectKebabMenu):
           Favorite / Rename… / the page's extra rows / Delete…. */}
@@ -248,7 +248,7 @@ export function TasksPageRail({
       </div>
       <div className="tp-rail-scroll">
         <button type="button" className={itemClass(null)} onClick={() => onSelect(null)}>
-          <span className="tp-ri-icon">☰</span>
+          <span className="tp-ri-icon wn-glyph">{ICON_LIST}</span>
           <span className="tp-ri-name wn-title">All Tasks</span>
           <span className="tp-ri-count">{allOpenCount}</span>
         </button>

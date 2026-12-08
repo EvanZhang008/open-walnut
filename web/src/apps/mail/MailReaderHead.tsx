@@ -51,6 +51,7 @@ import {
   ReplyIcon,
   SheetIcon,
 } from './mail-icons';
+import { ICON_CHECK } from '@/components/common/Icons';
 
 type Message = NonNullable<MailOpenMessage['message']>;
 
@@ -442,7 +443,7 @@ function UnsubscribeLine({ open, message, accounts, providers }: Props) {
           data-state={shownLine.status}
           role="status"
         >
-          {shownLine.status === 'done' && <span className="mail-reader-unsub-check" aria-hidden="true">✓</span>}
+          {shownLine.status === 'done' && <span className="mail-reader-unsub-check wn-text-icon" aria-hidden="true">{ICON_CHECK}</span>}
           {shownLine.text}
         </p>
       )}

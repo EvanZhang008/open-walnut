@@ -33,7 +33,7 @@ import { agentPromptInput, recordedAgentEffort } from './agent-effort';
 import { LaneHistoryTimeline, laneMessagesFromStream, type LiveLane } from './LaneTimeline';
 import { RowDisclosureScope } from './row-disclosure';
 import type { ReactNode } from 'react';
-import { ICON_CLOSE } from '../common/Icons';
+import { ICON_CLOSE, ICON_STATE_DOT } from '../common/Icons';
 import type { SessionHistoryMessage } from '@/types/session';
 import { log } from '@/utils/log';
 import { AgentText } from '../common/AgentText';
@@ -96,7 +96,7 @@ export function TranscriptOverlay({
           {/* Title, live dot and meta read as one title (the head's first child takes the room). */}
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <span className="wf-modal-title" data-fit-title="">{title}</span>
-            {live && <span className="wf-modal-live" title="Agent still running — refreshing while open">{'●'}</span>}
+            {live && <span className="wf-modal-live wn-text-icon" title="Agent still running — refreshing while open">{ICON_STATE_DOT}</span>}
             {meta && <span className="wf-modal-meta" data-fit-sub="">{meta}</span>}
           </span>
           <button className="btn btn-icon wf-modal-close wn-dialog-close" onClick={onClose} aria-label="Close transcript" title="Close (Esc)">

@@ -1095,17 +1095,17 @@ test('a pointer SLIP on the "···", the chevron and the star still does what t
   await expect(listRow(page, f.projA, f.a1.id)).toBeVisible()
 
   // MAIN-LIST star: same guard, and a favorite is the one action here with no
-  // second surface to check it on, so the glyph is the assertion.
+  // second surface to check it on, so the key's own name is the assertion.
   const star = listHeader(page, f.projA).locator('.todo-group-fav-btn')
-  await expect(star).toHaveText('☆')
+  await expect(star).toHaveAttribute('title', 'Favorite project')
   await slipClick(page, star)
-  await expect(listHeader(page, f.projA).locator('.todo-group-fav-btn')).toHaveText('★', { timeout: 10_000 })
+  await expect(listHeader(page, f.projA).locator('.todo-group-fav-btn')).toHaveAttribute('title', 'Unfavorite project', { timeout: 10_000 })
   await expect(listHeader(page, f.projA).locator('.collapse-chevron')).toHaveAttribute('aria-expanded', 'true')
   await expect(listRow(page, f.projA, f.a1.id)).toBeVisible()
   await page.screenshot({ path: '/tmp/project-collapse/slip-still-presses-controls.png' })
   // Favorites are shared server state: put it back.
   await slipClick(page, listHeader(page, f.projA).locator('.todo-group-fav-btn'))
-  await expect(listHeader(page, f.projA).locator('.todo-group-fav-btn')).toHaveText('☆', { timeout: 10_000 })
+  await expect(listHeader(page, f.projA).locator('.todo-group-fav-btn')).toHaveAttribute('title', 'Favorite project', { timeout: 10_000 })
 
   expect(mine(await listProjectOrder(page)), 'a slip reordered the main list groups').toEqual(listOrderBefore)
 })

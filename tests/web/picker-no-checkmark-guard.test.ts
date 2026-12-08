@@ -19,7 +19,7 @@ const DIRS = ['web/src/components', 'web/src/apps', 'web/src/pages', 'plugin-sto
 /** Not a picker's current choice: each line says what it is. */
 const ALLOWED: Record<string, RegExp[]> = {
   // A multi-select checkbox on a task card (role="checkbox"), as in the main task list.
-  'web/src/components/tasks/FocusSatelliteCards.tsx': [/isSelected \? '✓' : ''/],
+  'web/src/components/tasks/FocusSatelliteCards.tsx': [/isSelected \? ICONS\.ICON_CHECK : null/],
   // The main task list's multi-select checkbox (role="checkbox").
   'web/src/components/tasks/TodoPanel.tsx': [/isSelected \? ICONS\.ICON_CHECK : null/],
   // "Unsubscribed" done mark on a mail line: a finished step, nothing to choose.
@@ -34,6 +34,22 @@ const ALLOWED: Record<string, RegExp[]> = {
   // A task like the one being typed that is done (draft-v6-match-done): its status, nothing to
   // choose; the rows open a task and carry no picked state.
   'web/src/components/sessions/DraftTaskMatches.tsx': [/!m\.open && <span className="draft-v6-match-done"/],
+  // State marks that were a typed tick until 2026-12-08 (tests/web/typed-symbol-guard.test.ts): each says
+  // that something is done, passed or allowed, beside the mark of the other state; nothing is picked.
+  // A step of connecting a host that is done.
+  'web/src/components/sessions/path-selector/HostConnectSteps.tsx': [/step\.status === 'done' \? ICON_CHECK : ICON_PHASE_TODO/],
+  // A workflow card's state: done, or not yet.
+  'web/src/components/sessions/WorkflowProgress.tsx': [/state === 'done' \? ICON_CHECK : ICON_PHASE_TODO/],
+  // The background agents chip's state: failed, done, or not yet.
+  'web/src/components/sessions/BackgroundTasksPanel.tsx': [/state === 'done' \? ICON_CHECK : ICON_PHASE_TODO/],
+  // The typed folder exists (the old folder picker's confirm key).
+  'web/src/components/sessions/SessionPathSelector.tsx': [/validity === 'valid' \? ICON_CHECK :/],
+  // A permission request's answer: allowed, or refused.
+  'web/src/components/sessions/PromptCards.tsx': [/status === 'allowed' \? ICON_CHECK : ICON_DENIED/, /face === 'allowed' \? ICON_CHECK :/],
+  // The model list's refresh key after it ran: refreshed, or failed. Not the picked model.
+  'web/src/components/sessions/ModelPicker.tsx': [/refreshState === 'success' \? ICON_CHECK :/],
+  // A system check that passed (hosts, the data backup), beside the warning of one that did not.
+  'web/src/components/common/NotificationSystemPane.tsx': [/tone === 'ok' \? ICON_CHECK : ICON_PHASE_TODO/, /gitOk \? ICON_CHECK : ICON_WARNING/],
 }
 
 const SELECTION_MARK = [
