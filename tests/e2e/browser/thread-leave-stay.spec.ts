@@ -244,7 +244,7 @@ async function stayEnds(page: Page): Promise<void> {
 test('walks 1, 2 and 5, recorded: his press on a box the node rewrote is taken and stays; the node\'s move stays in place with where it went; then they fade', async ({ browser, request }) => {
   // Its own context, recorded (a video option in the file would record every test).
   const { baseURL } = test.info().project.use as { baseURL?: string }
-  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, recordVideo: { dir: `${OUT}/video-raw`, size: { width: 1440, height: 900 } } })
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, recordVideo: { dir: `${OUT}/video-raw` } })
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
