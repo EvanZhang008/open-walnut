@@ -102,6 +102,13 @@ test.beforeAll(async ({ request }) => {
 
 const turns: string[] = []
 
+// The org's names are the whole fixture's: a test that renamed them and failed part way must
+// not leave them for its retry or the specs after it (2026-12-08, CI: a failed rename left
+// "Walnut Labs ..." behind, and the retry read it where it expected "Org").
+test.afterEach(async ({ request }) => {
+  await request.put('/api/v1/org/settings', { data: { name: '', founderTitle: '' } })
+})
+
 test.afterAll(async ({ request }) => {
   for (const sid of turns.splice(0)) await endRunningTurn(request, sid)
   for (const id of made) await removeTask(request, id)

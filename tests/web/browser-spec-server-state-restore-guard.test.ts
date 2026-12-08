@@ -25,6 +25,10 @@
  *    deletes after it never run (2026-12-08, CI: task-pin-first-level timed out, left its custom
  *    tier behind, and its retry failed on creating that tier again). Such a page call ends in
  *    `.catch(() => {})`.
+ * 6. A file that writes the org's settings (PUT /api/v1/org/settings: its names, its Directors
+ *    layout) puts them back in a test.afterEach or test.afterAll, which run when a test failed
+ *    part way too; a reset at the end of the test body never runs then (2026-12-08, CI:
+ *    org-page's rename failed part way, and its retry read the leftover name).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -121,6 +125,32 @@ export function pageCallBlocksServerCleanup(src: string): number[] {
   return hits
 }
 
+const ORG_SETTINGS_WRITE = /\brequest\.put\(\s*['"`]\/api\/v1\/org\/settings['"`]/
+
+/** The bodies of a file's test.afterEach / test.afterAll hooks, joined. */
+export function afterHookBodies(src: string): string {
+  const out: string[] = []
+  const re = /\btest\.after(?:Each|All)\s*\(/g
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    // The body opens after the arrow: the hook's `({ request })` is a brace of its own.
+    const arrow = src.indexOf('=>', m.index)
+    const open = arrow < 0 ? -1 : src.indexOf('{', arrow)
+    if (open < 0) break
+    let depth = 0, i = open
+    for (; i < src.length; i++) {
+      if (src[i] === '{') depth++
+      else if (src[i] === '}' && --depth === 0) break
+    }
+    out.push(src.slice(open, i + 1))
+  }
+  return out.join('\n')
+}
+
+/** A file writes the org's settings through the API and puts them back in no after hook. */
+export function writesOrgSettingsUnrestored(src: string): boolean {
+  return ORG_SETTINGS_WRITE.test(src) && !ORG_SETTINGS_WRITE.test(afterHookBodies(src))
+}
+
 describe('a browser spec puts the shared server\'s settings back', () => {
   it('catches the shapes it was written for', () => {
     const kanban = "export async function setTicketLinkRule(api) {\n  await call(api, 'PUT', '/api/v1/tasks/meta/tag-display', { pattern: 'ticket:*', link: KANBAN_TICKET_LINK })\n}"
@@ -148,6 +178,12 @@ describe('a browser spec puts the shared server\'s settings back', () => {
     // Cleanup through the page's own request context is a server write, never a page call.
     expect(pageCallBlocksServerCleanup("  } finally {\n    await page.request.delete('/x').catch(() => {})\n    await page.request.post('/y')\n  }")).toEqual([])
     expect(pageCallBlocksServerCleanup("  } finally {\n    await page.route('**/z', (r) => r.abort())\n    await page.request.post('/z/cancel')\n  }")).toEqual([2])
+
+    const renamed = "test('x', async ({ request }) => {\n  await request.put('/api/v1/org/settings', { data: { name: 'N' } })\n  await request.put('/api/v1/org/settings', { data: { name: '' } })\n})"
+    expect(writesOrgSettingsUnrestored(renamed)).toBe(true)
+    expect(writesOrgSettingsUnrestored(`test.afterEach(async ({ request }) => {\n  await request.put('/api/v1/org/settings', { data: { name: '' } })\n})\n${renamed}`)).toBe(false)
+    // A route that answers the page's PUT is no write to the server.
+    expect(writesOrgSettingsUnrestored("await page.route('**/api/v1/org/settings', (r) => r.fulfill({ status: 500 }))")).toBe(false)
 
     const seeded = "test.beforeAll(async () => { team = await seedKanbanTeam(api, { engine, litter }) })\ntest.afterAll(async () => {\n  for (const id of litter) await fetch(`${API}/api/tasks/${id}`, { method: 'DELETE' })\n})"
     expect(seedsKanbanUncleaned(seeded)).toBe(true)
@@ -180,6 +216,13 @@ describe('a browser spec puts the shared server\'s settings back', () => {
   it('a finally that cleans the server runs its cleanup even after the page closed', () => {
     const left = sources.flatMap((f) => pageCallBlocksServerCleanup(read(f)).map((line) => `${f}:${line}`))
     expect(left, 'end the page call with .catch(() => {}), or do the server cleanup first').toEqual([])
+  })
+
+  it('a file that writes the org\'s settings puts them back in an after hook', () => {
+    const writers = sources.filter((f) => ORG_SETTINGS_WRITE.test(read(f)))
+    expect(writers.length).toBeGreaterThan(1)
+    const left = writers.filter((f) => writesOrgSettingsUnrestored(read(f)))
+    expect(left, 'reset them in test.afterEach or test.afterAll, which also run after a failure').toEqual([])
   })
 
   it('every kanban file lets go of the ticket link rule', () => {
