@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { WALNUT_HOME } from '../../constants.js'
 import { createSubsystemLogger } from '../../logging/index.js'
 
@@ -49,6 +49,7 @@ export function liveGenerations(id: string): string[] {
 export function resetGenerationStateForTesting(): void {
   liveRoots.clear()
   prunedIds.clear()
+  RACY_WINDOW_NS = 2_000_000_000n
 }
 
 interface WalkContext {
@@ -312,7 +313,9 @@ async function resolvePackage(root: string, from: string, name: string): Promise
  * leave the same signature. A file stamped this close to the copy's start is compared byte for byte
  * with its copy instead (git's "racily clean" index entries, the same problem).
  */
-const RACY_WINDOW_NS = 2_000_000_000n
+let RACY_WINDOW_NS = 2_000_000_000n
+/** Tests: a narrower racy window, so a file written a moment ago can count as settled. */
+export function setRacyWindowForTesting(ns: bigint): void { RACY_WINDOW_NS = ns }
 
 interface SourceSignature {
   text: string
@@ -320,13 +323,14 @@ interface SourceSignature {
   recent: string[]
 }
 
-async function sourceSignature(root: string, sinceNs: bigint): Promise<SourceSignature> {
+async function sourceSignature(root: string, sinceNs: bigint, skipTop: readonly string[] = []): Promise<SourceSignature> {
   const parts: string[] = []
   const recent: string[] = []
   async function visit(dir: string): Promise<void> {
     const entries = await fs.readdir(dir, { withFileTypes: true })
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (EXCLUDED.has(entry.name)) continue
+      if (dir === root && skipTop.includes(entry.name)) continue
       const target = path.join(dir, entry.name)
       const stat = await fs.lstat(target, { bigint: true })
       parts.push(`${path.relative(root, target)}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`)
@@ -359,11 +363,14 @@ export async function createPluginGeneration(options: {
   const root = path.join(generationsRoot(options.cacheRoot), id, `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`)
   const srcRoot = await fs.realpath(dir).catch(() => dir)
   if (root === srcRoot || root.startsWith(srcRoot + path.sep)) throw new Error('generation cache must live outside the plugin directory')
+  const adopted = await adoptOrphanGeneration(id, dir, srcRoot, entryRelative, root)
+  if (adopted) return adopted
   // A copy is kept only when the source did not change while it was made. A plugin is often a
   // working tree someone builds in (2026-11-15: a deploy's plugin check failed because a task
   // rebuilt that plugin's dist during the 52 s copy), so a changed source is copied again once it
   // has been quiet a moment; only a source that keeps changing fails the load.
   let ctx!: WalkContext
+  let sourceHash: string | undefined
   for (let attempt = 1; ; attempt++) {
     // A file stamped near this moment may change again inside the same clock tick unseen.
     const sinceNs = BigInt(Date.now()) * 1_000_000n - RACY_WINDOW_NS
@@ -378,7 +385,11 @@ export async function createPluginGeneration(options: {
     try {
       await walk(srcRoot, root, ctx)
       const after = await sourceSignature(srcRoot, sinceNs)
-      if (after.text === before.text && await recentFilesMatch(srcRoot, root, after.recent)) break
+      if (after.text === before.text && await recentFilesMatch(srcRoot, root, after.recent)) {
+        // Only a source with no file inside the racy window vouches for the copy by its signature alone.
+        sourceHash = after.recent.length ? undefined : signatureHash(after)
+        break
+      }
     } catch (error) {
       await fs.rm(root, { recursive: true, force: true })
       throw error
@@ -390,19 +401,165 @@ export async function createPluginGeneration(options: {
     log.warn('plugin source changed while it was being copied; copying it again', { id, attempt })
     await new Promise(resolve => setTimeout(resolve, copyRetryDelayMs * 2 ** (attempt - 1)))
   }
-  await fs.writeFile(path.join(root, STAMP), JSON.stringify({ pid: process.pid, dir, createdAt: Date.now() }))
   await preserveModuleType(srcRoot, root)
-  const generation: PluginGeneration = {
+  // Written last: a generation with a source hash in its stamp is a whole copy another start may take.
+  const copyHash = sourceHash ? signatureHash(await sourceSignature(root, 0n, [STAMP])) : undefined
+  const stamp: GenerationStamp = {
+    pid: process.pid, dir, createdAt: Date.now(), format: GENERATION_FORMAT, srcRoot, source: sourceHash, copy: copyHash,
+    entry: entryRelative, skippedLinks: ctx.probe.skipped, external: ctx.probe.external,
+  }
+  await fs.writeFile(path.join(root, STAMP), JSON.stringify(stamp))
+  return trackGeneration({
     id,
     root,
     entry: path.join(root, entryRelative),
     unsafeReason: describeUnsafe(await dependenciesOutsideCopy(srcRoot, root), ctx.probe.external),
     skippedLinks: ctx.probe.skipped,
-  }
-  const set = liveRoots.get(id) ?? new Set<string>()
-  set.add(root)
-  liveRoots.set(id, set)
+  })
+}
+
+function trackGeneration(generation: PluginGeneration): PluginGeneration {
+  const set = liveRoots.get(generation.id) ?? new Set<string>()
+  set.add(generation.root)
+  liveRoots.set(generation.id, set)
   return generation
+}
+
+interface GenerationStamp {
+  pid?: number
+  dir?: string
+  createdAt?: number
+  /** How this build makes a copy (GENERATION_FORMAT): a copy another build made is never taken. */
+  format?: number
+  /** The plugin directory's real path the copy was made from. */
+  srcRoot?: string
+  /** sha256 of the source's signature when the copy was made; absent when it cannot vouch for the copy. */
+  source?: string
+  /** sha256 of the copy's own signature (its stamp left out): a copy changed or cut since is never taken. */
+  copy?: string
+  entry?: string
+  skippedLinks?: string[]
+  external?: string[]
+  /** When a later start took this copy over (adoptOrphanGeneration). */
+  adoptedAt?: number
+}
+
+/** Raise it whenever how a copy is made changes (what is left out, how links are made, the module type file). */
+const GENERATION_FORMAT = 1
+
+function signatureHash(signature: SourceSignature): string {
+  return createHash('sha256').update(signature.text).digest('hex')
+}
+
+/**
+ * One process at a time takes over or prunes the copies of one plugin: a file created exclusively
+ * in its folder, holding the pid. A holder that is gone is removed and the lock taken again; a live
+ * one means this start copies as before and prunes nothing.
+ */
+/** A lock with no pid in it is stale after this long (its writer stopped between create and write). */
+const LOCK_UNNAMED_STALE_MS = 60_000
+/**
+ * Any lock is stale after this long, whatever pid it names: a holder takes it for seconds, and a
+ * stopped holder's pid can be reused by a process that lives on (or by this one after a restart).
+ */
+const LOCK_STALE_MS = 5 * 60_000
+async function withGenerationLock<T>(base: string, fn: () => Promise<T>): Promise<T | null> {
+  const lock = path.join(base, '.walnut-generation.lock')
+  const mine = String(process.pid)
+  await fs.mkdir(base, { recursive: true }).catch(() => {})
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let handle: Awaited<ReturnType<typeof fs.open>> | null = null
+    try {
+      handle = await fs.open(lock, 'wx')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
+      const seen = await fs.readFile(lock, 'utf8').catch(() => null)
+      if (seen === null) continue
+      const age = await fs.stat(lock).then((st) => Date.now() - st.mtimeMs).catch(() => 0)
+      const holder = Number.parseInt(seen, 10)
+      const stale = age >= LOCK_STALE_MS
+        || (Number.isInteger(holder) && holder > 0 ? holder !== process.pid && processGone(holder) : age >= LOCK_UNNAMED_STALE_MS)
+      if (!stale) return null
+      // Removed only while it still holds what was read: another process may have taken it since.
+      if (await fs.readFile(lock, 'utf8').catch(() => null) !== seen) return null
+      await fs.rm(lock, { force: true }).catch(() => {})
+      continue
+    }
+    let held = false
+    try {
+      await handle.writeFile(mine)
+      await handle.close()
+      handle = null
+      held = true
+      return await fn()
+    } finally {
+      if (handle) await handle.close().catch(() => {})
+      // Let go only of our own lock, never one another process took after ours went stale.
+      const now = await fs.readFile(lock, 'utf8').catch(() => null)
+      if (now === mine || (!held && now === '')) await fs.rm(lock, { force: true }).catch(() => {})
+    }
+  }
+  return null
+}
+
+/**
+ * Every server start copied every plugin whole (2026-12-08 on the Mac: one plugin's 2,321 files,
+ * a new copy at each deploy, every 20 to 40 minutes, and the last one deleted: about 5,000 file
+ * events per deploy for the file event daemon to keep). A copy left by a process that is gone, made
+ * by this build's way of copying from the same source that is there now (same signature, no file
+ * inside the racy window), and unchanged since (its own signature), is the copy this start would
+ * make: it is taken instead, renamed to this start's own name, under the plugin's lock, so a copy
+ * is never shared by two live processes and only its own process ever removes it.
+ */
+async function adoptOrphanGeneration(id: string, dir: string, srcRoot: string, entryRelative: string, root: string): Promise<PluginGeneration | null> {
+  const base = path.dirname(root)
+  const entries = await fs.readdir(base, { withFileTypes: true }).catch(() => [])
+  const mine = liveRoots.get(id) ?? new Set<string>()
+  const candidates: Array<{ from: string; stamp: GenerationStamp }> = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const from = path.join(base, entry.name)
+    if (mine.has(from)) continue
+    const stamp = await readStamp(from)
+    if (!stamp?.source || !stamp.copy || stamp.format !== GENERATION_FORMAT) continue
+    if (stamp.srcRoot !== srcRoot || stamp.entry !== entryRelative || stamp.external?.length) continue
+    if (!Number.isInteger(stamp.pid) || (stamp.pid as number) <= 0 || stamp.pid === process.pid || !processGone(stamp.pid as number)) continue
+    candidates.push({ from, stamp })
+  }
+  if (!candidates.length) return null
+  const now = await sourceSignature(srcRoot, BigInt(Date.now()) * 1_000_000n - RACY_WINDOW_NS).catch(() => null)
+  if (!now || now.recent.length) return null
+  const hash = signatureHash(now)
+  const matching = candidates.filter((c) => c.stamp.source === hash)
+  if (!matching.length) return null
+  return withGenerationLock(base, async () => {
+    for (const { from, stamp } of matching) {
+      // Read again under the lock: another start may have taken it, or a prune removed it.
+      const held = await readStamp(from)
+      if (!held || held.pid !== stamp.pid || held.copy !== stamp.copy) continue
+      const copyNow = await sourceSignature(from, 0n, [STAMP]).catch(() => null)
+      if (!copyNow || signatureHash(copyNow) !== stamp.copy) continue
+      if (!await fs.stat(path.join(from, entryRelative)).then(s => s.isFile()).catch(() => false)) continue
+      try { await fs.rename(from, root) } catch { continue }
+      const next: GenerationStamp = { ...stamp, pid: process.pid, dir, adoptedAt: Date.now() }
+      try {
+        await fs.writeFile(path.join(root, STAMP), JSON.stringify(next))
+      } catch {
+        // Not ours yet: removed, so the copy below starts in an empty folder.
+        await fs.rm(root, { recursive: true, force: true }).catch(() => {})
+        return null
+      }
+      log.info('plugin copy taken over from a stopped process: source unchanged', { id })
+      return trackGeneration({
+        id,
+        root,
+        entry: path.join(root, entryRelative),
+        unsafeReason: describeUnsafe(await dependenciesOutsideCopy(srcRoot, root), []),
+        skippedLinks: stamp.skippedLinks ?? [],
+      })
+    }
+    return null
+  })
 }
 
 function describeUnsafe(shared: string[], external: string[]): string | undefined {
@@ -447,10 +604,13 @@ async function dependenciesOutsideCopy(dir: string, root: string): Promise<strin
   return outside
 }
 
-async function readStamp(root: string): Promise<{ pid?: number } | null> {
+async function readStamp(root: string): Promise<GenerationStamp | null> {
   const raw = await fs.readFile(path.join(root, STAMP), 'utf8').catch(() => null)
   if (!raw) return null
-  try { return JSON.parse(raw) as { pid?: number } } catch { return null }
+  try {
+    const stamp = JSON.parse(raw) as unknown
+    return stamp && typeof stamp === 'object' ? stamp as GenerationStamp : null
+  } catch { return null }
 }
 
 /** Removes one generation this process created and still tracks. Never a sibling, never the source. */
@@ -465,19 +625,28 @@ export async function disposePluginGeneration(generation: PluginGeneration): Pro
 
 export async function pruneOrphanGenerations(id: string, cacheRoot?: string): Promise<void> {
   if (prunedIds.has(id)) return
-  prunedIds.add(id)
   const base = path.join(generationsRoot(cacheRoot), id)
   const entries = await fs.readdir(base, { withFileTypes: true }).catch(() => [])
-  const mine = liveRoots.get(id) ?? new Set<string>()
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const root = path.join(base, entry.name)
-    if (mine.has(root)) continue
-    const pid = (await readStamp(root))?.pid
-    if (!Number.isInteger(pid) || (pid as number) <= 0) continue
-    if (!processGone(pid as number)) continue
-    await fs.rm(root, { recursive: true, force: true })
-  }
+  if (!entries.some((e) => e.isDirectory())) { prunedIds.add(id); return }
+  // Under the plugin's lock, as a start takes a copy over (adoptOrphanGeneration). Held by a live
+  // process: left for the next load to prune.
+  const done = await withGenerationLock(base, async () => {
+    const mine = liveRoots.get(id) ?? new Set<string>()
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const root = path.join(base, entry.name)
+      if (mine.has(root)) continue
+      const pid = (await readStamp(root))?.pid
+      if (!Number.isInteger(pid) || (pid as number) <= 0) continue
+      if (!processGone(pid as number)) continue
+      // A prune never fails a load: a folder it cannot remove stays for the next one.
+      await fs.rm(root, { recursive: true, force: true }).catch((error) => {
+        log.warn('could not remove a stopped process\'s plugin copy', { id, root, error: String(error) })
+      })
+    }
+    return true
+  })
+  if (done) prunedIds.add(id)
 }
 
 /** Only a confirmed ESRCH counts as gone: an unknown answer or EPERM keeps the directory. */

@@ -129,8 +129,14 @@ async function loadPrecompiled(options: LoadOptions, entry: string): Promise<Loa
     if (options.replacement) throw new PluginRestartRequiredError(`Plugin "${manifest.id}" requires a process restart: ${reason}`)
     return { mod: await evaluate(options, entry, false), reloadUnsafeReason: reason }
   }
-  await pruneOrphanGenerations(manifest.id, cacheRoot)
-  const generation = await createPluginGeneration({ id: manifest.id, dir, entryRelative: relative, cacheRoot })
+  // The copy first: a stopped process's copy of the same source is taken over, the rest pruned after.
+  let generation: Awaited<ReturnType<typeof createPluginGeneration>>
+  try {
+    generation = await createPluginGeneration({ id: manifest.id, dir, entryRelative: relative, cacheRoot })
+  } finally {
+    // Never the error a load reports: a prune that fails is tried again at the next load.
+    await pruneOrphanGenerations(manifest.id, cacheRoot).catch(() => {})
+  }
   try {
     if (generation.unsafeReason) {
       await disposePluginGeneration(generation)
