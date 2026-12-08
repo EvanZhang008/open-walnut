@@ -15,7 +15,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TARGETS, assetName, builtName, fileName, filesIn, writeAssets } from '../../scripts/release-files.mjs'
-import { INSTALL_ACCEPT, LAUNCHER, LAUNCHER_LIB, buildPackages, installerSees, launcherManifest, npmNeedsAuth, npmTransient, NPM_RESERVED, platformManifest, probeRegistry, publishOrder, publishPackages, waitUntilVisible } from '../../scripts/npm-packages.mjs'
+import { INSTALL_ACCEPT, LAUNCHER, LAUNCHER_LIB, buildPackages, installerSees, launcherManifest, npmNeedsAuth, npmTransient, NPM_RESERVED, oidcLines, platformManifest, probeRegistry, publishOrder, publishPackages, waitUntilVisible } from '../../scripts/npm-packages.mjs'
 import { createRequire } from 'node:module'
 import { formula } from '../../scripts/homebrew/formula.mjs'
 import { hostTarget } from '../../scripts/release-build.mjs'
@@ -210,15 +210,43 @@ describe('npm-packages.mjs', () => {
     expect(npmTransient('npm error code ECONNRESET')).toBe(true)
   })
 
-  it('a package npm has never held says it needs its owner\'s setup; a login refusal for one that exists stays as npm said it', () => {
+  it('a package npm has never held says it needs its owner\'s setup at once; a login refusal for one it holds is asked again, then named with npm\'s token lines', () => {
     // 2026-10-28: the first nightly with the platform packages stopped on a bare ENEEDAUTH.
-    const needsAuth = (() => ({ status: 1, stdout: '', stderr: 'npm error code ENEEDAUTH\nnpm error need auth This command requires you to be logged in' })) as never
-    const quiet = { dir: out, tag: 'nightly', run: needsAuth, has: () => false, log: () => {}, waitVisible: (() => {}) as never }
+    const refusal = { status: 1, stdout: '', stderr: 'npm error code ENEEDAUTH\nnpm error need auth This command requires you to be logged in' }
+    const calls: string[][] = []
+    const needsAuth = ((_cmd: string, args: string[]) => {
+      calls.push(args)
+      return args.includes('verbose') ? { ...refusal, stderr: `npm verbose oidc Failed token exchange request with body message: Unknown error\n${refusal.stderr}` } : refusal
+    }) as never
+    const quiet = { dir: out, tag: 'nightly', run: needsAuth, has: () => false, log: () => {}, waitVisible: (() => {}) as never, retry: { tries: 3, delayMs: 1 }, sleep: () => {} }
     expect(() => publishPackages({ ...quiet, exists: () => false })).toThrow(/has never been published.*releasing\.md, "npm packages".*re-runs this job\. The launcher was not published/s)
+    expect(calls).toHaveLength(1)
+    // 2026-12-08, Release run 48101127926: npm dropped a failed token exchange in silence and
+    // refused the launcher it has held for weeks. Each later try asks again, verbose.
+    calls.length = 0
     let thrown: unknown
     try { publishPackages({ ...quiet, exists: () => true }) } catch (err) { thrown = err }
+    expect(calls).toHaveLength(3)
+    expect(calls[0]).not.toContain('--loglevel')
+    expect(calls.slice(1).every((a) => a.join(' ').endsWith('--loglevel verbose'))).toBe(true)
     expect(String(thrown)).toMatch(/exited 1:[\s\S]*ENEEDAUTH/)
+    expect(String(thrown)).toMatch(/trusted-publishing token:\nnpm verbose oidc Failed token exchange/)
     expect(String(thrown)).not.toMatch(/never been published/)
+  })
+
+  it('a token exchange that failed once publishes on the next try', () => {
+    const tries = new Map<string, number>()
+    const once = ((_cmd: string, args: string[]) => {
+      const n = (tries.get(args[1]) ?? 0) + 1
+      tries.set(args[1], n)
+      return path.basename(args[1]) === LAUNCHER && n === 1
+        ? { status: 1, stdout: '', stderr: 'npm error code ENEEDAUTH\nnpm error need auth This command requires you to be logged in' }
+        : { status: 0, stdout: '', stderr: '' }
+    }) as never
+    const lines: string[] = []
+    publishPackages({ dir: out, tag: 'nightly', run: once, has: () => false, exists: () => true, log: (l) => lines.push(l), waitVisible: (() => {}) as never, retry: { tries: 3, delayMs: 1 }, sleep: () => {} })
+    expect(tries.get(path.join(out, LAUNCHER))).toBe(2)
+    expect(lines.at(-1)).toBe(`published open-walnut@${VERSION} (nightly)`)
   })
 
   it('ships only targets whose npm name is reserved with a trusted publisher', () => {
@@ -233,6 +261,7 @@ describe('npm-packages.mjs', () => {
     expect(npmNeedsAuth('npm error code E401\nnpm error 401 Unauthorized')).toBe(true)
     expect(npmNeedsAuth(`npm error 403 You cannot publish over the previously published versions: ${VERSION}.`)).toBe(false)
     expect(npmNeedsAuth('npm error 500 Internal Server Error')).toBe(false)
+    expect(oidcLines('npm notice x\nnpm verbose oidc Failed to fetch id_token from GitHub: missing value\nnpm error code ENEEDAUTH')).toBe('npm verbose oidc Failed to fetch id_token from GitHub: missing value')
   })
 
   it('publishes the launcher only once installers see every platform package', () => {

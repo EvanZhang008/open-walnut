@@ -224,6 +224,15 @@ export function npmTransient(output) {
   return /\bTLOG_CREATE_ENTRY_ERROR\b|\bE5\d\d\b|npm error (?:code )?5\d\d\b|\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN)\b/.test(output)
 }
 
+/**
+ * npm's own lines on its trusted-publishing token exchange, which it prints only at
+ * --loglevel verbose. npm drops a failed exchange in silence and publishes with no
+ * login, so its refusal (ENEEDAUTH) says nothing of why; these lines do.
+ */
+export function oidcLines(output) {
+  return output.split('\n').filter((l) => /\boidc\b/i.test(l)).slice(-10).join('\n')
+}
+
 /** How often a transient publish failure is tried again, and the wait before each try (times the try). */
 export const PUBLISH_RETRY = { tries: 3, delayMs: 30_000 }
 
@@ -298,10 +307,19 @@ export function publishPackages({ dir, tag, provenance = false, dryRun = false, 
     let r
     let output = ''
     let landed = false
+    let verbose = false
     for (let attempt = 1; ; attempt++) {
-      r = run('npm', args, { encoding: 'utf8', timeout: 20 * 60_000, maxBuffer: 64 << 20 })
+      r = run('npm', verbose ? [...args, '--loglevel', 'verbose'] : args, { encoding: 'utf8', timeout: 20 * 60_000, maxBuffer: 64 << 20 })
       output = npmOut(r)
-      if (r.status === 0 || attempt >= retry.tries || !npmTransient(output) || npmHoldsVersion(output, version)) break
+      if (r.status === 0 || attempt >= retry.tries || npmHoldsVersion(output, version)) break
+      // A login refusal for a package npm holds is a token exchange that failed on the way:
+      // npm drops a failed exchange in silence and publishes with no login (2026-12-08,
+      // Release run 48101127926 attempt 3: the six platform packages published, then the
+      // launcher, which npm has held since 2026-10, met ENEEDAUTH). The next try asks again,
+      // at --loglevel verbose so a refusal that stays names npm's own reason.
+      const auth = npmNeedsAuth(output)
+      if (!npmTransient(output) && !(auth && exists(name, extra))) break
+      if (auth) verbose = true
       log(`npm publish ${name}@${version} failed outside Walnut (try ${attempt} of ${retry.tries}); trying again`)
       sleep(retry.delayMs * attempt)
       // The failed try may have been published after all.
@@ -316,7 +334,8 @@ export function publishPackages({ dir, tag, provenance = false, dryRun = false, 
       if (npmNeedsAuth(output) && !exists(name, extra)) {
         throw new Error(`npm publish ${name}@${version} needs a login: ${name} has never been published, and npm trusted publishing only works for a package that exists and names this workflow. Its owner sets it up once (docs/reference/releasing.md, "npm packages": create the npm organization, publish the package by hand with 2FA, set its trusted publisher), then re-runs this job. The launcher was not published, so no install changes.`)
       }
-      throw new Error(`npm publish ${name}@${version} exited ${r.status}:\n${output.slice(-2000)}`)
+      const why = npmNeedsAuth(output) ? `\nnpm's lines on its trusted-publishing token:\n${oidcLines(output) || '(none printed)'}` : ''
+      throw new Error(`npm publish ${name}@${version} exited ${r.status}:\n${output.slice(-2000)}${why}`)
     }
     log(`${dryRun ? 'would publish' : 'published'} ${name}@${version} (${tag})`)
   }
