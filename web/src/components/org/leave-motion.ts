@@ -59,6 +59,8 @@ import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import { CARD_ROWS, COVERS_ATTR, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
   HELD_AGAIN_MS, HELD_MS, followersOf, hovered, leftByHimAt, markLeaving, nearView, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed } from './leave-motion-parts';
 import { forgetDrift, healStay, stayBox } from './leave-scroll';
+import { holdCarrier, letCarrierGo } from './leave-carry';
+import { keepPlaceAgainstGrowth } from './leave-grow';
 import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, wrapFades, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { drawnByHisLeave, keepTaken, takeUnseen, waitForGlides } from './leave-own-rows';
@@ -87,6 +89,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   const room = edgeRoom('paddingBottom');
   // Read at its first close, never at the mount (a task list mounts one run per row with an ask).
   let box: HTMLElement | null = null;
+  // While its closes hold the box, a card above the one he reads that grows is taken by the scroll (leave-grow.ts).
+  let growth: { box: HTMLElement; stop: () => void } | null = null;
 
   const boxNow = (): HTMLElement | null => {
     if (!(box && box.isConnected && box.contains(root))) {
@@ -303,6 +307,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.swap) { guardFade(g); g.state = 'out'; settle(g); return; }
     if (held) { guardFade(g); hold(g); return; }
     g.state = 'fade';
+    holdCarrier(g, root, ghosts);
     boundHold(g, (d) => cancel(d));
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
@@ -323,6 +328,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.coverAt = performance.now() + delay;
     if (!g.count) { g.countAt = g.coverAt; g.count = countFrames(g.countAt); }
     closeUp(g, root, room, boxNow(), surface, delay);
+    letCarrierGo(g);
+    if (g.box && growth?.box !== g.box) { growth?.stop(); growth = { box: g.box, stop: keepPlaceAgainstGrowth(g.box, root, liveCards) }; }
     settle(g);
   }
 
@@ -388,7 +395,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     }
     if (g.lifted) dropParent(g.lifted);
     dropHolds(g);
+    letCarrierGo(g);
     ghosts.delete(g);
+    if (growth && ![...ghosts].some((x) => x.box === growth!.box)) { growth.stop(); growth = null; }
     healStay(box);
     if (surface && !ghosts.size) { stop(); opts.onIdle?.(); }
   }
@@ -459,6 +468,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       ghosts.delete(g);
     }
     healStay(box);
+    growth?.stop(); growth = null;
     room.set(root, 0);
   }
 
