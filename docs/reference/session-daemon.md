@@ -421,7 +421,8 @@ the call's (`atCallTime`, on the leader's clock as the host measured it): `threa
 `thread_update` snooze for a while, an `org_report` `at` or `since` for a while (an `org_report` at a
 clock time, "08:00", reads the leader's local clock and is not held). Such a time already past when
 the Mac replays does not sink the call: a snooze is left out (it would have ended), a report scheduled
-for then is sent now. Times that stay the replay's, since the op takes no time to move: the post time
+for then goes on the report clock for a minute later, where a node keeps one report, so several held
+reports of one node end as one letter, as online. Times that stay the replay's, since the op takes no time to move: the post time
 of `thread_create`, `thread_split` and `board_post`, `usage_watch`'s `check_after`, the `every` of
 `task_watch` and `trigger_create`, and the date of an `agent_memory_write` entry. A whole-text replace
 (`agent_skill_write` with `content` or `delete`, `brief_write` with `content`, `board_set`) whose target

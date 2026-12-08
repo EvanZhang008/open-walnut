@@ -452,14 +452,25 @@ describe('held writes replayed in order, under other names, after their times pa
     expect(JSON.stringify(t)).not.toMatch(/snooz/i)
   }, 60_000)
 
-  it('B4: a report scheduled for a time already past at replay is sent now', async () => {
+  it('B4: reports scheduled for times already past at replay go on the report clock, and several of one node end as one letter', async () => {
     const { listLetters } = await import('../../src/core/human-inbox/store.js')
+    const { tickReports } = await import('../../src/core/org/morning-report.js')
     const before = (await listLetters()).letters.length
     const made = Date.now() - 3 * HOUR
-    const rec = heldRecord('org_report', { at: '2h' }, 'nobody_leads',
-      { madeAt: made, asHeld: { at: new Date(made + 2 * HOUR).toISOString(), since: new Date(made).toISOString() } })
-    const r = await replay(rec)
-    expect(r).toMatchObject({ replayed: 1, refused: null, failed: null })
+    const held = (madeAt: number) => heldRecord('org_report', { at: '1h' }, 'nobody_leads',
+      { madeAt, asHeld: { at: new Date(madeAt + HOUR).toISOString(), since: new Date(madeAt).toISOString() } })
+    // Two timed reports of one node, held an hour apart, both past when the leader is back.
+    const first = await replay(held(made))
+    const second = await replay(held(made + HOUR))
+    for (const r of [first, second]) expect(r).toMatchObject({ replayed: 1, refused: null, failed: null })
+    // Neither was sent at replay: the node has ONE report on the clock, the later call's.
+    expect((await listLetters()).letters.length).toBe(before)
+    const due = (await scheduledReports()).filter((x) => x.taskId === leadId)
+    expect(due).toHaveLength(1)
+    expect(due[0]!.since).toBe(made + HOUR)
+    // The clock's tick once it is due: one letter, and nothing left to send.
+    expect(await tickReports(due[0]!.at + 1)).toBe(1)
     expect((await listLetters()).letters.length).toBe(before + 1)
+    expect((await scheduledReports()).filter((x) => x.taskId === leadId)).toEqual([])
   }, 60_000)
 })

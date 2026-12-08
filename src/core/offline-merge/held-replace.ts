@@ -25,7 +25,10 @@
  *
  * A time made the call's at hold (atCallTime) that is already past at replay does not sink the call
  * (round 2 review): a `thread_update` snooze is left out (it would have ended already), an
- * `org_report` scheduled for then is sent now (heldArgsAtReplay).
+ * `org_report` scheduled for then goes on the report clock for a minute from the replay
+ * (heldArgsAtReplay). On the clock, never sent at once: a node has one scheduled report, a new time
+ * replacing the one it had (morning-report.ts scheduleReport), so several held reports of one node
+ * that are all past at replay end as one letter, as online (2026-12-08: each sent its own).
  *
  * Arguments are read as the op reads them (parseOpArgs: its other names, `task_id` for `task`, `text`
  * for `content`), so the target judged is the one the op writes.
@@ -137,6 +140,9 @@ export async function judgeHeldReplace(record: OpRecord, madeAt: number): Promis
   };
 }
 
+/** How long after its replay a held report whose time passed is due: the report clock's next minute. */
+export const HELD_REPORT_DUE_MS = 60_000;
+
 /**
  * A held record's arguments as they run now: a time made the call's at hold that is already past is
  * not the call's undoing (see the top). Others as held.
@@ -149,8 +155,8 @@ export function heldArgsAtReplay(record: OpRecord, now = Date.now()): Record<str
     return rest;
   }
   if (record.op === 'org_report' && past(record.args.at)) {
-    const { at: _then, ...rest } = record.args;
-    return { ...rest, send: true };
+    // Its time on the report clock, which keeps one per node: the next held one of that node replaces it.
+    return { ...record.args, at: new Date(now + HELD_REPORT_DUE_MS).toISOString() };
   }
   return record.args;
 }
