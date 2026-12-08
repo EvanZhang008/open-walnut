@@ -55,7 +55,9 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
 /** Every field of a box, and what it draws or carries. */
 const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack', 'seen', 'handedTo', 'history',
   // The carried note's entry behind Earlier: its time line ("before <the summary's time>") and its unread dot.
-  'before', 'unread', 'shared', 'entry', 'exchange']
+  'before', 'unread', 'shared', 'entry', 'exchange',
+  // A read holding box behind Earlier (threads_holding_ack), still counted by the compact card's line.
+  'heldRead']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as
@@ -88,7 +90,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // A replaced summary is an open box only with its own Acknowledge; every other one is history behind Earlier.
     expect(MODEL).toMatch(/if \(!h\.ack\) \{ folded\.push\(h\); continue; \}/)
     // Behind Earlier, in time order: what he read, the read holding boxes of a card with something unread (threads_holding_ack), then the folded updates.
-    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(\[\.\.\.earlier, \.\.\.readHolds\]\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
+    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(\[\.\.\.earlier, \.\.\.held\]\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
     // The carried note never asks to be open: unread is a mark behind Earlier, nothing more.
     expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed \? \{ unread: true as const \} : \{\}\) \}\);/)
     expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)
@@ -111,7 +113,9 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(VIEW).toMatch(/aria-label=\{earlierName\(boxes\.earlier\.length, fresh\)\}/)
     expect(VIEW).toMatch(/\{b\.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet"/)
     // The compact card has no Earlier row: its one line that opens the card whole carries the same dot (review of 2026-12-06, M1).
-    expect(VIEW).toMatch(/const line = compact \? compactLineOf\(others, boxes\.earlier\.length, fresh\) : null;/)
+    expect(VIEW).toMatch(/const line = compact \? compactLineOf\(counts\.others, counts\.earlier, fresh\) : null;/)
+    // Counted as before the read holding boxes went behind Earlier (review of 2026-12-08, P3b).
+    expect(VIEW).toMatch(/const counts = compactCountsOf\(boxes, open\.length\);/)
     expect(VIEW).toMatch(/\{line\.text\}\{line\.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" \/>\}/)
     expect(VIEW).toMatch(/aria-label=\{line\.label\} onClick=\{compact!\.onShowAll\}/)
     // No word for it: the dot is the signal (walnut-ui-requirements rule 17).

@@ -34,7 +34,8 @@ import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { BOX_KINDS, boxFootOf, boxesOfCard, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { BOX_INPUT, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { BOX_INPUT, compactCountsOf, compactLineOf, earlierNew, liveSlotOf, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { NO_STAYS, drawStays, stayAcked, stayBoxes } from '../../web/src/components/org/ack-stay'
 import { ackOffer, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
 import { entryAcks } from '../../web/src/components/org/thread-card-actions'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
@@ -205,7 +206,8 @@ describe('every card and box offers what it must (generated threads)', () => {
       { id: 'tm-q1', at: T0, text: 'where do the tomatoes go?', via: 'chat', readsNothing: true, answer: ANSWERS.long, readAt: T1 },
       { id: 'tm-q2', at: T2, text: 'and the roses?', via: 'chat', readsNothing: true, answer: { text: 'Prune the roses after the frost.', at: '2026-12-09T11:01:00.000Z', part: true } },
     ] } as unknown as T
-    expect(boxesOf(t).earlier.map((b) => b.key)).toContain(boxesOf(t).earlier.find((b) => b.messages.some((m) => m.id === 'tm-q1'))?.key)
+    // Behind Earlier: the read holding box itself, its words whole, with no button and marked as moved there by this rule.
+    expect(boxesOf(t).earlier.filter((b) => b.messages.some((m) => m.id === 'tm-q1'))).toEqual([expect.objectContaining({ kind: 'holding', text: ANSWERS.long!.text, ack: null, heldRead: true })])
     expect(boxesOf(t).open.some((b) => b.messages.some((m) => m.id === 'tm-q1'))).toBe(false)
     const result = { ...t, messages: [{ ...t.messages[0]!, answer: { text: 'The tomatoes go in the north bed.', at: '2026-12-09T11:30:00.000Z', part: true } }, t.messages[1]!] } as T
     const back = boxesOf(result).open.find((b) => b.messages.some((m) => m.id === 'tm-q1'))
@@ -328,5 +330,66 @@ describe('every card and box offers what it must (generated threads)', () => {
       expect(drawnGroups(groups).read).toHaveLength(1)
       expect(ackOffer(t, cardView(t, new Set(), { reply: true }), boxesOf(t), GATES)).not.toBeNull()
     } finally { setDoneKindRead(() => ({ counts: false, group: false })) }
+  })
+})
+
+describe('the read holding boxes behind Earlier change nothing else on the card (review of 2026-12-08, P3)', () => {
+  const all = shapes()
+  // The results cards with a read holding box behind Earlier.
+  let held: typeof all = []
+  // Read once the switches are set (beforeAll).
+  beforeAll(() => { held = all.filter(({ t }) => threadGroupWhy(t, listedForHim([t], NOW).length > 0, NOW).group === 'read' && boxesOf(t).earlier.some((b) => b.heldRead)) })
+  it('generates such cards', () => { expect(held.length).toBeGreaterThan(5) })
+
+  it('a. no message is drawn twice: words being written for his message whose box is behind Earlier, Earlier open or folded', () => {
+    const loose: string[] = []
+    for (const { name, t } of held) {
+      const b = boxesOf(t)
+      for (const his of t.messages) for (const earlierOpen of [false, true]) {
+        const shown = [...(b.decision ? [b.decision] : []), ...b.open, ...(earlierOpen ? b.earlier : [])]
+        const slot = liveSlotOf(b.open, shown, his)
+        // What the card draws (ThreadCardBoxes): the decision, each open box (a split one as its two), its own live box, and Earlier when open.
+        const drawn = [...(b.decision ? [b.decision] : []), ...b.open.flatMap((x) => (slot.box && slot.split?.of === x ? [slot.box, slot.split.rest] : [x])), ...(slot.own ? [{ messages: slot.own.messages }] : []), ...(earlierOpen ? b.earlier : [])]
+        const copies = drawn.filter((x) => x.messages.some((m) => m.id === his.id)).length
+        if (copies > 1) loose.push(`${name} ${his.id} earlier ${earlierOpen ? 'open' : 'folded'}: ${copies} copies`)
+      }
+    }
+    expect(loose).toEqual([])
+  })
+
+  it('b. the compact card\'s line is what it was before the rule: the moved boxes counted as the open boxes they were', () => {
+    const loose: string[] = []
+    for (const { name, t } of held) {
+      const b = boxesOf(t)
+      // The card as drawn before the rule: the moved boxes open, in time order, and the compact card draws its newest alone.
+      const before = { open: [...b.open, ...b.earlier.filter((x) => x.heldRead)], earlier: b.earlier.filter((x) => !x.heldRead) }
+      const was = compactLineOf(Math.max(0, before.open.length - 1), before.earlier.length, earlierNew(b))
+      const c = compactCountsOf(b, Math.min(1, b.open.length))
+      const now = compactLineOf(c.others, c.earlier, earlierNew(b))
+      if (JSON.stringify(now) !== JSON.stringify(was)) loose.push(`${name}: ${JSON.stringify(now)} was ${JSON.stringify(was)}`)
+    }
+    expect(loose).toEqual([])
+    expect(held.some(({ t }) => compactCountsOf(boxesOf(t), 1).others > 0)).toBe(true)
+  })
+
+  it('c. his press on the last unread box: through the stay the card is drawn with the same boxes in the same places; open again only when drawn anew', () => {
+    const loose: string[] = []
+    const at = Date.parse('2026-12-09T12:00:00.000Z')
+    for (const { name, t } of held) {
+      const b = boxesOf(t)
+      const acks = [...(b.decision?.ack ? [b.decision] : []), ...b.open].filter((x) => !!x.ack)
+      if (!acks.length) continue
+      const split = (x: CardBoxes) => JSON.stringify({ open: x.open.map((y) => y.key), earlier: x.earlier.map((y) => y.key) })
+      // The list as the server holds it after his press: every box he pressed read, the summary too.
+      const read = (x: T, ids: readonly string[]): T => ({ ...x, messages: x.messages.map((m) => (m.answer && ids.some((id) => id === m.id || id === 'description') ? { ...m, readAt: m.answer.at } : m)), ...(ids.includes('description') && x.replyAt ? { entriesRead: { description: x.replyAt } } : {}) } as T)
+      const ids = acks.map((x) => x.ackId)
+      const live = read(t, ids)
+      // Pressed as the card's whole Acknowledge (its last box) and as boxes of a card that stays.
+      for (const [how, m] of [['whole', stayAcked(NO_STAYS, t as never, at)], ['boxes', stayBoxes(NO_STAYS, t as never, ids, at)]] as const) {
+        const drawnT = drawStays([live as never], m)![0] as unknown as T
+        if (split(boxesOf(drawnT)) !== split(b)) loose.push(`${name} ${how}: ${split(boxesOf(drawnT))} was ${split(b)}`)
+      }
+    }
+    expect(loose).toEqual([])
   })
 })

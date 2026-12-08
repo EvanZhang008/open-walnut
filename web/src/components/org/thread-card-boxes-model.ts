@@ -72,6 +72,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   entry?: CardEntry<M>;
   /** The exchange it draws, when it is one. */
   exchange?: ThreadExchange<M>;
+  /** Behind Earlier only because its words are read and its result is not in (threads_holding_ack): an open box before that rule, so the compact card still counts it (compactCountsOf). */
+  heldRead?: true;
 }
 
 export interface BoxesInput<M extends ViewMessage> {
@@ -260,7 +262,8 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   // A card with nothing unread keeps its waiting boxes open: they are what it is about.
   const readHolds = holdingAckRead() && !x.closed && opened.some((b) => !!b.ack) ? opened.filter(readHold) : [];
   if (readHolds.length) opened = opened.filter((b) => !readHolds.includes(b));
-  return { decision, open: opened, earlier: [...byTime([...earlier, ...readHolds]), ...folded.map((h) => box(h, null))] };
+  const held = readHolds.map((b): CardBox<M> => ({ ...b, heldRead: true }));
+  return { decision, open: opened, earlier: [...byTime([...earlier, ...held]), ...folded.map((h) => box(h, null))] };
 }
 
 /**
@@ -397,6 +400,16 @@ export function hasBoxAck(b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
 /** How many entries behind Earlier he has not read (the count behind the Earlier row's unread dot). Pure. */
 export function earlierNew(b: Pick<CardBoxes, 'earlier'>): number {
   return b.earlier.filter((x) => x.unread).length;
+}
+
+/**
+ * What the compact card's line counts (compactLineOf), `drawn` of the open boxes drawn: the read holding
+ * boxes moved behind Earlier (heldRead, threads_holding_ack) are counted as the open boxes they were
+ * before that rule, so the line is what it was for the same card (review of 2026-12-08, P3b). Pure.
+ */
+export function compactCountsOf(b: Pick<CardBoxes, 'open' | 'earlier'>, drawn: number): { others: number; earlier: number } {
+  const held = b.earlier.filter((x) => x.heldRead).length;
+  return { others: b.open.length + held - drawn, earlier: b.earlier.length - held };
 }
 
 /** The Earlier row's name for a screen reader: its count, and how many of them he has not read (the dot says it on screen). Pure. */

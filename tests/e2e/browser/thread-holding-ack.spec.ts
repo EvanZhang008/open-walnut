@@ -21,6 +21,10 @@
  *     read; drawn again, the box keeps its hand-off line with no Acknowledge;
  *  5d. a box he read that still waits goes behind "Earlier" in a results card, and comes back with its
  *     result; his own fold of a results card opens again when new words arrive after it;
+ *  5e. such a card beside an unread answer (review of 2026-12-08, P3): his message drawn once, Earlier
+ *     folded or open; the card above the chat counts the same line as with the switch off; his press
+ *     on the last unread box keeps the card's height and the next row's top in every frame until the
+ *     stay ends, and only drawn again does the read box come back open;
  *  5c. a cold load with the config held back: the moment kept with the switches draws the results
  *     group right in every frame (no fold, no box without its Acknowledge);
  *  5b. open by default (round 2): every card in the results group is drawn open with its Acknowledge in
@@ -47,8 +51,8 @@ const STILLS = process.env.HOLDACK_STILLS ?? 'test-results/holdack-stills'
 /** Production's switches (all on), and this one. */
 const PROD = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_stays', 'threads_ask_is_needs', 'threads_audit', 'threads_auto_merge', 'threads_box_input', 'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_close_motion', 'threads_close_settled', 'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted', 'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_merge_lossless', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_reply_is_card', 'threads_reply_tag', 'threads_sqlite']
 const ON = [...PROD, 'threads_holding_ack']
-const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807', mixed: 'th-00000000c80a' }
-const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1', x1: 'tm-00000000c8j1' }
+const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807', mixed: 'th-00000000c80a', pair: 'th-00000000c80b' }
+const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1', x1: 'tm-00000000c8j1', y1: 'tm-00000000c8d5', y2: 'tm-00000000c8d6' }
 /** Four questions of his, each handed to the pump task with words of the node (two short, two long). */
 const RUN = [
   { id: 'tm-00000000c8g1', text: 'Is the pump filter clogged?', words: 'Handed to the pump task.' },
@@ -60,6 +64,7 @@ const LONG = 'The north bed gets the tomatoes and the beans: the soil there test
 const HANDED = 'The pond pump question went to the pump task with your words: it will say whether the filter or the impeller is worn, and order the part that is worn.'
 const FOLLOW = 'The far bed is nine metres from the tap, so the twelve metre hose reaches it with room to spare; I am still checking whether the spray head fits that hose.'
 const BARE = 'On it, back with the paint shade shortly.'
+const PAIR = 'The new crowns go along the east fence, a metre apart, in the bed the potatoes left.'
 const RESULT = 'The farm shop has peat-free compost in 50 litre bags; two are set aside for you until Friday.'
 const made: string[] = []
 const lead = { task: '', sid: '' }
@@ -117,6 +122,11 @@ test.beforeAll(async ({ request }) => {
     // newer update he has not read.
     { ...base(T.mixed, 'The compost bins', 'answered', at(4), FOLLOW), messages: [
       { id: M.x1, at: at(50), text: 'Which bin is full?', via: 'chat', readsNothing: true, answer: held(LONG, 49), readAt: at(49) },
+    ] },
+    // A holding reply he read, its result not in (behind Earlier), and a newer real answer he has not read.
+    { ...base(T.pair, 'The rhubarb crowns', 'answered', at(3), PAIR), messages: [
+      { id: M.y1, at: at(30), text: 'Can the rhubarb crowns be split now?', via: 'chat', readsNothing: true, answer: held(LONG, 29), readAt: at(29) },
+      { id: M.y2, at: at(4), text: 'And where do the new crowns go?', via: 'chat', readsNothing: true, answer: { text: PAIR, at: at(3), part: true } },
     ] },
     // His message with no reply for two hours: overdue, nothing of the node's on it.
     { id: T.overdue, title: `The bulbs ${STAMP}`, titled: true, state: 'new', createdAt: at(110), updatedAt: at(110), messages: [
@@ -581,5 +591,103 @@ test('his own fold of a results card opens again when a new answer arrives after
   await expect(boxOf(opened, M.f1).getByTestId('org-thread-entry-ack')).toBeVisible()
   expect(await above()).toEqual(before)
   await still(opened, 'fold-opened-by-news-1440-light')
+  await page.close()
+})
+
+test('a read holding box behind Earlier beside an unread answer: drawn once, the compact line as before, and his last press moves nothing until the stay ends', async ({ context, request }) => {
+  // b. The card above the lead's chat (compact): its line is the same with the switch on as off.
+  const lineOf = async (off: string[]): Promise<string | null> => {
+    const p = await context.newPage()
+    await p.setViewportSize({ width: 1440, height: 1000 })
+    await isolateUiPrefs(p)
+    await pinPageFlags(p, ON, off)
+    await seedColumns(p, [lead.sid])
+    await loadHome(p)
+    const panel = p.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
+    await expect(panel).toBeVisible({ timeout: 30_000 })
+    const chip = panel.getByTestId('session-threads-chip')
+    if (await chip.isVisible().catch(() => false) && (await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
+    const top = panel.getByTestId('top-thread')
+    await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 30_000 })
+    for (let i = 0; i < 20 && (await top.getAttribute('data-thread-id')) !== T.pair; i++) await top.getByTestId('top-thread-next').click()
+    await expect(top).toHaveAttribute('data-thread-id', T.pair)
+    const card = top.getByTestId('org-thread')
+    await expect(boxesOf(card).first()).toBeVisible({ timeout: 15_000 })
+    const line = card.getByTestId('org-thread-earlier-answers')
+    const text = (await line.count()) ? await line.textContent() : null
+    if (!off.length) await top.screenshot({ path: `${STILLS}/pair-compact-1440-light.png` })
+    await p.close()
+    return text
+  }
+  const threadsOnly = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.threads_only
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
+  try {
+    const off = await lineOf(['threads_holding_ack'])
+    expect(off, 'the compact card counts the other box').toBe('1 earlier answer')
+    expect(await lineOf([])).toBe(off)
+  } finally { await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: !!threadsOnly }) }
+
+  const page = await context.newPage()
+  const rail = await openOrg(page, LOOKS[0]!)
+  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.pair))
+  await expect(boxOf(card, M.y2).getByTestId('org-thread-entry-ack')).toBeVisible()
+  await expect(boxOf(card, M.y1)).toHaveCount(0)
+  // a. His message is drawn once, Earlier folded or open.
+  const asked = 'Can the rhubarb crowns be split now?'
+  const copies = () => card.locator('.org-thread-entry-q, [data-testid="org-thread-bubble"], .org-thread-bubble').filter({ hasText: asked }).count()
+  const words = async () => ((await card.textContent()) ?? '').split(asked).length - 1
+  expect(await words(), 'folded: behind Earlier, not drawn').toBe(0)
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-earlier-boxes')).toBeVisible()
+  expect(await words(), 'Earlier open: his message once').toBe(1)
+  expect(await copies()).toBeLessThanOrEqual(1)
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-earlier-boxes')).toHaveCount(0)
+  await still(card, 'pair-before-press-1440-light')
+
+  // c. From the frame before his press to the end of the stay: the card's height and the next row's top, every frame.
+  await page.evaluate((id) => {
+    const w = window as unknown as { __p3: { on: boolean; frames: number; dh: number; dt: number; h0: number; t0: number } }
+    const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy]), [data-testid="org-rail"] [data-testid="org-thread-group-head"]'))
+    const measure = () => {
+      const all = rows()
+      const i = all.findIndex((r) => r.dataset.threadId === id)
+      const c = all[i]
+      const n = all[i + 1]
+      return c && n ? { h: c.getBoundingClientRect().height, t: n.getBoundingClientRect().top } : null
+    }
+    const first = measure()!
+    w.__p3 = { on: true, frames: 0, dh: 0, dt: 0, h0: first.h, t0: first.t }
+    const tick = () => {
+      if (!w.__p3.on) return
+      const m = measure()
+      if (m) { w.__p3.dh = Math.max(w.__p3.dh, Math.abs(m.h - w.__p3.h0)); w.__p3.dt = Math.max(w.__p3.dt, Math.abs(m.t - w.__p3.t0)) } else w.__p3.dh = Infinity
+      w.__p3.frames++
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, T.pair)
+  const written = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.pair), { timeout: 30_000 })
+  await boxOf(card, M.y2).getByTestId('org-thread-entry-ack').click()
+  const res = await written
+  expect(res.status(), `${res.request().postData()} -> ${await res.text()}`).toBe(200)
+  await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText('Acknowledged')
+  await expect.poll(async () => (await stored(request, T.pair)).messages.find((m) => m.id === M.y2)?.readAt ?? '', { timeout: 15_000 }).not.toBe('')
+  // The list has heard his write by now; a few more seconds of frames.
+  await page.waitForTimeout(2_500)
+  await expect(boxOf(card, M.y1), 'the read box stays behind Earlier through the stay').toHaveCount(0)
+  await still(card, 'pair-greyed-1440-light')
+  const got = await page.evaluate(() => { const w = window as unknown as { __p3: { on: boolean; frames: number; dh: number; dt: number } }; w.__p3.on = false; return w.__p3 })
+  expect(got.frames).toBeGreaterThan(30)
+  expect(got.dh, 'the card kept its height in every frame').toBeLessThanOrEqual(1)
+  expect(got.dt, 'the next row kept its place in every frame').toBeLessThanOrEqual(1)
+  // The stay ends: drawn again where it now is, nothing unread on it, the read box is open again.
+  await endStay(page)
+  await expect(cardIn(groupIn(rail, 'read'), T.pair)).toHaveCount(0, { timeout: 15_000 })
+  for (const g of ['working', 'waiting', 'known', 'finished', 'done']) if (await groupIn(rail, g).count()) await openGroup(rail, g)
+  const after = await whole(cardIn(rail, T.pair))
+  await expect(boxOf(after, M.y1)).toHaveCount(1)
+  await still(after, 'pair-after-stay-1440-light')
+  console.log(`P3c frames=${got.frames} dh=${got.dh} dt=${got.dt}`)
   await page.close()
 })

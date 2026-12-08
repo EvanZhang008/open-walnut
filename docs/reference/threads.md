@@ -1652,18 +1652,33 @@ of a card without boxes, which is drawn only with `threads_card_boxes` off, wher
 force). **Open where he must act**: a card drawn in the results group or Needs you starts open whatever
 its stored state (`thread-fold-default.ts` `OPEN_GROUPS`, `cardStartsFolded`); the fold-by-state default
 applies only to the other groups, and his own fold or Show of one card is kept as before. His own fold
-holds for what the card showed when he folded it: it is kept with the time of the newest words on it he
-had not read (`thread-fold-default.ts` `unreadNewsAt`, `AskFold.tsx` `useAskFold` `news`, kept as
-`<signature>|@<time>`), and newer unread words open the card again (2026-12-08, the lead's ruling: new
-words are new content for him); a decision opens it as before (a new signature). With nothing new it
-stays folded over a reload, and his Acknowledge of another box keeps it folded. A fold kept before this
-(no time with it) covers what is on the card now and is kept with that time from then on. **Every open box
+holds for what the card showed when he folded it: it is kept with the SET of words on it he had not read,
+one short token each (each unread reply by his message and its words' time, an unread summary by its
+version; `thread-fold-default.ts` `unreadNewsOf`, `AskFold.tsx` `useAskFold` `news`, kept as
+`<signature>|@<token>.<token>...`), and any unread words not in that set open the card again, whatever
+their time (2026-12-08, the lead's ruling: new words are new content for him; a turn end the leader hears
+late keeps its own older time, so a time would miss it); a decision opens it as before (a new signature).
+With nothing new it stays folded over a reload, and his Acknowledge of another box keeps it folded (the
+kept set narrows to what is left). The set names at most `NEWS_MAX` (40) of the newest, under 300
+characters; past that an older unread one not named opens the card on its next draw (opening is the safe
+side). A fold kept before this (no news part, or the last build's time) covers what is on the card now
+and is kept with the set from then on. The news part never loses his fold: read where it is not read
+(the switch off, another tab on an older state), the fold holds by its signature and the kept value is
+left as it is. **Every open box
 of a results card has a button**: in a card with a box he has not read, a box whose words he read and
 whose result is not in is drawn behind "Earlier · N" with the rest he read, in time order
 (`thread-card-boxes-model.ts` `readHold`, the one split every surface that draws boxes reads), and is open
 and unread again when its result comes; a card with nothing unread keeps its waiting boxes open, and a box
 with no words of the node is unchanged (measured on a copy of his data, 2026-12-08: 5 of 25 boxes in the
-results group were such read holding replies, open with nothing to press). `tests/web/results-ack-guard.test.ts` holds a row for every box kind
+results group were such read holding replies, open with nothing to press). Those moved boxes change
+nothing else on the card (`tests/web/results-ack-guard.test.ts`, the P3 rows): no message is drawn twice
+(words being written for his message whose box is behind Earlier go in a box of their own that carries
+his message only while Earlier is folded, `liveSlotOf`); the card above a chat counts them as the open
+boxes they were (`heldRead`, `compactCountsOf`), so its line is what it was; and his press on the last
+unread box keeps the card's height and every row's place until the stay ends, because the stay draws
+the card from its row as it stood at his press (`ack-stay.ts` `drawStays`) and the split is worked out
+from that row: the model stays a pure reading of the row, and only the card drawn again in its new
+group has the read box open. `tests/web/results-ack-guard.test.ts` holds a row for every box kind
 (`BOX_KINDS`), every group (`THREAD_GROUPS`) and every reason (`READ_REASONS` and the finished kind),
 checked against the source, and over generated threads asserts: a card in the results group offers an
 Acknowledge, one in Needs you its decision box, a box with unread words its own Acknowledge, no box with

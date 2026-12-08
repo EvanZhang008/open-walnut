@@ -56,7 +56,7 @@ import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
 import { AckStayContext, useBoxStay, useCardGreyed } from './useAckStay';
 import { withStayPictures } from './thread-box-pictures';
-import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { carryCardDraft } from './thread-box-draft';
@@ -289,7 +289,8 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   const decided = !!boxes.decision;
   const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
   const open = newestOnly ? pictured.slice(-1) : pictured;
-  const others = pictured.length - open.length;
+  // Counted as before the read holding boxes went behind Earlier (compactCountsOf): the same line for the same card.
+  const counts = compactCountsOf({ open: pictured, earlier: boxes.earlier }, open.length);
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew(boxes);
   // In the box drawn for his message they answer; else a box of their own, with his message when no box on screen draws it.
@@ -297,7 +298,7 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   const liveBox = slot?.box ?? null;
   const earlierRow = boxes.earlier.length > 0 && !compact;
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
-  const line = compact ? compactLineOf(others, boxes.earlier.length, fresh) : null;
+  const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
   // The live boxes' own fields; the card's one field's words go into its newest one, on a decision card into the decision's own field (C3).
   const fields = follow ? inputBoxes({ decision: boxes.decision, open }) : [];
   const newestField = follow ? cardDraftBox({ decision: boxes.decision, open }) : null;
