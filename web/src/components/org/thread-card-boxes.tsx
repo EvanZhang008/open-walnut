@@ -287,9 +287,9 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useContext(AckStayContext).stays.get(t.id);
   const decided = !!boxes.decision;
-  const drawn = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
-  const open = newestOnly ? drawn.slice(-1) : drawn;
-  const others = drawn.length - open.length;
+  const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
+  const open = newestOnly ? pictured.slice(-1) : pictured;
+  const others = pictured.length - open.length;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew(boxes);
   // In the box drawn for his message they answer; else a box of their own, with his message when no box on screen draws it.
