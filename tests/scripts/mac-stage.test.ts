@@ -238,8 +238,11 @@ describe('the shell files', () => {
       expect(parse(run()).runner).toBe('2026-12-06T01:40:00Z deploys are frozen (leader-switch drill abc123): the deploy waits until 02:00Z')
     } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
-  it('written-since.sh walks no guarded folder and never the whole home', () => {
-    const t = fs.readFileSync(path.join(MAC, 'written-since.sh'), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')
+  it('written-since.sh walks no guarded folder and never the whole home; of ~/Library only the top level of DiagnosticReports and Preferences', () => {
+    const all = fs.readFileSync(path.join(MAC, 'written-since.sh'), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#'))
+    const library = ['  walk "$H/Library/Logs/DiagnosticReports" -maxdepth 1', '  walk "$H/Library/Preferences" -maxdepth 1']
+    for (const l of library) expect(all).toContain(l)
+    const t = all.filter((l) => !library.includes(l)).join('\n')
     expect(t).not.toMatch(/Desktop|Documents|Downloads|Movies|Pictures|Library|\/Volumes|find "\$H" (?!-maxdepth)/)
     expect(t).toMatch(/walk "\$H" -maxdepth 1/)
     expect(t).toMatch(/open-walnut/)

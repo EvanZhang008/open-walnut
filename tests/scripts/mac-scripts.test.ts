@@ -70,6 +70,26 @@ describe('written-since.sh', () => {
     expect(lines.filter((l) => l.includes('/.config/'))).toHaveLength(3)
     for (const l of lines) expect(l).toMatch(/^[fl] \d+ \/|^o \/|^k |^written-since: /)
   })
+  it('red: lists the top level of ~/Library/Logs/DiagnosticReports and ~/Library/Preferences (a crash report or a preference a system service wrote for a process), and nothing else of ~/Library', () => {
+    const home = tmp('home')
+    const mk = (rel: string) => { const f = path.join(home, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x'); return f }
+    const marker = path.join(tmp('marker'), 'since')
+    fs.writeFileSync(marker, '')
+    const past = new Date(Date.now() - 3600_000)
+    fs.utimesSync(marker, past, past)
+    const crash = mk('Library/Logs/DiagnosticReports/bun-2026-12-07-190559.ips')
+    const pref = mk('Library/Preferences/com.example.tool.plist')
+    mk('Library/Preferences/ByHost/com.example.host.plist')
+    mk('Library/Logs/other.log')
+    mk('Library/Caches/com.example/x')
+    mk('Library/Mail/V10/x')
+    const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), marker], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
+    expect(r.status).toBe(0)
+    const lines = pathsOf(r.stdout)
+    expect(lines).toContain(`f ${crash}`)
+    expect(lines).toContain(`f ${pref}`)
+    expect(lines.filter((l) => l.includes('/Library/') && l !== `f ${crash}` && l !== `f ${pref}`)).toEqual([])
+  })
   it('refuses without a marker', () => {
     const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), '/nonexistent/marker'], { env: { ...process.env, HOME: tmp('h2') }, encoding: 'utf8' })
     expect(r.status).toBe(2)
@@ -371,6 +391,11 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
   it('red: S5\'s refused write on the decoy beside the root (sh, file-write-create <root>-decoy-w/...) is a self test denial, a sibling folder of a like name is not', () => {
     const { r } = run(() => [...SELF, L(4, 'sh(703)', `file-write-create ${ROOT}-decoy-w/sandboxed`), L(5, 'sh(704)', `file-write-create ${ROOT}-decoy-wx/other`)])
     expect(count(r.stdout, /self test denials seen/)).toBe(4)
+    expect(r.stdout).toMatch(/^run denials: 0$/m)
+  })
+  it('red: macOS /bin/sh is bash, so the write decoy\'s denial may name bash; S5\'s refused preference (bun, user-preference-write of <root\'s name>-decoy-p) is a self test denial too; another domain is not', () => {
+    const { r } = run(() => [...SELF, L(4, 'bash(703)', `file-write-create ${ROOT}-decoy-w/sandboxed`), L(5, 'bun(705)', 'user-preference-write wrb-ab12cd-decoy-p'), L(6, 'bun(706)', 'user-preference-write com.example.tool')])
+    expect(count(r.stdout, /self test denials seen/)).toBe(5)
     expect(r.stdout).toMatch(/^run denials: 0$/m)
   })
   it('red: with no self test denial in the log (a format or a name this does not read) it says 0 seen, which the judge refuses', () => {

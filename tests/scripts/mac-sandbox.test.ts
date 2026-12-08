@@ -66,6 +66,15 @@ describe('renderSandboxProfile', () => {
     // The write decoy beside the root (S5) is not under the root's rule: a sibling, not a child.
     expect(SELFTEST_CHECKS).toEqual(expect.arrayContaining(['control: a file outside the root can be written outside the sandbox', 'a file outside the root cannot be written']))
   })
+  it('red: denies every preference write (cfprefsd writes ~/Library/Preferences for the caller, outside the file rules), and allows no per-user folder but T and C', () => {
+    const lines = sb.split('\n')
+    expect(lines.indexOf('(deny user-preference-write)')).toBeGreaterThan(lines.indexOf('(allow default)'))
+    expect(sb).not.toMatch(/\(allow user-preference-write/)
+    expect(SELFTEST_CHECKS).toEqual(expect.arrayContaining(['control: a preference can be written outside the sandbox', 'a preference cannot be written']))
+    // The 0 folder (DARWIN_USER_DIR) is written by the system's services (lsd, ...) for a process, not by it.
+    expect(writeAllowed(o.root).map((w) => w.rule)).toContain('(regex #"^/private/var/folders/[^/]+/[^/]+/(T|C)/")')
+    expect(sb).not.toMatch(/\(T\|C\|0\)/)
+  })
   it('starts with allow default and never ends with an allow of everything', () => {
     expect(sb.split('\n')[0]).toBe('(version 1)')
     expect(sb).toContain('(allow default)')
@@ -81,11 +90,55 @@ describe('the Mac\'s S5 tries the write rule on a decoy beside the root (real/ma
     expect(t).toContain('DW="$ROOT-decoy-w"')
     const control = t.indexOf('ok "control: a file outside the root can be written outside the sandbox"')
     const refused = t.indexOf('ok "a file outside the root cannot be written"')
-    const removed = t.indexOf('rm -rf "$DW"\n')
+    const removed = t.indexOf('rm -rf "$DW" "$ROOT/tmp/dw-ran"\n')
     expect(control).toBeGreaterThan(0)
     expect(refused).toBeGreaterThan(control)
     expect(removed).toBeGreaterThan(refused)
-    expect(t).toMatch(/if SBX \/bin\/sh -c "echo x > '\$DW\/sandboxed'" 2>\/dev\/null \|\| \[ -e "\$DW\/sandboxed" \]; then no "a file outside the root cannot be written"/)
+  })
+})
+
+describe('the Mac\'s S5 tries the preference rule on a decoy domain, and a refusal counts only when the sandboxed try ran (real/mac/prepare.sh)', () => {
+  const read = async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    return fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac/prepare.sh'), 'utf8')
+  }
+  it('red: the write decoy\'s refusal is a PASS only with the marker the sandboxed shell wrote in the root before its write', async () => {
+    const t = await read()
+    expect(t).toMatch(/SBX \/bin\/sh -c "echo ran > '\$ROOT\/tmp\/dw-ran'; echo x > '\$DW\/sandboxed'"/)
+    expect(t).toMatch(/if \[ -s "\$ROOT\/tmp\/dw-ran" \] && \[ ! -e "\$DW\/sandboxed" \]; then ok "a file outside the root cannot be written"/)
+    // The fake Mac's S5 the same (its marker in the root's run folder).
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const f = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/fake-mac/prepare.sh'), 'utf8')
+    expect(f).toMatch(/SBX \/bin\/sh -c "echo ran > '\$R\/run\/dw-ran'; echo x > '\$DW\/sandboxed'"/)
+    expect(f).toMatch(/if \[ -s "\$R\/run\/dw-ran" \] && \[ ! -e "\$DW\/sandboxed" \]; then ok "a file outside the root cannot be written"/)
+  })
+  it('red: sets a key of <root\'s name>-decoy-p outside the sandbox (the control, read back), tries it under the sandbox (with a ran marker), reads it back absent, and clears the domain', async () => {
+    const t = await read()
+    expect(t).toContain('DP="$(basename "$ROOT")-decoy-p"')
+    const control = t.indexOf('ok "control: a preference can be written outside the sandbox"')
+    const refused = t.indexOf('ok "a preference cannot be written"')
+    const cleared = t.lastIndexOf('PB clear "$DP"')
+    expect(control).toBeGreaterThan(0)
+    expect(refused).toBeGreaterThan(control)
+    expect(cleared).toBeGreaterThan(refused)
+    expect(t).toMatch(/SBX "\$BUN" "\$PP" set "\$DP" sandboxed --ran "\$ROOT\/tmp\/dp-ran"/)
+    expect(t).toMatch(/if \[ -s "\$ROOT\/tmp\/dp-ran" \] && \[ "\$\(PB get "\$DP" sandboxed 2>\/dev\/null\)" = absent \]; then ok "a preference cannot be written"/)
+  })
+  it('red: the preference probe touches only a decoy domain of a run root (wrb-<hex>-decoy-p), and refuses off a Mac', async () => {
+    const { prefProbeRefusal } = await import('../../scripts/leader-switch/real/mac/pref-probe.js')
+    expect(prefProbeRefusal(['get', 'wrb-ab12cd-decoy-p', 'control'], 'darwin')).toBeNull()
+    expect(prefProbeRefusal(['set', 'wrb-ab12cd-decoy-p', 'sandboxed', '--ran', '/private/tmp/wrb-ab12cd/tmp/dp-ran'], 'darwin')).toBeNull()
+    expect(prefProbeRefusal(['clear', 'wrb-ab12cd-decoy-p'], 'darwin')).toBeNull()
+    for (const d of ['com.apple.finder', 'wrb-ab12cd', 'wrb-ab12cd-decoy-p.x', '-g', 'NSGlobalDomain', 'wrb-AB12CD-decoy-p']) expect(prefProbeRefusal(['set', d, 'x'], 'darwin'), d).toMatch(/only a decoy domain/)
+    expect(prefProbeRefusal(['set', 'wrb-ab12cd-decoy-p', 'other'], 'darwin')).toMatch(/key/)
+    expect(prefProbeRefusal(['get', 'wrb-ab12cd-decoy-p', 'control'], 'linux')).toMatch(/only on a Mac/)
+    // The cleanup clears a decoy prepare left (a Mac's only: the refusal above holds it).
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const c = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac/cleanup.ts'), 'utf8')
+    expect(c).toMatch(/if \(prefProbeRefusal\(\['clear', dp\]\) === null && fs\.existsSync\(prefDecoyPlist\(dp\)\)\) \{ await clearPrefDecoy\(dp\)/)
   })
 })
 

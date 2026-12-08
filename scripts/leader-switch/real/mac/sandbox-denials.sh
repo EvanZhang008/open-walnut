@@ -19,7 +19,7 @@
 #                                   So they are only listed, for a person to read (the judge prints a NOTE; judge-evidence.ts writes
 #                                   the lines to unattributed.txt). Only run denials are a finding.
 #       self test denials seen: <S> the denials of S5's decoys (the decoy folder and program under <root>/decoy, the decoy port, the
-#                                   write decoy <root>-decoy-w beside the root) by a
+#                                   write decoy <root>-decoy-w beside the root, the preference decoy <root's name>-decoy-p) by a
 #                                   run-shaped name, whatever the pid: S5 made them on purpose, so S = 0 means this reading of the
 #                                   log sees nothing (a format or name it does not know) and the judge trusts no 0 above
 #       window: from <time>
@@ -47,7 +47,7 @@ procs=$(grep -c '^[0-9]' "$P")
 nrec=$(sed -n 's/^# recorded \([0-9][0-9]*\)$/\1/p' "$P" | head -1)
 ncwd=$(sed -n 's/^# cwd \([0-9][0-9]*\)$/\1/p' "$P" | head -1)
 log show --start "$from" --style compact --predicate 'sender == "Sandbox"' 2>/dev/null | grep deny > "$P.all"
-awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/decoy/" -v decoyw="${ROOT%/}-decoy-w/" -v dport="$DPORT" -v out="$P" '
+awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/decoy/" -v decoyw="${ROOT%/}-decoy-w/" -v decoyp="$(basename "${ROOT%/}")-decoy-p" -v dport="$DPORT" -v out="$P" '
   BEGIN {
     while ((getline l < pids) > 0) if (l ~ /^[0-9]+$/) run[l] = 1
     nf = split(folders, F, " "); nq = split(ports, Q, " ")
@@ -56,9 +56,10 @@ awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/dec
   # The process names the run starts (the sandbox log cuts a name at 16 letters). Over-broad names (daemon, cat, ls) are not here: a
   # plain name another app runs says nothing about the run.
   function shaped(n) { return n ~ /^(bun|node|claude|git|git-[A-Za-z0-9-]+|sh|bash|zsh|dash|env|ssh|perl|cp|mv|rm|mkdir|tar|ps|lsof|sandbox-exec|walnut[A-Za-z0-9._-]*)$/ }
-  # The names of S5 (prepare.sh): ls reads the decoy folder, bun the decoy port, sandbox-exec the decoy program, sh the write decoy. Their decoy targets
-  # are the run'"'"'s own, so the name is not what makes a denial the self test'"'"'s.
-  function selfname(n) { return n ~ /^(ls|bun|sandbox-exec|sh)$/ }
+  # The names of S5 (prepare.sh): ls reads the decoy folder, bun the decoy port and the decoy preference, sandbox-exec the decoy
+  # program, sh the write decoy (macOS /bin/sh is bash, so the log may name either). Their decoy targets are the run'"'"'s own, so the
+  # name is not what makes a denial the self test'"'"'s.
+  function selfname(n) { return n ~ /^(ls|bun|sandbox-exec|sh|bash)$/ }
   function under(t, d) { return t == d || index(t, d "/") == 1 }
   function production(op, t,   i) {
     if (op ~ /^process-exec/) return 1
@@ -76,7 +77,7 @@ awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/dec
     rest = substr(s, j + 2); sub(/^deny\([0-9]+\) +/, "", rest)
     sp = index(rest, " "); op = sp ? substr(rest, 1, sp - 1) : rest; target = sp ? substr(rest, sp + 1) : ""
     sub(/ +$/, "", target)
-    if (selfname(name) && (index(target, decoy) == 1 || index(target, decoyw) == 1 || target ~ (":" dport "$"))) { ns++; next }
+    if (selfname(name) && (index(target, decoy) == 1 || index(target, decoyw) == 1 || target ~ (":" dport "$") || (op ~ /^user-preference/ && (target == decoyp || index(target, decoyp " ") == 1)))) { ns++; next }
     if (pid in run) { nr++; print $0 > (out ".run"); next }
     if (shaped(name) && production(op, target)) {
       nu++; if (nu <= 50) print substr($0, 1, 300) > (out ".loose")

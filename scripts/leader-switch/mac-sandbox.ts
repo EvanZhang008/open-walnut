@@ -12,8 +12,11 @@
  *
  * Writes are denied everywhere but where the run writes (writeAllowed): its root, the account's per-user temp and cache folders
  * under /private/var/folders, and the device nodes a process needs. So a file written outside those by this account during a run
- * is no sandboxed process's (the sandbox refuses it and logs the refusal): with 0 run denials it is another process's, outside the
- * sandbox (the Mac's other work, the operator's own steps, the ssh master, the ps broker).
+ * is no sandboxed process's own write (the sandbox refuses it and logs the refusal): with 0 run denials another process wrote it,
+ * outside the sandbox (the Mac's other work, the operator's own steps, the ssh master, the ps broker), or a system service did for
+ * a process (ReportCrash's crash reports, cfprefsd's preferences, securityd's keychains, lsd's 0 folder): no file rule sees such a
+ * write, so the judge never takes the sandbox as proof there (mac-written.ts macServiceWritten). Preferences are denied as well
+ * (`user-preference-write`, which cfprefsd asks of the caller's sandbox), with a self test of their own.
  *
  * Only a Mac shows whether the SBPL below does what it says (rule order: the last matching rule wins). The self test is
  * the gate: it fails the run before B starts when the profile does not hold.
@@ -48,7 +51,9 @@ export const denyFolders = (home: string): string[] => [`${home}/.open-walnut`, 
  */
 export const writeAllowed = (root: string): Array<{ rule: string; why: string }> => [
   { rule: `(subpath ${quote(root)})`, why: 'the run\'s root: every file of the run (its homes, TMPDIR, logs, sockets, repos)' },
-  { rule: '(regex #"^/private/var/folders/[^/]+/[^/]+/(T|C|0)/")', why: 'the account\'s per-user temp, cache and 0 folders (confstr DARWIN_USER_TEMP_DIR and _CACHE_DIR: system libraries write there whatever TMPDIR says; the judge reads files there as before, in-temp.txt)' },
+  // Not the account's 0 folder (DARWIN_USER_DIR): the system's services write there for a process (lsd's LaunchServices store, the
+  // icon and font caches), not the process itself, so a run process has no reason of its own to (a denial would show one).
+  { rule: '(regex #"^/private/var/folders/[^/]+/[^/]+/(T|C)/")', why: 'the account\'s per-user temp and cache folders (confstr DARWIN_USER_TEMP_DIR and _CACHE_DIR: system libraries write there whatever TMPDIR says; the judge reads files there as before, in-temp.txt)' },
   { rule: '(literal "/dev/null")', why: 'every redirect to nothing' },
   { rule: '(literal "/dev/zero")', why: 'a read-write open of the zero device (mmap of anonymous memory by some allocators)' },
   { rule: '(literal "/dev/dtracehelper")', why: 'dyld opens it read-write at every program start (a refusal would be a denial of every process)' },
@@ -75,6 +80,8 @@ export function renderSandboxProfile(o: SandboxOptions): string {
     '; writes: only the run\'s root, the per-user temp and cache folders and the device nodes a process needs (writeAllowed); the denies below still hold',
     '(deny file-write*)',
     ...writeAllowed(o.root).map((w) => `(allow file-write* ${w.rule})`),
+    '; preferences: none written for a run process (cfprefsd writes ~/Library/Preferences on the caller\'s behalf, which no file rule above sees)',
+    '(deny user-preference-write)',
     '; the account\'s own data and keys: no read, no write',
     ...folders.map((f) => `(deny file-read* file-write* (subpath ${quote(f)}))`),
     '; programs that make sound, ask for a Keychain, change power settings, install a job, or run as another user',
@@ -96,7 +103,7 @@ export function renderSandboxProfile(o: SandboxOptions): string {
 }
 
 /** The self test's output lines (real/mac/prepare.sh prints `selftest: PASS|FAIL <name>`): every wanted check passed. */
-export const SELFTEST_CHECKS = ['control: a file outside the root can be written outside the sandbox', 'a file outside the root cannot be written', 'control: the decoy data folder reads outside the sandbox', 'control: the decoy port accepts outside the sandbox', 'control: the decoy program runs outside the sandbox', 'read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment', '/bin/ps is denied under the sandbox', 'the root\'s ps lists this account\'s processes under the sandbox'] as const
+export const SELFTEST_CHECKS = ['control: a file outside the root can be written outside the sandbox', 'a file outside the root cannot be written', 'control: a preference can be written outside the sandbox', 'a preference cannot be written', 'control: the decoy data folder reads outside the sandbox', 'control: the decoy port accepts outside the sandbox', 'control: the decoy program runs outside the sandbox', 'read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment', '/bin/ps is denied under the sandbox', 'the root\'s ps lists this account\'s processes under the sandbox'] as const
 export function judgeSelfTest(out: string): { ok: boolean; missing: string[]; failed: string[] } {
   const pass = new Set<string>()
   const failed: string[] = []

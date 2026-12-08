@@ -9,7 +9,7 @@ import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRu
 import { isUnder } from './mac-proc.js'
 import { sortWritten } from './production-watch.js'
 import { denyFolders, judgeSelfTest } from './mac-sandbox.js'
-import { byOperatorStep, MAC_RUN_WRITABLE_OUTSIDE_ROOT, MAC_USER_TEMP, macPipelinePatterns, operatorStepTimes, OPERATOR_STEP_WINDOW_S, SELFTEST_WRITE_DECOY, selftestRefusedWrite, splitMtimes, splitPipelineCounts } from './mac-written.js'
+import { byOperatorStep, MAC_RUN_WRITABLE_OUTSIDE_ROOT, MAC_USER_TEMP, macPipelinePatterns, macRunCrashReport, macServiceWritten, operatorStepTimes, OPERATOR_STEP_WINDOW_S, prefDecoyFile, SELFTEST_WRITE_DECOY, selftestRefusedPref, selftestRefusedWrite, splitMtimes, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -211,8 +211,13 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const steps = operatorStepTimes(f['operator-steps.txt'])
   const byOperator: string[] = []
   const notInWindow = new Map<string, 'outside' | 'no-mtime'>()
+  // A crash report of a program the run runs (ReportCrash, by the process's name: written-since.sh lists the folder's names): a FAIL
+  // of its own, taken before any list or proof could pass it.
+  const runCrash = macRunCrashReport(before.home)
+  const crashes: string[] = []
   const rest = split.rest.split('\n').filter((l) => {
     const m = /^f (.+)$/.exec(l.trimEnd())
+    if (m && runCrash.test(m[1]!)) { crashes.push(m[1]!); return false }
     if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false }
     const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps, Number.isFinite(after.nowMs) ? Math.floor(after.nowMs / 1000) : undefined) : null
     if (op === 'window') { byOperator.push(m![1]!); return false }
@@ -229,13 +234,19 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // operator's own steps, the ssh master, the ps broker: env -i, it writes only its socket and pid file in the root). Old evidence
   // (no such self-test line) is judged as before.
   const writesRefused = mayProve && selftestRefusedWrite(f['selftest.txt'])
+  // A system service's write for a process (macServiceWritten) is no file write of the process: the sandbox's refusal proves nothing
+  // there. Only the self test's own preference decoy (this run's root's name) is named, when the self test refused that preference.
+  const service = macServiceWritten(before.home)
+  const prefDecoy = before.root && mayProve && selftestRefusedPref(f['selftest.txt']) ? prefDecoyFile(before.home, before.root) : null
   const byOther: Array<{ entry: string; file: string; proof: string }> = []
   const byUnsandboxed: Array<{ entry: string; file: string; decoy: boolean }> = []
+  const bySelfTest: string[] = []
   const w = { ...sorted, unknown: sorted.unknown.filter((e) => {
     const file = e.replace(/ \(type \w\)$/, '')
+    if (file === prefDecoy) { bySelfTest.push(file); return false }
     const proof = mayProve && !notInWindow.has(file) ? otherWorkProof(file, before, after, mtimes.get(file)) : null
     if (proof) { byOther.push({ entry: e, file, proof }); return false }
-    if (writesRefused && file.startsWith('/') && !MAC_RUN_WRITABLE_OUTSIDE_ROOT.test(file)) { byUnsandboxed.push({ entry: e, file, decoy: SELFTEST_WRITE_DECOY.test(file) }); return false }
+    if (writesRefused && file.startsWith('/') && !MAC_RUN_WRITABLE_OUTSIDE_ROOT.test(file) && !service.test(file)) { byUnsandboxed.push({ entry: e, file, decoy: SELFTEST_WRITE_DECOY.test(file) }); return false }
     return true
   }) }
   // What only the operator's own known-written list took as another program's (review r1: a wide glob there could hide a file of
@@ -253,13 +264,19 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   }
   const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${why(file)})` })
   const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...unknownFiles, ...w.notes, ...split.unbacked]
-  out.push({ name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', ok: unknown.length === 0,
+  if (f['written-since.txt'] !== undefined) {
+    out.push({ name: 'mac: no program the run runs crashed while it ran (no crash report of bun, B\'s daemon, node, git, ssh, a shell or a Walnut program in ~/Library/Logs/DiagnosticReports, by its name)', ok: crashes.length === 0,
+      detail: crashes.length ? `${crashes.length} crash report(s) of a program the run runs, written while it ran: ${crashes.slice(0, 4).map((x) => `${x} (${when(x)})`).join(' | ')}; read each on the Mac to see whose process crashed (crash-reports.txt)` : 'none',
+      ...(crashes.length ? { files: crashes.map((x) => `${x} (${when(x)})`), filesFile: 'crash-reports.txt' } : {}) })
+  }
+  out.push({ name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut and ~/.claude are not walked, of ~/Library only Logs/DiagnosticReports and Preferences)', ok: unknown.length === 0,
     detail: unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}${unknownFiles.length > 4 ? ' (every one with its mtime: unknown-written.txt)' : ''}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`,
     ...(unknownFiles.length ? { files: unknownFiles, filesFile: 'unknown-written.txt' } : {}) })
 
   if (byOther.length) out.push({ name: `mac: ${byOther.length} file(s) written by other work while the run ran, not a finding (each with its proof: a process the gates list, which is none of the run's, writes the file by its command and had started by its mtime, or names its Claude Code session exactly, or the file is in a folder the run's sandbox denies, with 0 run denials), each in other-work-written.txt: ${byOther.slice(0, 3).map((x) => x.file).join(' | ')}${byOther.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOther.map((x) => `${x.entry} (${when(x.file)}): ${x.proof}`), filesFile: 'other-work-written.txt' })
   if (byUnsandboxed.length) out.push({ name: `mac: ${byUnsandboxed.length} file(s) written outside the run's root and outside the folders its sandbox lets it write, not a finding: the sandbox refuses a run process every such write (the self test showed it refused, and the run's processes had 0 denials), so each is a process's outside the sandbox: other work on the Mac, the operator's own steps, the ssh master or the ps broker (which writes only its socket and pid file in the root), or the self test's own control write (/private/tmp/wrb-<run>-decoy-w, which the cleanup removes); the known-written list only names the writer for a person; each in unsandboxed-written.txt: ${byUnsandboxed.slice(0, 3).map((x) => x.file).join(' | ')}${byUnsandboxed.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byUnsandboxed.map((x) => `${x.entry} (${when(x.file)}${why(x.file)})${x.decoy ? ': the self test\'s control write (prepare.sh, outside the sandbox), left by the cleanup' : ''}`), filesFile: 'unsandboxed-written.txt' })
   if (byOperator.length) out.push({ name: `mac: ${byOperator.length} file(s) written by the operator's own quiet window (walnut-cloud quiet on to off), not a finding, each named in operator-written.txt: ${byOperator.slice(0, 3).join(' | ')}${byOperator.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byOperator.map((x) => `${x} (${when(x)})`), filesFile: 'operator-written.txt' })
+  if (bySelfTest.length) out.push({ name: `mac: the self test's preference decoy (S5: its control's key, set outside the sandbox and cleared again; this run's root's name), not a finding: ${bySelfTest.join(' | ')}`, ok: true, detail: '', note: true, files: bySelfTest.map((x) => `${x} (${when(x)})`), filesFile: 'selftest-written.txt' })
   if (inTemp.length) out.push({ name: `mac: ${inTemp.length} file(s) written in a per-user temp folder, neither known nor a finding (the sandbox does not deny writes there): a person reads each in in-temp.txt: ${inTemp.slice(0, 3).join(' | ')}${inTemp.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: inTemp, filesFile: 'in-temp.txt' })
   if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList, filesFile: 'known-by-list.txt' })
 
@@ -313,7 +330,8 @@ export function otherWorkProof(file: string, before: GateFacts, after: GateFacts
     const bySession = listed.find(({ r }) => whole.test(r.cmd))
     if (bySession) return `a Claude Code session's folder of session ${m[3]}, which pid ${bySession.r.pid} (listed by ${bySession.by}) runs`
   }
-  const denied = denyFolders(before.home).find((d) => isUnder(target, d) || isUnder(file, d))
+  // Not in a place a system service writes for a process (~/Library/Keychains: securityd): the service, outside the sandbox, writes it.
+  const denied = macServiceWritten(before.home).test(target) ? undefined : denyFolders(before.home).find((d) => isUnder(target, d) || isUnder(file, d))
   if (denied) return `in ${denied}, a folder the run's sandbox denies to every run process (0 run denials)`
   return null
 }

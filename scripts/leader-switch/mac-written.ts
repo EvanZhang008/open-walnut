@@ -35,12 +35,31 @@ const NOT_UP = '(?!.*/\\.\\.(?:/|$))'
 export const MAC_USER_TEMP = /^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/T\/.+$/
 /**
  * The places outside the run's root where the run's sandbox lets a run process write (mac-sandbox.ts renderSandboxProfile denies
- * file-write* everywhere else): this account's per-user folders under /var/folders (T, C and 0: the system's temp and cache folders
- * for the account). A file there may be the run's own, so it is judged as before (in-temp.txt, or of unknown source); a file written
- * anywhere else outside the root was not written by a sandboxed run process (the sandbox refuses it and logs a denial).
+ * file-write* everywhere else): this account's per-user temp and cache folders under /var/folders (T and C). A file there may be the
+ * run's own, so it is judged as before (in-temp.txt, or of unknown source); a file written anywhere else outside the root was not
+ * written by a sandboxed run process itself (the sandbox refuses it and logs a denial), but see macServiceWritten.
  * Keep this in step with the profile's own allow list.
  */
-export const MAC_RUN_WRITABLE_OUTSIDE_ROOT = /^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/.+$/
+export const MAC_RUN_WRITABLE_OUTSIDE_ROOT = /^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/(?:T|C)\/.+$/
+/**
+ * The places a system service writes on a process's behalf: ~/Library and /Library (ReportCrash's crash reports, cfprefsd's
+ * preferences, securityd's keychains, the caches and saved states of frameworks), and all of /var/folders (lsd's 0 folder, the
+ * per-user caches). The service is the writer there, outside the run's sandbox, so neither the sandbox's refusals (byUnsandboxed)
+ * nor a folder the profile denies prove whose such a file is: it stays of unknown source (a person reads it), or is a crash of the
+ * run's own (macRunCrashReport).
+ */
+export const macServiceWritten = (home: string): RegExp => new RegExp(`^(?:${escRe(home.replace(/\/+$/, ''))}/Library/|/Library/|/(?:private/)?var/folders/)`)
+/**
+ * The names a crash report of the run's own programs has in ~/Library/Logs/DiagnosticReports (ReportCrash names it by the process:
+ * `bun-2026-12-07-190559.ips`, `node_..._<host>.cpu_resource.diag`): bun, node, B's daemon (its name, or cut at 16 letters), git,
+ * ssh, perl, sh, bash and the Walnut programs. Only the names are read (written-since.sh), never a report's content.
+ */
+export const macRunCrashReport = (home: string): RegExp => new RegExp(`^${escRe(home.replace(/\/+$/, ''))}/Library/Logs/DiagnosticReports/(?:bun|node|daemon-darwin-ar(?:m64)?|git|ssh|perl|sh|bash|claude|walnut[A-Za-z0-9._-]*?)[-_.][^/]*$`)
+/** The self test's own preference decoy, as cfprefsd stores it: ~/Library/Preferences/<root's name>-decoy-p.plist (real/mac/pref-probe.ts). */
+export const prefDecoyFile = (home: string, root: string): string => `${home.replace(/\/+$/, '')}/Library/Preferences/${root.replace(/\/+$/, '').split('/').pop()}-decoy-p.plist`
+/** Whether the self test showed the sandbox refusing a preference, with its control: both lines `selftest: PASS ...`, exactly. */
+export const selftestRefusedPref = (selftest: string | undefined): boolean => selftest !== undefined
+  && /^selftest: PASS a preference cannot be written\s*$/m.test(selftest) && /^selftest: PASS control: a preference can be written outside the sandbox\s*$/m.test(selftest)
 /**
  * Whether the self test (prepare.sh, S5; mac-sandbox.ts SELFTEST_CHECKS) showed the sandbox refusing a write outside the root, with
  * its control (the same write outside the sandbox works): both lines `selftest: PASS ...`, exactly. Old evidence has neither.

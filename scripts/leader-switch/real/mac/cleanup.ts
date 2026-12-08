@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isUnder, platformProvider, type ProcProvider, type ProcRow } from '../../mac-proc.js'
+import { clearPrefDecoy, prefDecoyPlist, prefProbeRefusal } from './pref-probe.js'
 
 export interface CleanupOptions {
   keepRoot?: boolean
@@ -122,6 +123,9 @@ export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Prom
   // S5's write decoy beside the root (prepare.sh makes and removes it; left only when prepare stopped in between).
   const dw = `${root}-decoy-w`
   if (fs.existsSync(dw)) { fs.rmSync(dw, { recursive: true, force: true }); say(`cleanup: ${dw} removed (the self test's write decoy)`) }
+  // S5's preference decoy (prepare.sh clears it; left only when prepare stopped in between): a Mac's, of a run root's name only.
+  const dp = `${path.basename(root)}-decoy-p`
+  if (prefProbeRefusal(['clear', dp]) === null && fs.existsSync(prefDecoyPlist(dp))) { await clearPrefDecoy(dp); say(`cleanup: the preference decoy ${dp} cleared (the self test's)`) }
   return { lines, code: 0 }
 }
 

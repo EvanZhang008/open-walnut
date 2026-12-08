@@ -45,7 +45,7 @@ const TZ_LA = '-0800\n/var/db/timezone/zoneinfo/America/Los_Angeles'
 const cleanup = 'TERM pid 700 started 1 cwd /private/tmp/wrb-x exe /private/tmp/wrb-x/bin/bun cmd bun\ncleanup: no process of the rehearsal left\ncleanup: /private/tmp/wrb-x removed\n[exit 0]\nroot_gone\n'
 const DENIALS = 'run denials: 0\nrun processes: 2\nrun processes recorded: 2\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n'
 /** A gate; `tz` absent: an older gate.sh's, with no tz part (the c509f8 shape). */
-const gate = (ps: string[], o: { tz?: string; listeners?: string; paths?: string } = {}) => gateText({ ps: ps.join('\n'), listeners: o.listeners ?? LISTEN, ...(o.paths !== undefined ? { paths: o.paths } : {}), tz: o.tz ?? null })
+const gate = (ps: string[], o: { tz?: string; listeners?: string; paths?: string; nowMs?: number } = {}) => gateText({ ps: ps.join('\n'), listeners: o.listeners ?? LISTEN, ...(o.paths !== undefined ? { paths: o.paths } : {}), ...(o.nowMs !== undefined ? { nowMs: o.nowMs } : {}), tz: o.tz ?? null })
 const judge = (before: string, after: string, over: Record<string, string> = {}, task: string | null = RUN_TASK) => judgeMacEvidence({ 'preflight.txt': before, 'post.txt': after, 'cleanup.txt': cleanup, 'written-since.txt': '', 'sandbox-denials.txt': DENIALS, ...over }, { during: [], ...(task ? { task } : {}) })
 const prodCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: the production processes are the same/.test(x.name))!
 const otherNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /process\(es\) of other work came or went/.test(x.name))
@@ -134,6 +134,19 @@ describe('the start times the judge prints are UTC, or say they are the Mac\'s l
     expect(judgeMacGate(o).refuse.join(' | ')).toMatch(/offset but no zone/)
     expect(judgeMacGate(old, { rejudge: true }).refuse.join(' | ')).not.toMatch(/too old|no zone/)
     expect(judgeMacGate(parseGate(gate(ps, { tz: TZ_LA }))).refuse.join(' | ')).not.toMatch(/too old|no zone/)
+  })
+  it('red: a gate whose shell offset is not the zone\'s offset at the gate\'s moment is refused (ps lstart and date +%z follow the shell\'s TZ, the zone comes from /etc/localtime)', () => {
+    const ps = [row(600, 1, 'Mon Dec  7 19:05:59 2026', 'walnut y')]
+    // TZ=UTC in the gate's shell while /etc/localtime names Los Angeles: ps printed UTC wall times, which the zone would shift by 8 hours.
+    const shifted = parseGate(gate(ps, { tz: '+0000\n/var/db/timezone/zoneinfo/America/Los_Angeles' }))
+    expect(gateClockRefusal(shifted)).toMatch(/shell's offset \+0000 is not the zone America\/Los_Angeles's -0800/)
+    expect(judgeMacGate(shifted).refuse.join(' | ')).toMatch(/is not the zone/)
+    // The zone's offset is taken at the gate's own moment: summer time (-0700) matches a July gate, not a December one.
+    const july = Date.UTC(2026, 6, 4, 12, 0, 0)
+    expect(gateClockRefusal(parseGate(gate(ps, { tz: '-0700\n/var/db/timezone/zoneinfo/America/Los_Angeles', nowMs: july })))).toBeNull()
+    expect(gateClockRefusal(parseGate(gate(ps, { tz: '-0800\n/var/db/timezone/zoneinfo/America/Los_Angeles', nowMs: july })))).toMatch(/is not the zone/)
+    // A zone with no readable offset line, or no readable gate clock, cannot be checked: refused.
+    expect(gateClockRefusal(parseGate(gate(ps, { tz: 'x\n/var/db/timezone/zoneinfo/America/Los_Angeles' })))).toMatch(/could not be checked/)
   })
   it('red: the FAIL detail prints true UTC with the zone, and says "the Mac\'s local time" without it (never a local time with a Z)', () => {
     const gone = PROD.filter((l) => !l.startsWith('   110'))
@@ -249,6 +262,45 @@ describe('with the sandbox refusing writes outside the root (the self test showe
       expect(note(c), JSON.stringify(over).slice(0, 80)).toBeUndefined()
       expect(unknownCheck(c).detail).toMatch(/^5 of unknown source/)
     }
+  })
+})
+
+describe('a file a system service writes on a process\'s behalf is never proved by the sandbox (ReportCrash, cfprefsd, securityd, lsd)', () => {
+  const W = (files: string[]) => files.map((f) => `f 1796701589 ${f}`).join('\n') + '\n'
+  const SELFTEST = ['control: a file outside the root can be written outside the sandbox', 'a file outside the root cannot be written', 'control: a preference can be written outside the sandbox', 'a preference cannot be written'].map((x) => `selftest: PASS ${x}`).join('\n') + '\n'
+  const ROOT = '/private/tmp/wrb-ab12cd'
+  const run = (files: string[], over: Record<string, string> = {}) => judge(gateText({ ps: PROD.join('\n'), listeners: LISTEN, tz: TZ_LA, root: ROOT }), gateText({ ps: PROD.join('\n'), listeners: LISTEN, tz: TZ_LA, root: ROOT }), { 'written-since.txt': W(files), 'selftest.txt': SELFTEST, ...over })
+  const unknownCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: this account wrote nothing outside the run's root/.test(x.name))!
+  const unsandboxed = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /outside the folders its sandbox lets it write/.test(x.name))
+  const crashCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: no program the run runs crashed/.test(x.name))
+  const otherWritten = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /written by other work while the run ran/.test(x.name))
+  it('red: a preference, a crash report of another program, a cache, a keychain and a file of the per-user 0 folder stay of unknown source with the self test and 0 run denials', () => {
+    const files = [`${H}/Library/Preferences/com.example.tool.plist`, `${H}/Library/Logs/DiagnosticReports/Some App-2026-12-07-190000.ips`, `${H}/Library/Caches/com.example/x`, `${H}/Library/Keychains/login.keychain-db`, '/private/var/folders/ab/cdef/0/com.apple.LaunchServices.dv/x']
+    const c = run(files)
+    expect(unsandboxed(c)).toBeUndefined()
+    expect(otherWritten(c)).toBeUndefined()
+    expect(unknownCheck(c)).toMatchObject({ ok: false, detail: expect.stringMatching(/^5 of unknown source/) })
+    expect(crashCheck(c)).toMatchObject({ ok: true })
+  })
+  it('red: a crash report of a program the run runs (bun, B\'s daemon, node, git, walnut) is a FAIL of its own, named, not one of unknown source', () => {
+    const crashes = [`${H}/Library/Logs/DiagnosticReports/bun-2026-12-07-190559.ips`, `${H}/Library/Logs/DiagnosticReports/daemon-darwin-arm64-2026-12-07-190600.ips`, `${H}/Library/Logs/DiagnosticReports/node_2026-12-07-190601_Mac.cpu_resource.diag`, `${H}/Library/Logs/DiagnosticReports/walnut-rehearsal-2026-12-07-190602.ips`]
+    const c = run([...crashes, `${H}/Library/Logs/DiagnosticReports/bunny-2026-12-07-190603.ips`])
+    const k = crashCheck(c)!
+    expect(k.ok).toBe(false)
+    expect(k.detail).toMatch(/^4 crash report\(s\) of a program the run runs, written while it ran: .*bun-2026-12-07-190559\.ips/)
+    expect(k.detail).toMatch(/read each on the Mac/)
+    // Another program's crash report (no run program's name) stays of unknown source.
+    expect(unknownCheck(c).detail).toMatch(/^1 of unknown source: .*bunny-2026/)
+  })
+  it('red: the self test\'s own preference decoy (the root\'s name with -decoy-p) is a NOTE with both preference lines, else of unknown source', () => {
+    const decoy = `${H}/Library/Preferences/wrb-ab12cd-decoy-p.plist`
+    const c = run([decoy])
+    expect(c.find((x) => x.note && /the self test's preference decoy/.test(x.name))).toMatchObject({ files: [expect.stringContaining(decoy)] })
+    expect(unknownCheck(c).ok).toBe(true)
+    const old = run([decoy], { 'selftest.txt': SELFTEST.replace('PASS a preference cannot', 'FAIL a preference cannot') })
+    expect(unknownCheck(old).detail).toMatch(/^1 of unknown source: .*wrb-ab12cd-decoy-p\.plist/)
+    // Another run's decoy name is no decoy of this run's.
+    expect(unknownCheck(run([`${H}/Library/Preferences/wrb-ffffff-decoy-p.plist`])).ok).toBe(false)
   })
 })
 

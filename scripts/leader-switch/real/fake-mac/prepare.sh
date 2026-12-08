@@ -101,8 +101,12 @@ if SBX /usr/bin/env LC_ALL=C "$R/psbin/ps" -ax -o pid= -o ppid= -o lstart= -o ui
 DW="$R-decoy-w"
 rm -rf "$DW" && mkdir -m 700 "$DW" || { echo "prepare: FAIL the write decoy folder $DW could not be made"; fail=1; }
 if /bin/sh -c "echo x > '$DW/control'" 2>/dev/null && [ -s "$DW/control" ]; then ok "control: a file outside the root can be written outside the sandbox"; else no "control: a file outside the root can be written outside the sandbox"; fi
-if SBX /bin/sh -c "echo x > '$DW/sandboxed'" 2>/dev/null || [ -e "$DW/sandboxed" ]; then no "a file outside the root cannot be written"; else ok "a file outside the root cannot be written"; fi
+# As the Mac's: the sandboxed shell writes a marker in the root first, so a stand-in that did not start is no PASS. (The Mac's
+# preference test has no stand-in here: Linux has no cfprefsd; the profile's user-preference-write deny is shown on a Mac only.)
+rm -f "$R/run/dw-ran"
+SBX /bin/sh -c "echo ran > '$R/run/dw-ran'; echo x > '$DW/sandboxed'" 2>/dev/null
+if [ -s "$R/run/dw-ran" ] && [ ! -e "$DW/sandboxed" ]; then ok "a file outside the root cannot be written"; else no "a file outside the root cannot be written"; [ -s "$R/run/dw-ran" ] || echo "prepare: the sandboxed write did not run (no marker $R/run/dw-ran): nothing was shown"; fi
 if SBX /bin/sh -c "echo x > '$R/run/selftest-w'" 2>/dev/null && [ -s "$R/run/selftest-w" ]; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
-rm -rf "$DW" "$R/run/selftest-w"
+rm -rf "$DW" "$R/run/selftest-w" "$R/run/dw-ran"
 [ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
 exit $fail

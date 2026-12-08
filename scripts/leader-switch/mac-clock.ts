@@ -55,13 +55,26 @@ export function rowsInUtc(rows: ProcRow[], tz: { offsetS: number | null; zone: s
 /**
  * Why a gate cannot be the "before" of a run, or null: its process starts are true UTC only with the Mac's zone (gate.sh's `tz`
  * part, its second line). An older gate.sh (no `tz` part) or one with the offset alone is refused: regenerate the stage and run
- * the gate again. The judge of old evidence does not ask this (its fallback prints the starts as the Mac's local time).
+ * the gate again. So is one whose shell offset is not the zone's at the gate's moment (zoneMismatch). The judge of old evidence does not ask this (its fallback prints the starts as the Mac's local time).
  */
-export function gateClockRefusal(g: { tz: { offsetS: number | null; zone: string | null }; startsUtc: boolean }): string | null {
-  if (g.startsUtc && g.tz.zone) return null
+export function gateClockRefusal(g: { tz: { offsetS: number | null; zone: string | null }; startsUtc: boolean; nowMs: number }): string | null {
+  if (g.startsUtc && g.tz.zone) return zoneMismatch(g.tz.offsetS, g.tz.zone, g.nowMs)
   return g.tz.offsetS === null
     ? 'the gate printed no time zone of the Mac (gate.sh too old: regenerate the stage and run the gate again): its process starts are the Mac\'s local wall time, the agent\'s are UTC, so every long-running process would look gone and back'
     : 'the gate printed the Mac\'s offset but no zone (/etc/localtime names none it can read): an offset is the gate\'s own moment\'s, an hour off for a process started in the other season; regenerate the stage and run the gate again'
+}
+
+const hhmm = (s: number): string => `${s < 0 ? '-' : '+'}${String(Math.floor(Math.abs(s) / 3600)).padStart(2, '0')}${String(Math.floor(Math.abs(s) % 3600 / 60)).padStart(2, '0')}`
+
+/**
+ * ps's lstart and `date +%z` follow the gate shell's TZ, the zone is the one /etc/localtime names: the two agree only when the
+ * shell's offset is the zone's offset at the gate's own moment. A shell with TZ set elsewhere would print wall times the zone's
+ * rules then shift by the difference, so such a gate is refused, as is one whose offset or clock cannot be read to check it.
+ */
+function zoneMismatch(offsetS: number | null, zone: string, nowMs: number): string | null {
+  if (offsetS === null || !Number.isFinite(nowMs)) return `the gate's clock could not be checked against the zone ${zone} (no readable \`date +%z\` line or gate clock): ps's start times follow the gate shell's TZ, which may not be that zone; run the gate again`
+  const want = zoneOffsetAt(Math.floor(nowMs / 1000), zone)
+  return offsetS === want ? null : `the gate shell's offset ${hhmm(offsetS)} is not the zone ${zone}'s ${hhmm(want)} at the gate's moment: ps printed start times in the shell's TZ, not that zone; run the gate again from a shell with no TZ set`
 }
 
 /**

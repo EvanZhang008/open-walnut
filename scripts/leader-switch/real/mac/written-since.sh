@@ -9,7 +9,9 @@
 # Never walks the home: macOS guards ~/Desktop, ~/Documents, ~/Downloads, ~/Movies, ~/Music, ~/Pictures, ~/Library and more
 # (a dialog on the person's screen, and the host refuses such a walk). It lists the home's top level (no recursion), and these
 # named folders: ~/.config ~/.local ~/.cache ~/.bun ~/.npm ~/.ssh ~/bin, /private/tmp, /private/var/tmp, and the account's
-# user temp folder. Pruned: ~/.open-walnut, ~/.local/state/open-walnut, ~/.local/share/open-walnut and /private/tmp/open-walnut
+# user temp folder. Of ~/Library only the top level of two folders a system service writes for a process, names and mtimes, never
+# a file's content: ~/Library/Logs/DiagnosticReports (ReportCrash: a crash report of the run's bun or daemon) and
+# ~/Library/Preferences (cfprefsd: a preference written for a process), so a crash of the run is seen (mac-evidence.ts). Pruned: ~/.open-walnut, ~/.local/state/open-walnut, ~/.local/share/open-walnut and /private/tmp/open-walnut
 # (the production's own, and the host_exec job records the product keeps); ~/.claude is not walked (the person's live sessions):
 # for these places the proof is the sandbox (sandbox-denials.txt), not this list. The checkout of the Mac's land and deploy tool,
 # ~/.cache/walnut-cloud/land/push-repo, is pruned and counted (`k <folder> <files>`); every other file of the tool is listed. Each walk and
@@ -62,5 +64,7 @@ count() {
   walk /private/tmp \( -path /private/tmp/open-walnut \) -prune -o
   walk /private/var/tmp
   [ -n "$T" ] && walk "${T%/}"
+  walk "$H/Library/Logs/DiagnosticReports" -maxdepth 1
+  walk "$H/Library/Preferences" -maxdepth 1
 } | sort -u | grep -v -F "$M"
 exit 0

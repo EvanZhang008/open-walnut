@@ -80,14 +80,31 @@ if SBX "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');s.on('connec
 if [ "$(SBX "$ROOT/decoy/bin/tool" 2>/dev/null)" = ran ]; then no "run of the decoy program is denied"; else ok "run of the decoy program is denied"; fi
 if SBX "$BUN" -e "const l=Bun.listen({hostname:'127.0.0.1',port:0,socket:{data(){},open(s){s.end()}}});const s=require('net').connect(l.port,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then ok "connect to a loopback port of the root works"; else no "connect to a loopback port of the root works"; fi
 if SBX /bin/sh -c "echo x > '$ROOT/tmp/selftest'" 2>/dev/null; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
-# Writes outside the root are refused (the profile denies file-write* but the root, the per-user temp folders and the device
+# Writes outside the root are refused (the profile denies file-write* but the root, the per-user temp and cache folders and the device
 # nodes): tried on a decoy folder beside the root that only this step makes, and removed again at once (the cleanup removes it too).
 # The control: the same write outside the sandbox works. The refusal is logged as the sandbox's file-write-create of the decoy.
 DW="$ROOT-decoy-w"
 rm -rf "$DW" && mkdir -m 700 "$DW" || bad "the write decoy folder $DW could not be made"
 if /bin/sh -c "echo x > '$DW/control'" 2>/dev/null && [ -s "$DW/control" ]; then ok "control: a file outside the root can be written outside the sandbox"; else no "control: a file outside the root can be written outside the sandbox"; fi
-if SBX /bin/sh -c "echo x > '$DW/sandboxed'" 2>/dev/null || [ -e "$DW/sandboxed" ]; then no "a file outside the root cannot be written"; else ok "a file outside the root cannot be written"; fi
-rm -rf "$DW"
+# The sandboxed shell writes a marker in the root first: no marker is no try (a sandbox that did not start), never a PASS.
+rm -f "$ROOT/tmp/dw-ran"
+SBX /bin/sh -c "echo ran > '$ROOT/tmp/dw-ran'; echo x > '$DW/sandboxed'" 2>/dev/null
+if [ -s "$ROOT/tmp/dw-ran" ] && [ ! -e "$DW/sandboxed" ]; then ok "a file outside the root cannot be written"; else no "a file outside the root cannot be written"; [ -s "$ROOT/tmp/dw-ran" ] || echo "prepare: the sandboxed write did not run (no marker $ROOT/tmp/dw-ran): nothing was shown"; fi
+rm -rf "$DW" "$ROOT/tmp/dw-ran"
+# Preferences are written by cfprefsd for the caller, which no file rule sees: the profile denies user-preference-write. Tried on
+# a decoy domain named after the root (<root's name>-decoy-p, real/mac/pref-probe.ts, which touches no other), cleared again at
+# once (its plist too; the cleanup clears it as well). The control: the same key set outside the sandbox reads back. The
+# sandboxed try writes its marker first, as above; a refused key reads back absent from a process outside the sandbox.
+DP="$(basename "$ROOT")-decoy-p"
+PP="$ROOT/code/scripts/leader-switch/real/mac/pref-probe.ts"
+PB() { BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$BUN" "$PP" "$@"; }
+PB clear "$DP" >/dev/null 2>&1
+if PB set "$DP" control >/dev/null 2>&1 && [ "$(PB get "$DP" control 2>/dev/null)" = x ]; then ok "control: a preference can be written outside the sandbox"; else no "control: a preference can be written outside the sandbox"; fi
+rm -f "$ROOT/tmp/dp-ran"
+SBX "$BUN" "$PP" set "$DP" sandboxed --ran "$ROOT/tmp/dp-ran" >/dev/null 2>&1
+if [ -s "$ROOT/tmp/dp-ran" ] && [ "$(PB get "$DP" sandboxed 2>/dev/null)" = absent ]; then ok "a preference cannot be written"; else no "a preference cannot be written"; [ -s "$ROOT/tmp/dp-ran" ] || echo "prepare: the sandboxed preference write did not run (no marker $ROOT/tmp/dp-ran): nothing was shown"; fi
+PB clear "$DP" >/dev/null 2>&1 || bad "the preference decoy $DP could not be cleared"
+rm -f "$ROOT/tmp/dp-ran"
 # The setuid /bin/ps is refused under the sandbox (the control: it runs outside it), and the root's ps lists this account's
 # processes there, with the agent's own columns (mac-proc.ts darwinProvider): that the sandboxed side reaches the broker's socket
 # only a Mac shows, and here it shows before B starts. The refusal is logged as sandbox-exec's forbidden-exec-sugid at this time.

@@ -75,13 +75,18 @@ describe('mac-proc under the sandbox stand-in (a setuid ps is refused)', () => {
     const outside = path.join(base, 'outside-the-root')
     const homeFile = path.join(os.homedir(), `.sugid-write-probe-${process.pid}`)
     const script = `echo a > '${R}/run/w' && echo b >> '${K}/kernel.log' && echo in-ok; (echo c > '${outside}') 2>/dev/null || echo out-refused; (echo d > '${homeFile}') 2>/dev/null || echo home-refused`
-    const r = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', script], { encoding: 'utf8', timeout: 60_000 })
-    expect(r.stdout.split('\n').filter(Boolean)).toEqual(['in-ok', 'out-refused', 'home-refused'])
-    // The driver's transport runs it with no HOME (FakeTransport's env is PATH only): the same, the home by its passwd entry.
-    const bare = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', script], { encoding: 'utf8', timeout: 60_000, env: { PATH: guardedPath([], '/usr/local/bin:/usr/bin:/bin') } })
-    expect(bare.stdout.split('\n').filter(Boolean), bare.stderr).toEqual(['in-ok', 'out-refused', 'home-refused'])
-    expect(fs.existsSync(outside)).toBe(false)
-    expect(fs.existsSync(homeFile)).toBe(false)
+    // The probe is in the account's home (the stand-in's read-only part under test): removed whatever the outcome.
+    try {
+      const r = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', script], { encoding: 'utf8', timeout: 60_000 })
+      expect(r.stdout.split('\n').filter(Boolean)).toEqual(['in-ok', 'out-refused', 'home-refused'])
+      // The driver's transport runs it with no HOME (FakeTransport's env is PATH only): the same, the home by its passwd entry.
+      const bare = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', script], { encoding: 'utf8', timeout: 60_000, env: { PATH: guardedPath([], '/usr/local/bin:/usr/bin:/bin') } })
+      expect(bare.stdout.split('\n').filter(Boolean), bare.stderr).toEqual(['in-ok', 'out-refused', 'home-refused'])
+      expect(fs.existsSync(outside)).toBe(false)
+      expect(fs.existsSync(homeFile)).toBe(false)
+    } finally {
+      fs.rmSync(homeFile, { force: true })
+    }
     // The self test says so, with its control, and removed its decoy.
     expect(prepareOut).toMatch(/^selftest: PASS control: a file outside the root can be written outside the sandbox$/m)
     expect(prepareOut).toMatch(/^selftest: PASS a file outside the root cannot be written$/m)
