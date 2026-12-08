@@ -153,3 +153,14 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
     expect(unknownCheck(c).ok).toBe(false)
   })
 })
+
+describe('the driver\'s mid-run watch judges with the same production as the end judge', () => {
+  it('red: real-world.ts passes the gate\'s production pids (productionPids) to productionVerdict, so other work coming or going mid-run is no abort', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real-world.ts'), 'utf8')
+    const calls = [...src.matchAll(/productionVerdict\(([^\n]*)\)/g)].map((m) => m[1]!)
+    expect(calls.length).toBeGreaterThan(0)
+    for (const c of calls) expect(c).toMatch(/productionPids\(gate!\)\)?$/)
+  })
+})

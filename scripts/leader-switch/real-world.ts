@@ -43,7 +43,7 @@ import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSa
 import { agentEnvFor, DialTransport, fixedRange, pickFixedPort, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
 import { ephemeralRange, freePort } from '../lib/free-port.mjs'
-import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
+import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionPids, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
 const script = (name: string) => fs.readFileSync(path.join(REAL, name), 'utf8')
@@ -541,7 +541,9 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         // A deploy whose whole tree has the waiting shape (mac-judge.ts waitingDeployKeys) is logged only here while the gate's runner line
         // was this run's freeze line: the agent's snapshots carry no runner line (its sandbox denies the queue's folder), so any other
         // process in a deploy's tree (its build, deploy-web.sh, dev-prod.sh) stops the run; post's runner line judges the rest at the end.
-        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: later.map(() => true) } : {}) : null
+        // The production is what holds 3456, 3457 or 3491 at the gate and what is below it (mac-judge.ts): other work that comes or goes
+        // (another task's host_exec job, trunk-follow, an ssh mux) is logged, never an abort, as the end judge holds it.
+        const mac = op ? productionVerdict(before.out, later, opts.dial!.deploy, { home: gate!.home, uid }, false, gateHeld ? { before: true, later: later.map(() => true) } : {}, productionPids(gate!)) : null
         const d = mac ? { lines: mac.lines, abort: mac.kind === 'same' ? [] : mac.lines } : compareSnapshots(before.out, now.out)
         if (d.lines.length) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${d.lines.join('\n')}\n`)
         if (d.abort.length) {
