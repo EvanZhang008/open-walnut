@@ -7,7 +7,7 @@
  * 2, F1); a fallback config changes nothing (F3); a moment that is not a string is none (F2).
  * Invented data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { followHoldingAck, forgetHoldingAck, holdingAckMoment, holdingAckNow, holdingAckSince, readHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
 import { forgetReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -16,7 +16,7 @@ import { holdingAckRead } from '../../../src/core/org/thread-view.js'
 const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_tag: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true }
 const MOMENT = '2026-12-08T05:10:00.250Z'
 
-afterEach(() => { forgetHoldingAck(); forgetReplyIsCard(); setExperimentConfigReader(undefined as never) })
+afterEach(() => { vi.useRealTimers(); forgetHoldingAck(); forgetReplyIsCard(); setExperimentConfigReader(undefined as never) })
 
 describe('the switch read at boot', () => {
   it('a recorded moment survives the restart: in force with it, before any status sync ran', async () => {
@@ -92,11 +92,13 @@ describe('a server without the status sync (a replica) follows every config chan
 
   it('in force with no moment copied yet: the one kept stays from change to change', async () => {
     flags = ON; onAt = {}; fallback = false; reads.length = 0; moves.length = 0
+    // Only the clock is faked (timers stay real): the change is read a minute after the first read,
+    // so a new "now" would differ from the moment kept.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-08T07:00:00.000Z') })
     const { read, settled } = start()
     await read()
     const first = holdingAckSince()
-    // Later than the first read's millisecond: a new "now" would differ.
-    await new Promise((r) => setTimeout(r, 15))
+    vi.setSystemTime(new Date('2026-12-08T07:01:00.000Z'))
     await change(settled)
     expect(holdingAckSince()).toBe(first)
     expect(moves).toHaveLength(0)
