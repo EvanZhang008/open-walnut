@@ -115,7 +115,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // The compact card has no Earlier row: its one line that opens the card whole carries the same dot (review of 2026-12-06, M1).
     expect(VIEW).toMatch(/const line = compact \? compactLineOf\(counts\.others, counts\.earlier, fresh\) : null;/)
     // Counted as before the read holding boxes went behind Earlier (review of 2026-12-08, P3b).
-    expect(VIEW).toMatch(/const counts = compactCountsOf\(boxes, open\.length\);/)
+    expect(VIEW).toMatch(/const counts = compactCountsOf\(\{ open: pictured, earlier: boxes\.earlier \}, open\.length\);/)
     expect(VIEW).toMatch(/\{line\.text\}\{line\.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" \/>\}/)
     expect(VIEW).toMatch(/aria-label=\{line\.label\} onClick=\{compact!\.onShowAll\}/)
     // No word for it: the dot is the signal (walnut-ui-requirements rule 17).
