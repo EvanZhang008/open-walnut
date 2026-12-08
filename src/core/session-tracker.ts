@@ -67,6 +67,7 @@ import { noteRefusedSessions } from './session-channel/refused-sessions.js';
 import { _resetRowsSnapshotForTesting, noteSnapshotApplied, orphanedRow, planSnapshot, snapshotIsStale } from './session-channel/rows-snapshot.js';
 import { hasOwnRowListener, noteSessionRowWritten } from './session-channel/row-hook.js';
 import { prepared } from '../lib/sqlite-prepared.js';
+import { clearWholeRecords, forgetWholeRecords, heldWholeRecord, holdWholeRecord, wholeRecordStats, _resetWholeRecordsForTesting } from './session-whole-records.js';
 import { OrgError } from './org/org-store.js';
 import { hasUnstoredRows, unstoredSessions } from './unstored-rows.js';
 import { copyCallerCounter, registerBurstContext, registerMemoryHolder, registerSampleNote, sampledStringChars } from './observability/memory-ledger.js';
@@ -134,6 +135,7 @@ function invalidateSessionStoreCache(): void {
   sessionStoreCache = null;
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
+  clearWholeRecords();
 }
 
 /** Moves on every change of the cached snapshot: a memo key over sessionRowsForReplica's rows. */
@@ -207,8 +209,10 @@ const sessionStoreStats = {
 registerSampleNote('sessionStore', () => {
   const w = sessionRowWriteStats();
   const sc = sessionScanStats();
+  const h = wholeRecordStats();
   return  `scans=${sessionStoreStats.fullScans} plainScans=${sc.plain} external=${sessionStoreStats.externalScans} scanMs=${Math.round(sessionStoreStats.scanMs)} clonedRows=${sessionStoreStats.clonedRows} drops=unnamed:${sessionStoreStats.dropUnnamed},openTx:${sessionStoreStats.dropOpenTx},foreign:${sessionStoreStats.dropForeign} unlocked=${sessionStoreStats.unlockedWrites}`
-    + ` writes=${w.writes} writeMs=${Math.round(w.writeMs)} writeMaxMs=${Math.round(w.writeMaxMs)} payloadBytesWritten=${w.payloadBytesWritten} promptRowsWritten=${w.promptRowsWritten} promptShadowMismatches=${w.shadowMismatches}`;
+    + ` writes=${w.writes} writeMs=${Math.round(w.writeMs)} writeMaxMs=${Math.round(w.writeMaxMs)} payloadBytesWritten=${w.payloadBytesWritten} promptRowsWritten=${w.promptRowsWritten} promptShadowMismatches=${w.shadowMismatches}`
+    + ` wholeHeld=${h.entries} wholeHits=${h.hits} wholeMisses=${h.misses} wholeForgotten=${h.forgotten} wholeCleared=${h.cleared}`;
 });
 registerBurstContext('sessionStore', () => ({ ...sessionStoreStats, scanMs: Math.round(sessionStoreStats.scanMs) }));
 export function _sessionStoreStatsForTesting(): Readonly<typeof sessionStoreStats> { return { ...sessionStoreStats }; }
@@ -216,6 +220,7 @@ export function _sessionStoreStatsForTesting(): Readonly<typeof sessionStoreStat
 export function _dropSessionStoreCacheForTesting(): void { invalidateSessionStoreCache(); }
 
 function patchSessionCacheRows(ids: ReadonlySet<string>): void {
+  forgetWholeRecords(ids);
   const db = getDb();
   if (!db || !STORE_CACHE_ENABLED || sessionStoreCache === null) {
     invalidateSessionStoreCache();
@@ -287,6 +292,7 @@ export function _resetSessionTrackerForTesting(): void {
   sessionStoreCache = null;
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
+  _resetWholeRecordsForTesting();
   touchedSessionIds = null;
   for (const key of Object.keys(sessionStoreStats) as (keyof typeof sessionStoreStats)[]) sessionStoreStats[key] = 0;
   _resetRowsSnapshotForTesting();
@@ -612,6 +618,43 @@ function currentStoreSnapshot(db: NonNullable<ReturnType<typeof getDb>>): readon
   if (!STORE_CACHE_ENABLED || sessionStoreCache === null) return null;
   catchUpUnlockedWrites(db);
   return sessionStoreCache !== null && storeVersion(db) === sessionStoreCacheDataVersion ? sessionStoreCache : null;
+}
+
+/**
+ * The store version a single-row read may take a held whole record at (session-whole-records.ts):
+ * the snapshot's, while it is current and no section of this process is between its writes and
+ * their patch. Else null: read the row.
+ */
+function wholeReadVersion(db: NonNullable<ReturnType<typeof getDb>>): string | null {
+  if (touchedSessionIds !== null || db.inTransaction) return null;
+  return currentStoreSnapshot(db) !== null ? sessionStoreCacheDataVersion : null;
+}
+
+/** A task with more sessions than this reads them in one statement, held nowhere (the Inbox's hundreds). */
+const WHOLE_TASK_MAX = 16;
+
+/**
+ * Every session of a task, whole, in the order `WHERE task_id = ?` gives: the ids from the index
+ * (a few short strings), each record held or read once.
+ */
+function wholeSessionsForTask(db: NonNullable<ReturnType<typeof getDb>>, taskId: string): SessionRecord[] {
+  const version = wholeReadVersion(db);
+  if (version !== null) {
+    const ids = prepared(db, 'SELECT claude_session_id FROM sessions WHERE task_id = ?', 'pluck').all(taskId) as string[];
+    if (ids.length <= WHOLE_TASK_MAX) {
+      const one = prepared(db, 'SELECT * FROM sessions WHERE claude_session_id = ?');
+      const out: SessionRecord[] = [];
+      for (const id of ids) {
+        const held = heldWholeRecord(id, version);
+        if (held) { out.push(held); continue; }
+        const row = one.get(id) as Record<string, any> | undefined;
+        if (row) out.push(holdWholeRecord(rowToSession(row), version));
+      }
+      return out;
+    }
+  }
+  const rows = db.prepare('SELECT * FROM sessions WHERE task_id = ?').all(taskId) as Record<string, any>[];
+  return rows.map(rowToSession);
 }
 
 /** The cached snapshot while it is current, else a fresh scan that re-seeds it. */
@@ -1627,10 +1670,15 @@ export async function getSessionByClaudeId(claudeSessionId: string): Promise<Ses
 export function getSessionByClaudeIdSync(claudeSessionId: string): SessionRecord | null {
   const db = getDb();
   if (!db) return null;
+  const version = wholeReadVersion(db);
+  if (version !== null) {
+    const held = heldWholeRecord(claudeSessionId, version);
+    if (held) return held;
+  }
   const row = db.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
     | Record<string, any>
     | undefined;
-  if (row) return rowToSession(row);
+  if (row) return version !== null ? holdWholeRecord(rowToSession(row), version) : rowToSession(row);
   const away = extraInstalled() ? extraRows().find((r) => r.claudeSessionId === claudeSessionId) : undefined;
   return away ? { ...away } : null;
 }
@@ -1843,8 +1891,7 @@ export async function getSessionsInFolder(dir: string): Promise<SessionRecord[]>
 export function getSessionsForTaskSync(taskId: string): SessionRecord[] {
   const db = getDb();
   if (!db) return [];
-  const rows = db.prepare('SELECT * FROM sessions WHERE task_id = ?').all(taskId) as Record<string, any>[];
-  const found = rows.map(rowToSession);
+  const found = wholeSessionsForTask(db, taskId);
   return extraInstalled() ? withAway(found, (r) => r.taskId === taskId) : found;
 }
 

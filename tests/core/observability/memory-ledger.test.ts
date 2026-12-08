@@ -485,8 +485,10 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // texts as new strings, 354 MB in ten minutes on the Mac server.
     // 1158 on 2026-12-08: the sync exit's masked copies (sync-exit-mask.ts, 8 MB) joined it. Keyed by a
     // hash, they replaced running the credential rule over every task each sync poll (1.8 s of loop).
+    // 1182 the same day: the whole records of the one-row session lookups (session-whole-records.ts,
+    // 24 MB) joined it. They replaced reading the same rows whole again, 716 MB in 31 minutes on the Mac.
     const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1158);
+    expect(total / 1048576).toBeLessThanOrEqual(1182);
   });
 });
 
