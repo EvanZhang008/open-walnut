@@ -121,6 +121,9 @@ export interface CardBoxes<M extends ViewMessage = ViewMessage> {
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const keyOf = (x: ThreadExchange): string => x.messages[0]?.id ?? (x.opener ? 'opener' : `n${x.n}`);
 const lastId = (x: ThreadExchange): string | undefined => x.messages[x.messages.length - 1]?.id;
+/** A box with words of the node he has read, whose result is not in: holding words, no Acknowledge left. */
+export const readHold = <M extends ViewMessage>(b: CardBox<M>): boolean => b.kind === 'holding' && !b.ack && hasNodeWords(b.text);
+
 const byTime = <T extends { at: string }>(xs: T[]): T[] =>
   xs.map((b, i) => ({ b, i })).sort((a, b) => (a.b.at && b.b.at && a.b.at !== b.b.at ? a.b.at.localeCompare(b.b.at) : a.i - b.i)).map(({ b }) => b);
 
@@ -250,7 +253,14 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     if (i >= 0) opened = [...opened.slice(0, i), b, ...opened.slice(i)];
     else opened = h.at ? byTime([...opened, b]) : [b, ...opened];
   }
-  return { decision, open: opened, earlier: [...byTime(earlier), ...folded.map((h) => box(h, null))] };
+  // threads_holding_ack in force: a card with a box he has not read (it is in the results group) draws
+  // only boxes with something to press open; a box whose words he read and whose result is not in goes
+  // behind Earlier with the rest he read, in time order (2026-12-08, measured on a copy of his data: such
+  // boxes were the only open ones with words and no button). It is open again when its result comes.
+  // A card with nothing unread keeps its waiting boxes open: they are what it is about.
+  const readHolds = holdingAckRead() && !x.closed && opened.some((b) => !!b.ack) ? opened.filter(readHold) : [];
+  if (readHolds.length) opened = opened.filter((b) => !readHolds.includes(b));
+  return { decision, open: opened, earlier: [...byTime([...earlier, ...readHolds]), ...folded.map((h) => box(h, null))] };
 }
 
 /**

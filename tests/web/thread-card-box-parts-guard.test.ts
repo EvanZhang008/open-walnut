@@ -87,7 +87,8 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(Object.keys(REPLACED).sort(), 'every kind of box says whether a replaced summary may be one').toEqual([...kinds].sort())
     // A replaced summary is an open box only with its own Acknowledge; every other one is history behind Earlier.
     expect(MODEL).toMatch(/if \(!h\.ack\) \{ folded\.push\(h\); continue; \}/)
-    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(earlier\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
+    // Behind Earlier, in time order: what he read, the read holding boxes of a card with something unread (threads_holding_ack), then the folded updates.
+    expect(MODEL).toMatch(/earlier: \[\.\.\.byTime\(\[\.\.\.earlier, \.\.\.readHolds\]\), \.\.\.folded\.map\(\(h\) => box\(h, null\)\)\]/)
     // The carried note never asks to be open: unread is a mark behind Earlier, nothing more.
     expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed \? \{ unread: true as const \} : \{\}\) \}\);/)
     expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)

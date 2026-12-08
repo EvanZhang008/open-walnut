@@ -80,6 +80,8 @@ async function recorded(): Promise<string | undefined> {
 }
 /** The boxes his card draws, read as the web reads them. */
 const boxes = (t: OrgThread) => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), false, Date.now()).open.map((b) => ({ kind: b.kind, messages: b.messages.map((m) => m.id), ack: b.ack?.id ?? null }))
+/** The holding boxes behind Earlier, by his first message. */
+const earlierOf = (t: OrgThread) => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), false, Date.now()).earlier.filter((b) => b.kind === 'holding').map((b) => b.messages[0]!.id)
 const tick = () => new Promise((r) => setTimeout(r, 20))
 
 beforeAll(async () => {
@@ -164,14 +166,19 @@ describe('holding words he can read get their own Acknowledge', () => {
     // Acknowledge (2026-12-08, words are words), so the card is in the results group.
     const second = after.messages[1]!
     expect(after).toMatchObject({ shown: true, counted: true, state: 'working', group: 'read' })
-    expect(boxes(after).map((b) => b.ack)).toEqual([null, second.id])
+    // The hand-off's words he read wait for their result behind Earlier (a results card draws open only
+    // what has a button): the open box is the new line's, with its Acknowledge.
+    expect(boxes(after).map((b) => b.ack)).toEqual([second.id])
+    expect(earlierOf(after)).toEqual([q.id])
     // His press: the card is with the pump task, which is not working now, so it reads Waiting
     // (threads_working_by_task), out of his sight, not closed.
     await ack(pump, [{ id: second.id, at: second.answer!.at }])
     const pressed = await listed(pump)
     expect(pressed.closed).toBeFalsy()
     expect(pressed).toMatchObject({ shown: false, counted: false, state: 'working', group: 'waiting' })
+    // Nothing unread now: both waiting boxes are open again, what the card is about.
     expect(boxes(pressed).map((b) => b.ack)).toEqual([null, null])
+    expect(earlierOf(pressed)).toEqual([])
   }, 90_000)
 
   it('his Acknowledge of a hand-off\'s words: Waiting, the result still owed, not closed', async () => {

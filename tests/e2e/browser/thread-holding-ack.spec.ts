@@ -19,7 +19,8 @@
  *     on that box;
  *  5. a follow-up typed in the hand-off's box: the message is filed with that box, and its words are
  *     read; drawn again, the box keeps its hand-off line with no Acknowledge;
- *  5d. his own fold of a results card opens again when new words arrive after it;
+ *  5d. a box he read that still waits goes behind "Earlier" in a results card, and comes back with its
+ *     result; his own fold of a results card opens again when new words arrive after it;
  *  5c. a cold load with the config held back: the moment kept with the switches draws the results
  *     group right in every frame (no fold, no box without its Acknowledge);
  *  5b. open by default (round 2): every card in the results group is drawn open with its Acknowledge in
@@ -46,8 +47,8 @@ const STILLS = process.env.HOLDACK_STILLS ?? 'test-results/holdack-stills'
 /** Production's switches (all on), and this one. */
 const PROD = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_stays', 'threads_ask_is_needs', 'threads_audit', 'threads_auto_merge', 'threads_box_input', 'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_close_motion', 'threads_close_settled', 'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted', 'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_merge_lossless', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_reply_is_card', 'threads_reply_tag', 'threads_sqlite']
 const ON = [...PROD, 'threads_holding_ack']
-const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807' }
-const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1' }
+const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807', mixed: 'th-00000000c80a' }
+const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1', x1: 'tm-00000000c8j1' }
 /** Four questions of his, each handed to the pump task with words of the node (two short, two long). */
 const RUN = [
   { id: 'tm-00000000c8g1', text: 'Is the pump filter clogged?', words: 'Handed to the pump task.' },
@@ -112,6 +113,11 @@ test.beforeAll(async ({ request }) => {
     // A run of four hand-offs, each with words of the node.
     { ...base(T.run, 'The pond pump parts', 'working', at(8), RUN[3]!.words, { tasks: [pump] }), messages: RUN.map((r, i) => (
       { id: r.id, at: at(9 - i * 0.1), text: r.text, via: 'chat', readsNothing: true, answer: held(r.words, 8 - i * 0.1, { handedTo: [pump] }) })) },
+    // A holding reply he read (he answered on the card after it), its result not in, beside the node's
+    // newer update he has not read.
+    { ...base(T.mixed, 'The compost bins', 'answered', at(4), FOLLOW), messages: [
+      { id: M.x1, at: at(50), text: 'Which bin is full?', via: 'chat', readsNothing: true, answer: held(LONG, 49), readAt: at(49) },
+    ] },
     // His message with no reply for two hours: overdue, nothing of the node's on it.
     { id: T.overdue, title: `The bulbs ${STAMP}`, titled: true, state: 'new', createdAt: at(110), updatedAt: at(110), messages: [
       { id: M.o1, at: at(110), text: 'When do the bulbs go in?', via: 'chat', readsNothing: true },
@@ -531,6 +537,25 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   await expect.poll(async () => (await one()).messages.find((m) => m.id === 'tm-00000000c8e1')?.readAt ?? '', { timeout: 30_000 }).not.toBe('')
   expect((await one()).closed).toBeFalsy()
   await still(card, 'pane-follow-acked-1440-light')
+})
+
+test('a box he read that still waits is behind "Earlier", every open box has a button; its result brings it back open and unread', async ({ context, request }) => {
+  const page = await context.newPage()
+  const rail = await openOrg(page, LOOKS[0]!)
+  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.mixed))
+  await expect(boxOf(card, 'description').getByTestId('org-thread-entry-ack')).toBeVisible()
+  await expect(boxOf(card, M.x1)).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-history')).toHaveAttribute('aria-label', /^Earlier, 1 entry/)
+  const open = boxesOf(card)
+  for (let i = 0; i < await open.count(); i++) await expect(open.nth(i).getByTestId('org-thread-entry-ack')).toBeVisible()
+  await still(card, 'read-hold-behind-earlier-1440-light')
+  // The node's final answer fills the held answer: the read box is open and unread again.
+  const res = await request.patch(`/api/v1/tasks/${lead.task}/threads/${T.mixed}`, { data: { state: 'answered', reply: RESULT }, headers: { 'x-walnut-caller-sid': lead.sid } })
+  expect(res.ok(), await res.text()).toBe(true)
+  await expect.poll(async () => (await stored(request, T.mixed)).messages[0]?.answer?.interim ?? false).toBe(false)
+  await expect(boxOf(card, M.x1).getByTestId('org-thread-entry-ack')).toBeVisible({ timeout: 30_000 })
+  await still(card, 'read-hold-result-back-1440-light')
+  await page.close()
 })
 
 test('his own fold of a results card opens again when a new answer arrives after it, with its Acknowledge; the rows above keep their place', async ({ context, request }) => {

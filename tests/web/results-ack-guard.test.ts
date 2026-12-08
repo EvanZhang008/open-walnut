@@ -34,7 +34,7 @@ import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { BOX_KINDS, boxFootOf, boxesOfCard, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { BOX_INPUT, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { ackOffer, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
 import { entryAcks } from '../../web/src/components/org/thread-card-actions'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
@@ -186,18 +186,54 @@ describe('every card and box offers what it must (generated threads)', () => {
     expect(loose).toEqual([])
   })
 
-  it('read words have no button, unread words do: a results card showing words he already read still offers one for what is unread', () => {
-    // A shape from the replay of his data (2026-12-08): boxes with words of the node he read, no Acknowledge, beside unread ones.
+  it('read words have no button, unread words do: a box he read that still waits is behind Earlier in a results card, and open again when its result comes', () => {
+    // A shape from the replay of his data (2026-12-08): holding replies he read (he replied on the card
+    // after them), result not in, drawn open beside unread boxes with nothing to press.
     let seen = 0
     for (const { name, t } of all) {
       if (threadGroupWhy(t, listedForHim([t], NOW).length > 0, NOW).group !== 'read') continue
-      const open = boxesOf(t).open
-      if (!open.some((b) => hasNodeWords(b.text) && !b.ack)) continue
-      seen++
+      const { open, earlier } = boxesOf(t)
       expect(open.some((b) => !!b.ack), name).toBe(true)
-      for (const b of open) if (hasNodeWords(b.text) && !b.ack) expect(unreadWords(b), `${name}: ${b.kind} box without a button holds unread words`).toBe(false)
+      const read = earlier.filter((b) => b.kind === 'holding' && hasNodeWords(b.text))
+      if (!read.length) continue
+      seen++
+      for (const b of read) expect(unreadWords(b), `${name}: a box behind Earlier holds unread words`).toBe(false)
     }
     expect(seen).toBeGreaterThan(5)
+    // Its result comes: the box is open and unread again.
+    const t = { id: 'th-000000a11003', title: 'The north bed', state: 'working', createdAt: T0, updatedAt: T2, messages: [
+      { id: 'tm-q1', at: T0, text: 'where do the tomatoes go?', via: 'chat', readsNothing: true, answer: ANSWERS.long, readAt: T1 },
+      { id: 'tm-q2', at: T2, text: 'and the roses?', via: 'chat', readsNothing: true, answer: { text: 'Prune the roses after the frost.', at: '2026-12-09T11:01:00.000Z', part: true } },
+    ] } as unknown as T
+    expect(boxesOf(t).earlier.map((b) => b.key)).toContain(boxesOf(t).earlier.find((b) => b.messages.some((m) => m.id === 'tm-q1'))?.key)
+    expect(boxesOf(t).open.some((b) => b.messages.some((m) => m.id === 'tm-q1'))).toBe(false)
+    const result = { ...t, messages: [{ ...t.messages[0]!, answer: { text: 'The tomatoes go in the north bed.', at: '2026-12-09T11:30:00.000Z', part: true } }, t.messages[1]!] } as T
+    const back = boxesOf(result).open.find((b) => b.messages.some((m) => m.id === 'tm-q1'))
+    expect(back?.ack).toBeTruthy()
+    // A card with nothing unread keeps its waiting box open: it is what the card is about.
+    const quiet = { ...t, messages: [t.messages[0]!] } as T
+    expect(boxesOf(quiet).open.some((b) => b.messages.some((m) => m.id === 'tm-q1'))).toBe(true)
+  })
+
+  it('every OPEN box of a results card has a button: its Acknowledge, or the no-words box with its field, or the decision; a new open state with words and no button fails', () => {
+    // Each state an open box can be in there, by kind, words of the node, and its Acknowledge; with what offers him a button.
+    const OPEN_STATES: Record<string, string> = {
+      'answer/words/ack': 'its Acknowledge', 'holding/words/ack': 'its Acknowledge', 'update/words/ack': 'its Acknowledge',
+      'opener/words/ack': 'its Acknowledge', 'waiting/none/-': 'no words of the node: its Follow up field (BOX_INPUT)', 'holding/none/-': 'a hand-off with no words: its Follow up field',
+    }
+    const seen = new Set<string>()
+    const loose: string[] = []
+    for (const { name, t } of all) {
+      if (t.state === 'needs' || threadGroupWhy(t, listedForHim([t], NOW).length > 0, NOW).group !== 'read') continue
+      for (const b of boxesOf(t).open) {
+        const state = `${b.kind}/${hasNodeWords(b.text) ? 'words' : 'none'}/${b.ack ? 'ack' : '-'}`
+        seen.add(state)
+        if (!(state in OPEN_STATES)) loose.push(`${name}: ${state}`)
+        if (!b.ack && BOX_INPUT[b.kind] !== true) loose.push(`${name}: ${state} has no field`)
+      }
+    }
+    expect([...new Set(loose)]).toEqual([])
+    expect(seen.size).toBeGreaterThan(3)
   })
 
   it('words from before the recorded moment never put a card in the results group', () => {
