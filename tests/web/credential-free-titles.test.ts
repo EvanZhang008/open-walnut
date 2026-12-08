@@ -33,7 +33,8 @@ describe('web previews of a message', () => {
     const { quoteOf } = await import('@/components/org/thread-exchange')
     const outs = [
       snippetOf(text), plainExcerpt(text, 200), clipPinText(text), hitSnippet(text, 'dashboard') ?? '',
-      quoteOf({ messages: [{ text }] } as never),
+      // The card it is quoted on: his words are read against its asks (thread-card-text.tsx hisWords).
+      quoteOf({ messages: [{ text }] } as never, { title: 'Garden shed', messages: [] } as never),
     ]
     for (const out of outs) {
       expect(out).not.toContain(CODE)

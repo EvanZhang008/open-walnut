@@ -150,11 +150,12 @@ test('a two-box card: a field per box and none of the card\'s own; a send from t
   await expect(a.getByTestId('org-thread-follow')).toHaveCount(0)
   await expect(a.getByTestId('org-thread-box-follow')).toHaveCount(2)
   const [first, second] = [boxesOf(a).nth(0), boxesOf(a).nth(1)]
-  // Its name says which question it follows; at rest it is one small line, its keys hidden.
+  // Its name says which question it follows; at rest it is the one field look of every box (2026-12-08,
+  // round 2, S2: no slim box field), one line with its send key shown.
   await expect(fieldOf(first)).toHaveAttribute('aria-label', 'Follow up on \u201cHow long should the dough prove?\u201d')
   await expect(fieldOf(first)).toHaveAttribute('placeholder', 'Follow up\u2026')
-  await expect(first.locator('.chat-input-controls')).toBeHidden()
-  expect((await first.locator('.chat-input-box').boundingBox())!.height).toBeLessThanOrEqual(30)
+  await expect(first.locator('.chat-input-controls')).toBeVisible()
+  expect((await first.locator('.chat-input-box').boundingBox())!.height).toBeLessThanOrEqual(36)
   await still(a, '1-two-boxes-1440-light')
   // Tab goes the field (its own keys with it), then that box's Acknowledge.
   await fieldOf(first).focus()

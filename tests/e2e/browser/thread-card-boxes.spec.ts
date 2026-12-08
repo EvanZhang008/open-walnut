@@ -690,7 +690,8 @@ test('a decision is the first box with its buttons, the recommended one primary;
   const d = cardIn(view, T.d)
   const first = boxesOf(d).first()
   await expect(first).toHaveAttribute('data-kind', 'decision')
-  await expect(first.getByTestId('org-thread-entry-head')).toContainText(' asks')
+  // Its words say what it decides, so no quiet "<name> asks" head (2026-12-08, round 2, B1: one decision box).
+  await expect(first.getByTestId('org-thread-entry-head')).toHaveCount(0)
   await expect(first.getByTestId('org-thread-reply')).toContainText('Which day do we paint the fence?')
   const options = first.getByTestId('org-thread-options')
   await expect(options.getByRole('button')).toHaveCount(3)

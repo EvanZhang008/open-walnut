@@ -417,10 +417,12 @@ test('a question typed in the decision\'s own field is his reply: Working while 
   // While the session answers: not in Needs you; the card reads Working, his words his message on it.
   await expect.poll(async () => { const t = await threadNow(); return `${t.state}:${!!t.heldAsk}` }, { timeout: 30_000 }).toBe('working:false')
   const view = panelOf(page, cards.y.sid).getByTestId('threads-only-view')
-  const toggle = view.getByTestId('org-threads-hidden')
-  await expect(toggle).toBeVisible({ timeout: 30_000 })
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  const working = cardIn(view.getByTestId('org-thread-list-hidden'), cards.y.id)
+  // A task's own Threads group by state as the Org page does (thread-list-place.ts): the card is in Working, its group folded.
+  const workingGroup = view.locator('section[data-testid="org-thread-group"][data-group="working"]')
+  await expect(workingGroup).toBeVisible({ timeout: 30_000 })
+  const head = workingGroup.getByTestId('org-thread-group-head')
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+  const working = cardIn(workingGroup, cards.y.id)
   await expect(working.getByTestId('org-thread-state')).toHaveText(/Working/, { timeout: 30_000 })
   // A working card starts folded to its line (threads_fold_by_state): opened, it shows his message.
   const show = working.getByRole('button', { name: 'Show', exact: true })
