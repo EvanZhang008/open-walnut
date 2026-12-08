@@ -98,3 +98,36 @@ export async function pickFixedPort(p: DialPlan, avoid: ReadonlySet<number>, pic
   if (!fixed) throw new Error(`the plan has no fixed-port range (below both computers' ephemeral ranges): make the stage again`)
   return pickFreeIn(fixed, (port) => portAllowed(p, port) && port !== p.decoy && !avoid.has(port), `${what} in the plan's fixed ports (that the Mac does not hold)`, pick)
 }
+
+/**
+ * The reversed listeners of a Mac run (real-world.ts 1b: the master's `-L` binds each on the Mac under this computer's number): each
+ * a fixed port of the plan, once, none of `taken` (the ports the Mac's gate saw held, A's, B's, the decoy's). `picked`: each pick as
+ * it is made, for the evidence.
+ */
+export function macReversePorts(p: DialPlan, taken: Set<number>, picked: (port: number, what: string) => void = () => {}, pick?: Pick): (what: string) => Promise<number> {
+  return async (what) => {
+    const port = await pickFixedPort(p, taken, pick)
+    taken.add(port)
+    picked(port, what)
+    return port
+  }
+}
+
+/** The first and last port of a machine's ephemeral range as Linux (`ip_local_port_range`) or macOS (`sysctl`) prints them, or null. */
+export function parseEphemeralRange(text: string): [number, number] | null {
+  const [lo, hi] = text.trim().split(/\s+/).map(Number)
+  return Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo! ? [lo!, hi!] : null
+}
+
+/**
+ * The reversed listeners of the one-ssh shape (real-world.ts 1c: its `-R` binds each on the other machine under this computer's
+ * number): from `range` (below both ephemeral ranges), each once, none of `taken`, and free there (`freeThere`: asked of the other
+ * machine's loopback before the `-R` binds it).
+ */
+export function sshReversePorts(range: [number, number], taken: Set<number>, freeThere: (port: number) => Promise<boolean>, pick?: Pick): (what: string) => Promise<number> {
+  return async (what) => {
+    const port = await pickFreeIn(range, async (n) => !taken.has(n) && await freeThere(n), `${what} (a reverse tunnel's port)`, pick)
+    taken.add(port)
+    return port
+  }
+}

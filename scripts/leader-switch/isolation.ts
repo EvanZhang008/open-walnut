@@ -215,8 +215,13 @@ export function isolationVerdicts(o: { label: string; real: boolean; tunnels: Tu
   return out
 }
 
-/** judgeSameNumber as a check of its own, for every shape with two machines (the Mac's and the one-ssh shape alike). */
-export function sameNumberVerdict(tunnels: TunnelLog): IsolationVerdict {
+/**
+ * judgeSameNumber as a check of its own, for every transport whose links bind a port (the Mac's, its fake, the one-ssh shape); null
+ * for the pure fake (FakeTransport), whose links bind nothing: a forward there is B's own port on the one loopback, and no number is
+ * read for the ephemeral ranges, so the check would fail on what is no tunnel at all.
+ */
+export function sameNumberVerdict(tunnels: TunnelLog, t: { tunnelsBind: boolean }): IsolationVerdict | null {
+  if (!t.tunnelsBind) return null
   const same = judgeSameNumber(tunnels)
   return {
     name: 'real: no port one computer chose is bound under its number on the other (each forward listens here at its own pick; each reverse is below both ephemeral ranges) (tunnels.txt)',

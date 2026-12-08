@@ -13,7 +13,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { FakeTransport, MAX_SOCKET_PATH, OncePerKey, SshTransport, shq, startForwardRelay, startRelay } from '../../scripts/leader-switch/transport.js'
+import { FakeTransport, forwardedHere, MAX_SOCKET_PATH, OncePerKey, SshTransport, shq, startForwardRelay, startRelay } from '../../scripts/leader-switch/transport.js'
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
 import { judgeFacts, parseFacts, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
 import { placesOutside } from '../../scripts/leader-switch/machine-ops.js'
@@ -506,12 +506,25 @@ describe('the ssh transport: only the master\'s socket, the same port on both ma
     expect(await o.forget(2)).toBe(true)
     expect(await o.forget(2)).toBe(false)
   })
+  it('red: forwardedHere: the port here of B\'s port is the forward\'s own; with no forward open it is no guess of B\'s number, except on the pure fake\'s one loopback', () => {
+    const localOf = new Map([[53092, 40123]])
+    const ssh = new SshTransport({ host: 'h', socket: path.join(os.tmpdir(), 'nosuch', 'm.sock') })
+    expect(forwardedHere(localOf, 53092, ssh)).toBe(40123)
+    // Run c509f8's hazard: B's number dialed here reaches whatever holds it on this computer.
+    expect(() => forwardedHere(localOf, 53100, ssh)).toThrow(/no forward of B's port 53100 is open/)
+    expect(forwardedHere(localOf, 53100, new FakeTransport())).toBe(53100)
+  })
   it('startForwardRelay picks a port of its own, never the one it is told is the other machine\'s', async () => {
     const r = await startForwardRelay({ host: '127.0.0.1', port: 9 }, 0)
     expect(r.port).toBeGreaterThan(0)
     const again = await startForwardRelay({ host: '127.0.0.1', port: 9 }, r.port)
     expect(again.port).not.toBe(r.port)
     await r.close(); await again.close()
+    // `here` (a port the run chose below both ephemeral ranges): exactly that port.
+    const want = await freePort()
+    const fixed = await startForwardRelay({ host: '127.0.0.1', port: 9 }, want, { here: want })
+    expect(fixed.port).toBe(want)
+    await fixed.close()
   })
   it('startRelay refuses to listen on any TCP address but 127.0.0.1', async () => {
     for (const host of ['0.0.0.0', '::', '172.17.0.1', '127.0.0.2', 'localhost']) await expect(startRelay(host, await freePort(), '127.0.0.1', 9)).rejects.toThrow(/only 127\.0\.0\.1/)

@@ -45,7 +45,10 @@ export async function startTlsFront(c: LoopbackCert, target: () => number, liste
   const sockets = new Set<net.Socket>()
   const server = tls.createServer({ key: c.key, cert: c.cert }, (sock) => {
     if (down) { sock.destroy(); return }
-    const up = net.connect(target(), '127.0.0.1')
+    // A target that is gone for this connection (it throws: the rehearsal's forward of B's daemon port not open) closes it only.
+    let to: number
+    try { to = target() } catch { sock.destroy(); return }
+    const up = net.connect(to, '127.0.0.1')
     sockets.add(sock); sockets.add(up)
     const end = () => { sock.destroy(); up.destroy(); sockets.delete(sock); sockets.delete(up) }
     sock.on('error', end); up.on('error', end); sock.on('close', end); up.on('close', end)

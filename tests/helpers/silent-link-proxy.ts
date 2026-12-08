@@ -198,7 +198,11 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
   const start = (pair: Pair, head: Buffer | null) => {
     const client = pair.client
     if (!pair.exempt && silent(mode)) { client.on('data', () => {}); return }
-    const up = net.connect(portNow(), targetHost)
+    // A target asked at each connection may be gone for this one (the rehearsal's forward of B's daemon port not open): this
+    // connection is closed, the next one asks again.
+    let to: number
+    try { to = portNow() } catch { client.destroy(); return }
+    const up = net.connect(to, targetHost)
     pair.upstream = up
     up.on('error', () => client.destroy())
     up.on('close', () => client.destroy())

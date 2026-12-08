@@ -13,7 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { AgentIO } from '../../scripts/leader-switch/machine-io.js'
 import { daemonLockPort, DAEMON_LOCK_PORT_BASE, DAEMON_LOCK_PORT_SPAN } from '../../src/providers/daemon-instance-lock.js'
 import { FakeTransport } from '../../scripts/leader-switch/transport.js'
-import { agentEnvFor, agentSocket, DialTransport, dialDriver, fixedRange, forwardSocket, judgePlan, judgePlanPorts, PLAN_FLOOR, masterArgs, pickFixedPort, pickServerPorts, reverseProblem, planRange, portAllowed, portsOutsidePlan, rangeUncovered, runLockPort, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
+import { agentEnvFor, agentSocket, DialTransport, dialDriver, fixedRange, forwardSocket, judgePlan, judgePlanPorts, PLAN_FLOOR, macReversePorts, masterArgs, parseEphemeralRange, pickFixedPort, sshReversePorts, pickServerPorts, reverseProblem, planRange, portAllowed, portsOutsidePlan, rangeUncovered, runLockPort, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const cleanups: Array<() => Promise<void> | void> = []
@@ -263,6 +263,19 @@ describe('the fake Mac refuses what the real agent refuses (the first real run d
     const pick = async () => tries.shift()!
     expect(await pickFixedPort(plan({ decoy: 30006 }), new Set([30005]), pick)).toBe(30007)
     await expect(pickFixedPort(plan({ fixed: undefined }), new Set())).rejects.toThrow(/no fixed-port range/)
+  })
+  it('the reverse pickers of real-world.ts 1b (the plan\'s fixed ports) and 1c (below both ranges, free on the other machine) take each port once', async () => {
+    const tries = [30005, 30005, 30006, 30007]
+    const picked: string[] = []
+    const mac = macReversePorts(plan({ decoy: 30006 }), new Set<number>(), (port, what) => picked.push(`${port} ${what}`), async () => tries.shift()!)
+    expect([await mac('w-a link'), await mac('front k')]).toEqual([30005, 30007])
+    expect(picked).toEqual(['30005 w-a link', '30007 front k'])
+    expect(parseEphemeralRange('32768\t60999\n')).toEqual([32768, 60999])
+    expect(parseEphemeralRange('49152\n65535')).toEqual([49152, 65535])
+    for (const bad of ['', 'x y', '80 90', '50000 40000']) expect(parseEphemeralRange(bad)).toBeNull()
+    const held = new Set([31001])
+    const ssh = sshReversePorts([31000, 32000], new Set([31000]), async (p) => !held.has(p), (() => { let n = 31000; return async () => n++ })())
+    expect([await ssh('a'), await ssh('b')]).toEqual([31002, 31003])
   })
   it('the same refusal as the agent\'s own: the fake and validateTunnelSpec say one thing', async () => {
     const t = fakeOf()

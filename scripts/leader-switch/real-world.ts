@@ -35,12 +35,12 @@ import { buildRemoteWorld, type BPlacement, type MachineDaemon, type RemoteWorld
 import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
 import { linkBound, noteClockAtStart } from './clocks.js'
-import { OncePerKey, shq, type ShResult, type Transport } from './transport.js'
+import { forwardedHere, shq, type ShResult, type Transport } from './transport.js'
 import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
-import { agentEnvFor, DialTransport, fixedRange, pickFixedPort, pickFreeIn, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
+import { agentEnvFor, DialTransport, fixedRange, macReversePorts, parseEphemeralRange, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort, sshReversePorts } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
 import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionPids, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
@@ -293,13 +293,10 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     // none the Mac's gate saw held, nor A's, B's or the decoy's (DialTransport.reverse refuses any other).
     const taken = new Set<number>([...held, fixed.portA, fixed.portB, ...(plan.decoy !== undefined ? [plan.decoy] : [])])
     const picked: string[] = []
-    reversePort = async (what) => {
-      const port = await pickFixedPort(plan, taken)
-      taken.add(port)
+    reversePort = macReversePorts(plan, taken, (port, what) => {
       picked.push(`${port} ${what} (a fixed port: the master's -L binds it on the Mac)`)
       evidence('ports-reversed.txt', `${picked.join('\n')}\n`)
-      return port
-    }
+    })
     log(`ports of this run, from the plan's range ${plan.range.join(' to ')}: A's server ${fixed.portA}, B's server ${fixed.portB}`)
     evidence('ports.txt', `plan range ${plan.range.join(' to ')} (this computer ${here.join(' to ')}, the Mac ${(gate?.ephemeral ?? here).join(' to ')})\nfixed ports ${plan.fixed!.join(' to ')} (below both ephemeral ranges)\nA's server and its door for hosts ${fixed.portA}\nB's server ${fixed.portB}\nthe daemon instance lock of B's folder (a product port, not the plan's) ${lockPort}\ncontrol port ${plan.control}\n`)
   }
@@ -309,18 +306,13 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   if (!dialT && !t.sharedLoopback) {
     const here = ephemeralRange() as [number, number]
     const r = await t.sh('cat /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || sysctl -n net.inet.ip.portrange.first net.inet.ip.portrange.last 2>/dev/null', { timeoutMs: 30_000 })
-    const [lo, hi] = r.out.trim().split(/\s+/).map(Number)
-    if (!(Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo!)) throw new RealRefused(`${t.label}: its ephemeral port range could not be read (${(r.err || r.out).trim().slice(0, 120) || `exit ${r.code}`}); nothing was made there`)
-    belowEphemeral = Math.min(here[0], lo!)
-    const range = fixedRange([PLAN_FLOOR, 65535], here, [lo!, hi!])
-    if (!range) throw new RealRefused(`${t.label}: no port below both ephemeral ranges (this computer from ${here[0]}, it from ${lo}) above ${PLAN_FLOOR}; nothing was made there`)
-    const taken = new Set<number>([opts.portA, opts.portB])
+    const there = parseEphemeralRange(r.out)
+    if (!there) throw new RealRefused(`${t.label}: its ephemeral port range could not be read (${(r.err || r.out).trim().slice(0, 120) || `exit ${r.code}`}); nothing was made there`)
+    belowEphemeral = Math.min(here[0], there[0])
+    const range = fixedRange([PLAN_FLOOR, 65535], here, there)
+    if (!range) throw new RealRefused(`${t.label}: no port below both ephemeral ranges (this computer from ${here[0]}, it from ${there[0]}) above ${PLAN_FLOOR}; nothing was made there`)
     // Free here, and asked once of the other machine (its loopback: nothing listens there on it) before its -R binds it there.
-    reversePort = async (what) => {
-      const port = await pickFreeIn(range, async (p) => !taken.has(p) && (await agent!.op('probeIsolation', { listening: [], loopbackPorts: [p], timeoutMs: 3_000 })).opened.length === 0, `${what} (a reverse tunnel's port)`)
-      taken.add(port)
-      return port
-    }
+    reversePort = sshReversePorts(range, new Set<number>([opts.portA, opts.portB]), async (p) => (await agent!.op('probeIsolation', { listening: [], loopbackPorts: [p], timeoutMs: 3_000 })).opened.length === 0)
   }
 
   // 2. Its production processes before.
@@ -585,10 +577,9 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const probes: ProbeRecord[] = []
     // Each tunnel, as it is opened (the evidence names every port the run opened there).
     const tunnel = (line: string) => fs.appendFileSync(path.join(opts.evidence, 'tunnels.txt'), `${new Date().toISOString()} ${line}\n`)
-    // One forward per port however often it is asked for at once (the follower asks every second while the first one waits).
-    const opening = new OncePerKey<number, number>()
-    const forward = (port: number, o: { here?: number } = {}): Promise<number> => opening.run(port, () => openForward(port, o))
-    const openForward = async (port: number, o: { here?: number }): Promise<number> => {
+    // One forward per port however often it is asked for at once (the follower asks every second while the first one waits): each
+    // transport joins the calls (OncePerKey) and keeps the port it opened, so here only a port not yet recorded is logged.
+    const forward = async (port: number, o: { here?: number } = {}): Promise<number> => {
       forwarded.add(port)
       if (!tunnelLog.forward.includes(port)) tunnelLog.forward.push(port)
       let here: number
@@ -602,6 +593,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         if (!failedPorts.has(port)) { failedPorts.add(port); tunnelFailures.push(why); tunnel(`FAILED ${why}`) }
         throw err
       }
+      if (localOf.get(port) === here) return here
       localOf.set(port, here)
       tunnelLog.local.push({ port, here })
       tunnel(`forward ${port}: this computer's 127.0.0.1:${here} (${here === port ? 'the same number: a port below both ephemeral ranges' : 'its own pick'}) to ${t.label}'s 127.0.0.1:${port}`)
@@ -666,7 +658,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
           return result
         },
       },
-      unforward: async (p) => { await opening.forget(p); if (!forwarded.delete(p)) return; localOf.delete(p); await t.unforward(p); tunnel(`closed forward ${p}`) },
+      // The transport's unforward waits for a forward of p still in flight (its OncePerKey), so p is forgotten here only after it.
+      unforward: async (p) => { if (!forwarded.has(p)) return; await t.unforward(p); forwarded.delete(p); localOf.delete(p); tunnel(`closed forward ${p}`) },
       daemonPort: (d: MachineDaemon) => {
         followed.set(d.dir, d.port)
         if (!tunnelLog.daemonPorts.includes(d.port)) tunnelLog.daemonPorts.push(d.port)
@@ -678,7 +671,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
           }, 1_000)
         }
         // A link here dials the forward's own port of B's daemon port now (never B's number: it is not bound here).
-        return () => { const p = followed.get(d.dir) ?? d.port; return localOf.get(p) ?? p }
+        return () => forwardedHere(localOf, followed.get(d.dir) ?? d.port, t)
       },
       times,
       stop: stopThere,

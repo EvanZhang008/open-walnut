@@ -214,6 +214,8 @@ export interface DialOptions {
 
 export class DialTransport implements Transport {
   readonly sharedLoopback: boolean
+  /** The fake too: its forward is a real relay, its reverse the plan's fixed ports (tunnelCommand checks them as the real one does). */
+  readonly tunnelsBind = true
   readonly label: string
   readonly inner: Transport | null
   readonly rejected: string[] = []
@@ -328,14 +330,14 @@ export class DialTransport implements Transport {
     if (this.inner) {
       // It refuses what the real agent refuses (the same function).
       tunnelCommand(p, 'forward', ['-R', `${sock}:127.0.0.1:${port}`])
-      const relay = o.here !== undefined ? await startEndpointRelay({ host: '127.0.0.1', port: o.here }, { host: '127.0.0.1', port }) : await startForwardRelay({ host: '127.0.0.1', port }, port)
+      const relay = await startForwardRelay({ host: '127.0.0.1', port }, port, o)
       this.relays.set(`f${port}`, relay)
       return relay.port
     }
     fs.rmSync(sock, { force: true })
     await this.tunnel('forward', ['-R', `${sock}:127.0.0.1:${port}`])
     this.activeR.add(port)
-    const relay = o.here !== undefined ? await startEndpointRelay({ host: '127.0.0.1', port: o.here }, { path: sock }) : await startForwardRelay({ path: sock }, port)
+    const relay = await startForwardRelay({ path: sock }, port, o)
     this.relays.set(`f${port}`, relay)
     return relay.port
   }

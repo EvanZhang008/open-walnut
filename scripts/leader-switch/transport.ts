@@ -39,6 +39,11 @@ export interface Transport {
   readonly label: string
   /** The other machine's loopback is this one (FakeTransport): links need nothing. */
   readonly sharedLoopback: boolean
+  /**
+   * A forward or reverse binds a real port (a relay, an ssh -L or -R): false only for FakeTransport, where a link is nothing and no
+   * number is bound, so a check of which numbers the links bind (isolation.ts sameNumberVerdict) has nothing to judge.
+   */
+  readonly tunnelsBind: boolean
   /** A /bin/sh script there; `input` is its stdin (a stream, or bytes). */
   sh(script: string, o?: { input?: Readable | Buffer | string; timeoutMs?: number; args?: string[] }): Promise<ShResult>
   /** A /bin/sh script there that keeps running, its stdin and stdout piped to here (the agent). */
@@ -151,13 +156,28 @@ export async function startEndpointRelay(listen: Endpoint, to: Endpoint): Promis
  * the other machine chose for its end: a pick equal to it by chance is closed and another taken, so a forward never binds the
  * other machine's number here (run c509f8).
  */
-export async function startForwardRelay(to: Endpoint, notPort: number): Promise<{ close: () => Promise<void>; port: number }> {
+export async function startForwardRelay(to: Endpoint, notPort: number, o: { here?: number } = {}): Promise<{ close: () => Promise<void>; port: number }> {
+  // `here`: a port the run chose below both ephemeral ranges (Transport.forward), the one case that listens at a given number.
+  if (o.here !== undefined) return startEndpointRelay({ host: '127.0.0.1', port: o.here }, to)
   for (let i = 0; ; i++) {
     const r = await startEndpointRelay({ host: '127.0.0.1', port: 0 }, to)
     if (r.port !== notPort) return r
     await r.close()
     if (i >= 20) throw new Error(`relay: this computer kept handing out port ${notPort}, the other machine's own number`)
   }
+}
+
+/**
+ * The port of this computer that reaches B's `port` (`localOf`: each open forward's own port here). With no forward of it open,
+ * B's number is no answer (run c509f8: that number here is whatever this computer's OS gave it to): it throws, so the connection
+ * that asked is closed (the links take a throw as a target that is gone). Only the pure fake (FakeTransport, its links bind
+ * nothing) answers B's number: there it is the same port, on the one loopback.
+ */
+export function forwardedHere(localOf: ReadonlyMap<number, number>, port: number, t: { tunnelsBind: boolean }): number {
+  const here = localOf.get(port)
+  if (here !== undefined) return here
+  if (!t.tunnelsBind) return port
+  throw new Error(`no forward of B's port ${port} is open: not dialed here under B's number`)
 }
 
 /** A TCP relay on 127.0.0.1:port to `toHost:toPort`. */
@@ -167,6 +187,7 @@ export function startRelay(host: string, port: number, toHost: string, toPort: n
 
 export class FakeTransport implements Transport {
   readonly sharedLoopback = true
+  readonly tunnelsBind = false
   readonly label = 'fake (this computer)'
   constructor(private readonly env: Record<string, string> = { PATH: '/usr/local/bin:/usr/bin:/bin' }) {}
   private run(script: string, args: string[] = []): ChildProcessWithoutNullStreams {
@@ -192,6 +213,7 @@ export interface SshOptions {
 
 export class SshTransport implements Transport {
   readonly sharedLoopback = false
+  readonly tunnelsBind = true
   readonly label: string
   /** `port`: the other machine's port of the link; a forward's relay listens here on `local`, its own pick. */
   private readonly relays: Array<{ kind: 'L' | 'R'; port: number; local?: number; close: () => Promise<void> }> = []
@@ -265,7 +287,7 @@ export class SshTransport implements Transport {
     this.sockFiles.push(sock)
     await this.control('forward', spec)
     this.forwards.push(spec)
-    const relay = o.here !== undefined ? await startEndpointRelay({ host: '127.0.0.1', port: o.here }, { path: sock }) : await startForwardRelay({ path: sock }, port)
+    const relay = await startForwardRelay({ path: sock }, port, o)
     this.relays.push({ kind: 'L', port, local: relay.port, close: relay.close })
     return relay.port
   }

@@ -13,7 +13,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { SshTransport } from '../../scripts/leader-switch/transport.js'
+import { FakeTransport, SshTransport } from '../../scripts/leader-switch/transport.js'
 import { isolationVerdicts, judgeTunnels, sameNumberVerdict, nonLoopbackAddresses, probeIsolation, tryConnect, type DialResult, type MacRemotePlan, type ProbeRecord, type TunnelLog } from '../../scripts/leader-switch/isolation.js'
 import { rehearsalListens, runOp } from '../../scripts/leader-switch/machine-ops.js'
 import { commitAfterServerGone } from '../../scripts/leader-switch/own-commit.js'
@@ -99,7 +99,7 @@ describe('the checks a run prints (isolationVerdicts)', () => {
   it('passes when the tunnels are the plan, three probes opened nothing, and every dial from here was refused', () => {
     const v = run()
     expect(v.map((x) => x.ok)).toEqual([true, true, true])
-    expect(sameNumberVerdict(tunnels)).toMatchObject({ ok: true, detail: 'forward 9 here 40009; reverse 1, all below 32768' })
+    expect(sameNumberVerdict(tunnels, { tunnelsBind: true })).toMatchObject({ ok: true, detail: 'forward 9 here 40009; reverse 1, all below 32768' })
     expect(v[1]!.detail).toMatch(/3 probes, 12 connects, through 10\.0\.0\.5: none opened/)
     expect(v[2]!.detail).toMatch(/3 of 3 probes made the dial/)
   })
@@ -126,7 +126,7 @@ describe('the checks a run prints (isolationVerdicts)', () => {
     expect(run({ real: false, probes: three.map((p) => ({ ...p, dialHere: null })) }).length).toBe(2)
   })
   it('red: the c509f8 shapes, a forward bound here under B\'s own number or with no port of its own recorded, and a reverse of a port inside an ephemeral range, each fail (the fake Mac\'s S0 prints the same check)', () => {
-    const last = (t: TunnelLog) => sameNumberVerdict(t)
+    const last = (t: TunnelLog) => sameNumberVerdict(t, { tunnelsBind: true })!
     // Run c509f8: B's daemon took 53092 on the Mac; the old forward listened at 53092 here and recorded no port of its own.
     expect(last({ ...tunnels, forward: [53092], daemonPorts: [53092], local: [] })).toMatchObject({ ok: false, detail: expect.stringMatching(/^forward 53092: no port of this computer is recorded/) })
     expect(last({ ...tunnels, forward: [53092], daemonPorts: [53092], local: [{ port: 53092, here: 53092 }] })).toMatchObject({ ok: false, detail: expect.stringMatching(/^forward 53092: listens here under B's own number 53092/) })
@@ -137,6 +137,16 @@ describe('the checks a run prints (isolationVerdicts)', () => {
     expect(last({ ...tunnels, belowEphemeral: null }).ok).toBe(false)
     // The same number is safe below both ephemeral ranges (B's server of the one-ssh shape, a port the run chose).
     expect(last({ ...tunnels, forward: [9, 4803], local: [{ port: 9, here: 40009 }, { port: 4803, here: 4803 }] }).ok).toBe(true)
+  })
+  it('red: the pure fake (FakeTransport: one loopback, no tunnel stand-in) binds nothing, so it has no same-number check; every transport that binds a link has it', () => {
+    // What --real-fake --only mac-shaped records: a forward "here" under B's own number (one loopback: B's port is this port) and the
+    // world's reverses, with no ephemeral range read. Nothing listens for them, so no number can clash.
+    const pure: TunnelLog = { forward: [53092], reverse: [50123], daemonPorts: [53092], local: [{ port: 53092, here: 53092 }], belowEphemeral: null }
+    expect(new FakeTransport().tunnelsBind).toBe(false)
+    expect(sameNumberVerdict(pure, new FakeTransport())).toBeNull()
+    const ssh = new SshTransport({ host: 'h', socket: path.join(os.tmpdir(), 'nosuch', 'm.sock') })
+    expect(ssh.tunnelsBind).toBe(true)
+    expect(sameNumberVerdict(pure, ssh)).toMatchObject({ ok: false })
   })
 })
 

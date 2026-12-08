@@ -408,8 +408,10 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       }
       const tf = world.tunnelFailures()
       print({ name: `real: every tunnel the run asked for opened`, ok: tf.length === 0, detail: tf.length ? tf.slice(0, 4).join(' | ') : 'all (tunnels.txt)' })
-      // Every shape with two machines: no port one chose is bound under its number on the other (run c509f8).
-      print((await import('./leader-switch/isolation.js')).sameNumberVerdict(world.tunnelLog()))
+      // Every transport whose links bind a port: no port one computer chose is bound under its number on the other (run c509f8).
+      const sameNumber = (await import('./leader-switch/isolation.js')).sameNumberVerdict(world.tunnelLog(), transport)
+      if (sameNumber) print(sameNumber)
+      else console.log('NOTE  real-fake: the links bind no port (both machines are one loopback, no tunnel stand-in), so which numbers they bind is not judged here (--real-dial-fake judges it)')
       // Every change is in procs-diff.txt with its class; only the production daemon's own workers and sessions are logged only.
       if (operator) return
       const diff = (() => { try { return fs.readFileSync(path.join(evidence, 'procs-diff.txt'), 'utf8').trim() } catch { return '' } })()
