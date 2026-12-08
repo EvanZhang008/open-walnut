@@ -107,7 +107,30 @@ export const boxState = (page: Page) => page.evaluate((box) => {
 export async function acknowledge(page: Page, card: Locator, rest: Locator | 'stay' | 'away'): Promise<void> {
   await card.getByTestId('org-thread-ack').click()
   if (rest === 'away') await page.mouse.move(4, 450, { steps: 4 })
-  else if (rest !== 'stay') { const r = await boxOf(rest); await page.mouse.move(r.x + r.width / 2, r.y + Math.min(r.height / 2, 40), { steps: 4 }) }
+  else if (rest !== 'stay') await restOn(page, rest)
+}
+
+/** His pointer moved onto `card` and resting there, as a mouse comes to rest on a row he reads. */
+export async function restOn(page: Page, card: Locator): Promise<void> {
+  const r = await boxOf(card)
+  await page.mouse.move(r.x + r.width / 2, r.y + Math.min(r.height / 2, 40), { steps: 4 })
+}
+
+/**
+ * His Acknowledge of `card` by the keyboard (its key focused, Enter) while his pointer already rests
+ * on `reader`. A leave decides what he reads as its card leaves the flow, at the fade's start, a frame
+ * after the press (leave-motion-run.ts armFlip, closeUp readsBelow), so this is the press that has the
+ * pointer resting on a row below at that moment: a mouse press puts it on the key itself, and the
+ * rows below that card glide up as designed (thread-close-keeps-reader.spec.ts (c)). Until the one
+ * fade (2026-12-07) the copy held its room for 3 s first, and a pointer moved there after a mouse
+ * press was resting in time.
+ */
+export async function acknowledgeResting(page: Page, card: Locator, reader: Locator): Promise<void> {
+  await restOn(page, reader)
+  await framesDrawn(page, 2)
+  const key = card.getByTestId('org-thread-ack')
+  await key.focus()
+  await page.keyboard.press('Enter')
 }
 
 /**

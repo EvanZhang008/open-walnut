@@ -1,42 +1,45 @@
 /**
- * Every grey copy keeps where it is drawn while what he reads keeps its place (experiment
+ * Every copy of a leaving card keeps where it is drawn while what he reads keeps its place (experiment
  * threads_close_motion; web/src/components/org/leave-scroll.ts, leave-motion-run.ts closeUp, the scroll
  * keeper's release in web/src/hooks/useScrollAnchor.ts). On a lead's Threads (the Org page's rail),
- * through the built page, every frame read:
- *  (f) two Acknowledges, the second pressed the frame the first copy's own clock reads 150 ms, the
- *      pointer then resting on the card below: no copy moves over 1 px from one frame to the next, and
- *      the card under the pointer ends where it began (2026-12-06 review: the second close's scroll
- *      write dragged the first copy 479 px while it was 65 % visible);
+ * through the built page, every frame read. Each press but (i)'s is his Acknowledge by the keyboard with
+ * his pointer already resting on the card below (acknowledgeResting): a leave decides what he reads a
+ * frame after the press, and a mouse press has the pointer on the key itself then (until the one fade of
+ * 2026-12-07 the copy held its room 3 s first, and a pointer moved down after the press was in time).
+ *  (f) two Acknowledges, the second pressed the frame the first copy's own clock reads 150 ms: no copy
+ *      moves over 1 px from one frame to the next, and the card under the pointer ends where it began
+ *      (2026-12-06 review: the second close's scroll write dragged the first copy 479 px while it was
+ *      65 % visible);
  *  (f2) the same, the second pressed while the first copy is out of the flow, its fade held there (a
  *      gate on its phase, the same in every engine): no copy moves, the card below stays;
- *  (g) the same two the other way round, the lower one first and the upper one 100, 600 or 2000 ms
- *      on: no copy moves, and the card under the pointer ends where it began (the upper copy in its
- *      hold among the rows above: they wait where they are drawn until its cover, the scroll takes the
- *      gap at once);
- *  (h) ten kept closes in a row, the pointer resting on the card below, no scroll of his: each ends
- *      with that card within half a pixel, and all ten within one pixel (2026-12-06 review: 0.94 px a
- *      close, adding up);
+ *  (g) the same two the other way round, the lower one first and the upper one 50, 100 or 200 ms on,
+ *      inside the lower copy's one fade: no copy moves (the lower close, bringing the upper card down,
+ *      pauses where it is drawn until that copy leaves the flow: leave-carry.ts; 2026-12-08 it came down
+ *      137 px), and the card under the pointer ends where it began;
+ *  (h) ten kept closes in a row, no scroll of his: each ends with that card within half a pixel, and all
+ *      ten within one pixel (2026-12-06 review: 0.94 px a close, adding up);
  *  (i) at the list's top with his pointer on the Acknowledge key, a card above (folded by its ×) opens (the keeper
  *      scrolls to hold his row), he presses it and moves away: the copy fades where it stands (one
  *      fade, the grey hold retired 2026-12-07), the list goes back to the top only once it is gone (2026-12-06, thread-close-motion-folds: the
  *      keeper's release on his leave glided the copy 126 px in its hold, about 4 runs in 10).
- *  (j) a card above grows by 100 px while the copy holds (a live card above that streams words), his
- *      pointer resting on the card below: the copy stays with the rows around it.
+ *  (j) a card above grows by 100 px while the copy fades (a live card above that streams words): the
+ *      copy stays with the rows around it, and the card under the pointer never moves (the close takes the
+ *      growth by the scroll while it holds the box: leave-grow.ts; 2026-12-08 the card went down 106 px).
  * Invented garden data, written into each node's file before its first read.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { removeTask } from './thread-reply-card-helpers'
 import { afterRest, expectFadesInPlace, framesDrawn, stopFrames, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
-import { BOX, acknowledge, boxOf, boxState, cardSel, copyJumps, fill, noOverlap, openRail, seedCases, setUp, showAll, topsOf, untilSized, worst, type CaseNode, type Layout } from './thread-close-keeps-reader-helpers'
+import { BOX, acknowledgeResting, boxOf, boxState, cardSel, copyJumps, fill, noOverlap, openRail, seedCases, setUp, showAll, topsOf, untilSized, worst, type CaseNode, type Layout } from './thread-close-keeps-reader-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const CASES = {
   f: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   f2: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  g50: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   g100: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
-  g600: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
-  g2000: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
+  g200: [...fill('up', 6), ['first', 9], ['second', 9], ['reader', 5], ...fill('down', 4)] as Layout,
   h: [...fill('up', 6), ...Array.from({ length: 10 }, (_, i): [string, number] => [`k${i}`, 3 + (i % 3)]), ['reader', 5], ...fill('down', 4)] as Layout,
   i: [['above', 8], ['target', 3], ...fill('down', 5)] as Layout,
   j: [...fill('up', 4), ['grow', 3], ['first', 3], ['reader', 3], ...fill('down', 4)] as Layout,
@@ -60,7 +63,32 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-/** His two presses, the second at `at` ms on the first copy's clock, then the pointer on the reader; the frames until the page rests. */
+/**
+ * Armed in the page before the press it times (the copy lives about 230 ms, and a runner's round trip
+ * took 400 ms and more in Linux WebKit): once the first copy comes, the frame its fade's clock reads
+ * `at` ms, `sel` is clicked (`click`) or grows by a block of 100 px of its own (`grow`).
+ */
+function atCopyClock(page: Page, at: number, sel: string, what: 'click' | 'grow'): Promise<void> {
+  return page.evaluate(([copySel, sel, at, what]) => new Promise<void>((done, fail) => {
+    const until = performance.now() + 10_000
+    let copy: Element | null = null
+    const tick = () => {
+      copy ??= document.querySelector(copySel)
+      const el = document.querySelector<HTMLElement>(sel)
+      const a = copy?.getAnimations().find((x) => x.effect instanceof KeyframeEffect && x.effect.getKeyframes().length > 0)
+      if (el && a && Number(a.currentTime ?? 0) >= at) {
+        if (what === 'click') el.click()
+        else { const more = document.createElement('div'); more.style.height = '100px'; el.appendChild(more) }
+        done()
+      } else if (!el || (copy && !copy.isConnected)) fail(new Error(`no ${sel}, or the copy went before ${at} ms`))
+      else if (performance.now() > until) fail(new Error('no copy came'))
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }), [COPY, sel, at, what] as const)
+}
+
+/** His two presses with his pointer resting on the reader, the second at `at` ms on the first copy's clock; the frames until the page rests. */
 async function twoPresses(page: Page, key: Key, one: string, two: string, at: number): Promise<{ r: Rec; n: CaseNode; heights: Record<string, number>; view: { top: number; bottom: number }; y0: number; apart: number }> {
   const n = nodes.get(key)!
   const { heights, tracks, view } = await setUp(page, n, key, 'first', 250)
@@ -68,21 +96,11 @@ async function twoPresses(page: Page, key: Key, one: string, two: string, at: nu
   await expect(page.locator(cardSel(n.ids[two]!)).getByTestId('org-thread-ack')).toBeInViewport()
   const y0 = (await boxOf(reader)).y
   await watchFrames(page, tracks, { box: BOX })
-  await page.locator(cardSel(n.ids[one]!)).getByTestId('org-thread-ack').click()
-  // The second key pressed in the page the frame the first copy's clock reads `at` (no wait of the
-  // runner's own: its round trip took 400 ms and more in Linux WebKit).
-  await page.locator(COPY).first().evaluate((copy, [sel, at]) => new Promise<void>((done, fail) => {
-    const key = document.querySelector<HTMLElement>(sel)
-    const tick = () => {
-      const a = copy.getAnimations().find((x) => x.effect instanceof KeyframeEffect && x.effect.getKeyframes().length > 0)
-      if (key && a && Number(a.currentTime ?? 0) >= at) { key.click(); done() }
-      else if (!key || !copy.isConnected) fail(new Error('no second key, or the first copy went first'))
-      else requestAnimationFrame(tick)
-    }
-    requestAnimationFrame(tick)
-  }), [`${cardSel(n.ids[two]!)} [data-testid="org-thread-ack"]`, at] as const)
-  const r0 = await boxOf(reader)
-  await page.mouse.move(r0.x + r0.width / 2, r0.y + Math.min(r0.height / 2, 40), { steps: 4 })
+  // The second key pressed in the page the frame the first copy's clock reads `at`, the pointer still
+  // resting on the reader.
+  const second = atCopyClock(page, at, `${cardSel(n.ids[two]!)} [data-testid="org-thread-ack"]`, 'click')
+  await acknowledgeResting(page, page.locator(cardSel(n.ids[one]!)), reader)
+  await second
   await untilGone(page, 12_000)
   await afterRest(page)
   await framesDrawn(page, 60)
@@ -96,7 +114,7 @@ async function twoPresses(page: Page, key: Key, one: string, two: string, at: nu
   return { r, n, heights, view, y0, apart }
 }
 
-test('(f) two Acknowledges 150 ms apart, the pointer then on the card below: no copy moves, and that card ends where it began', async ({ page, browserName }) => {
+test('(f) two Acknowledges 150 ms apart, the pointer resting on the card below: no copy moves, and that card ends where it began', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'Linux WebKit here draws a second press\'s copy 400 ms and more after it: the two closes never run inside one window by the clock; (f2) holds the first copy there instead')
   const { r, n, heights, view, y0, apart } = await twoPresses(page, 'f', 'first', 'second', 150)
   const jump = copyJumps(r)
@@ -118,7 +136,7 @@ test('(f2) the second Acknowledge while the first copy is out of the flow, its f
   const reader = page.locator(cardSel(n.ids.reader!))
   const y0 = (await boxOf(reader)).y
   await watchFrames(page, tracks, { box: BOX })
-  await page.locator(cardSel(n.ids.first!)).getByTestId('org-thread-ack').click()
+  await acknowledgeResting(page, page.locator(cardSel(n.ids.first!)), reader)
   // The gate: the first copy placed out of the flow (its flip), then what it draws held there.
   await page.locator(COPY).first().evaluate((el) => new Promise<void>((done, fail) => {
     const until = performance.now() + 10_000
@@ -131,7 +149,7 @@ test('(f2) the second Acknowledge while the first copy is out of the flow, its f
     }
     requestAnimationFrame(tick)
   }))
-  await acknowledge(page, page.locator(cardSel(n.ids.second!)), reader)
+  await acknowledgeResting(page, page.locator(cardSel(n.ids.second!)), reader)
   await expect(page.locator(COPY), 'the second close ran to its end').toHaveCount(1, { timeout: 12_000 })
   await afterRest(page)
   await page.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused' && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.play() })
@@ -150,15 +168,17 @@ test('(f2) the second Acknowledge while the first copy is out of the flow, its f
   noOverlap(r, n.order, heights, view, false)
 })
 
-// The lower card first, the upper one 100, 600 and 2000 ms on (2026-12-06 review, round 2: the row he
-// read glided up a whole card, -479.88 px, in every one).
-for (const ms of [100, 600, 2000] as const) {
+// The lower card first, the upper one 50, 100 and 200 ms on, all inside the lower copy's one fade
+// (230 ms; 200 is past its cover, the rows above already gliding down). 2026-12-06 review, round 2:
+// the row he read glided up a whole card, -479.88 px, in every one. Until the one fade (2026-12-07)
+// these were 100, 600 and 2000 ms, inside the retired 3 s hold.
+for (const ms of [50, 100, 200] as const) {
   test(`(g) the same two, the lower one first and the upper one ${ms} ms on: no copy moves, and the card below ends where it began`, async ({ page, browserName }) => {
     const { r, n, heights, view, y0, apart } = await twoPresses(page, `g${ms}`, 'second', 'first', ms)
     const jump = copyJumps(r)
     const tops = topsOf(r, 'reader')
     console.log(`keeps copies g${ms}`, JSON.stringify({ apart, jump, worst: worst(tops, y0), end: tops.at(-1)! - y0 }))
-    // The upper copy still in its hold as the lower one leaves the flow (its flip, FLIP_AHEAD_MS before its cover).
+    // The upper card leaves while the lower copy is still drawn.
     expect(apart).toBeGreaterThanOrEqual(ms)
     if (browserName === 'chromium') expect(apart).toBeLessThan(ms + 300)
     expect(jump.drift, `a copy drifted ${jump.drift.toFixed(1)} px from where it was drawn`).toBeLessThanOrEqual(1)
@@ -184,7 +204,7 @@ test('(h) ten kept closes in a row, no scroll of his: the card below ends each w
     const card = page.locator(cardSel(n.ids[`k${i}`]!))
     await expect(card.getByTestId('org-thread-ack')).toBeInViewport()
     await watchFrames(page, { reader: cardSel(n.ids.reader!) }, { box: BOX })
-    await acknowledge(page, card, reader)
+    await acknowledgeResting(page, card, reader)
     await untilGone(page)
     await afterRest(page)
     const r = await stopFrames(page)
@@ -250,28 +270,18 @@ test('(i) at the top, a card above opens under his still pointer, he acknowledge
   expect(last.scrollTop, 'back at the top where he was, after the copy').toBeLessThan(1)
 })
 
-test('(j) a card above grows by 100 px while the copy holds, the pointer on the card below: the copy stays with the rows around it', async ({ page }) => {
+test('(j) a card above grows by 100 px while the copy fades, the pointer on the card below: the copy stays with the rows around it', async ({ page }) => {
   const n = nodes.get('j')!
   const { tracks } = await setUp(page, n, 'j', 'grow', -20)
   const reader = page.locator(cardSel(n.ids.reader!))
   const y0 = (await boxOf(reader)).y
   await watchFrames(page, tracks, { box: BOX })
-  await acknowledge(page, page.locator(cardSel(n.ids.first!)), reader)
-  // The gate: the card above grows the frame the copy's clock reads 1000 ms (its hold), by a block of its own.
-  await page.locator(COPY).first().evaluate((copy, sel) => new Promise<void>((done, fail) => {
-    const card = document.querySelector<HTMLElement>(sel)
-    const tick = () => {
-      const a = copy.getAnimations().find((x) => x.effect instanceof KeyframeEffect && x.effect.getKeyframes().length > 0)
-      if (card && a && Number(a.currentTime ?? 0) >= 1000) {
-        const more = document.createElement('div')
-        more.style.height = '100px'
-        card.appendChild(more)
-        done()
-      } else if (!card || !copy.isConnected) fail(new Error('no card above, or the copy went first'))
-      else requestAnimationFrame(tick)
-    }
-    requestAnimationFrame(tick)
-  }), cardSel(n.ids.grow!))
+  // The gate: the card above grows the frame the copy's clock reads 100 ms (inside its one fade, out of
+  // the flow, before its cover), by a block of its own. Until the one fade (2026-12-07) it was 1000 ms,
+  // inside the retired 3 s hold.
+  const grown = atCopyClock(page, 100, cardSel(n.ids.grow!), 'grow')
+  await acknowledgeResting(page, page.locator(cardSel(n.ids.first!)), reader)
+  await grown
   await untilGone(page, 12_000)
   await afterRest(page)
   await framesDrawn(page, 30)

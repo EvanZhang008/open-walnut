@@ -12,7 +12,8 @@
  *  (b) the same with the pointer left where the Acknowledge key was: the first card below ends where it was;
  *  (c) a card whole in view, the pointer away: the rows below glide up as before;
  *  (d) at the list's top, where the scroll cannot take the gap: the glide as before, no room left after it;
- *  (e) two closes a second apart, the pointer resting below: the card under it ends where it began.
+ *  (e) two closes a second apart, pressed by the keyboard with the pointer resting below (a mouse press
+ *      has the pointer on the key as the leave decides, a frame after it): the card under it ends where it began.
  * A kept close leaves what he reads within half a pixel (its part of a pixel goes back by the scroll).
  * Closes close together, ten in a row, and the keeper's release meanwhile: thread-close-keeps-copies.spec.ts.
  * No two cards are drawn over each other in any frame, and no row over the grey box while it shows.
@@ -21,7 +22,7 @@
 import { expect, test } from '@playwright/test'
 import { removeTask } from './thread-reply-card-helpers'
 import { afterRest, framesDrawn, stopFrames, untilGone, watchFrames } from './thread-close-motion-helpers'
-import { BOX, acknowledge, boxOf, boxState, cardSel, fill, noOverlap, seedCases, setUp as setUpNode, topsOf, worst, type CaseNode, type Layout } from './thread-close-keeps-reader-helpers'
+import { BOX, acknowledge, acknowledgeResting, boxOf, boxState, cardSel, fill, noOverlap, seedCases, setUp as setUpNode, topsOf, worst, type CaseNode, type Layout } from './thread-close-keeps-reader-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -154,9 +155,11 @@ test('(e) two closes a second apart, the pointer resting below: the card under i
   await expect(second.getByTestId('org-thread-ack')).toBeInViewport()
   const y0 = (await boxOf(reader)).y
   await watchFrames(page, tracks, { box: BOX })
-  await acknowledge(page, page.locator(cardSel(n.ids.first!)), reader)
+  // By the keyboard with the pointer resting on the reader: a leave decides what he reads a frame after
+  // the press, and a mouse press has the pointer on the key then (acknowledgeResting).
+  await acknowledgeResting(page, page.locator(cardSel(n.ids.first!)), reader)
   await framesDrawn(page, 60)
-  await acknowledge(page, second, reader)
+  await acknowledgeResting(page, second, reader)
   await untilGone(page, 12_000)
   await afterRest(page)
   await framesDrawn(page, 60)
