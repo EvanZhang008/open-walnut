@@ -570,6 +570,8 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       triggerCadenceMs: () => 60_000, runClock: () => 'held', GATEWAY_SHIM_DIR: '/stub-shim',
       // The tick's start budget (module level in daemon-trigger-runs.ts), the real one.
       startDueChecks: runs.startDueChecks, TRIGGER_TICK_START_BUDGET_MS: runs.TRIGGER_TICK_START_BUDGET_MS,
+      // The tick's step times for its slow-tick warning (module level too).
+      newTickTimes: runs.newTickTimes, noteStart: runs.noteStart, slowTickReport: runs.slowTickReport,
       // A service set's daemon puts its own walnut first (own-walnut-first.ts); this one is the default set's.
       walnutFirst: false,
       // A run's gateway token (trigger-caller-v1): the daemon's own way of minting it.

@@ -77,6 +77,38 @@ export function startDueChecks<T extends { running?: boolean; nextRunAtMs: numbe
   return started
 }
 
+/**
+ * What one tick of the trigger clock spent, by step, for the warning a slow tick logs. 2026-12-08 on
+ * clouddev one tick held the daemon's loop 10.1 s (02:14:35Z) and its clients' liveness probes went
+ * unanswered, but "daemon callback held the loop" named only tickTriggers: this names the step (a
+ * check's start, a delivery, a replay, the settle writes) and the trigger whose start took longest.
+ */
+export interface TickTimes { spawns: number; slowestId?: string; slowestMs: number; persists: number }
+
+export const newTickTimes = (): TickTimes => ({ spawns: 0, slowestMs: 0, persists: 0 })
+
+export function noteStart(t: TickTimes, id: string, ms: number): void {
+  t.spawns++
+  if (ms > t.slowestMs) { t.slowestMs = ms; t.slowestId = id }
+}
+
+/** A tick over this long is logged with its steps. */
+export const SLOW_TICK_MS = 1_000
+
+/** The warning's fields when the tick's steps add up to SLOW_TICK_MS or more, else null. Pure. */
+export function slowTickReport(t: TickTimes, steps: Record<'start' | 'deliver' | 'replay' | 'settle', number>, thresholdMs = SLOW_TICK_MS): Record<string, unknown> | null {
+  const total = steps.start + steps.deliver + steps.replay + steps.settle
+  if (total < thresholdMs) return null
+  const ms = (v: number) => Math.round(v)
+  const slowest = (Object.keys(steps) as Array<keyof typeof steps>).reduce((a, b) => (steps[b] > steps[a] ? b : a))
+  return {
+    heldMs: ms(total), slowestStep: slowest,
+    startMs: ms(steps.start), deliverMs: ms(steps.deliver), replayMs: ms(steps.replay), settleMs: ms(steps.settle),
+    spawns: t.spawns, persists: t.persists,
+    ...(t.slowestId ? { slowestStartId: t.slowestId, slowestStartMs: ms(t.slowestMs) } : {}),
+  }
+}
+
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg } = deps
   const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
@@ -440,17 +472,26 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     // A stopping Demo starts no check, delivery or routine run, and replays nothing.
     if (demoQuiesce.fenced) return
     const now = Date.now()
+    const tick = newTickTimes()
+    const t0 = performance.now()
     startDueChecks(armedTriggers.values(), now, (entry) => {
+      const s = performance.now()
       void runTrigger(entry).catch((err) => {
         logMsg('error', 'trigger run threw', { id: entry.def.id, error: (err as Error).message })
       })
+      noteStart(tick, entry.def.id, performance.now() - s)
     }, TRIGGER_TICK_START_BUDGET_MS, undefined, (entry) => !!entry.def.clock)
+    const t1 = performance.now()
     deliverUnclaimedFires(now)
+    const t2 = performance.now()
     replayPendingFires(now)
+    const t3 = performance.now()
     // The kept check reports a server has read since go from the trigger's file (one small write a
     // report, when its read is proven; a report the file still held after a restart is sent once more,
     // which the server takes as nothing).
-    for (const entry of armedTriggers.values()) if (settleChecks(entry)) persistTriggerState(entry.home, entry.def.id, entry.state)
+    for (const entry of armedTriggers.values()) if (settleChecks(entry)) { persistTriggerState(entry.home, entry.def.id, entry.state); tick.persists++ }
+    const slow = slowTickReport(tick, { start: t1 - t0, deliver: t2 - t1, replay: t3 - t2, settle: performance.now() - t3 })
+    if (slow) logMsg('warn', 'trigger tick slow', slow)
   }
 
   /** walnut-trigger clock (Main): a tick that starts a check while the daemon exits would outlive it, so stopTriggers ends it. */
