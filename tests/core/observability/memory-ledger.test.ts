@@ -468,11 +468,12 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
       import('../../../src/core/org/threads-held.js'),
       import('../../../src/core/history-tail-window.js'),
       import('../../../src/core/sessions/instruction-text-cache.js'),
+      import('../../../src/core/private-tasks/sync-exit-mask.js'),
     ]);
     expect(memoryHolderNames()).toEqual(expect.arrayContaining([
       'history-tail-window', 'instruction-diff.texts',
       'session-history.parsed', 'session-changes.diffs', 'acp-history.folds', 'threads.texts',
-      'session-tracker.store', 'task-manager.store', 'threads-held.below',
+      'session-tracker.store', 'task-manager.store', 'threads-held.below', 'sync-exit-mask.exitCache',
     ]));
     // Raising a cache's cap past this total is a decision, made here, not a side effect.
     // 1100 since 2026-11-30: the tail windows (192 MB, held all along) joined the ledger, and the
@@ -482,8 +483,10 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // 1150 on 2026-12-06: the prompt texts record decodes hand out again (session-db.ts, 16 MB) and the
     // wire meter's buckets (wire-text.ts, 1 MB) joined it. The prompt cache replaced reading the same
     // texts as new strings, 354 MB in ten minutes on the Mac server.
+    // 1158 on 2026-12-08: the sync exit's masked copies (sync-exit-mask.ts, 8 MB) joined it. Keyed by a
+    // hash, they replaced running the credential rule over every task each sync poll (1.8 s of loop).
     const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1150);
+    expect(total / 1048576).toBeLessThanOrEqual(1158);
   });
 });
 

@@ -21,6 +21,7 @@
  */
 import { createHash } from 'node:crypto';
 import { log } from '../../logging/index.js';
+import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import { CREDENTIAL_MASK, isBareCredentialLine, maskCredentialsUntold } from '../credential-text.js';
 import type { Task } from '../types.js';
 import { mergeExitEcho } from './exit-echo-merge.js';
@@ -40,6 +41,15 @@ type ExitFields = Partial<Pick<Task, ExitMaskedField>>;
  */
 const exitCache = new Map<string, string | null>();
 export const EXIT_CACHE_ENTRIES = 50_000;
+/** Characters the cache holds (keys and masked copies), for the memory ledger. */
+let exitCacheChars = 0;
+registerMemoryHolder({
+  name: 'sync-exit-mask.exitCache',
+  // 50,000 keys of about 20 characters (2 MB) and the few masked copies a store has.
+  budgetBytes: 8 * 1024 * 1024,
+  read: () => ({ entries: exitCache.size, chars: exitCacheChars }),
+});
+const entryChars = (key: string, value: string | null): number => key.length + (value?.length ?? 0);
 let ruleRuns = 0;
 /** How many times the rule ran (tests: a text already masked never runs it again). */
 export const exitRuleRuns = (): number => ruleRuns;
@@ -64,8 +74,14 @@ export function exitMaskedText(text: string): string {
   ruleRuns++;
   const bare = text.split('\n').map((line) => (isBareCredentialLine(line) ? CREDENTIAL_MASK : line)).join('\n');
   const masked = maskCredentialsUntold(bare);
-  exitCache.set(key, masked === text ? null : masked);
-  if (exitCache.size > EXIT_CACHE_ENTRIES) exitCache.delete(exitCache.keys().next().value as string);
+  const value = masked === text ? null : masked;
+  exitCache.set(key, value);
+  exitCacheChars += entryChars(key, value);
+  if (exitCache.size > EXIT_CACHE_ENTRIES) {
+    const oldest = exitCache.keys().next().value as string;
+    exitCacheChars -= entryChars(oldest, exitCache.get(oldest) ?? null);
+    exitCache.delete(oldest);
+  }
   return masked;
 }
 
