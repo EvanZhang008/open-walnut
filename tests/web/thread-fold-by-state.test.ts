@@ -10,7 +10,10 @@
  *    threadBadge), or a word starts the wrong way;
  *  - his Show or fold is not kept, a stored old-style fold no longer folds, his Show is kept where an
  *    older client reads the fold, or a new signature keeps either choice;
- *  - a kind of thread card draws no fold, or folds through anything but useThreadFold.
+ *  - a kind of thread card draws no fold, or folds through anything but useThreadFold;
+ *  - with threads_holding_ack in force, a card drawn in the results group or Needs you starts folded by
+ *    its word (2026-12-08, the user, paraphrased: what is for him to act on is open by default), or his
+ *    own fold of such a card is not kept.
  * Mounted for real (linkedom + the web app's own React), since the drops run in effects, on the
  * real view memory over a stub localStorage, so what is stored is what a browser would keep.
  */
@@ -24,7 +27,8 @@ import { FOR_INFO_LABEL, THREAD_GROUPS } from '../../src/core/org/thread-groups.
 import type { ThreadBadge } from '../../web/src/components/org/thread-badge'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { TRIAGE_LABEL } from '../../web/src/components/org/thread-triage'
-import { CARD_STARTS, cardStartsFolded, cardWord, foldGroupOf, type CardWord } from '../../web/src/components/org/thread-fold-default'
+import { CARD_STARTS, OPEN_GROUPS, cardStartsFolded, cardWord, foldGroupOf, type CardWord } from '../../web/src/components/org/thread-fold-default'
+import { setHoldingAckRead } from '../../src/core/org/thread-view'
 import { NOW, threadShapes } from '../core/org/thread-shapes'
 
 // The browser's storage, as text per key, the way view-memory keeps it.
@@ -101,6 +105,43 @@ describe('each word a card shows starts open or folded', () => {
         expect(CARD_STARTS[cardWord(b)], name).toMatch(/^(open|folded)$/)
       }
     }
+  })
+})
+
+describe('threads_holding_ack in force: where he must act, a card starts open whatever its word', () => {
+  const MOMENT = '2026-12-01T00:00:00.000Z'
+  afterEach(() => { setHoldingAckRead(() => undefined) })
+  // Every word a card can show, as the badge that shows it, drawn in each group it can be drawn in.
+  const words = (): Array<{ w: CardWord; b: ThreadBadge }> => (Object.keys(CARD_STARTS) as CardWord[]).flatMap((w) => {
+    if (w === 'triage') return THREAD_GROUPS.map((g) => ({ w, b: badge(g, { label: TRIAGE_LABEL }) }))
+    if (w.endsWith('-unread')) return THREAD_GROUPS.map((g) => ({ w, b: badge(g, { stands: w.replace('-unread', '') as ThreadBadge['stands'] }) }))
+    return [{ w, b: badge(w as ThreadBadge['group']) }]
+  })
+
+  it('every word crossed with the group it is drawn in: open in the results group and Needs you, its word\'s default elsewhere; off, as before', () => {
+    expect([...OPEN_GROUPS].sort()).toEqual(['needs', 'read'])
+    const cases = words()
+    expect(cases.length).toBeGreaterThan(30)
+    for (const { w, b } of cases) expect(cardStartsFolded(b), `off ${w} in ${b.group}`).toBe(CARD_STARTS[w] === 'folded' && b.label !== TRIAGE_LABEL)
+    setHoldingAckRead(() => MOMENT)
+    for (const { w, b } of cases) {
+      const want = OPEN_GROUPS.includes(b.group) ? false : CARD_STARTS[w] === 'folded' && b.label !== TRIAGE_LABEL
+      expect(cardStartsFolded(b), `on ${w} in ${b.group}`).toBe(want)
+    }
+  })
+
+  it('every thread shape drawn in the results group or Needs you starts open (its own badge and as a task\'s below)', () => {
+    setHoldingAckRead(() => MOMENT)
+    let seen = 0
+    for (const { t, listed, name } of threadShapes()) {
+      for (const shape of [t, { ...t, owner: { task_id: 'task-below', title: 'Trays' } }]) {
+        const b = threadBadge(shape as typeof t, listed, NOW)
+        if (!OPEN_GROUPS.includes(b.group)) continue
+        seen++
+        expect(cardStartsFolded(b), name).toBe(false)
+      }
+    }
+    expect(seen).toBeGreaterThan(10)
   })
 })
 
@@ -251,6 +292,26 @@ describe('useThreadFold', () => {
     expect((await at(badge('waiting'), { focused: true })).folded).toBe(false)
     expect(kept(OPEN)).toBe('waiting||')
     expect((await at(badge('waiting'))).folded).toBe(false)
+  })
+
+  it('threads_holding_ack in force: a Working card with an unread reply starts open; his fold is kept over a reload; one he folded stays folded when the reply comes', async () => {
+    byStateOn = true
+    setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
+    try {
+      const workingUnread = badge('read', { label: 'Working', stands: 'working' })
+      expect(await at(workingUnread)).toMatchObject({ folded: false, byState: true })
+      await run(got.fold)
+      await reload()
+      expect(await at(workingUnread)).toMatchObject({ folded: true, byDefault: false })
+      // A Working card he folded himself, then a reply he has not read: as he left it.
+      store.clear()
+      await reload()
+      await run((await at(badge('working'))).fold)
+      expect(kept(FOLD)).toBe('working||')
+      expect((await at(workingUnread)).folded).toBe(true)
+      // The Needs you card starts open too.
+      expect((await at(badge('needs'))).folded).toBe(false)
+    } finally { setHoldingAckRead(() => undefined) }
   })
 
   it('a place where the card does not fold (the top of a chat) never folds it', async () => {

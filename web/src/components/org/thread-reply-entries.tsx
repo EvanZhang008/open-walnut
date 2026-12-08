@@ -43,8 +43,8 @@
  */
 import type { LiHTMLAttributes, ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
-import { unreadReplyOf, type CardEntry, type ThreadExchange } from '@open-walnut/thread-view';
-import { ackSeenOfEntry } from './thread-card-ack';
+import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
+import { ackSeenOfEntry, entryAckDrawn, holdAckDrawn } from './thread-card-ack';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
@@ -133,9 +133,9 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   const newestOnly = !!compact && entries.length > 1;
   const rows = newestOnly ? rowsOf(entries.slice(-1), []) : rowsOf(entries, holding);
   const others = entries.length - 1;
-  const entryAckOf = (e: CardEntry<OrgThreadMessage>) => ackEach && !!e.ackId && !(decision && e.described) && !t.closed;
-  // Holding words with words for him he has not read have their Acknowledge (unreadReplyOf).
-  const holdAckOf = (h: ThreadExchange<OrgThreadMessage>) => ackEach && unreadReplyOf(h) && !t.closed;
+  // One rule with the boxes and the guard (thread-card-ack.ts): an entry's own, and holding words for him he has not read (unreadReplyOf).
+  const entryAckOf = (e: CardEntry<OrgThreadMessage>) => entryAckDrawn(t, e, { ackEach, decision });
+  const holdAckOf = (h: ThreadExchange<OrgThreadMessage>) => holdAckDrawn(t, h, ackEach);
   // A holding row's key that is the card's one way to say "read" (a card at work or waiting has no
   // Acknowledge of its own) is drawn as the card's Acknowledge is, primary; one beside others is quiet.
   const keys = rows.filter((r) => ('holding' in r ? holdAckOf(r.holding) : entryAckOf(r.entry))).length;

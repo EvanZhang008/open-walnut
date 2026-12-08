@@ -19,6 +19,8 @@
  *     on that box;
  *  5. a follow-up typed in the hand-off's box: the message is filed with that box, and its words are
  *     read; drawn again, the box keeps its hand-off line with no Acknowledge;
+ *  5b. open by default (round 2): every card in the results group is drawn open with its Acknowledge in
+ *     view, no Show to click; his own fold of one is kept over a reload;
  *  6. beside a task's chat (its own Threads pane, 1440 and 800): the follow-up's card, a short holding
  *     line and a hand-off with words, each box with its Acknowledge; his press there greys it, the card
  *     stays open.
@@ -176,6 +178,18 @@ async function whole(card: Locator): Promise<Locator> {
   return card
 }
 
+/**
+ * A card in the results group or Needs you, drawn open by default (threads_holding_ack in force,
+ * thread-fold-default.ts OPEN_GROUPS): no folded row, its boxes and their Acknowledge in view without a
+ * click. The same card's locator.
+ */
+async function openByDefault(card: Locator): Promise<Locator> {
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card).not.toHaveAttribute('data-user-folded', 'true')
+  await expect(card.getByTestId('org-thread-boxes')).toBeVisible({ timeout: 15_000 })
+  return card
+}
+
 async function still(target: Locator, name: string): Promise<void> {
   await target.scrollIntoViewIfNeeded()
   await target.screenshot({ path: `${STILLS}/${name}.png`, animations: 'disabled' })
@@ -229,7 +243,7 @@ test('on: each shape with words in the results group with its Acknowledge, never
     await expect(cardIn(read, T.shared)).toBeVisible({ timeout: 30_000 })
     const tag = `${look.width}-${look.theme}`
     // Two questions, one holding reply: one box, both bubbles, one Acknowledge.
-    const shared = await whole(cardIn(read, T.shared))
+    const shared = await openByDefault(cardIn(read, T.shared))
     await expect(boxesOf(shared)).toHaveCount(1)
     await expect(boxesOf(shared).first().getByTestId('org-thread-bubble')).toHaveCount(2)
     await expect(boxesOf(shared).first().getByTestId('org-thread-entry-ack')).toBeVisible()
@@ -237,25 +251,25 @@ test('on: each shape with words in the results group with its Acknowledge, never
     await expect(footOf(boxesOf(shared).first())).not.toContainText('No answer yet')
     await still(shared, `after-shared-${tag}`)
     // The hand-off with words: its line, the time alone, an Acknowledge.
-    const handed = await whole(cardIn(read, T.handed))
+    const handed = await openByDefault(cardIn(read, T.handed))
     const hb = boxOf(handed, M.h1)
     await expect(hb.getByTestId('org-thread-entry-handed')).toBeVisible()
     await expect(hb.getByTestId('org-thread-entry-ack')).toBeVisible()
     await expect(footOf(hb)).not.toContainText(/No answer yet|Still working|Still waiting/)
     await still(handed, `after-handed-${tag}`)
     // The follow-up with a long reply.
-    const follow = await whole(cardIn(read, T.follow))
+    const follow = await openByDefault(cardIn(read, T.follow))
     await expect(boxOf(follow, M.f1).getByTestId('org-thread-entry-ack')).toBeVisible()
     await expect(footOf(boxOf(follow, M.f1))).toContainText('Still working')
     await still(follow, `after-follow-${tag}`)
     // A short holding line: words of the node, his to read like any other.
-    const bare = await whole(cardIn(read, T.bare))
+    const bare = await openByDefault(cardIn(read, T.bare))
     await expect(boxOf(bare, M.b1).getByTestId('org-thread-entry-ack')).toBeVisible()
     await expect(footOf(boxOf(bare, M.b1))).toContainText('Still working')
     await expect(footOf(boxOf(bare, M.b1))).not.toContainText('No answer yet')
     await still(bare, `after-short-${tag}`)
     // The run of four hand-offs: each box its own Acknowledge, none "No answer yet".
-    const run = await whole(cardIn(read, T.run))
+    const run = await openByDefault(cardIn(read, T.run))
     for (const r of RUN) {
       await expect(boxOf(run, r.id).getByTestId('org-thread-entry-ack')).toBeVisible()
       await expect(footOf(boxOf(run, r.id))).not.toContainText('No answer yet')
@@ -272,6 +286,26 @@ test('on: each shape with words in the results group with its Acknowledge, never
     await still(overdue, `after-overdue-${tag}`)
     await page.close()
   }
+})
+
+test('his own fold of a card in the results group is kept over a reload; Show opens it again', async ({ context }) => {
+  const page = await context.newPage()
+  const rail = await openOrg(page, LOOKS[0]!)
+  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.follow))
+  await card.getByTestId('org-thread-close').click()
+  const folded = cardIn(groupIn(rail, 'read'), T.follow)
+  await expect(folded).toHaveAttribute('data-user-folded', 'true')
+  await expect(folded).not.toHaveAttribute('data-fold-default', 'true')
+  await page.close()
+  // The page loaded again in the same browser: his fold is kept.
+  const again = await context.newPage()
+  const r = await openOrg(again, LOOKS[0]!)
+  const kept = cardIn(groupIn(r, 'read'), T.follow)
+  await expect(kept).toHaveAttribute('data-user-folded', 'true', { timeout: 30_000 })
+  await still(kept, 'his-fold-kept-1440-light')
+  await kept.getByTestId('org-thread-show').click()
+  await openByDefault(cardIn(groupIn(r, 'read'), T.follow))
+  await again.close()
 })
 
 test('his Acknowledge of a short holding line greys it; after the stay the card is in Working, not closed', async ({ page, request }) => {
@@ -407,7 +441,7 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   const narrow = await page.context().newPage()
   const small = await openPane(narrow, 800)
   for (const [tid, mid, name] of [[id, 'tm-00000000c8e1', 'follow'], [shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
-    const c = await whole(cardIn(small, tid))
+    const c = await openByDefault(cardIn(small, tid))
     await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
     await expect(footOf(boxOf(c, mid))).not.toContainText('No answer yet')
     await still(c, `pane-${name}-800-light`)
@@ -415,11 +449,11 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   await narrow.close()
   const pane = await openPane(page, 1440)
   for (const [tid, mid, name] of [[shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
-    const c = await whole(cardIn(pane, tid))
+    const c = await openByDefault(cardIn(pane, tid))
     await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
     await still(c, `pane-${name}-1440-light`)
   }
-  const card = await whole(cardIn(pane, id))
+  const card = await openByDefault(cardIn(pane, id))
   const box = boxOf(card, 'tm-00000000c8e1')
   await expect(footOf(box)).toContainText('Still working')
   await expect(box.getByTestId('org-thread-entry-ack')).toBeVisible()

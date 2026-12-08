@@ -109,6 +109,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/ops/org-answer-shapes.ts > messageView': 'the op\'s shape marks holding words as such',
   'web/src/components/org/thread-exchange.tsx > Exchange': 'the conversation draws holding words as holding words',
   'web/src/components/org/thread-card-ack.ts > cardDrawn': 'hands the held rows to the entries, whose key asks unreadReplyOf (the card, OrgThreads.tsx ThreadCard, draws them through it)',
+  'web/src/components/org/thread-card-ack.ts > unboxedOffer': 'picks the held rows a card without boxes draws (as ThreadCard hands them); each row\'s key is holdAckDrawn, which asks unreadReplyOf',
   'web/src/components/org/card-stream-model.ts > answerSig': 'a signature of what the stored card answers with, read to tell when the turn\'s write replaced the live words: never what he sees or counts',
 }
 
@@ -120,7 +121,7 @@ const SIGHT = [
   'src/core/org/thread-groups.ts > threadGroupWhy',
   'src/core/org/thread-answer-ack.ts > ackAnswerOn',
   'src/core/org/thread-answer-ack.ts > cardSeenOf',
-  'web/src/components/org/thread-reply-entries.tsx > ThreadReplyEntries',
+  'web/src/components/org/thread-card-ack.ts > holdAckDrawn',
   'web/src/components/org/PoppedThreadCard.tsx > PoppedThreadCard',
 ]
 

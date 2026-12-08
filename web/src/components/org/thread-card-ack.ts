@@ -4,11 +4,12 @@
  * whether the card draws it. A card in the results group (Done, "For your information") always offers
  * an Acknowledge, a box's or this one (2026-12-08, the user, paraphrased): `ackOffer` says which. Pure.
  */
-import { isInterim, type CardEntry, type CardView, type ViewMessage } from '@open-walnut/thread-view';
+import { isInterim, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage } from '@open-walnut/thread-view';
+import type { ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { showsAcknowledge } from './thread-card-actions';
-import { hasBoxAck, type CardBoxes } from './thread-card-boxes-model';
+import { cardAckKept, hasBoxAck, type CardBoxes } from './thread-card-boxes-model';
 
 /** An entry as the card's Acknowledge sends it: its key and the words' time. */
 export const ackSeenOfEntry = (e: Pick<CardEntry, 'ackId' | 'kind' | 'at'>): { id: string; at: string } => ({ id: e.ackId ?? e.kind, at: e.at });
@@ -48,11 +49,43 @@ export function cardAckDrawn(t: { closed?: unknown; state: string }, g: CardAckG
   return !g.needs && !g.choice && !t.closed && !g.letter && !g.known && showsAcknowledge(t) && !!patch;
 }
 
+/** An entry row of the card drawn without boxes has its own Acknowledge (thread-reply-entries.tsx): the card lets each row say it (`ackEach`), and it is no decision's question. */
+export function entryAckDrawn(t: { closed?: unknown }, e: Pick<CardEntry, 'ackId' | 'described'>, g: { ackEach: boolean; decision: boolean }): boolean {
+  return g.ackEach && !!e.ackId && !(g.decision && e.described) && !t.closed;
+}
+
+/** A holding row of the card drawn without boxes has its own Acknowledge: words for him he has not read (unreadReplyOf, the one predicate). */
+export function holdAckDrawn<M extends ViewMessage>(t: { closed?: unknown }, h: ThreadExchange<M>, ackEach: boolean): boolean {
+  return ackEach && unreadReplyOf(h) && !t.closed;
+}
+
+/**
+ * The card of a task below (PoppedThreadCard.tsx): its own Acknowledge closes the result it carries for
+ * his thread (core/org/thread-subject-pairs.ts), drawn where its group is the results group and not for
+ * an unread reply (that reply's box or row carries its own). Pure.
+ */
+export function poppedCardAck(t: { carries?: unknown }, group: ThreadGroup, stands?: string): boolean {
+  return !!t.carries && group === 'read' && !stands;
+}
+
+/** Where a card drawn without boxes offers his Acknowledge: the card's own, a row's, or none. */
+function unboxedOffer<M extends ViewMessage>(t: { closed?: unknown }, card: CardView<M>, cardOwn: boolean, rows: { ackEach: boolean; decision: boolean }): 'card' | 'row' | null {
+  if (cardOwn) return 'card';
+  const entries = card.entries ?? [];
+  if (entries.some((e) => entryAckDrawn(t, e, rows))) return 'row';
+  return card.waiting.filter(isInterim).some((h) => holdAckDrawn(t, h, rows.ackEach)) ? 'row' : null;
+}
+
 /**
  * Where a card offers his Acknowledge: a box's (`box`), the card's own (`card`: without boxes always
- * where it draws one, with boxes only while no box carries one, cardAckKept), or none. Pure.
+ * where it draws one, with boxes only while no box carries one, cardAckKept), a row's of a card drawn
+ * without boxes (`row`), or none. `popped`: the card of a task below, with its group and its `stands`
+ * (poppedCardAck). `rows`: a card drawn without boxes, whether each row says it (`ackEach`) and whether it
+ * waits on his decision. Pure.
  */
-export function ackOffer<M extends ViewMessage>(t: { closed?: unknown; state: string }, card: CardView<M>, boxes: CardBoxes<M> | null, g: CardAckGates): 'box' | 'card' | null {
+export function ackOffer<M extends ViewMessage>(t: { closed?: unknown; state: string; carries?: unknown }, card: CardView<M>, boxes: CardBoxes<M> | null, g: CardAckGates, opts: { popped?: { group: ThreadGroup; stands?: string }; rows?: { ackEach: boolean; decision: boolean } } = {}): 'box' | 'card' | 'row' | null {
   if (boxes && hasBoxAck(boxes)) return 'box';
-  return cardAckDrawn(t, g, cardAckPatch(card, g)) ? 'card' : null;
+  const own = opts.popped ? poppedCardAck(t, opts.popped.group, opts.popped.stands) && (!boxes || cardAckKept(true, boxes)) : cardAckDrawn(t, g, cardAckPatch(card, g));
+  if (boxes) return own ? 'card' : null;
+  return unboxedOffer(t, card, own, opts.rows ?? { ackEach: false, decision: false });
 }

@@ -1498,18 +1498,31 @@ what carries it:
 | Reason | What carries his Acknowledge |
 |---|---|
 | `unread_reply`: a reply to his words he has not read, whatever the state (the card still says where the work stands on each box's foot) | the box's own Acknowledge (words are words) |
-| `result_in`: an answered card listed for him | the unread box's Acknowledge, else the card's own (`thread-card-ack.ts` `cardAckDrawn`, `cardAckKept`) |
-| the finished kind drawn inside it (`drawnGroups`, `threads_done_group` off) | the same as `result_in` |
+| `result_in`: an answered card listed for him | the unread box's Acknowledge (the guard pins it to a box over every generated shape; the card's own, `cardAckDrawn`, `cardAckKept`, is only the fallback) |
+| the finished kind drawn inside it (`drawnGroups`, `threads_done_group` off) | the same as `result_in`: a box |
 | a reply after his Acknowledge | `unread_reply`: its box |
 | the overdue "no reply" notice | not a reason: listed (shown) but never counted, drawn where the work stands (Working or Waiting); it has no words of the node, so no Acknowledge; its card offers his reply field |
 | words from before the recorded moment | not a reason: read as read (`heldBeforeSwitch`), the card goes by its state |
 
-Where the card offers it is one function for the card and the guard (`thread-card-ack.ts` `ackOffer`:
-a box's, the card's, or none). `tests/web/results-ack-guard.test.ts` holds a row for every box kind
+Where the card offers it is one function for every surface and the guard (`thread-card-ack.ts`
+`ackOffer`: a box's, the card's, a row's of a card drawn without boxes, or none): the node's own card
+(`OrgThreads.tsx` ThreadCard, also the card above a chat and Threads only, which draw through it), the
+card of a task below (`PoppedThreadCard.tsx`, `poppedCardAck`: the result it carries for his thread),
+and the rows of a card without boxes (`thread-reply-entries.tsx`, `entryAckDrawn`, `holdAckDrawn`). With
+the switch in force every results card is carried by a box's Acknowledge (the card's own is the fallback
+of a card without boxes, which is drawn only with `threads_card_boxes` off, where this switch is not in
+force). **Open where he must act**: a card drawn in the results group or Needs you starts open whatever
+its stored state (`thread-fold-default.ts` `OPEN_GROUPS`, `cardStartsFolded`); the fold-by-state default
+applies only to the other groups, and his own fold or Show of one card is kept as before (a Working card
+he folded stays folded when a reply comes, since its fold is kept under its work's word). `tests/web/results-ack-guard.test.ts` holds a row for every box kind
 (`BOX_KINDS`), every group (`THREAD_GROUPS`) and every reason (`READ_REASONS` and the finished kind),
 checked against the source, and over generated threads asserts: a card in the results group offers an
 Acknowledge, one in Needs you its decision box, a box with unread words its own Acknowledge, no box with
-words "No answer yet", a box with no words none, and old words never put a card in the results group.
+words "No answer yet", a box with no words none, and old words never put a card in the results group;
+the shapes include what the writers really file (a hand-off line: `interim` with `handedTo` and no `part`,
+`thread-handed-on.ts` `handOffHold`; holding lines with no part), every results reason is pinned to a box,
+no card reaches the group with a reason outside `READ_REASONS`, the card of a task below offers a button
+there too, and no card in the results group or Needs you starts folded.
 
 Off: every reader above reads as before, byte for byte. Tests: `tests/core/org/holding-ack.test.ts`
 (the rules, each reading against the same words as an answer, the moment, the state after his

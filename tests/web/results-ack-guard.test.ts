@@ -13,7 +13,16 @@
  *    offers an Acknowledge (a box's or the card's); a box with words of the node he has not read has its
  *    own; no box with words reads "No answer yet"; a box with no words has none; a card waiting on his
  *    decision draws its decision box (its options and its field); words from before the moment never
- *    put a card in the results group.
+ *    put a card in the results group;
+ *  - the shapes the writers really file are among them: a hand-off line (`interim` with `handedTo`, no
+ *    `part`: thread-handed-on.ts handOffHold) and holding lines with no part, short and long;
+ *  - with the switch in force every results card is carried by a box's Acknowledge (`result_in` too: a
+ *    shape only the card's own Acknowledge could clear fails here), and no card reaches the results
+ *    group with a reason outside READ_REASONS;
+ *  - the same over the card of a task below (PoppedThreadCard.tsx, `owner`, with and without a result it
+ *    carries for his thread) and over cards drawn without boxes: every surface asks thread-card-ack.ts;
+ *  - a card drawn in the results group or Needs you starts open (thread-fold-default.ts): a folded row
+ *    has no button.
  * Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -25,7 +34,12 @@ import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { BOX_KINDS, boxFootOf, boxesOfCard, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { ackOffer } from '../../web/src/components/org/thread-card-ack'
+import { readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { ackOffer, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
+import { entryAcks } from '../../web/src/components/org/thread-card-actions'
+import { threadBadge } from '../../web/src/components/org/thread-badge'
+import { cardStartsFolded } from '../../web/src/components/org/thread-fold-default'
+import { unreadReplyAbove } from '../../src/core/org/thread-view'
 
 const ROOT = path.resolve(__dirname, '../..')
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -49,10 +63,10 @@ const GROUP_CASES: Record<ThreadGroup, 'ack' | 'answer' | 'none'> = {
   needs: 'answer', read: 'ack', working: 'none', waiting: 'none', known: 'none', finished: 'none', done: 'none', archived: 'none',
 }
 /** Each reason a card is drawn in the results group, and what carries its Acknowledge. */
-const READ_CASES: Record<keyof typeof READ_REASONS | 'finished_in_done', 'box' | 'box or card'> = {
+const READ_CASES: Record<keyof typeof READ_REASONS | 'finished_in_done', 'box'> = {
   unread_reply: 'box',
-  result_in: 'box or card',
-  finished_in_done: 'box or card',
+  result_in: 'box',
+  finished_in_done: 'box',
 }
 
 describe('the tables cover the source', () => {
@@ -88,6 +102,14 @@ const ANSWERS: Record<string, ViewMessage['answer'] | undefined> = {
   handedEmpty: { text: '', at: T1, part: true, interim: true, handedTo: ['task-pump'] },
   oldShort: { text: 'On it.', at: OLD1, part: true, interim: true },
   oldLong: { text: LONG, at: OLD1, part: true, interim: true },
+  // As the writers file them with no part: a hand-off line (handOffHold: the whole reply, interim and
+  // handedTo), and holding lines a turn filed outside a part.
+  handOff: { text: 'Handed to the pump task with your words.', at: T1, interim: true, handedTo: ['task-pump'] },
+  handOffLong: { text: LONG, at: T1, interim: true, handedTo: ['task-pump'] },
+  handOffNone: { text: 'Handed on.', at: T1, interim: true, handedTo: [] },
+  shortNoPart: { text: 'On it.', at: T1, interim: true },
+  longNoPart: { text: LONG, at: T1, interim: true },
+  oldHandOff: { text: 'Handed to the pump task with your words.', at: OLD1, interim: true, handedTo: ['task-pump'] },
 }
 type T = ViewThread & { id: string; title: string; state: string; createdAt: string; updatedAt: string; doneAt?: string }
 
@@ -148,6 +170,36 @@ describe('every card and box offers what it must (generated threads)', () => {
     expect(loose).toEqual([])
   })
 
+  it('words he never reacted to, filed after the moment, of every kind the writers file: their box has its Acknowledge and the card is in the results group (judged by the shape, not by the predicate)', () => {
+    const loose: string[] = []
+    let n = 0
+    for (const { name, t } of all) {
+      const [state, ak, read, , second] = name.split('/')
+      const a = ANSWERS[ak!]
+      if (state === 'needs' || read !== 'unread' || second !== 'none' || !a || ak!.startsWith('old') || !a.text.trim()) continue
+      n++
+      const box = boxesOf(t).open.find((b) => b.messages.some((m) => m.id === 'tm-q1'))
+      if (!box?.ack) loose.push(`${name}: no Acknowledge on its box`)
+      if (threadGroupWhy(t, listedForHim([t], NOW).length > 0, NOW).group !== 'read') loose.push(`${name}: not in the results group`)
+    }
+    expect(n).toBeGreaterThan(50)
+    expect(loose).toEqual([])
+  })
+
+  it('read words have no button, unread words do: a results card showing words he already read still offers one for what is unread', () => {
+    // A shape from the replay of his data (2026-12-08): boxes with words of the node he read, no Acknowledge, beside unread ones.
+    let seen = 0
+    for (const { name, t } of all) {
+      if (threadGroupWhy(t, listedForHim([t], NOW).length > 0, NOW).group !== 'read') continue
+      const open = boxesOf(t).open
+      if (!open.some((b) => hasNodeWords(b.text) && !b.ack)) continue
+      seen++
+      expect(open.some((b) => !!b.ack), name).toBe(true)
+      for (const b of open) if (hasNodeWords(b.text) && !b.ack) expect(unreadWords(b), `${name}: ${b.kind} box without a button holds unread words`).toBe(false)
+    }
+    expect(seen).toBeGreaterThan(5)
+  })
+
   it('words from before the recorded moment never put a card in the results group', () => {
     for (const { name, t } of all.filter((s) => s.name.split('/')[1]!.startsWith('old') && s.name.endsWith('/none/-'))) {
       const listed = listedForHim([t], NOW).length > 0
@@ -167,7 +219,67 @@ describe('every card and box offers what it must (generated threads)', () => {
       seen.get(why.why!)!.add(offer)
     }
     expect([...seen.keys()].sort()).toEqual(Object.keys(READ_REASONS).sort())
-    expect([...seen.get('unread_reply')!]).toEqual(['box'])
+    for (const [why, offers] of seen) expect([...offers], why).toEqual([READ_CASES[why as keyof typeof READ_CASES]])
+  })
+
+  it('no card reaches the results group with a reason outside READ_REASONS', () => {
+    const loose: string[] = []
+    for (const { name, t } of all) {
+      for (const shape of [t, { ...t, owner: { task_id: 'task-below', title: 'Pond' } }, { ...t, owner: { task_id: 'task-below', title: 'Pond' }, carries: 'th-000000a11009' }]) {
+        const listed = listedForHim([shape], NOW).length > 0
+        const why = threadGroupWhy(shape, listed, NOW)
+        if (why.group === 'read' && !(why.why && why.why in READ_REASONS)) loose.push(`${name}: why ${why.why}`)
+      }
+    }
+    expect(loose).toEqual([])
+  })
+
+  it('the card of a task below (PoppedThreadCard) in the results group offers an Acknowledge, its own result or a box\'s', () => {
+    const loose: string[] = []
+    let reads = 0
+    for (const { name, t } of all) {
+      for (const carries of [undefined, 'th-000000a11009']) {
+        const shape = { ...t, owner: { task_id: 'task-below', title: 'Pond' }, ...(carries ? { carries } : {}) } as T
+        const listed = listedForHim([shape], NOW).length > 0
+        const b = threadBadge(shape as never, listed, NOW)
+        if (b.group !== 'read') continue
+        reads++
+        const card = cardView(shape, new Set(), { reply: true })
+        const carried = poppedCardAck(shape, b.group, b.stands)
+        const boxes = boxesOfCard(shape as never, card, new Set(), shape.state === 'needs', NOW)
+        const popped = { group: b.group, ...(b.stands ? { stands: b.stands } : {}) }
+        if (!ackOffer(shape, card, carried ? readByCard(boxes) : boxes, GATES, { popped })) loose.push(`${name}${carries ? ' carries' : ''}: boxed, no Acknowledge`)
+        if (!ackOffer(shape, card, null, GATES, { popped, rows: { ackEach: unreadReplyAbove(shape, NOW), decision: shape.state === 'needs' } })) loose.push(`${name}${carries ? ' carries' : ''}: unboxed, no Acknowledge`)
+      }
+    }
+    expect(reads).toBeGreaterThan(50)
+    expect(loose).toEqual([])
+  })
+
+  it('with the switch in force a node\'s card is always drawn with boxes: the card without boxes is the switch-off path, as trunk draws it', () => {
+    // The rule above holds on the boxes; a card without boxes is drawn only with threads_card_boxes off,
+    // where threads_holding_ack is not in force (both switch readers ask for it).
+    for (const f of ['web/src/components/org/holding-ack-switch.ts', 'src/core/org/holding-ack-switch.ts']) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(/threads_card_boxes/)
+    // Its rows still ask the one rule (thread-card-ack.ts), never a judgement of their own.
+    const rows = fs.readFileSync(path.join(ROOT, 'web/src/components/org/thread-reply-entries.tsx'), 'utf8')
+    expect(rows).toMatch(/entryAckDrawn\(t, e, \{ ackEach, decision \}\)/)
+    expect(rows).toMatch(/holdAckDrawn\(t, h, ackEach\)/)
+    expect(rows).not.toMatch(/unreadReplyOf\(/)
+    const popped = fs.readFileSync(path.join(ROOT, 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
+    expect(popped).toMatch(/poppedCardAck\(t, group, badge\.stands\)/)
+    expect(popped).not.toMatch(/carries && group === 'read'/)
+  })
+
+  it('a card drawn in the results group or Needs you starts open: a folded row has no button', () => {
+    const loose: string[] = []
+    for (const { name, t } of all) {
+      for (const shape of [t, { ...t, owner: { task_id: 'task-below', title: 'Pond' } }]) {
+        const listed = listedForHim([shape], NOW).length > 0
+        const b = threadBadge(shape as never, listed, NOW)
+        if ((b.group === 'read' || b.group === 'needs') && cardStartsFolded(b)) loose.push(`${name}${shape.owner ? ' below' : ''}: ${b.group} folded`)
+      }
+    }
+    expect(loose).toEqual([])
   })
 
   it('the finished kind drawn inside the results group keeps an Acknowledge', () => {

@@ -62,6 +62,8 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (!/>Acknowledge<\/button>/.test(line)) return
         // The gate is on the same line (the JSX condition in front of the button).
         if (/showsAcknowledge\(t\)/.test(line) || /group === 'read'/.test(line)) return
+        // The card of a task below: its result's key is gated by poppedCardAck (an answered-only group, read below).
+        if (file.endsWith('PoppedThreadCard.tsx') && /\{!boxed && carriedAck && <button/.test(line)) return
         // An entry's own key (threads_reply_is_card, U1): gated by entryAcks, its caller's ackEach.
         if (file.endsWith('thread-reply-entries.tsx') && /\{entryAck && <button/.test(line)) return
         // A holding row's key: gated by its caller's ackEach and by words for him he has not read (unreadReplyOf).
@@ -77,9 +79,14 @@ describe('every Acknowledge button in the web goes through the rule', () => {
       lines.forEach((line, i) => {
         if (!/<CardBoxFootAck\b/.test(line)) return
         if (/showsAcknowledge\(t\)/.test(line) || /group === 'read'/.test(line)) return
+        if (file.endsWith('PoppedThreadCard.tsx') && /&& carriedAck && <CardBoxFootAck/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1} <CardBoxFootAck>`)
       })
     }
     expect(loose, 'gate the button with showsAcknowledge (thread-card-actions.ts)').toEqual([])
+    // The gate those two lines name: the card of a task below, only in the answered-only group.
+    const popped = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
+    expect(popped).toMatch(/const carriedAck = poppedCardAck\(t, group, badge\.stands\);/)
+    expect(fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/thread-card-ack.ts'), 'utf8')).toMatch(/return !!t\.carries && group === 'read' && !stands;/)
   })
 })
