@@ -20,8 +20,9 @@
  */
 import { movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { exchangesOf } from './thread-view.js';
+import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
-import { answerReply, answersAsk, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
+import { answerMark, answerReply, answersAsk, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 
@@ -47,25 +48,37 @@ export interface WithRequestsOpts {
 /** `next` with its numbers, replies and acts (see the header), and the marks it leaves. Pure. */
 export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks } {
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
-  // Where each message was before the write, and where it is after: a message that changed threads
-  // was moved by this write (a merge or split inside any write, not only the doors that say `move`).
+  // Where each message was before the write, and where it is after, among the live threads (a closed
+  // moved-away copy may share ids with a live thread: R3-5): a message that changed threads was moved
+  // by this write (a merge or split inside any write, not only the doors that say `move`).
+  const liveRecord = (t: OrgThread) => !isPointerThread(t) && !movedAway(t);
   const curThreadOf = new Map<string, string>();
-  for (const t of cur.threads) for (const m of t.messages) curThreadOf.set(m.id, t.id);
-  const curMsgs = new Set(curThreadOf.keys());
+  for (const t of cur.threads) if (liveRecord(t)) for (const m of t.messages) curThreadOf.set(m.id, t.id);
+  const curMsgs = new Set<string>();
+  for (const t of cur.threads) for (const m of t.messages) curMsgs.add(m.id);
   const nextThreadOf = new Map<string, string>();
-  for (const t of next.threads) if (!isPointerThread(t)) for (const m of t.messages) nextThreadOf.set(m.id, t.id);
+  for (const t of next.threads) if (liveRecord(t)) for (const m of t.messages) nextThreadOf.set(m.id, t.id);
   const edits = next.threads.map((t) => new Edit(t));
   const live = edits.filter((e) => !isPointerThread(e.t));
+  /**
+   * The node a thread came from in this write, or null. Only a live thread moves in (a closed copy a
+   * move left here never does: R3-3), and only one that is new here, came back over its pointer or
+   * closed copy, or gained messages this file never held: the door's `move.from`, else a `movedFrom`
+   * whose time is new here.
+   */
   const fromOf = (e: Edit): string | null => {
-    if (o.move?.from && o.move.from !== o.node) return o.move.from;
-    // A thread that came in from another node by a door that did not say so: its move record is new here.
-    const mf = e.t.movedFrom;
+    if (movedAway(e.t)) return null;
     const was = curThreads.get(e.t.id);
+    const back = !was || isPointerThread(was) || movedAway(was);
+    if (o.move?.from && o.move.from !== o.node) return back || e.msgs.some((m) => !curMsgs.has(m.id)) ? o.move.from : null;
+    const mf = e.t.movedFrom;
     if (!mf?.task || mf.task === o.node) return null;
-    return !was || isPointerThread(was) || movedAway(was) || was.movedFrom?.at !== mf.at ? mf.task : null;
+    return back || was!.movedFrom?.at !== mf.at ? mf.task : null;
   };
   const movedIn = new Set<Edit>();
-  const reshaped = new Set<Edit>();
+  /** Threads a merge or split in this write moved messages into or out of, with the summaries of the threads on the other side. */
+  const reshaped = new Map<Edit, string[]>();
+  const curById = new Map(cur.threads.map((t) => [t.id, t]));
 
   for (const e of live) {
     // A malformed field (a hand edit, a bad sync) is taken off, never thrown on.
@@ -73,8 +86,13 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     if (e.opener) { const n = normalizeRequestFields(e.opener); if (n !== e.opener) e.replaceOpener(n); }
     if (e.t.tno !== undefined && !validTno(e.t.tno)) e.setThread({ tno: undefined });
     const was = curThreads.get(e.t.id);
-    if (e.msgs.some((m) => { const c = curThreadOf.get(m.id); return c !== undefined && c !== e.t.id; })
-      || (was && !isPointerThread(was) && was.messages.some((m) => { const n = nextThreadOf.get(m.id); return n !== undefined && n !== e.t.id; }))) reshaped.add(e);
+    const others = new Set<string>();
+    for (const m of e.msgs) { const c = curThreadOf.get(m.id); if (c !== undefined && c !== e.t.id) others.add(c); }
+    if (was && liveRecord(was)) for (const m of was.messages) { const n = nextThreadOf.get(m.id); if (n !== undefined && n !== e.t.id) others.add(n); }
+    if (others.size) {
+      const sources = [...others, e.t.id].map((id) => curById.get(id)).filter((t): t is OrgThread => !!t).map((t) => descriptionOf(t) ?? '').filter(Boolean);
+      reshaped.set(e, sources);
+    }
     const from = fromOf(e);
     if (from) {
       movedIn.add(e);
@@ -112,13 +130,13 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (!acting(e)) continue;
       const before = curThreads.get(e.t.id);
       const madeHere = !before && !e.t.movedFrom && e.t.messages.every((m) => !curMsgs.has(m.id));
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.has(e));
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null);
     }
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
-      if (e && before && pressWritten(before, e.t)) actOn(e, o.acts.seen, o.at, e.t.closed ? 'close' : 'ack');
+      if (e && acting(e) && before && pressWritten(before, e.t)) actOn(e, o.acts.seen, o.at, e.t.closed ? 'close' : 'ack');
     }
   }
 
@@ -190,11 +208,11 @@ function numberRequests(live: Edit[], marks: NumberMarks): Reaction[] {
     }
     g.msgs.forEach((i, k) => {
       const m = g.e.msgs[i]!;
-      if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: m.answer.at } : {}) }); return; }
+      if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: answerMark(m.answer) } : {}) }); return; }
       // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it.
       const x = xs.byMsg.get(m.id);
       const replies = m.answer ? [answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt)] : [];
-      g.e.setMessage(i, { req: no, round, ...(replies.length ? { replies, answerFiled: m.answer!.at } : {}) });
+      g.e.setMessage(i, { req: no, round, ...(replies.length ? { replies, answerFiled: answerMark(m.answer!) } : {}) });
     });
   }
   return reactions;

@@ -8,8 +8,9 @@
  *   filed at the next write (review 2026-12-08, finding 3). The mark, never the words, says it was
  *   filed, so a split, a merge or the cap on replies never files it again (round 2, N3, N6, N7). One
  *   answer on several requests is one reply under the newest, naming the others.
- * - The node's summary, when this write changed it and moved no messages in or out (a merge's carried
- *   note is no new words), under the thread's newest request; a longer summary over a reply he acted
+ * - The node's summary, when this write changed it and it is not made only of the summaries of the
+ *   threads a merge or split in this write moved messages between (a carried note is no new words),
+ *   under the thread's newest request; a longer summary over a reply he acted
  *   on is a new reply (review round 2, N2).
  * - A decision put to him (entered, changed, or kept by no reply yet) as an ask reply; asked again
  *   while he has not answered it, that same reply; a new decision after he answered one is a new reply,
@@ -19,9 +20,9 @@
  * Pure.
  */
 import type { OrgThread } from './threads-model.js';
-import { descriptionOf } from './thread-reply-view.js';
+import { descriptionOf, EARLIER_LABEL } from './thread-reply-view.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
-import { answerKind, answersAsk, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, REQUEST_REPLIES_MAX, type ReplyKind, type ThreadReply } from './thread-requests.js';
+import { answerKind, answerMark, answersAsk, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, REQUEST_REPLIES_MAX, type ReplyKind, type ThreadReply } from './thread-requests.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 
 /** Words written by one session for one request within this time are one reply. */
@@ -54,10 +55,22 @@ function repliesByRequest(e: Edit): Map<string, ThreadReply[]> {
 }
 
 /**
- * `reshaped`: this write moved messages into or out of the thread (a merge or split inside another
- * write): its summary is no new words of the node then, so none is filed.
+ * Words made only of these summaries (a merge's carried note: one card's words, or several joined by
+ * the "Earlier on this card" label): no new words of the node.
  */
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, reshaped = false): void {
+function onlyCarried(words: string, sources: readonly string[]): boolean {
+  let rest = norm(words);
+  for (const s of [...sources].map(norm).filter(Boolean).sort((a, b) => b.length - a.length)) rest = rest.split(s).join(' ');
+  for (const label of Object.values(EARLIER_LABEL)) rest = rest.split(label).join(' ');
+  return !/[\p{L}\p{N}]/u.test(rest);
+}
+
+/**
+ * `carried`: the summaries of the threads this write moved messages in from or out to (a merge or
+ * split inside any write): a summary made only of them is no new words; any other summary is filed
+ * (review round 3, R3-2).
+ */
+export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null): void {
   const t = e.t;
   const events = new Map<string, ReplyEvent[]>();
   const push = (key: string | null, ev: ReplyEvent) => { if (key) (events.get(key) ?? events.set(key, []).get(key)!).push(ev); };
@@ -67,12 +80,16 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   e.msgs.forEach((m, i) => {
     const key = m.req !== undefined ? requestKey(m.req, m.reqNode) : m.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
     const a = m.answer;
-    if (!key || !a?.text?.trim() || m.answerFiled === a.at) return;
+    if (!key || !a?.text?.trim()) return;
+    const mark = answerMark(a);
+    if (m.answerFiled === mark) return;
     const have = known.get(key) ?? [];
-    // Held (a slot from before the mark): its words, or (the same moment: one turn) words of it inside a
-    // reply the turn's summary made longer. Marked now, so a split, a merge or the cap never files it again.
-    if (have.some((r) => holds(r.text, a.text) || (r.at === a.at && (norm(r.text).includes(norm(a.text)) || norm(a.text).includes(norm(r.text)))))) {
-      e.setMessage(i, { answerFiled: a.at });
+    // Held (a slot from before the mark): a reply already says all its words (the same words, or a
+    // reply the turn's summary made longer). Marked now, so a split, a merge or the cap never files it
+    // again. Words a reply holds only part of (a part replaced by its result) are filed: fileOne makes
+    // them that reply's words.
+    if (have.some((r) => norm(r.text).includes(norm(a.text)))) {
+      e.setMessage(i, { answerFiled: mark });
       return;
     }
     const sig = `${a.at}\u0001${a.text}`;
@@ -80,18 +97,22 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     if (!one.keys.includes(key)) one.keys.push(key);
     one.at.push(i);
   });
-  for (const { at: idx, ev } of byAnswer.values()) for (const i of idx) e.setMessage(i, { answerFiled: ev.at });
-  for (const { keys, ev } of byAnswer.values()) {
+
+  for (const { keys, at: idx, ev } of byAnswer.values()) {
     const last = keys[keys.length - 1]!;
+    // A request with no head on this thread (his reaction split off alone) files nothing here, and its
+    // slot stays unmarked, so it is filed once it is under its head again (R3-4).
+    if (!e.head(last)) continue;
     const node = splitRequestKey(last).node;
     const others = keys.slice(0, -1).filter((k) => splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req);
     push(last, others.length ? { ...ev, for: others } : ev);
+    for (const i of idx) e.setMessage(i, { answerFiled: answerMark(e.msgs[i]!.answer!) });
   }
   const base = before ?? (madeHere ? ({ messages: [] } as unknown as OrgThread) : null);
   const latest = e.latest();
   if (base && latest) {
     const words = descriptionOf(t);
-    if (!reshaped && words?.trim() && (t.reply !== base.reply || words !== descriptionOf(base))) {
+    if (words?.trim() && (t.reply !== base.reply || words !== descriptionOf(base)) && !(carried && onlyCarried(words, carried))) {
       const kind: ReplyKind = t.state === 'needs' ? 'ask' : t.state === 'answered' ? 'answer' : answerKind({ interim: true, text: words });
       push(latest, { at: t.replyAt ?? at, text: words, kind, from: 'summary', ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) });
     }
@@ -168,9 +189,13 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string): v
       merge(replies.length - 1);
     } else append();
   }
+  // The cap drops the oldest replies he acted on first, never the newest answer (the request's result: R3-6).
+  const result = findLast(replies, (r) => r.kind === 'answer');
+  const kept = result >= 0 ? replies[result] : undefined;
   while (replies.length > REQUEST_REPLIES_MAX) {
-    const i = replies.findIndex((r) => !!r.acted);
-    replies.splice(i >= 0 ? i : 0, 1);
+    let i = replies.findIndex((r) => !!r.acted && r !== kept);
+    if (i < 0) i = replies.findIndex((r) => r !== kept);
+    replies.splice(i, 1);
   }
   head.set({ replies });
 }

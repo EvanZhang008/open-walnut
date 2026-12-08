@@ -78,12 +78,23 @@ export interface RequestFields {
    */
   reactsTo?: { req: number; reqNode?: string };
   /**
-   * The time (`answer.at`) of the answer slot on this message that is a reply already: it is never
-   * filed again, wherever the message or its reply goes (a split, a merge, the cap on replies). An
-   * answer written after it (a correction, an older release's write) has another time and is filed
+   * The mark (answerMark: its time and words) of the answer slot on this message that is a reply already: it is never
+   * filed again, wherever the message or its reply goes (a split, a merge, the cap on replies). Other
+   * words in the slot (a correction, a part replaced by its result, an older release's write) are filed
    * (review round 2: identity by a mark, never by words).
    */
   answerFiled?: string;
+}
+
+/**
+ * The mark an answer slot carries once it is a reply (RequestFields.answerFiled): its time and a hash
+ * of its words, so new words written at the same time (a turn's part replaced by its result) are
+ * filed too (review round 3, R3-1). Pure.
+ */
+export function answerMark(a: { at: string; text: string }): string {
+  let h = 5381;
+  for (let i = 0; i < a.text.length; i++) h = ((h * 33) ^ a.text.charCodeAt(i)) >>> 0;
+  return `${a.at}#${h.toString(36)}`;
 }
 
 /** Added to OrgThread: its number on its node (T12). */

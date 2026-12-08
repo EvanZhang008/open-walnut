@@ -366,7 +366,7 @@ describe('review round 2: identity by a mark, moves by any door', () => {
   it('an answer reply cut by the cap on replies is never filed again (N6), nor flips a summary back (N7)', () => {
     let f = write(file([]), (x) => put(x, thread(T, 1, [msg('tm-k00021', 1, 'Is the hedge done?')]))).file
     f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-k00021'], 'Done, the clippings are bagged.', 5)), M, 5).file
-    expect(get(f, T).messages[0]).toMatchObject({ answerFiled: at(5) })
+    expect(get(f, T).messages[0]).toMatchObject({ answerFiled: expect.stringMatching(new RegExp(`^${at(5)}#`)) })
     // The cap took the reply off (forty later status replies).
     const cut = put(f, { ...get(f, T), messages: get(f, T).messages.map((m) => ({ ...m, replies: [] })) })
     const r = write(cut, (x) => put(x, { ...get(x, T), title: 'Hedge' }), M, 40)
@@ -391,11 +391,63 @@ describe('review round 2: identity by a mark, moves by any door', () => {
 
   it('a merge inside any write files no reply from the summary it composed (N5)', () => {
     let f = write(file([]), (x) => put(put(x, thread(T, 1, [msg('tm-k00041', 1, 'Prune the roses?')])), thread(T2, 2, [msg('tm-k00042', 2, 'Feed the dahlias?')]))).file
-    f = write(f, (x) => put(put(x, withAnswer(get(x, T), ['tm-k00041'], 'Prune them in March.', 5)), withAnswer(get(x, T2), ['tm-k00042'], 'Feed them weekly.', 6)), { req: 3, thread: 3 }, 6).file
+    f = write(f, (x) => put(put(x, { ...withAnswer(get(x, T), ['tm-k00041'], 'Prune them in March.', 5), state: 'answered', reply: 'Prune them in March.', replyAt: at(5) } as OrgThread), { ...withAnswer(get(x, T2), ['tm-k00042'], 'Feed them weekly.', 6), state: 'answered', reply: 'Feed them weekly.', replyAt: at(6) } as OrgThread), { req: 3, thread: 3 }, 6).file
     // A write of another kind that merges T2 into T, composing T's summary from both.
     const merged = (x: ThreadsFile) => ({ ...x, threads: [{ ...get(x, T), reply: 'Feed them weekly. **Earlier on this card:** Prune them in March.', replyAt: at(20), messages: [...get(x, T).messages, ...get(x, T2).messages] } as OrgThread] })
     const r = write(f, merged, { req: 3, thread: 3 }, 20)
     expect(requestsOf(get(r.file, T)).map((q) => [q.no, q.replies.map((x) => x.text)])).toEqual([[1, ['Prune them in March.']], [2, ['Feed them weekly.']]])
+  })
+})
+
+describe('review round 3: the last fixes', () => {
+  const M = { req: 2, thread: 2 }
+  const T = 'th-mmmmmm000001'
+  const T2 = 'th-mmmmmm000002'
+  const start = () => write(file([]), (x) => put(x, thread(T, 1, [msg('tm-m00001', 1, 'How are the tomato beds?')]))).file
+
+  it('a part replaced by its result at the same time becomes that reply\'s words (R3-1)', () => {
+    let f = write(start(), (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'On it.', 3, { interim: true } as never)), M, 3).file
+    expect(requestsOf(get(f, T))[0]!.replies.map((r) => [r.name, r.kind])).toEqual([['A1', 'working']])
+    f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'The tomato beds are fine; two plants have blight and I pulled them.', 3)), M, 4).file
+    const q = requestsOf(get(f, T))[0]!
+    expect(q.replies.map((r) => [r.name, r.kind, r.text])).toEqual([['A1', 'answer', 'The tomato beds are fine; two plants have blight and I pulled them.']])
+    expect(q.status).toBe('fyi')
+  })
+
+  it('new words written in the same write as a merge are a reply; only the carried note is not (R3-2)', () => {
+    let f = write(file([]), (x) => put(put(x, thread(T, 1, [msg('tm-m00011', 1, 'Where does the mint go?')])), thread(T2, 2, [msg('tm-m00012', 2, 'And the sage?')]))).file
+    const merged = (x: ThreadsFile) => ({ ...x, threads: [{ ...get(x, T), state: 'answered', reply: 'Mint goes in a pot by the door; the sage in the dry bed.', replyAt: at(20), messages: [...get(x, T).messages, ...get(x, T2).messages] } as OrgThread] })
+    const r = write(f, merged, { req: 3, thread: 3 }, 20)
+    expect(requestsOf(get(r.file, T)).flatMap((q) => q.replies.map((x) => x.text))).toEqual(['Mint goes in a pot by the door; the sage in the dry bed.'])
+  })
+
+  it('a closed copy a move left here never reads as moved in, on any write (R3-3)', () => {
+    const op = { id: 'op-1', at: at(1), text: 'The shed roof leaks.', from: 'node', req: 7, round: 'A' }
+    const copy = { ...thread(T, 1, []), opener: op, tno: 3, movedFrom: { task: 'node-other', title: 'Other', at: at(1), by: 'human' }, closed: { how: 'dropped', at: at(2), by: 'human' }, movedTo: { task: 'node-z', title: 'Z', at: at(2), by: 'human' } } as unknown as OrgThread
+    const f = file([copy])
+    const plain = withRequests(f, f, { node: NODE, marks: { req: 50, thread: 50 }, at: at(10) })
+    expect((get(plain.file, T).opener as { reqNode?: string }).reqNode).toBeUndefined()
+    const beside = withRequests(f, put(f, thread(T2, 9, [msg('tm-m00021', 9, 'Fix it?', { req: 4 } as Partial<ThreadMessage>)])), { node: NODE, marks: { req: 50, thread: 50 }, at: at(10), move: { from: 'node-z' } })
+    expect((get(beside.file, T).opener as { reqNode?: string }).reqNode).toBeUndefined()
+    expect(get(beside.file, T2).messages[0]).toMatchObject({ req: 4, reqNode: 'node-z' })
+  })
+
+  it('an answer on a request with no head here is not marked filed (R3-4)', () => {
+    const alone = thread(T, 1, [msg('tm-m00031', 5, 'ok thanks', { reactsTo: { req: 3 }, answer: { text: 'Glad it helped.', at: at(6) } } as Partial<ThreadMessage>)], { tno: 1 })
+    const r = withRequests(file([alone]), file([alone]), { node: NODE, marks: { req: 9, thread: 9 }, at: at(10) })
+    expect((get(r.file, T).messages[0] as { answerFiled?: string }).answerFiled).toBeUndefined()
+  })
+
+  it('the cap on replies keeps the request\'s result: it stays Done (R3-6)', () => {
+    let f = write(start(), (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'All beds weeded.', 3)), M, 3).file
+    const acted = { at: at(4), how: 'ack' as const }
+    const fill = Array.from({ length: 39 }, (_, i): ThreadReply => ({ name: `A${i + 2}`, at: at(5 + i), filedAt: at(5 + i), kind: 'update', text: `Status ${i}: still checking row ${i}.`, from: 'summary', acted }))
+    f = put(f, { ...get(f, T), messages: get(f, T).messages.map((m) => ({ ...m, replies: [{ ...(m as { replies: ThreadReply[] }).replies[0]!, acted }, ...fill] })) })
+    expect(requestsOf(get(f, T))[0]!.status).toBe('done')
+    f = write(f, (x) => put(x, { ...get(x, T), reply: 'Row 40 checked too.', replyAt: at(60) } as OrgThread), M, 60).file
+    const q = requestsOf(get(f, T))[0]!
+    expect(q.replies).toHaveLength(40)
+    expect(q.replies.some((r) => r.text === 'All beds weeded.')).toBe(true)
   })
 })
 

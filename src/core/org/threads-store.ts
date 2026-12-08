@@ -269,11 +269,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     if (!requests) return made;
     const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null });
     advanceNumberMarks(taskId, r.marks);
-    // The write's answer is the thread as stored, its numbers and replies on it. Not on a move: its
-    // door reads the thread as it was before the move (moveThreadNow's `left`: the messages he filed
-    // in between, his replies on their way), never the pointer or closed copy left behind (review
-    // round 2, N1).
-    if (!opts.move) out = freshOut(out, r.file);
+    // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
+    // the thread as it was before its own change keeps it from inside its mutate (moveThreadNow `left`).
+    out = freshOut(out, r.file);
     return r.file;
   };
   const stepCore = (read: ThreadsFile): ThreadsFile => {
@@ -1065,10 +1063,16 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   // threads_pop_up: the move changes the owner; only a pointer stays behind (threadHolder follows it).
   const relocate = threadsPopUpNow();
   try {
-    left = await mutateThreads(from.task, (f) => {
+    // `left` is the thread as it left (the messages he filed in between, his replies on their way),
+    // kept from inside the write: the write's answer is the record stored, a pointer or closed copy
+    // (review round 2, N1; round 3, R3-7).
+    let leaving: OrgThread | undefined;
+    await mutateThreads(from.task, (f) => {
       const r = (relocate ? relocateThreadOut : moveThreadOut)(f, threadId, to, by, at, why, kind);
+      leaving = r.thread;
       return { file: r.file, out: r.thread };
     }, { move: {} });
+    left = leaving!;
   } catch (err) {
     // He closed it in between (a move of another server's is not possible: only the primary moves):
     // the source stays as he left it, and the copy goes back to what was there before, unless
