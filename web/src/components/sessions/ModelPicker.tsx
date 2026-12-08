@@ -1,4 +1,4 @@
-import { ICON_WARNING, ICON_CHECK, ICON_CROSS, ICON_STATE_DOT, ICON_REFRESH } from '@/components/common/Icons';
+import { ICON_WARNING, ICON_CHECK, ICON_CROSS, ICON_PHASE_TODO, ICON_STATE_DOT, ICON_REFRESH } from '@/components/common/Icons';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
@@ -897,7 +897,7 @@ export function ModelPicker({
             </>
           ) : (
             <span className="model-picker-live-offline" title={`The ${engineUi.displayName} process is not running. These settings apply when it starts again.`}>
-              ○ Not running · saved settings apply on next start
+              <span className="wn-text-icon" aria-hidden="true">{ICON_PHASE_TODO}</span> Not running · saved settings apply on next start
             </span>
           )}
         </div>
@@ -932,7 +932,7 @@ export function ModelPicker({
             </>
           ) : (
             <span className="model-picker-live-offline" title="Session process not reachable — showing last known settings; they apply on the next (re)start.">
-              ○ Not live — showing saved settings (apply on next start)
+              <span className="wn-text-icon" aria-hidden="true">{ICON_PHASE_TODO}</span> Not live — showing saved settings (apply on next start)
             </span>
           )}
           <button

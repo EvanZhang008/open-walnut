@@ -23,6 +23,7 @@ import { PanelNotice } from './PanelNotice';
 import { useLineClose, useNoticeDismiss } from '@/utils/notice-dismiss';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import '@/styles/attention-banner.css';
+import { ICON_REFRESH } from '@/components/common/Icons';
 
 export function reconnectingText(label: string): string {
   return `Reconnecting to ${label}`;
@@ -223,7 +224,7 @@ export function SessionHostDownBanner({ host, label }: { host: string; label: st
   if ((!showNow && !held) || hidden) return null;
   const l = status?.label || label || host;
   return (
-    <PanelNotice className="session-error-banner session-error-banner--reconnecting" icon={'\u21BB'} testId="session-host-down" role="status"
+    <PanelNotice className="session-error-banner session-error-banner--reconnecting" icon={ICON_REFRESH} testId="session-host-down" role="status"
       onClose={dismiss} closeLabel="Hide this banner" closeTestId="session-host-down-close">
       <div className="session-host-down-body">
         {idle ? <SessionHostIdleText host={host} label={l} /> : (

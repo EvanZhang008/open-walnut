@@ -236,9 +236,9 @@
     wnPaintJump() {
       var show = !this.wnPinned && !this.wnWrap.hidden && !this.hasAttribute('data-folded');
       var n = show ? kit.unreadIn(this.wnId) : 0;
-      var text = n === 0 ? 'Latest ↓' : n === 1 ? '1 new message ↓' : n + ' new messages ↓';
+      var words = n === 0 ? 'Latest' : n === 1 ? '1 new message' : n + ' new messages';
       if (this.wnJumpBtn.hidden !== !show) this.wnJumpBtn.hidden = !show;
-      if (show && this.wnJumpBtn.textContent !== text) this.wnJumpBtn.textContent = text;
+      if (show) kit.setHtml(this.wnJumpBtn, esc(words) + ' ' + kit.ARROW_DOWN);
     }
     wnArmDelete(id) {
       var self = this;

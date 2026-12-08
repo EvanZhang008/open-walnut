@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Task, TaskStatus, TaskPhase } from '@open-walnut/core';
 import { PHASE_LABELS, taskStatusLabel, taskStatusPhase } from '@/utils/session-status';
-import { phaseIcon } from './Icons';
+import { ICON_STATE_DOT, phaseIcon } from './Icons';
 
 interface StatusBadgeProps {
   status: TaskStatus;
@@ -20,9 +20,9 @@ const phaseSymbols: Record<string, ReactNode> = {
 };
 
 
-const statusSymbols: Record<string, string> = {
-  todo: '\u25CB',
-  done: '\u25CF',
+const statusSymbols: Record<string, ReactNode> = {
+  todo: phaseIcon('TODO'),
+  done: ICON_STATE_DOT,
 };
 
 const statusLabels: Record<string, string> = {

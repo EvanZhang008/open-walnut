@@ -186,12 +186,12 @@ export function checksText(w: Pick<UsageWatch, 'checks' | 'targets' | 'exempt'> 
   return text ? text[0]!.toUpperCase() + text.slice(1) : '';
 }
 
-/** One target's result: "412 uses ✓", "9 uses: failures 11% over 5%", "no result yet". */
+/** One target's result in words: "412 uses", "9 uses: failures 11% over 5%", "no result yet". The row draws the tick of one that passed. */
 export function targetResultText(target: string, result: UsageTargetResult | undefined, state: UsageWatchState): string {
   if (!result) return state === 'watching' ? 'no result yet' : '';
-  if (targetKind(target) === 'page') return result.ok ? 'no page error ✓' : result.notes.join('; ');
+  if (targetKind(target) === 'page') return result.ok ? 'no page error' : result.notes.join('; ');
   const uses = `${num(result.uses)} use${result.uses === 1 ? '' : 's'}`;
-  return result.ok ? `${uses} ✓` : `${uses}${result.notes.length ? `: ${result.notes.join('; ')}` : ''}`;
+  return result.ok ? uses : `${uses}${result.notes.length ? `: ${result.notes.join('; ')}` : ''}`;
 }
 
 const WATCH_STATUS: Record<UsageWatchState, { tone: NoticeTone; text: string }> = {

@@ -47,7 +47,7 @@ import {
   forwardRef,
 } from 'react';
 import { Tab, TabList } from '@/components/controls';
-import { ICON_FILE, ICON_FOLDER, ICON_MAIL, ICON_NOTE, ICON_PERSON, ICON_ARROW_RIGHT } from '@/components/common/Icons';
+import { ICON_DOT, ICON_FILE, ICON_FOLDER, ICON_MAIL, ICON_NOTE, ICON_PERSON, ICON_ARROW_RIGHT } from '@/components/common/Icons';
 import { fetchDirList, type DirEntry } from '@/api/files';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useSessionStatusEpoch } from '@/hooks/useSessionStatus';
@@ -509,7 +509,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
         onMouseDown={(e) => { e.preventDefault(); pick(row); }}
         title={row.item.subtitle ? `${row.item.title} · ${row.item.subtitle}` : row.item.title}
       >
-        <span className="mention-ficon" aria-hidden="true">{KIND_ICON[row.item.kind ?? ''] ?? '•'}</span>
+        <span className="mention-ficon" aria-hidden="true">{KIND_ICON[row.item.kind ?? ''] ?? ICON_DOT}</span>
         <span className="mention-main">
           <span className="mention-title wn-title">{row.item.title}</span>
           {row.item.subtitle && <span className="mention-meta">{row.item.subtitle}</span>}

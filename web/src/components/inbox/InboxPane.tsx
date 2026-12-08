@@ -13,6 +13,7 @@ import { LetterEnvelopeRow } from './LetterEnvelopeRow';
 import type { LetterEnvelope } from '@/api/human-inbox';
 import '@/styles/human-inbox.css';
 import '@/styles/inbox-split.css';
+import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 
 export type InboxLayout = 'cards' | 'split';
 export const isInboxLayout = (v: unknown): v is InboxLayout => v === 'cards' || v === 'split';
@@ -67,7 +68,7 @@ export function InboxPane({
           Unread
         </button>
         <button className="btn btn-sm hib-row-btn" onClick={onToggleArchived}>
-          {showArchived ? '← Back to inbox' : 'Archived'}
+          {showArchived ? <><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to inbox</> : 'Archived'}
         </button>
       </div>
       {error && <div className="hib-note hib-note-error">{error}</div>}

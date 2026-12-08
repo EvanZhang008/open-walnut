@@ -362,7 +362,7 @@ export function ProjectDetailPane({ project, tasks, onClose, style }: ProjectDet
         </div>
         {metadata.summary
           ? <AgentText compact unknownSource className="detail-memory-text" text={metadata.summary} />
-          : <EmptyState title="No summary yet" hint="It is written automatically as tasks accumulate, or click ↻." />}
+          : <EmptyState title="No summary yet" hint="It is written automatically as tasks accumulate, or regenerate it with the key beside About." />}
       </div>}
 
       {/* Tracking note — the project's living status note in the vault. Absent

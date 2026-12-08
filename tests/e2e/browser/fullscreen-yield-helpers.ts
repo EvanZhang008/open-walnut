@@ -181,7 +181,7 @@ export async function openSessionFromToastRevealsTargetColumn(page: Page): Promi
 
   const toast = await raisePermissionToast(page, TARGET_SESSION, 'other')
   await page.screenshot({ path: `${SCREENSHOT_DIR}/2-toast-over-fullscreen-${engine}.png` })
-  await toast.getByRole('button', { name: 'Open session ↗' }).click()
+  await toast.getByRole('button', { name: 'Open session', exact: true }).click()
 
   // The sheet is gone and the split closed with it (the same exit Escape takes).
   await expectNoFullscreen(page)

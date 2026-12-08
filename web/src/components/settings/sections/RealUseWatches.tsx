@@ -10,6 +10,7 @@ import { taskPath } from '@/utils/task-path';
 import { lineStart, pointInTime } from '@/utils/time';
 import { DEFAULT_WATCH_CHECKS, checksText, noteRecipientName, noteStatus, targetResultText, watchStatus, watchWhen } from './real-use-model';
 import { EmptyState } from '@/components/common/EmptyState';
+import { ICON_CHECK } from '@/components/common/Icons';
 
 /** Task id to title, from the watches (the only titles the report carries). */
 export function taskTitles(watches: readonly UsageWatch[]): Map<string, string> {
@@ -36,8 +37,9 @@ function WatchRow({ w, now, titles }: { w: UsageWatch; now: number; titles: Map<
         {w.exempt
           ? <span className="health-dim">(exempt)</span>
           : w.targets.map((t) => {
-            const words = targetResultText(t, w.result?.find((r) => r.target === t), w.state);
-            return <span key={t} className="ru-target"><code className="ru-mono">{t}</code>{words && <> {words}</>}</span>;
+            const result = w.result?.find((r) => r.target === t);
+            const words = targetResultText(t, result, w.state);
+            return <span key={t} className="ru-target"><code className="ru-mono">{t}</code>{words && <> {words}</>}{result?.ok && <> <span className="wn-text-icon" role="img" aria-label="passed">{ICON_CHECK}</span></>}</span>;
           })}
       </td>
       <td>{checksText(w)}</td>

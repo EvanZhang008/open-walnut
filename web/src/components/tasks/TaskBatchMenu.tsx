@@ -92,7 +92,7 @@ export function TaskBatchMenu({ count, canGroup, onGroup, onSetPriorityAll, onPi
         title={count < 2 ? 'Select at least 2 same-project tasks' : 'Put these tasks into a folder'}
         onClick={onGroup}
       >
-        ⑂ Folder
+        <span className="wn-text-icon" aria-hidden="true">{ICONS.ICON_FORK}</span> Folder
       </button>
 
       <button

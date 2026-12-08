@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { islandPreviewDoc, isPreviewReady, previewUpdate, readPreviewHeight } from './island-preview';
+import { ICON_GEAR_BOLD } from '@/components/common/Icons';
 
 /** The longest a new text waits before the frame draws it (ms). */
 const PREVIEW_EVERY_MS = 120;
@@ -102,8 +103,8 @@ export function IslandPreview({ html, minHeight, maxHeight, onHeight, overlay }:
         onLoad={() => markReady.current()}
       />
       {filled
-        ? <span className="badge badge-accent rich-app-live-badge"><span>{'⚙︎'} Building…</span></span>
-        : <div className="rich-app-building rich-app-live-empty">{'⚙︎'} building interactive block…</div>}
+        ? <span className="badge badge-accent rich-app-live-badge"><span><span className="wn-text-icon" aria-hidden="true">{ICON_GEAR_BOLD}</span> Building…</span></span>
+        : <div className="rich-app-building rich-app-live-empty"><span className="wn-text-icon" aria-hidden="true">{ICON_GEAR_BOLD}</span> building interactive block…</div>}
     </div>
   );
 }

@@ -115,7 +115,7 @@ describe('resolvedLabelOf', () => {
     // The distinction the user acts on: 'recovered' means someone fixed it,
     // 'expired' means nobody ever will. Conflating them would tell the user a
     // broken thing is working.
-    expect(resolvedLabelOf(n({ kind: 'operation-error', resolved: 'recovered' }))).toBe('Recovered ✓');
+    expect(resolvedLabelOf(n({ kind: 'operation-error', resolved: 'recovered' }))).toBe('Recovered');
     expect(resolvedLabelOf(n({ kind: 'operation-error', resolved: 'expired' })))
       .not.toBe(resolvedLabelOf(n({ kind: 'operation-error', resolved: 'recovered' })));
   });

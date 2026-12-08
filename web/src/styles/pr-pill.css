@@ -139,13 +139,14 @@
 }
 /* Who reviewed opens the review. */
 .pr-card :is(.pr-card-review-by, .pr-card-comments) { color: inherit; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
-.pr-card :is(.pr-card-review-by, .pr-card-comments)::after { content: ' ↗'; color: var(--fg-muted); font-size: var(--font-size-xs); }
+/* The out arrow is drawn (globals.css --wn-draw-out), never typed. */
+.pr-card :is(.pr-card-review-by, .pr-card-comments)::after { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-left: .2em; vertical-align: -.15em; background: var(--fg-muted); -webkit-mask: var(--wn-draw-out) center / contain no-repeat; mask: var(--wn-draw-out) center / contain no-repeat; }
 .pr-card :is(.pr-card-review-by, .pr-card-comments):hover { color: var(--accent-text); text-decoration: underline; }
 /* What the reviewer wrote with the decision, under it. */
 .pr-card .pr-card-review-quote { display: block; margin-top: 3px; color: var(--fg-secondary); overflow-wrap: anywhere; }
 /* A check's name opens its log: a link that looks like one. */
 .pr-card .pr-card-check a { text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
-.pr-card .pr-card-check a::after { content: ' ↗'; color: var(--fg-muted); font-size: var(--font-size-xs); }
+.pr-card .pr-card-check a::after { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-left: .2em; vertical-align: -.15em; background: var(--fg-muted); -webkit-mask: var(--wn-draw-out) center / contain no-repeat; mask: var(--wn-draw-out) center / contain no-repeat; }
 .pr-card .pr-card-check a:hover { color: var(--accent-text); text-decoration: underline; }
 .pr-card .pr-card-check-mark { flex: 0 0 12px; text-align: center; font-weight: 700; }
 .pr-card .pr-card-check-mark[data-status="failed"] { color: var(--pr-red); }
@@ -280,6 +281,9 @@
   line-height: 1;
 }
 .phone-topbar .phone-bar-slot .pr-pill.is-compact .pr-pill-mark::before { content: attr(data-t); }
+.phone-topbar .phone-bar-slot .pr-pill.is-compact .pr-pill-mark[data-i]::before { content: ''; flex: none; width: 7px; height: 7px; background: currentColor; }
+.phone-topbar .phone-bar-slot .pr-pill.is-compact .pr-pill-mark[data-i='cross']::before { -webkit-mask: var(--wn-draw-cross) center / contain no-repeat; mask: var(--wn-draw-cross) center / contain no-repeat; }
+.phone-topbar .phone-bar-slot .pr-pill.is-compact .pr-pill-mark[data-i='check']::before { -webkit-mask: var(--wn-draw-check) center / contain no-repeat; mask: var(--wn-draw-check) center / contain no-repeat; }
 .phone-topbar .phone-bar-slot .pr-pill.is-compact:focus-visible .pr-pill-icon { box-shadow: 0 0 0 2px color-mix(in srgb, var(--pr-tone) 45%, transparent); }
 
 /* A narrow session header (data-header-fit="tight", session-header-labels.css): the other state

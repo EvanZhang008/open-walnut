@@ -650,7 +650,7 @@ function PermissionToast({ n, onDismiss, onPin, onRead, onLeave, navigate, phone
               title="Open the session this came from"
               onClick={(e) => { e.stopPropagation(); openSession(); }}
             >
-              Open session ↗
+              Open session<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
             </button>
           )}
           <NoticeClose onClose={onDismiss} className="notification-toast-close" />

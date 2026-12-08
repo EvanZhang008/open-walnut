@@ -44,7 +44,7 @@ import { StartQueueLine } from './StartQueueLine';
 import { AnsweredForLine } from './AnsweredForLine';
 import { badge, priorityTone } from '@/components/common/badge';
 import '@/styles/task-detail-pane.css';
-import { ICON_CROSS } from '@/components/common/Icons';
+import { ICON_ARROW_OUT, ICON_CHEVRON_RIGHT, ICON_CROSS } from '@/components/common/Icons';
 
 type Task = CoreTask & { has_description?: boolean; has_summary?: boolean; has_ext?: boolean; has_note?: boolean };
 
@@ -312,7 +312,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
 
           {triageTotal > 0 && onOpenTriageForTask && (
             <button type="button" className="tdp-link" onClick={() => onOpenTriageForTask(task.id)}>
-              Triage history ({triageTotal}) &rarr;
+              Triage history ({triageTotal})<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
             </button>
           )}
 
@@ -342,7 +342,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
           <Fact label="Source">
             {task.external_url ? (
               <a className="tdp-source" href={task.external_url} target="_blank" rel="noopener noreferrer" title={`Open in ${source?.externalLinkLabel ?? source?.name ?? 'the source'}`}>
-                {source?.name ?? 'Link'} &#x2197;
+                {source?.name ?? 'Link'} <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_OUT}</span>
               </a>
             ) : (
               <span className="tdp-muted">{task.source && task.source !== 'local' ? (source?.name ?? task.source) : 'Local'}</span>
@@ -359,7 +359,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
       <footer className="tdp-footer">
         <TaskDetailActions task={task} onDeleted={onClose} onError={reportError} />
         {showPrimary && primarySessionId && (
-          <button type="button" className="tdp-open-session" onClick={() => openSession(primarySessionId)}>Open session &rarr;</button>
+          <button type="button" className="tdp-open-session" onClick={() => openSession(primarySessionId)}>Open session<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
         )}
       </footer>
     </div>

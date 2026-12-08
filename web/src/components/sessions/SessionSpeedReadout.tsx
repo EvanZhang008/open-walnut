@@ -6,6 +6,7 @@ import { formatModelName } from '@/utils/model-name';
 import { computeReadout, computeLaneRows, speedAverage, turnModelSlot, type SpeedAverage } from './turn-speed-format';
 import { parseAcpModelId } from './acp-model-id';
 import '@/styles/session-speed.css';
+import { ICON_ARROW_RIGHT } from '@/components/common/Icons';
 
 /**
  * The speed readout of a session, in the model picker's Speed fold: the session's average on its
@@ -245,7 +246,7 @@ export function SessionSpeedReadout({ sessionId, session, modelLabel }: SessionS
             </th>
             <td className="session-speed-model-cell">
               <span className="session-speed-model" data-testid="speed-model"><Words text={model} /></span>
-              {slot.next && <span className="session-speed-state session-speed-next" data-testid="speed-next-model">{'→'} {slot.next} next call</span>}
+              {slot.next && <span className="session-speed-state session-speed-next" data-testid="speed-next-model"><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_RIGHT}</span> {slot.next} next call</span>}
             </td>
             <td data-testid="speed-tokens">{bare(r.tokens)}</td>
             <td className={r.ttftPending ? 'is-pending' : undefined} data-testid={r.ttft ? 'speed-ttft' : undefined}>{r.ttft}</td>

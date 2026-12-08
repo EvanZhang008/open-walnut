@@ -157,7 +157,8 @@ test('Branch vs the default branch: every file the branch changes since it left 
   await expect(panel.locator('[data-testid="moved-file-body"]')).toContainText('Run `atlas format <file>` to reformat a file.')
   // The renamed row names its old file beside the new one, whole (never cut to an ellipsis).
   const movedRow = panel.locator('.session-diff-tree-file', { hasText: 'usage.md' })
-  await expect(movedRow.locator('.session-diff-tree-renamed-from')).toHaveText('← guide.md')
+  await expect(movedRow.locator('.session-diff-tree-renamed-from')).toHaveText('guide.md')
+  await expect(movedRow.locator('.session-diff-tree-renamed-from .wn-text-icon svg')).toHaveCount(1)
   expect(await movedRow.locator('.session-diff-tree-renamed-from').evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
   // A move with nothing changed has no Markdown to render, and no comment hint without lines.
   await expect(panel.locator('.session-diff-rendered-toggle')).toHaveCount(0)

@@ -1,7 +1,7 @@
 /** Slash command system types for the Global Notes editor. */
 
 import type { ReactNode } from 'react';
-import { ICON_TEXT, ICON_CHECKBOX, ICON_CODE, ICON_BULB, ICON_TABLE, ICON_IMAGE, ICON_CLIPBOARD, ICON_LINK } from '@/components/common/Icons';
+import { ICON_TEXT, ICON_CHECKBOX, ICON_CODE, ICON_BULB, ICON_TABLE, ICON_IMAGE, ICON_CLIPBOARD, ICON_LINK, ICON_LIST, ICON_QUOTE } from '@/components/common/Icons';
 import type { Editor, Range } from '@tiptap/core';
 import { insertBlock } from '../block-transforms';
 import type { BlockKind } from '../block-transforms';
@@ -76,10 +76,10 @@ export const NOTE_SLASH_COMMANDS: NoteSlashCommand[] = [
   blockCmd('h2', 'Medium section heading', 'H2', 'h2', 'basic', ['heading', 'subtitle']),
   blockCmd('h3', 'Small section heading', 'H3', 'h3', 'basic', ['heading', 'subheading']),
   // Lists
-  blockCmd('bullet', 'Bulleted list', '•', 'bulletList', 'lists', ['ul', 'unordered', 'list']),
+  blockCmd('bullet', 'Bulleted list', ICON_LIST, 'bulletList', 'lists', ['ul', 'unordered', 'list']),
   blockCmd('numbered', 'Numbered list', '1.', 'orderedList', 'lists', ['ol', 'ordered', 'list']),
   blockCmd('todo', 'Checklist / to-do', ICON_CHECKBOX, 'taskList', 'lists', ['task', 'checkbox', 'check', 'ck']),
-  blockCmd('quote', 'Block quote', '❝', 'blockquote', 'lists', ['blockquote', 'citation']),
+  blockCmd('quote', 'Block quote', ICON_QUOTE, 'blockquote', 'lists', ['blockquote', 'citation']),
   // Blocks
   blockCmd('divider', 'Horizontal rule', '—', 'divider', 'blocks', ['hr', 'rule', 'separator', 'line']),
   blockCmd('code', 'Code block', ICON_CODE, 'codeBlock', 'blocks', ['pre', 'snippet', 'fence']),

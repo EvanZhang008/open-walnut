@@ -26,6 +26,7 @@ import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { LetterView, type LetterFileTarget } from './LetterView';
 import '@/styles/human-inbox.css';
 import '@/styles/header-fit.css';
+import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 
 interface SessionInboxPaneProps {
   sessionId: string;
@@ -131,7 +132,7 @@ export function SessionInboxPane({
               className="btn btn-sm hib-row-btn hib-back-btn"
               onClick={() => onOpenLetter(null)}
             >
-              ← Letters
+              <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Letters
             </button>
           )}
           onLetterUpdated={mergeLetter}

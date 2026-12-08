@@ -84,7 +84,7 @@ export function resolvedLabelOf(
   switch (n.resolved) {
     case 'allowed': return 'Allowed';
     case 'denied': return 'Denied';
-    case 'recovered': return 'Recovered ✓';
+    case 'recovered': return 'Recovered';
     case 'expired': return n.kind === 'operation-error' ? 'Stale' : 'Session ended';
     // A truthy `resolved` we don't recognise: settled somewhere else and we never
     // learned which way. Neutral, never a guessed outcome.

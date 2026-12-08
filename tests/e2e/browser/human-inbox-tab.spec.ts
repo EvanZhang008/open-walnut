@@ -121,7 +121,7 @@ async function openSessionTabViaLetter(
   const reader = page.locator('.hib-reader')
   await expect(reader).toBeVisible({ timeout: 20_000 })
   await expect(reader.locator('.hib-reader-subject')).toHaveText(subject)
-  await reader.getByRole('button', { name: 'Open session ↗' }).click()
+  await reader.getByRole('button', { name: 'Open session', exact: true }).click()
 
   // The overlay and the panel underneath both go away: the letter continues in
   // the session, it does not open twice.
@@ -210,7 +210,7 @@ test('a letter opens in the session Inbox tab beside the live chat, and answerin
   // Embedded, not the modal box — the tab fills its column.
   await expect(pane.locator('.hib-view')).toHaveClass(/hib-view-embedded/)
   // Inside the session there is no "Open session" button: you are already there.
-  await expect(pane.getByRole('button', { name: 'Open session ↗' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Open session', exact: true })).toHaveCount(0)
 
   // Same email-client posture as the overlay: popups only, never scripts.
   const frame = pane.locator('.hib-html-frame')
@@ -306,7 +306,7 @@ test('a letter opens in the session Inbox tab beside the live chat, and answerin
   await shot(page, 'tab-04-thread-live-agent-reply')
 
   // ── Back to the list: the letter carries its decision as a record ──
-  await pane.getByRole('button', { name: '← Letters' }).click()
+  await pane.getByRole('button', { name: 'Letters', exact: true }).click()
   const row = pane.locator('.hib-row').filter({ hasText: subject })
   await expect(row).toBeVisible({ timeout: 20_000 })
   await expect(row.locator('.hib-answered-chip')).toContainText('Rebuild tonight')
@@ -369,7 +369,7 @@ test('the tab lists only this session letters and the menu badge counts them whi
   const pane = panel.locator('.session-inbox-pane')
   await expect(pane.locator('.hib-reader-subject')).toHaveText(alsoMine, { timeout: 20_000 })
 
-  await pane.getByRole('button', { name: '← Letters' }).click()
+  await pane.getByRole('button', { name: 'Letters', exact: true }).click()
   const rows = pane.locator('.hib-row')
   // EXACTLY two: this session started clean, so the count is a fact, not a floor.
   await expect(rows).toHaveCount(2, { timeout: 20_000 })
@@ -413,7 +413,7 @@ test('the tab lists only this session letters and the menu badge counts them whi
   await pane.locator('.hib-row').filter({ hasText: mine }).click()
   await expect(pane.locator('.hib-reader-subject')).toHaveText(mine, { timeout: 20_000 })
   await expect(pane.locator('.hib-actions')).toBeVisible() // still unanswered
-  await pane.getByRole('button', { name: '← Letters' }).click()
+  await pane.getByRole('button', { name: 'Letters', exact: true }).click()
   await expect(pane.locator('.hib-row').filter({ hasText: mine }))
     .not.toHaveClass(/hib-unread/, { timeout: 20_000 })
   await openMoreActions(panel)

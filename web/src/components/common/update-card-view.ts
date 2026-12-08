@@ -9,7 +9,6 @@ import { formatRelative } from '@/contexts/notifications/notification-model';
 export interface UpdateCardView {
   /** `unreachable` is quiet (no amber): not reaching npm is not a Walnut problem. */
   tone: 'ok' | 'neutral' | 'update' | 'unreachable';
-  icon: string;
   statusLabel: string;
   status: string;
   statusClass: '' | 'ok' | 'accent';
@@ -33,24 +32,24 @@ function baseView(s: UpdateStatus): UpdateCardView {
     switch (s.reason) {
       case 'source':
         return {
-          tone: 'neutral', icon: '○', statusLabel: 'Status', status: 'Source checkout', statusClass: '',
+          tone: 'neutral', statusLabel: 'Status', status: 'Source checkout', statusClass: '',
           note: s.install.sourceDir ? `Updates with git pull in ${s.install.sourceDir}` : 'Updates with git pull', canCheck: false,
         };
       case 'replica':
-        return { tone: 'neutral', icon: '○', statusLabel: 'Status', status: 'Cloud replica', statusClass: '', note: 'Updates with the primary console’s deploy', canCheck: false };
+        return { tone: 'neutral', statusLabel: 'Status', status: 'Cloud replica', statusClass: '', note: 'Updates with the primary console’s deploy', canCheck: false };
       case 'demo':
-        return { tone: 'neutral', icon: '○', statusLabel: 'Status', status: 'Walnut Demo', statusClass: '', note: 'Updates with the Walnut you started it from', canCheck: false };
+        return { tone: 'neutral', statusLabel: 'Status', status: 'Walnut Demo', statusClass: '', note: 'Updates with the Walnut you started it from', canCheck: false };
       case 'opted-out':
-        return { tone: 'neutral', icon: '○', statusLabel: 'Status', status: 'Check turned off', statusClass: '', note: 'WALNUT_NO_UPDATE_CHECK is set', canCheck: false };
+        return { tone: 'neutral', statusLabel: 'Status', status: 'Check turned off', statusClass: '', note: 'WALNUT_NO_UPDATE_CHECK is set', canCheck: false };
       default:
-        return { tone: 'neutral', icon: '○', statusLabel: 'Status', status: 'Not checked', statusClass: '', canCheck: false };
+        return { tone: 'neutral', statusLabel: 'Status', status: 'Not checked', statusClass: '', canCheck: false };
     }
   }
   const nightly = s.channel === 'nightly';
   const checked = s.checkedAt ? `Checked ${formatRelative(s.checkedAt)}${nightly ? ' (nightly channel)' : ''}` : undefined;
   if (s.installed && s.installed !== s.current) {
     return {
-      tone: 'update', icon: '↑', statusLabel: 'Update', status: `${s.installed} installed`, statusClass: 'accent',
+      tone: 'update', statusLabel: 'Update', status: `${s.installed} installed`, statusClass: 'accent',
       note: 'Restart Walnut to use it', canCheck: false,
     };
   }
@@ -63,7 +62,7 @@ function baseView(s: UpdateStatus): UpdateCardView {
         ? 'Installs itself the next time open-walnut web starts, or run the command now'
         : 'Restart Walnut after installing';
     return {
-      tone: 'update', icon: '↑', statusLabel: 'Update', status: `${s.latest} available${nightly ? ' (nightly)' : ''}`, statusClass: 'accent',
+      tone: 'update', statusLabel: 'Update', status: `${s.latest} available${nightly ? ' (nightly)' : ''}`, statusClass: 'accent',
       note,
       ...(s.install.updateCommand ? { command: s.install.updateCommand } : {}),
       canCheck: true,
@@ -71,12 +70,12 @@ function baseView(s: UpdateStatus): UpdateCardView {
   }
   if (s.latest) {
     return {
-      tone: 'ok', icon: '✓', statusLabel: 'Status', status: 'Up to date', statusClass: 'ok',
+      tone: 'ok', statusLabel: 'Status', status: 'Up to date', statusClass: 'ok',
       note: s.error ? `${checked ?? 'Checked earlier'}; the last check failed (${s.error})` : checked, canCheck: true,
     };
   }
   if (s.error) {
-    return { tone: 'unreachable', icon: '○', statusLabel: 'Status', status: 'Registry unreachable', statusClass: '', note: s.error, canCheck: true };
+    return { tone: 'unreachable', statusLabel: 'Status', status: 'Registry unreachable', statusClass: '', note: s.error, canCheck: true };
   }
-  return { tone: 'neutral', icon: '○', statusLabel: 'Status', status: 'Not checked yet', statusClass: '', canCheck: true };
+  return { tone: 'neutral', statusLabel: 'Status', status: 'Not checked yet', statusClass: '', canCheck: true };
 }

@@ -3,6 +3,7 @@ import type { DayTime, TaskDayTime } from './api'
 import { Bar, Group, Stat, type KindKey, type Row } from './reports'
 import { TREND_DAYS, averageLanes, dayLanes, scopeDates, scopeHint, shortDayLabel, type DayLanes, type Scope } from './time-scope'
 import { dayLabel, formatDuration } from './time-timeline'
+import { DirectionMark } from './fold-chevron'
 
 /**
  * Overview — the four numbers first, then the week, then where the time went.
@@ -127,7 +128,7 @@ export function OverviewReport({
             {agentTop.length === 0 ? 'nothing here' : `top ${agentTop.length} by runtime`}
           </span>
           <button type="button" className="btn btn-link wt-section-link" data-testid="time-app-open-agents" onClick={onOpenAgents}>
-            All agent runs →
+            All agent runs<DirectionMark dir="right" />
           </button>
         </div>
         {agentTop.length > 0 && (

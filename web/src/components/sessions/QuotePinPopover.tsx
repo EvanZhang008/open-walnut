@@ -23,6 +23,7 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { pinKeyOf, pinLabelFor } from '@/hooks/useSessionPins';
 import type { SessionPinnedMessage } from '@/types/session';
 import { isPressClaimed } from '@/utils/thread-mark-hit';
+import { ICON_QUOTE } from '@/components/common/Icons';
 
 interface QuotePinPopoverProps {
   containerRef: React.RefObject<HTMLElement | null>;
@@ -249,7 +250,7 @@ export function QuotePinPopover({ containerRef, pins, paintedRanges, onUnpin, re
       onPointerDown={(e) => e.stopPropagation()}
     >
       <span className="quote-pin-popover-snippet" title={pin.quote?.exact}>
-        {'❝ '}{pinLabelFor(pin.quote?.exact, 'Quoted passage')}
+        <span className="wn-text-icon" aria-hidden="true">{ICON_QUOTE}</span> {pinLabelFor(pin.quote?.exact, 'Quoted passage')}
       </span>
       <button type="button" className="quote-pin-popover-unpin" onClick={unpin}>
         Unpin

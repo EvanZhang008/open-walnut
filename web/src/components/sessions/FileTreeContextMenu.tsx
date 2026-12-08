@@ -67,7 +67,7 @@ export function FileTreeContextMenu({
   /** No trigger element: the menu hangs from the pointer (anchorPoint). */
   const noTriggerRef = useRef<HTMLElement | null>(null);
   const [copied, setCopied] = useState<'path' | 'rel' | null>(null);
-  /** The "✓ Copied" dwell before the menu closes itself. Held in a ref because an
+  /** The "Copied" dwell before the menu closes itself. Held in a ref because an
    *  UNOWNED timer outlives what armed it: right-click A → Copy path → right-click
    *  B within 600ms and A's timer closed B's menu, and its setCopied landed after
    *  A had unmounted. */
@@ -195,11 +195,11 @@ export function FileTreeContextMenu({
 
   groups.push([
     <button key="copypath" role="menuitem" onClick={() => copy(target.path, 'path')}>
-      {copied === 'path' ? '✓ Copied' : 'Copy path'}
+      {copied === 'path' ? 'Copied' : 'Copy path'}
     </button>,
     showRelPath && (
       <button key="copyrel" role="menuitem" onClick={() => copy(relativeTo(relRoot!, target.path), 'rel')}>
-        {copied === 'rel' ? '✓ Copied' : 'Copy relative path'}
+        {copied === 'rel' ? 'Copied' : 'Copy relative path'}
       </button>
     ),
     isFile && onDownload && (

@@ -78,7 +78,7 @@ test('3. Open session ↗ for the fullscreen panel’s OWN session also returns 
   await enterFilesFullscreen(page, panel)
 
   const toast = await raisePermissionToast(page, FULLSCREEN_SESSION, 'self')
-  await toast.getByRole('button', { name: 'Open session ↗' }).click()
+  await toast.getByRole('button', { name: 'Open session', exact: true }).click()
 
   await expectNoFullscreen(page)
   await expect(panel).toBeVisible()
@@ -89,7 +89,7 @@ test('3. Open session ↗ for the fullscreen panel’s OWN session also returns 
 test('4. a toast Open session with NO fullscreen behaves as before: the column opens, nothing else changes', async ({ page }) => {
   const panel = await openSessionPanel(page)
   const toast = await raisePermissionToast(page, TARGET_SESSION, 'plain')
-  await toast.getByRole('button', { name: 'Open session ↗' }).click()
+  await toast.getByRole('button', { name: 'Open session', exact: true }).click()
 
   const target = columnPanel(page, TARGET_SESSION)
   await expect(target).toBeVisible({ timeout: 10_000 })
@@ -102,7 +102,7 @@ test('5. the sheet yields every time, not only the first: fullscreen → open �
 
   await enterFilesFullscreen(page, panel)
   const toast = await raisePermissionToast(page, TARGET_SESSION, 'repeat')
-  await toast.getByRole('button', { name: 'Open session ↗' }).click()
+  await toast.getByRole('button', { name: 'Open session', exact: true }).click()
   await expectNoFullscreen(page)
   await expect(columnPanel(page, TARGET_SESSION)).toBeVisible({ timeout: 10_000 })
 

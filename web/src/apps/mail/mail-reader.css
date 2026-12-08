@@ -667,9 +667,14 @@
 }
 
 .mail-invite-status[data-confirmed='true']::before {
-  content: '\2713\00a0';
-  color: var(--success);
-  font-weight: 600;
+  content: '';
+  display: inline-block;
+  width: .8em;
+  height: .8em;
+  margin-right: .35em;
+  vertical-align: -.05em;
+  background: var(--success);
+  -webkit-mask: var(--wn-draw-check) center / contain no-repeat; mask: var(--wn-draw-check) center / contain no-repeat;
 }
 
 .mail-invite-note {

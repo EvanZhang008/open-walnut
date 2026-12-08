@@ -4,7 +4,7 @@
  * Graded here rather than in a browser because most of these states cannot be reached by clicking: an
  * attempt in flight, a page that wants a confirmation, a list left through a DIFFERENT mail, an agent's
  * letter still waiting. Each one is a different sentence, and the sentences are the feature — a row that
- * says `Unsubscribed ✓` about a list somebody is still on is worse than no row at all.
+ * says `Unsubscribed` about a list somebody is still on is worse than no row at all.
  *
  * What is pinned, beyond the labels:
  *
@@ -80,12 +80,12 @@ describe('the four states the design names', () => {
     expect(UNSUBSCRIBE_LABELS.pending).toBe('Unsubscribing…');
   });
 
-  it('done: `Unsubscribed ✓`, STILL CLICKABLE, titled with the method and the day', () => {
+  it('done: `Unsubscribed`, STILL CLICKABLE, titled with the method and the day', () => {
     const row = state({
       available: 'one-click',
       done: { method: 'one-click', at: NOW, scope: 'message' },
     });
-    expect(row).toMatchObject({ status: 'done', label: 'Unsubscribed ✓', disabled: false, action: 'run' });
+    expect(row).toMatchObject({ status: 'done', label: 'Unsubscribed', disabled: false, action: 'run' });
     expect(row.title).toBe(`Unsubscribed via one-click · ${day(NOW)}`);
   });
 

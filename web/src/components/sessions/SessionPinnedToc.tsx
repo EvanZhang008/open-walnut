@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { lineStart, pointInTime } from '@/utils/time';
-import { ICON_CROSS } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT, ICON_CROSS, ICON_QUOTE } from '@/components/common/Icons';
 
 /**
  * The transcript outline: one tick per pinned message, parked in the timeline's
@@ -31,7 +31,7 @@ export interface TocEntry {
   role: 'user' | 'assistant' | 'system';
   /** Rendered as the row's secondary text when present. */
   timestamp?: string;
-  /** A pinned PASSAGE rather than the whole message (labelled with a ❝ glyph, and
+  /** A pinned PASSAGE rather than the whole message (its row draws the quote mark, and
    *  its tick reads lighter so the rail still says which kind is where). */
   isQuote?: boolean;
 }
@@ -119,7 +119,7 @@ export const SessionPinnedToc = memo(function SessionPinnedToc({
                 title={entry.label}
               >
                 <span className={`session-toc-dash session-toc-dash--${entry.role}${entry.isQuote ? ' session-toc-dash--quote' : ''}`} />
-                <span className="session-toc-label">{entry.label}</span>
+                <span className="session-toc-label">{entry.isQuote && <><span className="wn-text-icon" aria-hidden="true">{ICON_QUOTE}</span> </>}{entry.label}</span>
                 {timeLabel(entry.timestamp) && (
                   <span className="session-toc-time">{timeLabel(entry.timestamp)}</span>
                 )}
@@ -151,7 +151,7 @@ export const SessionPinnedToc = memo(function SessionPinnedToc({
               className="session-toc-back"
               onClick={(e) => { e.stopPropagation(); onBack(); setOpen(false); }}
             >
-              ← Back to where I was
+              <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to where I was
             </button>
           )}
         </div>

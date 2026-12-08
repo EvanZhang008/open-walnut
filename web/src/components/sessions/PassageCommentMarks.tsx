@@ -397,7 +397,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
               {openItem.sentAt ? `Sent ${pointInTime(openItem.sentAt)}` : 'Goes with your next message'}
             </span>
           </div>
-          <div className="passage-comment-card-quote" title={openItem.text}>❝ {snippetOf(openItem.text, 120)}</div>
+          <div className="passage-comment-card-quote" title={openItem.text}><span className="wn-text-icon" aria-hidden="true">{ICON_QUOTE}</span> {snippetOf(openItem.text, 120)}</div>
           {isEditing ? (
             // Esc anywhere in the editor puts the old words back and stays in the card
             // (the overlay layer's onEscape above).

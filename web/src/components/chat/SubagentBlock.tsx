@@ -13,6 +13,7 @@ import type { StreamingBlock } from '@/hooks/useSessionStream';
 import { ClaudeStreamView } from '../common/ClaudeStreamView';
 import { AgentText } from '../common/AgentText';
 import { DisclosureChevron } from '@/components/controls';
+import { ICON_CHECK, ICON_CROSS } from '@/components/common/Icons';
 
 interface SubagentBlockProps {
   block: ToolCallBlock;
@@ -47,12 +48,12 @@ export const SubagentBlock = memo(function SubagentBlock({ block }: SubagentBloc
 
   const statusIcon = isStreaming ? (
     <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
-  ) : block.status === 'done' ? '\u2713' : '\u2717';
+  ) : block.status === 'done' ? ICON_CHECK : ICON_CROSS;
 
   return (
     <div className={`chat-tool-block subagent-block subagent-block--${block.status}`}>
       <button className="chat-tool-block-header subagent-block-header" aria-expanded={open} onClick={() => setOpen((p) => !p)}>
-        <span className="chat-tool-block-icon">{statusIcon}</span>
+        <span className="chat-tool-block-icon wn-text-icon" role="img" aria-label={isStreaming ? 'running' : block.status === 'done' ? 'done' : 'failed'}>{statusIcon}</span>
         <span className="chat-tool-block-name">Subagent</span>
         <span className="badge subagent-model-badge"><span>{model}</span></span>
         {background && <span className="badge subagent-bg-badge">bg</span>}

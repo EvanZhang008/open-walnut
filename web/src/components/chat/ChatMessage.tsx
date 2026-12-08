@@ -1,4 +1,4 @@
-import { ICON_HEART, ICON_CROSS } from '@/components/common/Icons';
+import { ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_CHECK, ICON_HEART, ICON_CROSS, phaseIcon } from '@/components/common/Icons';
 import { matchIdRef } from '../../../../src/lib/id-ref';
 import { useMemo, useState, useCallback, memo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -120,12 +120,6 @@ function CompactionDetails({ details }: { details: string }) {
   );
 }
 
-// Phase symbols matching StatusBadge (inline, no import needed)
-const PHASE_SYMBOLS: Record<string, string> = {
-  TODO: '\u25CB', WAITING: '\u29D6', IN_PROGRESS: '\u25D0', NEED_ACTION: '\u2713',
-  WAIT: '\u229A', COMPLETE: '\u2713\u2713',
-};
-
 interface TaskContextSectionProps {
   ctx: TaskContext;
   onSessionClick?: (sessionId: string) => void;
@@ -162,7 +156,7 @@ function TaskContextSection({ ctx, onSessionClick }: TaskContextSectionProps) {
         <span className="chat-task-context-badges">
           {ctx.phase && (
             <span className="state-word">
-              {PHASE_SYMBOLS[ctx.phase] ?? '?'} {PHASE_LABELS[ctx.phase as TaskPhase] ?? ctx.phase}
+              {PHASE_LABELS[ctx.phase as TaskPhase] ? phaseIcon(ctx.phase) : '?'} {PHASE_LABELS[ctx.phase as TaskPhase] ?? ctx.phase}
             </span>
           )}
           {showPriority && ctx.priority && ctx.priority !== 'none' && (
@@ -274,8 +268,7 @@ function RouteInfoSection({ info, taskLookup, onSessionClick }: RouteInfoSection
   const navigate = useNavigate();
   const openTask = useOpenTask();
   const [open, setOpen] = useState(false);
-  const arrow = info.direction === 'sent' ? '\u2191' : '\u2193';
-  const label = `${arrow} Routed via ${info.event}`;
+  const arrow = info.direction === 'sent' ? ICON_ARROW_UP : ICON_ARROW_DOWN;
 
   const resolvedTask = info.taskId && taskLookup ? resolveTaskId(info.taskId, taskLookup) : undefined;
 
@@ -283,7 +276,7 @@ function RouteInfoSection({ info, taskLookup, onSessionClick }: RouteInfoSection
     <div className="chat-route-info">
       <button className="chat-route-info-toggle" onClick={() => setOpen(p => !p)}>
         <DisclosureChevron open={open} className="chat-route-info-icon" />
-        <span className="chat-route-info-label">{label}</span>
+        <span className="chat-route-info-label"><span className="wn-text-icon" role="img" aria-label={info.direction === 'sent' ? 'sent' : 'received'}>{arrow}</span> Routed via {info.event}</span>
       </button>
       {open && (
         <div className="chat-route-info-content">
@@ -736,10 +729,10 @@ export function ToolCallSection({ block, taskLookup, onSessionClick, file: fileP
   return (
     <div className={`chat-tool-block chat-tool-block-${block.status}`}>
       <button className="chat-tool-block-header" aria-expanded={open} onClick={() => setOpen((p) => !p)}>
-        <span className="chat-tool-block-icon">
+        <span className="chat-tool-block-icon wn-text-icon" role="img" aria-label={block.status === 'calling' ? 'running' : block.status === 'error' ? 'failed' : 'done'}>
           {block.status === 'calling' ? (
             <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
-          ) : block.status === 'error' ? '\u2717' : '\u2713'}
+          ) : block.status === 'error' ? ICON_CROSS : ICON_CHECK}
         </span>
         <span className="chat-tool-block-name">{block.name}</span>
         {!open && inputSummaryNode && (
@@ -824,7 +817,7 @@ function SystemMessageGroup({ blocks, sourceLabel, taskLookup, cardScope, onSess
 
   const statusIcon = isStreaming
     ? <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
-    : errorCount > 0 ? '\u2717' : '\u2713';
+    : errorCount > 0 ? ICON_CROSS : ICON_CHECK;
 
   const summaryParts: string[] = [];
   if (totalToolCalls > 0) summaryParts.push(`${totalToolCalls} tool call${totalToolCalls !== 1 ? 's' : ''}`);
@@ -840,7 +833,7 @@ function SystemMessageGroup({ blocks, sourceLabel, taskLookup, cardScope, onSess
       )}
       <div className={`chat-tool-group${isStreaming ? ' chat-tool-group-streaming' : errorCount > 0 ? ' chat-tool-group-error' : ''}`}>
         <button className="chat-tool-group-toggle" onClick={handleToggle}>
-          <span className={`chat-tool-group-icon${errorCount > 0 ? ' chat-tool-group-icon-error' : ''}`}>
+          <span className={`wn-text-icon chat-tool-group-icon${errorCount > 0 ? ' chat-tool-group-icon-error' : ''}`} role="img" aria-label={isStreaming ? 'running' : errorCount > 0 ? 'failed' : 'done'}>
             {statusIcon}
           </span>
           <span className="chat-tool-group-summary">{summaryText}</span>

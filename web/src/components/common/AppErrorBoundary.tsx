@@ -124,7 +124,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
               Reload
             </button>
             <button type="button" onClick={this.handleCopy} style={btnStyle}>
-              {this.state.copied ? 'Copied ✓' : 'Copy crash report'}
+              {this.state.copied ? 'Copied' : 'Copy crash report'}
             </button>
             <button type="button" onClick={this.handleToggleReport} style={btnStyle}>
               {this.state.showReport ? 'Hide report' : 'Show report'}

@@ -501,7 +501,7 @@ export function SessionKebabSection({
             {investigating
               ? 'Capturing…'
               : investigateResult?.kind === 'ok'
-                ? `Copied — ${investigateResult.id} ✓`
+                ? `Copied — ${investigateResult.id}`
                 : investigateResult?.kind === 'error'
                   ? 'Capture failed'
                   : 'Capture debug snapshot'}

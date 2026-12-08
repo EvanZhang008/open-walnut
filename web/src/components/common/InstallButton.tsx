@@ -35,7 +35,7 @@ export function InstallButton({ target, label = 'Copy install command', classNam
         onClick={handleClick}
         title={INSTALL_COMMANDS[target]}
       >
-        {state === 'copied' ? '\u2713 Copied' : state === 'error' ? 'Copy failed' : label}
+        {state === 'copied' ? 'Copied' : state === 'error' ? 'Copy failed' : label}
       </button>
     </span>
   );

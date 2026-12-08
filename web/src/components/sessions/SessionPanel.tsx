@@ -85,7 +85,7 @@ import { TerminalDock } from './TerminalDock';
 import { TerminalUnavailableView } from './HostFeatureUnavailable';
 import type { TerminalPathLink } from './terminal-links';
 import type { SessionSplitView } from './sessionSplitView';
-import { ICON_ROBOT, ICON_EXPAND, ICON_COLLAPSE, ICON_CLOSE, ICON_MINIMIZE, ICON_LOCATE, ICON_EYE, ICON_LOCK, ICON_UNLOCK, ICON_PANEL_RIGHT, ICON_PANEL_RIGHT_FILLED, ICON_TERMINAL, ICON_REFRESH, ICON_SKIP_FORWARD } from '../common/Icons';
+import { ICON_INFO, ICON_ROBOT, ICON_EXPAND, ICON_COLLAPSE, ICON_CLOSE, ICON_MINIMIZE, ICON_LOCATE, ICON_EYE, ICON_LOCK, ICON_UNLOCK, ICON_PANEL_RIGHT, ICON_PANEL_RIGHT_FILLED, ICON_TERMINAL, ICON_REFRESH, ICON_SKIP_FORWARD } from '../common/Icons';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { openPopout } from '@/popout/openPopout';
 import { locateTaskOnHome, navigateToTarget } from '@/utils/open-session';
@@ -3936,7 +3936,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
           return (
             <PanelNotice
               className={`session-error-banner${spinning ? ' session-error-banner--reconnecting' : provedReachable ? ' session-error-banner--idle' : ''}`}
-              icon={spinning ? '\u21BB' : provedReachable ? '\u2139\uFE0E' : <WarningTriangleIcon size={14} />}
+              icon={spinning ? ICON_REFRESH : provedReachable ? ICON_INFO : <WarningTriangleIcon size={14} />}
               actions={provedReachable ? null : <SessionRetryButton sessionId={sessionId} host={session?.host} onRetried={handleRetried} onResuming={handleResuming} onFolderGone={rereadRecord} />}
               onClose={closes.error.dismiss}
               closeLabel="Hide this banner until it says something new"

@@ -336,7 +336,7 @@ export function TaskStatusBadge({ task, onSetPhase, onSetWaitUntil, quiet = fals
         data-testid="task-status-badge"
         onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
       >
-        {!quiet && (option?.icon ?? '○')} {taskStatusLabel(task)} <MenuCaret size={9} className="task-status-caret" />
+        {!quiet && (option?.icon ?? ICONS.ICON_PHASE_TODO)} {taskStatusLabel(task)} <MenuCaret size={9} className="task-status-caret" />
       </button>
       {open && createPortal(
         <div

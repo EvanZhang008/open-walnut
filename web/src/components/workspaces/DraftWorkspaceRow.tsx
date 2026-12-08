@@ -38,7 +38,7 @@ import { autoGivesWay, defaultIsolationOn, suggestedText } from './draft-workspa
 import { WORKSPACE_HINT } from './draft-workspace-model';
 import { Chip, ChipGroup, ToggleSwitch } from '@/components/controls';
 import '@/styles/workspaces.css';
-import { ICON_CROSS, ICON_FORK } from '@/components/common/Icons';
+import { ICON_CHECK, ICON_CROSS, ICON_FORK } from '@/components/common/Icons';
 
 export function DraftWorkspaceRow({ draftId, cwd, host, boundTaskId, project }: {
   draftId: string; cwd?: string; host?: string | null;
@@ -209,7 +209,7 @@ export function DraftWorkspaceRow({ draftId, cwd, host, boundTaskId, project }: 
         <div className="draft-workspace-body">
           {!bound && (
             <span className="draft-workspace-on" data-testid="draft-workspace-on" title="The task gets its own working copy; its session starts there once it is ready">
-              Isolated workspace ✓
+              Isolated workspace <span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span>
               <button
                 type="button"
                 className="draft-workspace-off"

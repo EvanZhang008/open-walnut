@@ -19,7 +19,7 @@
  * Closing mid-capture with typed text asks "discard?" — never silently drops.
  */
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { stableHtml } from '@/hooks/useStableHtml';
 import { createPortal } from 'react-dom';
 import { fetchNotesList, searchNotesHybrid } from '@/api/notes-v2';
@@ -33,7 +33,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { EmptyState } from '@/components/common/EmptyState';
 import { KeyHints } from '@/components/common/KeyHints';
-import { ICON_REFRESH } from '@/components/common/Icons';
+import { ICON_PAPERCLIP, ICON_PHASE_IN_PROGRESS, ICON_PHASE_TODO, ICON_REFRESH, ICON_STATE_DOT } from '@/components/common/Icons';
 
 interface CommandPaletteProps {
   /**
@@ -106,11 +106,11 @@ function fuzzyScore(q: string, text: string): number | null {
 }
 
 /** Plain-language badge + glyph for a hybrid match type (§9.2 trust legend). */
-function matchBadge(t: MatchType | undefined): { glyph: string; label: string; cls: string; accent?: boolean } | null {
-  if (t === 'exact') return { glyph: '●', label: 'exact match', cls: 'exact', accent: true };   // ●
-  if (t === 'both') return { glyph: '◐', label: 'exact + related', cls: 'both', accent: true };   // ◐
-  if (t === 'semantic') return { glyph: '○', label: 'related', cls: 'semantic' };   // ○
-  if (t === 'attachment') return { glyph: '▣', label: 'in attachment', cls: 'attachment' };   // ▣ (OCR/PDF text hit)
+function matchBadge(t: MatchType | undefined): { glyph: ReactNode; label: string; cls: string; accent?: boolean } | null {
+  if (t === 'exact') return { glyph: ICON_STATE_DOT, label: 'exact match', cls: 'exact', accent: true };
+  if (t === 'both') return { glyph: ICON_PHASE_IN_PROGRESS, label: 'exact + related', cls: 'both', accent: true };
+  if (t === 'semantic') return { glyph: ICON_PHASE_TODO, label: 'related', cls: 'semantic' };
+  if (t === 'attachment') return { glyph: ICON_PAPERCLIP, label: 'in attachment', cls: 'attachment' };   // an OCR or PDF text hit
   return null;
 }
 
@@ -386,7 +386,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
                     <div className="notes-cmdk-item-head">
                       {badge && (
                         <span className={`badge${badge.accent ? ' badge-accent' : ''} notes-cmdk-badge`} data-match={badge.cls} title={badge.label}>
-                          <span className="notes-cmdk-badge-glyph" aria-hidden>{badge.glyph}</span>
+                          <span className="notes-cmdk-badge-glyph wn-text-icon" aria-hidden>{badge.glyph}</span>
                           <span className="notes-cmdk-badge-label">{badge.label}</span>
                         </span>
                       )}

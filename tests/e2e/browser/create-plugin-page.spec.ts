@@ -71,7 +71,7 @@ test('the Apps page links to the page, which walks the author through to the sto
   // The command is the product: verbatim, and the copy button answers.
   await expect(page.getByTestId('create-plugin-command')).toContainText(CREATE_COMMAND)
   await page.getByTestId('create-plugin-copy').click()
-  await expect(page.getByTestId('create-plugin-copy')).toHaveText('Copied ✓')
+  await expect(page.getByTestId('create-plugin-copy')).toHaveText('Copied')
   if (canReadClipboard) {
     expect(await page.evaluate(() => navigator.clipboard.readText()))
       .toBe(CREATE_COMMAND)

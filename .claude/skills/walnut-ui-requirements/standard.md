@@ -323,9 +323,23 @@ by its words (a chip's mark, a state mark, a zoom key), takes `wn-text-icon` on 
 is 1em tall on the words' middle, so the host's box does not change. An icon in a slot of its own
 takes `wn-glyph` (the icon at its own 14 px); a family icon key (`btn btn-icon`) sizes its own.
 Under 12 px draw the heavier icon made for that size (`ICON_GEAR_BOLD`, `ICON_STOP_FULL`).
-`tests/web/typed-symbol-guard.test.ts` fails on an element whose only words are a symbol. Still
-typed: a symbol before words in one text ("✓ Saved") and the AI sparkle, in the files the guard
-lists.
+A symbol that says a state or names a thing is an icon wherever it comes from: alone in an element,
+held in a table of data or a prop, or before or after words. The mark that was there stays, drawn.
+Beside words the icon sits in a span of its own,
+`<span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> Saved`; when the mark is the
+only thing that says a state (done or failed, sent or received), the span says it instead of hiding:
+`role="img" aria-label="failed"`. A direction beside words is the chevron in `wn-dir-mark` (`is-lead`
+when it comes before the words, a back key): a key that goes somewhere in the app ("Open session",
+"Back"); a link that leaves the app draws `ICON_ARROW_OUT`. Two kinds of word carry no tick: the copy
+key's "Copied" (CopyButton's one word) and a status word a model hands on as text and its row colours
+("Recovered"). Where no element can hold an svg (a `::before` or `::after`) the stylesheet draws the
+mark as a mask of the icon's path, `var(--wn-draw-check)`, `-cross`, `-out` or `-hook` (globals.css;
+the tick and the cross a little heavier than the icon, since such a mark is small), or a plain shape
+with a border (an empty checkbox), never a typed `content` or a CSS escape of one.
+`tests/web/typed-symbol-guard.test.ts` fails on each of these. A symbol that is words stays typed: a
+key's name in a key hint, an arrow between two values ("main → dev"), a number's sign, a text diff's
+minus, and text that is not the page's own (a log line, a value written into an imported note). The
+guard lists each of those it cannot tell by shape, and the AI sparkle, with how many each file holds.
 
 A strip taller than its tabs (the Notes page's 42 px column head) centres every key on its middle
 line, tabs and the keys beside them alike; it never stretches them (the 26 px tab then sits at the

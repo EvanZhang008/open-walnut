@@ -124,7 +124,7 @@ test('phone width, reduced motion and sandboxed HTML remain usable', async ({ pa
   await panel.getByRole('button', { name: 'Archived', exact: true }).click();
   const archived = panel.locator(`[data-letter-id="${id}"]`);
   await archived.getByRole('button', { name: 'Unarchive', exact: true }).click();
-  await panel.getByRole('button', { name: '← Back to inbox', exact: true }).click();
+  await panel.getByRole('button', { name: 'Back to inbox', exact: true }).click();
   await expect(panel.locator(`[data-letter-id="${id}"]`)).toBeVisible();
   const target = await request.post('/api/v1/tasks', { data: { title: `Card navigation ${nonce}`, source: 'local' } });
   expect(target.ok()).toBeTruthy();

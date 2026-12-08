@@ -19,6 +19,7 @@ import {
   runOpAction, useNotifications, type Notification, type NotificationAction,
 } from '@/contexts/notifications';
 import { log } from '@/utils/log';
+import { ICON_CHEVRON_RIGHT } from './Icons';
 import { openPluginDialog } from '@/plugins/dialog-store';
 
 export function NotificationActionButtons({
@@ -115,7 +116,7 @@ export function NotificationActionButtons({
               disabled={busy !== null}
               onClick={(e) => { e.stopPropagation(); void run(a, i); }}
             >
-              {busy === i ? '…' : a.label}{a.kind === 'navigate' && card ? ' ↗' : ''}
+              {busy === i ? '…' : a.label}{a.kind === 'navigate' && card && <span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>}
             </button>
           );
         })}

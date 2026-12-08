@@ -12,6 +12,7 @@ import { draftHash, draftKey } from '@/utils/drafts';
 import { snippetOf } from '@/utils/passage-comments';
 import { timeAgo } from '@/utils/time';
 import { FILE_HEADER_ITEM_ATTR } from '@/utils/file-thread';
+import { ICON_QUOTE } from '@/components/common/Icons';
 
 /** The chip and its error sit over the top of the file: an Ask card docks below them, never over them (utils/file-thread.ts). */
 const HEADER_ITEM = { [FILE_HEADER_ITEM_ATTR]: '' };
@@ -79,7 +80,7 @@ export function DocCommentCard({ docPath, comment: c, current, outdated, queued,
       )}
       {outdated && (
         <div className="doc-comment-state is-outdated" title={c.text}>
-          The words it was on changed: ❝ {snippetOf(c.text, 90)}
+          The words it was on changed: <span className="wn-text-icon" aria-hidden="true">{ICON_QUOTE}</span> {snippetOf(c.text, 90)}
         </div>
       )}
       {first && <Post {...first} />}
@@ -201,7 +202,7 @@ export function DocCommentsHead({ comments, openCount, changed, sourceOnly, erro
             return (
               <div key={c.id} className={`doc-comments-list-row is-${gone ? 'outdated' : c.status}`} data-testid="doc-comments-list-row" data-comment-id={c.id}>
                 <button type="button" className="doc-comments-list-open" onClick={() => onShow(c.id)} disabled={gone || elsewhere}>
-                  <span className="doc-comments-list-where">❝ {snippetOf(c.text, 50)}</span>
+                  <span className="doc-comments-list-where"><span className="wn-text-icon" aria-hidden="true">{ICON_QUOTE}</span> {snippetOf(c.text, 50)}</span>
                   <span className="doc-comments-list-text">{snippetOf(c.thread[0]?.text ?? '', 80)}</span>
                   <span className="doc-comments-list-state">{state}</span>
                 </button>

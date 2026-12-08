@@ -94,6 +94,10 @@
   // character it replaces. Never a typed tick: tests/web/typed-symbol-guard.test.ts.
   var CHECK = '<svg class="wn-tick" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor"'
     + ' stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>';
+  // The arrow of a key that goes down to the newest (the app's ICON_ARROW_DOWN). Never a typed arrow:
+  // tests/web/typed-symbol-guard.test.ts.
+  var ARROW_DOWN = '<svg class="wn-arrow" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3v9.5M4 8.5l4 4 4-4"/></svg>';
   // The fold mark of a folded row (the app's ICON_CHEVRON_RIGHT), as tall as the row's words. Never a typed triangle:
   // tests/web/typed-symbol-guard.test.ts.
   var CHEVRON = '<svg class="wn-chevron" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor"'
@@ -548,7 +552,7 @@
   // `richText` (the message renderer) is added by board-markdown.frame.js, `Remind` by board-items.frame.js.
   window.__wnBoardKit = {
     state: state, flags: flags, live: live, Base: Base, DEFAULT_LABELS: DEFAULT_LABELS,
-    send: send, request: request, trusted: trusted, nextId: nextId, esc: esc, CROSS: CROSS, CHEVRON: CHEVRON, CHECK: CHECK, clock: clock, when: when,
+    send: send, request: request, trusted: trusted, nextId: nextId, esc: esc, CROSS: CROSS, CHEVRON: CHEVRON, CHECK: CHECK, ARROW_DOWN: ARROW_DOWN, clock: clock, when: when,
     parsePairs: parsePairs, whoOf: whoOf, unreadIn: unreadIn, markSeen: markSeen, addMessage: addMessage,
     removeMessage: removeMessage, renderAll: renderAll, setHtml: setHtml, registerMessageRows: registerMessageRows, openAncestors: openAncestors, topSections: topSections,
     threadEls: threadEls, applyFilter: applyFilter, applyProjects: applyProjects, projectStatus: projectStatus,

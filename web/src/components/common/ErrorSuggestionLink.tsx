@@ -9,6 +9,7 @@
 
 import { useNavigate } from 'react-router-dom';
 import { InstallButton } from './InstallButton';
+import { ICON_CHEVRON_RIGHT } from './Icons';
 import type { ErrorSuggestion } from '@/utils/error-suggestions';
 
 export function ErrorSuggestionLink({ suggestion, settingsHash, settingsLabel, installTarget }: ErrorSuggestion) {
@@ -22,7 +23,7 @@ export function ErrorSuggestionLink({ suggestion, settingsHash, settingsLabel, i
           className="error-suggestion-link"
           onClick={() => navigate(`/settings#${settingsHash}`)}
         >
-          {settingsLabel} &rarr;
+          {settingsLabel}<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
         </button>
       )}
       {installTarget && (

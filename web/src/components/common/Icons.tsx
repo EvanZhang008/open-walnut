@@ -283,6 +283,10 @@ export const ICON_HASH = rowIcon(<><path d="M6 2.5L4.8 13.5M11.2 2.5L10 13.5M2.8
 export const ICON_ARROW_LEFT = rowIcon(<path d="M13 8H3.5M7.5 4l-4 4 4 4" />);
 export const ICON_ARROW_RIGHT = rowIcon(<path d="M3 8h9.5M8.5 4l4 4-4 4" />);
 export const ICON_ARROW_DOWN = rowIcon(<path d="M8 3v9.5M4 8.5l4 4 4-4" />);
+/** Both ways at once (show every hidden line). */
+export const ICON_ARROW_UP_DOWN = rowIcon(<path d="M8 2.5v11M5 5.5l3-3 3 3M5 10.5l3 3 3-3" />);
+/** A link that leaves the app. A stylesheet draws the same path: globals.css --wn-draw-out. */
+export const ICON_ARROW_OUT = rowIcon(<path d="M4 12L12 4M5 4h7v7" />);
 /** Leave (back up to where it came from). */
 export const ICON_LEAVE = rowIcon(<><path d="M6 4.5L2.5 8 6 11.5" /><path d="M2.5 8h7a4 4 0 0 1 4 4v1" /></>);
 export const ICON_MINUS = rowIcon(<path d="M3 8h10" strokeWidth="1.8" />);

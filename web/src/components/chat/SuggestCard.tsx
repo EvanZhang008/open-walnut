@@ -21,6 +21,7 @@ import { invokeAction } from '@/api/actions';
 import { readCardRecord, recordCardAction, terminalVerdict, type ActionVerdict } from '@/utils/suggest-card-state';
 import type { SuggestAction, SuggestCardSpec } from '@/utils/suggest-parse';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { ICON_CHECK, ICON_CROSS } from '@/components/common/Icons';
 import '@/styles/suggest-cards.css';
 
 type Phase = 'idle' | 'confirming' | 'running' | 'done' | 'failed' | 'blocked';
@@ -224,7 +225,7 @@ export function SuggestCard({ card, onContentClick }: {
                 className={`sug-receipt sug-receipt-${state.phase}`}
                 title={state.message}
               >
-                {state.phase === 'done' ? '✓' : '✗'} {action.label}
+                <span className="wn-text-icon" role="img" aria-label={state.phase === 'done' ? 'done' : 'failed'}>{state.phase === 'done' ? ICON_CHECK : ICON_CROSS}</span> {action.label}
                 {state.phase !== 'done' && state.message ? `: ${state.message}` : ''}
               </span>
             );
@@ -246,7 +247,7 @@ export function SuggestCard({ card, onContentClick }: {
               {action.tool && <code className="sug-tool">{action.tool}</code>}
               {state.message && (
                 <span className={state.phase === 'done' ? 'sug-note-ok' : 'sug-error'}>
-                  {state.phase === 'done' ? '✓ ' : ''}{state.message}
+                  {state.phase === 'done' && <><span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> </>}{state.message}
                 </span>
               )}
             </span>

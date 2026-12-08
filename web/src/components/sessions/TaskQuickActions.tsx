@@ -36,13 +36,6 @@ const OutsideTaskDetail = lazy(() => import('@/components/tasks/OutsideTaskDetai
 
 /* ── Phase constants ─────────────────────────────────────────────── */
 
-const PHASE_ICON: Record<string, ReactNode> = {
-  TODO: '○',
-  IN_PROGRESS: '◐',
-  NEED_ACTION: '✓',
-  COMPLETE: '✓✓',
-};
-
 /** The task's status as the user reads it (taskStatusLabel: Needs you, Working, Waiting, Not
  *  started, Completed); one with only a result to read names what to do with it, the category of
  *  its Needs you line (2026-11-02; Icons.tsx binaryPhaseIcon). */

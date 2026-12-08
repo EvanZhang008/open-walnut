@@ -13,6 +13,7 @@ import { SessionRetryButton } from './SessionRetryButton';
 import { WarningTriangleIcon } from '@/components/common/PhoneIcons';
 import { useNoticeDismiss } from '@/utils/notice-dismiss';
 import { PanelNotice } from './PanelNotice';
+import { ICON_REFRESH } from '@/components/common/Icons';
 
 interface ContextFullBannerProps {
   sessionId: string;
@@ -60,7 +61,7 @@ export function ContextFullBanner({ sessionId, session, onResuming }: ContextFul
     <PanelNotice
       className={`session-error-banner${busy ? ' session-error-banner--reconnecting' : ''}`}
       data={{ 'data-context-full': '' }}
-      icon={busy ? '\u21BB' : <WarningTriangleIcon size={14} />}
+      icon={busy ? ICON_REFRESH : <WarningTriangleIcon size={14} />}
       onClose={close.dismiss}
       closeLabel="Hide this banner until it says something new"
       closeTestId="context-full-close"

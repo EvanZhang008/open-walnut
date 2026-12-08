@@ -876,6 +876,10 @@ fieldset:disabled .settings-checkbox-row .settings-checkbox-label {
   vertical-align: middle;
   margin-inline-start: 2px;
 }
+/* Before the words (a back key): the gap is on its other side. */
+.wn-dir-mark.is-lead { margin-inline: 0 2px; }
+/* In a key of the button family the family's own gap separates it, as it does an icon. */
+.btn > .wn-dir-mark { margin-inline: 0; }
 
 .wn-disclosure-chevron {
   flex: 0 0 auto;

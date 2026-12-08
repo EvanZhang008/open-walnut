@@ -212,7 +212,7 @@ function WorkspaceFlyout({ open, anchorRef, anchorPoint, taskId, taskTitle, ws, 
           ) : setupWaitsForYou(ws) ? (
             <span className="script-run-actions">
               <button className="script-run-action is-primary" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup">
-                ↻ Run setup again
+                <span className="wn-text-icon" aria-hidden="true">{ICON_REFRESH}</span> Run setup again
               </button>
               <button className="script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void startAnyway(); }} data-testid="workspace-start-anyway"
                 title="Start the waiting session in the workspace as it is now">
@@ -221,7 +221,7 @@ function WorkspaceFlyout({ open, anchorRef, anchorPoint, taskId, taskTitle, ws, 
             </span>
           ) : (
             <button className="script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup">
-              ↻ Run setup again
+              <span className="wn-text-icon" aria-hidden="true">{ICON_REFRESH}</span> Run setup again
             </button>
           ))}
         />

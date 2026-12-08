@@ -6,7 +6,7 @@ import { buildStages, stripMinWidth } from './workflow-stages';
 import { StageColumn, StageStrip } from './WorkflowStageGraph';
 import { fmtTokens } from './background-ledger';
 import { DisclosureChevron } from '@/components/controls';
-import { ICON_CHECK, ICON_CROSS, ICON_STATE_DOT, ICON_PAUSE, ICON_PHASE_TODO, ICON_STOP_FULL } from '@/components/common/Icons';
+import { ICON_CHECK, ICON_CHEVRON_RIGHT, ICON_CROSS, ICON_STATE_DOT, ICON_PAUSE, ICON_PHASE_TODO, ICON_STOP_FULL } from '@/components/common/Icons';
 
 export { fmtTokens };
 
@@ -89,7 +89,7 @@ const AgentRow = memo(function AgentRow({ agent, expanded, onToggle, onOpenTrans
                 ? <LoadingState size="row" title="Running…" />
                 : <EmptyState size="row" title="No result available" />}
           </div>
-          <button className="wf-transcript-toggle" onClick={() => onOpenTranscript(agent)}>View full transcript →</button>
+          <button className="wf-transcript-toggle" onClick={() => onOpenTranscript(agent)}>View full transcript<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
         </div>
       )}
     </div>

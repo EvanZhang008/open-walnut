@@ -4,6 +4,7 @@ import type { Task } from '@open-walnut/core';
 import { projectGroupKey } from '../../utils/project-display';
 import { TaskCard, type CardGroupInfo } from './TaskCard';
 import { EmptyState } from '../common/EmptyState';
+import { ICON_CHECK, ICON_FORK } from '../common/Icons';
 import { useConfirm, usePrompt } from '@/hooks/useConfirm';
 import type { BatchTaskOutcome } from '@/api/tasks';
 import { projectDisplayName } from '@/utils/project-display';
@@ -229,7 +230,7 @@ export function TaskList({
               title="Mark the selected tasks complete"
               onClick={handleCompleteSelected}
             >
-              ✓ Complete
+              <span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> Complete
             </button>
           )}
           <button
@@ -238,7 +239,7 @@ export function TaskList({
             title={selectionInfo.canGroup ? 'Group these tasks together' : 'Select at least 2 tasks'}
             onClick={handleGroupSelected}
           >
-            ⑂ Group
+            <span className="wn-text-icon" aria-hidden="true">{ICON_FORK}</span> Group
           </button>
           {(onBatchDelete || onDelete) && (
             <button

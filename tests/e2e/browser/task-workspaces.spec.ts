@@ -111,7 +111,8 @@ async function enableWorkspace(page: Page): Promise<Locator> {
   await item.click()
   await expect(draftTaskMenu(page)).toHaveCount(0)
   await expect(row).toBeVisible()
-  await expect(row.getByTestId('draft-workspace-on')).toContainText('Isolated workspace ✓')
+  await expect(row.getByTestId('draft-workspace-on')).toContainText('Isolated workspace')
+  await expect(row.getByTestId('draft-workspace-on').locator('.wn-text-icon svg')).toHaveCount(1)
   await expect(row.getByTestId('draft-workspace-loading')).toHaveCount(0, { timeout: 30_000 })
   return row
 }

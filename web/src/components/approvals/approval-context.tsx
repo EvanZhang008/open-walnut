@@ -8,6 +8,7 @@
  */
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { taskPath } from '@/utils/task-path';
+import { ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import type { Approval } from '@/api/approvals';
 
 /**
@@ -25,7 +26,7 @@ export function AskerLink({ a, label }: { a: Approval; label: string }) {
   };
   return (
     <a className="task-link approval-task-link" data-task-id={id} data-testid="approval-task-link" href={taskPath(id)} title="Open the task that asked"
-      onClick={onClick}><span className="approval-task-link-label">{label}</span><span className="approval-task-link-go" aria-hidden="true">&nbsp;↗</span></a>
+      onClick={onClick}><span className="approval-task-link-label">{label}</span><span className="approval-task-link-go" aria-hidden="true">{'\u2060'}<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></span></a>
   );
 }
 

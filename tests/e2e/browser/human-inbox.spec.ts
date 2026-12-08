@@ -446,7 +446,7 @@ test('pin, mark unread and archive each move the envelope', async ({ page, reque
   await shot(page, 'e2e-07-archived-view')
 
   // Back to the live feed: the archived letter is not in it.
-  await panel.getByRole('button', { name: '← Back to inbox' }).click()
+  await panel.getByRole('button', { name: 'Back to inbox', exact: true }).click()
   await expect(envelope(panel, INFO_SUBJECT)).toHaveCount(0, { timeout: 15_000 })
 })
 

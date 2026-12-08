@@ -233,7 +233,8 @@
    says so: an arrow, and the value underlined on hover (badge.css gives the hover tint). Sev and the
    Leader count are `.badge` too (KanbanCard.tsx), so the card's ids read as one row of labels. */
 :is(.board-kanban, .kanban-card-detail, .kanban-drag-overlay) .kanban-card-ticket a.tag-chip::after {
-  content: "\2197"; margin-left: 2px; font-size: var(--font-size-xs); font-weight: 400;
+  content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-left: 2px; vertical-align: -.15em; background: currentColor;
+  -webkit-mask: var(--wn-draw-out) center / contain no-repeat; mask: var(--wn-draw-out) center / contain no-repeat;
 }
 :is(.board-kanban, .kanban-card-detail) .kanban-card-ticket a.tag-chip:hover,
 :is(.board-kanban, .kanban-card-detail) .kanban-card-ticket a.tag-chip:focus-visible { text-decoration: underline; }

@@ -45,7 +45,8 @@ import { SessionNotesBar, SessionNotesPill, useSessionNote } from '@/components/
 import { useEnabledModes } from '@/hooks/useEnabledModes';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
-import { ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS, ICON_UNDO } from '@/components/common/Icons';
+import { ThreadArchiveIcon } from './ThreadIcons';
+import { ICON_ARROW_RIGHT, ICON_CHECK, ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, ICON_TRASH, ICON_CROSS, ICON_UNDO } from '@/components/common/Icons';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
 import { useSessionSend } from '@/hooks/useSessionSend';
@@ -748,7 +749,7 @@ function SideQuestionDrawerBody({
                         className="side-thread-chip-badge"
                         title={t.promotedTaskId === PENDING_PROMOTE ? 'Creating task…' : 'Task created'}
                       >
-                        {'✓task'}
+                        <span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> task
                       </span>
                     )}
                   >
@@ -802,7 +803,7 @@ function SideQuestionDrawerBody({
                     pressed={t.id === state.activeThreadId}
                     onClick={() => setActiveSideThread(sessionId, t.id)}
                     title={`${sideThreadLabel(t)}: open it (read-only until restored)`}
-                    trailing={t.promotedTaskId && <span className="side-thread-chip-badge">{'✓task'}</span>}
+                    trailing={t.promotedTaskId && <span className="side-thread-chip-badge" title="Task created"><span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> task</span>}
                   >
                     {sideThreadLabel(t)}
                   </Chip>
@@ -900,17 +901,17 @@ function SideQuestionDrawerBody({
                 {digesting ? '✦ Summarizing…' : '✦ Inject summary'}
               </button>
               {activeThread.promotedTaskId === PENDING_PROMOTE ? (
-                <span className="side-question-promoted">{'✓'} creating…</span>
+                <span className="side-question-promoted"><span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> creating…</span>
               ) : activeThread.promotedTaskId ? (
                 <span className="side-question-promoted">
-                  {'✓'} {activeThread.promotedGroupId ? 'task created in folder' : 'task created'}
+                  <span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> {activeThread.promotedGroupId ? 'task created in folder' : 'task created'}
                 </span>
               ) : (
                 <button
                   className="btn btn-sm"
                   onClick={() => void promoteSideThreadOptimistic(sessionId, activeThread.id)}
                 >
-                  {'➜ Promote to task'}
+                  <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_RIGHT}</span> Promote to task
                 </button>
               )}
               {/* The default "done with this" action ARCHIVES; permanent delete lives
@@ -924,7 +925,7 @@ function SideQuestionDrawerBody({
                   title="Restore this side chat so you can follow up again"
                   aria-label="Restore this side chat"
                 >
-                  {'↺ Restore'}
+                  <span className="wn-text-icon" aria-hidden="true">{ICON_UNDO}</span> Restore
                 </button>
               ) : (
                 <button
@@ -933,7 +934,7 @@ function SideQuestionDrawerBody({
                   title="Archive this side chat: kept and restorable, out of the row above"
                   aria-label="Archive this side chat"
                 >
-                  {'⌦ Archive'}
+                  <span className="wn-text-icon" aria-hidden="true"><ThreadArchiveIcon /></span> Archive
                 </button>
               )}
             </div>
@@ -1072,14 +1073,14 @@ function SideQuestionDrawerBody({
                       <AgentText className="side-question-card-a" sessionId={q.sessionId} unknownSource={!q.sessionId} text={q.answer ?? ''} />
                       <div className="side-question-card-actions">
                         {q.promotedTaskId === PENDING_PROMOTE ? (
-                          <span className="side-question-promoted">{'✓'} creating…</span>
+                          <span className="side-question-promoted"><span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> creating…</span>
                         ) : q.promotedTaskId ? (
                           <span className="side-question-promoted">
-                            {'✓'} {q.promotedAsSubtask ? 'subtask created' : 'task created'}
+                            <span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> {q.promotedAsSubtask ? 'subtask created' : 'task created'}
                           </span>
                         ) : (
                           <button className="btn btn-sm" onClick={() => void promoteLegacy(q.id)}>
-                            {'➜ Promote to task'}
+                            <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_RIGHT}</span> Promote to task
                           </button>
                         )}
                       </div>

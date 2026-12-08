@@ -64,7 +64,7 @@ async function processStatus(page: Page, sessionId: string): Promise<string> {
  */
 async function expectQueued(surface: Locator, message: string): Promise<void> {
   const bubble = surface.locator('.session-msg-received, .session-msg-delivered', { hasText: message })
-  await expect(bubble.getByText(/^(Queued|Delivered ✓)$/)).toBeVisible()
+  await expect(bubble.getByText(/^(Queued|Delivered)\s*$/)).toBeVisible()
 }
 
 test('broadcasts active Codex status across Home, task pill, and reload', async ({ page }) => {

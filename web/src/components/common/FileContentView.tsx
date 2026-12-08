@@ -64,7 +64,7 @@ import { PdfPreview } from '@/components/common/PdfPreview';
 import { SegmentedControl } from '@/components/controls';
 import {
   ICON_NEW_TAB, ICON_NOTE, ICON_COPY, ICON_DOWNLOAD, ICON_FOLDER, ICON_OPEN_APP, ICON_EXPAND, ICON_COLLAPSE,
-  ICON_SEARCH, ICON_HISTORY, ICON_MORE, ICON_CHECK, ICON_CODE, ICON_FILE, ICON_SKIP_BACK, ICON_SKIP_FORWARD,
+  ICON_SEARCH, ICON_HISTORY, ICON_MORE, ICON_CHECK, ICON_CODE, ICON_FILE, ICON_SKIP_BACK, ICON_SKIP_FORWARD, ICON_CHEVRON_LEFT,
 } from '@/components/common/Icons';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { FileSourceEditor, type FileSourceEditorHandle } from '@/components/common/FileSourceEditor';
@@ -2645,7 +2645,7 @@ export function FileContentView({
       {!loading && showPreview && isHtml && strayed && closedStray !== strayed && (
         <div className="fv-draft-banner fv-strayed-banner" role="status">
           <button type="button" className="btn btn-sm" onClick={returnToFile}>
-            ← Back to {filePath.split('/').pop() || filePath}
+            <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to {filePath.split('/').pop() || filePath}
           </button>
           {strayed.path && onOpenPath && (
             <button

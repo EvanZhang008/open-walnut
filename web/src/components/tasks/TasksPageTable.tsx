@@ -666,12 +666,12 @@ export function TasksPageTable({
 
   let body: ReactNode;
   if (groups && groups.length === 0) {
-    body = <EmptyState title="No tasks here yet" hint={'Use "＋ Task" to create one.'} />;
+    body = <EmptyState title="No tasks here yet" hint={'Use "Task" to create one.'} />;
   } else if (!groups && sorted.length === 0) {
     body = (
       <>
         {ghostRow(undefined, 'top')}
-        <EmptyState title="No tasks here yet" hint={'Use the "＋ New task…" row above, or "＋ Task".'} />
+        <EmptyState title="No tasks here yet" hint={'Use the "New task…" row above, or "Task".'} />
       </>
     );
   } else if (!windowed) {

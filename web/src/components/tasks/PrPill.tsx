@@ -54,7 +54,9 @@ interface PrView {
 const CARD_CHECKS = 8;
 
 /** The phone top bar's mark on its glyph, so a state never reads by colour alone. */
-const PR_MARKS: Partial<Record<PrTone, string>> = { failed: '✕', conflict: '!', changes: '!', pending: '…', passed: '✓' };
+const PR_MARKS: Partial<Record<PrTone, string>> = { conflict: '!', changes: '!', pending: '…' };
+/** The two marks that are icons: the stylesheet draws them (pr-pill.css, `data-i`), never a typed cross or tick. */
+const PR_MARK_ICONS: Partial<Record<PrTone, 'cross' | 'check'>> = { failed: 'cross', passed: 'check' };
 
 /** A card open when its pill unmounted, by task, and when: the pill mounted next for that task
  *  within REOPEN_MS opens it again. */
@@ -556,7 +558,7 @@ export function PrPill({ task: given, className, compact = false }: { task: Task
             <span className="pr-pill-icon" aria-hidden="true">
               {stale ? <StaleGlyph /> : <PrGlyph pr={lead} />}
               {/* Not by colour alone: a mark says which kind of state it is. */}
-              {PR_MARKS[tone] && <span className="pr-pill-mark" data-t={PR_MARKS[tone]} />}
+              {(PR_MARKS[tone] || PR_MARK_ICONS[tone]) && <span className="pr-pill-mark" data-t={PR_MARKS[tone]} data-i={PR_MARK_ICONS[tone]} />}
             </span>
           )
           : <>

@@ -291,7 +291,11 @@ test('R3-19 R3-20 R3-21 R3-10 R3-12 R3-13: overflow cue, even lane widths, contr
   const rest = await style(chip)
   const [r, g, b] = cssColorToRgba(rest.split('|')[0])
   expect(r > g + 30 && b > g + 30, rest).toBe(false)
-  expect(await chip.evaluate((el) => getComputedStyle(el, '::after').content)).toContain('\u2197')
+  // The out arrow is drawn (a mask of the icon's path, globals.css --wn-draw-out), never a typed one, and keeps its width.
+  const out = await chip.evaluate((el) => { const s = getComputedStyle(el, '::after'); return { content: s.content, mask: s.maskImage || s.webkitMaskImage, width: parseFloat(s.width) } })
+  expect(out.content, JSON.stringify(out)).toBe('""')
+  expect(out.mask, JSON.stringify(out)).toContain('M4 12L12 4M5 4h7v7')
+  expect(out.width, JSON.stringify(out)).toBeGreaterThanOrEqual(8)
   await chip.hover()
   await expect.poll(() => style(chip)).not.toBe(rest)
   await card(pane, plainIdle()[0]).screenshot({ path: `${SHOTS}/${engine}-r312-ticket-hover.png` })

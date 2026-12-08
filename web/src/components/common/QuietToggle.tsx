@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useNotifications, setUserQuiet, effectiveQuiet, quietLabel } from '@/contexts/notifications';
 import { log } from '@/utils/log';
 import '@/styles/notification-quiet.css';
+import { ICON_SNOOZE } from './Icons';
 
 const QUICK_MINUTES = 60;
 
@@ -37,7 +38,7 @@ export function QuietToggle() {
   return (
     <span className="nfc-quiet-toggle">
       {live.active && !userHold && (
-        <span className="nfc-quiet-chip" title={quietLabel(live)} data-testid="nfc-quiet-chip">☾ Quiet</span>
+        <span className="nfc-quiet-chip" title={quietLabel(live)} data-testid="nfc-quiet-chip"><span className="wn-text-icon" aria-hidden="true">{ICON_SNOOZE}</span> Quiet</span>
       )}
       <button
         type="button"

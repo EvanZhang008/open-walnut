@@ -378,7 +378,8 @@ html .notes-slash-group.wn-menu-heading {
 .notes-format-block-sample.sample-blockquote { border-left: 2px solid var(--border); padding-left: 6px; color: var(--fg-secondary); }
 .notes-format-block-sample.sample-bulletList::before { content: '•  '; color: var(--fg-muted); }
 .notes-format-block-sample.sample-orderedList::before { content: '1.  '; color: var(--fg-muted); }
-.notes-format-block-sample.sample-taskList::before { content: '☐  '; color: var(--fg-muted); }
+/* A drawn box, not a typed one (tests/web/typed-symbol-guard.test.ts). */
+.notes-format-block-sample.sample-taskList::before { content: ''; display: inline-block; box-sizing: border-box; width: .8em; height: .8em; margin-right: .7em; vertical-align: -.06em; border: 1px solid var(--fg-muted); }
 
 /* ── Tag autocomplete popup ────────────────────────────────────────────── */
 .notes-tag-panel {

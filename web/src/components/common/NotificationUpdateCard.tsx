@@ -10,6 +10,7 @@ import { CopyButton } from './CopyButton';
 import type { UpdateStatus } from '@/api/update';
 import { StableButton } from './HostProblemRows';
 import { updateCardView } from './update-card-view';
+import { ICON_ARROW_UP, ICON_CHECK, ICON_PHASE_TODO } from './Icons';
 
 
 
@@ -36,7 +37,7 @@ export function NotificationUpdateCard({ status, checking, onCheck }: {
   return (
     <div className="notification-card ok" data-testid="nfc-update" data-state={v.tone}>
       <div className="notification-card-row">
-        <span className={`notification-card-icon ${v.tone === 'update' ? 'update' : v.tone === 'ok' ? 'ok' : ''}`}>{v.icon}</span>
+        <span className={`wn-text-icon notification-card-icon ${v.tone === 'update' ? 'update' : v.tone === 'ok' ? 'ok' : ''}`}>{v.tone === 'update' ? ICON_ARROW_UP : v.tone === 'ok' ? ICON_CHECK : ICON_PHASE_TODO}</span>
         <span className="notification-card-label">Open Walnut</span>
         {v.canCheck && (
           <span className="nfc-update-action">

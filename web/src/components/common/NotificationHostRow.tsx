@@ -28,6 +28,7 @@ import { HostStatusDot } from '@/components/sessions/path-selector/HostStatusDot
 import { hostDisplayLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { SingleHostRow } from './HostProblemRows';
+import { ICON_CHECK, ICON_CROSS } from './Icons';
 
 /** A host switched off in Settings. */
 const DISABLED_TEXT = 'Disabled';
@@ -75,7 +76,7 @@ function HostStatusLine({ daemon, disabled }: { daemon: DaemonHealth; disabled: 
             and contradictory. */}
         {connected && daemon.bridgeConnected != null && (
           <span className={`notification-detail-value ${daemon.bridgeConnected ? 'ok' : 'warn'}`}>
-            {daemon.bridgeConnected ? ' · bridge ✓' : ' · bridge ✗'}
+            {' · bridge '}<span className="wn-text-icon" role="img" aria-label={daemon.bridgeConnected ? 'connected' : 'not connected'}>{daemon.bridgeConnected ? ICON_CHECK : ICON_CROSS}</span>
           </span>
         )}
       </span>

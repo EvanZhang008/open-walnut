@@ -48,6 +48,14 @@ const ALLOWED: Record<string, RegExp[]> = {
   'web/src/components/sessions/PromptCards.tsx': [/status === 'allowed' \? ICON_CHECK : ICON_DENIED/, /face === 'allowed' \? ICON_CHECK :/],
   // The model list's refresh key after it ran: refreshed, or failed. Not the picked model.
   'web/src/components/sessions/ModelPicker.tsx': [/refreshState === 'success' \? ICON_CHECK :/],
+  // The update card: Walnut is up to date, beside the arrow of an update and the ring of not checked.
+  'web/src/components/common/NotificationUpdateCard.tsx': [/v\.tone === 'ok' \? ICON_CHECK : ICON_PHASE_TODO/],
+  // A host's bridge: connected, or not. A state of the link, not a pick.
+  'web/src/components/common/NotificationHostRow.tsx': [/daemon\.bridgeConnected \? ICON_CHECK : ICON_CROSS/],
+  // A suggested action after it ran: done, or failed.
+  'web/src/components/chat/SuggestCard.tsx': [/state\.phase === 'done' \? ICON_CHECK : ICON_CROSS/],
+  // A subagent's run: done, or failed.
+  'web/src/components/chat/SubagentBlock.tsx': [/block\.status === 'done' \? ICON_CHECK : ICON_CROSS/],
   // A system check that passed (hosts, the data backup), beside the warning of one that did not.
   'web/src/components/common/NotificationSystemPane.tsx': [/tone === 'ok' \? ICON_CHECK : ICON_PHASE_TODO/, /gitOk \? ICON_CHECK : ICON_WARNING/],
 }

@@ -154,7 +154,7 @@ import { useQuotePinPaint } from '@/hooks/useQuotePinPaint';
 import { flashRange } from '@/utils/pin-highlights';
 import { WorkflowProgress } from './WorkflowProgress';
 import { EmptyState, LoadingState, UnavailableState, stateWords } from '../common/EmptyState';
-import { ICON_CHAT } from '../common/Icons';
+import { ICON_CHAT, ICON_CHECK } from '../common/Icons';
 import { Lightbox } from '../common/Lightbox';
 import type {
   SessionEngine, SessionHistoryMessage, SessionHistoryTool, SessionPinnedQuote, SessionThreadAnchor,
@@ -2199,8 +2199,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         return {
           key: pinKeyOf(pin),
           msgId: pin.msgId,
-          // The ❝ glyph is what tells the two kinds of row apart at a glance.
-          label: pin.quote ? `❝ ${base}` : base,
+          // A pinned passage: the outline draws the quote mark from isQuote, the label is its words.
+          label: base,
           role: pin.role,
           ...(pin.timestamp ? { timestamp: pin.timestamp } : {}),
           ...(pin.quote ? { isQuote: true, quoteExact: pin.quote.exact } : {}),
@@ -6486,7 +6486,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         )}
         {/* With its thread line on, an arrived message says nothing more: the line names where it went. */}
         {m.status === 'delivered' && !(threadLineOn && m.thread) && (
-          <div className="session-msg-delivered-badge">Delivered ✓</div>
+          <div className="session-msg-delivered-badge">Delivered <span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span></div>
         )}
         {failedSend(m)}
       </div>

@@ -100,7 +100,7 @@ export function CreatePluginPage() {
               onClick={copyCommand}
               data-testid="create-plugin-copy"
             >
-              {copied ? 'Copied ✓' : 'Copy'}
+              {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
         </li>

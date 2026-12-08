@@ -4,7 +4,7 @@
  * The console's promise here is that ONE right-click gets somebody off a list, and that it never says
  * so unless it happened. Almost everything graded below is therefore a SENTENCE: which words the row
  * offers, which words the reader shows, and which words come back when the sender's endpoint cannot be
- * reached. A row reading `Unsubscribed ✓` about a list still sending is the one outcome worse than a
+ * reached. A row reading `Unsubscribed` about a list still sending is the one outcome worse than a
  * row that did nothing.
  *
  *   1. THE FOUR STATES, on one screen, from four real messages (`PW_MAIL_UNSUB=1`): a mail with no way
@@ -110,7 +110,7 @@ function row(page: Page, accountId: string, messageId: string): Locator {
  * The `Unsubscribe` row of the open menu.
  *
  * Located as the LAST item rather than by its words, because its words are the thing under test: it
- * reads `Unsubscribe`, `Unsubscribing…`, `Unsubscribed ✓`, `Finish unsubscribing…` or `Waiting on your
+ * reads `Unsubscribe`, `Unsubscribing…`, `Unsubscribed`, `Finish unsubscribing…` or `Waiting on your
  * answer` depending on the state, and a `hasText` locator would match three of those at once.
  */
 function unsubItem(page: Page): Locator {
@@ -392,7 +392,7 @@ test('acceptance 1, 6, 7: the mailto rung sends one mail as a console click, and
 
   // The row that was clicked names the RUNG and the day, because that is the fact about this mail.
   const done = await unsubState(page, WRITER, MAILTO)
-  expect(done.label).toBe('Unsubscribed ✓')
+  expect(done.label).toBe('Unsubscribed')
   expect(done.title).toMatch(/^Unsubscribed via a mail to the list · .+/)
   // STILL CLICKABLE. Asking again is legitimate (a list that kept sending) and it is also safe: the
   // ledger refuses to re-claim a `done` row, so the request answers `409 already` and sends nothing.
@@ -404,7 +404,7 @@ test('acceptance 1, 6, 7: the mailto rung sends one mail as a console click, and
   await openMessage(page, WRITER, SIBLING)
   await expect(statusLine(page)).toHaveAttribute('data-state', 'done', { timeout: 60_000 })
   const sibling = await unsubState(page, WRITER, SIBLING)
-  expect(sibling.label).toBe('Unsubscribed ✓')
+  expect(sibling.label).toBe('Unsubscribed')
   // A day said in words takes no "on" (the one way to write a time, mail-unsubscribe-state.ts unsubscribeDoneTitle):
   // "You unsubscribed from this list today", "... on Sep 21" on an older day.
   expect(sibling.title).toMatch(/^You unsubscribed from this list (today|yesterday|on [A-Z][a-z]{2} \d{1,2}(, \d{4})?)$/)

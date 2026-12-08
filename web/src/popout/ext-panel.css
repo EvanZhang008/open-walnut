@@ -391,7 +391,8 @@
 .ext-control-tab-row { display: flex; flex-direction: column; }
 .ext-control-recent { margin: 0 6px 4px 32px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1px; font-size: var(--font-size-sm); color: var(--fg-muted); }
 .ext-control-recent li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ext-control-recent li::before { content: '↳ '; opacity: .7; }
+/* The hook arrow, drawn (globals.css --wn-draw-hook), never a typed one. */
+.ext-control-recent li::before { content: ''; display: inline-block; width: .85em; height: .85em; margin-right: .35em; vertical-align: -.1em; background: currentColor; opacity: .7; -webkit-mask: var(--wn-draw-hook) center / contain no-repeat; mask: var(--wn-draw-hook) center / contain no-repeat; }
 .ext-control-setting { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: var(--radius-sm); cursor: pointer; }
 .ext-control-setting:hover { background: var(--hover-bg); }
 .ext-control-setting-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

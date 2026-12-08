@@ -31,6 +31,7 @@ import { taskPath } from '@/utils/task-path';
 import { log } from '@/utils/log';
 import { DisclosureButton } from '@/components/controls';
 import { useCutOff } from './NoticeText';
+import { ICON_CHEVRON_RIGHT } from './Icons';
 
 /** Tool ids a person does not read, as the phone's center names them (N2-12). */
 const PHONE_TOOL_TITLES: Record<string, string> = { AskUserQuestion: 'Question', ExitPlanMode: 'Plan review' };
@@ -199,7 +200,7 @@ const PermissionCard = memo(function PermissionCard({ n, onNavigate, onDismiss }
                 title="Open the session this came from"
                 onClick={(e) => { e.stopPropagation(); onNavigate(target); }}
               >
-                Open session ↗
+                Open session<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
               </button>
             )}
           </>
@@ -398,7 +399,7 @@ const FeedItem = memo(function FeedItem({
             data-testid="nfc-producer-action"
             onClick={(e) => { e.stopPropagation(); onNavigate(producerAction.to); }}
           >
-            {producerAction.label} ↗
+            {producerAction.label}<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
           </button>
         </div>
       )}
@@ -416,7 +417,7 @@ const FeedItem = memo(function FeedItem({
                 title="Open the repair session already working on this error"
                 onClick={(e) => { e.stopPropagation(); onNavigate(fixTarget); }}
               >
-                Open fix session ↗
+                Open fix session<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
               </button>
               {/* Quiet secondary: the first session may have finished or gone wrong. */}
               {!agentBlocked && <button

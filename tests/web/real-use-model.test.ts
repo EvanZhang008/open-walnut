@@ -188,9 +188,9 @@ describe('watches', () => {
   it('says each target\'s result', () => {
     expect(targetResultText('op:x', undefined, 'watching')).toBe('no result yet')
     expect(targetResultText('op:x', undefined, 'dropped')).toBe('')
-    expect(targetResultText('op:x', { target: 'op:x', uses: 412, ok: true, notes: [] }, 'passed')).toBe('412 uses ✓')
+    expect(targetResultText('op:x', { target: 'op:x', uses: 412, ok: true, notes: [] }, 'passed')).toBe('412 uses')
     expect(targetResultText('route:GET /a', { target: 'route:GET /a', uses: 1, ok: false, notes: ['failures 100% over 5%'] }, 'failed')).toBe('1 use: failures 100% over 5%')
-    expect(targetResultText('page:ThreadCard', { target: 'page:ThreadCard', uses: 0, ok: true, notes: [] }, 'passed')).toBe('no page error ✓')
+    expect(targetResultText('page:ThreadCard', { target: 'page:ThreadCard', uses: 0, ok: true, notes: [] }, 'passed')).toBe('no page error')
     expect(targetResultText('page:ThreadCard', { target: 'page:ThreadCard', uses: 2, ok: false, notes: ['2 page errors'] }, 'failed')).toBe('2 page errors')
   })
 

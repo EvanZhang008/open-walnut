@@ -49,7 +49,7 @@ import {
   wordAtPoint, claimSearchOwner, onSearchOwnerLost, SYMBOL_RE,
 } from '@/utils/dom-text-search';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CROSS, ICON_ARROW_DOWN } from '@/components/common/Icons';
+import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CROSS, ICON_ARROW_DOWN, ICON_ARROW_LEFT, ICON_ARROW_UP, ICON_ARROW_UP_DOWN, ICON_CHECK } from '@/components/common/Icons';
 import { log } from '@/utils/log';
 import { pointerOwnedElsewhere } from '@/utils/find-scope';
 import { SessionCommitButton } from '@/components/sessions/SessionCommitDialog';
@@ -326,7 +326,7 @@ function TreeRow({
           // narrow, so neither is ever cut (renamedFromPart: the part that differs).
           <span className="session-diff-tree-names">
             <span className="session-diff-tree-name wn-title">{node.name}</span>
-            <span className="session-diff-tree-renamed-from" title={`moved from ${node.change.oldRelPath}`}>{'← '}{renamedFromPart(node.change.oldRelPath, node.change.relPath)}</span>
+            <span className="session-diff-tree-renamed-from" title={`moved from ${node.change.oldRelPath}`}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> {renamedFromPart(node.change.oldRelPath, node.change.relPath)}</span>
           </span>
         ) : (
           <span className="session-diff-tree-name wn-title">{node.name}</span>
@@ -562,12 +562,12 @@ function ExpandRow({ lines, split, funcOld, funcNew, onAll, onUp, onDown, onJump
       <div className="session-diff-expand-rail">
         {big && (
           <>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={onDown} disabled={!onDown} title={`Show ${UNFOLD_CHUNK} lines below`}>↓ {UNFOLD_CHUNK}</button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={onUp} disabled={!onUp} title={`Show ${UNFOLD_CHUNK} lines above`}>↑ {UNFOLD_CHUNK}</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={onDown} disabled={!onDown} title={`Show ${UNFOLD_CHUNK} lines below`}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_DOWN}</span> {UNFOLD_CHUNK}</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={onUp} disabled={!onUp} title={`Show ${UNFOLD_CHUNK} lines above`}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_UP}</span> {UNFOLD_CHUNK}</button>
           </>
         )}
         <button type="button" className="btn btn-sm btn-ghost" onClick={onAll} title={`Show all ${lines} hidden line${lines === 1 ? '' : 's'}`}>
-          ↕ {lines}
+          <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_UP_DOWN}</span> {lines}
         </button>
       </div>
     </div>
@@ -1363,7 +1363,7 @@ export const FileDiffPane = memo(function FileDiffPane({
         <span className="session-diff-filepane-path" dir="rtl" title={change.status === 'renamed' && change.oldRelPath ? `${change.filePath}\nMoved from ${change.oldRelPath}` : change.filePath}><bdi>{change.relPath}</bdi></span>
         {/* The old path is cut from the left too: its file name stays. */}
         {change.status === 'renamed' && change.oldRelPath && (
-          <span className="session-diff-filepane-renamed" dir="rtl" title={`Moved from ${change.oldRelPath}`}><bdi>{'← '}<code>{change.oldRelPath}</code></bdi></span>
+          <span className="session-diff-filepane-renamed" dir="rtl" title={`Moved from ${change.oldRelPath}`}><bdi><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> <code>{change.oldRelPath}</code></bdi></span>
         )}
         {change.untracked && (
           <span className="badge session-diff-ws-tag" title="A new file git does not track yet (not added)">untracked</span>
@@ -1588,19 +1588,31 @@ function CompareStrip({ info, compare }: { info: GitCompareInfo | undefined; com
 // that (with git-sync auto-committing every 30s) "Uncommitted" and "Not yet pushed"
 // can be hundreds of commits apart. It's a SCHEMATIC, not real history: a fixed
 // trunk of nodes
-//   ◉ working tree (now) · ◆ this session · ● last commit · ⋮ unpushed · ○ remote
+//   working tree (now) · this session · last commit · unpushed · remote
 // with THREE coloured rails drawn next to it — each running from "now" down to that
 // mode's anchor, so their relative lengths make the difference obvious. The
 // currently-selected mode's rail + legend row are emphasised; the others stay
 // visible (dimmed) for comparison.
 
+// The trunk's node marks, drawn: a typed shape changes size with the font that holds it
+// (tests/web/typed-symbol-guard.test.ts).
+const trunkMark = (shape: ReactNode) => <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">{shape}</svg>;
+const TRUNK_RING = <circle cx="6" cy="6" r="4.3" fill="none" stroke="currentColor" strokeWidth="1.4" />;
+const TRUNK_MARKS = {
+  now: trunkMark(<>{TRUNK_RING}<circle cx="6" cy="6" r="2.1" fill="currentColor" /></>),
+  session: trunkMark(<path d="M6 .9 11.1 6 6 11.1.9 6Z" fill="currentColor" />),
+  commit: trunkMark(<circle cx="6" cy="6" r="4.6" fill="currentColor" />),
+  ellipsis: trunkMark(<><circle cx="6" cy="2" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="10" r="1.1" fill="currentColor" /></>),
+  remote: trunkMark(TRUNK_RING),
+} as const;
+
 // Trunk nodes, top→bottom. `row` is the 0-based vertical slot (each ROW_H tall).
-const COMPARE_TRUNK: ReadonlyArray<{ node: 'now' | 'session' | 'commit' | 'ellipsis' | 'remote'; label: string; glyph: string; row: number }> = [
-  { node: 'now', label: 'Working tree (now)', glyph: '◉', row: 0 },
-  { node: 'session', label: 'This session’s edits', glyph: '◆', row: 1 },
-  { node: 'commit', label: 'Last commit', glyph: '●', row: 2 },
-  { node: 'ellipsis', label: 'unpushed commits…', glyph: '⋮', row: 3 },
-  { node: 'remote', label: 'Remote (origin)', glyph: '○', row: 4 },
+const COMPARE_TRUNK: ReadonlyArray<{ node: keyof typeof TRUNK_MARKS; label: string; row: number }> = [
+  { node: 'now', label: 'Working tree (now)', row: 0 },
+  { node: 'session', label: 'This session’s edits', row: 1 },
+  { node: 'commit', label: 'Last commit', row: 2 },
+  { node: 'ellipsis', label: 'unpushed commits…', row: 3 },
+  { node: 'remote', label: 'Remote (origin)', row: 4 },
 ];
 
 // The three rails. `anchorRow` = the trunk row each span reaches (from row 0,
@@ -1634,7 +1646,7 @@ function CompareGraph({ base }: { base: SessionDiffBase }) {
           <span className="compare-graph-trunkline" aria-hidden style={{ top: CMP_ROW_H / 2, bottom: CMP_ROW_H / 2 }} />
           {COMPARE_TRUNK.map((n) => (
             <div key={n.node} className="compare-graph-traw" style={{ height: CMP_ROW_H }}>
-              <span className={`compare-graph-node node-${n.node}`} aria-hidden>{n.glyph}</span>
+              <span className={`compare-graph-node node-${n.node}`} aria-hidden>{TRUNK_MARKS[n.node]}</span>
               <span className={`compare-graph-nodelabel node-${n.node}`}>{n.label}</span>
             </div>
           ))}
@@ -2968,7 +2980,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
               className={`session-diff-viewed-count${viewedCount === reviewable ? ' is-done' : ''}`}
               title="Files you marked viewed that have not changed since (tick Viewed in a file's header). Kept in this browser, per comparison."
             >
-              {viewedCount === reviewable ? `✓ ${viewedCount} of ${reviewable} viewed` : `${viewedCount} of ${reviewable} viewed`}
+              {viewedCount === reviewable && <><span className="wn-text-icon" aria-hidden="true">{ICON_CHECK}</span> </>}{`${viewedCount} of ${reviewable} viewed`}
             </span>
           )}
           {!empty && !switching && changedCount > 0 && (

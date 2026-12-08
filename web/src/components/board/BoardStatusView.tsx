@@ -231,7 +231,7 @@ function TeamStopControl({ owner, ownerId, working }: { owner: Task | undefined;
           onClick={() => setConfirming(true)}
           data-testid="board-team-stop"
         >
-          ■ Stop the team{working > 0 ? ` (${working} working)` : ''}
+          <span className="wn-text-icon" aria-hidden="true">{ICONS.ICON_STOP_FULL}</span> Stop the team{working > 0 ? ` (${working} working)` : ''}
         </button>
       )}
       {failed}

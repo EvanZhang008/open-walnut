@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { fetchRepository } from '@/api/repositories';
 import type { RepoSummary } from '@/api/repositories';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
+import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 
 interface RepoDetailProps {
   repo: RepoSummary;
@@ -38,7 +39,7 @@ export function RepoDetail({ repo, onBack, onEdit, onDelete }: RepoDetailProps) 
   return (
     <div className="repo-detail">
       <div className="repo-detail-toolbar">
-        <button className="btn btn-ghost" onClick={onBack}>&larr; Back</button>
+        <button className="btn btn-ghost" onClick={onBack}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back</button>
         <div className="repo-detail-toolbar-right">
           <button className="btn" onClick={onEdit}>Edit</button>
           <button className="btn btn-danger" onClick={onDelete}>Delete</button>

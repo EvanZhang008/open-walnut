@@ -10,7 +10,7 @@
 import type { SessionPassageComment } from '@/types/session';
 import { countLabel, snippetOf } from '@/utils/passage-comments';
 import '@/styles/passage-comments.css';
-import { ICON_CROSS, ICON_ARROW_RIGHT } from '@/components/common/Icons';
+import { ICON_CROSS, ICON_ARROW_RIGHT, ICON_QUOTE } from '@/components/common/Icons';
 
 interface Props {
   pending: SessionPassageComment[];
@@ -50,7 +50,7 @@ export function PendingCommentsTray({ pending, onJump, onEdit, onRemove }: Props
                   {c.doc.path.slice(c.doc.path.lastIndexOf('/') + 1)}{c.doc.reply ? ' · reply' : ''}
                 </span>
               )}
-              <span className="pending-comments-where" title={c.text}>❝ {snippetOf(c.text, 60)}</span>
+              <span className="pending-comments-where" title={c.text}><span className="wn-text-icon" aria-hidden="true">{ICON_QUOTE}</span> {snippetOf(c.text, 60)}</span>
               {c.comment && <><span className="pending-comments-sep wn-text-icon" aria-hidden="true">{ICON_ARROW_RIGHT}</span><span className="pending-comments-text" title={c.comment}>{snippetOf(c.comment, 120)}</span></>}
             </button>
             {onEdit && !c.doc && (

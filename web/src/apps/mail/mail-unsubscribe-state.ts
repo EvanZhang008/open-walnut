@@ -43,7 +43,7 @@ export const UNSUBSCRIBE_ASK_TITLE =
 export const UNSUBSCRIBE_LABELS = {
   ready: 'Unsubscribe',
   pending: 'Unsubscribing…',
-  done: 'Unsubscribed ✓',
+  done: 'Unsubscribed',
   needsHuman: 'Finish unsubscribing…',
   /** The agent asked and the letter is still open. Names WHERE the answer goes, not what to click. */
   asked: 'Waiting on your answer',

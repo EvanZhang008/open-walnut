@@ -13485,6 +13485,20 @@ html .task-kebab-section-label.wn-menu-heading {
    the host's only words. */
 .wn-text-icon > svg { width: 1em; height: 1em; vertical-align: -0.125em; flex: none; }
 
+/* An icon a stylesheet draws where no element can hold an svg (a ::before or ::after mark): the mask
+   of the icon's path, filled with a colour, never a typed symbol or a CSS escape of one
+   (tests/web/typed-symbol-guard.test.ts). The tick and the cross are the paths of ICON_CHECK and ICON_CROSS, a
+   little heavier since such a mark is small; the out arrow is ICON_ARROW_OUT's. They live here, not beside
+   --wn-chevron (choice-controls.css), because every document loads this file. A rule that uses one:
+     content: ''; display: inline-block; flex: none; width: .8em; height: .8em; background: currentColor;
+     -webkit-mask: var(--wn-draw-check) center / contain no-repeat; mask: var(--wn-draw-check) center / contain no-repeat; */
+:root {
+  --wn-draw-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 8.5 6.5 12 13 4.5'/%3E%3C/svg%3E");
+  --wn-draw-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M2.25 2.25l7.5 7.5M9.75 2.25l-7.5 7.5'/%3E%3C/svg%3E");
+  --wn-draw-out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12L12 4M5 4h7v7'/%3E%3C/svg%3E");
+  --wn-draw-hook: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 3v5a2 2 0 0 0 2 2h6M9.5 7.5L12 10l-2.5 2.5'/%3E%3C/svg%3E");
+}
+
 .agent-card-lock {
   color: var(--fg-muted);
 }
@@ -21884,10 +21898,11 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 .compare-graph-node {
   width: 16px;
+  height: 16px;
   flex: none;
-  text-align: center;
-  font-size: var(--font-size-md);
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--fg-muted);
   background: var(--bg-elevated); /* mask the trunk line behind the glyph */
   position: relative;

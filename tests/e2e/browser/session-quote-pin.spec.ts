@@ -260,12 +260,12 @@ test.describe('Quote pins', () => {
     await pill.getByRole('button', { name: 'Pin' }).click()
     await expect(pill).toHaveCount(0)
 
-    // 3. The outline gains a ❝ row (and the collapsed rail a tick).
+    // 3. The outline gains a row with the quote mark (and the collapsed rail a tick).
     const toc = panel.locator('.session-toc')
     await expect(toc.locator('.session-toc-tick')).toHaveCount(1)
     await openOutline(toc)
     const item = toc.locator('.session-toc-item').first()
-    await expect(item).toContainText('❝')
+    await expect(item.locator('.session-toc-label .wn-text-icon svg')).toHaveCount(1)
     await expect(item).toContainText('index in place')
 
     // 4. The passage is painted — through CSS.highlights, with no DOM wrapper.
@@ -385,7 +385,7 @@ test.describe('Quote pins', () => {
     await expect(toc.locator('.session-toc-tick')).toHaveCount(1)
     await openOutline(toc)
     // A whole-message row carries NO quote glyph — the two kinds stay tellable apart.
-    await expect(toc.locator('.session-toc-item').first()).not.toContainText('❝')
+    await expect(toc.locator('.session-toc-item').first().locator('.session-toc-label .wn-text-icon svg')).toHaveCount(0)
     await expect(toc.locator('.session-toc-item').first()).toContainText(USER_ASK)
 
     const pins = await storedPins(page)

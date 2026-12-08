@@ -505,7 +505,8 @@ test('a model switched mid-turn: the row says it takes the next call, then names
   // Still the same turn, still all on Fable so far: the row says Opus takes the next call.
   await expect(r).toHaveAttribute('data-live', 'true')
   await expect(r.getByTestId('speed-model')).toHaveText('Fable 5.1')
-  await expect(r.getByTestId('speed-next-model')).toHaveText(/^\u2192 Opus.* next call$/, { timeout: 10_000 })
+  await expect(r.getByTestId('speed-next-model')).toHaveText(/^\s*Opus.* next call$/, { timeout: 10_000 })
+  await expect(r.getByTestId('speed-next-model').locator('.wn-text-icon svg')).toHaveCount(1)
   await clipShot(page, 'switch-pending')
 
   // The answer ran on Opus: the row names both models, in order, and the pending note is gone.

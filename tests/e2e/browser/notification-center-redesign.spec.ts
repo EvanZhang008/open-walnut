@@ -897,7 +897,7 @@ test('a session-view approval settles the panel card, the badge and the toast', 
   await expect(card.getByRole('button', { name: 'Deny' })).toHaveCount(0)
   // …while the click-through survives resolution: reading the transcript afterwards
   // is exactly as useful as answering was.
-  await expect(card.getByRole('button', { name: 'Open session ↗' })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Open session', exact: true })).toBeVisible()
   // 2. The live toast for that dedupKey is gone.
   await expect(toast).toHaveCount(0)
   // 3. Needs Action decrements — a DELTA, not "the badge is gone": another spec's
@@ -927,7 +927,7 @@ test('Open session from the panel card navigates and leaves the ask pending', as
   await expect(card).toHaveCount(1)
   await expect(card.getByRole('button', { name: 'Submit' })).toBeVisible()
 
-  await card.getByRole('button', { name: 'Open session ↗' }).click()
+  await card.getByRole('button', { name: 'Open session', exact: true }).click()
 
   // navigateToTarget rewrites `/sessions?id=…` onto the HOME session columns, so
   // the proof is a column carrying that session id — not a /sessions URL.

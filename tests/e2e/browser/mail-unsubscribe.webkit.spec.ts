@@ -12,7 +12,7 @@
  *      own name, and the Mac app is the surface most of that will happen from. A mock-green Chromium run
  *      is not an answer about it, so the whole arc is driven here as well: the reader's button, the
  *      fixture provider recording exactly one mail, the ledger naming the click that authorised it, and
- *      the row settling to `Unsubscribed ✓`.
+ *      the row settling to `Unsubscribed`.
  *   3. THE STATUS LINE'S BOX. It is a new line inside the reader's header, and this engine is the one
  *      that floors fractional line heights — the ratchet for that (a row clipped by half a line in the
  *      Mac app and nowhere else) is the reason a wrapping sentence added to a header gets measured
@@ -180,7 +180,7 @@ test('the mailto rung sends exactly one mail here too, filed as the click that a
   await expect(statusLine(page)).toContainText('Unsubscribed via a mail to the list')
   await row(page, MAILTO).click({ button: 'right' })
   await expect(menu(page)).toHaveCount(1)
-  await expect(unsubItem(page).locator('.wn-context-menu-label')).toHaveText('Unsubscribed ✓')
+  await expect(unsubItem(page).locator('.wn-context-menu-label')).toHaveText('Unsubscribed')
   // Still clickable: the ledger refuses to re-claim a `done` row, so asking again is safe.
   await expect(unsubItem(page)).toBeEnabled()
   await page.keyboard.press('Escape')

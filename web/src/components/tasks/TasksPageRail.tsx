@@ -1,4 +1,4 @@
-import { ICON_FOLDER, ICON_INBOX, ICON_LIST, ICON_STAR_FILLED } from '@/components/common/Icons';
+import { ICON_FOLDER, ICON_INBOX, ICON_LIST, ICON_PLUS, ICON_STAR_FILLED } from '@/components/common/Icons';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
@@ -111,7 +111,7 @@ function SortableRailItem({ p, active, onSelect, onToggleFavorite, onProjectChan
 }
 
 /** Left rail of the /tasks workspace: All Tasks → projects (drag to reorder) →
- *  Inbox, a pinned "＋ New Project" affordance, and a drag-resizable width. */
+ *  Inbox, a pinned "New project" key, and a drag-resizable width. */
 export function TasksPageRail({
   projects,
   allOpenCount,
@@ -242,7 +242,7 @@ export function TasksPageRail({
           </>
         ) : (
           <button type="button" className="btn btn-block btn-ghost" onClick={() => setCreating(true)}>
-            ＋ New Project
+            <span className="wn-text-icon" aria-hidden="true">{ICON_PLUS}</span> New project
           </button>
         )}
       </div>

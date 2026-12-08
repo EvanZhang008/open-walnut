@@ -260,14 +260,14 @@ test('a pin taken in the rail is already on the session Inbox tab, with no list 
   await railRow.click()
   const reader = page.locator('.hib-reader')
   await expect(reader).toBeVisible({ timeout: 20_000 })
-  await reader.getByRole('button', { name: 'Open session ↗' }).click()
+  await reader.getByRole('button', { name: 'Open session', exact: true }).click()
   await expect(reader).toHaveCount(0, { timeout: 20_000 })
 
   const panel = page.locator(`.session-panel[data-session-id="${sid}"]`)
   await expect(panel).toBeVisible({ timeout: 30_000 })
   const pane = panel.locator('.session-inbox-pane')
   await expect(pane).toBeVisible({ timeout: 20_000 })
-  await pane.getByRole('button', { name: '← Letters' }).click()
+  await pane.getByRole('button', { name: 'Letters', exact: true }).click()
 
   // THE regression: this row used to say "Pin", with no glyph and in plain date
   // order, because the tab had its own copy of the list.
