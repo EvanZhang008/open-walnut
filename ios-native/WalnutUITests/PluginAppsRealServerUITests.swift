@@ -112,18 +112,22 @@ final class PluginAppsRealServerUITests: XCTestCase {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20), "the Apps page opened no web view")
         let drawingRow = webText(web, "Drawing")
-        XCTAssertTrue(film("launcher", seconds: 60, until: { self.onScreen(app, drawingRow) }), "the launcher never listed Drawing")
+        // The runner's throwaway Walnut serves the console from Vite's dev server, so the page
+        // fetches ~2,700 source modules before it asks for the plugin list: 6 s in WebKit on a
+        // Linux dev host, over 60 s in the simulator on a GitHub macOS runner (run 47983537906
+        // spun on "Loading apps" for the whole minute). A paired Walnut serves the built bundle.
+        XCTAssertTrue(film("launcher", seconds: 240, until: { self.onScreen(app, drawingRow) }), "the launcher never listed Drawing")
         shot("launcher-listed")
         drawingRow.tap()
 
         // No drawing yet on this server: start one, as a person does.
         let newDrawing = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "New drawing")).firstMatch
-        XCTAssertTrue(film("drawing-app", seconds: 60, until: { self.onScreen(app, newDrawing) }), "Drawing never opened")
+        XCTAssertTrue(film("drawing-app", seconds: 180, until: { self.onScreen(app, newDrawing) }), "Drawing never opened")
         newDrawing.tap()
 
         // The editor's status line says where a first stroke goes.
         let hint = webText(web, "Saved to Notes when you draw")
-        XCTAssertTrue(film("drawing-open", seconds: 60, until: { hint.exists }), "Drawing never opened")
+        XCTAssertTrue(film("drawing-open", seconds: 120, until: { hint.exists }), "Drawing never opened")
         XCTAssertTrue(element(app, "pluginApps.back").waitForExistence(timeout: 5), "no Back from the App to the list")
 
         // The rectangle tool, then one drag with a finger across the canvas.
@@ -136,12 +140,12 @@ final class PluginAppsRealServerUITests: XCTestCase {
         from.press(forDuration: 0.15, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
 
         let saved = webText(web, "Saved")
-        XCTAssertTrue(film("saving", seconds: 30, until: { saved.exists && !hint.exists }), "the drawing never saved")
+        XCTAssertTrue(film("saving", seconds: 60, until: { saved.exists && !hint.exists }), "the drawing never saved")
         shot("saved")
 
         // Back to the list, then Done closes the page.
         element(app, "pluginApps.back").tap()
-        XCTAssertTrue(film("back-to-list", seconds: 20, until: { webText(web, "Drawing").exists && !element(app, "pluginApps.back").exists }))
+        XCTAssertTrue(film("back-to-list", seconds: 60, until: { webText(web, "Drawing").exists && !element(app, "pluginApps.back").exists }))
         element(app, "pluginApps.done").tap()
         XCTAssertTrue(film("closed", seconds: 10, until: { self.onScreen(app, row) }))
     }
