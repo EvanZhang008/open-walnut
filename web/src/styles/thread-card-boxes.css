@@ -3,7 +3,8 @@
    inner boxes' radius and padding: --ask-card-radius, --ask-card-pad). His words are the chat's own
    user bubble (globals.css .session-msg-user); the answer is the reply box (thread-reply-card.css).
    Nothing here folds, cuts or scrolls: every word shows and the list scrolls as one. */
-.org-thread.is-boxed { background: var(--bg-secondary); border-color: transparent; border-radius: var(--radius-lg); gap: 8px; padding: 10px 10px 8px; }
+/* --thread-ground: the card's ground, which its sticky actions row paints too (org-threads.css). */
+.org-thread.is-boxed { --thread-ground: var(--bg-secondary); background: var(--thread-ground); border-color: transparent; border-radius: var(--radius-lg); gap: 8px; padding: 10px 10px 8px; }
 .org-thread-boxes-ground { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .org-thread-boxes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .org-thread-box {

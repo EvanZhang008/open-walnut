@@ -1654,8 +1654,18 @@ with one box left the card button goes and that box's own Acknowledge is the las
 card (it draws only its newest box), on a card waiting on his decision, on a closed card, or on a
 card whose own Acknowledge reads the boxes (a result a task below carries). A card taller than its
 list keeps that actions row in sight at the list's bottom edge (`position: sticky`, never a fixed
-overlay) and in its normal place once the card's end is in view. A press the server refuses puts
-every box and the button back, with the line saying why. Guard: `tests/web/card-ack-all-guard.test.ts`.
+overlay) and in its normal place once the card's end is in view, on the card's own ground. One rule
+places that row (`org-threads.css`), for as long as it holds the button or its kept room and through
+the greyed stay: the stay's rule for its "Acknowledged" never sets that row's position, so the key he
+pressed greys where it was (2026-12-08, a review: the row jumped to the card's end). While a list
+holds such a row its bottom scroll padding is the row's room, so a box's own Acknowledge reached with
+Tab is never under it. A press the server refuses puts every box and the button back, with the line
+saying why. Every item the press names, a reply or the node's own entry (its update, its first post),
+is read by it whenever the write does not close the card (`thread-answer-ack.ts` `answersRead`,
+`closesOn`): only an answered card that owes him nothing closes, and the close reads the rest; on a card
+at work or waiting the node entry keeps its own read mark and never comes back with its Acknowledge
+(2026-12-08: before, the mark was dropped on the assumption that the card closed). The same press again
+writes nothing. Guards: `tests/web/card-ack-all-guard.test.ts`, `tests/core/org/ack-names-read.test.ts`.
 
 Where the card offers it is one function for every surface and the guard (`thread-card-ack.ts`
 `ackOffer`: a box's, the card's, a row's of a card drawn without boxes, or none): the node's own card

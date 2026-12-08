@@ -15,6 +15,9 @@
   background: var(--ack-stay-ground);
   border-color: transparent;
 }
+/* A card drawn as boxes paints its ground from --thread-ground (thread-card-boxes.css): greyed, that
+   ground is the stay's, whichever sheet loads first (same specificity: the order once kept it light). */
+.org-thread.is-boxed[data-ack-stay] { --thread-ground: var(--ack-stay-ground); }
 :root[data-theme="dark"] :is(.org-thread[data-ack-stay], [data-ack-stay-box]) { --ack-stay-mix: 15%; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) :is(.org-thread[data-ack-stay], [data-ack-stay-box]) { --ack-stay-mix: 15%; }
@@ -59,8 +62,11 @@
 /* "Acknowledged", where his buttons were: the small key's size and shape (buttons.css .btn-sm), on
    the page's own colour, its words in the text colour. It is drawn in the row of the controls it
    stands in for, which keeps its room hidden, and placed there by the layout: at the start of a
-   card's row, at the end of a box's foot over its hidden Acknowledge. It moves with the row. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
+   card's row, at the end of a box's foot over its hidden Acknowledge. It moves with the row. A card's
+   row holding "Acknowledge n replies" (or its kept room) is placed by org-threads.css alone: it sticks
+   at the list's edge and is the label's containing block already, so the stay never sets its position. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer):not(:has(.org-thread-ack-all)):has(> .thread-ack-stay-label),
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
   position: relative;
 }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label {

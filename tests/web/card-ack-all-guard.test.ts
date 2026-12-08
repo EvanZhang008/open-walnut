@@ -28,6 +28,34 @@ const code = (f: string) => blankComments(read(f))
 /** An `ack_answers` patch written inline: an object key (quoted or not) or a shorthand property. A read (`patch.ack_answers`) or the type's optional key (`ack_answers?:`) is none. */
 const INLINE_ACK_ANSWERS = /\b['"]?ack_answers['"]?\s*:|[{,]\s*ack_answers\s*[,}]/
 
+/** The one rule that places the row holding the card button (org-threads.css). */
+const STICKY_ROW = '.org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all)'
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** A selector list split at its top-level commas (none inside :is(), :not(), :has()). */
+function splitSelectors(list: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of list) {
+    if (ch === '(') depth++
+    if (ch === ')') depth--
+    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = '' } else cur += ch
+  }
+  return [...out, cur.trim()].filter(Boolean)
+}
+/** The compound a selector styles: its part after the last top-level combinator. */
+function subjectOf(sel: string): string {
+  let depth = 0
+  let at = 0
+  for (let i = 0; i < sel.length; i++) {
+    const ch = sel[i]!
+    if (ch === '(') depth++
+    else if (ch === ')') depth--
+    else if (depth === 0 && /[\s>+~]/.test(ch)) at = i + 1
+  }
+  return sel.slice(at)
+}
+
 /** Every file that mounts the boxes, and what it does about the card's button. */
 const MOUNTS: Record<string, { draws: boolean; why: string }> = {
   [`${ORG}/OrgThreads.tsx`]: { draws: true, why: 'the node\'s own card, in every list and above a chat (compact: refused by the model)' },
@@ -79,7 +107,26 @@ describe('the card button of a card drawn as boxes', () => {
 
   it('the card button is a plain primary key of the actions row, never a fixed overlay', () => {
     const css = read('web/src/styles/org-threads.css')
-    expect(css).toMatch(/\.org-thread-ack-all:not\(\[aria-hidden\]\)\)\s*\{[^}]*position: sticky/)
+    expect(css).toMatch(new RegExp(`${esc(STICKY_ROW)}\\s*\\{[^}]*position: sticky`))
     expect(css).not.toMatch(/\.org-thread-ack-all[^{]*\{[^}]*position: fixed/)
+  })
+
+  // 2026-12-08 review, B1: the greyed stay's `position: relative` for its label's row won over the
+  // sticky rule (same specificity, later in the bundle) and the row jumped to the card's end.
+  it('one rule places the row that holds the card button, through the stay too: every other rule that positions a card row leaves it alone', () => {
+    const loose: string[] = []
+    for (const f of fs.readdirSync(path.join(ROOT, 'web/src/styles')).filter((n) => n.endsWith('.css')).map((n) => `web/src/styles/${n}`)) {
+      const css = read(f).replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/(^|;|\s)position\s*:/.test(m[2]!)) continue
+        for (const sel of splitSelectors(m[1]!.trim())) {
+          if (!/\.(org-thread-actions|ask-card-answer)\b/.test(subjectOf(sel))) continue
+          if (sel === STICKY_ROW || sel.includes(':not(:has(.org-thread-ack-all))')) continue
+          loose.push(`${f}: ${sel}`)
+        }
+      }
+    }
+    expect(loose, 'these position a card\'s actions row and can take the card button\'s row: add :not(:has(.org-thread-ack-all))').toEqual([])
+    expect(read('web/src/styles/thread-ack-stay.css'), 'the stay\'s label row').toContain(':is(.org-thread-actions, .ask-card-answer):not(:has(.org-thread-ack-all)):has(> .thread-ack-stay-label)')
   })
 })
