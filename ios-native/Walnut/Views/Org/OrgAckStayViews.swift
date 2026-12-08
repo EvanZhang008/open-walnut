@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What a group head shows while it holds greyed cards (`OrgAckStay`): "· N acknowledged" after its
-/// count, and one small pie of the time left, moving in 12 steps of 15 s (no pie with Reduce Motion).
+/// count, and one small pie of the time left, moving in 12 steps of 25 s (no pie with Reduce Motion).
 struct OrgAckStayCount: View {
     let count: Int
     let end: Date?

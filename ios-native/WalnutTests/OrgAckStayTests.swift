@@ -2,7 +2,7 @@ import XCTest
 @testable import Walnut
 
 /// A card he acknowledges stays greyed until the list's one timer (threads_ack_stays, 2026-12-06;
-/// the web's `web/src/components/org/ack-stay.ts`): drawn as it stood at his press, 180 s from the
+/// the web's `web/src/components/org/ack-stay.ts`): drawn as it stood at his press, 300 s from the
 /// latest press that counted, news drawing it as the list holds it, a refused write taking its time
 /// back, a whole press the server kept the card on greying as the boxes it read; a box he acknowledges alone greys in its card.
 final class OrgAckStayTests: XCTestCase {
