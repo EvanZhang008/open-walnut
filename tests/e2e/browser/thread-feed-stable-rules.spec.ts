@@ -57,14 +57,19 @@ async function taskNode(request: APIRequestContext, title: string): Promise<Node
 const pending = async (request: APIRequestContext, node: Node) => { const id = await nodeThread(request, node); await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { state: 'pending' }, node.sid); return id }
 const ackHim = (request: APIRequestContext, node: Node, id: string) => call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { close: 'acked' })
 
-async function prepare(page: Page): Promise<void> {
+async function prepare(page: Page, off: string[] = []): Promise<void> {
   await isolateUiPrefs(page)
-  await pinPageFlags(page, FLAGS)
+  await pinPageFlags(page, FLAGS, off)
   await keepSocket(page)
 }
-/** A task's Threads pane beside its chat, its in-progress list opened when it has one. */
+/**
+ * A task's Threads pane beside its chat, its in-progress list opened when it has one. The plain list:
+ * with threads_fold_by_state on the pane groups by state as the Org page does (thread-list-place.ts),
+ * so the plain list's rules are read with that switch off, where it is still drawn; the groups' rules
+ * are read on the Threads only view below.
+ */
 async function openPane(page: Page, node: Node, opts: { inProgress?: boolean } = {}): Promise<string> {
-  await prepare(page)
+  await prepare(page, ['threads_fold_by_state'])
   await seedColumns(page, [node.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${node.sid}"]`)
@@ -219,6 +224,9 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   // Something below the in-progress list (the week's closed), so a card landing there pushes it.
   const done = await nodeThread(request, node, 'answered')
   await ackHim(request, node, done)
+  // The plain list draws its in-progress cards whole (no card folds by its state there): a window tall
+  // enough that both places stay in view.
+  if (!DARK) await page.setViewportSize({ width: 1440, height: 1400 })
   const box = await openPane(page, node, { inProgress: true })
   await page.mouse.move(5, 5)
   // Two sections: a new answered card (his open cards) and a new one in progress.

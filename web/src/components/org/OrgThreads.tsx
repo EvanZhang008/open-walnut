@@ -111,6 +111,7 @@ import { waitingOn } from '@/components/approvals/thread-approvals';
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState } from './OrgThreadsByState';
 import { OrgThreadsFlat } from './OrgThreadsFlat';
+import { useGroupsByState, type ThreadListPlace } from './thread-list-place';
 import { useThreadListFolds } from './useThreadListFolds';
 import { groupHasNews, serverShows, type FoldMemory, type FoldName } from './thread-group-folds';
 import { useThreadsHold } from './useThreadsHold';
@@ -161,8 +162,8 @@ interface Props {
   onFollowUp: OnFollowUp;
   /** The clock its cards read; left out, the list keeps its own minute clock (minute-clock.ts). */
   now?: number;
-  /** The Brief is off (experiment brief_off): every thread in its state's group (OrgThreadsByState). */
-  byState?: boolean;
+  /** Where the list is drawn: whether its threads go in their state's groups (OrgThreadsByState) is that place's rule (thread-list-place.ts). */
+  place: ThreadListPlace;
   /** Threads only: his messages not filed yet, drawn first in Pending triage (ThreadsOnlyView). */
   pending?: ReactNode;
   /** Threads only: the folds he opened on this task, kept for it alone (ThreadsOnlyView); left out, each view's own rule below. */
@@ -532,8 +533,10 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   );
 }
 
-export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, byState = false, pending, foldMemory }: Props) {
+export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {
   countRender('OrgThreads');
+  // In their state's groups or one plain list: the place's rule, never its caller's (thread-list-place.ts).
+  const byState = useGroupsByState(place, owner);
   const { state, provide, greyed } = useAckStay(given, owner?.id ?? name);
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
@@ -663,7 +666,8 @@ export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: 
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
-      {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={origin.setPick} />}
+      {/* His pick draws the cards it shows at once: they are his, never news held behind the feed's dot (an empty list read as nothing). */}
+      {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land((all ?? []).map((t) => t.id)); origin.setPick(p); }} />}
       {lifted.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
       {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (

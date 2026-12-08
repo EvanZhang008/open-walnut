@@ -404,7 +404,7 @@ test('Threads only: Pending triage stands after Needs you and before In progress
 
 /*
  * With every group folding (experiment threads_fold_by_state; web/src/components/org/thread-group-folds.ts):
- * Pending triage is the last group, folded. A message he sends opens it for this visit, his card in
+ * the list is grouped by state as on the Org page (thread-list-place.ts), and Pending triage is the last group, folded. A message he sends opens it for this visit, his card in
  * view at once (his rule of 2026-12-01: what he types shows up immediately), and his kept choice of
  * the fold is not written: the next visit starts folded.
  */
@@ -430,8 +430,9 @@ test('Threads only with every group folding: Pending triage last, a send opens i
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
   const view = panel.getByTestId('threads-only-view')
   await expect(view.locator(`.org-thread[data-thread-id="${needs}"]`)).toBeVisible({ timeout: 15_000 })
-  const hidden = view.getByTestId('org-threads-hidden')
-  await expect(hidden).toBeVisible()
+  // Grouped by state as on the Org page (thread-list-place.ts): the working thread in Working, folded.
+  const workingGroup = view.locator('[data-testid="org-thread-group"][data-group="working"]')
+  await expect(workingGroup).toHaveAttribute('data-open', 'false')
   const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
   await expect(triage).toHaveCount(0)
   const composer = mainComposer(panel)
@@ -444,13 +445,13 @@ test('Threads only with every group folding: Pending triage last, a send opens i
   const head = triage.getByTestId('org-thread-group-head')
   await expect(head).toHaveAttribute('aria-expanded', 'true')
   await expect(triage.getByTestId('org-thread-group-count')).toHaveText('1')
-  // Last: below his open cards and below In progress.
+  // Last: below his open cards and below Working.
   const tops = await view.evaluate((root, id) => {
     const top = (el: Element | null) => (el ? el.getBoundingClientRect().top : null)
-    return { needs: top(root.querySelector(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)), hidden: top(root.querySelector('[data-testid="org-threads-hidden"]')), triage: top(root.querySelector('[data-testid="org-thread-group"][data-group="triage"]')) }
+    return { needs: top(root.querySelector(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)), working: top(root.querySelector('[data-testid="org-thread-group"][data-group="working"]')), triage: top(root.querySelector('[data-testid="org-thread-group"][data-group="triage"]')) }
   }, needs)
-  expect(tops.needs!).toBeLessThan(tops.hidden!)
-  expect(tops.hidden!).toBeLessThan(tops.triage!)
+  expect(tops.needs!).toBeLessThan(tops.working!)
+  expect(tops.working!).toBeLessThan(tops.triage!)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-9-folds-on-pending.png` })
   // Filed: the thread it opened stands in the open fold.
   await expect.poll(async () => (await threadsOf(taskId)).find((t) => t.messages.some((m) => m.text.includes('Pinch out the basil tips')))?.id ?? '', { timeout: 15_000 }).not.toBe('')

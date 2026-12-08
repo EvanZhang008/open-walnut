@@ -138,17 +138,26 @@ for (const where of [
     await expect(triage.getByTestId('org-thread-live')).toContainText(FIRST)
     await page.waitForTimeout(400)
 
+    // Where the pointer rests: Pending triage's head.
+    const rest = (await head.boundingBox())!
     // The turn ends: the card leaves Pending triage for Working and folds to its line by itself.
     gates.open(gate)
     await expect(list.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
     await expect(list.getByTestId('org-thread-folded-writing')).toHaveCount(0, { timeout: 30_000 })
-    // Its line is in the list of those at work with nothing for him (folded away); the answered card stands.
-    await expect(list.getByTestId('org-threads-hidden')).toBeVisible({ timeout: 30_000 })
+    // It is in the group of those at work (the list is grouped by state as on the Org page with every
+    // group folding: thread-list-place.ts), that group folded; the answered card stands.
+    await expect(list.locator('[data-testid="org-thread-group"][data-group="working"]')).toHaveAttribute('data-open', 'false', { timeout: 30_000 })
     await expect(list.locator('[data-testid="org-thread"]')).toHaveCount(1, { timeout: 30_000 })
     await page.waitForTimeout(1500)
 
+    // Grouped by state (thread-list-place.ts), the head of Working can come to stand under the resting
+    // pointer where Pending triage's was: a row he points at is held while he reads (useThreadsHold.ts),
+    // so the room may stand until the pointer leaves; the incident was room kept for good over the bare
+    // list, no row under the pointer, which is judged as it stands.
+    const onRow = await page.evaluate(([x, y]) => !!(document.elementFromPoint(x!, y!) as HTMLElement | null)?.closest('[data-testid="org-thread"], [data-testid="org-thread-group-head"]'), [rest.x + rest.width / 2, rest.y + rest.height / 2])
+    if (onRow) { await page.mouse.move(5, 5); await page.waitForTimeout(1500) }
     const after = (await measure(page, scope))!
-    console.log(`[room] ${where.surface} ${where.width}: while written ${JSON.stringify(before)} after ${JSON.stringify(after)}`)
+    console.log(`[room] ${where.surface} ${where.width}: while written ${JSON.stringify(before)} after ${JSON.stringify(after)}${onRow ? ' (a row was under the pointer: measured once it left)' : ''}`)
     expect(after.inline, 'the keeper left no room at the top').toBe('')
     expect(after.pad, 'the box has its own padding only').toBe(before.pad)
     // The list starts where it started while the reply was written: nothing blank above its first row.

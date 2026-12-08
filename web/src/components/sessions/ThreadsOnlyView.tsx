@@ -26,7 +26,6 @@ import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
-import { useExperimental } from '@/hooks/useExperimental';
 import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { OrgThreads } from '@/components/org/OrgThreads';
@@ -80,10 +79,6 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
   const { send } = useSessionSend(sessionId);
-  // The same view as his Threads under On: a leader's is its Org rail tab, grouped by state once the
-  // Brief is off (OrgTaskRail byState), any other task's the pane beside its chat (SessionThreadsPane).
-  const briefOff = useExperimental('brief_off');
-  const byState = !!task.org_role && briefOff;
   const now = useMinuteNow(true);
   // The folds he chose here, kept for this task alone (OrgThreads foldMemory, thread-group-folds.ts).
   const foldMemory = useFoldMemory('threads-only', 'folds', task.id);
@@ -205,7 +200,7 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
     <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
       <CardStreamContext.Provider value={stream}>
         {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
-        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
+        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
       </CardStreamContext.Provider>
     </div>
   );

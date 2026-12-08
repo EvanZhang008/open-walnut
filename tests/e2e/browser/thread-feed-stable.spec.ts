@@ -272,7 +272,8 @@ async function open(page: Page, surface: 'only' | 'pane' | 'org', request: APIRe
   }
   const paneBox = `.main-page-session-column .session-panel[data-session-id="${ids.sid}"] .session-threads-body`
   // Its in-progress cards open below his open ones (the review's list): the next list's rows in view at the boundary.
-  const inProgress = page.locator(`${paneBox} [data-testid="org-threads-hidden"]`)
+  // With every group folding the pane groups by state as the Org page does (thread-list-place.ts): its Waiting group.
+  const inProgress = page.locator(`${paneBox} [data-testid="org-threads-hidden"], ${paneBox} section[data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]`).first()
   await expect(inProgress).toBeVisible({ timeout: 20_000 })
   if ((await inProgress.getAttribute('aria-expanded')) !== 'true') await inProgress.click()
   return { box: paneBox, node: { task: ids.task, sid: ids.sid } }

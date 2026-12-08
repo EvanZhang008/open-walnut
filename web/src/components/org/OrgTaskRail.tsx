@@ -396,7 +396,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   view: OrgTopView;
   onView: (view: OrgTopView) => void;
   keepsBrief: boolean;
-  /** The Brief is off (experiment brief_off): no Brief tab, and Threads read grouped by state. */
+  /** The Brief is off (experiment brief_off): no Brief tab (its Threads' groups: thread-list-place.ts). */
   briefOff?: boolean;
   /** The node shows its Threads tab: one it keeps them for, unless the user turned them off or to Threads only (threads_modes: they leave the side bar). */
   threadsTab?: boolean;
@@ -494,7 +494,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
         </div>
       ) : view === 'threads' ? (
         <div className="org-rail-body">
-          <OrgThreads name={title} owner={contact} state={threads} tasks={tasks} onFollowUp={onThreadFollowUp} byState={briefOff} />
+          <OrgThreads name={title} owner={contact} state={threads} tasks={tasks} onFollowUp={onThreadFollowUp} place="org-rail" />
         </div>
       ) : (
         <div className="org-task-view" data-testid="org-task-view" data-mode={shownMode}>

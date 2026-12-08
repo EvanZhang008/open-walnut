@@ -1,6 +1,6 @@
 /**
- * A node's Threads in their groups (experiment brief_off, core/org/thread-groups.ts): the view that
- * replaces the Brief. Needs you and Done come first and are always open (FOR_HIM_GROUPS); Working,
+ * A node's Threads in their groups (core/org/thread-groups.ts), wherever the list is drawn: which
+ * places group, and under which switches, is one rule (thread-list-place.ts). Needs you and Done come first and are always open (FOR_HIM_GROUPS); Working,
  * Waiting / Snoozed, Acknowledged, Closed and Archived follow, each folded to one line with its
  * count until he opens it (FOLDED_GROUPS). No row of chips by state (2026-11-21, the user: "the default is
  * the view you need: Needs you first, then Done, and the rest auto collapsed"; a filter row whose
