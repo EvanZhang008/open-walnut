@@ -931,6 +931,15 @@ const SLOW_HISTORY_READ_MS = 2_000
  */
 const BACKFILL_AFTER_SLOW_READ_MS = 3_000
 
+/**
+ * The rows of a remote session's disk copy as a page shows them: their image paths rewritten to the
+ * local mirror, as the full read's rows are (rewriteHistoryRemoteImages is copy on write and memoized
+ * by row, so the kept copy stays as written). A disk copy holds the rows as the host sent them.
+ */
+async function diskRowsShown(rows: SessionHistoryMessage[], record: { host?: string | null; cwd?: string } | null | undefined, sessionId: string): Promise<SessionHistoryMessage[]> {
+  return record?.host ? rewriteHistoryRemoteImages(rows, record.host, sessionId, record.cwd) : rows
+}
+
 /** A SessionControlError as the web shape: `{ error }`, plus its `code` when it has one. */
 function sendControlError(res: Response, err: SessionControlError): void {
   const code = typeof err.extra?.code === 'string' ? err.extra.code : undefined
@@ -1609,7 +1618,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         const { readHistoryCache } = await import('../../core/history-disk-cache.js')
         const diskCached = await readHistoryCache(sessionId)
         if (diskCached && diskCached.messages.length > 0) {
-          const cachedSlice = screen(sliceHistory(diskCached.messages))
+          const cachedSlice = screen(sliceHistory(await diskRowsShown(diskCached.messages, record, sessionId)))
           res.json({
             messages: cachedSlice, total: diskCached.messages.length,
             snapshot: diskCached.cachedAt, firstPaintSource: 'snapshot',
@@ -1916,7 +1925,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             sessionId, host: record?.host, messages: diskCached.messages.length, cachedAt: diskCached.cachedAt,
           })
           res.json({
-            messages: diskCached.messages, total: diskCached.messages.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
+            messages: await diskRowsShown(diskCached.messages, record, sessionId), total: diskCached.messages.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
             ...(diskCached.finishedAgentIds?.length ? { finishedAgentIds: diskCached.finishedAgentIds } : {}),
           })
           return
@@ -1984,7 +1993,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           sessionId, host: record.host, messages: diskCached.messages.length, cachedAt: diskCached.cachedAt,
         })
         res.json({
-          messages: diskCached.messages,
+          messages: await diskRowsShown(diskCached.messages, record, sessionId),
           total: diskCached.messages.length,
           cursor: diskCached.messages.length,
           delta: false,
@@ -2071,7 +2080,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       const diskCached = await readHistoryCache(sessionId)
       if (diskCached && diskCached.messages.length > 0) {
         res.json({
-          messages: diskCached.messages,
+          messages: await diskRowsShown(diskCached.messages, record, sessionId),
           total: diskCached.messages.length,
           cursor: diskCached.messages.length,
           delta: false,
