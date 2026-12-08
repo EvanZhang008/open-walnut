@@ -67,10 +67,21 @@ enum OrgThreadEntries {
         (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count < bareHoldMax
     }
 
-    /// The answer has words for him to read: a reply's part, never a row that says it was handed on,
-    /// and holding words only when they say more than that someone is on it (server answerForHim).
+    /// Words he can read (threads_holding_ack in force, `OrgHoldingAck`): a result, or holding words
+    /// that say more than that someone is on it, a hand-off's row with words of its own too. Off: a
+    /// result only (server readableWords). Pure but for the switch.
+    static func readableWords(_ a: OrgThreadMessage.Answer?) -> Bool {
+        guard let a else { return false }
+        return a.interim != true || (OrgHoldingAck.inForce && !bareHold(a.text))
+    }
+
+    /// The answer has words for him to read: a reply's part; holding words only when they say more
+    /// than that someone is on it; a row that says it was handed on only with threads_holding_ack in
+    /// force (server answerForHim). Pure but for the switch.
     static func answerForHim(_ a: OrgThreadMessage.Answer?) -> Bool {
-        guard let a, a.part == true, a.handedTo == nil else { return false }
+        guard let a, a.part == true else { return false }
+        if OrgHoldingAck.inForce { return readableWords(a) }
+        guard a.handedTo == nil else { return false }
         return a.interim != true || !bareHold(a.text)
     }
 
@@ -132,7 +143,10 @@ enum OrgThreadEntries {
                 // His Acknowledge covers every answer given before it.
                 let beforeAck = t.ackedAt.map { $0 >= answer.at } ?? false
                 // Holding words or a hand-off row the node's later result replaced: history (holdReplaced).
-                isKnown = later || read || ackedByHim || marked || beforeAck || holdReplaced(t, first)
+                // Holding words filed before threads_holding_ack came on: read (heldBeforeSwitch); every
+                // later one is read by exactly the rules above, as an answer is.
+                let passed = answer.interim == true && OrgHoldingAck.inForce && OrgHoldingAck.heldBefore(answer)
+                isKnown = later || read || ackedByHim || marked || beforeAck || holdReplaced(t, first) || passed
             }
             out.append(.init(n: n, messages: messages, answer: answer, opener: nil, known: isKnown))
             n += messages.count
@@ -446,9 +460,14 @@ enum OrgThreadEntries {
     /// The card still owes him an answer: a question of his on holding words, or with none yet, as the
     /// card draws its messages (server owesHim of cardView). Pure.
     static func owesHim(_ t: OrgThread, now: Date) -> Bool {
+        !owed(t, now: now).isEmpty
+    }
+
+    /// His questions the card still owes an answer to, as it draws them (server cardView `asks`).
+    static func owed(_ t: OrgThread, now: Date) -> [OrgThreadModel.Exchange] {
         var shown = t
         shown.messages = cardMessages(t, now: now)
-        return !OrgThreadBoxes.asks(shown, exchanges: exchanges(shown)).isEmpty
+        return OrgThreadBoxes.asks(shown, exchanges: exchanges(shown))
     }
 
     /// The thread the moment he reads one answer, before the server answers: that message reads as
@@ -470,8 +489,10 @@ enum OrgThreadEntries {
         for s in seen {
             guard let i = t.messages.firstIndex(where: { $0.id == s.id }) else { continue }
             let answerAt = t.messages[i].answer?.at ?? s.at
-            // Holding words read as of their own time, never the tap's: the result that replaces them is unread again.
-            t.messages[i].readAt = held ? answerAt : max(now, answerAt)
+            // Holding words read as of their own time, never the tap's: the result that replaces them is
+            // unread again (server ackAnswerOn markAt), whichever press read them.
+            let interim = t.messages[i].answer?.interim == true
+            t.messages[i].readAt = held || interim ? answerAt : max(now, answerAt)
             marked = true
         }
         let nodeSeen = nodeAcks(seen)
@@ -509,6 +530,14 @@ enum OrgThreadEntries {
         let owesHim = owesHim(t, now: WalnutTask.parseISO(now) ?? Date())
         if t.state == "answered", t.closed == nil, left.isEmpty, !owesHim {
             t.closed = .init(how: "acked", at: now, by: "human")
+            t.updatedAt = now
+            t.shown = false
+            t.counted = false
+        } else if OrgHoldingAck.inForce, t.closed == nil, nothingToRead, owesHim,
+                  let next = OrgHoldingAck.owedState(t, now: WalnutTask.parseISO(now) ?? Date()), next != t.state {
+            // Read, the question still owed: Waiting when every owed question went to another task,
+            // Working when an answered card owes one the node is on, in the same write (server ackOwedState).
+            t.state = next
             t.updatedAt = now
             t.shown = false
             t.counted = false

@@ -27,7 +27,12 @@ import Observation
 @MainActor
 @Observable
 final class ServerClientSettings {
-    static let shared = ServerClientSettings()
+    static let shared: ServerClientSettings = {
+        let s = ServerClientSettings()
+        s.drivesRules = true
+        s.followSwitches()
+        return s
+    }()
 
     /// The same key as when this held one setting: a stored record without the
     /// experiments still reads.
@@ -42,6 +47,14 @@ final class ServerClientSettings {
     private(set) var offersHiddenLines = false
     /// The experiments chosen on or off on the server (`experimental`).
     private(set) var experimental: [String: Bool] = [:]
+    /// When the server recorded an experiment coming on for this install (`experimental_on`).
+    private(set) var experimentalOn: [String: String] = [:]
+    /// The moment threads_holding_ack is in force from (`OrgHoldingAck.moment`), observed: a read
+    /// that changes only the recorded moment redraws the thread list too (web useExperimental).
+    private(set) var holdingAckSince: String?
+    /// The app's one copy hands the switch to the pure thread rules (`OrgHoldingAck.since`); a
+    /// test's copy never does.
+    @ObservationIgnored private var drivesRules = false
     /// When the server last answered, for this server. nil = never in this process.
     private(set) var lastRead: Date?
     /// What a send may carry on this server, as its last read said (`sendCapabilities`). Asked
@@ -68,12 +81,21 @@ final class ServerClientSettings {
         let server: String
         let showAll: Bool
         var experimental: [String: Bool]? = nil
+        var experimentalOn: [String: String]? = nil
         var showHiddenLines: Bool? = nil
         var offersHiddenLines: Bool? = nil
     }
 
     /// Whether the experiment `id` is on (an id from src/core/experimental.ts).
     func isOn(_ id: String) -> Bool { experimental[id] == true }
+
+    /// The pure thread rules that read a switch with its recorded moment take it from here
+    /// (`OrgHoldingAck.since`), as the server and the web hand theirs in.
+    private func followSwitches() {
+        let since = OrgHoldingAck.moment({ experimental[$0] == true }, onAt: experimentalOn)
+        if holdingAckSince != since { holdingAckSince = since }
+        if drivesRules, OrgHoldingAck.since != since { OrgHoldingAck.since = since }
+    }
 
     /// The server takes a Follow up's box (`threadRe`, `threadReAt`: server box-ref.ts THREAD_BOX_CAP).
     var takesBox: Bool { sendCapabilities.contains(Self.threadBoxCap) }
@@ -154,6 +176,8 @@ final class ServerClientSettings {
         self.server = server
         if showAll != value.showWalnutAdditions { showAll = value.showWalnutAdditions }
         if experimental != value.experimental { experimental = value.experimental }
+        if experimentalOn != value.experimentalOn { experimentalOn = value.experimentalOn }
+        followSwitches()
         let caps = Set(value.sendCapabilities)
         if sendCapabilities != caps { sendCapabilities = caps }
         // A read that crossed a write out still carries the old value: the write's own answer decides.
@@ -168,7 +192,8 @@ final class ServerClientSettings {
     private func store() {
         guard let server else { return }
         if let data = try? JSONEncoder().encode(Stored(server: server, showAll: showAll,
-                                                       experimental: experimental, showHiddenLines: showHiddenLines,
+                                                       experimental: experimental, experimentalOn: experimentalOn,
+                                                       showHiddenLines: showHiddenLines,
                                                        offersHiddenLines: offersHiddenLines)) {
             defaults.set(data, forKey: Self.defaultsKey)
         }
@@ -184,13 +209,16 @@ final class ServerClientSettings {
            stored.server == current {
             showAll = stored.showAll
             experimental = stored.experimental ?? [:]
+            experimentalOn = stored.experimentalOn ?? [:]
             showHiddenLines = stored.showHiddenLines ?? false
             offersHiddenLines = stored.offersHiddenLines ?? (stored.showHiddenLines != nil)
         } else {
             showAll = false
             experimental = [:]
+            experimentalOn = [:]
             showHiddenLines = false
             offersHiddenLines = false
         }
+        followSwitches()
     }
 }

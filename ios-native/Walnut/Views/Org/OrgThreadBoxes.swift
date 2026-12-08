@@ -7,7 +7,9 @@ import Foundation
 /// drawing (`OrgThreadBoxStack`) reads only this.
 ///
 ///   answer    an unread answer to his messages: its own Acknowledge
-///   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet"
+///   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet";
+///             threads_holding_ack in force (`OrgHoldingAck`), words he can read there he has not
+///             read: their own Acknowledge, "Still working" or "Still waiting" with their time
 ///   waiting   his messages with no answer yet: "No answer yet", no Acknowledge
 ///   update    the node's own news that answers no question of his, with its own Acknowledge
 ///   opener    the node's first post on a thread it opened, with its own Acknowledge while unread
@@ -139,7 +141,9 @@ enum OrgThreadBoxes {
     private static func cut(_ a: OrgThreadMessage.Answer?) -> Bool { a?.clipped == true }
 
     /// An exchange of his messages as a box. `open`: among the open boxes of an open card: a real
-    /// answer he has not read gets its Acknowledge, holding words for him are marked seen once read.
+    /// answer he has not read gets its Acknowledge, and holding words for him he has not read
+    /// (unreadReplyOf) are marked seen once read, or with threads_holding_ack in force
+    /// (`OrgHoldingAck`) get their own Acknowledge, as an answer does (web plainBox).
     private static func plainBox(_ x: OrgThreadModel.Exchange, shared: Bool, open: Bool) -> Box {
         let asked = x.messages.first?.at ?? ""
         if let o = x.opener {
@@ -150,13 +154,36 @@ enum OrgThreadBoxes {
         let id = x.messages.last?.id
         var b = Box(key: keyOf(x), kind: kind, messages: x.messages, text: ans?.text.trimmingCharacters(in: .whitespacesAndNewlines),
                     at: ans?.at ?? asked, asked: asked)
-        if open, kind == .answer, let ans, let id { b.ack = OrgThreadAckSeen(id: id, at: ans.at) }
-        if open, kind == .holding, let ans, OrgThreadEntries.unreadReplyOf(x) { b.seen = OrgThreadAckSeen(id: id ?? keyOf(x), at: ans.at) }
+        let heldForHim = open && kind == .holding && ans != nil && OrgThreadEntries.unreadReplyOf(x)
+        let heldAck = heldForHim && OrgHoldingAck.inForce
+        if open, kind == .answer || heldAck, let ans, let id { b.ack = OrgThreadAckSeen(id: id, at: ans.at) }
+        if heldForHim, !heldAck, let ans { b.seen = OrgThreadAckSeen(id: id ?? keyOf(x), at: ans.at) }
         if let h = ans?.handedTo, !h.isEmpty { b.handedTo = h }
         b.shared = shared
         b.answer = ans
         b.cut = cut(ans)
         return b
+    }
+
+    /// A box's time line (web boxFootOf), the ONE place it is decided for every kind: a box of his
+    /// still waiting says so with when he asked, except holding words his Acknowledge reads
+    /// (answerForHim with threads_holding_ack in force: a reply's part only, so an older reply keeps
+    /// "No answer yet"): there what the node said, "Still working" or "Still waiting" (the card
+    /// waits, `state` pending, or the row handed it on to no known task) with their time, and the
+    /// time alone under a hand-off's "Waiting for the result from" line (`handedTo`). Every other
+    /// box: its time, else "before" the summary it sits under. Pure but for the switch.
+    static let noAnswerWords = "No answer yet"
+
+    static func foot(_ b: Box, earlier: Bool, state: String?, clock: (String) -> String) -> String {
+        let waits = !earlier && (b.kind == .waiting || b.kind == .holding)
+        if waits, b.kind == .holding, let held = b.answer, OrgHoldingAck.inForce, OrgThreadEntries.answerForHim(held) {
+            if !(b.handedTo ?? []).isEmpty { return clock(b.at) }
+            return "\(state == "pending" || held.handedTo != nil ? "Still waiting" : "Still working") \u{00B7} \(clock(b.at))"
+        }
+        if waits { return "\(noAnswerWords) \u{00B7} \(clock(b.asked ?? b.at))" }
+        // The carried earlier note has no time of its own: when it was, before the summary it sits under.
+        if b.at.isEmpty, let before = b.before { return "before \(clock(before))" }
+        return clock(b.at)
     }
 
     /// A cut answer that is the stored description reads the description whole.
@@ -255,7 +282,8 @@ enum OrgThreadBoxes {
             let k = keyOf(w)
             guard !drawn.contains(k) else { continue }
             drawn.insert(k)
-            // A question still waiting has no Acknowledge; holding words for him are marked seen once read.
+            // A question still waiting has no Acknowledge; holding words for him are marked seen once
+            // read, or with threads_holding_ack in force keep their own Acknowledge.
             var b = plainBox(w, shared: false, open: !x.closed)
             if b.kind == .answer { b.ack = nil }
             open.append(whole(b, x.wholeOf))

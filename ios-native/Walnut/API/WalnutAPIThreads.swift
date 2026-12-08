@@ -28,14 +28,17 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
         /// The turn handed his request on to these tasks (additive, 2026-12-03; empty when none is
         /// known): holding words until their result comes, never an answer.
         var handedTo: [String]? = nil
+        /// When the server filed it, beside its transcript time `at` (additive): the later of the two
+        /// says whether holding words came after threads_holding_ack was switched on (`OrgHoldingAck`).
+        var filedAt: String? = nil
 
         init(text: String, at: String, about: [String]? = nil, clipped: Bool? = nil, sid: String? = nil, host: String? = nil,
-             part: Bool? = nil, interim: Bool? = nil, handedTo: [String]? = nil) {
+             part: Bool? = nil, interim: Bool? = nil, handedTo: [String]? = nil, filedAt: String? = nil) {
             self.text = text; self.at = at; self.about = about; self.clipped = clipped; self.sid = sid; self.host = host
-            self.part = part; self.interim = interim; self.handedTo = handedTo
+            self.part = part; self.interim = interim; self.handedTo = handedTo; self.filedAt = filedAt
         }
 
-        private enum CodingKeys: String, CodingKey { case text, at, about, clipped, sid, host, part, interim, handedTo }
+        private enum CodingKeys: String, CodingKey { case text, at, about, clipped, sid, host, part, interim, handedTo, filedAt }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -49,6 +52,7 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
             interim = try c.decodeIfPresent(Bool.self, forKey: .interim)
             // A value that is not a list of ids is dropped, the holding words kept (as the server reads it).
             handedTo = (try? c.decodeIfPresent([String].self, forKey: .handedTo)) ?? nil
+            filedAt = (try? c.decodeIfPresent(String.self, forKey: .filedAt)) ?? nil
         }
     }
 

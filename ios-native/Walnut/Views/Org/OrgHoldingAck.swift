@@ -1,0 +1,54 @@
+import Foundation
+
+/// Holding words he can read get their own Acknowledge (experiment `threads_holding_ack`), the
+/// phone's reader of the switch: the server's `holding-ack-switch.ts` and the web's
+/// `web/src/components/org/holding-ack-switch.ts`. 2026-12-08, the user, paraphrased: whatever he
+/// is asked to do has a button (Acknowledge, a choice, or a reply).
+///
+/// In force only with the card as boxes and the reply as the card, AND once the server has recorded
+/// the moment the switch came on for this install (`config.experimental_on`, written by the server
+/// alone): with the flags on but no moment the server has not read it yet and would refuse such an
+/// Acknowledge (409 `no_answer`), so the phone follows the server's word, never the flag alone.
+/// Holding words filed before that moment read as read (`heldBefore`), so no pile of old cards
+/// comes back.
+enum OrgHoldingAck {
+    static let experimentID = "threads_holding_ack"
+
+    /// The moment it is in force from, as the last config read said (set by `ServerClientSettings`
+    /// as it adopts a read; a test sets it and puts it back). nil: not in force. Written on the main
+    /// actor only; read by the pure rules wherever they run.
+    nonisolated(unsafe) static var since: String?
+
+    /// In force now (server holdingAckRead).
+    static var inForce: Bool { since != nil }
+
+    /// The moment the switch is in force from, given the server's switches and recorded moments: nil
+    /// unless the switch, the boxes and the reply as the card are on and the moment is a time.
+    static func moment(_ isOn: (String) -> Bool, onAt: [String: String]) -> String? {
+        guard isOn(experimentID), OrgThreadBoxes.inForce(isOn), let at = onAt[experimentID],
+              WalnutTask.parseISO(at) != nil else { return nil }
+        return at
+    }
+
+    /// Holding words filed before the switch came on were never his to acknowledge: read (server
+    /// heldBeforeSwitch). Compared as instants: the later of the words' time and their filing time;
+    /// a time that does not parse is old.
+    static func heldBefore(_ a: OrgThreadMessage.Answer) -> Bool {
+        guard let since = since.flatMap(WalnutTask.parseISO), let at = WalnutTask.parseISO(a.at) else { return true }
+        let filed = a.filedAt.flatMap(WalnutTask.parseISO)
+        return max(at, filed ?? at) < since
+    }
+
+    /// The state an open card takes when his press read everything left on it but it still owes him
+    /// an answer (server ackOwedState, in force): `pending` (Waiting) when every question still owed
+    /// waits on a hand-off (its holding words name the task it went to), `working` when an answered
+    /// card owes one the node itself is on; nil when the state stays (a working card the node is
+    /// on, a pending one). Pure.
+    static func owedState(_ t: OrgThread, now: Date) -> String? {
+        guard t.closed == nil, t.state == "answered" || t.state == "working" else { return nil }
+        let owed = OrgThreadEntries.owed(t, now: now)
+        guard !owed.isEmpty else { return nil }
+        if owed.allSatisfy({ OrgThreadEntries.isInterim($0) && !($0.answer?.handedTo ?? []).isEmpty }) { return "pending" }
+        return t.state == "answered" ? "working" : nil
+    }
+}

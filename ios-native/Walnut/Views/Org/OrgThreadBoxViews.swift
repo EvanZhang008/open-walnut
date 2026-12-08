@@ -292,17 +292,16 @@ struct OrgThreadBoxRow: View {
         onEdit(edit)
     }
 
-    private var noAnswer: Bool { !earlier && (box.kind == .waiting || box.kind == .holding) }
     /// The box's last line: none on a decision, and none under live words no longer being written
     /// (they wait a moment for the stored answer, which brings its own).
     private var showsFoot: Bool { box.kind != .decision && (live?.writing ?? true) }
 
+    /// Its foot says it waits for its answer (no words of the node's on it to read yet).
+    private var noAnswer: Bool { live == nil && foot.hasPrefix(OrgThreadBoxes.noAnswerWords) }
+
     private var foot: String {
         if let live { return live.writing ? "Writing\u{2026}" : "" }
-        if noAnswer { return "No answer yet \u{00B7} \(orgBoxClock(box.asked ?? box.at, now: now))" }
-        // The carried earlier note has no time of its own: when it was, before the summary it sits under.
-        if box.at.isEmpty, let before = box.before { return "before \(orgBoxClock(before, now: now))" }
-        return orgBoxClock(box.at, now: now)
+        return OrgThreadBoxes.foot(box, earlier: earlier, state: thread.state) { orgBoxClock($0, now: now) }
     }
 
     var body: some View {

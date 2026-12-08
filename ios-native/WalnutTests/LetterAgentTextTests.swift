@@ -345,6 +345,8 @@ final class LetterAgentTextTests: XCTestCase {
             "Views/Settings/VoiceHistoryDetailView.swift|text": "the user's own voice transcript (model.entry.text)",
             "Talk/TalkSetupView.swift|entry.text": "only tests entry.text; draws Walnut's own status and button words",
             "Talk/TalkSetupView.swift|text": "the user's own unsent voice words (talk.outbox entry.text)",
+            "Views/Org/OrgThreadBoxViews.swift|foot":
+                "a box's time line (OrgThreadBoxes.foot): its times and Walnut's own words, never the box's text",
         ]
         let hits = AgentTextTaint().plainSites(try appSources())
         for hit in hits where allowed[hit.key] == nil {

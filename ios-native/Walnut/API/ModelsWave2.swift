@@ -671,12 +671,41 @@ struct ServerConfigInfo: Codable {
         var ui: UI? = nil
         /// The experiments switched on or off by choice (additive 2026-11-20).
         var experimental: [String: Bool]? = nil
+        /// When the server recorded an experiment coming on for this install (`experimental_on`,
+        /// additive 2026-12-08; written by the server alone, never by the phone).
+        var experimentalOn: [String: String]? = nil
+
+        private enum CodingKeys: String, CodingKey {
+            case user, provider, agent, hosts, ui, experimental
+            case experimentalOn = "experimental_on"
+        }
+
+        init(user: UserInfo?, provider: Provider?, agent: Agent?, hosts: [String: HostInfo]?, ui: UI? = nil,
+             experimental: [String: Bool]? = nil, experimentalOn: [String: String]? = nil) {
+            self.user = user; self.provider = provider; self.agent = agent; self.hosts = hosts; self.ui = ui
+            self.experimental = experimental; self.experimentalOn = experimentalOn
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            user = try c.decodeIfPresent(UserInfo.self, forKey: .user)
+            provider = try c.decodeIfPresent(Provider.self, forKey: .provider)
+            agent = try c.decodeIfPresent(Agent.self, forKey: .agent)
+            hosts = try c.decodeIfPresent([String: HostInfo].self, forKey: .hosts)
+            ui = try c.decodeIfPresent(UI.self, forKey: .ui)
+            experimental = try c.decodeIfPresent([String: Bool].self, forKey: .experimental)
+            // Only a string is a moment (server holding-ack-switch.ts): anything else is dropped, not a failed read.
+            let on = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .experimentalOn)) ?? nil
+            experimentalOn = on?.compactMapValues { if case .string(let s) = $0 { return s } else { return nil } }
+        }
     }
 
     /// What the app keeps of this read (`ServerClientSettings`).
     struct ClientSettings: Equatable, Sendable {
         var showWalnutAdditions = false
         var experimental: [String: Bool] = [:]
+        /// `experimental_on`: when an experiment came on for this install, as the server recorded it.
+        var experimentalOn: [String: String] = [:]
         /// `ui.show_hidden_lines`, as the server resolved it; nil when it does not say (an older
         /// server, or a replica while the switch is unset and the Mac is away).
         var showHiddenLines: Bool? = nil
@@ -686,7 +715,7 @@ struct ServerConfigInfo: Codable {
 
     var clientSettings: ClientSettings {
         ClientSettings(showWalnutAdditions: showWalnutAdditions, experimental: config.experimental ?? [:],
-                       showHiddenLines: config.ui?.showHiddenLines, sendCapabilities: sendCapabilities ?? [])
+                       experimentalOn: config.experimentalOn ?? [:], showHiddenLines: config.ui?.showHiddenLines, sendCapabilities: sendCapabilities ?? [])
     }
 
     /// The server's `ui.show_walnut_additions`; false when it does not say (an
