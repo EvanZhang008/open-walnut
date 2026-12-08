@@ -6,6 +6,25 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.45] - 2026-12-08
+
+### Added
+
+- An acknowledged card stays greyed in place until its list's timer runs out
+- Plugin Apps open on the phone from Settings, Apps
+- An acknowledged card stays in place, greyed, until its list's timer runs out
+
+### Fixed
+
+- A greyed card lets go of the keyboard and the mic only when he was using its own Follow up
+- A merge never drops the kept card's summary
+- A pid left in a pgid file is a session's CLI only when its command line names the session, and a Linux thread id is never a process
+- His Acknowledge never closes a card that still owes him an answer
+- A first post that is the card's summary is one box, read once
+- Plugin Apps page requests go through walnutLoad and carry the test-run mark
+- Plugin Apps page saves before it lets go and comes back where it was
+- Plugin Apps page keeps the token on its own port and never sticks
+
 ## [0.6.44] - 2026-12-07
 
 ### Added
