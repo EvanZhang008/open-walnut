@@ -177,14 +177,14 @@
    its actions row stays in sight at the list's bottom edge, on the card's own ground out to its edges
    (the card's padding, given back by the margin: nothing moves), and takes its normal place once the
    card's end is in view. It sticks inside the card, in the list's own scroller; never a fixed overlay. */
-.org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) { position: sticky; bottom: 0; z-index: 1; background: var(--bg); }
+.org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all:not([aria-hidden])) { position: sticky; bottom: 0; z-index: 1; background: var(--bg); }
 /* The node's own card: its row is the card's last, so it takes the card's padding to its edges. */
-.org-thread:not(.is-popped) > .org-thread-actions:last-child:has(.org-thread-ack-all) {
+.org-thread:not(.is-popped) > .org-thread-actions:last-child:has(.org-thread-ack-all:not([aria-hidden])) {
   margin-inline: -10px; padding-inline: 10px; margin-bottom: -8px; padding-bottom: 8px;
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm); /* shape: the card's own bottom corners, the row is no key */
 }
 /* Greyed for the stay, it keeps that place on the greyed ground (thread-ack-stay.css). */
-.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) { background-color: var(--ack-stay-ground) !important; }
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all:not([aria-hidden])) { background-color: var(--ack-stay-ground) !important; }
 .org-thread-snoozed { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 /* A watched thread (OrgThreadsWatching): the eye beside the time in its own group, a quiet accent
    edge, and in Watching a grip at its left to drag it into his order. */

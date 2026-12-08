@@ -64,6 +64,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     ThreadCardBoxes: card('the boxed card\'s body (threads_card_boxes): drawn by the switch, never by an acknowledge; what his Acknowledge of a box changes in it is held as rows of that answer\'s card'),
     CardDecisionBoxes: card('the boxed card\'s body while it waits on his decision (thread-card-decision.tsx: its boxes with the decision as one box): drawn by its state, never by an acknowledge (a decision card has none)'),
     CardBoxFootAck: card('a boxed card\'s own Acknowledge, drawn once no box has one: his Acknowledge of the last box with its own draws it, in that answer\'s card, so it waits until the copy leaves the flow'),
+    CardAckAll: card('a boxed card\'s own "Acknowledge n replies", drawn while two or more open boxes carry their own: his Acknowledge of a box changes its count, and the card button keeps its room hidden when fewer are left, so nothing below moves'),
     'org-thread-summary-stale': card('the summary is older than his message'),
     p: card('"has not answered yet"'),
     AgentText: card('Walnut\'s own line in place of a summary'),

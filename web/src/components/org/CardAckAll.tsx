@@ -4,7 +4,8 @@
  * primary button in its actions row, where a card without boxes draws its Acknowledge. Its press is the
  * card's own (no box): one write reading every open box drawn with an Acknowledge, so a list greys the
  * card whole in place for the stay (useAckStay.tsx `whole`). The count follows the boxes he greyed one by
- * one; at one left the button goes and that box's own Acknowledge is the last. Drawn by OrgThreads.tsx
+ * one; at one left the button goes and that box's own Acknowledge is the last, its room kept (hidden, as
+ * a greyed card keeps the room of its controls), so the card and the rows below never move. Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
 import { useContext } from 'react';
@@ -24,8 +25,15 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   onAck: (patch: OrgThreadPatch) => void;
 }) {
   const m = useContext(AckStayContext);
-  const all = boxesAckAll(t, boxes, { compact, decides, greyed: (a) => boxGreyed(m, t.id, a.id, a.at) });
-  if (!all) return null;
+  const opts = { compact, decides };
+  const all = boxesAckAll(t, boxes, { ...opts, greyed: (a) => boxGreyed(m, t.id, a.id, a.at) });
+  if (!all) {
+    // Boxes of a card that had the button are greyed (his presses one by one) and fewer than two are left:
+    // the button goes, its room stays.
+    const had = boxesAckAll(t, boxes, opts);
+    if (!had) return null;
+    return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }}>{ackRepliesLabel(had.n)}</button>;
+  }
   return (
     <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={all.n} onClick={() => onAck(all.patch)}>
       {ackRepliesLabel(all.n)}

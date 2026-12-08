@@ -72,7 +72,7 @@ describe('the card button of a card drawn as boxes', () => {
 
   it('the card button is a plain primary key of the actions row, never a fixed overlay', () => {
     const css = read('web/src/styles/org-threads.css')
-    expect(css).toMatch(/\.org-thread-ack-all\)\s*\{[^}]*position: sticky/)
+    expect(css).toMatch(/\.org-thread-ack-all:not\(\[aria-hidden\]\)\)\s*\{[^}]*position: sticky/)
     expect(css).not.toMatch(/\.org-thread-ack-all[^{]*\{[^}]*position: fixed/)
   })
 })
