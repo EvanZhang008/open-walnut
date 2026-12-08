@@ -548,6 +548,16 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // equal updated_at it outranks the snapshot (mergeFetchedTasks), unless an
   // optimistic write replaced it since.
   const eventRowOf = useRef(new Map<string, Task>());
+  // A write another client or an agent made, from the socket: drawn as a transition, so React renders
+  // it in slices a key press or a paint can get between. 2026-12-08: one unrelated task write on /org
+  // was a single 306 to 343 ms render (Chromium, 4x CPU throttle, 1,169 tasks); the Mac logged 768
+  // main-thread blocks of 250 to 500 ms in two days. This page's own writes stay immediate.
+  // A transition another update keeps interrupting may wait (React draws it whole after about 5 s):
+  // a write drawn a second or more after it came says so, with how late (real use reads it).
+  const setTasksFromServer = (update: (prev: Task[]) => Task[]): void => {
+    if (serverWriteAt.current === null) serverWriteAt.current = performance.now();
+    startTransition(() => { setTasks(update); });
+  };
   const noteEventRow = (rows: Task[], row: Task): Task[] => {
     eventRowOf.current.set(row.id, row);
     return rows;
@@ -564,6 +574,15 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const heldRows = useRef(new Map<string, Task>());
   // The list as last committed, for a write that has to know a row's fields up front.
   const tasksNow = useCommittedRef(allTasks);
+  // When the oldest socket write not yet drawn came (setTasksFromServer), for the late-draw line.
+  const serverWriteAt = useRef<number | null>(null);
+  useEffect(() => {
+    const at = serverWriteAt.current;
+    if (at === null) return;
+    serverWriteAt.current = null;
+    const lateMs = Math.round(performance.now() - at);
+    if (lateMs >= 1000) log.warn('tasks', 'socket task write drawn late', { lateMs });
+  }, [allTasks]);
   const noteLocalEdits = (patches: Record<string, Partial<Task>>, pending = false) => {
     noteEdits(localEdits.current, patches, pending, performance.now());
   };
@@ -1009,7 +1028,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     // may have inserted it first — fork emits pin/tier updates BEFORE created —
     // and this created payload is the authoritative final state incl. group_id).
     retainServerTask(task.id);
-    setTasks((prev) => {
+    setTasksFromServer((prev) => {
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) return noteEventRow([task, ...prev], task);
       const merged = mergeTask(prev[idx], task);
@@ -1034,7 +1053,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     retainServerTask(task.id);
     // An optimistic edit still waiting for its write wins over this echo (localEdits).
     const incoming = heldOverEcho(task, localEdits.current);
-    setTasks((prev) => {
+    setTasksFromServer((prev) => {
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) {
         // Upsert: server-side create flows (fork) can emit task:updated (pin/tier/
@@ -1064,7 +1083,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     const task = raw && drawn(forThisWindow(raw));
     if (!task) { log.info('tasks', 'ws task:completed bulk → refetch (debounced)'); scheduleBulkRefetch(); return; }
     if (consumeEcho(`complete:${task.id}`)) { takeServerOwned(task); return; }
-    setTasks((prev) => {
+    setTasksFromServer((prev) => {
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) return prev;
       const merged = mergeTask(prev[idx], task);
@@ -1081,7 +1100,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     if (!id) return;
     retainedAtGen.current.delete(id);
     eventRowOf.current.delete(id);
-    setTasks((prev) => prev.filter((t) => t.id !== id));
+    setTasksFromServer((prev) => { eventRowOf.current.delete(id); return prev.filter((t) => t.id !== id); });
   });
 
   // TASK_REORDERED payload is `{ project, taskIds }`; the Inbox's may say '' or `Inbox`. The

@@ -295,7 +295,13 @@ test('on /org a status write draws only its rows and no chat, a minute only the 
   expect(update.draws.OrgTaskTabRow ?? 0, JSON.stringify(update)).toBeLessThanOrEqual(2)
   // The list and the node draw once, to hand on that row; the page itself holds the org built from
   // the task list, so it runs for it (twice: the list, then the session status it reads).
-  expect(update.draws.OrgChannelList ?? 0, JSON.stringify(update)).toBeLessThanOrEqual(1)
+  // The list may draw a second time: a socket write renders as a transition (useTasks.ts
+  // setTasksFromServer, 2026-12-08), in slices, and a slice the page's own status store interrupts
+  // draws the list again. What the transition bought is the next check: no write holds the main
+  // thread in one piece (before: 77 ms here, 306 to 343 ms at 4x throttle, 250 to 500 ms blocks on
+  // the Mac; after: 23 to 32 ms).
+  expect(update.draws.OrgChannelList ?? 0, JSON.stringify(update)).toBeLessThanOrEqual(2)
+  expect(update.longestMs, `longest main-thread task of one task write, CPU ms: ${JSON.stringify(update)}`).toBeLessThanOrEqual(60)
   expect(update.draws.OrgNodeDetail ?? 0, JSON.stringify(update)).toBeLessThanOrEqual(1)
   expect(update.draws.OrgPage ?? 0, JSON.stringify(update)).toBeLessThanOrEqual(2)
   // A minute moved the hovers (the clock is alive: "moved 7m ago" became "8m"), drew no page, list,
