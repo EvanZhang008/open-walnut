@@ -398,6 +398,32 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
     expect(count(r.stdout, /self test denials seen/)).toBe(5)
     expect(r.stdout).toMatch(/^run denials: 0$/m)
   })
+  it('red: lists each crash report written since the marker with its own pid and process path (only those two fields), and whether it is the run\'s: a pid of the list or a path under the root', () => {
+    const { r } = run((home) => {
+      const dr = path.join(home, 'Library', 'Logs', 'DiagnosticReports')
+      fs.mkdirSync(dr, { recursive: true })
+      const ips = (pid: number, proc: string) => `{"app_name":"x","bug_type":"309","name":"x"}\n{\n  "uptime" : 1,\n  "procPath" : "${proc.replace(/\//g, '\\/')}",\n  "pid" : ${pid},\n  "secret" : "never printed"\n}\n`
+      fs.writeFileSync(path.join(dr, 'Other-2026-12-07-190000.ips'), ips(998, '/Applications/Other.app/Contents/MacOS/Other'))
+      fs.writeFileSync(path.join(dr, 'helper-2026-12-07-190001.ips'), ips(4101, '/usr/libexec/helper'))
+      fs.writeFileSync(path.join(dr, 'tool-2026-12-07-190002.ips'), ips(997, `${ROOT}/bin/tool`))
+      fs.writeFileSync(path.join(dr, 'Thing-2026-12-07-190003.crash'), 'Process:               Thing [996]\nPath:                  /Applications/Thing.app/Contents/MacOS/Thing\n')
+      fs.writeFileSync(path.join(dr, 'Blank-2026-12-07-190004.diag'), 'nothing here\n')
+      // The marker is made after these files: they are dated after it, the old one before it.
+      const later = new Date(Date.now() + 3600_000)
+      for (const n of fs.readdirSync(dr)) fs.utimesSync(path.join(dr, n), later, later)
+      const old = path.join(dr, 'Old-2020-01-01-000000.ips'); fs.writeFileSync(old, ips(1, '/x')); fs.utimesSync(old, new Date(0), new Date(0))
+      return [...SELF]
+    })
+    const sec = r.stdout.split('--- crash reports since the marker (file, pid, process path, the run\'s or not)\n')[1]!.split('\n--- ')[0]!.split('\n').filter(Boolean)
+    const of = (n: string) => sec.find((l) => l.split('\t')[0]!.endsWith(n))
+    expect(of('Other-2026-12-07-190000.ips')!.split('\t').slice(1)).toEqual(['pid 998', 'path /Applications/Other.app/Contents/MacOS/Other', 'not-run'])
+    expect(of('helper-2026-12-07-190001.ips')!.split('\t').slice(1)).toEqual(['pid 4101', 'path /usr/libexec/helper', 'run'])
+    expect(of('tool-2026-12-07-190002.ips')!.split('\t').at(-1)).toBe('run')
+    expect(of('Thing-2026-12-07-190003.crash')!.split('\t').slice(1)).toEqual(['pid 996', 'path /Applications/Thing.app/Contents/MacOS/Thing', 'not-run'])
+    expect(of('Blank-2026-12-07-190004.diag')!.split('\t').slice(1)).toEqual(['pid -', 'path -', 'unknown'])
+    expect(of('Old-2020-01-01-000000.ips')).toBeUndefined()
+    expect(r.stdout).not.toContain('never printed')
+  })
   it('red: with no self test denial in the log (a format or a name this does not read) it says 0 seen, which the judge refuses', () => {
     const { r } = run(() => [L(4, 'Mail(555)', 'file-read-data /x')])
     expect(r.stdout).toMatch(/^self test denials seen: 0$/m)

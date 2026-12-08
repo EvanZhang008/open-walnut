@@ -46,7 +46,8 @@ export const MAC_RUN_WRITABLE_OUTSIDE_ROOT = /^\/(?:private\/)?var\/folders\/[^/
  * preferences, securityd's keychains, the caches and saved states of frameworks), and all of /var/folders (lsd's 0 folder, the
  * per-user caches). The service is the writer there, outside the run's sandbox, so neither the sandbox's refusals (byUnsandboxed)
  * nor a folder the profile denies prove whose such a file is: it stays of unknown source (a person reads it), or is a crash of the
- * run's own (macRunCrashReport).
+ * run's own (macRunCrashReport). Two proofs of their own (mac-evidence.ts): a preference (the profile denies user-preference-write,
+ * S5 showed it, 0 run denials) and a crash report whose own pid and path are none of the run's (crashReportsOf).
  */
 export const macServiceWritten = (home: string): RegExp => new RegExp(`^(?:${escRe(home.replace(/\/+$/, ''))}/Library/|/Library/|/(?:private/)?var/folders/)`)
 /**
@@ -55,6 +56,31 @@ export const macServiceWritten = (home: string): RegExp => new RegExp(`^(?:${esc
  * ssh, perl, sh, bash and the Walnut programs. Only the names are read (written-since.sh), never a report's content.
  */
 export const macRunCrashReport = (home: string): RegExp => new RegExp(`^${escRe(home.replace(/\/+$/, ''))}/Library/Logs/DiagnosticReports/(?:bun|node|daemon-darwin-ar(?:m64)?|git|ssh|perl|sh|bash|claude|walnut[A-Za-z0-9._-]*?)[-_.][^/]*$`)
+/**
+ * A preference file (the top level of ~/Library/Preferences, as written-since.sh lists it) whose domain names the run: a run root's
+ * name or a run's decoy (wrb-<run>...), bun (as a word of the domain: com.oven-sh.bun, not "bundle"), B's daemon (daemon-darwin),
+ * walnut-rehearsal. Such a file stays a FAIL whatever else holds.
+ */
+export const prefNamesRun = (file: string): boolean => {
+  const domain = (file.split('/').pop() ?? '').replace(/\.plist.*$/, '')
+  return /wrb-[0-9a-f]+/.test(domain) || /(?:^|[._-])bun(?:[._-]|$)/.test(domain) || /daemon-darwin/.test(domain) || /walnut-rehearsal/.test(domain)
+}
+/** The top level of the account's ~/Library/Preferences (where cfprefsd keeps each domain's plist). */
+export const macPrefFile = (home: string): RegExp => new RegExp(`^${escRe(home.replace(/\/+$/, ''))}/Library/Preferences/[^/]+$`)
+/** A crash report's process as sandbox-denials.sh (C2) read it from the report: its own pid and path, and whether it is the run's. */
+export interface CrashProcess { pid: number | null; path: string | null; verdict: 'run' | 'not-run' | 'unknown' }
+/** sandbox-denials.sh's `--- crash reports since the marker` section, by file; empty when it has none (an older script). */
+export function crashReportsOf(denials: string | undefined): Map<string, CrashProcess> {
+  const out = new Map<string, CrashProcess>()
+  const m = /^--- crash reports since the marker[^\n]*\n([\s\S]*?)(?=^--- |(?![\s\S]))/m.exec(denials ?? '')
+  for (const l of (m?.[1] ?? '').split('\n')) {
+    const x = /^(\/[^\t]+)\tpid (\d+|-)\tpath ([^\t]+)\t(run|not-run|unknown)$/.exec(l.trimEnd())
+    if (x) out.set(x[1]!, { pid: x[2] === '-' ? null : Number(x[2]), path: x[3] === '-' ? null : x[3]!, verdict: x[4] as CrashProcess['verdict'] })
+  }
+  return out
+}
+/** The account's ~/Library/Logs/DiagnosticReports, top level (ReportCrash's reports). */
+export const macCrashReportFile = (home: string): RegExp => new RegExp(`^${escRe(home.replace(/\/+$/, ''))}/Library/Logs/DiagnosticReports/[^/]+$`)
 /** The self test's own preference decoy, as cfprefsd stores it: ~/Library/Preferences/<root's name>-decoy-p.plist (real/mac/pref-probe.ts). */
 export const prefDecoyFile = (home: string, root: string): string => `${home.replace(/\/+$/, '')}/Library/Preferences/${root.replace(/\/+$/, '').split('/').pop()}-decoy-p.plist`
 /** Whether the self test showed the sandbox refusing a preference, with its control: both lines `selftest: PASS ...`, exactly. */

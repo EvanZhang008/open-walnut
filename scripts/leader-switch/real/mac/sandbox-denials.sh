@@ -24,6 +24,8 @@
 #                                   log sees nothing (a format or name it does not know) and the judge trusts no 0 above
 #       window: from <time>
 #       other sandboxed processes: <M> denial(s) of every other app's own sandbox in the window (not counted, not a finding)
+#       --- crash reports since the marker: each file of ~/Library/Logs/DiagnosticReports written since the marker, with its
+#                                   own pid and process path and whether that process is the run's (see the end of this script)
 #       then up to 20 lines of the run's denials and up to 50 of the unattributed ones (each cut at 300 letters: a denial line holds an
 #       operation and a path or an address, never a file's content or a credential), and every unattributed one grouped (up to 200
 #       groups: first seen, how many the log reported with its duplicates, the process with its pid, the operation, the target)
@@ -108,6 +110,30 @@ echo "unattributed run-shaped denials of production paths or ports: $nu"
 echo "self test denials seen: $ns"
 echo "window: from $from"
 echo "other sandboxed processes: $no denial(s) (not counted)"
+# The crash reports ReportCrash wrote since the marker (written-since.sh lists their names; ReportCrash writes one for any crashing
+# process, the run's or not): each with only its own pid and process path read from it (an .ips report's "pid" and "procPath", a
+# text report's Process: [pid] and Path: lines; nothing else of it is printed), and whether that process is the run's (a pid of the
+# list, or a path under the root), not the run's (both read, neither), or unknown (either missing). mac-evidence.ts judges them.
+echo "--- crash reports since the marker (file, pid, process path, the run's or not)"
+D="$H/Library/Logs/DiagnosticReports"
+[ -d "$D" ] && find "$D" -maxdepth 1 -type f -newer "$M" 2>/dev/null | sort | perl -e '
+  my ($pids, $root) = @ARGV;
+  my %run;
+  open(my $p, "<", $pids) or die "no pid list\n";
+  while (<$p>) { $run{$1} = 1 if /^(\d+)\s*$/ }
+  close $p;
+  while (my $f = <STDIN>) {
+    chomp $f;
+    my ($pid, $path, $t);
+    if (open(my $h, "<", $f)) { read($h, $t, 262144); close $h }
+    $t //= "";
+    if ($t =~ /"pid"\s*:\s*(\d+)/) { $pid = $1 } elsif ($t =~ /^Process:\s+.*\[(\d+)\]\s*$/m) { $pid = $1 }
+    if ($t =~ /"procPath"\s*:\s*"((?:[^"\\]|\\.)*)"/) { ($path = $1) =~ s/\\(.)/$1/g } elsif ($t =~ /^Path:\s+(\S.*?)\s*$/m) { $path = $1 }
+    if (defined $path) { $path = substr($path, 0, 300); $path =~ s/[\t\r\n]/ /g }
+    my $v = ((defined $pid && $run{$pid}) || (defined $path && index($path, "$root/") == 0)) ? "run" : (defined $pid && defined $path) ? "not-run" : "unknown";
+    print "$f\tpid ", ($pid // "-"), "\tpath ", ($path // "-"), "\t$v\n";
+  }
+' "$P" "${ROOT%/}"
 [ -f "$P.run" ] && { echo "--- the run's denials"; head -20 "$P.run"; }
 [ -f "$P.loose" ] && { echo "--- unattributed run-shaped denials"; head -50 "$P.loose"; }
 [ -f "$P.groups" ] && { echo "--- unattributed run-shaped denials, grouped (first seen, how many, process, operation, target)"; cat "$P.groups"; }

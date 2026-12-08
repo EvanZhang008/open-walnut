@@ -274,13 +274,63 @@ describe('a file a system service writes on a process\'s behalf is never proved 
   const unsandboxed = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /outside the folders its sandbox lets it write/.test(x.name))
   const crashCheck = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => /^mac: no program the run runs crashed/.test(x.name))
   const otherWritten = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /written by other work while the run ran/.test(x.name))
-  it('red: a preference, a crash report of another program, a cache, a keychain and a file of the per-user 0 folder stay of unknown source with the self test and 0 run denials', () => {
-    const files = [`${H}/Library/Preferences/com.example.tool.plist`, `${H}/Library/Logs/DiagnosticReports/Some App-2026-12-07-190000.ips`, `${H}/Library/Caches/com.example/x`, `${H}/Library/Keychains/login.keychain-db`, '/private/var/folders/ab/cdef/0/com.apple.LaunchServices.dv/x']
+  it('red: a crash report of another program with no pid read, a cache, a keychain and a file of the per-user 0 folder stay of unknown source with the self test and 0 run denials', () => {
+    const files = [`${H}/Library/Logs/DiagnosticReports/Some App-2026-12-07-190000.ips`, `${H}/Library/Caches/com.example/x`, `${H}/Library/Keychains/login.keychain-db`, '/private/var/folders/ab/cdef/0/com.apple.LaunchServices.dv/x']
     const c = run(files)
     expect(unsandboxed(c)).toBeUndefined()
     expect(otherWritten(c)).toBeUndefined()
-    expect(unknownCheck(c)).toMatchObject({ ok: false, detail: expect.stringMatching(/^5 of unknown source/) })
+    expect(unknownCheck(c)).toMatchObject({ ok: false, detail: expect.stringMatching(/^4 of unknown source/) })
+    expect(unknownCheck(c).files).toEqual(expect.arrayContaining([expect.stringMatching(/Some App-2026-12-07-190000\.ips .*no pid and process path read from it/)]))
     expect(crashCheck(c)).toMatchObject({ ok: true })
+  })
+  const prefNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /preference\(s\) written by other work/.test(x.name))
+  it('red: a changed preference is other work\'s, named one by one, when the cleanup was done, S5 refused a preference (with its control) and the run had 0 denials', () => {
+    const prefs = [`${H}/Library/Preferences/com.example.tool.plist`, `${H}/Library/Preferences/com.apple.finder.plist`]
+    const c = run(prefs)
+    const n = prefNote(c)!
+    expect(n.name).toMatch(/^mac: 2 preference\(s\) written by other work \(the run's sandbox denies preference writes; 0 run denials\)/)
+    expect(n.files).toEqual([expect.stringContaining(prefs[0]!), expect.stringContaining(prefs[1]!)])
+    expect(n.filesFile).toBe('other-work-preferences.txt')
+    expect(unknownCheck(c).ok).toBe(true)
+  })
+  it('red: a preference whose domain names the run (a run root, bun, B\'s daemon, walnut-rehearsal, another run\'s decoy) stays a FAIL', () => {
+    for (const d of ['wrb-ab12cd.state', 'com.oven-sh.bun', 'bun', 'daemon-darwin-arm64', 'walnut-rehearsal', 'wrb-ffffff-decoy-p']) {
+      const c = run([`${H}/Library/Preferences/${d}.plist`])
+      expect(prefNote(c), d).toBeUndefined()
+      expect(unknownCheck(c).detail, d).toMatch(/^1 of unknown source: .*a preference whose domain names the run/)
+    }
+    // A domain with bun only inside a word is not named for it.
+    expect(prefNote(run([`${H}/Library/Preferences/com.apple.bundlestate.plist`]))).toBeDefined()
+  })
+  it('red: with any proof missing (no preference line in S5, its control missing, a run denial, a cleanup that left a process) a preference stays of unknown source', () => {
+    const pref = `${H}/Library/Preferences/com.example.tool.plist`
+    const bad: Array<Record<string, string>> = [
+      { 'selftest.txt': SELFTEST.replace('PASS a preference cannot', 'FAIL a preference cannot') },
+      { 'selftest.txt': SELFTEST.replace('selftest: PASS control: a preference can be written outside the sandbox\n', '') },
+      { 'sandbox-denials.txt': DENIALS.replace('run denials: 0', 'run denials: 1') },
+      { 'cleanup.txt': 'cleanup: 1 recorded start(s), 1 still running as recorded\ncleanup: a process of the rehearsal is left: 4101\n' },
+    ]
+    for (const over of bad) {
+      const c = run([pref], over)
+      expect(prefNote(c), JSON.stringify(over).slice(0, 80)).toBeUndefined()
+      expect(unknownCheck(c).detail).toMatch(/^1 of unknown source/)
+    }
+  })
+  const CRASHES = (lines: string[]) => `${DENIALS}--- crash reports since the marker (file, pid, process path, the run's or not)\n${lines.join('\n')}\n`
+  const crashNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /crash report\(s\) of other work/.test(x.name))
+  it('red: a crash report of a program not named for the run is other work\'s only when its own pid is none of the run\'s and its path is not under the root (sandbox-denials.sh reads both); a run pid is a crash FAIL', () => {
+    const other = `${H}/Library/Logs/DiagnosticReports/Some App-2026-12-07-190000.ips`
+    const mine = `${H}/Library/Logs/DiagnosticReports/helper-2026-12-07-190001.ips`
+    const blank = `${H}/Library/Logs/DiagnosticReports/Thing-2026-12-07-190002.crash`
+    const den = CRASHES([`${other}\tpid 998\tpath /Applications/Some App.app/Contents/MacOS/Some App\tnot-run`, `${mine}\tpid 4101\tpath /usr/libexec/helper\trun`, `${blank}\tpid -\tpath -\tunknown`])
+    const c = run([other, mine, blank], { 'sandbox-denials.txt': den })
+    expect(crashNote(c)).toMatchObject({ files: [expect.stringMatching(/Some App-2026-12-07-190000\.ips .*pid 998 \(\/Applications\/Some App\.app/)], filesFile: 'other-work-crashes.txt' })
+    expect(crashCheck(c)).toMatchObject({ ok: false, detail: expect.stringMatching(/^1 crash report\(s\) of a program the run runs.*helper-2026/) })
+    expect(unknownCheck(c).detail).toMatch(/^1 of unknown source: .*Thing-2026-12-07-190002\.crash/)
+    // Without the run's guarantees (a run denial), not-run proves nothing: unknown.
+    const d = run([other], { 'sandbox-denials.txt': den.replace('run denials: 0', 'run denials: 1') })
+    expect(crashNote(d)).toBeUndefined()
+    expect(unknownCheck(d).detail).toMatch(/^1 of unknown source: .*Some App/)
   })
   it('red: a crash report of a program the run runs (bun, B\'s daemon, node, git, walnut) is a FAIL of its own, named, not one of unknown source', () => {
     const crashes = [`${H}/Library/Logs/DiagnosticReports/bun-2026-12-07-190559.ips`, `${H}/Library/Logs/DiagnosticReports/daemon-darwin-arm64-2026-12-07-190600.ips`, `${H}/Library/Logs/DiagnosticReports/node_2026-12-07-190601_Mac.cpu_resource.diag`, `${H}/Library/Logs/DiagnosticReports/walnut-rehearsal-2026-12-07-190602.ips`]
