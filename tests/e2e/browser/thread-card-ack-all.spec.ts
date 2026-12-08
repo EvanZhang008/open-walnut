@@ -14,6 +14,8 @@
  *     the card's line saying why;
  *  4. a card taller than its list: the actions row stays in sight at the list's bottom edge and takes its
  *     normal place once the card's end is in view (position: sticky, never a fixed overlay).
+ * The page pins production's switches for itself (page-flags.ts); the shared fixture server holds only
+ * the three its reads of a reply card need, inside each test (beforeEach to afterEach), never every_experiment.
  * Every wait is for an end value; no fixed sleeps. Never production.
  */
 import fs from 'node:fs'
@@ -33,6 +35,9 @@ const PROJECT = `Orchard rows ${STAMP}`
 const OUT = process.env.ACKALL_OUT ?? 'test-results/ackall'
 const V: View = { width: 1440, height: 900, theme: 'light' }
 const made: string[] = []
+/** What this walk needs of the server (the reply card's reads); everything else the page decides. */
+const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
+let walnutHomeOfRun = ''
 let releaseServer: RestoreServerFlags | undefined
 
 type Where = 'rail' | 'pane' | 'only'
@@ -73,7 +78,7 @@ test.beforeAll(async ({ request }) => {
   test.setTimeout(400_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-  releaseServer = await holdServerFlags(request, walnutHome, Object.fromEntries(PROD.map((f) => [f, true])))
+  walnutHomeOfRun = walnutHome
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard work ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   nodes.rail.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
@@ -94,8 +99,16 @@ test.beforeAll(async ({ request }) => {
   fs.mkdirSync(OUT, { recursive: true })
 })
 
-test.afterAll(async ({ request }) => {
+test.beforeEach(async ({ request }) => {
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])))
+})
+
+test.afterEach(async ({ request }) => {
   await releaseServer?.(request)
+  releaseServer = undefined
+})
+
+test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
