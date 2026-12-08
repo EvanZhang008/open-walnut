@@ -160,6 +160,15 @@ final class SessionConversationStore {
     private(set) var turnRowsPending = false
     /// Turn ends seen, so a read knows whether it started after the latest one.
     @ObservationIgnored private var turnEnds = 0
+    /// Reads left for an ended turn no read has carried yet (`loadTranscript`); filled at
+    /// each turn end and when the screen comes back.
+    @ObservationIgnored private var owedReadsLeft = 0
+    static let owedReads = 24
+    /// When the latest turn ended on this page, and how long after it a read must start to
+    /// be the session's last word on that turn (`reconcile` `settled`): longer than a
+    /// server keeps a read to answer the next one with.
+    @ObservationIgnored private var turnEndedAt: TimeInterval?
+    static let turnSettleSeconds: TimeInterval = 4.5
     /// Set by a send that emptied the live region (`closeRun`).
     @ObservationIgnored private var trimLiveLead = false
     /// Where the running turn begins in the history: the message just before its
@@ -244,16 +253,19 @@ final class SessionConversationStore {
 
     /// A turn starts on this page: nothing of it is in the history yet.
     private func markTurnStart() {
-        turnMark = TurnMark(floorID: historyMessages.last?.id, accounted: 0)
+        // The last saved row: a provisional one leaves with the read that carries its turn,
+        // which may land while this turn runs.
+        turnMark = TurnMark(floorID: historyMessages.last(where: { !Self.isProvisional($0) })?.id, accounted: 0)
     }
 
     /// The running turn's rows in `history`; nil when the page does not know
     /// where it began, or its floor is no longer in the history.
-    private func turnRows(_ history: [ChatMessage]) -> ArraySlice<ChatMessage>? {
+    /// Saved rows only: a provisional row there is an earlier turn's, still owed its read.
+    private func turnRows(_ history: [ChatMessage]) -> [ChatMessage]? {
         guard let mark = turnMark else { return nil }
-        guard let floor = mark.floorID else { return history[...] }
+        guard let floor = mark.floorID else { return history.filter { !Self.isProvisional($0) } }
         guard let i = history.lastIndex(where: { $0.id == floor }) else { return nil }
-        return history[(i + 1)...]
+        return history[(i + 1)...].filter { !Self.isProvisional($0) }
     }
 
     private static func isReplyText(_ m: ChatMessage) -> Bool { m.role == "assistant" && m.kind == nil }
@@ -458,6 +470,7 @@ final class SessionConversationStore {
         // page comes back permanently dead (guards block every reconnect).
         viewClosed = false
         isActive = true
+        owedReadsLeft = Self.owedReads
         LifecycleHub.shared.register(self)
         guard isActive, !Task.isCancelled else { return false }
         let openGeneration = refreshGen
@@ -661,6 +674,7 @@ final class SessionConversationStore {
     func resume() {
         guard !isActive, !viewClosed else { return }
         isActive = true
+        owedReadsLeft = Self.owedReads
         connectStream()
         rearmPendingRetries()
         scheduleBridgeGrace()
@@ -695,6 +709,7 @@ final class SessionConversationStore {
     @discardableResult
     private func loadTranscript(fresh: Bool, rich: Bool, visible: Int? = nil) async -> Bool {
         guard isActive else { return false }
+        let started = clock.now()
         do {
             let next: SessionTranscript
             if fresh && rich {
@@ -706,7 +721,10 @@ final class SessionConversationStore {
                 next = try await api.sessionTranscript(id: sessionId, fresh: fresh, rich: rich)
             }
             guard isActive, !Task.isCancelled else { return false }
-            reconcile(next)
+            // `rich: false` on a rich request is a replica's own fallback (the leader was
+            // out of reach); a server from before the field says nothing and is the leader.
+            reconcile(next, leaderBuilt: fresh && rich && next.rich != false,
+                      settled: turnEndedAt.map { started - $0 >= Self.turnSettleSeconds } ?? true)
             // Only a rich answer can say it pages; a slim poll's silence is not a
             // no, and neither is a replica's fallback (`rich: false`, the Mac was
             // out of reach for this one read): the row stays as it was.
@@ -719,7 +737,17 @@ final class SessionConversationStore {
             // polling while the bridge is down (it IS the data path then) or
             // when SSE was abandoned (404 fallback, sse == nil): those own
             // their lifecycle.
-            if !bridgeDown && sse != nil { stopPolling() }
+            // An ended turn the read did not carry is read again until one does: the
+            // page shows it from the stream meanwhile, and its saved rows (and the
+            // sent message's own, which ends its Queued) come with that read. For
+            // `owedReads` reads, about two minutes; after that the next turn end, the
+            // screen coming back or the bridge returning reads again.
+            if endedTurnOwed, owedReadsLeft > 0 {
+                owedReadsLeft -= 1
+                startPolling(keepStream: true, afterPause: true)
+            } else if !bridgeDown && sse != nil {
+                stopPolling()
+            }
             return true
         } catch let error as APIError where error.isCancelled {
             return false
@@ -760,33 +788,41 @@ final class SessionConversationStore {
     /// Internal (not private) for WalnutTests: the event-storm and first-paint
     /// regression tests seed a store with a field-scale transcript through the
     /// REAL merge path instead of poking historyMessages directly.
-    func reconcile(_ transcript: SessionTranscript) {
+    ///
+    /// `leaderBuilt`: the computer that leads built these rows from the session's own file
+    /// for this request (a rich fresh read it answered itself). Such a read is the
+    /// session's word. Any other one (a slim poll, the saved copy, a replica's own
+    /// fallback) may be older than what the page shows, so it adds rows and never takes
+    /// away what the page holds past its end (`carried`, `EndedTurnOutlivesStaleReadTests`).
+    ///
+    /// `settled`: that read also started long enough after the latest turn end
+    /// (`turnSettleSeconds`) for the session's file to hold the whole turn.
+    func reconcile(_ transcript: SessionTranscript, leaderBuilt: Bool = true, settled: Bool = false) {
         guard isActive else { return }
         // Forensics: reconcile is the page's biggest single main-thread apply
         // (rebuild + merge + stable-id pass + the SwiftUI diff its writes
         // schedule). Every field freeze so far died in an anonymous layout
         // stack; the ledger names this site and its row count in the report.
         MainWork.track("sc.reconcile", count: transcript.messages.count) {
-            reconcileTracked(transcript)
+            reconcileTracked(transcript, leaderBuilt: leaderBuilt, settled: settled)
         }
     }
 
-    private func reconcileTracked(_ transcript: SessionTranscript) {
+    private func reconcileTracked(_ transcript: SessionTranscript, leaderBuilt: Bool, settled: Bool) {
         let wasPinned = bottomPinned
         let incoming = Self.keepingWholeText(transcript.messages, held: historyMessages)
         var merged: [ChatMessage]
         // Whether the head of what is held is still the head after the merge:
         // then `olderExists` keeps describing it. Otherwise the window decides.
         var keptHead = false
-        // A zero-row read carries nothing of the turn that just ended, so its runs
-        // stay on screen too (as the provisional reply always did).
-        let keptEmptyRead = incoming.isEmpty
-        if keptEmptyRead && !historyMessages.isEmpty {
-            merged = historyMessages // a zero-row tail never beats shown content
+        let provisional = historyMessages.filter(Self.isProvisional)
+        let saved = provisional.isEmpty ? historyMessages : historyMessages.filter { !Self.isProvisional($0) }
+        if incoming.isEmpty && !historyMessages.isEmpty {
+            merged = saved // a zero-row tail never beats shown content
             keptHead = true
         } else if let firstIncoming = transcript.messages.first?.timestamp,
                   transcript.truncated || historyMessages.count > incoming.count,
-                  historyMessages.contains(where: { !Self.isProvisional($0) && $0.createdAt >= firstIncoming }) {
+                  saved.contains(where: { $0.createdAt >= firstIncoming }) {
             // ISO-8601 strings compare lexicographically. Rows before the
             // incoming window survive; the window itself is authoritative. Only
             // when the two OVERLAP: a window that starts after everything held
@@ -797,6 +833,13 @@ final class SessionConversationStore {
             merged = older + incoming
         } else {
             merged = incoming
+        }
+        // Saved rows the page holds past the end of a read the leader did not build stay:
+        // that read is a copy from before them (the leader asleep, a replica's synced
+        // file), never the session saying they are gone.
+        if !leaderBuilt, let end = incoming.map(\.createdAt).max() {
+            let later = saved.filter { $0.createdAt > end }
+            if !later.isEmpty { merged += later }
         }
         if !keptHead { setOlderExists(transcript.truncated) }
         // A head trim is invisible only while pinned at the bottom. Defer most
@@ -814,13 +857,38 @@ final class SessionConversationStore {
                 setOlderExists(true)
             }
         }
+        // What the page still draws of ended turns from its stream (the provisional rows,
+        // then the settled runs) leaves only as far as this read holds it (`carried`).
+        let newestSaved = saved.last?.createdAt
+        let brought = newestSaved.map { newest in incoming.filter { $0.createdAt > newest } } ?? incoming
         // STABLE ids, not positional. A positional "t-<i>" scheme changes every
         // row's identity whenever the list length shifts (turn-end refetch, 5s
         // poll), so SwiftUI tears down and rebuilds EVERY row — the visible
         // flash + the "one message at a time" feel (the smooth live bubble gets
         // yanked and the whole list re-renders). A content-derived id keeps
         // unchanged rows identical across fetches, so only the tail diffs.
-        let next = Self.assignStableIDs(merged)
+        let stable = Self.assignStableIDs(merged)
+        // The bubbles still on the page after this read (a bubble's own row is found by
+        // the stable ids, `bubblesAbsorbed`): their runs keep their place.
+        let bubbles = !sentRuns.hasSettled ? [] : Set(pendingUser.map(\.id))
+            .subtracting(Self.bubblesAbsorbed(pendingUser, baselines: sendBaselines, rows: stable))
+        let drawn = provisional.map { StreamDrawn(text: $0.text, notice: $0.isCliError) }
+            + sentRuns.settledDrawn.map { item in
+                var item = item
+                item.holdsPlace = item.anchor.map(bubbles.contains) ?? false
+                return item
+            }
+        var carried = Self.carried(drawn, brought: brought, merged: merged, leaderBuilt: leaderBuilt)
+        // The leader built it well after the turn ended and it brings nothing of the
+        // session's own: the session saved nothing more of that turn (a reply it never
+        // wrote down, a turn that was cut short). One that left sooner may have left before
+        // the file had the turn.
+        if carried < drawn.count, leaderBuilt, settled, !brought.contains(where: { !$0.isUser }) {
+            carried = drawn.count
+        }
+        let owed = Array(provisional.dropFirst(carried))
+        // The owed rows keep the ids they were minted with (`isProvisional` reads them).
+        let next = stable + owed
         let changed = next.count != historyMessages.count || next.last?.id != historyMessages.last?.id
         let firstPaint = !loadedOnce
         // Equality-gated reassignment (build-36 freeze battle, measured): the
@@ -844,7 +912,8 @@ final class SessionConversationStore {
         if streaming { takeSavedTurnRows(next) }
         // The runs of a turn that has ended retire with this read, in the same
         // block that installs its rows, as the provisional reply always has.
-        if sentRuns.hasSettled && !keptEmptyRead { sentRuns.dropSettled() }
+        // Only as far as the read holds them (`carried`).
+        if carried > provisional.count { sentRuns.dropSettled(first: carried - provisional.count) }
         // HANDOFF: the live reasoning region retires HERE, in the same
         // synchronous block that installs the fetched `kind:"thinking"` rows —
         // so the same reasoning is never rendered twice, and a transcript load
@@ -852,7 +921,8 @@ final class SessionConversationStore {
         // blanking the spot it occupied. Gated on `streaming` because reconcile
         // also runs from the 5s poll, and a mid-turn load must not wipe
         // reasoning that is still accumulating.
-        if !streaming { clearLiveThinking() }
+        // The reasoning of an ended turn the read did not carry stays with its reply.
+        if !streaming && !endedTurnOwed { clearLiveThinking() }
         // Freeze-report context: row count of what SwiftUI is being asked to
         // lay out. Written per reconcile (transcript fetch / 5s poll), not per row.
         FreezeContext.shared.setHistoryRows(next.count)
@@ -1039,6 +1109,89 @@ final class SessionConversationStore {
     /// The finished reply finalizeTurn paints until the refetch lands. Its time is
     /// the phone's, so it says nothing about where the server's rows are.
     private static func isProvisional(_ m: ChatMessage) -> Bool { m.id.hasPrefix("provisional-") }
+
+    /// The page still draws rows of an ended turn from its stream: no read has carried
+    /// that turn yet (`reconcile`).
+    private var endedTurnOwed: Bool {
+        sentRuns.settledHoldsRows || historyMessages.contains(where: Self.isProvisional)
+    }
+
+    /// How many of the things the page still draws of ended turns from its stream (`drawn`,
+    /// oldest first) a transcript read holds, counted from the oldest: those retire, the rest
+    /// stay on screen.
+    ///
+    /// 2026-12-08, the owner's phone: the computer that builds the page was asleep, the
+    /// replica answered the turn-end read from the copy synced before the turn, and the
+    /// reply the stream had drawn went away a second later. Every read with rows in it used
+    /// to retire all of it.
+    ///
+    /// `brought` is what the read adds: its rows newer than every saved row the page held
+    /// (the server's own times; the phone's clock is never read). `merged` is the saved rows
+    /// as they stand with this read. A read holds:
+    ///  - everything, when the leader built it and it brings a row of the session's own (a
+    ///    reply, a call, a notice): that is the session's file as it is now;
+    ///  - else everything up to the newest thing whose words the saved replies now end with,
+    ///    when the read added a reply (`SessionSentRuns.holds`): a copy saved before the
+    ///    turn, or while it still ran, or one that has only the person's message, holds
+    ///    none of them;
+    ///  - and what follows that with no words of its own (calls or reasoning only, or
+    ///    nothing), when the saved turn has those calls, but only when nothing drawn is left
+    ///    after it;
+    ///  - never, unless it holds everything, a run whose message is still a bubble on the
+    ///    page, nor anything after that run: the bubble's place is the run's.
+    static func carried(_ drawn: [StreamDrawn], brought: [ChatMessage], merged: [ChatMessage],
+                        leaderBuilt: Bool) -> Int {
+        guard !drawn.isEmpty else { return 0 }
+        let own = brought.filter { !$0.isUser }
+        if leaderBuilt, !own.isEmpty { return drawn.count }
+        // The read's own new replies are the newest saved replies after the merge.
+        let added = own.lazy.filter { $0.kind == nil }.count
+        let texts = added == 0 ? [] : merged.filter { !$0.isUser && $0.kind == nil }.suffix(min(added, 200) + 40).map(\.text)
+        let replies = SessionSentRuns.SavedReplies(texts)
+        let firstAdded = max(0, replies.count - added)
+        let notices = Set(own.filter(\.isCliError).map(\.text))
+        // Oldest first, each added reply standing for one drawn thing at most: two turns that
+        // said the same words do not both go with the first one's row.
+        var newest: Int?
+        var next = firstAdded
+        for (index, item) in drawn.enumerated() {
+            guard let text = item.text else { continue }
+            if item.notice {
+                if notices.contains(text) { newest = index }
+                continue
+            }
+            guard next < replies.count, let end = (next..<replies.count).first(where: { end in
+                replies.hold(text, upTo: end + 1, addedFrom: next)
+            }) else { continue }
+            newest = index
+            next = end + 1
+        }
+        var count = newest.map { $0 + 1 } ?? 0
+        let savedTurn = lastTurn(merged)
+        var calls: [String: Int] = [:]
+        for row in savedTurn where row.kind == .tool { calls[row.text, default: 0] += 1 }
+        let rest = drawn[count...].allSatisfy { item in
+            guard item.text == nil else { return false }
+            guard item.holdsRows else { return true }
+            guard !savedTurn.isEmpty else { return false }
+            return item.tools.allSatisfy { name in
+                guard let left = calls[name], left > 0 else { return false }
+                calls[name] = left - 1
+                return true
+            }
+        }
+        // Wordless things alone go only with a read that adds something: an old copy adds nothing.
+        let nothingToLose = drawn.allSatisfy { !$0.holdsRows } && !brought.isEmpty
+        if rest, count > 0 || !own.isEmpty || nothingToLose { count = drawn.count }
+        if count < drawn.count, let placed = drawn.firstIndex(where: \.holdsPlace) { count = min(count, placed) }
+        return count
+    }
+
+    /// The rows after the last message a person or a task sent: the newest turn's own.
+    static func lastTurn(_ rows: [ChatMessage]) -> [ChatMessage] {
+        guard let start = rows.lastIndex(where: { $0.isUser && $0.kind == nil }) else { return rows }
+        return Array(rows[(start + 1)...])
+    }
 
     /// Where the kept list starts: the newest `maxParts` timeline parts (a folded
     /// run of tool and thinking rows is one part, the way the reader sees it),
@@ -2284,7 +2437,7 @@ final class SessionConversationStore {
             let p = try? JSONDecoder().decode(ErrorPayload.self, from: data)
             awaitingFirstTurn = false
             cardStream.feedError()
-            if sentRuns.hasUnsettled { sentRuns.settle() }
+            if sentRuns.hasUnsettled { sentRuns.settle(); turnEndedAt = clock.now(); owedReadsLeft = Self.owedReads }
             streaming = false
             clearStopRequest()
             activity = nil
@@ -2406,7 +2559,7 @@ final class SessionConversationStore {
             return seed.liveText
         }
         let known = streaming ? turnRows(historyMessages) : nil
-        let rows = (known ?? historyMessages[...]).filter(Self.isReplyText).suffix(known == nil ? 40 : Int.max)
+        let rows = (known ?? historyMessages).filter(Self.isReplyText).suffix(known == nil ? 40 : Int.max)
         let texts = rows.map(\.text)
         var hit = sentRuns.seedRest(seed.liveText, saved: texts, anyStart: known == nil)
         if hit == nil, sentRuns.reseedMoves {
@@ -2418,7 +2571,8 @@ final class SessionConversationStore {
                 // Where the turn began: just before the first saved row it holds.
                 let first = hit.flatMap { $0.start < rows.count ? rows[rows.startIndex + $0.start].id : nil }
                 let floor = first.flatMap { id in historyMessages.firstIndex { $0.id == id } }
-                    .map { $0 > 0 ? historyMessages[$0 - 1].id : nil } ?? historyMessages.last?.id
+                    .map { $0 > 0 ? historyMessages[$0 - 1].id : nil }
+                    ?? historyMessages.last(where: { !Self.isProvisional($0) })?.id
                 turnMark = TurnMark(floorID: floor, accounted: hit.map { rows.count - $0.start } ?? 0)
             } else if hit != nil {
                 turnMark?.accounted = texts.count
@@ -2541,7 +2695,7 @@ final class SessionConversationStore {
                 errorMessage = "The session ended before it could start. Open it on your desktop to see why."
             }
             awaitingFirstTurn = false
-            if sentRuns.hasUnsettled { sentRuns.settle() }
+            if sentRuns.hasUnsettled { sentRuns.settle(); turnEndedAt = clock.now(); owedReadsLeft = Self.owedReads }
             setStreaming(false)
             setActivity(nil)
         }
@@ -2803,6 +2957,8 @@ final class SessionConversationStore {
         // keep the reader glued to the end of the reply they were watching.
         if isActive && wasPinned { scrollToBottomSignal += 1 }
         turnEnds += 1
+        owedReadsLeft = Self.owedReads
+        turnEndedAt = clock.now()
         if !turnRowsPending { turnRowsPending = true }
         requestTranscriptRefresh()
     }
@@ -2814,7 +2970,7 @@ final class SessionConversationStore {
     /// until the read. When the page does not know where the turn began, the
     /// history's last row decides.
     private func turnRowsEnd(with finished: String) -> Bool {
-        let rows = turnRows(historyMessages) ?? historyMessages[...]
+        let rows = turnRows(historyMessages) ?? historyMessages.filter { !Self.isProvisional($0) }
         return rows.last.map { $0.role == "assistant" && $0.text == finished } ?? false
     }
 
@@ -2842,7 +2998,8 @@ final class SessionConversationStore {
     /// 5s `fresh=1` transcript polling. Two callers: SSE 404 (older server —
     /// drop the stream for good) and bridge-offline (keep the stream: it's the
     /// carrier for bridge-online). Idempotent: a second call is a no-op.
-    private func startPolling(keepStream: Bool = false) {
+    /// `afterPause`: the first read comes one lap from now (a read has just landed).
+    private func startPolling(keepStream: Bool = false, afterPause: Bool = false) {
         guard isActive, pollTask == nil else { return }
         if !keepStream {
             sse?.stop()
@@ -2850,6 +3007,7 @@ final class SessionConversationStore {
         }
         let clock = self.clock
         pollTask = Task { [weak self] in
+            if afterPause { try? await clock.sleep(seconds: Self.pollSeconds) }
             while !Task.isCancelled {
                 guard let self, self.isActive else { return }
                 // NOT rich: this loop runs every 5s while degraded, and the
@@ -2857,8 +3015,11 @@ final class SessionConversationStore {
                 // reader taps was already put on the row by the open / turn-end
                 // read; a poll only has to keep the text current. A tick that
                 // finds a read running or about to run skips (single flight).
+                // Except while an ended turn is owed: the read that carries it is the
+                // only one its rows come with, so it asks for their fields (bounded by
+                // `owedReads`).
                 if !self.refreshInFlight && self.refreshDebounce == nil {
-                    await self.runFreshLoad(rich: false)
+                    await self.runFreshLoad(rich: self.endedTurnOwed && self.owedReadsLeft > 0)
                 }
                 try? await clock.sleep(seconds: Self.pollSeconds)
             }
@@ -2965,7 +3126,8 @@ final class SessionConversationStore {
         }
         bridgeDownSince = nil
         setConnectionNotice(.none)
-        if wasDown && sse != nil { stopPolling() }
+        // An owed turn's reads go on: they end themselves (`loadTranscript`).
+        if wasDown && sse != nil && !endedTurnOwed { stopPolling() }
         return wasDown
     }
 

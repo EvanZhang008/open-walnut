@@ -134,8 +134,9 @@ final class SessionQueueModel {
     /// Each watched send's state from the server's rows (nil = not read this time).
     /// `read` is the number of the read that `fetched` came from. Every way the page can
     /// learn that the session took a send ends its Queued here: the transcript holds it,
-    /// its row says it was handed over, or a read that started after the send no longer
-    /// lists it (`QueuedBadgeGuardTests`).
+    /// its row says it was handed over, a read that started after the send no longer
+    /// lists it, or, while the line cannot be read, the server says of the send itself
+    /// that it was delivered (`askFollowedSends`; `QueuedBadgeGuardTests`).
     func updateSendStates(fetched: [SessionQueuedMessage]?, read: Int?, now: Date = Date()) {
         var next: [String: QueuedSend.Status] = [:]
         for (id, watch) in watched {
@@ -301,6 +302,37 @@ final class SessionQueueModel {
             failures += 1
             // A list that cannot be read keeps what it last showed: an empty strip is a claim.
             loaded = true
+            // A server that answered (it could not read the line) can still be asked about a
+            // send; one that did not answer at all would only be waited on again.
+            if case APIError.server = error { await askFollowedSends(started: started) }
+        }
+    }
+
+    /// How many reads of the line in a row fail before a followed send is asked about itself:
+    /// one failed read is a blip, and the next read of the line says more than this does.
+    static let askSendAfterFailures = 2
+
+    /// The line cannot be read, so each send still Queued is asked about by its own id
+    /// (`GET /sessions/:id/messages/:messageId`). The server that took a send keeps what became
+    /// of it apart from the line: a replica that delivered it straight to the session's host
+    /// answers "delivered" while the line, which it reads from the computer that leads, does
+    /// not answer (2026-12-08, the owner's phone: that computer was asleep, the session had
+    /// answered, and the bubble still read Queued). Any other answer, and a server that keeps
+    /// no such record (it answers 404), leave the Queued as it is. "delivered" is also what
+    /// the replica says of a send it handed to the leader's line, where it may still wait
+    /// behind a running turn: while the line cannot be read that is the best word there is,
+    /// and the next read of the line that answers shows the row again if it still waits.
+    private func askFollowedSends(started: Int) async {
+        guard failures >= Self.askSendAfterFailures else { return }
+        for id in watched.filter({ $0.value.deliveredAt == nil }).keys.sorted() {
+            // The screen went away, or a write changed the line: as a read is dropped, before
+            // the ask and after it.
+            guard started == generation, !Task.isCancelled else { return }
+            guard let status = try? await api.sessionMessageStatus(sessionId: sessionId, messageId: id) else { continue }
+            guard started == generation, !Task.isCancelled else { return }
+            guard status.state == "delivered", watched[id]?.deliveredAt == nil else { continue }
+            watched[id]?.deliveredAt = Date()
+            updateSendStates(fetched: nil, read: nil)
         }
     }
 

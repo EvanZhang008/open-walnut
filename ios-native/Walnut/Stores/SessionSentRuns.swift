@@ -1,5 +1,24 @@
 import Foundation
 
+/// One thing a session page still draws of an ended turn from its stream: a provisional row
+/// or a settled run. A transcript read that holds it retires it
+/// (`SessionConversationStore.carried`).
+struct StreamDrawn: Equatable {
+    /// Its reply words, or its notice; nil when it draws none (calls or reasoning only).
+    var text: String?
+    /// The words are Claude Code's own error notice, not a reply.
+    var notice = false
+    /// The names of the calls it draws.
+    var tools: [String] = []
+    var holdsRows = true
+    /// The bubble drawn right after it (a run's), nil for a row.
+    var anchor: String?
+    /// That bubble is still on the page after this read (its own row is not in it): the
+    /// run stays, or the bubble would move below everything drawn after it.
+    var holdsPlace = false
+}
+
+
 /// Where a session page draws the messages the user sends while a turn runs.
 ///
 /// The page used to draw `history + pending bubbles + live turn`, so a message sent
@@ -45,6 +64,9 @@ struct SessionSentRuns: Equatable {
     // mutating method on it notifies its readers even when the method changes
     // nothing, so the 5s poll and every repeated status must ask first.
     var hasSettled: Bool { runs.contains(where: \.settled) }
+    /// A settled run still holds rows the history does not: the read that carries its
+    /// turn has not landed.
+    var settledHoldsRows: Bool { runs.contains { $0.settled && !$0.rows.isEmpty } }
     var hasUnsettled: Bool { runs.contains { !$0.settled } || !afterLive.isEmpty }
     var reseedMoves: Bool { runs.contains { $0.whileStreaming && !$0.settled } }
     var afterLiveIDs: Set<String> { Set(afterLive) }
@@ -99,11 +121,116 @@ struct SessionSentRuns: Equatable {
         afterLive = []
     }
 
-    /// A transcript read landed: settled runs are in it now.
-    mutating func dropSettled() {
-        guard runs.contains(where: \.settled) else { return }
-        runs.removeAll(where: \.settled)
+    /// A transcript read carried the oldest `count` settled runs: they are in it now. Settled
+    /// runs are the oldest ones (a turn's end settles every run there is).
+    mutating func dropSettled(first count: Int) {
+        var left = count
+        guard left > 0, runs.contains(where: \.settled) else { return }
+        runs.removeAll { run in
+            guard run.settled, left > 0 else { return false }
+            left -= 1
+            return true
+        }
     }
+
+    /// What each settled run still draws, oldest first (`SessionConversationStore.carried`).
+    var settledDrawn: [StreamDrawn] {
+        runs.filter(\.settled).map { run in
+            let words = run.text.isEmpty ? run.rows.filter { $0.kind == nil }.map(\.text).joined(separator: "\n\n") : run.text
+            return StreamDrawn(text: words.isEmpty ? nil : words, notice: false,
+                               tools: run.rows.filter { $0.kind == .tool }.map(Self.toolKey),
+                               holdsRows: !run.rows.isEmpty, anchor: run.anchor)
+        }
+    }
+
+    /// Saved reply rows, read once for the many comparisons of one transcript read
+    /// (`SessionConversationStore.carried`): each without whitespace and without the cut
+    /// mark, as the rest of this file compares stream text with saved text.
+    struct SavedReplies {
+        private let rows: [[Unicode.Scalar]]
+        private let cut: [Bool]
+        var count: Int { rows.count }
+
+        init(_ texts: [String]) {
+            cut = texts.map { $0.hasSuffix(SessionSentRuns.cutMark) }
+            rows = zip(texts, cut).map { text, cut in SessionSentRuns.stripped(cut ? String(text.dropLast()) : text) }
+        }
+
+        /// Whether the rows hold the words the page drew from the stream (`drawn`), read up
+        /// to row `count`, of which the rows from `added` on are the read's own. They do when:
+        ///  - the rows end with them (one row per message of the turn); or
+        ///  - the drawn words were cut at the row limit and the added rows begin with them; or
+        ///  - the newest row was cut by the server (a saved copy and a slim read keep a
+        ///    reply's first 4,000 characters, the page drew all of it) and the drawn words
+        ///    go on from the rows before it into that row's words.
+        /// Rows that stop short of the drawn words (a copy saved while the turn still ran)
+        /// do not hold them.
+        func hold(_ drawn: String, upTo count: Int, addedFrom added: Int = 0) -> Bool {
+            let drawnCut = drawn.hasSuffix(SessionSentRuns.cutMark)
+            let words = SessionSentRuns.stripped(drawnCut ? String(drawn.dropLast()) : drawn)
+            guard !words.isEmpty, count > 0, count <= rows.count else { return false }
+            if end(count, with: words[...]) { return true }
+            if drawnCut, begin(from: added, upTo: count, with: words) { return true }
+            // The newest row cut by the server: the drawn words may begin in earlier rows of
+            // the turn, so each row boundary before it is tried.
+            let newest = rows[count - 1]
+            guard cut[count - 1], newest.count >= SessionSentRuns.minCutRow else { return false }
+            var before = 0
+            var first = count - 1
+            while before + newest.count <= words.count, count - first <= 40 {
+                if words[before..<(before + newest.count)].elementsEqual(newest),
+                   before == 0 || end(count - 1, with: words[..<before]) { return true }
+                first -= 1
+                guard first >= 0 else { break }
+                before += rows[first].count
+            }
+            return false
+        }
+
+        /// Rows up to `count` end with `words` (which may begin inside a row).
+        private func end(_ count: Int, with words: ArraySlice<Unicode.Scalar>) -> Bool {
+            var left = words.count
+            var index = count - 1
+            guard left > 0 else { return false }
+            while left > 0 {
+                guard index >= 0 else { return false }
+                let row = rows[index]
+                let n = min(row.count, left)
+                let upper = words.startIndex + left
+                guard row.suffix(n).elementsEqual(words[(upper - n)..<upper]) else { return false }
+                left -= n
+                index -= 1
+            }
+            return true
+        }
+
+        /// Rows from `from` up to `count` begin with `words`.
+        private func begin(from: Int, upTo count: Int, with words: [Unicode.Scalar]) -> Bool {
+            var done = 0
+            var index = from
+            while done < words.count {
+                guard index < count else { return false }
+                let row = rows[index]
+                let n = min(row.count, words.count - done)
+                guard row.prefix(n).elementsEqual(words[done..<(done + n)]) else { return false }
+                done += n
+                index += 1
+            }
+            return true
+        }
+    }
+
+    /// `SavedReplies.hold` for one comparison: `saved` oldest first, ending with the read's
+    /// newest; `added` the rows the read added (nil: all of them).
+    static func holds(_ saved: [String], added: [String]? = nil, drawn: String) -> Bool {
+        SavedReplies(saved).hold(drawn, upTo: saved.count, addedFrom: saved.count - (added?.count ?? saved.count))
+    }
+
+    fileprivate static let cutMark = "\u{2026}"
+    /// A row the server cut is never shorter than this, whitespace left out (its smallest
+    /// budget is 4,000 characters, core/sessions/transcript-clip.ts): a short reply that
+    /// merely ends in an ellipsis is not one.
+    static let minCutRow = 1_500
 
     /// These bubbles' own rows are in the history now, so is everything before them.
     mutating func absorbed(_ bubbleIDs: Set<String>) {

@@ -101,7 +101,7 @@ const DRIVES_HOME_SCREEN = /com\.apple\.springboard/
 const PROBES_ITS_FIXTURE = [
   'AgentTextLinksUITests', 'BoardOrderParityUITests', 'DemoModeUITests', 'InboxSelectUITests', 'LetterReplyUITests',
   'MidTurnQueueUITests', 'ModelPillHealUITests', 'ProvenanceAndInboxUITests', 'ReplySuggestUITests', 'SavedMessagesUITests', 'SendOnceUITests',
-  'SessionMidTurnOrderUITests', 'SessionStreamStormUITests',
+  'SessionLeaderAwayUITests', 'SessionMidTurnOrderUITests', 'SessionStreamStormUITests',
   // Its send-once harness (run-send-once-ui.sh) is probed in setUp: it skips without one,
   // before it pulls down the home screen's notification list.
   'TalkMacAwayUITests',

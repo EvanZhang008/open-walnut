@@ -17,6 +17,11 @@ final class SessionQueueReplayTests: XCTestCase {
         func deleteQueuedMessage(sessionId: String, messageId: String) async throws {}
         func editQueuedMessage(sessionId: String, messageId: String, text: String) async throws {}
         func sendQueuedNow(messageId: String, interrupt: Bool) async throws {}
+        /// The primary's answer: it keeps no record of sends apart from the line.
+        func sessionMessageStatus(sessionId: String, messageId: String) async throws -> HeldSendStatus {
+            throw APIError.server(status: 404, code: "not_found", message: "This server holds no messages",
+                                  serverHash: nil, serverContent: nil)
+        }
     }
 
     private static let id = "qm-mobile-2a0ed3c0f357"

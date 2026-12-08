@@ -38,6 +38,14 @@ final class QueuedBadgeGuardTests: XCTestCase {
         return line
     }
 
+    /// A line the server answers 503 for: the replica while the computer it reads the line from is away.
+    private func refusedLine() -> Transport {
+        let line = Transport()
+        line.readError = APIError.server(status: 503, code: "bridge_offline", message: "Your Mac didn't answer in time.",
+                                         serverHash: nil, serverContent: nil)
+        return line
+    }
+
     private func waitUntil(_ what: String, line: UInt = #line, _ condition: () -> Bool) async {
         for _ in 0..<1500 {
             if condition() { return }
@@ -135,6 +143,96 @@ final class QueuedBadgeGuardTests: XCTestCase {
         XCTAssertEqual(queue.sendStates[id], .delivered, "the transcript holds it: Delivered")
         let badges = SessionQueueModel.bubbleStates(for: store.messages, sendStates: queue.sendStates, rows: [:])
         XCTAssertFalse(badges.values.contains(.pending), "no bubble of it reads Queued: \(badges)")
+    }
+
+    // MARK: - The line cannot be read: the send is asked about by its own id
+
+    /// The owner's phone, 2026-12-08: the computer the line is read from was asleep (every
+    /// read of the line answered 503), the replica had delivered the message straight to the
+    /// session's host, and the session had answered. The replica's own record of the send
+    /// ends its Queued.
+    func testASendTheServerSaysItDeliveredEndsItsQueuedWhileTheLineCannotBeRead() async {
+        let line = refusedLine()
+        line.sendStates = ["qm-mobile-1": "delivered"]
+        let queue = SessionQueueModel(sessionId: "badge-status", api: line)
+        queue.watch("qm-mobile-1")
+        // The reads below are the only ones: the follow's own first read never leaves.
+        queue.stopReading()
+        await queue.refresh()
+        XCTAssertEqual(queue.sendStates["qm-mobile-1"], .pending, "one failed read is a blip: the line is read again first")
+        XCTAssertEqual(line.statusAsks, [])
+        await queue.refresh()
+        XCTAssertEqual(line.statusAsks, ["qm-mobile-1"])
+        XCTAssertEqual(queue.sendStates["qm-mobile-1"], .delivered, "the server delivered it: no Queued")
+        queue.updateSendStates(fetched: nil, read: nil, now: Date().addingTimeInterval(SessionQueueModel.deliveredSpan + 1))
+        XCTAssertNil(queue.sendStates["qm-mobile-1"], "Delivered fades")
+    }
+
+    /// Only "delivered" is that word: a send still held, one whose fate is not known, and a
+    /// server that keeps no record of sends (it answers 404) leave the Queued standing.
+    func testNoOtherAnswerAboutASendEndsItsQueued() async {
+        for state in ["held", "unknown", "not_sent", nil] as [String?] {
+            let line = refusedLine()
+            if let state { line.sendStates = ["qm-mobile-1": state] }
+            let queue = SessionQueueModel(sessionId: "badge-status-not", api: line)
+            queue.watch("qm-mobile-1")
+            queue.stopReading()
+            for _ in 0..<3 { await queue.refresh() }
+            XCTAssertEqual(line.statusAsks.count, 2, "asked from the second failed read on")
+            XCTAssertEqual(queue.sendStates["qm-mobile-1"], .pending, "\(state ?? "404") is no word that the session took it")
+        }
+    }
+
+    /// A server that does not answer at all is not asked a second question.
+    func testAServerThatDoesNotAnswerIsNotAskedAboutTheSend() async {
+        let line = unreadableLine()
+        line.sendStates = ["qm-mobile-1": "delivered"]
+        let queue = SessionQueueModel(sessionId: "badge-status-offline", api: line)
+        queue.watch("qm-mobile-1")
+        queue.stopReading()
+        for _ in 0..<3 { await queue.refresh() }
+        XCTAssertEqual(line.statusAsks, [])
+        XCTAssertEqual(queue.sendStates["qm-mobile-1"], .pending)
+    }
+
+    /// A line that answers is the word: the send is never asked about apart from it.
+    func testALineThatAnswersIsNeverSecondGuessed() async {
+        let line = Transport()
+        line.rows = [row("qm-mobile-1")]
+        line.sendStates = ["qm-mobile-1": "delivered"]
+        let queue = SessionQueueModel(sessionId: "badge-status-readable", api: line)
+        queue.watch("qm-mobile-1")
+        for _ in 0..<3 { await queue.refresh() }
+        XCTAssertEqual(line.statusAsks, [])
+        XCTAssertEqual(queue.sendStates["qm-mobile-1"], .pending, "its row still waits in the line")
+    }
+
+    /// The whole page as the owner had it: sent to an idle session, answered on the stream,
+    /// the turn-end read from a copy saved before the turn, the line unreadable. The answer
+    /// stays, and the message does not read Queued.
+    func testThePageKeepsTheAnswerAndEndsQueuedWhenBothReadsAreOld() async throws {
+        let sends = MockSessionSendTransport()
+        let store = SessionConversationStore(session: ScriptedSSE.session(id: "badge-away"), transport: sends)
+        let line = refusedLine()
+        let queue = SessionConversationView.makeQueue(sessionId: "badge-away", store: store, api: line)
+        let copy = SessionTranscript(sessionId: "badge-away", exportedAt: "x", truncated: false, messages: [
+            SessionTranscript.Message(role: "assistant", text: "Earlier answer", timestamp: "2026-12-08T16:49:22.562Z", kind: nil),
+        ])
+        store.reconcile(copy, leaderBuilt: false)
+        let sent = await store.send("Hi")
+        XCTAssertTrue(sent)
+        let id = try XCTUnwrap(sends.messageIds.compactMap { $0 }.first)
+        line.sendStates = [id: "delivered"]
+        store.handle(SSEEvent(id: nil, event: "turn-start", data: "{}"))
+        store.handle(SSEEvent(id: nil, event: "text-delta", data: #"{"delta":"Here."}"#))
+        store.flushPendingDelta()
+        store.handle(SSEEvent(id: nil, event: "turn-end", data: "{}"))
+        store.reconcile(copy, leaderBuilt: false)
+        queue.stopReading()
+        for _ in 0..<2 { await queue.refresh() }
+        XCTAssertEqual(store.messages.map(\.text), ["Earlier answer", "Hi", "Here."])
+        let badges = SessionQueueModel.bubbleStates(for: store.messages, sendStates: queue.sendStates, rows: [:])
+        XCTAssertFalse(badges.values.contains(.pending), "no bubble reads Queued: \(badges)")
     }
 
     // MARK: - The read clock wakes for a send

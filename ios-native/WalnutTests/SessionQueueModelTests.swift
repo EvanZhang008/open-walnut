@@ -12,6 +12,9 @@ final class SessionQueueModelTests: XCTestCase {
         var writeError: Error?
         var readGate: CheckedContinuationGate?
         private(set) var reads = 0
+        /// What the server says of each send by its id (`GET /messages/:id`); none = it keeps no record (404).
+        var sendStates: [String: String] = [:]
+        private(set) var statusAsks: [String] = []
         private(set) var deleted: [String] = []
         private(set) var edited: [(String, String)] = []
         private(set) var sentNow: [(String, Bool)] = []
@@ -26,6 +29,16 @@ final class SessionQueueModelTests: XCTestCase {
             if let gate { await gate.wait() }
             if let error { throw error }
             return snapshot
+        }
+
+        func sessionMessageStatus(sessionId: String, messageId: String) async throws -> HeldSendStatus {
+            lock.lock(); defer { lock.unlock() }
+            statusAsks.append(messageId)
+            guard let state = sendStates[messageId] else {
+                throw APIError.server(status: 404, code: "not_found", message: "This server holds no messages",
+                                      serverHash: nil, serverContent: nil)
+            }
+            return HeldSendStatus(state: state)
         }
 
         func deleteQueuedMessage(sessionId: String, messageId: String) async throws {

@@ -198,6 +198,17 @@
 //   POST /__stub/session-bridge?up=0|1 → the Mac's bridge drops / returns
 //                               (bridge-offline / bridge-online frames; the return
 //                               delivers banked sends into the transcript).
+//   POST /__stub/session-leader?away=1|0 → the computer that leads (the Mac) goes
+//                               away / returns while the session's own host stays
+//                               linked (SessionLeaderAwayUITests; 2026-12-08, the
+//                               owner's phone). Away: the transcript is the copy
+//                               synced before it left (the replica's fallback), the
+//                               line (GET …/queue) answers 503 bridge_offline, a send
+//                               is still delivered straight to the host (202
+//                               {messageId}; its row, named by `walnutMessageId`,
+//                               joins the host's transcript, not the copy) and GET
+//                               …/messages/:id says what became of it. Back: the
+//                               transcript is the host's again and the line answers.
 //   POST /__stub/session-blip?ms=M   → down now, back after M ms (default 1300).
 //                               With from=attach the M ms count from the NEXT
 //                               stream attach, so a page opened during the blip
@@ -809,9 +820,30 @@ function answerSessionReplica(p, req, res, raw) {
   const base = `/api/v1/sessions/${LANE_SESSION_ID}`
   if (p === `${base}/stream` && req.method === 'GET') return replicaAttach(req, res), true
   if (p === `${base}/transcript` && req.method === 'GET') {
+    // A rich request says who built the page (api-v1.ts `send`): the leader's own build is
+    // `rich: true`, the replica's fallback to its synced copy `rich: false`.
+    const wantRich = new URL(req.url, 'http://stub').searchParams.get('rich') === '1'
     return json(res, 200, {
-      sessionId: LANE_SESSION_ID, exportedAt: nowISO(), truncated: false, messages: r.transcript,
+      sessionId: LANE_SESSION_ID, exportedAt: nowISO(), truncated: false,
+      // The leader away: the copy synced before it left, whatever the host has saved since.
+      messages: r.leaderAway ? r.copy : r.transcript,
+      ...(wantRich && r.leaderAway !== undefined ? { rich: !r.leaderAway, ...(r.leaderAway ? {} : { pageable: true }) } : {}),
     }), true
+  }
+  // The line and a send's own record: answered only once a test moved the leader.
+  if (r.leaderAway !== undefined && p === `${base}/queue` && req.method === 'GET') {
+    if (r.leaderAway) {
+      return json(res, 503, { error: { code: 'bridge_offline', message: "Your Mac didn't answer in time. Try again in a moment." } }), true
+    }
+    return json(res, 200, { messages: [] }), true
+  }
+  const status = r.leaderAway !== undefined && req.method === 'GET' && p.startsWith(`${base}/messages/`)
+    ? decodeURIComponent(p.slice(`${base}/messages/`.length)) : null
+  if (status) {
+    // core/send-queue.ts sendStatus: a banked row is held, a delivered one delivered.
+    const state = r.banked.some((b) => b.messageId === status) ? 'held'
+      : r.delivered.includes(status) ? 'delivered' : 'unknown'
+    return json(res, 200, { messageId: status, state }), true
   }
   if (p === `${base}/messages` && req.method === 'POST') {
     let body = {}
@@ -828,7 +860,11 @@ function answerSessionReplica(p, req, res, raw) {
     }
     if (!r.delivered.includes(messageId)) {
       r.delivered.push(messageId)
-      r.transcript.push({ role: 'user', text, timestamp: nowISO() })
+      // The host's daemon writes the message's id with its row (a current daemon).
+      r.transcript.push({
+        role: 'user', text, timestamp: nowISO(),
+        ...(r.leaderAway !== undefined ? { walnutMessageId: messageId, sentBy: 'person' } : {}),
+      })
     }
     return json(res, 202, { messageId }), true
   }
@@ -905,6 +941,13 @@ function answerSessionReplicaControl(p, req, res, url) {
       console.log(`[stub] replica bridge ${up ? 'UP' : 'DOWN'}`)
     }
     return json(res, 200, { ok: true, up })
+  }
+  if (p === '/__stub/session-leader' && req.method === 'POST') {
+    const away = url.searchParams.get('away') === '1'
+    if (away && !r.leaderAway) r.copy = [...r.transcript]
+    r.leaderAway = away
+    console.log(`[stub] replica leader ${away ? 'AWAY' : 'BACK'} (copy ${r.copy?.length ?? 0} rows, host ${r.transcript.length} rows)`)
+    return json(res, 200, { ok: true, away, copyRows: r.copy?.length ?? 0, hostRows: r.transcript.length })
   }
   if (p === '/__stub/session-blip' && req.method === 'POST') {
     const ms = Math.max(0, Number(url.searchParams.get('ms') || 1300))

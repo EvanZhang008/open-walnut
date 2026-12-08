@@ -71,6 +71,9 @@ protocol SessionQueueTransport {
     func deleteQueuedMessage(sessionId: String, messageId: String) async throws
     func editQueuedMessage(sessionId: String, messageId: String, text: String) async throws
     func sendQueuedNow(messageId: String, interrupt: Bool) async throws
+    /// What became of one send (`GET /sessions/:id/messages/:messageId`): asked when the line
+    /// itself cannot be read (`SessionQueueModel.askFollowedSends`).
+    func sessionMessageStatus(sessionId: String, messageId: String) async throws -> HeldSendStatus
 }
 
 extension WalnutAPI: SessionQueueTransport {}
