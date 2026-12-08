@@ -37,7 +37,7 @@ import { pinPageFlags } from './page-flags'
 import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectFadesInPlace, frameControl, framesDrawn, freezeMidFade, untilRecorded, framesJudged, goneAt, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { FADE_AT_MS, FADE_MS, FLIP_AHEAD_MS } from '../../../web/src/components/org/close-motion'
 import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-boxes'
-import { copiesHeld, holdCopyClocks, releaseCopyClocks, seekCopy } from './thread-close-motion-clocks'
+import { copiesHeld, holdCopyClocks, leaveFlowNow, releaseCopyClocks } from './thread-close-motion-clocks'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -588,8 +588,16 @@ test('the truth wins: a refusal brings the card back as it was, with the reason 
   const boxAfter = (await page.locator(CARD(refused!)).boundingBox())!
   const nextBoxAfter = (await page.locator(CARD(answered!)).boundingBox())!
   expect(Math.abs((nextBoxAfter.y - boxAfter.y) - (nextBoxBefore.y - boxBefore.y)), 'back in its place').toBeLessThanOrEqual(1)
-  // At its size, with the reason's line in its answer row (it may add that line's height).
-  expect(boxAfter.height - boxBefore.height, 'at its size, or taller by the reason').toBeGreaterThanOrEqual(-1)
+  // At its size, with the reason's line in its answer row: it may add that one line's height, read
+  // from the line as drawn (its own height and its margins), never more.
+  const line = await page.locator(CARD(refused!)).getByTestId('org-thread-write-failed').evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0)
+  })
+  const grew = boxAfter.height - boxBefore.height
+  console.log('close-motion refused card height', JSON.stringify({ before: boxBefore.height, after: boxAfter.height, line }))
+  expect(grew, 'at its size, or taller by the reason').toBeGreaterThanOrEqual(-1)
+  expect(grew, 'taller by at most the reason\'s one line').toBeLessThanOrEqual(line + 1)
   const backAt = back.frames.find((f) => since(back, f) > 0 && f.cards[refused!] !== null && f.ghosts.length === 0)
   expect(backAt, 'back, no copy beside it, in one frame').toBeTruthy()
   // No frame drew both the card back and its grey copy.
@@ -717,31 +725,25 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   await expect(copy).toHaveCount(1)
   expect(await copiesHeld(page), 'its clocks held from the start').toBe(1)
   expect((await copy.boundingBox())!.height, 'its exact height').toBeCloseTo(h, 2)
+  // At his click, its clocks held at their start (still in the flow): nothing below changed yet.
+  await framesDrawn(page, 2)
+  const atClick = await page.screenshot({ clip: below })
+  await drawnSame('click', beforeClick, atClick, below)
   // The fade starts at once (no hold since 2026-12-07), so it leaves the flow at once too: its clock
   // to do so (FLIP_AHEAD_MS before the fade, at least 0) ends now, every other clock held at its start.
-  await seekCopy(copy, 0)
-  if (await copy.evaluate((el) => getComputedStyle(el).position !== 'absolute')) {
-    // Its clock to leave the flow (FLIP_AHEAD_MS before the fade, so none past 0 now) runs: in the
-    // frame it is out of the flow, every animation of the page stops for the picture.
-    await releaseCopyClocks(page)
-    await page.evaluate(() => new Promise<void>((done) => {
-      const tick = () => {
-        const copy = document.querySelector('[data-testid="thread-leaving"]')
-        if (copy && getComputedStyle(copy).position === 'absolute') {
-          for (const a of document.getAnimations()) if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.pause()
-          done()
-        } else requestAnimationFrame(tick)
-      }
-      requestAnimationFrame(tick)
-    }))
-  }
+  // Only that clock moves (leaveFlowNow, which finds it among the held ones: a clock of no length
+  // stopped at its end is no longer listed by the page), every other clock stopped in that frame.
+  // Releasing them all instead left that clock stopped, so the copy left the flow only at its fade's
+  // end, its rows gliding on a layer (2026-12-08: 57 pixels of their icons more than a level apart; on
+  // the base, whose test moved that one clock, none).
+  await leaveFlowNow(copy)
   expect(FADE_AT_MS - FLIP_AHEAD_MS, 'it leaves the flow at once').toBeLessThanOrEqual(0)
   await framesDrawn(page, 2)
   // Out of the flow, its part of a pixel kept in it: the cards below moved by whole pixels, if at all.
   const keeper = page.locator(`${PANE} [data-testid="thread-leaving-keeper"]`)
   await expect(keeper).toHaveCount(1)
   const after = await page.screenshot({ clip: below })
-  await drawnSame('flip', beforeClick, after, below)
+  await drawnSame('flip', atClick, after, below)
   await releaseCopyClocks(page)
   await untilGone(page)
   await expect(keeper).toHaveCount(0)

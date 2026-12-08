@@ -42,7 +42,7 @@ export function threadsOf(ids: { task: string; sid: string }) {
 
 /** `paint`: the fill's colour as the browser wrote it; `color`: its sRGB channels, read from it when the frames come back (stopFrames). */
 /** A copy as a frame drew it; `clock`: where its own fade stood (ms from the close), the plan's clock. */
-export interface Ghost { id: string | null; top: number; bottom: number; opacity: number; fill: number | null; paint?: string | null; color: number[] | null; under?: boolean | null; clock?: number | null }
+export interface Ghost { id: string | null; top: number; bottom: number; opacity: number; drawn?: number; fill: number | null; paint?: string | null; color: number[] | null; under?: boolean | null; clock?: number | null }
 export interface Frame {
   at: number
   /** Where each tracked thing is drawn (its top), null when it is not drawn. */
@@ -128,6 +128,12 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
         return {
           id: el.dataset.leavingId ?? el.querySelector('[data-leaving-id]')?.getAttribute('data-leaving-id') ?? null,
           top: r.top, bottom: r.bottom, opacity: Number(getComputedStyle(el).opacity),
+          // The card as drawn: the faintest of it and the copies in it, each times every box around it.
+          drawn: Math.min(...[el, ...Array.from(el.querySelectorAll('[data-testid="thread-leaving"], [data-leaving-id]'))].map((c) => {
+            let o = 1
+            for (let n: Element | null = c; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity)
+            return o
+          })),
           fill: fill ? Number(getComputedStyle(fill).opacity) : null, paint, color: null, under,
           clock: (() => { const a = el.getAnimations().find((x) => x.effect instanceof KeyframeEffect && x.effect.getKeyframes().length > 0); return a && a.currentTime !== null ? Number(a.currentTime) : null })(),
         }
@@ -247,6 +253,19 @@ export function expectFadesInPlace(r: Rec): { frames: number; movedPx: number; r
   let g0 = first!.ghosts[0]!
   const fading = r.frames.filter((f) => since(r, f) >= since(r, first!)).map((f) => f.ghosts.find((x) => x.id === g0.id)).filter((g): g is Ghost => !!g && g.opacity > COVER_OPACITY)
   let moved = 0, resized = 0, rose = 0, last = g0.opacity
+  // One leave is one fade (2026-12-08, a task row's card: 0.95, back to 1 for 550 ms as its section
+  // took it over, then a second fade): the card as drawn (its copy inside its section's, each times
+  // the boxes around it) never grows less faint, also across that takeover, until it is gone.
+  const id0 = g0.id
+  let low = 1, rise = 0
+  for (const f of r.frames.filter((x) => since(r, x) >= since(r, first!))) {
+    const mine = f.ghosts.filter((x) => x.id === id0)
+    if (!mine.length) continue
+    const o = Math.min(...mine.map((x) => x.drawn ?? x.opacity))
+    if (o <= COVER_OPACITY) break
+    rise = Math.max(rise, o - low)
+    low = Math.min(low, o)
+  }
   for (const g of fading) {
     // The card's copy taken into a copy of its section a frame later (a task row: its section leaves
     // with it): the new copy holds the first one's place whole, so nothing moved; judged from it on.
@@ -261,7 +280,8 @@ export function expectFadesInPlace(r: Rec): { frames: number; movedPx: number; r
   expect(moved, `the copy keeps its place while it fades (${trace})`).toBeLessThanOrEqual(1)
   expect(resized, `and its size (${trace})`).toBeLessThanOrEqual(1)
   expect(rose, 'it only grows fainter').toBeLessThanOrEqual(0.02)
-  return { frames: fading.length, movedPx: +moved.toFixed(1), resizedPx: +resized.toFixed(1), firstOpacity: +g0.opacity.toFixed(2), rose: +rose.toFixed(2) }
+  expect(rise, `as drawn, it never comes back before it is gone (${trace})`).toBeLessThanOrEqual(0.02)
+  return { frames: fading.length, movedPx: +moved.toFixed(1), resizedPx: +resized.toFixed(1), firstOpacity: +g0.opacity.toFixed(2), rose: +Math.max(rose, rise).toFixed(2) }
 }
 
 /** Until the page draws no card on its way out (or `ms` runs out): what a close waits for in place of a fixed sleep. */

@@ -57,7 +57,7 @@ import { bottomUp, isRelease, ownEntry, releasedAt, releasedBoxAt } from './ack-
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import { CARD_ROWS, COVERS_ATTR, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
-  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed } from './leave-motion-parts';
+  HELD_AGAIN_MS, HELD_MS, followersOf, hovered, leftByHimAt, markLeaving, nearView, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed } from './leave-motion-parts';
 import { forgetDrift, healStay, stayBox } from './leave-scroll';
 import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, wrapFades, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
@@ -307,8 +307,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
     g.timer.finished.then(() => (lets.has(g) ? letGo() : collapse(g)), () => {});
-    // Greyed cards let go leave the flow all at once (letGo); any other at once (leave-motion-run.ts armFlip).
-    if (!lets.has(g) && early && mode === 'full') armFlip(g, (left) => collapse(g, left));
+    // Greyed cards let go leave the flow all at once (letGo); any other at once (armFlip) with a row of its list below it; the
+    // last keeps its room to its fade's end, so a surface taking its list (the chat's top) glides what is below (2026-12-08: 226 px in a frame).
+    if (!lets.has(g) && early && mode === 'full' && followersOf(g.wrap ?? g.el, root, nearView()).length) armFlip(g, (left) => collapse(g, left));
     // Work out at the leave holds its fade and its clocks, the card still in the flow (leave-motion-settle.ts);
     // not a greyed card let go: its fade comes minutes after his action, and its cards leave together.
     if (!lets.has(g)) guardFade(g);

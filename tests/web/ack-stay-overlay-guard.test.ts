@@ -1,0 +1,72 @@
+/**
+ * The greyed stay is only a look over the card or box he pressed (experiment threads_ack_stays): it
+ * never changes a height (2026-12-08, the user: the grey only an overlay on the part he pressed). Every
+ * surface that draws a stay reaches its look through the same two attributes (useAckStay.tsx
+ * ackStayAttrs, useBoxStay: tests/web/ack-stay-guard.test.ts), so the rule is held where the look is:
+ *  - every CSS rule that styles a greyed card or box (`[data-ack-stay]`, `[data-ack-stay-box]`) sets
+ *    only colour, ground, outline colour, visibility and pointer properties (its controls hidden with
+ *    their room kept), never one that lays out a box (display, a size, a space, a font);
+ *  - its label ("Acknowledged", "Followed up", "Moved to ...") is drawn out of the flow
+ *    (`position: absolute`) in the room of the controls it stands in for, never as a new row.
+ * A new rule on a greyed card that sets another property fails here.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const STYLES = 'web/src/styles'
+const STAY = /\[data-ack-stay(?:-box)?\]/
+/** Its own label (and what is in it) and the group head's count are laid out by their own rules: out of the flow, or in the head. */
+const OWN_PARTS = /\.thread-ack-stay-label|\.thread-ack-stay-head|\.thread-ack-stay-ring/
+/** What a greyed card or box may set: how it looks, never where or how big it is. */
+const LOOK = /^(--[\w-]+|color|background(-color)?|border-color|box-shadow|opacity|visibility|pointer-events|cursor|filter)$/
+
+type Rule = { file: string; selector: string; props: Array<[string, string]> }
+function rules(): Rule[] {
+  const out: Rule[] = []
+  for (const f of fs.readdirSync(STYLES).filter((x) => x.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(STYLES, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const props = m[2]!.split(';').map((d) => d.split(':')).filter((d) => d.length >= 2).map(([k, ...v]) => [k!.trim(), v.join(':').trim()] as [string, string])
+      out.push({ file: f, selector: m[1]!.trim(), props })
+    }
+  }
+  return out
+}
+
+describe('the greyed stay is only a look over what he pressed', () => {
+  const all = rules()
+  const stay = all.filter((r) => STAY.test(r.selector))
+
+  it('finds the stay\'s rules', () => {
+    expect(stay.length).toBeGreaterThan(5)
+  })
+
+  it('no rule on a greyed card or box lays out a box: its height and every row below stay as they were', () => {
+    const bad: string[] = []
+    for (const r of stay) {
+      // The label and what is inside it are drawn out of the flow (the last test holds that).
+      if (OWN_PARTS.test(r.selector)) continue
+      for (const [k, v] of r.props) {
+        // Kept out of the way as it stands: relative only places what is drawn over it.
+        if (k === 'position' && v === 'relative') continue
+        if (!LOOK.test(k)) bad.push(`${r.file}: ${r.selector} { ${k}: ${v} }`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('its controls are hidden with their room kept, never taken out of the flow', () => {
+    const hidden = stay.filter((r) => !OWN_PARTS.test(r.selector)).flatMap((r) => r.props.filter(([k]) => k === 'visibility' || k === 'display').map(([k, v]) => `${k}: ${v}`))
+    expect(hidden).toContain('visibility: hidden')
+    expect(hidden.filter((d) => d.startsWith('display'))).toEqual([])
+  })
+
+  it('its label is drawn out of the flow, in the room of the controls it stands in for', () => {
+    const label = stay.find((r) => /\.thread-ack-stay-label\s*$/.test(r.selector))
+    expect(label, 'the label\'s own rule').toBeTruthy()
+    expect(label!.props).toContainEqual(['position', 'absolute'])
+    // "Moved to ..." (leave-motion-stay.ts) is the same label, its own class beside it.
+    expect(fs.readFileSync('web/src/components/org/leave-motion-stay.ts', 'utf8')).toMatch(/label\.className = 'thread-ack-stay-label /)
+  })
+})

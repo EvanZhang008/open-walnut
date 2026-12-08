@@ -13,14 +13,15 @@
  */
 import type { Locator, Page } from '@playwright/test'
 
-type Hold = { off: boolean; seen: number }
+type Hold = { off: boolean; seen: number; paused: Set<Animation> }
 
 export async function holdCopyClocks(page: Page, scope: string, testid = 'thread-leaving'): Promise<void> {
   await page.evaluate((sel) => {
     const w = window as unknown as { __copyHold?: Hold }
-    const hold: Hold = { off: false, seen: 0 }
+    const hold: Hold = { off: false, seen: 0, paused: new Set() }
     w.__copyHold = hold
-    const stop = (el: Element) => { for (const a of el.getAnimations({ subtree: true })) if (a.playState !== 'paused') a.pause() }
+    // Each one it stops is kept: a clock of no length stopped at its end is no longer listed by the page.
+    const stop = (el: Element) => { for (const a of el.getAnimations({ subtree: true })) if (a.playState !== 'paused') { a.pause(); hold.paused.add(a) } }
     const copies = () => document.querySelectorAll(sel)
     const seen = new MutationObserver((list) => {
       if (hold.off) { seen.disconnect(); return }
@@ -62,6 +63,29 @@ export async function flipNow(copy: Locator, flipAt: number, t: number): Promise
     if (getComputedStyle(el).position !== 'absolute') throw new Error('the copy did not leave the flow at the end of its clock')
     for (const a of document.getAnimations()) if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.pause()
   }, [flipAt, t] as const)
+}
+
+/**
+ * The copy's clock that takes it out of the flow ends now (its clock to do so, else the one of its
+ * fade's end: the first of its clocks with no frames that does it), the others where the hold keeps
+ * them; in the task it leaves the flow every animation of the page stops, a glide at its first frame.
+ */
+export async function leaveFlowNow(copy: Locator): Promise<void> {
+  await copy.evaluate(async (el) => {
+    const w = window as unknown as { __copyHold?: Hold }
+    const held = [...(w.__copyHold?.paused ?? [])].filter((a) => { const t = (a.effect as KeyframeEffect | null)?.target; return t instanceof Element && el.contains(t) })
+    const clocks = [...new Set([...held, ...el.getAnimations({ subtree: true })])].filter((a) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length === 0 && a.playState !== 'finished')
+      .sort((a, b) => Number(a.effect!.getTiming().duration) - Number(b.effect!.getTiming().duration))
+    for (const clock of clocks) {
+      if (getComputedStyle(el).position === 'absolute') break
+      clock.finish()
+      await clock.finished
+      if (getComputedStyle(el).position === 'absolute') break
+    }
+    if (w.__copyHold) w.__copyHold.off = true
+    if (getComputedStyle(el).position !== 'absolute') throw new Error('no clock of the copy took it out of the flow')
+    for (const a of document.getAnimations()) if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.pause()
+  })
 }
 
 /** The hold ends: every paused animation of the page plays on. */

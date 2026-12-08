@@ -20,6 +20,8 @@
 import { ACK_STAY_MS } from './ack-stay';
 import { armDeadline } from './stay-clock';
 import type { Ghost } from './leave-motion-run';
+import { answersLeftByHimAt, leftByHimAt } from './leave-motion-parts';
+import { releasedAt } from './ack-stay-release';
 
 /** Where the node took a thread: the words, the name after them (a group's, a thread's title), and the way to the card there. */
 export interface Went { word: string; name?: string; show?: () => void }
@@ -91,6 +93,16 @@ export function holdInStay(el: HTMLElement, card: HTMLElement, went: Went, end: 
 /** What a copy the node took says while it stays; null where the stays do not apply (a surface's run, his own leave, a swap, one answer). */
 export function wentFor(g: Ghost, surface: boolean, went: WentOf | undefined): Went | null {
   return !surface && !g.own && !g.swap && !g.entry && went ? went(g.ids[0]!, groupOfCopy(g.el)) : null;
+}
+
+/**
+ * A card the node moved out of group `from` whose copy will stay there saying so (wentFor's rule, read
+ * before the motion runs: not his own leave, nor the release of his stay, and somewhere to name). The
+ * list drops its older "Moved to" line for that card only (OrgThreadsByState; 2026-12-08 review R5): a
+ * move with no stay keeps its line.
+ */
+export function staysForMove(id: string, from: string, went: WentOf | null): boolean {
+  return !!went && leftByHimAt([id]) === null && answersLeftByHimAt([id]) === null && releasedAt([id]) === null && went(id, from) !== null;
 }
 
 /** Greyed in place, saying where it went, until the stay's end: then `end(late)`, once, unless its run took it meanwhile. */

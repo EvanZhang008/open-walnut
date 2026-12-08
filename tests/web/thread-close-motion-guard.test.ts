@@ -346,7 +346,9 @@ describe('every caller of the close motion names when its cards leave the flow',
     const motion = codeOf('web/src/components/org/leave-motion.ts')
     expect(motion).toMatch(/const early = !surface && \(opts\.order \?\? 'early'\) === 'early';/)
     expect(motion.match(/armFlip\(/g)?.length).toBe(1)
-    expect(motion).toMatch(/&& early && mode === 'full'\) armFlip\(/)
+    // And only with a row of its own list below it: the last card keeps its room to its fade's end, so a
+    // surface that takes its whole list (the card above a chat) glides what is below it (2026-12-08).
+    expect(motion).toMatch(/&& early && mode === 'full' && followersOf\(g\.wrap \?\? g\.el, root, nearView\(\)\)\.length\) armFlip\(/)
   })
 })
 

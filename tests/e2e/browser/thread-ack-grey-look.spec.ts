@@ -4,11 +4,12 @@
  * is retired (2026-12-07, the user: a card went to Needs you under his eyes as that box, looking
  * acknowledged): no `.thread-leaving-fill` is ever in the page. What his Acknowledge draws now:
  *  - with the stays on (threads_ack_stays): the card (or one box of a boxed card) greys in place,
- *    exactly its rectangle, "Acknowledged" on one line inside it, its words and its label read at 4.5:1
- *    or more on its ground; the row below does not move; at the stay's end it fades and goes;
+ *    exactly its rectangle (its height too, within 1 px: the label is drawn in the room its controls
+ *    had), "Acknowledged" on one line inside it, its words and its label read at 4.5:1 or more on its
+ *    ground; the row below does not move (1 px); at the stay's end it fades and goes;
  *  - with the stays off: the card fades at once where it stands, no grey layer over it, then goes.
  * Cases: a whole card light and dark at 1440 and 800, one box light and dark at 1440 and light at 800.
- * Stills under test-results/ackgrey-shots/. Invented garden data, written into each node's file before
+ * Stills under test-results/ackgrey-shots/ (`<case>-before.png` at his click, `<case>.png` greyed). Invented garden data, written into each node's file before
  * its first read.
  */
 import fs from 'node:fs'
@@ -169,11 +170,21 @@ for (const c of CASES) {
     const below = await shown(page, rail, n.below)
     const part = c.kind === 'card' ? card : card.locator(`[data-testid="org-thread-entry"][data-ack-id="${n.ackId}"]`)
     const ack = c.kind === 'card' ? card.getByTestId('org-thread-ack') : part.getByTestId('org-thread-entry-ack')
+    // The list drawn whole first: each card's Follow up row comes with the node's task, 78 px a card
+    // (2026-12-08: measured before it came, the greyed stay read as 78 px taller; every card grew alike).
+    await expect(card.locator('[data-testid="org-thread-follow"], [data-testid="org-thread-box-follow"]').first()).toBeVisible({ timeout: 15_000 })
+    await expect(below.locator('[data-testid="org-thread-follow"], [data-testid="org-thread-box-follow"]').first()).toBeVisible({ timeout: 15_000 })
     await part.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await ack.hover()
     await framesDrawn(page, 2)
+    await resting(page, rail.getByTestId('org-thread-groups'))
     const was = await resting(page, part)
     const belowAt = (await below.boundingBox())!.y
+    if (c.stays) {
+      const rb = (await rail.boundingBox())!
+      const top0 = Math.max(0, was.y - 60)
+      await page.screenshot({ path: `${SHOTS}/${name(c)}-before.png`, clip: { x: rb.x, y: top0, width: Math.min(1280, rb.width), height: Math.min(900 - top0, was.height + 180) } })
+    }
     const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && /threads/.test(r.url()), { timeout: 30_000 })
     if (!c.stays) {
       // No stay: the copy fades from his click, with no grey layer over it.
@@ -220,12 +231,9 @@ for (const c of CASES) {
     const top = Math.max(0, was.y - 60)
     await page.mouse.move(0, 0)
     await page.screenshot({ path: `${SHOTS}/${name(c)}.png`, clip: { x: rr.x, y: top, width: Math.min(1280, rr.width), height: Math.min(900 - top, look.rect.h + 180) } })
-    // Its own rectangle as it stood at his click.
-    // Its height, and with it the row below, is not judged here: the greyed stay draws its answer row
-    // under the label, 78 px taller for a whole card and 42 px for one box, the same on the commit
-    // before the grey box was retired (measured 2026-12-07); logged until the stay's own look is fixed.
-    for (const k of ['x', 'y', 'w'] as const) expect(Math.abs(look.rect[k] - ({ x: was.x, y: was.y, w: was.width })[k]), `its ${k}`).toBeLessThanOrEqual(0.5)
+    // Its own rectangle as it stood at his click: the stay is only a look over it, never a new row.
     console.log(`ack grey look ${name(c)} height`, JSON.stringify({ was: was.height, now: look.rect.h }))
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(look.rect[k] - ({ x: was.x, y: was.y, w: was.width, h: was.height })[k]), `its ${k}`).toBeLessThanOrEqual(1)
     expect(cssColorToRgba(look.ground)[3], `its grey ground ${look.ground} is opaque`).toBe(1)
     if (look.words) expect(contrast(look.words, look.ground), `its words ${look.words} on ${look.ground}`).toBeGreaterThanOrEqual(4.5)
     const label = look.label!
@@ -237,7 +245,9 @@ for (const c of CASES) {
     expect(label.rect.x + label.rect.w).toBeLessThanOrEqual(look.rect.x + look.rect.w + 0.5)
     expect(label.rect.y + label.rect.h).toBeLessThanOrEqual(look.rect.y + look.rect.h + 0.5)
     expect(contrast(label.color, label.bg), `the label ${label.color} on ${label.bg}`).toBeGreaterThanOrEqual(4.5)
-    console.log(`ack grey look ${name(c)} row below moved`, Math.round((await below.boundingBox())!.y - belowAt))
+    const belowMoved = (await below.boundingBox())!.y - belowAt
+    console.log(`ack grey look ${name(c)} row below moved`, belowMoved)
+    expect(Math.abs(belowMoved), 'the row below keeps its place').toBeLessThanOrEqual(1)
     // The stay's end: it fades and goes, still no striped box.
     const fading = sampleFade(page)
     expect(await endTimer(page)).toBeGreaterThan(0)
