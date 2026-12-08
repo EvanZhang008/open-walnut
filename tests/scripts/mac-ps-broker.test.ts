@@ -14,6 +14,10 @@ import { spawn } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 import { answerPsRequest, judgePsArgv, psClientScript, psEnvOf, psSocketOf, runPsClient, startPsBroker } from '../../scripts/leader-switch/mac-ps-broker.js'
 import { renderSandboxProfile } from '../../scripts/leader-switch/mac-sandbox.js'
+import { guardedPath } from '../setup/exec-guard.js'
+
+/** A caller's PATH as data handed to the client (never a child's): the broker must not pass it on to ps. */
+const CALLER_PATH = '/caller/bin'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const PREPARES = ['scripts/leader-switch/real/mac/prepare.sh', 'scripts/leader-switch/real/fake-mac/prepare.sh']
@@ -103,7 +107,7 @@ describe('judgePsArgv: the argv the broker runs ps with', () => {
 
 describe('psEnvOf: only LC_ALL, LANG, TZ and COLUMNS, plain values', () => {
   it('keeps the four, drops everything else and a TZ that names a file', () => {
-    expect(psEnvOf({ LC_ALL: 'C', LANG: 'en_US.UTF-8', TZ: 'UTC', COLUMNS: '200', HOME: '/x', PATH: '/evil', DYLD_INSERT_LIBRARIES: '/x.dylib' })).toEqual({ LC_ALL: 'C', LANG: 'en_US.UTF-8', TZ: 'UTC', COLUMNS: '200' })
+    expect(psEnvOf({ LC_ALL: 'C', LANG: 'en_US.UTF-8', TZ: 'UTC', COLUMNS: '200', HOME: '/x', PATH: CALLER_PATH, DYLD_INSERT_LIBRARIES: '/x.dylib' })).toEqual({ LC_ALL: 'C', LANG: 'en_US.UTF-8', TZ: 'UTC', COLUMNS: '200' })
     expect(psEnvOf({ TZ: 'America/Los_Angeles' })).toEqual({ TZ: 'America/Los_Angeles' })
     for (const tz of ['/etc/x', ':/etc/x', '../x', 'a b']) expect(psEnvOf({ TZ: tz })).toEqual({})
     expect(psEnvOf({ LANG: 'a/b' })).toEqual({})
@@ -132,7 +136,7 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     const { root } = await broker()
     expect(fs.statSync(psSocketOf(root)).mode & 0o777).toBe(0o600)
     const out = collect(); const err = collect()
-    const code = await runPsClient(psSocketOf(root), ['-ax', '-o', 'pid=', '-o', 'command='], { LC_ALL: 'C', TZ: 'UTC', HOME: '/home/someone', PATH: '/evil' }, out.s, err.s)
+    const code = await runPsClient(psSocketOf(root), ['-ax', '-o', 'pid=', '-o', 'command='], { LC_ALL: 'C', TZ: 'UTC', HOME: '/home/someone', PATH: CALLER_PATH }, out.s, err.s)
     expect(code).toBe(0)
     expect(out.text()).toBe('arg -ax\narg -o\narg pid=\narg -o\narg command=\nenv LC_ALL=C TZ=UTC HOME=unset PATH=/usr/bin:/bin\n')
     expect(err.text()).toBe('to-stderr\n')
@@ -173,7 +177,7 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     fs.mkdirSync(path.join(root, 'psbin'))
     fs.writeFileSync(path.join(root, 'psbin', 'ps'), psClientScript(root), { mode: 0o755 })
     const r = await new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
-      const c = spawn(path.join(root, 'psbin', 'ps'), ['-o', 'lstart=', '-p', '4242'], { env: { PATH: '/bin:/usr/bin', LC_ALL: 'C' } })
+      const c = spawn(path.join(root, 'psbin', 'ps'), ['-o', 'lstart=', '-p', '4242'], { env: { PATH: guardedPath([], '/bin:/usr/bin'), LC_ALL: 'C' } })
       let out = ''; let err = ''
       c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { err += d })
       c.on('close', (code) => resolve({ code, out, err }))

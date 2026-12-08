@@ -4,13 +4,14 @@
  * cleanup-recorded.sh must signal exactly the recorded process and nothing else. Both once failed here and nowhere else:
  * the first printed the pruned folder, the second compared an empty start time and never signalled anything.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { denyFolders } from '../../scripts/leader-switch/mac-sandbox.js'
 import { NEVER } from '../../scripts/leader-switch/real/mac/stage.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
 const dirs: string[] = []
@@ -162,7 +163,8 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     const { root, other, out } = await world()
     const inRoot = spawn('sh', ['-c', 'sleep 60 & wait'], { cwd: path.join(root, 'run'), stdio: 'ignore' })
     kids.push(inRoot.pid!)
-    await new Promise((r) => setTimeout(r, 300))
+    // Its child (the sleep) is there before run-pids.sh looks.
+    await vi.waitFor(() => expect(childrenOf(inRoot.pid!).length).toBeGreaterThan(0))
     write(root, [])
     const r = run(root, out)
     expect(r.status).toBe(0)
@@ -172,7 +174,7 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(pids).not.toContain(other.pid)
     expect(r.stdout).toMatch(/0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; [1-9]\d* with the root as cwd\)/)
     // A short PATH without /usr/sbin, where lsof is on macOS and on this host (the fake Mac's C0 first ran so and listed none).
-    const short = spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: os.tmpdir() } })
+    const short = spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: os.tmpdir() } })
     expect(short.stdout).toMatch(/; [1-9]\d* with the root as cwd\)/)
     expect(listed(out)).toContain(inRoot.pid)
   })
