@@ -1,7 +1,8 @@
 /**
  * A full team guidance is made room in by the reflection itself (2026-11-26, Walnut VP: with the hint's
  * room spent, lessons waited and the VPs compacted the file by hand every day, one for the third time).
- * One model call proposes edits to the lines the reflection wrote (never a line the user wrote himself):
+ * One model call proposes edits to the lines the reflection wrote (never a line the user wrote himself, one
+ * * quoting him, or one the node wrote or put back in the last week: state.ts teamKeptLines):
  * lines on one subject (two or more) said as ONE general rule, or one long line said as the rule it
  * states. Since 2026-11-30 an edit generalizes instead of keeping everything (the user: "You must
  * generalize it"; one node's list had grown to 41 lines and 15.6 KB, of which sessions read the first
@@ -29,10 +30,10 @@ import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { appendDayNote, readGuidance, replaceGuidanceLines, type GuidanceLine } from './records.js';
-import { localDate, readReflectionState, updateReflectionState } from './state.js';
+import { localDate, readReflectionState, teamKeptLines, updateReflectionState } from './state.js';
 import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
-import { contentTokens, kept, mostlyCjk, reflectionsOwn, type MergeDeps } from './guidance-merge.js';
+import { contentTokens, kept, mostlyCjk, reflectionsOwn, rewritable, type MergeDeps } from './guidance-merge.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX } from './guidance-budget.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 
@@ -71,7 +72,7 @@ const REFUSED_KEPT = COMPACT_EDITS_MAX;
 
 export const COMPACT_SYSTEM = [
   'You keep a team\'s guidance: a short list of general rules, one a line, that every session of the team reads. It is longer than what the sessions read, so the same rules must be said in fewer characters.',
-  `Propose up to ${COMPACT_EDITS_MAX} edits, each line in at most one edit, never a line marked (the user's own):`,
+  `Propose up to ${COMPACT_EDITS_MAX} edits, each line in at most one edit, never a line marked (kept as it is):`,
   `- lines on one subject (two or more, up to ${COMPACT_EDIT_LINES_MAX}) said as ONE general rule, or`,
   '- one long line said as the general rule it states.',
   `A line states the general rule its cases share, in one sentence: drop the incident's detail, examples, dates, names and numbers unless the rule cannot be followed without them. Keep the rules that prevent the costliest or most repeated mistakes and let lesser ones go; never reverse what an old line tells a reader to do, and never join rules that share no subject. At most ${GUIDANCE_LINE_MAX} characters, no line breaks, clearly shorter than the old line(s), in the language the lines are written in. Edits listed under REFUSED BEFORE failed for the reason given: fix that or pick other lines.`,
@@ -86,7 +87,7 @@ export type CompactResult = { kind: 'read'; edits: CompactEdit[]; refused: Compa
 /** One edit checked against the lines by rule: why it is refused, or '' when it holds. Pure. */
 function editRefusal(nums: readonly number[], text: string, lines: readonly GuidanceLine[], targets: ReadonlySet<number>): string {
   if (!nums.length || nums.length > COMPACT_EDIT_LINES_MAX || new Set(nums).size !== nums.length || nums.some((n) => !lines[n - 1])) return `not 1 to ${COMPACT_EDIT_LINES_MAX} different lines of the list`;
-  if (nums.some((n) => !targets.has(n))) return 'a line the user wrote himself';
+  if (nums.some((n) => !targets.has(n))) return 'a line kept as it is: the user wrote it, it holds his words, or the team wrote or put it back';
   const old = nums.map((n) => lines[n - 1]!.text);
   if (!text || text.length > GUIDANCE_LINE_MAX) return `no line, or one over ${GUIDANCE_LINE_MAX} characters`;
   if (text.length > old.reduce((s, l) => s + l.length, 0) - FREES_MIN) return 'the line frees no room';
@@ -166,8 +167,15 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // gave it (2026-12-03 audit: a compaction dropped the list of automated sources from his CR rule).
     // Judged now when no verdict is kept (a version reset empties them; review of the v8 diff): one that cannot be judged is no target.
     const verdicts = await Promise.all(lines.map((l) => (reflectionsOwn(l, written) ? checkCached(node.id, l.text, check, nowMs).catch(() => null) : null)));
-    const targets = new Set(lines.flatMap((_, i) => (verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
-    if (!targets.size) break;
+    // A line holding his own words, or one the node wrote or put back lately, stays as it is (2026-12-08 audit: a
+    // line quoting him was said as a paraphrase, and lessons a node had just put back were said shorter again).
+    const teamKept = teamKeptLines(state, nowMs, lines.map((l) => l.text));
+    const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept) && verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
+    if (!targets.size) {
+      // Said where the audit reads it: every line is the user's, quotes him, or was written by the team lately.
+      log.task.info('reflection: no guidance line to make room in: every line is kept as it is', { nodeId: node.id, lines: lines.length });
+      break;
+    }
     // Out of reach even with the reflection's lines said as one: the user's own lines alone fill the room or
     // the line cap. No call is spent on it.
     const own = lines.filter((_, i) => !targets.has(i + 1)).map((l) => l.text);
@@ -187,7 +195,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     ];
     const prompt = [
       `NEEDED: ${needed.join(', and ')} (at most ${GUIDANCE_LINE_MAX} characters a line).`, '',
-      'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${targets.has(i + 1) ? '' : ' (the user\'s own)'}`),
+      'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${targets.has(i + 1) ? '' : ' (kept as it is)'}`),
       ...(refusedBefore.length ? ['', 'REFUSED BEFORE:', ...refusedBefore] : []),
     ].join('\n');
     // A call that fails (no answer, a throttle, a timeout) gives the day's call back and ends the pass: a later

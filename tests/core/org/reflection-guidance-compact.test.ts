@@ -137,7 +137,7 @@ describe('a full guidance with lessons waiting', () => {
     // The second call names lines no longer there: it makes no edit, and the pass ends there.
     expect(asked).toHaveLength(2)
     expect(checked).toHaveLength(1)
-    expect(asked[0]).toContain(`${OWN} (the user's own)`)
+    expect(asked[0]).toContain(`${OWN} (kept as it is)`)
     expect(asked[0]).toMatch(/NEEDED: at least \d+ characters fewer/)
     expect(checked[0]).toContain(`OLD: ${A}`)
     expect(checked[0]).toContain(`NEW: ${MERGED}`)

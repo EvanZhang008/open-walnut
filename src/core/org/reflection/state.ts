@@ -7,6 +7,7 @@ import path from 'node:path';
 import { WALNUT_HOME } from '../../../constants.js';
 import { readJsonFile, updateJsonFile } from '../../../utils/fs.js';
 import { TASK_ID_RE } from '../../artifacts/paths.js';
+import { normalizeForQuote } from './judge.js';
 
 export interface ReflectionState {
   version: 1;
@@ -76,6 +77,12 @@ export interface ReflectionState {
   guidanceSeen?: { at: string; lines: string[] };
   /** Sentences the node was told its guidance lost (guidance-lost.ts), each named once more a day later if still gone (`again`). */
   lostTold?: Array<{ at: string; text: string; again?: boolean }>;
+  /**
+   * Guidance lines (normalized) that came into the file since the reflection last saw it, not by its own writes:
+   * the node or the user wrote or put them back (guidance-lost.ts). The reflection's compaction leaves them as
+   * they are for TEAM_LINE_KEPT_MS (guidance-compact.ts).
+   */
+  teamWrote?: Array<{ key: string; at: string }>;
   /** The local date the guidance lines were last run through the step check (guidance-tidy.ts tellHeldLines): once a day. */
   linesChecked?: string;
   /** Waiting lessons a guidance line, his rules or an org skill already says (guidance-tidy.ts settleCovered), normalized: never waiting again. */
@@ -184,6 +191,7 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.askFirst && typeof r.askFirst === 'object' ? { askFirst: Object.fromEntries(Object.entries(r.askFirst as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string').slice(-300)) } : {}),
     ...(typeof r.linesChecked === 'string' ? { linesChecked: r.linesChecked } : {}),
     ...(r.guidanceSeen && typeof r.guidanceSeen.at === 'string' && Array.isArray(r.guidanceSeen.lines) ? { guidanceSeen: { at: r.guidanceSeen.at, lines: r.guidanceSeen.lines.filter((x: unknown): x is string => typeof x === 'string').slice(0, 200) } } : {}),
+    ...(Array.isArray(r.teamWrote) ? { teamWrote: r.teamWrote.filter((t: unknown): t is { key: string; at: string } => !!t && typeof (t as { key?: unknown }).key === 'string' && typeof (t as { at?: unknown }).at === 'string').slice(-200) } : {}),
     ...(Array.isArray(r.lostTold) ? { lostTold: r.lostTold.filter((t: unknown): t is { at: string; text: string; again?: boolean } => !!t && typeof (t as { at?: unknown }).at === 'string' && typeof (t as { text?: unknown }).text === 'string').slice(-100) } : {}),
     ...(Array.isArray(r.linesHeldTold) ? { linesHeldTold: r.linesHeldTold.filter((s): s is string => typeof s === 'string').slice(-500) } : {}),
     ...(Array.isArray(r.covered) ? { covered: r.covered.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
@@ -315,4 +323,37 @@ export async function applyOwnGuidanceWrite(nodeId: string, removed: readonly st
     (raw as { guidanceSeen: unknown }).guidanceSeen = { ...seen, lines: [...lines.filter((l) => !out.has(norm(l))), ...added].slice(-200) };
     return raw;
   });
+}
+
+/**
+ * How long a line the node wrote or put back is left as it is by the reflection's compaction and merges: as long as a
+ * waiting lesson is kept for room (guidance-merge.ts BACKFILL_DAYS), so no lesson falls out while a kept line holds the room.
+ */
+export const TEAM_LINE_KEPT_MS = 7 * 24 * 3600_000;
+
+/**
+ * Lines the node wrote or put back (normalized), stamped now. A key already noted keeps its first time: the same
+ * line noted pass after pass (a note that could not go leaves the mark where it was) is no new write (review).
+ */
+export async function noteTeamWrote(nodeId: string, keys: readonly string[], nowMs: number): Promise<void> {
+  const at = new Date(nowMs).toISOString();
+  await updateReflectionState(nodeId, (s) => {
+    const live = (s.teamWrote ?? []).filter((x) => Date.parse(x.at) > nowMs - TEAM_LINE_KEPT_MS);
+    const known = new Set(live.map((x) => x.key));
+    s.teamWrote = [...live, ...keys.filter((k) => !known.has(k)).map((key) => ({ key, at }))].slice(-200);
+  }, nowMs);
+}
+
+/**
+ * The lines (normalized) the node wrote or put back in the last TEAM_LINE_KEPT_MS, and, given the file's lines now,
+ * those that came in since the mark (a line put back during this pass, before the next pass notes it; review).
+ * The reflection's own writes move the mark as they happen (applyOwnGuidanceWrite), so they are never among them. Pure.
+ */
+export function teamKeptLines(s: Pick<ReflectionState, 'teamWrote' | 'guidanceSeen'>, nowMs: number, lines: readonly string[] = []): Set<string> {
+  const out = new Set((s.teamWrote ?? []).filter((x) => Date.parse(x.at) > nowMs - TEAM_LINE_KEPT_MS).map((x) => x.key));
+  if (s.guidanceSeen) {
+    const seen = new Set(s.guidanceSeen.lines.map(normalizeForQuote));
+    for (const l of lines) if (!seen.has(normalizeForQuote(l))) out.add(normalizeForQuote(l));
+  }
+  return out;
 }

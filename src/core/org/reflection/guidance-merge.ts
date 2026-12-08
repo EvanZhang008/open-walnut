@@ -12,7 +12,8 @@
  * one passes; it is not the old line again, it is in the line's language and at most GUIDANCE_LINE_MAX
  * characters, and it stays inside the hint the sessions read), and by a second call that refuses a
  * rewrite a reader would follow against the old line (guidance-check.ts; an unreadable answer writes
- * nothing). Only a line the reflection wrote is rewritten, never one the user wrote himself; the old
+ * nothing). Only a line the reflection wrote is rewritten (rewritable): never one the user wrote himself, one
+ * quoting him, or one the node wrote or put back lately; the old
  * text is kept in the day record (`was`, or a note for a backfilled lesson), the undo. A lesson merged
  * once is known after that without another call.
  *
@@ -30,7 +31,7 @@ import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
-import { localDate, readReflectionState, updateReflectionState, type ReflectionState } from './state.js';
+import { localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
 
@@ -61,7 +62,7 @@ export const KEEP_LESSON_MIN = 0.2;
 export const MERGES_SPENT = 'today\'s merges are spent';
 export const ROOM_SPENT = 'the guidance fills what the sessions read: a line would fall out of their hint';
 export const NO_LINE = 'no line to merge into';
-export const NO_OWN_LINE = 'no line the reflection wrote';
+export const NO_OWN_LINE = 'no line the reflection may rewrite (the user\'s own, lines quoting him, or lines the team wrote or put back lately)';
 /**
  * The failures that are the guidance's or the day's, not the lesson's: every lesson behind this one meets the
  * same, so the backfill stops for the pass and spends no lesson's try (2026-11-30: a VP rewrote its guidance by
@@ -79,7 +80,7 @@ export type MergeResult =
 export const MERGE_SYSTEM = [
   'You keep a team\'s guidance: a short list of general rules, one a line, that every session of the team reads. The list is full, and a new lesson arrived.',
   'When a numbered line already covers the lesson in general (the lesson is one more case of the rule it states), answer {"same": <its number>}: nothing changes.',
-  `Otherwise pick the ONE line closest in subject to the lesson and rewrite it as the general rule the line and the lesson share: one sentence, no line breaks, at most ${GUIDANCE_LINE_MAX} characters, in the language the reply-language line names. State the rule, not the incident: drop examples, dates, names and numbers unless the rule cannot be followed without them. Keep what the old line tells a reader to do, and never reverse it. Never rewrite a line marked (the user's own).`,
+  `Otherwise pick the ONE line closest in subject to the lesson and rewrite it as the general rule the line and the lesson share: one sentence, no line breaks, at most ${GUIDANCE_LINE_MAX} characters, in the language the reply-language line names. State the rule, not the incident: drop examples, dates, names and numbers unless the rule cannot be followed without them. Keep what the old line tells a reader to do, and never reverse it. Never rewrite a line marked (kept as it is).`,
   'Answer {"line": <number>, "text": "<the rewritten line>"}, or {"same": <number>}. One JSON object, nothing else.',
 ].join('\n');
 
@@ -87,7 +88,7 @@ export function mergePrompt(lines: readonly GuidanceLine[], lesson: string, repl
   return [
     `REPLY LANGUAGE: ${replyLanguage ?? 'the language the lines are written in'}`,
     ...(roomLeft !== undefined ? [`ROOM: the rewritten line may be at most ${roomLeft} characters longer than the line it replaces; when the lesson needs more, state the rule more generally.`] : []),
-    '', 'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${ownLines.has(i + 1) ? ' (the user\'s own)' : ''}`),
+    '', 'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${ownLines.has(i + 1) ? ' (kept as it is)' : ''}`),
     '', 'THE NEW LESSON:', lesson,
   ].join('\n');
 }
@@ -158,7 +159,7 @@ export function readMerge(raw: string, lines: readonly GuidanceLine[], lesson: s
   const old = lines[n - 1];
   if (!old) return { kind: 'failed', why: `no line ${n}` };
   if (Number.isInteger(a.same)) return { kind: 'same', line: n, text: old.text };
-  if (targets && !targets.has(n)) return { kind: 'failed', why: `line ${n} is the user's own` };
+  if (targets && !targets.has(n)) return { kind: 'failed', why: `line ${n} is kept as it is` };
   const text = typeof a.text === 'string' ? a.text.replace(/\s+/g, ' ').trim() : '';
   if (!text || text.length > GUIDANCE_LINE_MAX) return { kind: 'failed', why: `no rewritten line, or one over ${GUIDANCE_LINE_MAX} characters` };
   if (normalizeForQuote(text) === normalizeForQuote(old.text)) return { kind: 'failed', why: 'the rewrite adds nothing to the line' };
@@ -211,7 +212,8 @@ export async function mergeGuidance(
   if (at) return { kind: 'same', line: at, text: lines[at - 1].text };
   // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
   const written = new Set(state.written);
-  const targets = new Set(lines.flatMap((l, i) => (reflectionsOwn(l, written) ? [i + 1] : [])));
+  const teamKept = teamKeptLines(state, nowMs, lines.map((l) => l.text));
+  const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept) ? [i + 1] : [])));
   if (!targets.size) return { kind: 'failed', why: NO_OWN_LINE };
   const own = new Set(lines.map((_, i) => i + 1).filter((i) => !targets.has(i)));
   // The sessions read the lines in a hint of fixed size: a merge never pushes a line out of it (team-guidance-hint.ts).
@@ -284,6 +286,23 @@ export async function holdLesson(node: Task, nodeName: string, key: string, why:
 export function reflectionsOwn(l: GuidanceLine, written: ReadonlySet<string>): boolean {
   return !!l.from || written.has(normalizeForQuote(l.text));
 }
+
+/**
+ * A line of the reflection's it may say in other words (a merge, a compaction): never one holding the user's own
+ * words, nor one the node wrote or put back lately (`teamKept`, guidance-lost.ts teamKeptLines). 2026-12-08 audit:
+ * a line quoting him became a paraphrase, and lessons a node had just put back were said shorter again. Pure.
+ */
+export function rewritable(l: GuidanceLine, written: ReadonlySet<string>, teamKept: ReadonlySet<string>): boolean {
+  return reflectionsOwn(l, written) && !quotesSomeone(l.text) && !teamKept.has(normalizeForQuote(l.text));
+}
+
+/**
+ * A line quoting someone's words: a span of QUOTED_MIN characters or more in quote marks (the user's words always
+ * come quoted). A short quoted label ("Needs you") is none, nor a line that only says "when the user asked" (review). Pure.
+ */
+export const quotesSomeone = (text: string): boolean => QUOTED_RE.test(text);
+const QUOTED_MIN = 12;
+const QUOTED_RE = new RegExp(`"[^"\\n]{${QUOTED_MIN},}"|\u201c[^\u201d\\n]{${QUOTED_MIN},}\u201d|\u300c[^\u300d\\n]{${QUOTED_MIN},}\u300d|\u300e[^\u300f\\n]{${QUOTED_MIN},}\u300f`);
 
 /** A lesson the day records hold as not added: its text, its day, and the user's words it quotes with where and when he wrote them. */
 export interface DroppedLesson { text: string; date: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string } }

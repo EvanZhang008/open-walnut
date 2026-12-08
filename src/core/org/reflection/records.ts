@@ -23,6 +23,7 @@ import { normalizeForQuote, type Finding } from './judge.js';
 import type { ReflectionSignal } from './signals.js';
 import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
 import { applyOwnGuidanceWrite } from './state.js';
+import { log } from '../../../logging/index.js';
 
 /** New lines a day (a merge is none): more than a few a day churns what every session reads. */
 export const GUIDANCE_NEW_PER_DAY_MAX = 6;
@@ -102,7 +103,7 @@ export async function addGuidance(
     const row = renderGuidance(nodeName, [line]).split('\n').filter((l) => l.startsWith('- ')).join('\n');
     if (had === null) await fsp.writeFile(file, renderGuidance(nodeName, [line]), 'utf-8');
     else await fsp.appendFile(file, `${had.endsWith('\n') || !had ? '' : '\n'}${row}\n`, 'utf-8');
-    await applyOwnGuidanceWrite(nodeId, [], [line.text]).catch(() => {});
+    await applyOwnGuidanceWrite(nodeId, [], [line.text]).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
     return 'added';
   });
 }
@@ -153,7 +154,7 @@ export async function replaceGuidanceLines(nodeId: string, nodeName: string, old
     const tmp = `${file}.${process.pid}.tmp`;
     await fsp.writeFile(tmp, rows.join('\n'), 'utf-8');
     await fsp.rename(tmp, file);
-    await applyOwnGuidanceWrite(nodeId, old.map((l) => l.text), [next.text]).catch(() => {});
+    await applyOwnGuidanceWrite(nodeId, old.map((l) => l.text), [next.text]).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
     return 'replaced';
   });
 }

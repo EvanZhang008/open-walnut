@@ -204,7 +204,7 @@ describe('a merge that would lose meaning is refused', () => {
   })
 
   it('a line the user wrote himself is never rewritten: it may only be named the same', () => {
-    expect(readMerge(JSON.stringify({ line: 1, text: MERGED }), lines, LESSON, new Set([2]))).toEqual({ kind: 'failed', why: 'line 1 is the user\'s own' })
+    expect(readMerge(JSON.stringify({ line: 1, text: MERGED }), lines, LESSON, new Set([2]))).toEqual({ kind: 'failed', why: 'line 1 is kept as it is' })
     expect(readMerge(JSON.stringify({ same: 1 }), lines, LESSON, new Set([2])).kind).toBe('same')
   })
 
@@ -215,9 +215,9 @@ describe('a merge that would lose meaning is refused', () => {
     await fs.writeFile(guidanceFileOf(vp.id), own)
     const { d, calls } = deps([finding(), JSON.stringify({ line: 1, text: MERGED })])
     await reflectForNode(vp, 'Marina VP', [vp, worker], d)
-    expect(calls[1].user).toContain(`1. ${ASK} (the user's own)`)
+    expect(calls[1].user).toContain(`1. ${ASK} (kept as it is)`)
     expect((await readGuidance(vp.id))[0].text).toBe(ASK)
-    expect((await readDayEntries(vp.id, DAY))![0].rule.text).toContain('not merged: line 1 is the user\'s own')
+    expect((await readDayEntries(vp.id, DAY))![0].rule.text).toContain('not merged: line 1 is kept as it is')
   })
 })
 
@@ -491,7 +491,7 @@ describe('what the sessions read', () => {
   it('guidance of only the user\'s own lines spends no call', async () => {
     await write([{ text: ASK }, { text: OTHER }])
     const m = md(JSON.stringify({ line: 1, text: MERGED }))
-    expect(await mergeGuidance(vp, 'Marina VP', lesson, m.deps, NOW)).toEqual({ kind: 'failed', why: 'no line the reflection wrote' })
+    expect(await mergeGuidance(vp, 'Marina VP', lesson, m.deps, NOW)).toEqual({ kind: 'failed', why: NO_OWN_LINE })
     expect(m.calls).toHaveLength(0)
   })
 

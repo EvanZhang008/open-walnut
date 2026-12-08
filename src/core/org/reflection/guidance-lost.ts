@@ -14,7 +14,7 @@ import { sessionNowOf } from './candidates.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { gatedByWords } from './step-gate.js';
 import { guidanceFileOf, readGuidanceStrict } from './records.js';
-import { readReflectionState, updateReflectionState } from './state.js';
+import { noteTeamWrote, readReflectionState, updateReflectionState } from './state.js';
 import type { TidyDeps } from './guidance-tidy.js';
 
 /**
@@ -109,6 +109,12 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   if (!read) return false;
   const texts = read.map((l) => l.text);
   if (!seen) { await markGuidanceSeen(node.id, nowMs, texts); return false; }
+  // A line that came in since the mark came by someone else's hand (the reflection's own writes move the mark as
+  // they happen): the node wrote it or put it back, and the compaction leaves it as it is (2026-12-08 audit: lessons
+  // a node put back were said shorter again by the reflection within minutes).
+  const seenKeys = new Set(seen.lines.map((t) => normalizeForQuote(t)));
+  const fresh = texts.map((t) => normalizeForQuote(t)).filter((k) => !seenKeys.has(k));
+  if (fresh.length) await noteTeamWrote(node.id, fresh, nowMs);
   // A line the step check named is never asked back as it was: its leaving is said apart. One the alignment
   // with his rules asked the node to change is not named at all.
   const toldHeld = new Set(state.linesHeldTold ?? []);
