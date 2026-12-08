@@ -28,6 +28,7 @@ import { useSessionCostPrefetch } from '@/hooks/useSessionCost';
 import { shortModelName } from '@/utils/model-name';
 import { useComposerRowFit } from '@/components/chat/ComposerControlsBar';
 import { useHostModelCatalog } from '@/hooks/useModelCatalog';
+import { useShownModel } from './shown-model';
 import { refreshSessionControls } from '@/hooks/useSessionControls';
 import { useNotifications } from '@/contexts/notifications';
 import { log } from '@/utils/log';
@@ -171,9 +172,11 @@ export function ComposerModelPill({
   const liveUsage = useSessionUsage(sessionId ?? null);
   // The picker's Cost toggle draws a known number in its first frame (SessionCostStore).
   useSessionCostPrefetch(pending ? null : sessionId ?? null);
+  // A pick shows at once: the newer of the usage stream's and the session's model wins (shown-model.ts).
+  const liveModel = useShownModel(sessionId, liveUsage.model, session?.model);
   const rawModel = pending
     ? pending.model
-    : (liveUsage.model || session?.model || fallbackAssistant?.model);
+    : (liveModel || fallbackAssistant?.model);
   // Auto launch before the CLI reports its model (idle todo-launcher session):
   // the host catalog's 'default' row already knows what Auto resolves to on
   // this host — show "Auto (Opus 5 1M)" instead of a bare "Auto" so the user
@@ -248,15 +251,32 @@ export function ComposerModelPill({
     // get_settings read-back (effectiveModel = the CLI's true runtime model).
     const prevModel = session?.model;
     onOptimistic({ model });
+    // The pill already named the pick: when it goes back, say why.
+    const sayFailed = (body: string) => notify({
+      kind: 'operation-error',
+      toastReason: 'failure', severity: 'error',
+      title: 'Model switch failed',
+      body,
+      persistent: false,
+      dedupKey: `model-switch:${sessionId}:${Date.now()}`,
+      sessionId,
+    });
     setSessionModel(sessionId, model).then((res) => {
       if (res.effectiveModel) {
         onOptimistic({ model: res.effectiveModel });
       }
-    }).catch((err) => {
-      console.error('Model switch failed:', err);
+      // A read-back that names another model: Claude Code kept it (session-controls.ts rejectedByCli).
+      if (!res.appliedLive && res.effectiveModel) {
+        log.warn('session-panel', 'model switch not taken by the CLI', { sessionId, model, effectiveModel: res.effectiveModel });
+        sayFailed(`Claude Code kept ${formatModelName(res.effectiveModel) || res.effectiveModel}.`);
+      }
+    }).catch((error) => {
       onOptimistic({ model: prevModel });
+      const message = error instanceof Error ? error.message : String(error);
+      log.error('session-panel', 'model switch failed', { sessionId, model, error: message });
+      sayFailed(message);
     });
-  }, [sessionId, session?.model, onOptimistic, pending, onPickerClose]);
+  }, [sessionId, session?.model, onOptimistic, pending, onPickerClose, notify]);
 
   // ACP model switch — optimistic, revert + notify on failure. Same contract
   // the retired standalone Codex picker had, now driven from the shared
