@@ -82,7 +82,8 @@ function writesPastPath(f: string, code: string): string[] {
   const bad: string[] = []
   for (const c of calls(code, /\.(update)\s*\(/g)) {
     if (/\b(close|snooze)\s*:/.test(c.args)) bad.push(`${f}:${lineAt(code, c.from)} a close or snooze`)
-    else if (holdsThreads(code) && !/^\{/.test(secondArg(c.args))) bad.push(`${f}:${lineAt(code, c.from)} a patch in a variable`)
+    // A literal shows what it writes; so does the one builder of a read of answers (thread-card-ack.ts ackAnswersPatch: only ack_answers, never a close).
+    else if (holdsThreads(code) && !/^(\{|ackAnswersPatch\()/.test(secondArg(c.args))) bad.push(`${f}:${lineAt(code, c.from)} a patch in a variable`)
   }
   for (const c of calls(code, /\b(patchOrgThread)\s*\(/g)) bad.push(`${f}:${lineAt(code, c.from)} patchOrgThread(`)
   return bad
@@ -108,6 +109,9 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
     expect(add('const ack = () => void patchOrgThread(task, t.id, { close: \'acked\' })')).toEqual(['card.tsx:5 patchOrgThread('])
     // Through the path it passes.
     expect(add('const ack = () => void leave.patch({ close: \'acked\' })')).toEqual([])
+    // A quiet read of one answer built by the one builder passes; any other call does not.
+    expect(add('const seen = () => void state.update(t.id, ackAnswersPatch([v]))')).toEqual([])
+    expect(add('const p = () => void state.update(t.id, closeOf(t))')).toEqual(['card.tsx:5 a patch in a variable'])
   })
 
   it('every send of his words from a card is the send of a leave.words', () => {
