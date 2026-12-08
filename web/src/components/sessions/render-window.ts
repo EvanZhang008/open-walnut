@@ -100,9 +100,6 @@ export interface RenderWindowFollow {
   slack: number;
   /** Whether every row above `tailStart` is off screen; asked only when a cut is due. */
   canCut?: (tailStart: number) => boolean;
-  /** Rows kept above the end when the reader is taken to the tail from a window that held rows
-   *  below the ones it drew (`bound.cap`); the default tail when absent. */
-  cap?: number;
 }
 
 /** A reader who does not follow the bottom: the window keeps at most `cap` rows around them. */
@@ -125,7 +122,19 @@ export interface RenderWindowBound {
   /** Stretches that count as no rows, sorted, not overlapping, in this pass's rows: those the
    *  window leaves out (render-skips.ts) and rows drawn inside another (`runStretches`). */
   skipped?: ReadonlyArray<{ start: number; end: number }>;
+  /** The live end has rows of a running turn under it (the live turn, its cards, queued words):
+   *  within `cap - edge` rows of the reader it stays drawn, and rows far above drop instead. */
+  tailLive?: boolean;
+  /** Rows above are held on purpose (a question page's head, the review pane's reach back): only
+   *  rows below drop. */
+  keepAbove?: boolean;
+  /** Whether a row starts a turn: cut points move to a turn's start, so a turn is drawn whole at
+   *  either end (looked for within a few rows, and only where it draws no more rows). */
+  turnStart?: (i: number) => boolean;
 }
+
+/** How far a cut point looks for a turn's start. */
+const TURN_ALIGN_ROWS = 60;
 
 /** The PREVIOUS pass — may be the fresh-view state (nothing rendered yet). */
 export interface RenderWindowState {
@@ -187,10 +196,10 @@ export function computeRenderWindow(
   const prevEnd = prev.endAnchor ? endAt(messages, prev.endAnchor) : total;
   if (follow) {
     const tail = Math.max(0, messages.length - follow.tailLimit);
-    // Rows below were dropped: the tail is not drawn, so the reader is taken there, with as many
-    // of the rows asked for above it as the cap keeps.
+    // Rows below were dropped: the tail is not drawn, so the reader is taken there, to the default
+    // tail (the rows asked for above it come back with "Load earlier turns").
     if (prevEnd < total) {
-      const at = Math.min(tail, Math.max(start, total - (follow.cap ?? 0)));
+      const at = tail;
       return { start: at, anchor: anchorAt(messages, at), end: total, endAnchor: null, trimmed: true, toEnd: true, held: 0, before: ratchet };
     }
     if (tail - start > follow.slack && (follow.canCut?.(tail) ?? true)) return { start: tail, anchor: anchorAt(messages, tail), end: total, endAnchor: null, trimmed: true, held: 0, before: ratchet };
@@ -206,8 +215,11 @@ export function computeRenderWindow(
     const at = end < total || drawnRows(start, end, skipped) > bound.cap ? bound.focus() : null;
     if (at !== null) {
       const f = Math.min(total - 1, Math.max(start, at));
+      const entryEnd = end;
       // What stays below the reader: `below` rows, or all this pass drew on.
       let keep = advance(f, bound.below, skipped);
+      // A running turn's live end within reach of the reader stays drawn.
+      if (bound.tailLive && drawnRows(f, total, skipped) <= bound.cap - bound.edge) { end = total; keep = total; }
       // The reader (or a jump) is near the drawn end with rows held below: draw them again.
       if (f >= end || (end < total && (bound.nearEnd || drawnRows(f, end, skipped) < bound.edge))) {
         end = Math.min(total, Math.max(keep, advance(end, bound.edge, skipped)));
@@ -218,11 +230,19 @@ export function computeRenderWindow(
         end = Math.min(end, Math.max(advance(start, bound.cap, skipped), keep));
         const over = drawnRows(start, end, skipped) - bound.cap;
         // Then rows far above, once the box is still (or far past the cap). Never the reader's row.
-        if (over > 0 && (bound.settled || over > bound.cap / 2)) {
-          const top = Math.min(f, retreat(end, bound.cap, skipped));
+        if (over > 0 && !bound.keepAbove && (bound.settled || over > bound.cap / 2)) {
+          let top = Math.min(f, retreat(end, bound.cap, skipped));
+          if (bound.turnStart) top = turnAt(top, Math.min(f, top + TURN_ALIGN_ROWS), bound.turnStart, 1) ?? top;
           if (top > start) { start = top; held = 0; cutAbove = true; }
         }
-        if (!cutAbove && over > 0 && !bound.settled) waits = true;
+        if (!cutAbove && over > 0 && !bound.keepAbove && !bound.settled) waits = true;
+      }
+      // A cut end moves back to a turn's start, so the last turn drawn is whole; never back to or
+      // above where it was when this pass draws on (a long turn would stop the reader there).
+      if (end < total && bound.turnStart) {
+        const floor = Math.max(f + 1, end > entryEnd ? entryEnd + 1 : f + 1);
+        const back = turnAt(end, Math.max(floor, end - TURN_ALIGN_ROWS), bound.turnStart, -1);
+        if (back !== null && back > f) end = back;
       }
     }
   }
@@ -233,6 +253,12 @@ export function computeRenderWindow(
 }
 
 type Stretch = { start: number; end: number };
+
+/** The first row from `from` toward `to` (inclusive, `dir` 1 or -1) that starts a turn; null when none. */
+function turnAt(from: number, to: number, turnStart: (i: number) => boolean, dir: 1 | -1): number | null {
+  for (let i = from; dir > 0 ? i <= to : i >= to; i += dir) if (turnStart(i)) return i;
+  return null;
+}
 
 /**
  * Rows that draw as one: each stretch of consecutive rows `light` says draw inside one row (a

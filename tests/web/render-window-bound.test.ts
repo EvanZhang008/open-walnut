@@ -203,10 +203,71 @@ describe('render window end (bound)', () => {
     for (let i = 0; i < 30; i++) { const r = sim.w.start; press(sim, 40); pass(sim, r, true) }
     expect(sim.w.end).toBeLessThan(3760)
     const back = computeRenderWindow(sim.msgs, Math.max(sim.raw, TURN_LIMIT), sim.w, follow, { rows: 0, first: 40, mustShow: sim.raw })
+    // The default tail only, however many rows were asked for above it: the arrow from far up
+    // draws a screen's worth, never the cap in one pass.
     expect(back).toMatchObject({ start: 3720, end: 3760, endAnchor: null, trimmed: true, toEnd: true })
-    // With the cap, the rows asked for above the tail stay, up to the cap.
-    const kept = computeRenderWindow(sim.msgs, Math.max(sim.raw, TURN_LIMIT), sim.w, { ...follow, cap: CAP }, { rows: 0, first: 40, mustShow: sim.raw })
-    expect(kept).toMatchObject({ start: 3760 - CAP, end: 3760, toEnd: true })
+  })
+
+  it('a running turn\'s live end within reach of the reader stays drawn: rows far above drop instead', () => {
+    const sim = opened(3760)
+    for (let i = 0; i < 30; i++) { const r = sim.w.start; press(sim, 40); pass(sim, r, true) }
+    // The reader scrolls down to 300 rows above the tail; a new row streams in.
+    const reading = 3760 - 300
+    sim.raw = sim.msgs.length - Math.min(sim.w.start, reading)
+    pass(sim, reading, true)
+    sim.msgs = [...sim.msgs, ...conv(1, 3760)]
+    const live = pass(sim, reading, true, { tailLive: true })
+    expect(live.end).toBe(3761)
+    expect(live.endAnchor).toBeNull()
+    expect(span(live)).toBeLessThanOrEqual(CAP)
+    expect(reading).toBeGreaterThanOrEqual(live.start)
+    // The same reader with no turn running: the rows far below may drop as before.
+    const sim2 = opened(3760)
+    for (let i = 0; i < 30; i++) { const r = sim2.w.start; press(sim2, 40); pass(sim2, r, true) }
+    sim2.raw = sim2.msgs.length - Math.min(sim2.w.start, 3760 - 450)
+    expect(pass(sim2, 3760 - 450, true).end).toBeLessThan(3760)
+  })
+
+  it('where rows above are held on purpose (a question page, the review pane), only rows below drop', () => {
+    const sim = opened(3760)
+    for (let i = 0; i < 30; i++) { const r = sim.w.start; press(sim, 40); pass(sim, r, true, { keepAbove: true }) }
+    const start = sim.w.start
+    // The reader goes down 600 rows: the rows above stay, the end follows the reader.
+    const reading = start + 600
+    const w = pass(sim, reading, true, { keepAbove: true })
+    expect(w.start).toBe(start)
+    expect(w.cutAbove).toBeUndefined()
+    expect(w.cutWaits).toBeUndefined()
+    expect(reading).toBeLessThan(w.end)
+    // Switching such a view on after many presses draws no more rows than it did: no pass draws
+    // every row below at once.
+    const sim2 = opened(3760)
+    for (let i = 0; i < 48; i++) { const r = sim2.w.start; press(sim2, 40); pass(sim2, r, true) }
+    expect(span(pass(sim2, sim2.w.start, true, { keepAbove: true }))).toBeLessThanOrEqual(CAP)
+  })
+
+  it('cut points move to a turn\'s start, never drawing more rows, never stopping the reader', () => {
+    // Turns of 4 rows: 0, 4, 8, ...
+    const turnStart = (i: number) => i % 4 === 0
+    const sim = opened(3760)
+    for (let i = 0; i < 30; i++) { const r = sim.w.start; press(sim, 40); pass(sim, r, true, { turnStart }) }
+    expect(sim.w.end % 4).toBe(0)
+    expect(span(sim.w)).toBeLessThanOrEqual(CAP)
+    // Scrolling down still reaches the tail.
+    let reading = sim.w.start
+    while (reading < 3759) {
+      reading = Math.min(3759, reading + 5)
+      const w = pass(sim, reading, true, { turnStart })
+      expect(reading).toBeLessThan(w.end)
+      if (w.cutAbove) expect(w.start % 4).toBe(0)
+    }
+    expect(sim.w.end).toBe(3760)
+    // One turn longer than the rows a pass draws on: the end still moves past it.
+    const long = (i: number) => i === 0 || i === 3000
+    const sim2 = opened(3760)
+    for (let i = 0; i < 30; i++) { const r = sim2.w.start; press(sim2, 40); pass(sim2, r, true, { turnStart: long }) }
+    let at = sim2.w.start
+    while (at < 3759) { at = Math.min(3759, at + 7); const w = pass(sim2, at, true, { turnStart: long }); expect(at).toBeLessThan(w.end) }
   })
 
   it('where the reader is not known, nothing is cut', () => {

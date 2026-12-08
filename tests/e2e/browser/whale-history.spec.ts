@@ -16,25 +16,34 @@
  * a dead button; the pages survive leaving the session and coming back.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
+import { boxSettled, pinWindowBound, WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
 import { openOutline } from './outline-helpers';
 
 test.use({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
 // Serial on one fixture record; the budget is wide because a 2,800-row transcript is real DOM work on a loaded machine.
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
+// The render window's end (experiment chat_render_window_bound): as shipped, or on with PW_WINDOW_BOUND=1.
+test.beforeEach(async ({ page }) => { if (process.env.PW_WINDOW_BOUND === '1') await pinWindowBound(page, true); });
 
 const HISTORY = `**/api/sessions/${WHALE_SESSION}/history**`;
 
 async function openWhale(page: Page, baseURL: string): Promise<Locator> {
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
-  await page.locator('.todo-search-input').fill(WHALE_SESSION);
+  await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
   const task = page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"]`);
-  await expect(task).toBeVisible();
+  // The task list can draw its search box again while it loads (seen in WebKit): type again until
+  // the box holds the words and the task is listed.
+  await expect(async () => {
+    await page.locator('.todo-search-input').fill(WHALE_SESSION);
+    await expect(task).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
   await task.locator('.todo-item-title').click();
   const panel = page.locator(`.main-page-session-column [data-session-id="${WHALE_SESSION}"]`);
   await expect(panel).toBeVisible();
   await expect(panel.locator('.session-history')).toContainText(`whale reply ${WHALE_TURNS - 1}`, { timeout: 60_000 });
+  // The open has landed before the reader's first wheel (boxSettled says why).
+  await boxSettled(panel.locator('.session-history'));
   return panel;
 }
 
@@ -343,10 +352,15 @@ test('the pages survive leaving the session and coming back', async ({ page, bas
 
   // The cached pages plus the verifying fetch's fresh tail: still one unbroken run.
   await expandHeld(back);
-  const after = await markers(back);
-  expect(Number(after[0].split(':')[1]), 'the pages loaded before are still above the tail').toBeLessThanOrEqual(first);
-  const turns = after.filter((m) => m.startsWith('ask:')).map((m) => Number(m.split(':')[1]));
-  for (let i = 1; i < turns.length; i++) expect(turns[i], 'no hole and no repeat').toBe(turns[i - 1] + 1);
+  // Read until it holds: WebKit's innerText can leave out a few turns' words for a moment while it
+  // lays the box out again, with every row and its words in the DOM (2026-12-08: 83 of 91 asks in
+  // innerText, 91 in the rows' text, all 91 again a frame later). A hole in the rows stays a hole.
+  await expect(async () => {
+    const after = await markers(back);
+    expect(Number(after[0].split(':')[1]), 'the pages loaded before are still above the tail').toBeLessThanOrEqual(first);
+    const turns = after.filter((m) => m.startsWith('ask:')).map((m) => Number(m.split(':')[1]));
+    for (let i = 1; i < turns.length; i++) expect(turns[i], 'no hole and no repeat').toBe(turns[i - 1] + 1);
+  }).toPass({ timeout: 10_000 });
 });
 
 test('once the start is reached, leaving and coming back shows no Load earlier again', async ({ page, baseURL }) => {

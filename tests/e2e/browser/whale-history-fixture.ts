@@ -129,3 +129,44 @@ export function whaleRecord(nowMs: number, cwd: string, kind: WhaleKind = 'histo
     title,
   };
 }
+
+/**
+ * The experiment chat_render_window_bound (the chat's render window has an end) as this page
+ * reads it, whatever the fixture server's config says. chat-window-bound.spec.ts runs with it
+ * on; whale-history.spec.ts with it as shipped, or on with PW_WINDOW_BOUND=1.
+ */
+export async function pinWindowBound(page: import('@playwright/test').Page, on: boolean): Promise<void> {
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const res = await route.fetch();
+    const body = await res.json() as { config: { experimental?: Record<string, boolean> } };
+    body.config.experimental = { ...(body.config.experimental ?? {}), chat_render_window_bound: on };
+    await route.fulfill({ response: res, json: body });
+  });
+}
+
+/**
+ * Resolves once a timeline box's open has landed: it can scroll, and its content height has not
+ * changed for `frames` frames running (the first screen and then the full read are in). Measured
+ * 2026-12-08 in WebKit on clouddev: a wheel sent the moment the last turn was in the DOM landed
+ * while the box had nothing to scroll yet (scrollHeight 690 of 690); the open's own follow then
+ * kept the box at the bottom as the rows came, and the first "Load earlier turns" press of the
+ * spec timed out in most runs, on this branch and on its base alike.
+ */
+export async function boxSettled(box: import('@playwright/test').Locator, frames = 60, timeoutMs = 30_000): Promise<void> {
+  const ok = await box.evaluate((el, [n, ms]) => new Promise<boolean>((resolve) => {
+    let last = -1;
+    let still = 0;
+    const until = performance.now() + ms;
+    const tick = () => {
+      const h = el.scrollHeight;
+      still = h === last && h > el.clientHeight ? still + 1 : 0;
+      last = h;
+      if (still >= n) { resolve(true); return; }
+      if (performance.now() > until) { resolve(false); return; }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), [frames, timeoutMs] as const);
+  if (!ok) throw new Error(`the timeline box did not settle within ${timeoutMs} ms`);
+}

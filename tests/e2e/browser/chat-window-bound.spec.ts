@@ -12,11 +12,13 @@
  * draws at most the cap; a closed panel gives its elements back.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
+import { boxSettled, pinWindowBound, WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
 
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 // One fixture record, shared with whale-history.spec.ts; paging a 17 MB transcript is real work.
 test.describe.configure({ mode: 'serial', timeout: 600_000 });
+// The experiment this spec is about.
+test.beforeEach(async ({ page }) => { await pinWindowBound(page, true); });
 
 /** SessionChatHistory's WINDOW_MAX_ROWS (the whale's turn window is far smaller). */
 const CAP = 500;
@@ -26,11 +28,11 @@ const STEP_PAUSE = process.env.PW_VIDEO ? 350 : 0;
 
 /** The chat's own scroll log (`[scroll:...]` lines), shown when a step fails. PW_SCROLL_DEBUG=1 logs every write. */
 const scrollLines: string[] = [];
-function watchScroll(page: Page): void {
+async function watchScroll(page: Page): Promise<void> {
   scrollLines.length = 0;
-  page.on('console', (m) => { if (m.text().startsWith('[scroll:')) scrollLines.push(m.text()); });
+  page.on('console', (m) => { if (m.text().startsWith('[scroll')) scrollLines.push(m.text().slice(0, 240)); });
   if (process.env.PW_SCROLL_DEBUG) {
-    void page.addInitScript(() => { try { localStorage.setItem('open_walnut_scroll_debug_on', '1'); } catch { /* about:blank */ } });
+    await page.addInitScript(() => { try { localStorage.setItem('open_walnut_scroll_debug_on', '1'); } catch { /* about:blank */ } });
   }
 }
 const scrollTrail = () => scrollLines.slice(-40).join('\n');
@@ -44,9 +46,13 @@ async function openHome(page: Page, baseURL: string): Promise<void> {
 }
 
 async function openTask(page: Page, query: string, taskId: string): Promise<void> {
-  await page.locator('.todo-search-input').fill(query);
   const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`);
-  await expect(task).toBeVisible({ timeout: 30_000 });
+  // The task list can draw its search box again while it loads (seen in WebKit): type again until
+  // the task is listed.
+  await expect(async () => {
+    await page.locator('.todo-search-input').fill(query);
+    await expect(task).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
   await task.locator('.todo-item-title').click();
 }
 
@@ -54,6 +60,9 @@ async function openWhale(page: Page): Promise<Locator> {
   await openTask(page, WHALE_SESSION, WHALE_TASK);
   const panel = panelOf(page);
   await expect(panel.locator('.session-history')).toBeVisible({ timeout: 60_000 });
+  await expect(panel.locator('.session-history')).toContainText('whale reply', { timeout: 60_000 });
+  // The open has landed before the reader's first wheel (boxSettled says why).
+  await boxSettled(panel.locator('.session-history'));
   return panel;
 }
 
@@ -168,10 +177,11 @@ async function pressEarlier(panel: Locator): Promise<boolean> {
   await expect.poll(async () => (await asks(panel))[0] ?? Infinity, { message: 'older rows are drawn', timeout: 90_000 }).toBeLessThan(before.firstAsk);
   // The reader's row is where it was: rows opened above it and dropped below it moved nothing.
   const top = await rowTop(panel, row!.id);
-  expect(top, `the row under the reader (${row!.id}) is still drawn`).not.toBeNull();
-  if (Math.abs(top! - row!.top) > 3) {
+  if (top === null || Math.abs(top - row!.top) > 3) {
     const frames = await panel.page().evaluate(() => (window as unknown as { __rowTops?: string[] }).__rowTops ?? []);
-    expect(Math.abs(top! - row!.top), `the row under the reader (${row!.id}) did not move (was ${Math.round(row!.top)})\n${frames.join(' ')}\n${scrollTrail()}`).toBeLessThanOrEqual(3);
+    const why = `(was ${Math.round(row!.top)}, drawn before from ask ${before.firstAsk}, now ${JSON.stringify(await drawn(panel))})\n${frames.join(' ')}\n${scrollTrail()}`;
+    expect(top, `the row under the reader (${row!.id}) is still drawn ${why}`).not.toBeNull();
+    expect(Math.abs(top! - row!.top), `the row under the reader (${row!.id}) did not move ${why}`).toBeLessThanOrEqual(3);
   }
   return true;
 }
@@ -179,7 +189,7 @@ async function pressEarlier(panel: Locator): Promise<boolean> {
 test('many presses of Load earlier turns keep a bounded window, the reader in place, and scrolling down draws every turn again', async ({ page, baseURL }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  watchScroll(page);
+  await watchScroll(page);
   await openHome(page, baseURL!);
   const panel = await openWhale(page);
   await expect(panel.locator('.session-history')).toContainText(`whale reply ${WHALE_TURNS - 1}`, { timeout: 60_000 });
@@ -209,11 +219,16 @@ test('many presses of Load earlier turns keep a bounded window, the reader in pl
   const steps: string[] = [];
   for (let i = 0; i < 2000; i++) {
     for (const n of await asks(panel)) if (seen.length === 0 || n > seen[seen.length - 1]!) seen.push(n);
+    // The turn the reader sees at the top: what is drawn at points down the box's middle (a row's
+    // box can report a top on screen while it is not laid out there, in WebKit).
     const reading = await history.evaluate((el) => {
       const b = el.getBoundingClientRect();
-      for (const r of el.querySelectorAll<HTMLElement>('.session-msg-content')) {
-        const t = r.getBoundingClientRect().top;
-        if (t >= b.top && t < b.bottom) { const m = /whale (?:ask|reply) (\d+)/.exec(r.innerText); if (m) return Number(m[1]); }
+      for (let y = b.top + 8; y < b.bottom; y += 12) {
+        for (const x of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+          const hit = document.elementFromPoint(b.left + b.width * x, y)?.closest('.session-msg-content') as HTMLElement | null;
+          const m = hit && el.contains(hit) ? /whale (?:ask|reply) (\d+)/.exec(hit.innerText) : null;
+          if (m) return Number(m[1]);
+        }
       }
       return -1;
     });
@@ -242,7 +257,7 @@ test('many presses of Load earlier turns keep a bounded window, the reader in pl
 });
 
 test('a reopen at a kept place at the top draws at most the cap, and a closed panel gives its rows back', async ({ page, baseURL }) => {
-  watchScroll(page);
+  await watchScroll(page);
   await openHome(page, baseURL!);
   const baseline = await page.evaluate(() => document.getElementsByTagName('*').length);
   const panel = await openWhale(page);
@@ -273,4 +288,24 @@ test('a reopen at a kept place at the top draws at most the cap, and a closed pa
   await expect.poll(() => panelOf(page).count()).toBe(0);
   await expect.poll(() => page.evaluate(() => document.getElementsByTagName('*').length), { message: 'and again after the reopen' })
     .toBeLessThan(baseline + 3000);
+});
+
+test('End and Ctrl+Down reach the newest message in one press while rows below are not drawn', async ({ page, baseURL }) => {
+  await watchScroll(page);
+  await openHome(page, baseURL!);
+  const panel = await openWhale(page);
+  const history = panel.locator('.session-history');
+  const newest = panel.getByText(`whale reply ${WHALE_TURNS - 1}`, { exact: true });
+  for (const key of ['End', 'Control+ArrowDown']) {
+    for (let i = 0; i < 15; i++) expect(await pressEarlier(panel)).toBe(true);
+    // Far up, the newest rows are not drawn.
+    await expect(newest).toHaveCount(0);
+    // The reader's own click in the chat (its left edge, beside the rows) makes the keys the chat's.
+    const box = (await history.boundingBox())!;
+    await page.mouse.click(box.x + 4, box.y + box.height / 2);
+    await page.keyboard.press(key);
+    await expect(newest, `${key} reaches the newest message`).toBeInViewport({ timeout: 15_000 });
+    await expect.poll(() => history.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { message: `${key} leaves the box at its end` }).toBeLessThan(4);
+    expect((await drawn(panel)).span).toBeLessThanOrEqual(CAP);
+  }
 });

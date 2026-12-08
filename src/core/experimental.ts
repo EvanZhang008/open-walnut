@@ -39,6 +39,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'chat_render_window_bound',
+    name: 'Lighter long session chats',
+    summary: 'A long session chat keeps only the turns around where you read, so it stays light.',
+    description: 'A session chat you read away from its newest message keeps about 500 rows around where you read: "Load earlier turns" opens older turns as before, and the turns far below drop until you scroll back down to them, where they come back in order. A long history read from its start then stays light, also in the Mac app. Off: every turn the chat opened stays drawn until you leave it.',
+    default: false,
+  },
+  {
     id: 'chat_hidden_parts',
     name: 'Hidden parts shown in session chats',
     summary: 'What Walnut hides in a session chat shows where it was written, in its own colour.',

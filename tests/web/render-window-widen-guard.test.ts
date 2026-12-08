@@ -19,7 +19,7 @@ const DIR = path.resolve(__dirname, '../../web/src/components/sessions')
 /** A widening that needs no `isAtBottom = false`, keyed by text on its own line, with why. */
 const EXEMPT: Record<string, string> = {
   'setTruncationOffset((t) => (count > t ? count : t))': 'the showRows definition; each caller leaves the live end',
-  'setTruncationOffset((t) => Math.min(t, drawnFrom))': 'lowers the request to the rows drawn after a cut above; never widens',
+  'setTruncationOffset((t) => Math.min(t, events.drawnFrom))': 'useWindowEnd.ts: lowers the request to the rows drawn after a cut above; never widens',
   'setTruncationOffset(messages.length - start + added)': 'an older page landing: reached after Load earlier or a jump (both leave the live end) or a reading-place restore (held)',
   'setTruncationOffset(messages.length - earliest)': 'the review pane holds the window (reviewHoldsWindow excludes the follow cut)',
 }
