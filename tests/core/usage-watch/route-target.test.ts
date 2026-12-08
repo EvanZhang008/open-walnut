@@ -100,6 +100,34 @@ describe('a route target is the route its server records', () => {
     expect(servedRouteName('/api/nothing/here')).toBeNull()
   })
 
+  it('set takes a route no router template names when real use records requests under that very name', async () => {
+    // A plugin's routes go through one dispatcher, so real use records them by their own paths.
+    for (let m = 0; m < 3; m++) {
+      recordHttp({ method: 'GET', template: '/api/plugins/acme/signin/state', status: 200, ms: 4, waits: false, now: T0 + m * 60_000 })
+      flushUsage(T0 + m * 60_000)
+    }
+    const ctx = { callerTask: 't1', taskInfo: async (id: string) => ({ id, title: id, complete: false }), now: T0 + 5 * H }
+    expect(servedRouteName('GET /api/plugins/acme/signin/state')).toBeNull()
+    const ok = await runUsageWatchAction({ action: 'set', targets: ['route:GET /api/plugins/acme/signin/state'] }, ctx) as { watch: { targets: string[] } }
+    expect(ok.watch.targets).toEqual(['route:GET /api/plugins/acme/signin/state'])
+    const any = await runUsageWatchAction({ action: 'set', targets: ['route:/api/plugins/acme/signin/state'] }, ctx) as { watch: { targets: string[] } }
+    expect(any.watch.targets).toEqual(['route:/api/plugins/acme/signin/state'])
+    expect(judgeWatch(watchOf(['route:GET /api/plugins/acme/signin/state'], { min_uses: 1 }), T0 + 5 * H).results[0]).toMatchObject({ uses: 3 })
+    // Another method, or a path never recorded, is still no route.
+    await expect(runUsageWatchAction({ action: 'set', targets: ['route:POST /api/plugins/acme/signin/state'] }, ctx)).rejects.toMatchObject({ code: 'bad_target' })
+    const never = runUsageWatchAction({ action: 'set', targets: ['route:GET /api/plugins/acme/signin/other'] }, ctx)
+    await expect(never).rejects.toMatchObject({ code: 'bad_target' })
+    await expect(never).rejects.toThrow(/recorded lately: route:GET \/api\/plugins\/acme\/signin\/state.*A plugin route is taken once/)
+    // A parameter is matched by its place, not its name.
+    recordHttp({ method: 'GET', template: '/api/plugins/acme/items/:id', status: 200, ms: 4, waits: false, now: T0 })
+    flushUsage(T0)
+    const param = await runUsageWatchAction({ action: 'set', targets: ['route:GET /api/plugins/acme/items/:itemId'] }, ctx) as { watch: { targets: string[] } }
+    expect(param.watch.targets).toEqual(['route:GET /api/plugins/acme/items/:itemId'])
+    // Older than the last 7 days is no proof the route is still served.
+    const later = { ...ctx, now: T0 + 8 * 24 * H }
+    await expect(runUsageWatchAction({ action: 'set', targets: ['route:GET /api/plugins/acme/signin/state'] }, later)).rejects.toMatchObject({ code: 'bad_target' })
+  })
+
   it('judges, reports and rings it under that name; with no router, parameter names are left out', () => {
     live()
     const v = judgeWatch(watchOf(['route:GET /api/sessions/:id/history']), T0 + 5 * H)

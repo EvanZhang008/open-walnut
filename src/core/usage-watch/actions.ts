@@ -172,7 +172,9 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
         // Real use records only the API's requests (web/middleware/request-logger.ts).
         if (!t.slice(6).replace(/^[A-Z]+ /, '').startsWith('/api/')) throw new UsageWatchError(400, 'bad_target', `"${t.slice(0, 120)}" is no /api/ route: real use records only the API's requests, so its watch could never see a use. Watch the op or the /api/ route that serves it.`)
         const served = servedRouteName(t.slice(6))
-        if (served === null) throw new UsageWatchError(400, 'bad_target', routeTargetProblem(t, now))
+        // A route no router template names but real use records under this very name (a plugin's routes,
+        // served through one dispatcher, are recorded by their own paths) is a route this server serves.
+        if (served === null && !recordedUnder(t.slice(6), now)) throw new UsageWatchError(400, 'bad_target', routeTargetProblem(t, now))
         // A target with no method keeps its path (it covers every method of it).
         if (served && served !== t.slice(6) && !t.slice(6).startsWith('/')) { targets[i] = `route:${served}`; renamed.push(`${t} is recorded as route:${served}`) }
       }
@@ -299,6 +301,13 @@ function quietWords(quiet: QuietTarget[]): string {
   return `Too quiet to judge: ${quiet.map(one).join('; ')}; at that rate the watch ends "No use" or "Too little use", with nothing judged.`
 }
 
+/** Whether real use recorded requests under this route (its parameters' names left out) in the last 7 days. */
+function recordedUnder(want: string, now: number): boolean {
+  const names = readHourNames(Math.floor((now - 7 * 86_400_000) / 3_600_000) * 3_600_000, 'http')
+  const shape = routeShape(want)
+  return want.startsWith('/') ? names.some((n) => routeShape(n.slice(n.indexOf(' ') + 1)) === shape) : names.some((n) => routeShape(n) === shape)
+}
+
 /**
  * Why a route target names no route this server serves, with the routes it records that look most like
  * it (2026-11-27: watches named routes their servers record under other names, and read "No use").
@@ -323,5 +332,7 @@ function routeTargetProblem(target: string, now: number): string {
     if (n > 2) names.set(name, n)
   }
   const near = [...names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).map(([n]) => `route:${n}`)
-  return `"${target.slice(0, 120)}" is no route this server serves, so its watch could never see a use. Name the route as its server records it (route:<METHOD> <template>, the template its router matches)${near.length ? `; recorded lately: ${near.join(', ')}` : ''}.`
+  // A plugin's routes have no router template: one is taken once real use has recorded a request to it.
+  const plugin = /^\/api\/plugins\//.test(path) ? ' A plugin route is taken once real use has recorded a request to it in the last 7 days.' : ''
+  return `"${target.slice(0, 120)}" is no route this server serves, so its watch could never see a use. Name the route as its server records it (route:<METHOD> <template>, the template its router matches)${near.length ? `; recorded lately: ${near.join(', ')}` : ''}.${plugin}`
 }
