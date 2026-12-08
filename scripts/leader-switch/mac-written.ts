@@ -81,8 +81,18 @@ export function crashReportsOf(denials: string | undefined): Map<string, CrashPr
 }
 /** The account's ~/Library/Logs/DiagnosticReports, top level (ReportCrash's reports). */
 export const macCrashReportFile = (home: string): RegExp => new RegExp(`^${escRe(home.replace(/\/+$/, ''))}/Library/Logs/DiagnosticReports/[^/]+$`)
-/** The self test's own preference decoy, as cfprefsd stores it: ~/Library/Preferences/<root's name>-decoy-p.plist (real/mac/pref-probe.ts). */
-export const prefDecoyFile = (home: string, root: string): string => `${home.replace(/\/+$/, '')}/Library/Preferences/${root.replace(/\/+$/, '').split('/').pop()}-decoy-p.plist`
+/** A preference domain's plist, as cfprefsd stores it: <home>/Library/Preferences/<domain>.plist. */
+export const prefPlistOf = (home: string, domain: string): string => `${home.replace(/\/+$/, '')}/Library/Preferences/${domain}.plist`
+/**
+ * The self test's decoys of a run root (prepare.sh, S5), the one spelling: the write decoy beside the root (<root>-decoy-w), the
+ * preference decoy domain (<root's name>-decoy-p) and its plist. prepare.sh, the fake's prepare.sh and sandbox-denials.sh spell them
+ * in shell; tests/scripts/mac-sandbox.test.ts holds those equal to this.
+ */
+export function selfTestDecoys(root: string): { write: string; prefDomain: string; prefPlist: (home: string) => string } {
+  const R = root.replace(/\/+$/, '')
+  const prefDomain = `${R.split('/').pop()}-decoy-p`
+  return { write: `${R}-decoy-w`, prefDomain, prefPlist: (home) => prefPlistOf(home, prefDomain) }
+}
 /** Whether the self test showed the sandbox refusing a preference, with its control: both lines `selftest: PASS ...`, exactly. */
 export const selftestRefusedPref = (selftest: string | undefined): boolean => selftest !== undefined
   && /^selftest: PASS a preference cannot be written\s*$/m.test(selftest) && /^selftest: PASS control: a preference can be written outside the sandbox\s*$/m.test(selftest)

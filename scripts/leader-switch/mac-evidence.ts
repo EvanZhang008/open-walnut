@@ -9,7 +9,7 @@ import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRu
 import { isUnder } from './mac-proc.js'
 import { sortWritten } from './production-watch.js'
 import { denyFolders, judgeSelfTest } from './mac-sandbox.js'
-import { byOperatorStep, crashReportsOf, MAC_RUN_WRITABLE_OUTSIDE_ROOT, MAC_USER_TEMP, macCrashReportFile, macPipelinePatterns, macPrefFile, macRunCrashReport, macServiceWritten, prefNamesRun, operatorStepTimes, OPERATOR_STEP_WINDOW_S, prefDecoyFile, SELFTEST_WRITE_DECOY, selftestRefusedPref, selftestRefusedWrite, splitMtimes, splitPipelineCounts } from './mac-written.js'
+import { byOperatorStep, crashReportsOf, MAC_RUN_WRITABLE_OUTSIDE_ROOT, MAC_USER_TEMP, macCrashReportFile, macPipelinePatterns, macPrefFile, macRunCrashReport, macServiceWritten, prefNamesRun, operatorStepTimes, OPERATOR_STEP_WINDOW_S, selfTestDecoys, SELFTEST_WRITE_DECOY, selftestRefusedPref, selftestRefusedWrite, splitMtimes, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -252,7 +252,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A system service's write for a process (macServiceWritten) is no file write of the process: the sandbox's refusal proves nothing
   // there. Only the self test's own preference decoy (this run's root's name) is named, when the self test refused that preference.
   const service = macServiceWritten(before.home)
-  const prefDecoy = before.root && mayProve && selftestRefusedPref(f['selftest.txt']) ? prefDecoyFile(before.home, before.root) : null
+  const prefDecoy = before.root && mayProve && selftestRefusedPref(f['selftest.txt']) ? selfTestDecoys(before.root).prefPlist(before.home) : null
   const byOther: Array<{ entry: string; file: string; proof: string }> = []
   const byUnsandboxed: Array<{ entry: string; file: string; decoy: boolean }> = []
   const bySelfTest: string[] = []

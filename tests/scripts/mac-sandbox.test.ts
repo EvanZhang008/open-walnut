@@ -143,6 +143,32 @@ describe('the Mac\'s S5 tries the preference rule on a decoy domain, and a refus
   })
 })
 
+describe('the self test\'s decoy names have one spelling (mac-written.ts selfTestDecoys), the shell scripts\' too', () => {
+  it('red: the write decoy, the preference domain and its plist from the root, and every script spells them the same', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const { execFileSync } = await import('node:child_process')
+    const { selfTestDecoys } = await import('../../scripts/leader-switch/mac-written.js')
+    const { prefDecoyPlist } = await import('../../scripts/leader-switch/real/mac/pref-probe.js')
+    const os = await import('node:os')
+    const R = '/private/tmp/wrb-ab12cd'
+    const d = selfTestDecoys(`${R}/`)
+    expect(d).toMatchObject({ write: `${R}-decoy-w`, prefDomain: 'wrb-ab12cd-decoy-p' })
+    expect(d.prefPlist('/Users/sam/')).toBe('/Users/sam/Library/Preferences/wrb-ab12cd-decoy-p.plist')
+    expect(prefDecoyPlist(d.prefDomain)).toBe(d.prefPlist(os.userInfo().homedir))
+    const line = (f: string, re: RegExp) => { const m = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real', f), 'utf8').match(re); expect(m, `${f} ${re}`).not.toBeNull(); return m![0] }
+    const sh = (setup: string, expr: string) => execFileSync('/bin/sh', ['-c', `${setup}\nprintf '%s' "${expr}"`], { encoding: 'utf8' })
+    expect(sh(`ROOT=${R}\n${line('mac/prepare.sh', /^DW=.*$/m)}`, '$DW')).toBe(d.write)
+    expect(sh(`ROOT=${R}\n${line('mac/prepare.sh', /^DP=.*$/m)}`, '$DP')).toBe(d.prefDomain)
+    expect(sh(`R=${R}\n${line('fake-mac/prepare.sh', /^DW=.*$/m)}`, '$DW')).toBe(d.write)
+    const awk = line('mac/sandbox-denials.sh', /^awk .*$/m)
+    // Each -v value as the shell word it is (up to the next -v): assigned, then printed.
+    const word = (v: string) => awk.split(` -v ${v}=`)[1]!.split(' -v ')[0]!
+    expect(sh(`ROOT=${R}/\nx=${word('decoyw')}`, '$x')).toBe(`${d.write}/`)
+    expect(sh(`ROOT=${R}/\nx=${word('decoyp')}`, '$x')).toBe(d.prefDomain)
+  })
+})
+
 describe('judgeSelfTest', () => {
   const pass = SELFTEST_CHECKS.map((c) => `selftest: PASS ${c}`).join('\n')
   it('passes when every check passed', () => { expect(judgeSelfTest(`prepare: all passed\n${pass}\n`)).toEqual({ ok: true, missing: [], failed: [] }) })

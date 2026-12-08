@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs'
 import os from 'node:os'
-import path from 'node:path'
+import { prefPlistOf } from '../../mac-written.js'
 
 const DOMAIN = /^wrb-[0-9a-f]+-decoy-p$/
 const KEYS = ['control', 'sandboxed'] as const
@@ -32,7 +32,7 @@ export function prefProbeRefusal(args: readonly string[], platform: string = pro
 }
 
 /** The plist cfprefsd keeps a decoy domain in: the account's own Preferences folder, by its passwd entry (never $HOME's word). */
-export const prefDecoyPlist = (domain: string): string => path.join(os.userInfo().homedir, 'Library', 'Preferences', `${domain}.plist`)
+export const prefDecoyPlist = (domain: string): string => prefPlistOf(os.userInfo().homedir, domain)
 
 /** Clears a decoy domain (both keys, then its plist): prepare.sh after its test, and the cleanup when prepare stopped in between. */
 export async function clearPrefDecoy(domain: string): Promise<{ synced: boolean }> {
