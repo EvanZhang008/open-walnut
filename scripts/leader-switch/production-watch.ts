@@ -38,39 +38,50 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *   helper          a short-lived helper by its program: git and its remote helpers (any push, the production's data
  *                   sync among them), and the MCP server of an agent session (`walnut-core ... mcp-server`): logged only;
  *   the tool with any other verb (or none) is `other`.
- *   other-work      on a Mac whose production is known (`production`: the pids holding its ports 3456, 3457, 3491 at a gate), a
- *                   Walnut-shaped process that is not the production (not one of its programs (PRODUCTION_SHAPES), not its
- *                   daemon, not a holder of its ports, not an ancestor of a holder (its boot chain) and not below any of these)
- *                   AND of a kind otherWorkKind recognises by its own command line, or below one of those: another task's
- *                   host_exec job (its task folder is not this run's `runTask`), an ssh control master (`ssh: ... [mux]`), the
- *                   Mac's pipeline tool with a verb that is no deploy (trunk-follow), a Walnut CLI call (`walnut tools call`), a
- *                   Walnut terminal session (walnut-dtach). Run c509f8 saw each come and go. Logged only, and the Mac judge
- *                   names each in a NOTE. An unrecognised Walnut-shaped process is still `service` (a change ABORTs); without a
- *                   known production nothing is other-work (nothing is loosened);
+ * On a Mac whose production is known (`production`: the pids holding its ports 3456, 3457, 3491 at a gate), the production is
+ * those holders, their start chain (each holder's ancestors) and the desktop program Walnut.app (`service`: a change ABORTs), and
+ * any process of the production's own shape outside a holder's tree (PRODUCTION_SHAPES: another server, a restarted daemon):
+ *   production-child  below a holder or the production daemon, everything but what stays the production there (productionBelow):
+ *                   its ssh -L forwards, shells, gh, git (the data sync, git http-backend), its Claude Code sessions, its mcp and
+ *                   embed children, host_exec jobs. A busy server's children always come and go (run c7a0ba): logged only. Its
+ *                   resident components stay `service` (PRODUCTION_RESIDENT: walnut-net, walnut-activity, the plugin-job runner, a
+ *                   `--session-host`, a second server), and so does any process of the production's own shape but the server's
+ *                   helpers. A holder with another pid is a holder gone: an ABORT;
+ *   other-work      outside the holders' trees, a Walnut-shaped process of a kind otherWorkKind recognises by its own command
+ *                   line (another task's host_exec job, this run's own, an ssh control master, the pipeline tool's trunk-follow,
+ *                   a Walnut CLI call, a Walnut terminal session), or below one, or a Claude Code process outside them (its own
+ *                   program: run c7a0ba's ugrep whose arguments named open-walnut), or one below the person's own Claude session
+ *                   (`sessions`). Logged only, and the Mac judge names each in a NOTE. Any other Walnut-shaped process stays
+ *                   `service` (a change ABORTs: only what is proved to be other work is let through). Without a known production
+ *                   nothing is production-child or other-work (nothing is loosened);
  *   service         the production daemon itself, its boot script, walnut-net, a production server: any change ABORTs;
  *   other           anything else listed: any change ABORTs.
  * A process of the production's own shape (the server, the daemon, Walnut.app, walnut-net, the launcher) is never
  * pipeline, deploy or helper, whatever its parents: a deploy that starts a new server is still a change of the production.
  */
-export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'pipeline' | 'deploy' | 'helper' | 'other-work' | 'other'
-/** The classes whose change is logged, never an ABORT ('pipeline', 'helper' and 'other-work' are only ever given on a Mac: classifyProcs `mac`). */
-export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session', 'pipeline', 'helper', 'other-work'])
+export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'pipeline' | 'deploy' | 'helper' | 'production-child' | 'other-work' | 'other'
+/** The classes whose change is logged, never an ABORT ('pipeline', 'helper', 'production-child' and 'other-work' are only ever given on a Mac: classifyProcs `mac`). */
+export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session', 'pipeline', 'helper', 'production-child', 'other-work'])
 /**
  * Which snapshots are classified: a Mac's (the Mac judge) adds the classes of the Mac's own pipeline and helpers; with `production`
- * (the pids that held a production port at a gate) also other-work.
+ * (the pids that held a production port at a gate) also production-child and other-work.
  */
 export interface ClassifyOptions {
   mac?: boolean
   production?: ReadonlySet<number>
-  /** This run's task id: a host_exec job of its own task folder is never other work (unknown: no host_exec job is). */
+  /** This run's task id: a host_exec job of its own task folder is named as the run's own (otherWorkKind). */
   runTask?: string
+  /** The pids of the person's own Claude sessions (the snapshot's `turn` lines, which the Mac judge drops before it classifies). */
+  sessions?: ReadonlySet<number>
 }
 
 const baseOf = (x: string) => x.slice(x.lastIndexOf('/') + 1)
 /** The words that can name the program or its script: the program, and the first three words of the command (`bash <script> ...`). */
 const nameWords = (p: SnapProc) => [p.program, ...p.cmd.split(' ').slice(0, 3)].filter(Boolean)
 /** The production's own programs: the server's binary, Walnut.app, walnut-net, the launcher script, and a daemon of a version directory. */
-const PRODUCTION_SHAPES: readonly RegExp[] = [/\/walnut-(darwin|linux)-(arm64|x64)$/, /\/Walnut\.app\/Contents\//, /(^|\/)walnut-net$/, /(^|\/)walnut-launcher\.sh$/, /\/versions\/[^/]+\/daemon$/]
+const PRODUCTION_SHAPES: readonly RegExp[] = [/\/walnut-(darwin|linux)-(arm64|x64)$/, /\/Walnut\.app\/Contents\//, /(^|\/)walnut-net(-[0-9][0-9.]*)?$/, /(^|\/)walnut-launcher\.sh$/, /\/versions\/[^/]+\/daemon$/]
+/** The desktop program itself (Walnut.app's main binary, not its --session-host helpers, which are in a holder's start chain). */
+const isDesktopApp = (p: SnapProc) => /\/Walnut\.app\/Contents\/MacOS\/Walnut$/.test(p.program) && !/ --session-host( |$)/.test(` ${p.cmd} `)
 /** Whether any of these words (a program path, the first words of a command) is a production program. */
 export const productionShapedWords = (words: readonly string[]): boolean => words.some((w) => PRODUCTION_SHAPES.some((re) => re.test(w)))
 const isProductionShaped = (p: SnapProc) => productionShapedWords(nameWords(p))
@@ -96,14 +107,16 @@ function pipelineVerb(p: SnapProc): string | null {
   return PIPELINE_SCRIPT.test(p.program) ? '' : null
 }
 /**
- * What a process of other work is, by its own command line, or null when it is no kind this knows (then it is no other work: an
- * unrecognised Walnut-shaped process stays a change of the production). `runTask`: this run's task id; a host_exec job of a task
- * folder that is this task's (the id, or the id and a suffix: a worktree's folder) is the run's own, never other work, and with no
- * `runTask` no host_exec job is recognised.
+ * What a process of other work is, by its own command line, or null when it is no kind this knows (then it is no other work by
+ * itself: classifyProcs keeps an unrecognised Walnut-shaped process a change of the production). `runTask`: this run's task id; a host_exec job of a task
+ * folder that is this task's (the id, or the id and a suffix: a worktree's folder) is the run's own job (its S2 to S7 steps), any
+ * other folder's another task's; with no `runTask` a task folder's job is no kind (null).
  */
 export function otherWorkKind(cmd: string, runTask?: string): string | null {
   const folder = /\/\.local\/state\/open-walnut\/tasks\/([0-9a-z][0-9a-z-]*)\//.exec(cmd)?.[1]
-  if (folder && runTask && folder !== runTask && !folder.startsWith(`${runTask}-`)) return `another task's host_exec job (task ${folder.slice(0, 8)})`
+  // With no run task known, a task folder's job may be the run's own or anything else's: no kind (review r3 #9).
+  if (folder && !runTask) return null
+  if (folder && runTask) return folder === runTask || folder.startsWith(`${runTask}-`) ? `this run's own host_exec job (task ${folder.slice(0, 8)})` : `another task's host_exec job (task ${folder.slice(0, 8)})`
   if (/^ssh: \S.*\[mux\]$/.test(cmd.trim())) return 'an ssh control master ([mux])'
   const verb = /(?:^|\s)\S*\/walnut-cloud (\S+)/.exec(cmd)?.[1]
   if (verb && !DEPLOY_VERB.test(verb)) return `walnut-cloud ${verb} (the Mac's own pipeline)`
@@ -116,6 +129,36 @@ export function otherWorkKind(cmd: string, runTask?: string): string | null {
 const GIT_PROGRAM = /^(git|git-remote-[a-z]+)$/
 const isHelperProgram = (p: SnapProc) => GIT_PROGRAM.test(baseOf(p.program || p.cmd.split(' ')[0] || '')) || (baseOf(p.program) === 'walnut-core' && /(^| )mcp-server( |$)/.test(p.cmd))
 
+const SERVER_BINARY = /\/walnut-(darwin|linux)-(arm64|x64)$/
+/**
+ * A helper the server's binary runs, by its first arguments only: a script of the runtime as argv[1] (its embed worker,
+ * `<binary> .../runtime/<v>/dist/...`), or its own `mcp` (`<binary> mcp`, `<binary> /$bunfs/root/<name> mcp`). A runtime folder
+ * or the word mcp elsewhere in the arguments (a second server's `--log`, `--profile mcp`) makes no helper (review r2).
+ */
+const serverHelper = (p: SnapProc) => {
+  if (!SERVER_BINARY.test(p.program)) return false
+  const a = p.cmd.trim().split(/\s+/).slice(1)
+  if (/^\/\S*\/runtime\/[^/]+\/dist\/\S+$/.test(a[0] ?? '')) return true
+  return a[0] === 'mcp' || (/^\/\$bunfs\/root\/[^/]+$/.test(a[0] ?? '') && a[1] === 'mcp')
+}
+/**
+ * The production's own resident components, which never count as a holder's short-lived child: walnut-net (any version),
+ * walnut-activity, the plugin-job runner, a `--session-host`, and the server's binary without runtime or mcp arguments (a second server).
+ */
+export const PRODUCTION_RESIDENT = (p: SnapProc): boolean =>
+  /(^|\/)walnut-net(-[0-9][0-9.]*)?$/.test(p.program) || /(^|\/)walnut-activity[^/]*$/.test(p.program) ||
+  (baseOf(p.program) === 'walnut-core' && / plugin-job( |$)/.test(` ${p.cmd} `)) || / --session-host( |$)/.test(` ${p.cmd} `) ||
+  (SERVER_BINARY.test(p.program) && !serverHelper(p))
+/**
+ * Below a holder or the production daemon, what stays the production (`service`: a change ABORTs): its resident components
+ * (PRODUCTION_RESIDENT, a second server among them) and any process of the production's own shape but the server's helpers. All
+ * else it runs is logged only (production-child): the reverse of a list of known short-lived kinds, which missed the server's own
+ * git (its data sync's fetch and push, git http-backend: review r3 #1).
+ */
+const productionBelow = (p: SnapProc) => PRODUCTION_RESIDENT(p) || (isProductionShaped(p) && !serverHelper(p))
+/** A process of Claude Code's own program (its versions folder): it runs its tools under that name (run c7a0ba: ugrep). */
+const isClaudeCode = (p: SnapProc) => /\/claude\/versions\/[^/]+$/.test(p.program)
+
 export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<number, ProcClass> {
   const daemons = new Map(procs.filter((p) => /\/versions\/[^/]+\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `)).map((p) => [p.pid, path.dirname(p.program)]))
   // A Mac: the pipeline's own roots by their verb, and what runs under them (a snapshot lists a parent before the child's chain names it).
@@ -123,22 +166,30 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
   const deploys = new Set([...roots.filter((r) => DEPLOY_VERB.test(r.verb!)).map((r) => r.pid), ...(o.mac ? procs.filter((p) => !isProductionShaped(p) && isDeployRootCmd(p.cmd)).map((p) => p.pid) : [])])
   const pipeline = new Set(roots.filter((r) => PIPELINE_VERBS.has(r.verb!)).map((r) => r.pid))
   const under = (p: SnapProc, set: ReadonlySet<number>) => set.has(p.pid) || p.chain.some((a) => set.has(a))
-  // A Mac whose production is known: the production's processes are its own programs, its daemon, the holders of its ports and
-  // their boot chain (each holder's ancestors), and everything below any of them; every other Walnut-shaped one is other work.
+  // A Mac whose production is known: the production is the holders of its ports, their start chain (each holder's ancestors) and
+  // Walnut.app (a process of the production's own shape elsewhere stays `service`); below a holder is production-child; every
+  // other Walnut-shaped process is other work.
   const holders = o.mac && o.production?.size ? procs.filter((p) => o.production!.has(p.pid)) : []
-  const prodRoots = new Set<number>(holders.length ? [...daemons.keys(), ...procs.filter(isProductionShaped).map((p) => p.pid), ...holders.flatMap((p) => [p.pid, ...p.chain])] : [])
-  // The processes of a kind of other work recognised by their own command line (otherWorkKind): they and what runs below them.
-  const workRoots = new Set<number>(prodRoots.size ? procs.filter((p) => !prodRoots.has(p.pid) && otherWorkKind(p.cmd, o.runTask) !== null).map((p) => p.pid) : [])
+  const holderPids = new Set(holders.map((p) => p.pid))
+  // The production itself: the holders, their start chain and the desktop program (any change of these ABORTs).
+  const core = new Set<number>(holders.length ? [...holders.flatMap((p) => [p.pid, ...p.chain]), ...procs.filter(isDesktopApp).map((p) => p.pid)] : [])
+  // Outside the holders' trees: the processes of a recognised kind of other work and what runs below them.
+  const workRoots = new Set<number>(core.size ? procs.filter((p) => !core.has(p.pid) && (otherWorkKind(p.cmd, o.runTask) !== null || isClaudeCode(p))).map((p) => p.pid) : [])
+  const otherWork = (p: SnapProc) => under(p, workRoots) || p.chain.some((a) => o.sessions?.has(a))
   const out = new Map<number, ProcClass>()
   for (const p of procs) {
     if (daemons.has(p.pid)) { out.set(p.pid, 'service'); continue }
     const d = p.chain.map((a) => daemons.get(a)).find((x) => x !== undefined)
     if (d !== undefined && p.program.startsWith(`${d}/`)) out.set(p.pid, 'daemon-worker')
     else if (d !== undefined && p.kind === 'turn') out.set(p.pid, 'daemon-session')
+    // Below the production daemon, with the production known: the same rule as below a holder (review r3 #8).
+    else if (d !== undefined && o.mac && core.size && !productionBelow(p)) out.set(p.pid, 'production-child')
     else if (o.mac && !isProductionShaped(p) && under(p, deploys)) out.set(p.pid, 'deploy')
+    else if (core.has(p.pid)) out.set(p.pid, 'service')
+    else if (core.size && p.chain.some((a) => holderPids.has(a))) out.set(p.pid, productionBelow(p) ? 'service' : 'production-child')
     else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
     else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
-    else if (prodRoots.size && p.kind === 'service' && !under(p, prodRoots) && under(p, workRoots)) out.set(p.pid, 'other-work')
+    else if (core.size && p.kind === 'service' && !isProductionShaped(p) && otherWork(p)) out.set(p.pid, 'other-work')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out
@@ -151,11 +202,12 @@ export interface ProcChange { sign: '+' | '-'; pid: number; tick: string; progra
  * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
  * each with its class; `abort` names the ones that end the run (every class but the log-only ones), `aborted` the same as records.
  */
-export function compareSnapshots(before: string, after: string, o: ClassifyOptions & { logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string } } = {}): { lines: string[]; abort: string[]; aborted: ProcChange[] } {
+export function compareSnapshots(before: string, after: string, o: ClassifyOptions & { logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }; sessionsAfter?: ReadonlySet<number> } = {}): { lines: string[]; abort: string[]; aborted: ProcChange[] } {
   const a = parseSnapshot(before)
   const b = parseSnapshot(after)
   const ca = classifyProcs(a, o)
-  const cb = classifyProcs(b, o)
+  // `sessions` are the first snapshot's; `sessionsAfter`, when given, the second's (each snapshot its own: a pid is reused).
+  const cb = classifyProcs(b, o.sessionsAfter ? { ...o, sessions: o.sessionsAfter } : o)
   const key = (p: SnapProc) => `${p.pid} ${p.tick}`
   const inB = new Set(b.map(key))
   const inA = new Set(a.map(key))

@@ -88,6 +88,7 @@ import { fileURLToPath } from 'node:url';
 import { IS_EPHEMERAL, WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
 import { isFollower } from './server-role.js';
+import { rehearsalOffline } from '../utils/rehearsal-offline.js';
 
 /**
  * Why this box cannot have a given helper. Null means fine, or not tried yet.
@@ -672,6 +673,8 @@ function signingCandidates(): Promise<SigningCandidate[]> {
   candidatesPromise = (async () => {
     const pinned = process.env.WALNUT_HELPER_SIGN_IDENTITY?.trim();
     if (pinned) return [{ hash: pinned, name: pinned }];
+    // A leader-switch rehearsal's B never runs the keychain program (src/utils/rehearsal-offline.ts): no identity.
+    if (rehearsalOffline()) return [];
     const found = await run('security', ['find-identity', '-v', '-p', 'codesigning']);
     if (!found.ok) return [];
     const devId: SigningCandidate[] = [];

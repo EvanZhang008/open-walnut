@@ -18,6 +18,7 @@ import path from 'node:path';
 import { CLAUDE_CREDENTIALS_FILE } from '../constants.js';
 import { createHash } from 'node:crypto';
 import { isTestScratchPath, realClaudeBlocked } from './test-claude-guard.js';
+import { rehearsalOffline } from '../utils/rehearsal-offline.js';
 
 /** Keychain service name Claude Code stores its OAuth (subscription) token under.
  *  Verified against the fork: `Claude Code${OAUTH_FILE_SUFFIX}${'-credentials'}`
@@ -83,6 +84,8 @@ let keychainProbeInFlight: Promise<boolean> | null = null;
  */
 function probeKeychain(): Promise<boolean> {
   keychainProbeInFlight ??= new Promise<boolean>((resolve) => {
+    // A leader-switch rehearsal's B never runs the keychain program (src/utils/rehearsal-offline.ts): no answer, nothing cached.
+    if (rehearsalOffline()) { resolve(keychainProbe?.present ?? false); return; }
     try {
       execFile(
         'security',

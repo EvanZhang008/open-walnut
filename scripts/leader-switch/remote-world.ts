@@ -243,6 +243,11 @@ export interface BPlacement {
   /** More env of B's machine (rehearsal (b): TMPDIR and the XDG places inside B's root). */
   envExtra: Record<string, string>
   /**
+   * What B's walnut program pins for a caller with none of it (machine-ops.ts walnutProgram; rehearsal (b): the Mac shape's env and
+   * the run's pid record). Every machine's program pins its own daemon dir.
+   */
+  binPin?: Record<string, string>
+  /**
    * More env of A's server (rehearsal (b): WALNUT_BIND_ADDRESS=127.0.0.1). A server binds every interface by
    * default (web/bind-address.ts), and in (b) the reverse tunnel of A's door for hosts holds A's port on the dev
    * container's bridge address: A on every interface would find its own port taken there.
@@ -445,8 +450,11 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       const bin = path.join(m.dir, 'bin')
       // A walnut program named by a word (rehearsal (b)): found through each machine HOME's profile.
       const watchHere = opts.watchByDaemon === true && m === b
-      await io.op('writeBin', bin, { ...(place.walnut.length === 1 && !path.isAbsolute(place.walnut[0]!) ? { profileHome: m.dir } : {}), ...(watchHere ? { walnut: true } : {}) })
       const dir = machineDaemonDir(m.dir)
+      // Its walnut program pins this machine's daemon dir: B's daemon runs it (the standby copy) with Walnut's own variables
+      // stripped, and its CLI then looked for a daemon in the production's /tmp/open-walnut (Mac run c7a0ba).
+      const pin = { WALNUT_DAEMON_DIR: dir, ...(m === b ? place.binPin ?? {} : {}) }
+      await io.op('writeBin', bin, { ...(place.walnut.length === 1 && !path.isAbsolute(place.walnut[0]!) ? { profileHome: m.dir } : {}), ...(watchHere ? { walnut: true } : {}), pin })
       // The built standalone twin: the very daemon this machine's server adopts as its own (same build).
       // It dials the companion's bridge through w-k's TLS front: it trusts the loopback certificate.
       // The door world's H: the launcher's entry instead, with the host's switch on (WALNUT_HOST_RUNS_SESSIONS), as

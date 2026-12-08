@@ -225,8 +225,14 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       // agent's snapshots are UTC, so the mid-run watch would see every long-running production process as gone and back.
       {
         const { gateClockRefusal, parseGate } = await import('./leader-switch/mac-judge.js')
-        const clock = gateClockRefusal(parseGate(fs.readFileSync(flag('--real-gate')!, 'utf8')))
+        const g = parseGate(fs.readFileSync(flag('--real-gate')!, 'utf8'))
+        const clock = gateClockRefusal(g)
         if (clock) { console.error(`${what}: refused: --real-gate ${flag('--real-gate')}: ${clock}`); process.exit(2) }
+        // The real run is judged against a gate read after S0 ended (the sheet's S1r, right before this driver starts).
+        // ... and at most a few minutes before this start (gateAgeRefusal: the Mac's clock against this computer's, with a margin).
+        const { gateAgeRefusal, gateBeforeS0Refusal } = await import('./leader-switch/s0-record.js')
+        const stale = s0 ? null : gateBeforeS0Refusal(evidenceRoot, g.nowMs) ?? gateAgeRefusal(g.nowMs, Date.now())
+        if (stale) { console.error(`${what}: refused: --real-gate ${flag('--real-gate')}: ${stale}`); process.exit(2) }
       }
       // S0's verdict, whatever ends the process from here (a finished run, an ABORT): PASS only when it exits 0. Only after every
       // argument was judged: a refused one (an evidence folder in a repository) writes nothing.

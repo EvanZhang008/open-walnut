@@ -282,6 +282,9 @@ export function createClaudeCheck(deps: ClaudeCheckDeps) {
 
   /** Does the keychain hold this item: true, false, or null for no answer. No -w: its secret is never read. */
   async function keychainHas(service: string, user: string, deadline: number): Promise<boolean | null> {
+    // A leader-switch rehearsal's B (src/utils/rehearsal-offline.ts) runs in a sandbox that refuses the keychain program (run
+    // c7a0ba: B's daemon was denied /usr/bin/security): no answer, never an exec. A real user never has it set.
+    if (deps.env.WALNUT_REHEARSAL_OFFLINE === '1') return null
     var left = Math.min(3000, deadline - now())
     if (left < 300) return null
     var args = ['find-generic-password']

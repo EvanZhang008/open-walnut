@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PICKED_MARGIN_BYTES, SOCKET_MAX_BYTES, longest, macRunSockets, pickWorkRoot, runStamp, socketRoomProblem } from '../../scripts/leader-switch/socket-room.js'
 import { judgePlanSockets, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
-import { productionIsThisComputer, s0Key, s0Refusal, writeS0, type S0Record } from '../../scripts/leader-switch/s0-record.js'
+import { GATE_MAX_AGE_MS, GATE_SKEW_MS, gateAgeRefusal, gateBeforeS0Refusal, productionIsThisComputer, s0Key, s0Refusal, writeS0, type S0Record } from '../../scripts/leader-switch/s0-record.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const STAMP = runStamp(new Date('2026-12-06T03:18:28.217Z'))
@@ -79,6 +79,48 @@ describe('S0\'s record (s0-record.ts)', () => {
     expect(s0Refusal(e, key, 'c1')).toMatch(/other arguments or another plan/)
     writeS0(e, rec({}))
     expect(s0Refusal(e, key, 'c1')).toBeNull()
+  })
+})
+
+describe('the real run\'s gate is read after S0 ended (s0-record.ts gateBeforeS0Refusal; Mac run c7a0ba)', () => {
+  const args = ['--remote', '--real-dial', 'mac']
+  const rec = (at: string): S0Record => ({ verdict: 'PASS', exit: 0, key: s0Key(args, 'c1', 'plan'), commit: 'c1', clean: true, args, at, evidence: '/e/s0' })
+  it('red: a gate read before S0 ended is refused, with both times; one read after it is not', () => {
+    const e = tmp()
+    writeS0(e, rec('2026-12-08T16:09:41.941Z'))
+    // Run c7a0ba's: S1r at 16:05:37Z, S0 ended at 16:09:41Z.
+    expect(gateBeforeS0Refusal(e, Date.parse('2026-12-08T16:05:37.173Z'))).toBe('the gate was read at 2026-12-08T16:05:37.173Z, before S0 ended at 2026-12-08T16:09:41.941Z: read S1 again (S1r, after F1) right before the driver starts, and save it over the gate file')
+    expect(gateBeforeS0Refusal(e, Date.parse('2026-12-08T16:10:42.000Z'))).toBeNull()
+  })
+  it('red: the two clocks may differ by GATE_SKEW_MS (the gate\'s is the Mac\'s, S0\'s this computer\'s): a gate read less than that after S0 ended may have been read before it, and is refused (review r2)', () => {
+    const e = tmp()
+    writeS0(e, rec('2026-12-08T16:09:41.941Z'))
+    const end = Date.parse('2026-12-08T16:09:41.941Z')
+    for (const after of [0, 18_000, GATE_SKEW_MS - 1]) expect(gateBeforeS0Refusal(e, end + after), String(after)).toMatch(new RegExp(`^the gate was read at .*, less than ${GATE_SKEW_MS / 1000} s after S0 ended at 2026-12-08T16:09:41\\.941Z \\(the Mac's clock against this computer's\\): read S1 again`))
+    expect(gateBeforeS0Refusal(e, end + GATE_SKEW_MS)).toBeNull()
+  })
+  it('red: a gate with no clock, an S0 record with no time, or none at all, is refused', () => {
+    const e = tmp()
+    expect(gateBeforeS0Refusal(e, Date.now())).toMatch(/says no time it ended/)
+    writeS0(e, rec('now'))
+    expect(gateBeforeS0Refusal(e, Date.now())).toMatch(/says no time it ended/)
+    writeS0(e, rec('2026-12-08T16:09:41.941Z'))
+    expect(gateBeforeS0Refusal(e, NaN)).toMatch(/the gate printed no clock/)
+  })
+  it('red: a gate older than 3 minutes (with a minute for the two clocks) when the driver starts, or one from that far ahead, is refused (review r1 B4)', () => {
+    const at = Date.parse('2026-12-08T16:10:00.000Z')
+    expect(GATE_MAX_AGE_MS).toBe(180_000)
+    expect(GATE_SKEW_MS).toBe(60_000)
+    expect(gateAgeRefusal(at, at + GATE_MAX_AGE_MS + GATE_SKEW_MS)).toBeNull()
+    expect(gateAgeRefusal(at, at + GATE_MAX_AGE_MS + GATE_SKEW_MS + 1)).toBe('the gate was read 240.0 s ago by the Mac\'s clock against this computer\'s (at most 180 s, and 60 s for the two clocks): read S1 again (S1r) and start the driver right after it')
+    expect(gateAgeRefusal(at + GATE_SKEW_MS + 1, at)).toMatch(/^the gate's clock is 60\.0 s ahead of this computer's \(at most 60 s\): /)
+    expect(gateAgeRefusal(at + GATE_SKEW_MS, at)).toBeNull()
+    expect(gateAgeRefusal(NaN, at)).toMatch(/the gate printed no clock/)
+  })
+  it('the driver asks it for the real run only, after the gate\'s clock check', () => {
+    const t = fs.readFileSync(path.join(REPO, 'scripts/leader-switch-rehearsal.ts'), 'utf8')
+    expect(t).toMatch(/const clock = gateClockRefusal\(g\)[\s\S]{0,900}const stale = s0 \? null : gateBeforeS0Refusal\(evidenceRoot, g\.nowMs\)[^\n]*\n\s*if \(stale\) \{ console\.error\(`\$\{what\}: refused: --real-gate/)
+    expect(t).toMatch(/const stale = s0 \? null : gateBeforeS0Refusal\(evidenceRoot, g\.nowMs\) \?\? gateAgeRefusal\(g\.nowMs, Date\.now\(\)\)/)
   })
 })
 

@@ -58,7 +58,7 @@ export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Prom
   const ancestors = (() => { const m = rows(); const out = new Set<number>([me]); for (let p = m.get(me)?.ppid; p && p > 1 && !out.has(p); p = m.get(p)?.ppid) out.add(p); return out })()
   for (const s of o.spare ?? []) ancestors.add(s)
   const underNow = (pid: number) => { const e = provider.paths([pid]).get(pid); return !!e && (isUnder(e.cwd, root) || isUnder(e.exe, root)) }
-  const describe = (pid: number) => { const r = rows().get(pid); const e = provider.paths([pid]).get(pid); return `pid ${pid} started ${r?.start ?? ''} cwd ${e?.cwd ?? ''} exe ${e?.exe ?? ''} cmd ${(r?.cmd ?? '').slice(0, 200)}` }
+  const describe = (pid: number, now = rows()) => { const r = now.get(pid); const e = provider.paths([pid]).get(pid); return `pid ${pid} started ${r?.start ?? ''} cwd ${e?.cwd ?? ''} exe ${e?.exe ?? ''} cmd ${(r?.cmd ?? '').slice(0, 200)}` }
   const gone = (pid: number) => !rows().has(pid) || isZombie(pid)
   // Every check for a signal, with the start key the same before and after: still the same process.
   const oursNow = (pid: number, key: number) => {
@@ -77,18 +77,21 @@ export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Prom
   let nRec = 0
   if (fs.existsSync(recFile)) {
     const seen = new Set<string>()
+    // One process list for every record (a run has hundreds: the agent records each descendant): each is only named here, never signalled.
+    const snap = rows()
     for (const l of fs.readFileSync(recFile, 'utf8').split('\n')) {
-      let e: { pid?: number; tick?: number | null }
+      let e: { pid?: number; tick?: number | null; what?: string }
       try { e = JSON.parse(l) } catch { continue }
       if (!Number.isInteger(e.pid)) continue
-      nRec++
+      // A record's names, or the second it was seen gone, as the agent saw them (machine-ops.ts recordDescendants): no start of its own.
+      if (e.what !== 'seen' && e.what !== 'gone') nRec++
       const k = `${e.pid}:${e.tick}`
       if (seen.has(k) || candPids.has(e.pid!) || ancestors.has(e.pid!)) continue
       seen.add(k)
-      const r = rows().get(e.pid!)
+      const r = snap.get(e.pid!)
       if (!r) continue
-      if (e.tick !== null && e.tick !== undefined && r.start === e.tick) { say(`LEFT ALONE (recorded and still running, but its cwd and program are not under ${root}): ${describe(e.pid!)}`); recordedLeft++ }
-      else say(`LEFT ALONE (a recorded pid now another process's): ${describe(e.pid!)}`)
+      if (e.tick !== null && e.tick !== undefined && r.start === e.tick) { say(`LEFT ALONE (recorded and still running, but its cwd and program are not under ${root}): ${describe(e.pid!, snap)}`); recordedLeft++ }
+      else say(`LEFT ALONE (a recorded pid now another process's): ${describe(e.pid!, snap)}`)
     }
   }
 

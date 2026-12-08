@@ -2508,12 +2508,18 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   of those, whoever started it.
 - **What C2 reads is the run's own.** `run-pids.sh` (C0, before the cleanup) lists the pids the run recorded and everything
   below each one that is still the process recorded (its start second, as `cleanup-recorded.sh` checks: a reused pid's new
-  children are not the run's). `sandbox-denials.sh <marker> <pids> <root> <decoy port>` counts the denials of those pids
-  (`run denials`), the denials of a process of a name the run runs (bun, node, git, sh, ssh, perl ...) that no pid list holds
-  on a production folder or port of the profile or a program run (`unattributed run-shaped denials ...`: a short-lived child
-  that ended before C0), and the self test's own denials of S5's decoys (`self test denials seen`); the judge passes only with
-  the first two 0 and the third above 0 (none seen means the log reading is blind, and a 0 means nothing). Only a Mac shows the
-  log's real names and target forms. `written-since.sh` counts the land's checkout `~/.cache/walnut-cloud/land/push-repo`
+  children are not the run's). The agent records every process below the run's records as it runs, every 2 s (its own ps and
+  lsof checks left out), with its names as ps shows them, and the second it saw each one gone; so a pid is listed live with
+  its start second, or ended with its start second, its names and that end. `sandbox-denials.sh <marker> <pids> <root> <decoy
+  port>` counts a denial as the run's (`run denials`) only while the pid was the run's process: from its start second, and for
+  an ended one by one of its names and up to its end plus 5 s; a denial of a listed pid by another process (the Mac reuses
+  pids) is counted apart, a NOTE. It also counts the denials of a process of a name the run runs (bun, node, git, sh, ssh, perl
+  ...) that no pid list holds on a production folder or port of the profile or a program run (`unattributed run-shaped denials
+  ...`, a NOTE for a person, not a finding: the person's own sandboxed sessions are denied those all day), and the self test's
+  own denials of S5's decoys (`self test denials seen`); the judge passes only with no run denial and the self test's above 0
+  (none seen means the log reading is blind, and a 0 means nothing). A blind spot the design accepts: a child of the run that
+  starts and ends between two of the agent's 2 s passes is never recorded, so its denials land in the unattributed NOTE, not in
+  `run denials`. Only a Mac shows the log's real names and target forms. `written-since.sh` counts the land's checkout `~/.cache/walnut-cloud/land/push-repo`
   (`k <folder> <files>`) instead of listing it, lists the tool's other files, and says when a walk or the count hit its bound;
   the judge knows the tool's folders and `~/.cache/open-walnut/tsc-done/<commit>` (this repo's `scripts/lib/tsc-done.sh`) as
   known sources, takes the checkout's count only beside a land's own log (`land/pick.log` or `land/landed.tsv`) in the same

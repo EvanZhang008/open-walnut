@@ -52,9 +52,11 @@ function fakeHttp(handler: Handler): HostFactsDeps['http'] {
         if (out === 'hang') return
         setImmediate(() => {
           if (out === 'error') { req.emit('error', new Error('EHOSTUNREACH')); return }
-          const res = new EventEmitter() as EventEmitter & { statusCode: number; setEncoding(): void }
+          // resume(): the endpoint probe drains its answer (host-facts-core.ts reach); a stand-in without it threw unhandled.
+          const res = new EventEmitter() as EventEmitter & { statusCode: number; setEncoding(): void; resume(): void }
           res.statusCode = out.status
           res.setEncoding = () => {}
+          res.resume = () => {}
           cb(res)
           res.emit('data', out.body)
           res.emit('end')
@@ -391,5 +393,33 @@ describe('host.load inodes', () => {
     expect(bad.inodesFree).toBeNull()
     const mac = await loadOn('darwin', FULL)
     expect(mac.inodesFree).toBeNull()
+  })
+})
+
+describe('a leader-switch rehearsal\'s B (WALNUT_REHEARSAL_OFFLINE=1) connects to nothing outside the host (run c7a0ba: its sandbox denied B\'s daemon *:443)', () => {
+  const outward = (): { http: HostFactsDeps['http']; https: HostFactsDeps['https']; seen: string[] } => {
+    const seen: string[] = []
+    const rec = (scheme: string) => fakeHttp((o) => { seen.push(`${scheme} ${String(o.host ?? o.hostname)}`); return { status: 200, body: '' } })
+    return { http: rec('http'), https: rec('https'), seen }
+  }
+  for (const platform of ['darwin', 'linux']) {
+    it(`red: host.facts and host.endpoint make no request on ${platform}; the endpoint says it was not probed`, async () => {
+      const o = outward()
+      const f = make({ platform, http: o.http, https: o.https, env: { PATH: bin, WALNUT_REHEARSAL_OFFLINE: '1' } })
+      const r = await f.facts({})
+      expect(r.internet).toBeNull()
+      const e = await f.endpoint({})
+      expect(o.seen).toEqual([])
+      expect(e).toMatchObject({ url: 'https://api.anthropic.com', reachable: true, notProbed: 'WALNUT_REHEARSAL_OFFLINE' })
+    })
+  }
+  it('without it (every real user) both probe as before: github.com over HTTPS, the model endpoint', async () => {
+    const o = outward()
+    const f = make({ platform: 'darwin', http: o.http, https: o.https, env: { PATH: bin } })
+    expect((await f.facts({})).internet).toEqual({ github: true })
+    const e = await f.endpoint({})
+    expect(e.notProbed).toBeUndefined()
+    expect(o.seen).toEqual(expect.arrayContaining(['https github.com']))
+    expect(o.seen.length).toBeGreaterThanOrEqual(2)
   })
 })

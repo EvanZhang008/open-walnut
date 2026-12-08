@@ -1,0 +1,34 @@
+2294 1796664938 - /Applications/Walnut.app/Contents/MacOS/Walnut service /Applications/Walnut.app/Contents/MacOS/Walnut
+24676 1796744447 - /Users/sam/.local/share/claude/versions/9.9.9 turn claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000024676
+29452 1796745582 38739 /bin/bash service /bin/sh /Users/sam/.local/state/open-walnut/service/versions/stage-1/run
+29494 1796745583 29452,38739 /Applications/Walnut.app/Contents/MacOS/Walnut service /Applications/Walnut.app/Contents/MacOS/Walnut --session-host -- /private/var/folders/xy/T/open-walnut-stage.1/dist-bin/walnut-darwin-arm64
+29499 1796745583 29494,29452,38739 /Applications/Walnut.app/Contents/MacOS/Walnut service /Applications/Walnut.app/Contents/MacOS/Walnut --session-host -- /private/var/folders/xy/T/open-walnut-stage.1/dist-bin/walnut-darwin-arm64
+29505 1796745583 29499,29494,29452,38739 /private/var/folders/xy/T/open-walnut-stage.1/dist-bin/walnut-darwin-arm64 service walnut-darwin-arm64 web --port 3456
+29722 1796745585 29505,29499,29494,29452,38739 /Users/sam/.local/state/open-walnut/net/bin/walnut-net-0.3.0 service /Users/sam/.local/state/open-walnut/net/bin/walnut-net-0.3.0 run
+29839 1796745585 29505,29499,29494,29452,38739 /Users/sam/.open-walnut/cache/walnut-activity-v5 service /Users/sam/.open-walnut/cache/walnut-activity-v5 stream
+29843 1796745585 29839,29505,29499,29494,29452,38739 /Users/sam/.open-walnut/cache/walnut-activity-v5 service /Users/sam/.open-walnut/cache/walnut-activity-v5 stream
+29967 1796745587 29505,29499,29494,29452,38739 /usr/bin/ssh service ssh -F /dev/null -N -L 127.0.0.1:49967:127.0.0.1:49967 devbox.example.test
+30759 1796745597 29505,29499,29494,29452,38739 /private/tmp/open-walnut/bin/walnut-core service /tmp/open-walnut/bin/walnut-core walnut plugin-job /Users/sam/.open-walnut/tmp/plugin-jobs/bundles/30759
+31703 1796745602 29505,29499,29494,29452,38739 /Users/sam/.local/share/claude/versions/9.9.9 turn claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000031703
+32018 1796745604 31703,29505,29499,29494,29452,38739 /private/tmp/open-walnut/bin/walnut-core service /tmp/open-walnut/bin/walnut-core walnut mcp-server
+32191 1796745604 29505,29499,29494,29452,38739 /Users/sam/.local/share/claude/versions/9.9.9 turn claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000032191
+32308 1796745605 32191,29505,29499,29494,29452,38739 /private/tmp/open-walnut/bin/walnut-core service /tmp/open-walnut/bin/walnut-core walnut mcp-server
+38739 1795432817 - /bin/bash service /bin/sh /Users/sam/.local/state/open-walnut/service/walnut-launcher.sh
+58046 1796745800 29505,29499,29494,29452,38739 /bin/bash service /bin/bash /Users/sam/.local/bin/walnut-cloud link-relay --for 200
+59452 1796745808 29505,29499,29494,29452,38739 /private/var/folders/xy/T/open-walnut-stage.1/dist-bin/walnut-darwin-arm64 service /private/var/folders/xy/T/open-walnut-stage.1/dist-bin/walnut-darwin-arm64 /private/var/folders/xy/T/open-walnut-stage.1/runtime/0.0.1/dist/lib/hybrid-search/embed-worker.js
+69233 1796745886 29505,29499,29494,29452,38739 /Users/sam/.local/share/claude/versions/9.9.9 turn claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000069233
+69281 1796745887 69233,29505,29499,29494,29452,38739 /private/tmp/open-walnut/bin/walnut-core service /tmp/open-walnut/bin/walnut-core walnut mcp-server
+70953 1796745906 29505,29499,29494,29452,38739 /Users/sam/.local/share/claude/versions/9.9.9 turn claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000070953
+71036 1796745906 70953,29505,29499,29494,29452,38739 /private/tmp/open-walnut/bin/walnut-core service /tmp/open-walnut/bin/walnut-core walnut mcp-server
+72039 1796745914 29505,29499,29494,29452,38739 /Users/sam/.local/share/claude/versions/9.9.9 turn claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000072039
+72160 1796745915 72039,29505,29499,29494,29452,38739 /private/tmp/open-walnut/bin/walnut-core service /tmp/open-walnut/bin/walnut-core walnut mcp-server
+73038 1796745928 58046,29505,29499,29494,29452,38739 /bin/bash service /bin/bash /Users/sam/.local/bin/walnut-cloud link-relay --for 200
+73046 1796745928 73038,58046,29505,29499,29494,29452,38739 /bin/bash service /bin/bash /Users/sam/.local/bin/walnut-cloud link-relay --for 200
+73048 1796745928 73046,73038,58046,29505,29499,29494,29452,38739 /Users/sam/.bun/bin/bun service bun /opt/homebrew/bin/walnut tools call --json host_exec_read -
+73240 1796745930 72039,29505,29499,29494,29452,38739 /bin/zsh turn /bin/zsh -c source /Users/sam/.claude/shell-snapshots/snapshot-zsh-73240.sh
+73430 1796745931 73240,72039,29505,29499,29494,29452,38739 /opt/homebrew/bin/gh service gh api repos/example-owner/open-walnut/actions/runs/73430/jobs
+73534 1796745932 69233,29505,29499,29494,29452,38739 /bin/sh service /bin/sh -c . '/Users/sam/.open-walnut/tmp/streams/argv/hooks/73534.sh'
+73536 1796745932 69233,29505,29499,29494,29452,38739 /bin/sh service /bin/sh -c . '/Users/sam/.open-walnut/tmp/streams/argv/hooks/73536.sh'
+73537 1796745932 69233,29505,29499,29494,29452,38739 /bin/sh service /bin/sh -c . '/Users/sam/.open-walnut/tmp/streams/argv/hooks/73537.sh'
+73538 1796745932 69233,29505,29499,29494,29452,38739 /bin/sh service /bin/sh -c . '/Users/sam/.open-walnut/tmp/streams/argv/hooks/73538.sh'
+73539 1796745932 69233,29505,29499,29494,29452,38739 /bin/sh service /bin/sh -c . '/Users/sam/.open-walnut/tmp/streams/argv/hooks/73539.sh'

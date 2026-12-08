@@ -54,6 +54,44 @@ export function s0Refusal(evidenceRoot: string, key: string, commit: string): st
 }
 
 /**
+ * Why the real run may not start with this gate (`gateNowMs`: its now_ms, the Mac's clock when S1 was read), or null when it may: a
+ * gate read before S0 ended (its s0.json `at`) is not the "before" the run is judged against. The sheet reads S1 again (S1r) after S0
+ * and F1, right before the driver starts; in run c7a0ba S1r was read before S0 ended, Walnut.app restarted in between, and the run
+ * ended at its first check. A gate with no clock, or an S0 record with none, is refused too. The gate's clock is the Mac's and S0's
+ * this computer's, which may differ by GATE_SKEW_MS: a gate read less than that after S0 ended may have been read before it (review r2).
+ */
+export function gateBeforeS0Refusal(evidenceRoot: string, gateNowMs: number): string | null {
+  const file = path.join(evidenceRoot, S0_FILE)
+  let at = NaN
+  try { at = Date.parse(String((JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<S0Record>).at)) } catch { /* below */ }
+  if (!Number.isFinite(at)) return `the S0 verdict at ${file} says no time it ended: run S0 again`
+  if (!Number.isFinite(gateNowMs) || gateNowMs <= 0) return 'the gate printed no clock (now_ms): read S1 again (S1r) right before the driver starts'
+  if (gateNowMs < at) return `the gate was read at ${new Date(gateNowMs).toISOString()}, before S0 ended at ${new Date(at).toISOString()}: read S1 again (S1r, after F1) right before the driver starts, and save it over the gate file`
+  if (gateNowMs < at + GATE_SKEW_MS) return `the gate was read at ${new Date(gateNowMs).toISOString()}, less than ${GATE_SKEW_MS / 1000} s after S0 ended at ${new Date(at).toISOString()} (the Mac's clock against this computer's): read S1 again (S1r, after F1) right before the driver starts, and save it over the gate file`
+  return null
+}
+
+/** The oldest gate the real driver starts on (the sheet starts it right after S1r says go). */
+export const GATE_MAX_AGE_MS = 180_000
+/**
+ * The margin for the two clocks: the gate's now_ms is the Mac's clock, the driver's start this computer's (clouddev), and the two
+ * are not compared before the agent dials in. Both follow network time, so they differ by far less; a minute either way is taken.
+ */
+export const GATE_SKEW_MS = 60_000
+/**
+ * Why the real run may not start on a gate read `gateNowMs` (the Mac's clock) when the driver starts at `nowMs` (this computer's),
+ * or null when it may: older than GATE_MAX_AGE_MS plus GATE_SKEW_MS, or more than GATE_SKEW_MS ahead (a clock that far off is
+ * not one to time the run by). A runtime check of the driver; its tests give both moments.
+ */
+export function gateAgeRefusal(gateNowMs: number, nowMs: number): string | null {
+  if (!Number.isFinite(gateNowMs) || gateNowMs <= 0) return 'the gate printed no clock (now_ms): read S1 again (S1r) right before the driver starts'
+  const age = nowMs - gateNowMs
+  if (age > GATE_MAX_AGE_MS + GATE_SKEW_MS) return `the gate was read ${(age / 1000).toFixed(1)} s ago by the Mac's clock against this computer's (at most ${GATE_MAX_AGE_MS / 1000} s, and ${GATE_SKEW_MS / 1000} s for the two clocks): read S1 again (S1r) and start the driver right after it`
+  if (-age > GATE_SKEW_MS) return `the gate's clock is ${(-age / 1000).toFixed(1)} s ahead of this computer's (at most ${GATE_SKEW_MS / 1000} s): check the Mac's clock, then read S1 again (S1r)`
+  return null
+}
+
+/**
  * Whether this computer's own process changes are logged only (a NOTE, never an ABORT nor a FAIL): only for the fake Mac of a
  * dialing run (`--real-dial-fake`, or S0), whose "production" is this shared computer's other sessions. Never for the real Mac
  * (`--real-dial mac` without --s0), an ssh host (`--real`) or `--real-fake`: their production watch is the run's own check.

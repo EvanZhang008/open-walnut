@@ -4,6 +4,8 @@
  * Never a sync call on the event loop. Tests swap the runner (setVaultRunnerForTest).
  */
 import { spawn } from 'node:child_process'
+import path from 'node:path'
+import { rehearsalOffline } from '../../utils/rehearsal-offline.js'
 
 export interface RunResult { code: number | null; stdout: string; stderr: string; timedOut: boolean; error?: string }
 export type VaultRunner = (cmd: string, args: string[], opts: { timeoutMs: number; env?: NodeJS.ProcessEnv; maxBytes?: number }) => Promise<RunResult>
@@ -43,6 +45,8 @@ const realRunner: VaultRunner = (cmd, args, opts) => new Promise((resolve) => {
 let runner: VaultRunner = realRunner
 
 export function runVaultHelper(cmd: string, args: string[], opts: { timeoutMs: number; env?: NodeJS.ProcessEnv; maxBytes?: number }): Promise<RunResult> {
+  // A leader-switch rehearsal's B never runs the keychain program (src/utils/rehearsal-offline.ts): a failed run, no exec.
+  if (path.basename(cmd) === 'security' && rehearsalOffline()) return Promise.resolve({ code: null, stdout: '', stderr: '', timedOut: false, error: 'a leader-switch rehearsal asks no keychain (WALNUT_REHEARSAL_OFFLINE)' })
   return runner(cmd, args, opts)
 }
 

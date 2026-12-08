@@ -43,7 +43,8 @@ const TRANSIENT = [
   row(710, 90, '/bin/bash /Users/sam/.local/bin/walnut-cloud link-relay --for 200'),
   row(711, 710, 'bun /opt/homebrew/bin/walnut tools call --json host_exec_read -'),
   row(720, 90, '/tmp/open-walnut/bin/walnut-core walnut mcp-server'),
-  row(730, 90, '/opt/homebrew/opt/git/libexec/git-core/git remote-https origin https://walnut:NOT-A-REAL-KEY@data.example.test/git/data'),
+  // The production's data sync: git, run by the server that holds 3456 (pid 110 in gateText's listeners).
+  row(730, 110, '/opt/homebrew/opt/git/libexec/git-core/git remote-https origin https://walnut:NOT-A-REAL-KEY@data.example.test/git/data'),
   row(731, 730, '/opt/homebrew/opt/git/libexec/git-core/git send-pack --stateless-rpc --helper-status --thin https://walnut:NOT-A-REAL-KEY@data.example.test/git/data/ --stdin'),
   row(740, 1, '/Users/sam/.local/bin/claude -p --output-format stream-json'),
 ].join('\n')
@@ -82,25 +83,40 @@ describe('the production check of the evidence judge', () => {
     const after = gateOf(`${PROD}\n${TRANSIENT}\n${started}\n${GATE_JOB(900)}`, 901)
     expect(production(before, after).ok).toBe(false)
   })
-  it('red: an unknown Walnut-named process that appeared is still a change (only the named shapes are logged), with the production known or not', () => {
+  it('red: an unknown Walnut-named process that appeared is still a change (only the named shapes are logged), with the production known or not; below the 3456 server it is the server\'s child, logged only (review r3 #1)', () => {
     const sync = (ppid: number) => row(760, ppid, '/Users/sam/bin/walnut-sync --watch', 'Thu Dec  5 21:00:00 2026')
     const after = gateOf(`${PROD}\n${sync(1)}\n${GATE_JOB(900)}`, 901)
     expect(production(before, after).ok).toBe(false)
     expect(judgeMacEvidence(files(before, after)).find((c) => c.note && /of other work came or went/.test(c.name))).toBeUndefined()
-    // Below the 3456 server (pid 110 holds it): the production's own child.
-    expect(production(before, gateOf(`${PROD}\n${sync(110)}\n${GATE_JOB(900)}`, 901)).ok).toBe(false)
+    // Below the 3456 server (pid 110 holds it): no resident and not of the production's shape, so logged only.
+    expect(production(before, gateOf(`${PROD}\n${sync(110)}\n${GATE_JOB(900)}`, 901)).ok).toBe(true)
     // No port holder in either gate: the production is not known.
     const noHolder = (ps: string, self: number) => gateText({ ps, self, listeners: 'p101\nn127.0.0.1:50123' })
     expect(production(noHolder(`${PROD}\n${GATE_JOB(800)}`, 801), noHolder(`${PROD}\n${sync(1)}\n${GATE_JOB(900)}`, 901)).ok).toBe(false)
+  })
+  it('red: the data sync\'s git below the real holder of 3456 (pid 110), and an unknown program below the production daemon, are logged only (review r3 #1, #8)', () => {
+    const sync = [row(770, 110, 'git -C /Users/sam/.open-walnut/data fetch origin', 'Thu Dec  5 21:00:00 2026'), row(771, 770, '/opt/homebrew/opt/git/libexec/git-core/git-remote-https origin https://data.example.test/walnut/data', 'Thu Dec  5 21:00:00 2026'), row(772, 101, '/Users/sam/bin/walnut-sync --once', 'Thu Dec  5 21:00:00 2026')]
+    const after = gateOf(`${PROD}\n${sync.join('\n')}\n${GATE_JOB(900)}`, 901)
+    expect(production(before, after)).toMatchObject({ ok: true })
+    const d = compareSnapshots(snapOf(`${PROD}\n${GATE_JOB(800)}`), snapOf(`${PROD}\n${sync.join('\n')}`), { mac: true, production: new Set([110]) })
+    for (const pid of [770, 771, 772]) expect(d.lines.find((l) => l.startsWith(`+ ${pid} `)), String(pid)).toMatch(/\[production-child, logged only\]/)
+    const named = judgeMacEvidence(files(before, after)).find((c) => c.note && /child process\(es\) of the production server came or went/.test(c.name))!.files
+    expect(named).toEqual(expect.arrayContaining([expect.stringMatching(/^came: pid 770 .*: a child of the production server \(pid 110\)/), expect.stringMatching(/^came: pid 772 .*: a child of the production daemon \(pid 101\)/)]))
+    // A resident component or the production's own shape below either stays a change: walnut-net again below the daemon, a second server below the holder.
+    for (const r of [row(773, 101, '/Users/sam/.local/share/open-walnut/net/bin/walnut-net serve', 'Thu Dec  5 21:00:00 2026'), row(774, 110, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 4000', 'Thu Dec  5 21:00:00 2026'), row(775, 101, '/Users/sam/.local/share/open-walnut/daemon/versions/bbb222/daemon --service', 'Thu Dec  5 21:00:00 2026')]) {
+      expect(production(before, gateOf(`${PROD}\n${r}\n${GATE_JOB(900)}`, 901)).ok, r).toBe(false)
+    }
   })
   it('red: a git or helper-shaped program whose parent is the daemon is not what hides the daemon itself changing', () => {
     const after = gateOf(`${PROD.replace(/aaa111/g, 'bbb222').replace('Thu Dec  3 08:00:00', 'Thu Dec  5 21:00:00')}\n${TRANSIENT}\n${GATE_JOB(900)}`, 901)
     expect(production(before, after).ok).toBe(false)
   })
-  it('without the gate\'s own job (its self pid not printed) its rows are changes, as before: red-before for the gate-job part', () => {
-    const noSelfBefore = gateOf(`${PROD}\n${GATE_JOB(800)}`)
-    const noSelfAfter = gateOf(`${PROD}\n${GATE_JOB(900)}`)
-    expect(production(noSelfBefore, noSelfAfter).ok).toBe(false)
+  it('without the gate\'s own job (its self pid not printed) and no holder of a production port known, its rows are changes, as before: red-before for the gate-job part', () => {
+    const noHolder = (ps: string, self?: number) => gateText({ ps, ...(self === undefined ? {} : { self }), listeners: 'p101\nn127.0.0.1:50123' })
+    expect(production(noHolder(`${PROD}\n${GATE_JOB(800)}`), noHolder(`${PROD}\n${GATE_JOB(900)}`)).ok).toBe(false)
+    expect(production(noHolder(`${PROD}\n${GATE_JOB(800)}`, 801), noHolder(`${PROD}\n${GATE_JOB(900)}`, 901)).ok).toBe(true)
+    // With the holder known, the rows of a gate job whose self pid is not printed are no recognised kind (no task folder): a change.
+    expect(production(gateOf(`${PROD}\n${GATE_JOB(800)}`), gateOf(`${PROD}\n${GATE_JOB(900)}`)).ok).toBe(false)
   })
 })
 

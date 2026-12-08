@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, otherWorkChanges, parseDeployShape, parseGate, productionPids, productionVerdict, runOfRoot, snapshotFromRows, startWhen, NEVER_PORTS, type DeployShape, type GateFacts } from './mac-judge.js'
+import { describeChanged, dialogNamesInComm, dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, otherWorkChanges, type OtherWorkChange, parseDeployShape, parseGate, productionPids, productionVerdict, runOfRoot, snapshotFromRows, startWhen, NEVER_PORTS, type DeployShape, type GateFacts } from './mac-judge.js'
 import { isUnder } from './mac-proc.js'
 import { sortWritten } from './production-watch.js'
 import { denyFolders, judgeSelfTest } from './mac-sandbox.js'
@@ -65,8 +65,12 @@ export const stableLaunchctl = (list: string): string => list.split('\n').filter
  * went from pid 87175 to "-", an Apple agent ending on its own) and is listed only. A job the run installed or removed has a new or a
  * missing label, which this still sees. A kept job is still a change when its last exit status went from 0 (or none) to another, or
  * when its label names Walnut (`failed`).
+ * An application's GUI job (`application.<bundle id>.<n>.<n>`, not Walnut's) that came, went, or whose pid or status changed is the
+ * person opening or quitting an app while the run ran (run c7a0ba: an app quit), listed in `apps` for a NOTE (a dialog the run
+ * shows is newDialogs' own check). Any other new or gone job, Walnut's own desktop program changing or new, and
+ * ~/Library/LaunchAgents changing stay a change.
  */
-export function compareLaunchctl(before: string, after: string): { ok: boolean; added: string[]; removed: string[]; restarted: string[]; failed: string[] } {
+export function compareLaunchctl(before: string, after: string): { ok: boolean; added: string[]; removed: string[]; restarted: string[]; failed: string[]; apps: string[] } {
   const jobs = (list: string) => {
     const m = new Map<string, string>()
     for (const l of stableLaunchctl(list).split('\n')) {
@@ -89,10 +93,14 @@ export function compareLaunchctl(before: string, after: string): { ok: boolean; 
   // Still a change (review r1): a job that ended with an error it did not have before (its last exit status 0 or none, now
   // another), and any change of a job whose label names Walnut: the run must not crash or restart either.
   const status = (v: string) => v.split('\t')[1] ?? ''
-  const failed = changed.filter((k) => ['0', '-', ''].includes(status(b.get(k)!)) && !['0', '-', ''].includes(status(a.get(k)!)))
+  const app = (k: string) => /^application\./.test(k) && !/walnut/i.test(k)
+  const failed = changed.filter((k) => !app(k) && ['0', '-', ''].includes(status(b.get(k)!)) && !['0', '-', ''].includes(status(a.get(k)!)))
   const walnut = changed.filter((k) => /walnut/i.test(k))
   const bad = [...new Set([...failed, ...walnut])].sort()
-  return { ok: added.length === 0 && removed.length === 0 && bad.length === 0, added, removed, restarted: changed.filter((k) => !bad.includes(k)).map(say), failed: bad.map(say) }
+  const gone = removed.filter((k) => !app(k))
+  const came = added.filter((k) => !app(k))
+  const apps = [...added.filter(app).map((k) => `${k} (new)`), ...removed.filter(app).map((k) => `${k} (gone)`), ...changed.filter(app).map(say)]
+  return { ok: came.length === 0 && gone.length === 0 && bad.length === 0, added: came, removed: gone, restarted: changed.filter((k) => !bad.includes(k) && !app(k)).map(say), failed: bad.map(say), apps }
 }
 
 /**
@@ -170,8 +178,9 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const run = runOfRoot(before.root) ?? runOfRoot(after.root)
   const later = [...(o.during ?? []), snapA]
   const both = heldByRunFreeze(before.runner, run) && heldByRunFreeze(after.runner, run)
-  // The production: what holds its ports (3456, 3457, 3491) at either gate, its own programs and daemon, the holders' boot chain and
-  // everything below them. Every other Walnut-shaped process that came or went is other work: a NOTE that names each (run c509f8).
+  // The production: what holds its ports (3456, 3457, 3491) at either gate, the holders' start chain and Walnut.app (and a process of
+  // the production's own shape elsewhere). The holders' children (run c7a0ba: forwards, session hooks, gh, mcp, host_exec jobs) and
+  // every other Walnut-shaped process that came or went are logged only: a NOTE each that names each process (run c509f8).
   const production = productionPids(before, after)
   const v = productionVerdict(snapB, later, o.deploy ?? null, ctx, true, both ? { before: true, later: later.map(() => true) } : {}, production, o.task)
   // A start second is true UTC when both gates printed the Mac's zone; else it is the Mac's wall time, and said to be local time.
@@ -180,15 +189,21 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
   else add('mac: the production processes are the same before and after', false, [v.why.slice(0, 3).join(' | '), v.changed?.length ? `changed: ${describeChanged(v.changed, 6, { local })}` : v.lines.slice(0, 3).join(' | ')].filter(Boolean).join('; '))
 
+  const workLine = (x: OtherWorkChange) => `${x.sign === '+' ? 'came' : 'went'}: pid ${x.pid} started ${startWhen(x.tick, local)}: ${x.what} | ${x.cmd.slice(0, 200)}`
+  const first = (xs: OtherWorkChange[]) => `${xs.slice(0, 3).map((x) => `pid ${x.pid} ${x.what}`).join(' | ')}${xs.length > 3 ? ' | ...' : ''}`
   const other = otherWorkChanges(snapB, later, production, o.task)
-  if (other.length) out.push({ name: `mac: ${other.length} Walnut-shaped process(es) of other work came or went (not the production: not what holds ${NEVER_PORTS.join(', ')}, its own programs, its daemon or a process below them), not a finding, each named in other-work-processes.txt: ${other.slice(0, 3).map((x) => `pid ${x.pid} ${x.what}`).join(' | ')}${other.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true,
-    files: other.map((x) => `${x.sign === '+' ? 'came' : 'went'}: pid ${x.pid} started ${startWhen(x.tick, local)}: ${x.what} | ${x.cmd.slice(0, 200)}`), filesFile: 'other-work-processes.txt' })
+  if (other.length) out.push({ name: `mac: ${other.length} Walnut-shaped process(es) of other work came or went (not the production: not what holds ${NEVER_PORTS.join(', ')}, their start chain or Walnut.app, nor below a holder), not a finding, each named in other-work-processes.txt: ${first(other)}`, ok: true, detail: '', note: true,
+    files: other.map(workLine), filesFile: 'other-work-processes.txt' })
+  const children = otherWorkChanges(snapB, later, production, o.task, 'production-child')
+  if (children.length) out.push({ name: `mac: ${children.length} child process(es) of the production server came or went (its forwards, session hooks, gh, git, mcp children and host_exec jobs, this run's own among them, and its daemon's; the server itself is the same or a FAIL above), not a finding, each named in production-children.txt: ${first(children)}`, ok: true, detail: '', note: true,
+    files: children.map(workLine), filesFile: 'production-children.txt' })
 
   const lc = compareLaunchctl(before.launchctl, after.launchctl)
   const agentsSame = before.launchAgents === after.launchAgents
   const lcWhat = [...lc.added.map((l) => `new: ${l}`), ...lc.removed.map((l) => `gone: ${l}`), ...lc.failed.map((l) => `failed or a Walnut job: ${l}`)]
-  add('mac: launchd holds nothing new (the jobs of launchctl list, by label, and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go)', lc.ok && agentsSame,
+  add('mac: launchd holds nothing new (the jobs of launchctl list, by label, and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go and the apps the person opened or quit)', lc.ok && agentsSame,
     !lc.ok ? `launchctl list changed: ${lcWhat.slice(0, 4).join(' | ')}` : !agentsSame ? 'LaunchAgents changed' : lc.restarted.length ? `the same jobs; pid or status changed (the system's own, listed only): ${lc.restarted.slice(0, 4).join(' | ')}` : 'the same')
+  if (lc.apps.length) out.push({ name: `mac: ${lc.apps.length} application(s) opened or quit while the run ran (the application.* GUI jobs of launchctl list, not Walnut's: the person's own apps), not a finding: ${lc.apps.join(' | ')}`, ok: true, detail: '', note: true })
 
   // The production's ports: still held as before; none of the run's tunnel ports is left listening.
   const portOf = (a: string) => Number(a.slice(a.lastIndexOf(':') + 1))
@@ -330,6 +345,14 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     // Every other program's own sandbox in the window (run 31b55c: ecosystemd, logd_helper): not the run's processes, never a finding.
     const others = /^other sandboxed processes:\s*(\d+)/m.exec(f['sandbox-denials.txt'])
     if (others && Number(others[1]) > 0) out.push({ name: `mac: ${others[1]} sandbox denial(s) of other programs in the window (not processes of the run's pid list: counted apart in sandbox-denials.txt, never a finding)`, ok: true, detail: '', note: true })
+    // The rehearsal's own checks' lsof (the production snapshot's cwd and program of each process): its reads of other processes'
+    // file metadata, denied, are the check's own (Mac run c7a0ba), never the run's.
+    const checks = /^the run's own checks \(lsof\) reading other processes' file metadata:\s*(\d+) denial\(s\) of (\d+)/m.exec(f['sandbox-denials.txt'])
+    if (checks && Number(checks[1]) > 0) out.push({ name: `mac: ${checks[1]} denial(s) of the rehearsal's own checks (${checks[2]} lsof run(s) reading the production's processes: their open files' metadata), counted apart in sandbox-denials.txt, not a finding`, ok: true, detail: '', note: true })
+    // A listed pid denied while it was another process (before its start second, or ended and by none of its names): the Mac gave
+    // the pid to someone else (review r2 M1). A person reads their lines (sandbox-denials.txt), never a finding.
+    const other = /^denials of a listed pid by another process \(another name, or before that pid's start: not counted\):\s*(\d+)/m.exec(f['sandbox-denials.txt'])
+    if (other && Number(other[1]) > 0) out.push({ name: `mac: ${other[1]} denial(s) of a pid the run listed, by another process (another name, or before that pid's start: the pid was reused), counted apart in sandbox-denials.txt (a person reads their lines), not a finding`, ok: true, detail: '', note: true })
   }
   if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
   const gate = judgeMacGate(before, { rejudge: true, ...(o.task ? { quietBy: o.task } : {}) })

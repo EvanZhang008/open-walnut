@@ -414,10 +414,17 @@ export async function dialDriver(addr: string, token: string, o: { waitMs?: numb
  * written by real/mac/prepare.sh and real/fake-mac/prepare.sh; mac-ps-broker.ts; src/utils/ps-program.ts), and the server's stall
  * recorder, whose memory sample runs the setuid `top` on a Mac, is off.
  */
+/** The Mac shape's names of agentEnvFor that B's daemon and servers get too (real-world.ts: a daemon's env is made afresh). */
+export const B_MAC_ENV = ['WALNUT_PS_PROGRAM', 'WALNUT_STALL_RECORDER', 'WALNUT_REHEARSAL_OFFLINE'] as const
+
 export function agentEnvFor(R: string, mac: boolean, macShape = mac): Record<string, string> {
   const bDir = bMachineDir(R)
   return {
-    ...(macShape ? { WALNUT_PS_PROGRAM: `${R}/psbin/ps`, WALNUT_STALL_RECORDER: '0' } : {}),
+    // The Mac shape: ps from the root, and no keychain program and no outward connection (src/utils/rehearsal-offline.ts; run
+    // c7a0ba: the sandbox denied B's daemon /usr/bin/security and *:443).
+    ...(macShape ? { WALNUT_PS_PROGRAM: `${R}/psbin/ps`, WALNUT_STALL_RECORDER: '0', WALNUT_REHEARSAL_OFFLINE: '1' } : {}),
+    // The Mac shape: each lsof of the rehearsal's own checks records its pid (mac-proc.ts lsofCall; C0 passes them on to C2).
+    ...(macShape ? { WALNUT_REHEARSAL_CHECK_PIDS: `${R}/run/check-pids` } : {}),
     HOME: bDir, USERPROFILE: bDir, TMPDIR: `${R}/tmp`, LANG: mac ? 'en_US.UTF-8' : 'C.UTF-8',
     XDG_STATE_HOME: `${bDir}/.local/state`, XDG_DATA_HOME: `${bDir}/.local/share`, XDG_CONFIG_HOME: `${bDir}/.config`, XDG_CACHE_HOME: `${bDir}/.cache`,
     // A Mac: system tools and the run's own bun only (no Homebrew, no /usr/local: the account's own claude, walnut and ssh are not on it).

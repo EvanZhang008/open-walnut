@@ -40,7 +40,7 @@ import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
-import { agentEnvFor, DialTransport, fixedRange, macReversePorts, parseEphemeralRange, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort, sshReversePorts } from './mac-dial.js'
+import { agentEnvFor, B_MAC_ENV, DialTransport, fixedRange, macReversePorts, parseEphemeralRange, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort, sshReversePorts } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
 import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionPids, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
@@ -602,6 +602,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       tunnel(`forward ${port}: this computer's 127.0.0.1:${here} (${here === port ? 'the same number: a port below both ephemeral ranges' : 'its own pick'}) to ${t.label}'s 127.0.0.1:${port}`)
       return here
     }
+    // The Mac shape's names of the agent's env that B's daemon, servers and walnut program get too (mac-dial.ts B_MAC_ENV).
+    const bMacEnv: Record<string, string> = Object.fromEntries(B_MAC_ENV.flatMap((k) => (agentEnv[k] ? [[k, agentEnv[k]!]] : [])))
     const place: BPlacement = {
       kind: 'two-machines', label: t.label, wayC: false, b, io,
       basePath: agentEnv.PATH!,
@@ -609,8 +611,12 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       // A listens on its loopback too: nothing of a run listens on a non-loopback address (its door's reverse tunnel is a unix socket).
       envExtraA: { WALNUT_BIND_ADDRESS: '127.0.0.1' },
       envExtra: { WALNUT_BIND_ADDRESS: '127.0.0.1', TMPDIR: agentEnv.TMPDIR!, XDG_STATE_HOME: agentEnv.XDG_STATE_HOME!, XDG_DATA_HOME: agentEnv.XDG_DATA_HOME!, XDG_CONFIG_HOME: agentEnv.XDG_CONFIG_HOME!, XDG_CACHE_HOME: agentEnv.XDG_CACHE_HOME!,
-        // The Mac shape: B's daemon and server run ps from the root too (agentEnvFor), whose env is made afresh, not the agent's.
-        ...Object.fromEntries(['WALNUT_PS_PROGRAM', 'WALNUT_STALL_RECORDER'].flatMap((k) => (agentEnv[k] ? [[k, agentEnv[k]!]] : []))) },
+        // The Mac shape: B's daemon and server run ps from the root too, and ask no keychain and connect to nothing outside
+        // (agentEnvFor); a daemon's env is made afresh, not the agent's.
+        ...bMacEnv },
+      // B's walnut program (the standby copy's `walnut standby receive`, which B's daemon runs with Walnut's own variables
+      // stripped): the Mac shape's env, and its own pid recorded with the run's (Mac run c7a0ba).
+      binPin: { ...bMacEnv, ...(agentEnv.WALNUT_REHEARSAL_PIDS ? { WALNUT_REHEARSAL_PIDS: agentEnv.WALNUT_REHEARSAL_PIDS } : {}) },
       certOnB: async (cert) => { const f = `${R}/tls/cert.pem`; await io.op('write', f, fs.readFileSync(cert.certFile, 'utf8')); return f },
       routeHomeOnB: (id) => `${bDir}/hosts/${id}`,
       routeHomeOfB: path.join(root, 'machines', 'hosts', b.id),

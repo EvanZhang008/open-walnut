@@ -11,6 +11,10 @@
  * null and never fails the call. The whole call answers within 12 s with
  * whatever finished. `{network:false}` skips the cloud and internet probes.
  *
+ * WALNUT_REHEARSAL_OFFLINE=1 (only a leader-switch rehearsal's machine B sets it: src/utils/rehearsal-offline.ts) makes every call
+ * one of `{network:false}`, and `host.endpoint` answers without connecting: B runs in a sandbox that refuses any outward
+ * connection (run c7a0ba: B's daemon was denied *:443), and a real user never has it set.
+ *
  * On macOS, /usr/bin/{git,make,gcc,python3} are shims that open the "install
  * the command line tools" dialog when the tools are missing, and /usr/bin/java
  * does the same without a JDK: those are only run once `xcode-select -p` (or
@@ -132,6 +136,8 @@ export interface ModelEndpointProbe {
   reachable: boolean
   /** The connection error code (ECONNREFUSED, ENOTFOUND, ...) or 'timeout' when unreachable. */
   error?: string
+  /** Set when nothing was probed (a leader-switch rehearsal's B: WALNUT_REHEARSAL_OFFLINE), and `reachable` is assumed. */
+  notProbed?: string
   ms: number
   at: string
 }
@@ -143,6 +149,8 @@ export function createHostFacts(deps: HostFactsDeps) {
   var IMDS_MS = t.imdsMs || 1000
   var TOTAL_MS = t.totalMs || 12000
   var IMDS_HOST = '169.254.169.254'
+  /** A leader-switch rehearsal's B (file comment): no probe leaves this host. */
+  var offline = function () { return deps.env.WALNUT_REHEARSAL_OFFLINE === '1' }
   var TOOLS: Array<[string, string[]]> = [
     ['git', ['--version']], ['node', ['--version']], ['npm', ['--version']], ['bun', ['--version']],
     ['python3', ['--version']], ['go', ['version']], ['java', ['-version']], ['docker', ['--version']],
@@ -543,7 +551,7 @@ export function createHostFacts(deps: HostFactsDeps) {
 
   async function facts(cmd?: Record<string, unknown>): Promise<HostFacts> {
     var env = deps.env
-    var network = !(cmd && cmd.network === false)
+    var network = !(cmd && cmd.network === false) && !offline()
     var cpus = 0
     try { cpus = deps.os.cpus().length } catch (_e) { /* unknown */ }
     var out: HostFacts = {
@@ -688,6 +696,8 @@ export function createHostFacts(deps: HostFactsDeps) {
       var noProxy = pick('NO_PROXY').v || pick('no_proxy').v || ''
       if (proxy && originOf(proxy) && !bypassesProxy(host, noProxy)) probed = originOf(proxy)
     } catch (_e) { /* the URL is probed as it is */ }
+    // A rehearsal's B connects to nothing outside (file comment): the endpoint is taken as reached, and says it was not probed.
+    if (offline()) return { url: url, via: via, probed: probed, reachable: true, notProbed: 'WALNUT_REHEARSAL_OFFLINE', ms: now() - started, at: new Date(now()).toISOString() }
     var r = await reach(probed, PROBE_MS)
     var out: ModelEndpointProbe = { url: url, via: via, probed: probed, reachable: r.ok, ms: now() - started, at: new Date(now()).toISOString() }
     if (!r.ok && r.error) out.error = r.error

@@ -42,7 +42,10 @@ if (!path.isAbsolute(root) || path.resolve(root).split(path.sep).filter(Boolean)
 const tick = (() => { try { return startKeyOf(process.pid) } catch (err) { console.error(`machine-agent: refusing to run: ${(err as Error).message}`); process.exit(2) } })()
 fs.appendFileSync(process.env.WALNUT_REHEARSAL_PIDS!, `${JSON.stringify({ pid: process.pid, tick, what: 'agent', argv: process.argv, at: new Date().toISOString() })}\n`, { mode: 0o600 })
 
-const { runOp, OPS, placesOutside } = await import('./machine-ops.js')
+const { runOp, OPS, placesOutside, recordDescendants } = await import('./machine-ops.js')
+// Every process below the run's records, as it runs (machine-ops.ts descendantsOf): most of B's daemon's children end before C0
+// lists the run's processes, and each one the sandbox denies is the run's (Mac run c7a0ba). Every 2 s, never blocking an exit.
+setInterval(() => { try { recordDescendants() } catch (err) { console.error(`machine-agent: the descendant record failed: ${(err as Error).message}`) } }, 2000).unref()
 
 let ending = false
 async function end(code: number): Promise<never> {

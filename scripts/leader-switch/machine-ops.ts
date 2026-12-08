@@ -17,7 +17,8 @@ import { execFile, spawn } from 'node:child_process'
 import type { MachinePlace } from '../../src/core/leader/switch/settings.js'
 import { FAULT_OPS, tcpListeners } from './machine-ops-faults.js'
 import { launcherOps } from './launcher-ops.js'
-import { darwinProvider, listenersUnderRoot, platformProvider, startKeyOf, underRoot, usesDarwinProvider } from './mac-proc.js'
+import { darwinProvider, listenersUnderRoot, LSOF_RECORDER, lsofProgram, platformProvider, startKeyOf, underRoot, usesDarwinProvider } from './mac-proc.js'
+import { psProgram } from '../../src/utils/ps-program.js'
 import { dialogShaped, kindOf, snapshotFromRows } from './mac-judge.js'
 import { tunnelCommand, type DialPlan, type TunnelOp } from './mac-dial.js'
 
@@ -65,16 +66,27 @@ function recordStart(what: string, pid: number | undefined, argv: string[]): voi
 /** The pids whose start key could not be read when they started, and why (recordStart). */
 const tickUnread = new Map<number, string>()
 
+/**
+ * Every record of $WALNUT_REHEARSAL_PIDS and every start here, by pid, with its start key (null: none recorded, as a walnut program's
+ * own line has none). One reader for recordedPids and recordDescendants.
+ */
+function readRecords(): Map<number, number | null> {
+  const out = new Map<number, number | null>(startedHere)
+  const file = process.env.WALNUT_REHEARSAL_PIDS
+  if (!file) return out
+  let text = ''
+  try { text = fs.readFileSync(file, 'utf8') } catch { /* none yet */ }
+  for (const l of text.split('\n')) {
+    const p = /"pid":(\d+)/.exec(l); if (!p) continue
+    const t = /"tick":(\d+)/.exec(l)
+    out.set(Number(p[1]), t ? Number(t[1]) : (out.get(Number(p[1])) ?? null))
+  }
+  return out
+}
+
 /** Every pid this run recorded ($WALNUT_REHEARSAL_PIDS, and the ones started here): the processes of the run, as C0 reads them. */
 function recordedPids(): number[] {
-  const out = new Set<number>(startedHere.keys())
-  const file = process.env.WALNUT_REHEARSAL_PIDS
-  if (file) {
-    let text = ''
-    try { text = fs.readFileSync(file, 'utf8') } catch { /* none yet */ }
-    for (const l of text.split('\n')) { const m = /"pid":(\d+)/.exec(l); if (m) out.add(Number(m[1])) }
-  }
-  return [...out]
+  return [...readRecords().keys()]
 }
 
 const alive = (pid: number): boolean => { if (!Number.isInteger(pid) || pid <= 1) return false; try { process.kill(pid, 0); return true } catch { return false } }
@@ -103,6 +115,140 @@ function stillOurs(pid: number): boolean {
     if (known === null && tickUnread.has(pid)) return false
     return underAgentRoot(pid)
   } catch { return false }
+}
+
+/**
+ * Every process below a process the run recorded (`recorded`: each pid with its start key from $WALNUT_REHEARSAL_PIDS), followed
+ * only from a record that is still the process recorded (the same start key) and through every generation, but the ones in
+ * `known`, and never into a process `skip` names (nor below it). B's daemon hands its children (host_exec jobs, the standby copy's
+ * `walnut standby receive` calls) an env without Walnut's own variables, so they record nothing themselves, and most end before
+ * C0's run-pids.sh lists what runs below the records: the agent records them as they run (recordDescendants), and every one is in
+ * C0's list (Mac run c7a0ba: 24 bun children of B's daemon, none of them in the run's 2 pids, were denied /private/tmp/open-walnut
+ * and counted as no process of the run).
+ */
+export function descendantsOf<R extends { pid: number; ppid: number; start: number }>(rows: ReadonlyArray<R>, recorded: ReadonlyMap<number, number | null>, known: ReadonlySet<number> = new Set(), skip: (r: R) => boolean = () => false): R[] {
+  const byPid = new Map(rows.map((r) => [r.pid, r]))
+  const roots = new Set([...recorded].filter(([pid, tick]) => tick !== null && byPid.get(pid)?.start === tick).map(([pid]) => pid))
+  const out: R[] = []
+  const seen = new Set(roots)
+  for (let grew = true; grew;) {
+    grew = false
+    // A pid recorded as another process (another start key, or none: a walnut program's own line) is recorded again (review r3 #4).
+    for (const r of rows) if (!seen.has(r.pid) && seen.has(r.ppid) && !skip(r)) { seen.add(r.pid); grew = true; if (!known.has(r.pid) && recorded.get(r.pid) !== r.start) out.push(r) }
+  }
+  return out
+}
+
+/** The programs that run a script named as their next word (`/bin/sh <root>/psbin/ps`, `env VAR=1 bun x.ts`): a script's own name is kept too. */
+const SCRIPT_RUNNERS = new Set(['sh', 'bash', 'zsh', 'dash', 'env', 'perl'])
+const base = (w: string) => w.slice(w.lastIndexOf('/') + 1)
+/**
+ * A process's names as the Mac's sandbox log may name it, from its command as ps shows it: its program's file name, and for a shell
+ * or env the script or program it runs (macOS may name a script's process by the script). Only the letters run-pids.sh passes on
+ * ([A-Za-z0-9._+-]; any other is `_`, as sandbox-denials.sh reads the log's), joined by commas. Empty for an empty command.
+ */
+export function procNames(cmd: string): string {
+  const words = cmd.trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return ''
+  const out = [base(words[0]!)]
+  if (SCRIPT_RUNNERS.has(out[0]!)) { const next = words.slice(1).find((w) => !w.startsWith('-') && !w.includes('=')); if (next) out.push(base(next)) }
+  return [...new Set(out.map((n) => n.replace(/[^A-Za-z0-9._+-]/g, '_').slice(0, 64)).filter(Boolean))].join(',')
+}
+
+/**
+ * One of the agent's own checks, a child of the agent itself (`self`): its process list through psProgram (on a Mac the root's
+ * psbin/ps, a /bin/sh script that execs the bun of ps-client.ts), and its lsof runs (lsofCall: a /bin/sh that records its pid in
+ * run/check-pids, then lsof). The agent runs them every 2 s (recordDescendants itself lists processes); recorded as descendants they
+ * grew the run's pid list by a pid or two a pass, and a pid the Mac gave another process later made that one's denials the run's
+ * (review r2 M1). They are counted apart (`check <pid>`), and a job's own ps or lsof (below a job shell, not the agent) stays the run's.
+ */
+export function agentOwnCheck(r: { ppid: number; cmd?: string }, self: number = process.pid, ps: string = psProgram(), lsof: string = lsofProgram()): boolean {
+  if (r.ppid !== self || !r.cmd) return false
+  const c = r.cmd.trim()
+  const w = c.split(/\s+/)
+  if (w[0] === ps || w[0] === lsof || base(w[0]!) === 'lsof') return true
+  if (base(w[0]!) === 'sh' && (w[1] === ps || c.startsWith(`${w[0]} -c ${LSOF_RECORDER} `))) return true
+  return w.slice(0, 4).some((x) => x.endsWith('/scripts/leader-switch/real/mac/ps-client.ts'))
+}
+
+/** The descendants already recorded by recordDescendants, by pid and start key (a pid reused later is a new process). */
+const descendantsRecorded = new Set<string>()
+/** The names already written for a record (`<pid> <start key> <names>`): each once. */
+const namesRecorded = new Set<string>()
+/** The run's processes (`<pid> <start key>`) the last pass saw running, and the ones already written as gone. */
+let runAlive = new Set<string>()
+const goneRecorded = new Set<string>()
+/**
+ * One pass of the agent's descendant record: each process below a recorded one that is not recorded yet, appended to
+ * $WALNUT_REHEARSAL_PIDS as `descendant` with its start key, parent and names (procNames), and the agent's own checks left out
+ * (agentOwnCheck). Each record still running as recorded whose names as ps shows them now were not written yet gets a `seen` line
+ * with them (a record written by the agent has none; a fork's names change at its exec): run-pids.sh lists an ended record with its
+ * names, and sandbox-denials.sh counts a denial of its pid as the run's only by one of them (review r2 M1). A process of the run that
+ * the last pass saw running and this one does not (gone, or its pid another process now) gets one `gone` line with `end`, this
+ * second: sandbox-denials.sh takes no denial of that pid after it, with a margin (review r3 #6). A process list that
+ * cannot be read, or a record that cannot be written, records nothing that pass and logs one line (machine-agent.ts runs it on a
+ * timer: it never throws).
+ */
+export function recordDescendants(list: () => Array<{ pid: number; ppid: number; start: number; cmd?: string }> = () => platformProvider().list()): number {
+  const file = process.env.WALNUT_REHEARSAL_PIDS
+  if (!file) return 0
+  // The whole pass: a process list that cannot be read, or a record that cannot be written, costs one log line, never the agent.
+  try {
+    const rows = list()
+    const recorded = readRecords()
+    const fresh = descendantsOf(rows, recorded, new Set(), (r) => agentOwnCheck(r)).filter((r) => !descendantsRecorded.has(`${r.pid} ${r.start}`))
+    const at = new Date().toISOString()
+    for (const r of fresh) {
+      const cmd = (r.cmd ?? '').slice(0, 200)
+      const name = procNames(cmd)
+      fs.appendFileSync(file, `${JSON.stringify({ pid: r.pid, tick: r.start, what: 'descendant', ppid: r.ppid, ...(name ? { name } : {}), argv: cmd ? [cmd] : [], at })}\n`, { mode: 0o600 })
+      descendantsRecorded.add(`${r.pid} ${r.start}`)
+      if (name) namesRecorded.add(`${r.pid} ${r.start} ${name}`)
+    }
+    const now = new Set(rows.map((r) => `${r.pid} ${r.start}`))
+    const alive = new Set([...recorded].filter(([pid, tick]) => tick !== null && now.has(`${pid} ${tick}`)).map(([pid, tick]) => `${pid} ${tick}`))
+    for (const r of fresh) alive.add(`${r.pid} ${r.start}`)
+    const end = Math.floor(Date.now() / 1000)
+    for (const k of runAlive) {
+      if (now.has(k) || goneRecorded.has(k)) continue
+      const [pid, tick] = k.split(' ').map(Number)
+      fs.appendFileSync(file, `${JSON.stringify({ pid, tick, what: 'gone', end, at })}\n`, { mode: 0o600 })
+      goneRecorded.add(k)
+    }
+    runAlive = alive
+    for (const r of rows) {
+      if (!recorded.has(r.pid) || recorded.get(r.pid) !== r.start) continue
+      const name = procNames(r.cmd ?? '')
+      const key = `${r.pid} ${r.start} ${name}`
+      if (!name || namesRecorded.has(key)) continue
+      fs.appendFileSync(file, `${JSON.stringify({ pid: r.pid, tick: r.start, what: 'seen', name, at })}\n`, { mode: 0o600 })
+      namesRecorded.add(key)
+    }
+    return fresh.length
+  } catch (err) {
+    console.error(`machine-agent: the descendant record failed: ${err instanceof Error ? err.message : String(err)}`)
+    return 0
+  }
+}
+
+/**
+ * The walnut program a machine's bin holds (writeBin): `exec <bun> <repo>/src/cli.ts "$@"`, with `pin`'s variables set first where
+ * the caller's env has none, and, when `pin` names $WALNUT_REHEARSAL_PIDS, its own pid recorded there (exec keeps it). B's daemon
+ * runs this program for the standby copy with an env stripped of Walnut's own variables (daemon-standalone.ts plainChildEnv):
+ * without the pins its CLI chose the daemon dir from the defaults and stat'ed the production's /tmp/open-walnut (Mac run c7a0ba).
+ */
+export function walnutProgram(exec: string, cli: string, pin: Readonly<Record<string, string>> = {}): string {
+  const q = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`
+  const lines = ['#!/bin/sh']
+  for (const [k, v] of Object.entries(pin)) {
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) throw new Error(`walnutProgram: not a variable name: ${k}`)
+    lines.push(`if [ -z "\${${k}:-}" ]; then ${k}=${q(v)}; export ${k}; fi`)
+  }
+  // Its names as the sandbox log may name it: the shell it starts as, then the program it execs (run-pids.sh lists them).
+  const names = [...new Set(['sh', exec.slice(exec.lastIndexOf('/') + 1).replace(/[^A-Za-z0-9._+-]/g, '_')])].filter(Boolean).join(',')
+  if (pin.WALNUT_REHEARSAL_PIDS) lines.push(`printf '{"pid":%s,"what":"walnut-program","name":"${names}"}\\n' "$$" >> "$WALNUT_REHEARSAL_PIDS" 2>/dev/null || :`)
+  lines.push(`exec ${JSON.stringify(exec)} ${JSON.stringify(cli)} "$@"`)
+  return `${lines.join('\n')}\n`
 }
 
 /** @internal The start records and the signal gate, for tests/scripts/machine-ops-start-record.test.ts. */
@@ -538,10 +684,11 @@ export const OPS = {
    * machine's walnut program. `walnut`: the same program as `walnut` too, the name a daemon's standby watch looks for
    * on its PATH (daemon-standby-watch.ts).
    */
-  writeBin: async (bin: string, o: { profileHome?: string; walnut?: boolean } = {}): Promise<void> => {
+  writeBin: async (bin: string, o: { profileHome?: string; walnut?: boolean; pin?: Record<string, string> } = {}): Promise<void> => {
     const { writeStubBin } = await import('../../tests/helpers/replica-cluster.js')
     writeStubBin(bin)
-    const program = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(REPO, 'src', 'cli.ts'))} "$@"\n`
+    // This machine's daemon dir (and B's run env) pinned for a caller whose env has none (walnutProgram).
+    const program = walnutProgram(process.execPath, path.join(REPO, 'src', 'cli.ts'), o.pin)
     fs.writeFileSync(path.join(bin, 'walnut-rehearsal'), program, { mode: 0o755 })
     if (o.walnut) fs.writeFileSync(path.join(bin, 'walnut'), program, { mode: 0o755 })
     // A host's commands run through the login shell (host-exec-core.ts loginPath), whose system profile may set

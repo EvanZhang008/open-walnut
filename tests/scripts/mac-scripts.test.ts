@@ -153,7 +153,7 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
   const write = (root: string, recs: object[]) => fs.writeFileSync(path.join(root, 'run', 'pids.jsonl'), recs.map((r) => `${JSON.stringify(r)}\n`).join(''))
   const run = (root: string, out: string, ...more: string[]) => spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out, ...more], { encoding: 'utf8' })
   /** The pid lines of the file (after its `# recorded` and `# cwd` count lines). */
-  const listed = (out: string) => fs.readFileSync(out, 'utf8').split('\n').filter((l) => /^\d+$/.test(l)).map(Number)
+  const listed = (out: string) => fs.readFileSync(out, 'utf8').split('\n').flatMap((l) => { const m = /^(\d+) \d+$|^ended (\d+) /.exec(l); return m ? [Number(m[1] ?? m[2])] : [] })
   const header = (out: string) => fs.readFileSync(out, 'utf8').split('\n').filter((l) => l.startsWith('#'))
   /** A shell in the root's run folder with a sleep below it, ready once it said so (its child is there before run-pids.sh looks). */
   const inRun = async (root: string) => {
@@ -164,7 +164,7 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
   }
   it('lists the recorded pids and every process below a recorded one that is still the process recorded, not an unrelated process', async () => {
     const { root, parent, other, out } = await world()
-    write(root, [{ pid: parent.pid, tick: startSecond(parent.pid!), what: 'agent' }, { pid: 999999, tick: 2, what: 'gone' }])
+    write(root, [{ pid: parent.pid, tick: startSecond(parent.pid!), what: 'agent' }, { pid: 999999, tick: 2, what: 'daemon' }])
     const r = run(root, out)
     expect(r.status).toBe(0)
     const pids = listed(out)
@@ -174,9 +174,63 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(childrenOf(parent.pid!).length).toBeGreaterThan(0)
     expect(pids).not.toContain(other.pid)
     expect(r.stdout).toMatch(/2 recorded, 1 of them ended or no longer the process recorded/)
-    expect(header(out)).toEqual(['# recorded 2', '# cwd 0'])
+    expect(header(out)).toEqual(['# recorded 2', '# cwd 0', '# walnut programs 0'])
     expect(fs.readdirSync(path.dirname(out))).toEqual(['pids'])
     expect(run(path.join(root, 'nope'), out).status).toBe(2)
+  })
+  it('red: passes on the pids of the rehearsal\'s own checks\' lsof runs (<root>/run/check-pids) as `check <pid>` lines, apart from the run\'s pids (Mac run c7a0ba)', async () => {
+    const { root, parent, out } = await world()
+    write(root, [{ pid: parent.pid, tick: startSecond(parent.pid!), what: 'agent' }])
+    // Each with its start second (lsofCall, review r3 #5), or none (an older line).
+    fs.writeFileSync(path.join(root, 'run', 'check-pids'), '7001 1796746400\n7002\nnot a pid\n7001 1796746400\n7003 17x\n')
+    const r = run(root, out)
+    expect(r.status).toBe(0)
+    const text = fs.readFileSync(out, 'utf8').split('\n')
+    expect(text.filter((l) => l.startsWith('check '))).toEqual(['check 7001 1796746400', 'check 7002 -'])
+    expect(listed(out)).not.toContain(7001)
+    expect(r.stdout).toMatch(/; 2 lsof run\(s\) of the run's own checks\)$/m)
+    expect(fs.readdirSync(path.dirname(out))).toEqual(['pids'])
+  })
+  it('red: a walnut program\'s own line (no start second) is listed but counted apart, never as a record that ended (review r1 B7)', async () => {
+    const { root, parent, out } = await world()
+    write(root, [{ pid: parent.pid, tick: startSecond(parent.pid!), what: 'agent' }, { pid: 888801, what: 'walnut-program' }, { pid: 888802, what: 'walnut-program' }])
+    const r = run(root, out)
+    expect(r.status).toBe(0)
+    expect(listed(out)).toEqual(expect.arrayContaining([parent.pid, 888801, 888802]))
+    expect(header(out)).toEqual(['# recorded 1', '# cwd 0', '# walnut programs 2'])
+    expect(r.stdout).toMatch(/\(1 recorded, 0 of them ended or no longer the process recorded: listed, not followed; 2 walnut program call\(s\), listed; /)
+  })
+  /** Each awk this computer has (macOS's is a one-true-awk, a Linux box's often mawk or gawk), as a PATH folder whose `awk` is it. */
+  const awks = ['mawk', 'gawk', 'original-awk', 'nawk'].flatMap((a) => {
+    const at = spawnSync('sh', ['-c', `command -v ${a}`], { encoding: 'utf8' }).stdout.trim()
+    if (!at) return []
+    const d = tmp(`awk-${a}`)
+    fs.symlinkSync(at, path.join(d, 'awk'))
+    return [{ name: a, path: `${d}:${process.env.PATH}` }]
+  })
+  it('finds an awk to run the scripts with (a scan that finds none proves nothing)', () => { expect(awks.length).toBeGreaterThan(0) })
+  it.each(['', 'mawk', 'gawk', 'original-awk', 'nawk'])('red: each live pid is listed with its start second, each record that ended with its start second and its names (its own, and its recorded parent\'s, which a child has until its exec): the denials are matched by both (review r2 M1; review r3 #2: every awk, mawk\'s and macOS\'s too) [%s]', async (which) => {
+    const a = which ? awks.find((x) => x.name === which) : { name: 'default', path: process.env.PATH! }
+    if (!a) return
+    const run = (root: string, out: string) => spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8', env: { ...process.env, PATH: a.path } })
+    const { root, parent, out } = await world()
+    const t = startSecond(parent.pid!)
+    write(root, [
+      { pid: parent.pid, tick: t, what: 'agent' }, { pid: parent.pid, tick: t, what: 'seen', name: 'sh' },
+      { pid: 999991, tick: t + 1, what: 'descendant', ppid: parent.pid, name: 'bun' }, { pid: 999991, tick: t + 1, what: 'seen', name: 'walnut-core' },
+      { pid: 999992, tick: 5, what: 'daemon' },
+      { pid: 888803, what: 'walnut-program' },
+      // A name of letters the list does not keep is not passed on (the record is written by our own code; this is the guard).
+      { pid: 999993, tick: 7, what: 'descendant', ppid: 1, name: 'a b' },
+      // The second the agent saw it gone (review r3 #6), and a gone line of an earlier process of a pid (another start): not this one's.
+      { pid: 999992, tick: 5, what: 'gone', end: 1796746500 }, { pid: 999993, tick: 6, what: 'gone', end: 1796746400 },
+    ])
+    expect(run(root, out).status).toBe(0)
+    const text = fs.readFileSync(out, 'utf8').split('\n')
+    expect(text).toContain(`${parent.pid} ${t}`)
+    for (const c of childrenOf(parent.pid!)) expect(text).toContainEqual(expect.stringMatching(new RegExp(`^${c} \\d+$`)))
+    expect(text.filter((l) => l.startsWith('ended '))).toEqual([`ended 888803 - - -`, `ended 999991 ${t + 1} bun,walnut-core,sh -`, 'ended 999992 5 - 1796746500', 'ended 999993 7 - -'])
+    expect(text.filter((l) => /^\d+$/.test(l))).toEqual([])
   })
   it('red: a recorded pid now held by another process (its start second is not the one recorded: the pid was reused) is listed, but its children are not followed', async () => {
     const { root, parent, out } = await world()
@@ -195,7 +249,7 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(pids).not.toContain(parent.pid)
     expect(pids).not.toContain(other.pid)
     expect(pids).not.toContain(process.pid)
-    expect(r.stdout).toMatch(/^run-pids: \d+ pid\(s\) of the run in .* \(0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; \d+ more with the root as cwd; left out, not sandboxed: the ssh master not named, the ps broker none and their 0 process\(es\) with parents and children\)$/m)
+    expect(r.stdout).toMatch(/^run-pids: \d+ pid\(s\) of the run in .* \(0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; 0 walnut program call\(s\), listed; \d+ more with the root as cwd; left out, not sandboxed: the ssh master not named, the ps broker none and their 0 process\(es\) with parents and children; 0 lsof run\(s\) of the run's own checks\)$/m)
   })
   it('a process with the root as its cwd now is the run\'s, and so is what runs below it (S4b\'s broker, S5 before the agent records anything)', async () => {
     const { root, other, out } = await world()
@@ -207,7 +261,7 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(pids).toContain(inRoot.pid)
     for (const c of childrenOf(inRoot.pid!)) expect(pids).toContain(c)
     expect(pids).not.toContain(other.pid)
-    expect(r.stdout).toMatch(/0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; [1-9]\d* more with the root as cwd;/)
+    expect(r.stdout).toMatch(/0 recorded, 0 of them ended or no longer the process recorded: listed, not followed; 0 walnut program call\(s\), listed; [1-9]\d* more with the root as cwd;/)
     expect(header(out)[0]).toBe('# recorded 0')
     expect(Number(/^# cwd (\d+)$/.exec(header(out)[1]!)?.[1])).toBeGreaterThan(0)
     // A short PATH without /usr/sbin, where lsof is on macOS and on this host (the fake Mac's C0 first ran so and listed none).
@@ -377,6 +431,72 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
     const { r } = run((h) => [...SELF, ...denyFolders(h).map((f, i) => L(10 + i, `sh(${7000 + i})`, `file-read-data ${f}/x`)), ...NEVER.map((port, i) => L(40 + i, `bun(${7100 + i})`, `network-bind 127.0.0.1:${port}`))])
     expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(denyFolders('/h').length + NEVER.length)
   })
+  it('red: an lsof of the rehearsal\'s own checks (a `check <pid>` line) denied other processes\' file metadata is counted apart, never a run denial, even when the pid is listed as the run\'s too (Mac run c7a0ba); its other denials, and another program\'s, are the run\'s', () => {
+    const { r } = run((h) => [...SELF,
+      L(10, 'lsof(4200)', `file-read-metadata ${h}/.open-walnut/usage.sqlite`), L(11, 'lsof(4200)', `file-read-metadata ${h}/.local/state/open-walnut/service/launcher/lock`),
+      L(12, 'lsof(4201)', `file-read-metadata ${h}/.claude`),
+      L(13, 'lsof(4200)', `file-read-data ${h}/.ssh/id_ed25519`), L(14, 'bun(4202)', 'file-read-metadata /private/tmp/open-walnut')], '# recorded 2\n# cwd 0\n4101\n4200\n4202\ncheck 4200\ncheck 4201\n')
+    expect(count(r.stdout, /the run's own checks \(lsof\) reading other processes' file metadata/)).toBe(3)
+    expect(r.stdout).toMatch(/^the run's own checks \(lsof\) reading other processes' file metadata: 3 denial\(s\) of 2 lsof run\(s\) \(not counted\)$/m)
+    expect(r.stdout).toMatch(/^run denials: 2$/m)
+    expect(r.stdout).toContain('lsof(4200) deny(1) file-read-data')
+    expect(r.stdout).toContain('bun(4202) deny(1) file-read-metadata /private/tmp/open-walnut')
+    expect(r.stdout).toMatch(/^run processes: 3$/m)
+  })
+  it('red: a check pid that is not also a listed run pid is the run\'s too: its denials other than the metadata of another process\'s files are run denials (review r1 B2)', () => {
+    const { r } = run((h) => [...SELF, L(10, 'lsof(4300)', `file-read-metadata ${h}/.claude`), L(11, 'lsof(4300)', `file-read-data ${h}/.ssh/id_ed25519`), L(12, 'lsof(4300)', 'network-outbound 127.0.0.1:3456')], '# recorded 1\n# cwd 0\n4101\ncheck 4300\n')
+    expect(r.stdout).toMatch(/^run denials: 2$/m)
+    expect(count(r.stdout, /the run's own checks \(lsof\) reading other processes' file metadata/)).toBe(1)
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(0)
+  })
+  it('red: a listed pid is the run\'s only while it is the run\'s process: a live pid from its start second, an ended one from its start second and by one of its names; a pid the Mac reused is counted apart (review r2 M1)', () => {
+    // L()'s times are this computer's local time, as the Mac's log is; the list's start seconds are epoch seconds (run-pids.sh).
+    const at = (sec: number) => Math.floor(new Date(2026, 11, 5, 20, 56, sec).getTime() / 1000)
+    const list = ['# recorded 6', '# cwd 0', `4101 ${at(30)}`, `ended 4102 ${at(30)} bun`, `ended 4103 ${at(30)} bun`, `ended 4104 ${at(5)} bun,daemon-darwin-arm64`,
+      `ended 4105 ${at(5)} daemon-linux-x64`, 'ended 4106 - -', `ended 4107 - walnut-core`, '4108'].join('\n') + '\n'
+    const { r } = run((h) => [...SELF,
+      L(35, 'bun(4101)', 'file-read-data /x/a'), // the live process, after its start: the run's
+      L(10, 'bun(4101)', 'file-read-data /x/b'), // before its start: an earlier process of that pid
+      L(40, 'bun(4102)', 'file-read-data /x/c'), // the ended one, its name, after its start: the run's
+      L(41, 'git(4102)', `file-read-data ${h}/.ssh/id_ed25519`), // another name: the pid was reused (or not yet the run's)
+      L(20, 'bun(4103)', 'file-read-data /x/d'), // before the ended one started
+      L(12, 'daemon-darwin-arm64(4104)', 'process-exec* /usr/bin/security'), // its parent's name (a fork before its exec)
+      L(13, 'daemon-linux-x6(4105)', 'file-read-data /x/e'), // a name cut short (Linux keeps 15 letters)
+      L(14, 'Mail(4106)', 'file-read-data /x/f'), // no name nor start known: by its pid, as before
+      L(15, 'Code Helper(4107)', 'file-read-data /x/g'), // a name of another app
+      L(16, 'zsh(4108)', 'file-read-data /x/h'), // a pid with no start known: by its pid, as before
+    ], list)
+    expect(r.stdout).toMatch(/^run denials: 6$/m)
+    expect(r.stdout).toMatch(/^run processes: 8$/m)
+    expect(r.stdout).toMatch(/^denials of a listed pid by another process \(another name, or before that pid's start: not counted\): 4$/m)
+    const other = r.stdout.split('--- denials of a listed pid by another process\n')[1]!.split(/^--- /m)[0]!.trim().split('\n')
+    expect(other.map((l) => /Sandbox: (.*?) deny/.exec(l)?.[1])).toEqual(['bun(4101)', 'git(4102)', 'bun(4103)', 'Code Helper(4107)'])
+    for (const w of ['bun(4101) deny(1) file-read-data /x/a', 'bun(4102)', 'daemon-darwin-arm64(4104)', 'daemon-linux-x6(4105)', 'Mail(4106)', 'zsh(4108)']) expect(r.stdout.split('--- the run\'s denials\n')[1]).toContain(w)
+    // Not counted twice: a reused pid's denial of a production path is no unattributed one either.
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(0)
+  })
+  it('red: a check pid is the run\'s lsof only from its start second and by the names its process has (sh, bash, lsof: lsofCall\'s /bin/sh, then lsof); another process of that pid is counted apart (review r3 #5)', () => {
+    const at = (sec: number) => Math.floor(new Date(2026, 11, 5, 20, 56, sec).getTime() / 1000)
+    const { r } = run((h) => [...SELF, L(35, 'lsof(4400)', `file-read-metadata ${h}/.claude`), L(36, 'lsof(4400)', 'file-read-data /x/a'), L(37, 'bash(4400)', 'file-read-data /x/b'),
+      L(38, 'git(4400)', 'file-read-data /x/c'), L(10, 'lsof(4400)', 'file-read-data /x/d'), L(11, 'Mail(4401)', 'file-read-data /x/e')], `# recorded 1\n# cwd 0\n4101\ncheck 4400 ${at(30)}\ncheck 4401\n`)
+    expect(count(r.stdout, /the run's own checks \(lsof\) reading other processes' file metadata/)).toBe(1)
+    expect(r.stdout).toMatch(/^run denials: 2$/m)
+    expect(r.stdout).toMatch(/^denials of a listed pid by another process \(another name, or before that pid's start: not counted\): 3$/m)
+  })
+  it('red: an ended pid is the run\'s only until the second the agent saw it gone, and 5 s after it (the log and the agent read one clock; the agent looks every 2 s); later it is another process (review r3 #6)', () => {
+    const at = (sec: number) => Math.floor(new Date(2026, 11, 5, 20, 56, sec).getTime() / 1000)
+    const { r } = run(() => [...SELF, L(30, 'bun(4501)', 'file-read-data /x/a'), L(35, 'bun(4501)', 'file-read-data /x/b'), L(36, 'bun(4501)', 'file-read-data /x/c'), L(40, 'bun(4502)', 'file-read-data /x/d')],
+      `# recorded 2\n# cwd 0\nended 4501 ${at(20)} bun ${at(30)}\nended 4502 ${at(20)} bun -\n`)
+    expect(r.stdout).toMatch(/^run denials: 3$/m)
+    expect(r.stdout).toMatch(/^denials of a listed pid by another process \(another name, or before that pid's start: not counted\): 1$/m)
+    expect(r.stdout.split('--- denials of a listed pid by another process\n')[1]).toMatch(/^.*bun\(4501\) deny\(1\) file-read-data \/x\/c/)
+  })
+  it('red: macOS /bin/sh is bash, so a shell recorded as sh is denied as bash (or the other way): sh, bash, dash and zsh are one name; another program is not (review r3 #3)', () => {
+    const list = ['# recorded 3', '# cwd 0', 'ended 4201 - sh', 'ended 4202 - bash,bun', 'ended 4203 - zsh'].join('\n') + '\n'
+    const { r } = run(() => [...SELF, L(20, 'bash(4201)', 'file-read-data /x/a'), L(21, 'dash(4202)', 'file-read-data /x/b'), L(22, 'sh(4203)', 'file-read-data /x/c'), L(23, 'perl(4201)', 'file-read-data /x/d')], list)
+    expect(r.stdout).toMatch(/^run denials: 3$/m)
+    expect(r.stdout).toMatch(/^denials of a listed pid by another process \(another name, or before that pid's start: not counted\): 1$/m)
+  })
   it('red: prints the recorded and the by-cwd counts of run-pids.sh apart, never reads its count lines as pids, and says - for a list without them', () => {
     const { r } = run(() => [...SELF, L(4, 'bun(4103)', 'file-read-data /x/y'), L(5, 'bun(3)', 'file-read-data /x/z')], '# recorded 0\n# cwd 3\n4103\n')
     expect(r.stdout).toMatch(/^run processes: 1$/m)
@@ -423,6 +543,28 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
     expect(of('Blank-2026-12-07-190004.diag')!.split('\t').slice(1)).toEqual(['pid -', 'path -', 'unknown'])
     expect(of('Old-2020-01-01-000000.ips')).toBeUndefined()
     expect(r.stdout).not.toContain('never printed')
+  })
+  it('red: a crash report of a listed pid is the run\'s only when its program is one of the names recorded for that pid (or its path is under the root): a pid the Mac reused is not (review r3 #7)', () => {
+    const { r } = run((home) => {
+      const dr = path.join(home, 'Library', 'Logs', 'DiagnosticReports')
+      fs.mkdirSync(dr, { recursive: true })
+      const ips = (pid: number, proc: string) => `{"app_name":"x"}\n{\n  "procPath" : "${proc.replace(/\//g, '\\/')}",\n  "pid" : ${pid}\n}\n`
+      fs.writeFileSync(path.join(dr, 'Other-2026-12-07-190000.ips'), ips(4601, '/Applications/Other.app/Contents/MacOS/Other'))
+      fs.writeFileSync(path.join(dr, 'bun-2026-12-07-190001.ips'), ips(4602, '/opt/x/bin/bun'))
+      fs.writeFileSync(path.join(dr, 'bash-2026-12-07-190002.ips'), ips(4603, '/bin/bash'))
+      fs.writeFileSync(path.join(dr, 'tool-2026-12-07-190003.ips'), ips(4604, '/usr/libexec/tool'))
+      fs.writeFileSync(path.join(dr, 'tool-2026-12-07-190004.ips'), ips(4601, `${ROOT}/bin/tool`))
+      const later = new Date(Date.now() + 3600_000)
+      for (const n of fs.readdirSync(dr)) fs.utimesSync(path.join(dr, n), later, later)
+      return [...SELF]
+    }, '# recorded 4\n# cwd 0\nended 4601 - bun -\nended 4602 - bun -\nended 4603 - sh -\nended 4604 - - -\n')
+    const sec = r.stdout.split('--- crash reports since the marker (file, pid, process path, the run\'s or not)\n')[1]!.split('\n--- ')[0]!.split('\n').filter(Boolean)
+    const of = (n: string) => sec.find((l) => l.split('\t')[0]!.endsWith(n))!.split('\t').at(-1)
+    expect(of('Other-2026-12-07-190000.ips')).toBe('not-run')
+    expect(of('bun-2026-12-07-190001.ips')).toBe('run')
+    expect(of('bash-2026-12-07-190002.ips')).toBe('run')
+    expect(of('tool-2026-12-07-190003.ips')).toBe('run')
+    expect(of('tool-2026-12-07-190004.ips')).toBe('run')
   })
   it('red: with no self test denial in the log (a format or a name this does not read) it says 0 seen, which the judge refuses', () => {
     const { r } = run(() => [L(4, 'Mail(555)', 'file-read-data /x')])

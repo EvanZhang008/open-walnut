@@ -93,6 +93,21 @@ describe('cleanupRoot', () => {
     expect(gone(other.pid!)).toBe(false)
   })
 
+  it('red: reads the process list once for all the records, not once a record (review r2: the agent records a descendant every 2 s, so a run has hundreds)', async () => {
+    const counted = () => { const p = linuxProvider(); const c = { n: 0 }; return { c, provider: { ...p, list: () => { c.n++; return p.list() } } } }
+    const records = (n: number) => Array.from({ length: n }, (_, i) => `${JSON.stringify({ pid: 4_000_000 + i, tick: 5, what: 'descendant' })}\n`).join('')
+    const few = makeRoot()
+    fs.writeFileSync(path.join(few, 'run/pids.jsonl'), records(1))
+    const a = counted()
+    expect((await cleanupRoot(few, { ...quick, provider: a.provider })).code).toBe(0)
+    const many = makeRoot()
+    fs.writeFileSync(path.join(many, 'run/pids.jsonl'), records(40))
+    const b = counted()
+    const r = await cleanupRoot(many, { ...quick, provider: b.provider })
+    expect(r.code).toBe(0)
+    expect(b.c.n).toBe(a.c.n)
+  })
+
   it('never signals a pid named in spare (the operator\'s own shell or the ssh master it keeps for the last step)', async () => {
     const root = makeRoot()
     const spared = sleeper(path.join(root, 'code'))

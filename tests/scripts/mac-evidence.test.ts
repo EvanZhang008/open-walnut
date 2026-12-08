@@ -355,6 +355,28 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     })
   })
 
+  describe('the denials of the rehearsal\'s own checks (lsof reading the production\'s processes) are a note, never the run\'s (Mac run c7a0ba)', () => {
+    it('red: names their count in a NOTE; the run\'s denials still pass or fail alone', () => {
+      const t = 'run denials: 0\nrun processes: 4\nrun processes recorded: 4\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-08 08:10:26\nother sandboxed processes: 0 denial(s) (not counted)\nthe run\'s own checks (lsof) reading other processes\' file metadata: 83 denial(s) of 3 lsof run(s) (not counted)\n'
+      const c = judgeMacEvidence(files({ 'sandbox-denials.txt': t }))
+      expect(get(c, /sandbox denied nothing/).ok).toBe(true)
+      expect(c.find((x) => x.note && /83 denial\(s\) of the rehearsal's own checks \(3 lsof run\(s\)/.test(x.name))).toBeDefined()
+      const bad = judgeMacEvidence(files({ 'sandbox-denials.txt': t.replace('run denials: 0', 'run denials: 1') }))
+      expect(get(bad, /sandbox denied nothing/).ok).toBe(false)
+    })
+  })
+
+  describe('the denials of a listed pid by another process (a pid the Mac reused, review r2 M1) are a note, never the run\'s', () => {
+    it('red: names their count in a NOTE that points at their lines; the run\'s denials still pass or fail alone', () => {
+      const t = 'run denials: 0\nrun processes: 9\nrun processes recorded: 9\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-08 08:10:26\nother sandboxed processes: 0 denial(s) (not counted)\ndenials of a listed pid by another process (another name, or before that pid\'s start: not counted): 4\n'
+      const c = judgeMacEvidence(files({ 'sandbox-denials.txt': t }))
+      expect(get(c, /sandbox denied nothing/).ok).toBe(true)
+      expect(c.find((x) => x.note && /^mac: 4 denial\(s\) of a pid the run listed, by another process .*sandbox-denials\.txt/.test(x.name))).toBeDefined()
+      expect(judgeMacEvidence(files({ 'sandbox-denials.txt': t.replace(/: 4\n$/, ': 0\n') })).find((x) => /pid the run listed, by another/.test(x.name))).toBeUndefined()
+      expect(get(judgeMacEvidence(files({ 'sandbox-denials.txt': t.replace('run denials: 0', 'run denials: 1') })), /sandbox denied nothing/).ok).toBe(false)
+    })
+  })
+
   describe('launchd: only the Spotlight workers that come and go are ignored', () => {
     const lc = (text: string, after: string) => get(judgeMacEvidence(files({ 'preflight.txt': gateText({ launchctl: text }), 'post.txt': gateText({ launchctl: after }) })), /launchd/)
     const base = '501\t0\tcom.openwalnut.daemon\n-\t0\tcom.apple.mdworker.shared\n-\t0\tcom.apple.example'
@@ -399,6 +421,50 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       expect(lc(base, base.replace('501\t0\tcom.openwalnut.daemon', '777\t0\tcom.openwalnut.daemon')).ok).toBe(false)
       // An error it had before and has again, with a new pid, is the system's own.
       expect(lc(`${base}\n5\t78\tcom.example.agent`, `${base}\n6\t78\tcom.example.agent`).ok).toBe(true)
+    })
+    describe('an application the person opened or quit (launchd application.* GUI labels, run c7a0ba)', () => {
+      // The shape of run c7a0ba's lines, every app name made up (com.example.*).
+      const APPS = [
+        '14348\t0\tapplication.com.example.Snap.1952260104.1952260109',
+        '17862\t0\tapplication.com.example.Launcher.2492289514.2492289568',
+        '2294\t0\tapplication.com.local.walnut-desktop.2512119038.2512119919',
+        '42360\t0\tapplication.com.example.Chat.943781605.943781610',
+        '63115\t0\tapplication.com.example.Music.2484336885.2484339009',
+        '38739\t0\tcom.open-walnut.dev-prod',
+        '6342\t0\tcom.walnut-cloud.queue',
+      ].join('\n')
+      const before = `${base}\n${APPS}`
+      const apps = (t: string, after: string) => judgeMacEvidence(files({ 'preflight.txt': gateText({ launchctl: t }), 'post.txt': gateText({ launchctl: after }) }))
+      const appNote = (c: ReturnType<typeof judgeMacEvidence>) => c.find((x) => x.note && /application\(s\) opened or quit/.test(x.name))
+      it('red: an application that quit (its label gone) or reopened (its pid changed) is a NOTE naming each, not a launchd change', () => {
+        const after = before.replace(/\n42360\t0\tapplication\.com\.example\.Chat[^\n]*/, '').replace('63115\t0\tapplication.com.example.Music', '70001\t0\tapplication.com.example.Music')
+        const c = apps(before, after)
+        expect(get(c, /launchd/).ok).toBe(true)
+        const n = appNote(c)!
+        expect(n).toBeDefined()
+        expect(n.name).toContain('application.com.example.Chat.943781605.943781610 (gone)')
+        expect(n.name).toContain('application.com.example.Music.2484336885.2484339009 (63115 0 -> 70001 0)')
+        // An app the person opened (a new application.* label that is not Walnut's): a NOTE as well (review r1 B1; a dialog is newDialogs' check).
+        const opened = apps(before, `${before}\n71000\t0\tapplication.com.example.NewApp.1.2`)
+        expect(get(opened, /launchd/).ok).toBe(true)
+        expect(appNote(opened)!.name).toContain('application.com.example.NewApp.1.2 (new)')
+        // And one that ended with an error status: the person's app, a NOTE as well.
+        expect(get(apps(before, before.replace('17862\t0\tapplication.com.example.Launcher', '-\t9\tapplication.com.example.Launcher')), /launchd/).ok).toBe(true)
+      })
+      it('red: the Walnut desktop program with another pid (run c7a0ba: 2294 -> 93212) or a new label of it, a new job that is no app, a non-application job gone, and a LaunchAgents change stay a FAIL', () => {
+        const walnut = apps(before, before.replace('2294\t0\tapplication.com.local.walnut-desktop', '93212\t0\tapplication.com.local.walnut-desktop'))
+        expect(get(walnut, /launchd/).ok).toBe(false)
+        expect(get(walnut, /launchd/).detail).toMatch(/failed or a Walnut job: application\.com\.local\.walnut-desktop\.2512119038\.2512119919 \(2294 0 -> 93212 0\)/)
+        expect(get(apps(before, before.replace(/\n2294\t0\tapplication\.com\.local\.walnut-desktop[^\n]*/, '')), /launchd/).ok).toBe(false)
+        // A new label of Walnut's own (its desktop program started again under a new label) and any other new job stay a FAIL.
+        const walnutNew = apps(before, `${before}\n71001\t0\tapplication.com.local.walnut-desktop.1.2`)
+        expect(get(walnutNew, /launchd/).ok).toBe(false)
+        expect(get(walnutNew, /launchd/).detail).toMatch(/new: application\.com\.local\.walnut-desktop\.1\.2/)
+        expect(get(apps(before, `${before}\n-\t0\tcom.example.agent`), /launchd/).ok).toBe(false)
+        expect(get(apps(before, before.replace(/\n6342\t0\tcom\.walnut-cloud\.queue/, '')), /launchd/).ok).toBe(false)
+        const agents = judgeMacEvidence(files({ 'preflight.txt': gateText({ launchctl: before }), 'post.txt': gateText({ launchctl: before.replace('63115\t0\tapplication.com.example.Music', '70001\t0\tapplication.com.example.Music'), launchagents: 'com.example.new.plist' }) }))
+        expect(get(agents, /launchd/).ok).toBe(false)
+      })
     })
     it('red: a job that is gone, and one that is new, are named', () => {
       const gone = lc(`${base}\n87175\t0\tcom.apple.iCloudHelper`, base)

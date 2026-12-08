@@ -308,6 +308,19 @@ describe('sign-in on macOS: the keychain is asked whether an item exists, never 
     noSecretRead(calls)
   })
 
+  it('red: a leader-switch rehearsal\'s B (WALNUT_REHEARSAL_OFFLINE=1; run c7a0ba: its sandbox denied /usr/bin/security) never runs the keychain program: unknown, and the CLI is never asked', async () => {
+    for (const items of [['Claude Code-credentials'], []]) {
+      const { deps, calls } = mac({ items, env: { WALNUT_REHEARSAL_OFFLINE: '1' } })
+      expect((await createClaudeCheck(deps).check(input())).auth).toBe('unknown')
+      expect(calls.filter((c) => /(^|\/)security$/.test(c.file))).toEqual([])
+      expect(ranCli(calls)).toBe(false)
+    }
+    // Any other value is no rehearsal: the keychain is asked, as for every user.
+    const user = mac({ items: ['Claude Code-credentials'], env: { WALNUT_REHEARSAL_OFFLINE: 'true' } })
+    expect(await createClaudeCheck(user.deps).check(input())).toMatchObject({ auth: 'ok' })
+    expect(user.calls.filter((c) => c.file === SECURITY)).toHaveLength(1)
+  })
+
   it('a keychain that hangs or errs reads unknown, and the CLI is never asked', async () => {
     for (const keychain of ['hang', 'error'] as const) {
       const { deps, calls } = mac({ keychain })

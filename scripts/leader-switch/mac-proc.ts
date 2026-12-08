@@ -103,9 +103,25 @@ const realRun: Run = (file, args, o) => {
   }
 }
 
+/** Where the rehearsal's own checks record the pid of each lsof they run (agentEnvFor: `<root>/run/check-pids`; unset: none). */
+export const CHECK_PIDS_ENV = 'WALNUT_REHEARSAL_CHECK_PIDS'
+/**
+ * The file and argv that run `lsof args`: as they are, or, with $WALNUT_REHEARSAL_CHECK_PIDS set (the agent of a Mac rehearsal),
+ * through /bin/sh, which appends its own pid there and execs lsof (the same pid). Under the Mac's sandbox an lsof over other
+ * processes (the production snapshot's cwd and program of each Walnut-shaped process) is denied the metadata of their open files
+ * (Mac run c7a0ba: 83 denials of three lsof runs): sandbox-denials.sh counts those of a listed check pid as the check's own.
+ */
+export function lsofCall(program: string, args: string[], env: NodeJS.ProcessEnv = process.env): { file: string; args: string[] } {
+  const rec = env[CHECK_PIDS_ENV]
+  if (!rec || !rec.startsWith('/')) return { file: program, args }
+  return { file: '/bin/sh', args: ['-c', LSOF_RECORDER, rec, program, ...args] }
+}
+/** lsofCall's /bin/sh script: its own pid and start second appended to the check record, then lsof in its place (review r3 #5). */
+export const LSOF_RECORDER = 'printf \'%s %s\\n\' "$$" "$(date +%s)" >> "$0" 2>/dev/null; exec "$@"'
+
 /** The process list's program: psProgram (the rehearsal root's ps on a Mac, the ps broker's client: WALNUT_PS_PROGRAM; else /bin/ps). */
 export function darwinProvider(run: Run = realRun): ProcProvider {
-  const lsof = (args: string[]) => run(lsofProgram(), args, { maxBuffer: 64 << 20, okCodes: [0, 1] })
+  const lsof = (args: string[]) => { const c = lsofCall(lsofProgram(), args); return run(c.file, c.args, { maxBuffer: 64 << 20, okCodes: [0, 1] }) }
   return {
     name: 'darwin',
     list: () => parsePs(run(psProgram(), ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'uid=', '-o', 'tty=', '-o', 'command='], { maxBuffer: 64 << 20 })),

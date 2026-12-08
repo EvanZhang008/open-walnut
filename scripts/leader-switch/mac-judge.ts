@@ -360,6 +360,13 @@ export interface DeployVerdict { shape: boolean; why: string[] }
 /** Mac snapshots without the session CLIs (Evan's own `claude` runs come and go all day: logged, never a change). */
 export const withoutTurns = (snap: string) => snap.split('\n').filter((l) => l && !/^\d+ \S+ \S+ \S+ turn /.test(l)).join('\n') + '\n'
 export const turnLines = (snap: string) => snap.split('\n').filter((l) => /^\d+ \S+ \S+ \S+ turn /.test(l))
+/**
+ * The pids of one snapshot's Claude Code sessions, which withoutTurns drops: its `turn` lines whose program is Claude Code's own
+ * (under claude/versions/, as it installs itself), for classifyProcs `sessions`. A `turn` is any command with claude or acp in it
+ * (kindOf), a shell of a session or a tool named so too: only the session's own program roots one (review r2). One snapshot's
+ * each: a pid that is a session in a later one may have been another process before (the Mac reuses pids).
+ */
+export const sessionPids = (snap: string): Set<number> => new Set(turnLines(snap).filter((l) => /\/claude\/versions\/[^/ ]+$/.test(l.split(' ')[3] ?? '')).map((l) => Number(l.split(' ')[0])))
 
 /**
  * Whether every change of the production from `before` through `later` is a deploy of its own: (1) a process gone (not a
@@ -408,7 +415,7 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
 }
 
 /** Two Mac snapshots compared the way the production verdict does: without the session CLIs of the person's own work, with the Mac's classes. */
-const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }, production?: ReadonlySet<number>, runTask?: string) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true, ...(logOnly ? { logOnly } : {}), ...(production ? { production } : {}), ...(runTask ? { runTask } : {}) })
+const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }, production?: ReadonlySet<number>, runTask?: string) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true, sessions: sessionPids(before), sessionsAfter: sessionPids(after), ...(logOnly ? { logOnly } : {}), ...(production ? { production } : {}), ...(runTask ? { runTask } : {}) })
 /** The deploy tool's deploy processes (classifyProcs `deploy`) in a Mac snapshot, one line each. */
 export const deployLines = (snap: string): string[] => { const procs = parseSnapshot(snap); const c = classifyProcs(procs, { mac: true }); return procs.filter((p) => c.get(p.pid) === 'deploy').map((p) => `${p.pid} ${p.tick} ${p.cmd}`) }
 

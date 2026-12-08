@@ -23,6 +23,11 @@ const tmp = (n: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(
 const plan = (over: Partial<DialPlan> = {}): DialPlan => ({ run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/s', cd: 'clouddev', control: 24680, range: [30000, 65535], fixed: [30000, 32767], never: [3456, 3457, 3491], ...over })
 
 describe('agentEnvFor: the Mac shape runs ps from its root and the server\'s stall recorder off', () => {
+  it('red: the Mac shape records the pid of each lsof of the rehearsal\'s own checks in the root (Mac run c7a0ba), another machine not', () => {
+    expect(agentEnvFor('/private/tmp/wrb-1', true).WALNUT_REHEARSAL_CHECK_PIDS).toBe('/private/tmp/wrb-1/run/check-pids')
+    expect(agentEnvFor('/tmp/f/b2b-real', false, true).WALNUT_REHEARSAL_CHECK_PIDS).toBe('/tmp/f/b2b-real/run/check-pids')
+    expect(agentEnvFor('/tmp/f/b2b-real', false)).not.toHaveProperty('WALNUT_REHEARSAL_CHECK_PIDS')
+  })
   it('names the root\'s ps and turns the stall recorder off for the Mac and the fake Mac, not for another machine', () => {
     expect(agentEnvFor('/private/tmp/wrb-1', true)).toMatchObject({ WALNUT_PS_PROGRAM: '/private/tmp/wrb-1/psbin/ps', WALNUT_STALL_RECORDER: '0', PATH: '/private/tmp/wrb-1/bin:/usr/bin:/bin' })
     expect(agentEnvFor('/tmp/f/b2b-real', false, true)).toMatchObject({ WALNUT_PS_PROGRAM: '/tmp/f/b2b-real/psbin/ps', WALNUT_STALL_RECORDER: '0' })

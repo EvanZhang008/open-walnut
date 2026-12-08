@@ -106,14 +106,20 @@ F1  only after S1 says go, or its only wait reasons are deploy processes (every 
     read the line again each minute until it is one of the three, then start the freeze again (start overwrites it: 45 minutes from
     then). Wait 30 minutes at most: when the line is still none of the three by then, run F2, do not run this time, and report to
     the lead (a new time is made with Evan).
-    Then, with the freeze live and the runner's line one of the three, read S1 again (always: a deploy under way at the first S1 is a wait there,
+    No line ("runner.log missing", or nothing printed: the file is empty): stop, run F2, report to the lead.
+    Save the answer as ${i.evidence}/freeze-start.txt
+S1r with the freeze live and the runner's line one of the three, at least a minute after S0 ended (the two clocks), and right before R (nothing else in between: Walnut.app
+    restarted between S1r and R in run c7a0ba, and the run ended at its first check; R refuses a gate read before S0's end, or less than a minute after it): read S1 again (always: a deploy under way at the first S1 is a wait there,
     and production's "before" may have changed since): run the gate again and save it over ${i.evidence}/preflight.txt (the "before" the run is
     judged against). Go on only if it says go. A deploy process that only waits in the queue under this run's freeze (the gate's runner
     line is one of the two freeze lines above) is a note there, not a wait. A wait (a deploy of the Mac's production under way, a busy machine) is the same wait: keep the
     freeze, read S1 again each minute, and the same 30 minutes from the first F1 start apply (not 30 more); when it is still not go by then,
     or says refuse, run F2, do not run this time, and report to the lead.
-    No line ("runner.log missing", or nothing printed: the file is empty): stop, run F2, report to the lead.
-    Save the answer as ${i.evidence}/freeze-start.txt
+R   the driver (clouddev, background, 2 hours; it listens on ${agentSocket(p)} and waits for the dial) is started right after S1r says go, BEFORE S2,
+    and S2 waits for its line "DIAL  dial: listening on ${agentSocket(p)}, waiting for the agent" (R refuses at once without S0's PASS
+    for this exact command, with a gate (preflight.txt) read before S0 ended or more than 3 minutes before it starts, or with a work dir too deep for a socket; then nothing is done on
+    the Mac and the lead is told):
+    ${driverCommand(i)}
 S2  make the root (inline; run/started is the start second the cleanup compares process starts with):
     umask 077 && [ ! -e ${R} ] && mkdir -p ${R}/run ${R}/code ${R}/bin ${R}/tmp ${R}/tls ${R}/machine ${R}/decoy ${R}/stage && perl -e 'print time' > ${R}/run/started && echo ${i.run} > ${R}/run/id && : > ${R}/run/pids.jsonl && touch /private/tmp/wrb-${i.run}.since
 S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${R}/run:
@@ -135,11 +141,6 @@ S6  background job: /usr/bin/caffeinate -i -t 3000
 S7  the agent, background job, wait_for output "agent: dialed", cwd ${R}/code. Its stdout and stderr are a file of the root and its stdin
     /dev/null (the sandbox denies this job's own log); the job shows the file with tail and ends with the agent's exit code:
     : > ${R}/run/agent.out ; /usr/bin/sandbox-exec -f ${R}/run/rehearsal.sb /usr/bin/env -i ${env} ${R}/bin/bun scripts/leader-switch/machine-agent.ts --dial 127.0.0.1:${p.control} --token-file ${R}/run/token </dev/null >${R}/run/agent.out 2>&1 & a=$! ; /usr/bin/tail -n +1 -f ${R}/run/agent.out & t=$! ; wait $a ; rc=$? ; sleep 1 ; kill $t ; exit $rc
-
-R   the driver (clouddev, background, 2 hours; it listens on ${agentSocket(p)} and waits for the dial) is started BEFORE S2,
-    and S2 waits for its line "DIAL  dial: listening on ${agentSocket(p)}, waiting for the agent" (R refuses at once without S0's PASS
-    for this exact command, or with a work dir too deep for a socket; then nothing is done on the Mac and the lead is told):
-    ${driverCommand(i)}
 
 C0  first, while the root is still there (also after a VOID or an ABORT): the run's pids, for C2's sandbox count (inline, short):
     sh <scripts/leader-switch/real/mac/run-pids.sh text> ${R} /private/tmp/wrb-${i.run}.since.pids --spare=<pid of the ssh master job> ; save the output as ${i.evidence}/run-pids.txt

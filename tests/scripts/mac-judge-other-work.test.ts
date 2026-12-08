@@ -41,6 +41,8 @@ const SESSION_CLI = [
   row(503, 501, 'Mon Dec  7 19:46:29 2026', 'tee /tmp/sam-job/w.txt'),
 ]
 const LISTEN = 'p110\nn*:3456\np101\nn127.0.0.1:50123'
+/** The gate's lsof paths of a Claude Code session (its program under claude/versions/, as Claude Code installs itself). */
+const claudeAt = (pid: number) => `p${pid}\nfcwd\nn${H}/work\nftxt\nn${H}/.local/share/claude/versions/9.9.9\n`
 const TZ_LA = '-0800\n/var/db/timezone/zoneinfo/America/Los_Angeles'
 const cleanup = 'TERM pid 700 started 1 cwd /private/tmp/wrb-x exe /private/tmp/wrb-x/bin/bun cmd bun\ncleanup: no process of the rehearsal left\ncleanup: /private/tmp/wrb-x removed\n[exit 0]\nroot_gone\n'
 const DENIALS = 'run denials: 0\nrun processes: 2\nrun processes recorded: 2\nrun processes by cwd: 0\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n'
@@ -66,23 +68,75 @@ describe('the production verdict judges the production server and its daemons, n
     ]))
     expect(n.filesFile).toBe('other-work-processes.txt')
   })
-  it('red: only a recognised kind is other work: an unrecognised Walnut-shaped process outside the production (ppid 1) that came is still a production change, with no generic name', () => {
+  it('red: only a recognised kind is other work: an unrecognised Walnut-shaped process outside the production (ppid 1) that came is still a production change (review r1 B8: only what is proved is let through); a production-shaped one too', () => {
     const sync = row(760, 1, 'Mon Dec  7 19:50:00 2026', `${H}/bin/walnut-sync --watch`)
     const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, sync], { tz: TZ_LA }))
     expect(prodCheck(c).ok).toBe(false)
     expect(prodCheck(c).detail).toContain('came: pid 760 ')
     expect(otherNote(c)).toBeUndefined()
+    for (const cmd of ['/private/var/folders/xx/T/stage-2/dist-bin/walnut-darwin-arm64 --port 4000', `${H}/.local/share/open-walnut/daemon/versions/bbb222/daemon --service`, `${H}/.local/state/open-walnut/net/bin/walnut-net-0.4.0 run`]) {
+      const x = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(761, 1, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))
+      expect(prodCheck(x).ok, cmd).toBe(false)
+      expect(prodCheck(x).detail).toContain('came: pid 761 ')
+    }
   })
-  it('red: a host_exec job of this run\'s own task folder (the id, or the id and a worktree suffix) is no other work, and with no task given no host_exec job is', () => {
+  it('red: below the person\'s own Claude session (run c7a0ba: Claude Code\'s own ugrep, whose arguments named open-walnut) is other work, named by the session above it', () => {
+    const sess = row(770, 1, 'Mon Dec  7 17:00:00 2026', 'claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000000770')
+    const tool = row(771, 770, 'Mon Dec  7 19:50:00 2026', `${H}/bin/walnut-sync --once`)
+    const c = judge(gate([...PROD, sess], { tz: TZ_LA, paths: claudeAt(770) }), gate([...PROD, sess, tool], { tz: TZ_LA, paths: claudeAt(770) }))
+    expect(prodCheck(c).ok).toBe(true)
+    expect(otherNote(c)!.files).toEqual([expect.stringMatching(/^came: pid 771 .*: below the person's own Claude session \(pid 770\)/)])
+  })
+  it('a process of the production\'s own shape (a server, a daemon, walnut-net) that came below the person\'s own Claude session is a production change, never other work (review r2)', () => {
+    const sess = row(775, 1, 'Mon Dec  7 17:00:00 2026', 'claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000000775')
+    const shell = row(776, 775, 'Mon Dec  7 19:49:00 2026', `/bin/zsh -c source ${H}/.claude/shell-snapshots/snapshot-zsh-776.sh`)
+    for (const cmd of ['/private/var/folders/xx/T/stage-2/dist-bin/walnut-darwin-arm64 web --port 4000', `${H}/.local/share/open-walnut/daemon/versions/bbb222/daemon --service`, `${H}/.local/state/open-walnut/net/bin/walnut-net-0.4.0 run`, '/Applications/Walnut.app/Contents/MacOS/Walnut']) {
+      for (const ppid of [775, 776]) {
+        const c = judge(gate([...PROD, sess, shell], { tz: TZ_LA, paths: claudeAt(775) }), gate([...PROD, sess, shell, row(777, ppid, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA, paths: claudeAt(775) }))
+        expect(prodCheck(c).ok, `${cmd} below ${ppid}`).toBe(false)
+        expect(prodCheck(c).detail).toContain('came: pid 777 ')
+        expect(otherNote(c)?.files ?? []).not.toContainEqual(expect.stringMatching(/pid 777 /))
+      }
+    }
+  })
+  it('red: only Claude Code\'s own program (under claude/versions/) is a session: a process below a shell of one, a tool with claude or acp in its words, or a claude whose program was not read, is a production change (review r2)', () => {
+    const tool = (pid: number, ppid: number) => row(pid, ppid, 'Mon Dec  7 19:50:00 2026', `${H}/bin/walnut-sync --once`)
+    for (const [cmd, paths] of [
+      [`/opt/homebrew/bin/python3 ${H}/bin/claude-usage.py --watch`, ''],
+      [`/usr/local/bin/node ${H}/tools/acp-bridge.js`, ''],
+      ['claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000000780', ''],
+      ['claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000000780', `p780\nfcwd\nn${H}\nftxt\nn${H}/bin/claude\n`],
+    ] as const) {
+      const sess = row(780, 1, 'Mon Dec  7 17:00:00 2026', cmd)
+      const c = judge(gate([...PROD, sess], { tz: TZ_LA, paths }), gate([...PROD, sess, tool(781, 780)], { tz: TZ_LA, paths }))
+      expect(prodCheck(c).ok, cmd + paths).toBe(false)
+      expect(prodCheck(c).detail, cmd).toContain('came: pid 781 ')
+    }
+  })
+  it('red: the sessions are each snapshot\'s own: a process that went while its parent was no session (a plain shell, not listed) is a production change, though the pid is a session later (review r2: a pid the Mac reused)', () => {
+    const shell = row(789, 1, 'Mon Dec  7 17:00:00 2026', '/bin/zsh -l')
+    const tool = row(790, 789, 'Mon Dec  7 18:00:00 2026', `${H}/bin/walnut-sync --watch`)
+    const sess = row(789, 1, 'Mon Dec  7 19:55:00 2026', 'claude -p --output-format stream-json --resume 00000000-0000-4000-8000-000000000789')
+    const c = judge(gate([...PROD, shell, tool], { tz: TZ_LA }), gate([...PROD, sess], { tz: TZ_LA, paths: claudeAt(789) }))
+    expect(prodCheck(c).ok).toBe(false)
+    expect(prodCheck(c).detail).toContain('went: pid 790 ')
+    expect(otherNote(c)).toBeUndefined()
+  })
+  it('red: a host_exec job of this run\'s own task folder (the id, or the id and a worktree suffix) is logged and named as the run\'s own (run c7a0ba: its S2 to S7 jobs); with no task given it is no kind, a change (review r3 #9)', () => {
     const own = (pid: number, folder: string) => row(pid, 1, 'Mon Dec  7 19:05:59 2026', `/bin/bash ${H}/.local/state/open-walnut/tasks/${folder}/host-exec/hx-9.sh`)
     for (const folder of [RUN_TASK, `${RUN_TASK}-psb`]) {
       const c = judge(gate([...PROD, own(420, folder)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))
-      expect(prodCheck(c).ok, folder).toBe(false)
+      expect(prodCheck(c).ok, folder).toBe(true)
+      expect(otherNote(c)!.files, folder).toEqual([expect.stringMatching(/^went: pid 420 .*: this run's own host_exec job \(task feedfeed\)/)])
     }
-    const other = judge(gate([...PROD, own(421, TASK)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }), {}, null)
-    expect(prodCheck(other).ok).toBe(false)
-    // The same job with the run's task known is another task's: other work.
-    expect(prodCheck(judge(gate([...PROD, own(421, TASK)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }))).ok).toBe(true)
+    // With no task given, a task folder's job is no kind at all (review r3 #9: it could be the run's own, or anything under a task
+    // folder): a production change, as an unknown Walnut-shaped process is.
+    const noTask = judge(gate([...PROD, own(421, TASK)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA }), {}, null)
+    expect(prodCheck(noTask).ok).toBe(false)
+    expect(prodCheck(noTask).detail).toContain('went: pid 421 ')
+    expect(otherNote(noTask)).toBeUndefined()
+    // The same job with the run's task known is another task's.
+    expect(otherNote(judge(gate([...PROD, own(421, TASK)], { tz: TZ_LA }), gate(PROD, { tz: TZ_LA })))!.files).toEqual([expect.stringMatching(/: another task's host_exec job \(task 0a1b2c3d\)/)])
   })
   it('a process below a recognised kind of other work (a child of another task\'s job) is other work too, named by the kind above it', () => {
     const child = row(430, 402, 'Mon Dec  7 19:06:10 2026', '/bin/sh -c walnut-fleet-step 3')
@@ -90,18 +144,60 @@ describe('the production verdict judges the production server and its daemons, n
     expect(prodCheck(c).ok).toBe(true)
     expect(otherNote(c)!.files).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^went: pid 430 .*: below another task's host_exec job \\(task ${TASK.slice(0, 8)}\\) \\(pid 402\\)`))]))
   })
-  it('never loosens the production: the server holding 3456 gone, one of its own children gone, or its daemon gone is still a FAIL', () => {
+  it('never loosens the production: the server holding 3456 gone, a process of its start chain gone, or its daemon gone is still a FAIL', () => {
     const without = (pid: number) => PROD.filter((l) => !l.startsWith(String(pid).padStart(6)))
-    for (const pid of [110, 111, 112, 101, 105, 100]) {
+    for (const pid of [110, 105, 100, 101]) {
       const c = judge(gate([...PROD, ...OTHER], { tz: TZ_LA }), gate([...without(pid), ...OTHER], { tz: TZ_LA }))
       expect(prodCheck(c).ok, `pid ${pid}`).toBe(false)
       expect(prodCheck(c).detail).toContain(`went: pid ${pid} `)
     }
+    // The server holding 3456 with another pid (a restart): the old one went, a FAIL.
+    const moved = PROD.map((l) => l.replace(/^ {3}110 {3}105 Thu Dec {2}3 08:01:00/, '   130   105 Mon Dec  7 19:50:00')).map((l) => l.replace(/^( {3}11[12]) {3}110 /, '$1   130 '))
+    const r = judge(gate([...PROD], { tz: TZ_LA }), gate(moved, { tz: TZ_LA, listeners: 'p130\nn*:3456\np101\nn127.0.0.1:50123' }))
+    expect(prodCheck(r).ok).toBe(false)
+    expect(prodCheck(r).detail).toContain('went: pid 110 ')
   })
-  it('a new process under the production server (its own child) is a production change, whatever its name', () => {
-    const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(120, 110, 'Mon Dec  7 19:50:00 2026', `/bin/bash ${H}/.local/share/walnut-clouddev/walnut-cloud trunk-follow`)], { tz: TZ_LA }))
-    expect(prodCheck(c).ok).toBe(false)
+  it('red: the production server\'s short-lived children coming and going (run c7a0ba: its forwards, session hooks, gh, mcp children, host_exec jobs) are logged only, each named in a NOTE by the holder above it', () => {
+    const kids = [
+      row(120, 110, 'Mon Dec  7 19:50:00 2026', `/bin/bash ${H}/.local/state/open-walnut/tasks/${RUN_TASK}/host-exec/hx-3.sh`),
+      row(121, 110, 'Mon Dec  7 19:50:00 2026', 'ssh -F /dev/null -S /private/var/folders/xx/T/walnut-ssh-devbox -N -L 127.0.0.1:40001:127.0.0.1:40001 devbox.example.test'),
+      row(122, 110, 'Mon Dec  7 19:50:00 2026', `/bin/sh -c . '${H}/.open-walnut/tmp/streams/argv/hooks/0001.sh'`),
+      row(123, 110, 'Mon Dec  7 19:50:00 2026', '/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64 /var/folders/xx/T/stage-1/runtime/0.0.1/dist/lib/hybrid-search/embed-worker.js'),
+    ]
+    const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, ...kids], { tz: TZ_LA }))
+    expect(prodCheck(c).ok).toBe(true)
     expect(otherNote(c)).toBeUndefined()
+    const n = c.find((x) => x.note && /child process\(es\) of the production server came or went/.test(x.name))!
+    expect(n.filesFile).toBe('production-children.txt')
+    expect(n.files).toEqual(expect.arrayContaining([expect.stringMatching(/^came: pid 120 .*: a child of the production server \(pid 110\): this run's own host_exec job \(task feedfeed\)/), ...[121, 122, 123].map((pid) => expect.stringMatching(new RegExp(`^came: pid ${pid} .*: a child of the production server \\(pid 110\\)`)))]))
+  })
+  it('red: the production\'s resident components below the server (walnut-net of any version, walnut-activity, a second server, a --session-host, the plugin-job runner) changing are a FAIL (review r1 A2); an unknown program below it is its child, logged only (review r3 #1)', () => {
+    const without = (pid: number) => PROD.filter((l) => !l.startsWith(String(pid).padStart(6)))
+    for (const pid of [111, 112]) {
+      const c = judge(gate([...PROD], { tz: TZ_LA }), gate(without(pid), { tz: TZ_LA }))
+      expect(prodCheck(c).ok, `pid ${pid}`).toBe(false)
+      expect(prodCheck(c).detail).toContain(`went: pid ${pid} `)
+    }
+    for (const cmd of ['/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64 web --port 4000', '/Applications/Walnut.app/Contents/MacOS/Walnut --session-host -- /var/folders/xx/x', '/tmp/open-walnut/bin/walnut-core walnut plugin-job /x/bundles/1']) {
+      const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(130, 110, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))
+      expect(prodCheck(c).ok, cmd).toBe(false)
+      expect(prodCheck(c).detail).toContain('came: pid 130 ')
+    }
+    const unknown = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(130, 110, 'Mon Dec  7 19:50:00 2026', `${H}/bin/walnut-sync --watch`)], { tz: TZ_LA }))
+    expect(prodCheck(unknown).ok).toBe(true)
+    expect(unknown.find((x) => x.note && /child process\(es\) of the production server came or went/.test(x.name))!.files).toEqual([expect.stringMatching(/^came: pid 130 .*: a child of the production server \(pid 110\)/)])
+  })
+  it('red: a second server whose other arguments name a runtime folder or the word mcp is no server helper: only argv[1] under runtime/<v>/dist/ (the embed worker), or the binary\'s own `mcp` (review r2)', () => {
+    const BIN = '/private/var/folders/xx/T/stage-1/dist-bin/walnut-darwin-arm64'
+    for (const cmd of [`${BIN} web --port 4000 --log ${H}/.open-walnut/runtime/0.0.1/dist/x.log`, `${BIN} web --port 4001 --profile mcp`, `${BIN} /var/folders/xx/T/stage-1/runtime/0.0.1/lib/x.js`, `${BIN} /$bunfs/root/walnut web mcp`]) {
+      const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(131, 110, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))
+      expect(prodCheck(c).ok, cmd).toBe(false)
+      expect(prodCheck(c).detail).toContain('came: pid 131 ')
+    }
+    for (const cmd of [`${BIN} /var/folders/xx/T/stage-1/runtime/0.0.1/dist/lib/hybrid-search/embed-worker.js`, `${BIN} /$bunfs/root/walnut mcp`, `${BIN} mcp`]) {
+      const c = judge(gate([...PROD], { tz: TZ_LA }), gate([...PROD, row(132, 110, 'Mon Dec  7 19:50:00 2026', cmd)], { tz: TZ_LA }))
+      expect(prodCheck(c).ok, cmd).toBe(true)
+    }
   })
   it('with no process holding a production port in either gate (the production is not known), nothing is taken as other work', () => {
     const c = judge(gate([...PROD, ...OTHER], { tz: TZ_LA, listeners: 'p101\nn127.0.0.1:50123' }), gate(PROD, { tz: TZ_LA, listeners: 'p101\nn127.0.0.1:50123' }))

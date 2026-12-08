@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, type ChildProcess } from 'node:child_process'
-import { darwinProvider, isUnder, linuxProvider, listenersUnderRoot, lsofProgram, parseLsofListen, parseLsofPaths, parsePs, runCandidates, startKeyOf, underRoot, type ProcProvider } from '../../scripts/leader-switch/mac-proc.js'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { darwinProvider, isUnder, linuxProvider, listenersUnderRoot, LSOF_RECORDER, lsofCall, lsofProgram, parseLsofListen, parseLsofPaths, parsePs, runCandidates, startKeyOf, underRoot, type ProcProvider } from '../../scripts/leader-switch/mac-proc.js'
 import { PS_PROD } from '../helpers/mac-fixtures.js'
 
 const kids: ChildProcess[] = []
@@ -60,6 +60,31 @@ describe('lsof -F parsers', () => {
     process.env.WALNUT_PS_PROGRAM = '/private/tmp/wrb-ab12cd/bin/ps'
     try { darwinProvider((file) => { calls.push(file); return '' }).list() } finally { if (was === undefined) delete process.env.WALNUT_PS_PROGRAM; else process.env.WALNUT_PS_PROGRAM = was }
     expect(calls).toEqual(['/private/tmp/wrb-ab12cd/bin/ps'])
+  })
+  it('red: with WALNUT_REHEARSAL_CHECK_PIDS (the Mac shape\'s agent), each lsof runs through /bin/sh, which records its own pid there and execs lsof as that pid (Mac run c7a0ba)', () => {
+    expect(lsofCall('/usr/sbin/lsof', ['-a', '-p', '7'], {})).toEqual({ file: '/usr/sbin/lsof', args: ['-a', '-p', '7'] })
+    expect(lsofCall('/usr/sbin/lsof', ['-a'], { WALNUT_REHEARSAL_CHECK_PIDS: 'relative' })).toEqual({ file: '/usr/sbin/lsof', args: ['-a'] })
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lsofcall-'))
+    dirs.push(d)
+    const rec = path.join(d, 'check-pids')
+    // A stand-in lsof that prints its own pid and its arguments.
+    const fake = path.join(d, 'lsof')
+    fs.writeFileSync(fake, '#!/bin/sh\necho "$$ $*"\n', { mode: 0o755 })
+    const c = lsofCall(fake, ['-a', '-p', '7,9', '-d', 'cwd,txt', '-Fpfn'], { WALNUT_REHEARSAL_CHECK_PIDS: rec })
+    expect(c.file).toBe('/bin/sh')
+    const out = spawnSync(c.file, c.args, { encoding: 'utf8' }).stdout.trim()
+    const [pid, ...args] = out.split(' ')
+    expect(args.join(' ')).toBe('-a -p 7,9 -d cwd,txt -Fpfn')
+    // Its pid and its start second (review r3 #5: sandbox-denials.sh counts a denial of that pid only from then on).
+    const [rpid, at] = fs.readFileSync(rec, 'utf8').trim().split(' ')
+    expect(rpid).toBe(pid)
+    expect(Math.abs(Number(at) - Date.now() / 1000)).toBeLessThan(3600)
+    // The darwin provider runs its lsof that way.
+    const was = process.env.WALNUT_REHEARSAL_CHECK_PIDS
+    process.env.WALNUT_REHEARSAL_CHECK_PIDS = rec
+    const calls: string[] = []
+    try { darwinProvider((file, a) => { calls.push(`${file} ${a.slice(0, 3).join(' ')}`); return '' }).paths([7]) } finally { if (was === undefined) delete process.env.WALNUT_REHEARSAL_CHECK_PIDS; else process.env.WALNUT_REHEARSAL_CHECK_PIDS = was }
+    expect(calls).toEqual([`/bin/sh -c ${LSOF_RECORDER} ${rec}`])
   })
   it('asks lsof about the given pids only, and about none when the list is empty', () => {
     const calls: string[] = []

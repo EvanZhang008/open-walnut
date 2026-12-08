@@ -100,7 +100,7 @@ describe('the sheet', () => {
     expect(sheet).toMatch(/"the freeze ended: \.\.\." \(an earlier freeze's end/)
     // S1 is read again after the freeze whatever the runner's line was (a short deploy seen at the first S1 may be over), and must say go;
     // a wait there follows the same 30 minutes as the runner's line, then F2 and no run.
-    expect(sheet).toMatch(/with the freeze live and the runner's line one of the three, read S1 again \(always:/)
+    expect(sheet).toMatch(/\nS1r with the freeze live and the runner's line one of the three, [\s\S]*?: read S1 again \(always:/)
     expect(sheet).toMatch(/save it over \S+\/preflight\.txt/)
     expect(sheet).toMatch(/Go on only if it says go\. A deploy process that only waits in the queue under this run's freeze \(the gate's runner\s+line is one of the two freeze lines above\) is a note there, not a wait\. A wait \(a deploy of the Mac's production under way, a busy machine\) is the same wait/)
     // The first S1 (no freeze yet) waits on every queued deploy; it may go to F1 when those are its only waits, never on any other wait.
@@ -148,7 +148,20 @@ describe('the sheet', () => {
     expect(sheet).toContain('/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1/s0.json')
     expect(sheet.indexOf('\nS0 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
     expect(sheet.indexOf('\nS0 ')).toBeLessThan(sheet.indexOf('\nF1 '))
-    expect(sheet).toMatch(/started BEFORE S2,\s+and S2 waits for its line "DIAL  dial: listening on \/home\/u\/.local\/state\/open-walnut\/tasks\/t\/s\/ag-ab12cd\.sock, waiting for the agent"/)
+    expect(sheet).toMatch(/started right after S1r says go, BEFORE S2,\s+and S2 waits for its line "DIAL  dial: listening on \/home\/u\/.local\/state\/open-walnut\/tasks\/t\/s\/ag-ab12cd\.sock, waiting for the agent"/)
+  })
+  it('red: S1r is its own step after S0 and F1, and R comes right after it, before S2 (Mac run c7a0ba: S1r was read before S0 ended and Walnut.app restarted before R)', () => {
+    const at = (step: string) => sheet.indexOf(`\n${step} `)
+    for (const step of ['S1', 'S0', 'F1', 'S1r', 'R', 'S2']) expect(at(step), step).toBeGreaterThan(0)
+    expect(at('S0')).toBeLessThan(at('F1'))
+    expect(at('F1')).toBeLessThan(at('S1r'))
+    expect(at('S1r')).toBeLessThan(at('R'))
+    expect(at('R')).toBeLessThan(at('S2'))
+    expect(sheet).toMatch(/\nS1r with the freeze live and the runner's line one of the three, at least a minute after S0 ended \(the two clocks\), and right before R \(nothing else in between/)
+    expect(sheet).toMatch(/R refuses a gate read before S0's end, or less than a minute after it\)/)
+    expect(sheet).toMatch(/with a gate \(preflight\.txt\) read before S0 ended/)
+    // F1 still says what to do with no runner line, before its own answer is saved.
+    expect(sheet.slice(at('F1'), at('S1r'))).toMatch(/No line \("runner\.log missing"[\s\S]*Save the answer as \S+\/freeze-start\.txt$/)
   })
   it('red: the quiet window\'s commands print their operator-step line by the Mac\'s clock, saved as operator-steps.txt; F1 and F2 print none (nothing reads a freeze line)', () => {
     expect(sheet).not.toContain('operator-step freeze')
