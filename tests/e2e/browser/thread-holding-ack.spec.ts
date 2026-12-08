@@ -647,7 +647,7 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
 
   // c. From the frame before his press to the end of the stay: the card's height and the next row's top, every frame.
   await page.evaluate((id) => {
-    const w = window as unknown as { __p3: { on: boolean; frames: number; dh: number; dt: number; h0: number; t0: number } }
+    const w = window as unknown as { __p3: { on: boolean; frames: number; dh: number; shift: number; h0: number; t0: number } }
     const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy]), [data-testid="org-rail"] [data-testid="org-thread-group-head"]'))
     const measure = () => {
       const all = rows()
@@ -657,11 +657,11 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
       return c && n ? { h: c.getBoundingClientRect().height, t: n.getBoundingClientRect().top } : null
     }
     const first = measure()!
-    w.__p3 = { on: true, frames: 0, dh: 0, dt: 0, h0: first.h, t0: first.t }
+    w.__p3 = { on: true, frames: 0, dh: 0, shift: 0, h0: first.h, t0: first.t }
     const tick = () => {
       if (!w.__p3.on) return
       const m = measure()
-      if (m) { w.__p3.dh = Math.max(w.__p3.dh, Math.abs(m.h - w.__p3.h0)); w.__p3.dt = Math.max(w.__p3.dt, Math.abs(m.t - w.__p3.t0)) } else w.__p3.dh = Infinity
+      if (m) { w.__p3.dh = Math.max(w.__p3.dh, Math.abs(m.h - w.__p3.h0)); w.__p3.shift = Math.max(w.__p3.shift, Math.abs(m.t - w.__p3.t0)) } else w.__p3.dh = Infinity
       w.__p3.frames++
       requestAnimationFrame(tick)
     }
@@ -677,10 +677,10 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
   await page.waitForTimeout(2_500)
   await expect(boxOf(card, M.y1), 'the read box stays behind Earlier through the stay').toHaveCount(0)
   await still(card, 'pair-greyed-1440-light')
-  const got = await page.evaluate(() => { const w = window as unknown as { __p3: { on: boolean; frames: number; dh: number; dt: number } }; w.__p3.on = false; return w.__p3 })
+  const got = await page.evaluate(() => { const w = window as unknown as { __p3: { on: boolean; frames: number; dh: number; shift: number } }; w.__p3.on = false; return w.__p3 })
   expect(got.frames).toBeGreaterThan(30)
   expect(got.dh, 'the card kept its height in every frame').toBeLessThanOrEqual(1)
-  expect(got.dt, 'the next row kept its place in every frame').toBeLessThanOrEqual(1)
+  expect(got.shift, 'the next row kept its place in every frame').toBeLessThanOrEqual(1)
   // The stay ends: drawn again where it now is, nothing unread on it, the read box is open again.
   await endStay(page)
   await expect(cardIn(groupIn(rail, 'read'), T.pair)).toHaveCount(0, { timeout: 15_000 })
@@ -688,6 +688,6 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
   const after = await whole(cardIn(rail, T.pair))
   await expect(boxOf(after, M.y1)).toHaveCount(1)
   await still(after, 'pair-after-stay-1440-light')
-  console.log(`P3c frames=${got.frames} dh=${got.dh} dt=${got.dt}`)
+  console.log(`P3c frames=${got.frames} dh=${got.dh} shift=${got.shift}`)
   await page.close()
 })
