@@ -6,6 +6,55 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.46] - 2026-12-08
+
+### Added
+
+- A turn-end handler's bus row names which of its steps grew
+- A Threads list that never jumps, behind threads_feed_stable
+- A Threads list keeps still and a new card lands last in its group
+- Each box of a thread card has its own Follow up field (threads_box_input)
+- Each box of a thread card has its own Follow up field
+- An acknowledged box stays greyed in its card until the list's timer runs out
+- An acknowledged box stays greyed in its card until the list's timer runs out
+
+### Fixed
+
+- A call that needs the leader waits out a restart whose notice never arrived
+- A run's jobs list GitHub cannot build 30 a page is read again smaller, so one big CI run no longer fails the nightly pick
+- The toolbar keys are keys of the button family
+- A word that says what happened after 'is' or 'was' is no password
+- A one-shot call the safeguards refuse is asked again on the next model family
+- Hands-free waits for a turn's rows before it takes the turn as one with nothing to read
+- A new UI test starts without the preference marks an earlier test left
+- A waiting message whose row span had passed at the last read back pulls no deep read
+- Words from a card's last unread box grey that box, never the whole card
+- An icon is drawn, never a typed colour emoji
+- A Follow up from a card's last unread box greys that box, never the whole card
+- A switch stop's step after the final batch is budgeted against the widened bail
+- Box follow-up passes the send guards: no default closure before the send, the key room's own word, the id guard reads a box ref after the id
+- Commits, task ids and UUIDs in a line naming a credential are no values
+- What a read of a lead's chat could reach outlives a restart
+- His reading of a summary is timed on the same words as the server's
+- Near values reach search cuts, mask in one linear pass, and read colons, quotes and Chinese names
+- A value a few words from its name is masked; possessives, ids and numbered nouns stay
+- The clients time his reading of a summary on the same words as the server
+- Auto-title funnel, quick-add fallbacks and pin tooltips drop credentials; program codes and years stay
+- Codes and passwords out of session titles, title prompts, digests, offline search snippets and web previews
+- After a restart, a person line still moves the foreground call it waits behind
+- Letters-only runs are no credential, replacements by function, linear growth test
+- Linear credential rule, written titles keep their words, weak named passwords masked
+- Keep codes and passwords out of every title and preview derived from a message
+- A turn end reads a lead's chat back only as far as a waiting message's answer can be
+- An ask its task's thread answered is owed to no one, so a lead's note stops listing it
+- Plugin Apps page sets the device cookie before it loads, never on Walnut Connect
+- A retry pass asks the Mac for a missing transcript less often the longer it has asked
+- A question handed to a task reads as answered once the server marks its hold replaced
+- A question handed to a task is answered by the result of its request
+- The compact card above a chat always shows its newest answer
+- A card that owes him an answer reads his questions by their own times, and his Acknowledge keeps it
+- An ask whose answer is lost on the way is asked once
+
 ## [0.6.45] - 2026-12-08
 
 ### Added
