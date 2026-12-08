@@ -111,6 +111,17 @@ describe('cleanupRoot', () => {
     expect(fs.existsSync(`${root}-decoy-w`)).toBe(false)
     expect(r.lines.at(-1)).toBe(`cleanup: ${root}-decoy-w removed (the self test's write decoy)`)
   })
+  it('red: a preference decoy whose clear throws keeps every line of the cleanup, says so, and exits non-zero', async () => {
+    const root = makeRoot()
+    const r = await cleanupRoot(root, { ...quick, prefDecoy: { refused: () => null, exists: () => true, clear: async () => { throw new Error('CFPreferences: no such symbol') } } })
+    expect(r.lines).toContain('cleanup: no process of the rehearsal left')
+    expect(r.lines).toContain(`cleanup: ${root} removed`)
+    expect(r.lines.at(-1)).toBe(`cleanup: preference decoy not cleared: CFPreferences: no such symbol`)
+    expect(r.code).toBe(4)
+    const ok = await cleanupRoot(makeRoot(), { ...quick, prefDecoy: { refused: () => null, exists: () => true, clear: async () => ({ synced: true }) } })
+    expect(ok.code).toBe(0)
+    expect(ok.lines.at(-1)).toMatch(/^cleanup: the preference decoy .*-decoy-p cleared \(the self test's\)$/)
+  })
   it('keeps the root with --keep-root', async () => {
     const root = makeRoot()
     const r = await cleanupRoot(root, { ...quick, keepRoot: true })

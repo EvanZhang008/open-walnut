@@ -27,7 +27,11 @@ export interface CleanupOptions {
   uid?: number
   /** Pids never signalled (the operator's own shell and the ssh master it keeps for the last step). */
   spare?: number[]
+  /** Tests: S5's preference decoy (default: pref-probe.ts, a Mac's only). */
+  prefDecoy?: { refused: (domain: string) => string | null; exists: (domain: string) => boolean; clear: (domain: string) => Promise<unknown> }
 }
+
+const PREF_DECOY = { refused: (d: string) => prefProbeRefusal(['clear', d]), exists: (d: string) => fs.existsSync(prefDecoyPlist(d)), clear: clearPrefDecoy }
 
 export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Promise<{ lines: string[]; code: number }> {
   const lines: string[] = []
@@ -125,7 +129,12 @@ export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Prom
   if (fs.existsSync(dw)) { fs.rmSync(dw, { recursive: true, force: true }); say(`cleanup: ${dw} removed (the self test's write decoy)`) }
   // S5's preference decoy (prepare.sh clears it; left only when prepare stopped in between): a Mac's, of a run root's name only.
   const dp = `${path.basename(root)}-decoy-p`
-  if (prefProbeRefusal(['clear', dp]) === null && fs.existsSync(prefDecoyPlist(dp))) { await clearPrefDecoy(dp); say(`cleanup: the preference decoy ${dp} cleared (the self test's)`) }
+  // A clear that throws (CoreFoundation's call) is said and fails the cleanup: every line above is kept.
+  const pd = o.prefDecoy ?? PREF_DECOY
+  if (pd.refused(dp) === null && pd.exists(dp)) {
+    try { await pd.clear(dp) } catch (err) { say(`cleanup: preference decoy not cleared: ${err instanceof Error ? err.message : String(err)}`); return { lines, code: 4 } }
+    say(`cleanup: the preference decoy ${dp} cleared (the self test's)`)
+  }
   return { lines, code: 0 }
 }
 

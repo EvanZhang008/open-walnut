@@ -138,7 +138,8 @@ describe('the Mac\'s S5 tries the preference rule on a decoy domain, and a refus
     const fs = await import('node:fs')
     const path = await import('node:path')
     const c = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac/cleanup.ts'), 'utf8')
-    expect(c).toMatch(/if \(prefProbeRefusal\(\['clear', dp\]\) === null && fs\.existsSync\(prefDecoyPlist\(dp\)\)\) \{ await clearPrefDecoy\(dp\)/)
+    expect(c).toContain("const PREF_DECOY = { refused: (d: string) => prefProbeRefusal(['clear', d]), exists: (d: string) => fs.existsSync(prefDecoyPlist(d)), clear: clearPrefDecoy }")
+    expect(c).toContain('const pd = o.prefDecoy ?? PREF_DECOY')
   })
 })
 
