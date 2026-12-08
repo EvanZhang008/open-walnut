@@ -20,7 +20,8 @@
  *  5. at 800 and in the dark the parts of a box's foot (its time, its field, its Acknowledge) never
  *     overlap, and Tab goes the field, then that box's Acknowledge;
  *  6. a card waiting on his decision drawn with threads_one_card off (no decision card of its own):
- *     no box field (the server keeps no box there), the card's one field;
+ *     each live box its own field (the server keeps the box: a needs card takes box input too), and
+ *     no field of the card's own;
  *  7. his words from a card's LAST unread box (2026-12-07, found by the phone port): that box greys
  *     "Followed up", the card is never greyed whole nor says "Acknowledged", his question is a new
  *     live box within a second with the focus in its field, the card's top and group do not change;
@@ -344,13 +345,15 @@ for (const [width, theme] of [[800, 'light'], [800, 'dark'], [1440, 'dark']] as 
   })
 }
 
-test('a card waiting on his decision, drawn with threads_one_card off: no box field, the card\'s one field', async ({ page, request }) => {
+test('a card waiting on his decision, drawn with threads_one_card off: each live box its own field, as on every open card', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440, ON.filter((f) => f !== 'threads_one_card'), ['threads_one_card'])
   const e = cardIn(view, T.e)
   await e.scrollIntoViewIfNeeded()
   await expect(e).toBeVisible()
-  await expect(e.getByTestId('org-thread-box-follow')).toHaveCount(0)
-  await expect(e.getByTestId('org-thread-follow')).toHaveCount(1)
+  // 2026-12-07: no box field on a card in needs was a defect (thread-decision-body-guard.test.ts):
+  // every live box has its field, so the card draws none of its own.
+  expect(await e.getByTestId('org-thread-box-follow').count()).toBeGreaterThan(0)
+  await expect(e.getByTestId('org-thread-follow')).toHaveCount(0)
   await still(e, '9-needs-one-card-off-1440-light')
 })
 

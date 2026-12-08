@@ -32,11 +32,12 @@
 /* A node's list says "needs you" with the same dot, on its title's line. */
 .ask-card .org-ask-mark .wn-dot { background: var(--warning); }
 
-/* What it asks, after the dot; the why under it, its words in line with the question's. */
+/* What it asks, after the dot; the why under it, its words in line with the question's. A thread
+   card's decision box (org/thread-decision-box.tsx) says its question in the same words' look. */
+.ask-card-question, .org-thread-decision-question { overflow-wrap: anywhere; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--fg); }
 .ask-card-question {
   position: relative; padding-left: 15px;
   min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
-  overflow-wrap: anywhere; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--fg);
 }
 .ask-card-question::before {
   content: ''; position: absolute; left: 0; top: 6.5px; width: 7px; height: 7px; border-radius: 50%;
@@ -77,8 +78,11 @@
 /* The line break between buttons that share a line (Acknowledge, Close) and the box under them.
    Options are rows of their own already and need none. */
 .ask-card-answer:has(:is(.btn, .approval-actions):not(:is(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *)):has(.org-answer-words)::before { content: ''; order: 2; flex: 0 0 100%; height: 0; }
-/* A thread's follow-up box (org/OrgThreads.tsx FollowUp) takes the words box's place in the row. */
-.ask-card-answer :is(.org-thread-follow, .org-thread-letter) { display: contents; }
+/* A thread's follow-up box (org/OrgThreads.tsx FollowUp) takes the words box's place in the row, and a
+   letter's or a Board choice's answer (org/ThreadLetterAnswer.tsx, ThreadChoiceAnswer.tsx) its parts:
+   options one per row, the field on its own row, as every decision draws them (2026-12-08: the Board
+   choice's wrapper was missing here, so its options sat side by side and its field was a short stub). */
+.ask-card-answer :is(.org-thread-follow, .org-thread-letter, .org-thread-choice) { display: contents; }
 .ask-card-answer .org-thread-follow > .org-thread-error { order: 5; flex: 1 1 100%; margin-block: 4px; }
 .ask-card-answer :is(.kanban-prompt, .permission-request-card) { order: 0; flex: 1 1 100%; min-width: 0; margin-block: 4px; }
 /* Only the card's own buttons: never those inside the composer or a prompt's card, which keep their own order,
@@ -89,7 +93,7 @@
 .ask-card-answer :is(.org-answer-note, .org-answer-error, .ask-card-answered) { order: 5; flex: 1 1 100%; margin-block: 4px; }
 .ask-card-answer .org-answer-note:empty { display: none; }
 /* Any other part placed straight in the row (a closed thread's line) keeps the same spacing. */
-.ask-card-answer > :where(:not(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi, .org-thread-follow, .org-thread-letter)) { margin-block: 4px; }
+.ask-card-answer > :where(:not(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi, .org-thread-follow, .org-thread-letter, .org-thread-choice)) { margin-block: 4px; }
 
 /* The box is the one input box (styles/input-box.css): one key's height, 34 px, grey, corner 8,
    its mic and blue send inside. Only its place in the row is set here. */

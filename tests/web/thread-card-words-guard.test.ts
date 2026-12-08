@@ -75,8 +75,9 @@ function walkTsx(dir: string): string[] {
  * skipped; the attributes and templates in between keep their braces balanced).
  */
 function behindReplyCard(src: string, at: number): boolean {
-  // `{replyCard && ...}`, or its branch after the boxes' (threads_card_boxes): `{boxed ? <ThreadCardBoxes/> : replyCard && ...}`.
-  for (const m of src.slice(0, at).matchAll(/\{(?:boxed(?: && card)?\s*\?\s*\(?\s*(?:\/\/[^\n]*\n\s*)?<ThreadCardBoxes\b[\s\S]*?:\s*)?replyCard &&/g)) {
+  // `{replyCard && ...}`, or its branch after the boxes' (threads_card_boxes): `{boxed ? <ThreadCardBoxes/> : replyCard && ...}`,
+  // a card waiting on his decision drawing its boxes through CardDecisionBoxes first (`decisionKind ? <CardDecisionBoxes/> : <ThreadCardBoxes/>`).
+  for (const m of src.slice(0, at).matchAll(/\{(?:boxed(?: && card)?\s*\?\s*\(?\s*(?:\/\/[^\n]*\n\s*)?(?:decisionKind\s*\?\s*<CardDecisionBoxes\b[\s\S]*?:\s*)?<ThreadCardBoxes\b[\s\S]*?:\s*)?replyCard &&/g)) {
     let depth = 0
     for (let i = m.index!; i < src.length; i++) {
       const c = src[i]
@@ -222,7 +223,7 @@ describe('thread card words', () => {
     expect(mountsIn.map((m) => m.file), 'and by a thread of a task below').toContain('components/org/PoppedThreadCard.tsx')
     // The rule itself, on made-up sources: inside the expression, after it, and with no switch at all.
     const mount = '<ThreadReplyDescription text={d} />'
-    for (const [src, ok] of [[`{replyCard && d ? (<>${mount}</>) : null}`, true], [`{boxed ? (<ThreadCardBoxes a={{ b }} />) : replyCard && d ? (<>${mount}</>) : null}`, true], [`<li c={\`x\${boxed ? ' y' : ''}\`}>{boxed ? (\n  // c\n  <ThreadCardBoxes />) : replyCard && d ? (<>${mount}</>) : null}`, true], [`{boxed ? (<ThreadCardBoxes>${mount}</ThreadCardBoxes>) : replyCard && <p />}`, false], [`{replyCard && <p />}\n${mount}`, false], [`{d && ${mount}}`, false]] as const) {
+    for (const [src, ok] of [[`{replyCard && d ? (<>${mount}</>) : null}`, true], [`{boxed ? (<ThreadCardBoxes a={{ b }} />) : replyCard && d ? (<>${mount}</>) : null}`, true], [`<li c={\`x\${boxed ? ' y' : ''}\`}>{boxed ? (\n  // c\n  <ThreadCardBoxes />) : replyCard && d ? (<>${mount}</>) : null}`, true], [`{boxed ? (\n  decisionKind\n    ? <CardDecisionBoxes k={d} />\n    : <ThreadCardBoxes />\n) : replyCard && d ? (<>${mount}</>) : null}`, true], [`{boxed ? (<ThreadCardBoxes>${mount}</ThreadCardBoxes>) : replyCard && <p />}`, false], [`{replyCard && <p />}\n${mount}`, false], [`{d && ${mount}}`, false]] as const) {
       expect(behindReplyCard(src, src.indexOf(mount)), src).toBe(ok)
     }
     const loose = mountsIn.filter(({ src, at }) => !behindReplyCard(src, at)).map(({ file, src, at }) => `${file}:${src.slice(0, at).split('\n').length}`)

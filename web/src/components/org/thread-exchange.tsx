@@ -9,7 +9,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { answerIsDescription } from '../../../../src/core/org/thread-reply-view';
 import type { OrgThreadsState } from './useOrgThreads';
-import { Answer } from './thread-card-text';
+import { Answer, hisWords } from './thread-card-text';
 import { AnswerIsDescription } from './thread-reply-card';
 import { ThreadMessageRow, fromLabel } from './thread-reply-entries';
 import { threadAnswerSource, threadOpenerSource } from './thread-text-source';
@@ -26,7 +26,7 @@ export function newLine(xs: readonly ThreadExchange<OrgThreadMessage>[]): string
 const QUOTE_WORDS = 72;
 
 /** His words an answer on the card answers, one quoted line. */
-export const quoteOf = (x: ThreadExchange<OrgThreadMessage>): string => `\u201c${oneLine(x.messages.map((m) => m.text || 'A picture').join(' / '), QUOTE_WORDS)}\u201d`;
+export const quoteOf = (x: ThreadExchange<OrgThreadMessage>, t: Parameters<typeof hisWords>[1]): string => `\u201c${oneLine(x.messages.map((m) => (m.text && hisWords(m, t)) || 'A picture').join(' / '), QUOTE_WORDS)}\u201d`;
 
 function oneLine(text: string, max: number): string {
   // A quote on the card never shows a code or a password (src/core/credential-text.ts).

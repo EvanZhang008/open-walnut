@@ -36,7 +36,7 @@ import { changedForHimAt, summaryAt, typedInBox } from '@open-walnut/thread-view
 import type { OrgThread } from '@/api/org-threads';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
-export const ACK_STAY_MS = 180_000;
+export const ACK_STAY_MS = 300_000;
 
 /**
  * One card held as it stood at his first press on it: the row then, what he had read on it then,

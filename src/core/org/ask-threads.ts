@@ -40,6 +40,7 @@ import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
+import { typedInBox } from './reads-nothing.js';
 
 const flag = experimentCache('ask_threads');
 
@@ -139,11 +140,13 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
  * He wrote on the thread after the task asked (his reply on its card, a Follow up, a choice he
  * clicked): he answered, and the task has yet to read it (2026-11-20, the user, on a card that
  * stayed in Needs you after his reply: "why this even keep showing after I replied?"). An agent's
- * reply on his behalf and one that never went (dropped) are not his answer. Pure.
+ * reply on his behalf and one that never went (dropped) are not his answer, nor his words typed in
+ * one box of the card (reads-nothing.ts typedInBox): a question about that box, the decision still
+ * his to make (2026-12-07). Pure.
  */
 export function repliedSinceAsk(t: Pick<OrgThread, 'messages'>, askedAt: string | undefined): boolean {
   if (!askedAt) return false;
-  return t.messages.some((m) => m.at > askedAt && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
+  return t.messages.some((m) => m.at > askedAt && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 
 /**

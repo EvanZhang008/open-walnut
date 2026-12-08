@@ -9,6 +9,7 @@
  */
 import { cardView, summaryAt } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { hisWords } from './thread-card-text';
 
 /** At most this many of his newest words the task already has; every reply still on its way shows. */
 const SETTLED_MAX = 3;
@@ -57,7 +58,7 @@ export function ThreadSentWords({ t, owner, justSent }: { t: OrgThread; owner: s
   return (<>
     {words.map((m) => (
       <div key={m.id} className="org-thread-sent" data-testid="org-thread-popped-sent" data-message-id={m.id} data-delivery={m.delivery?.state ?? 'none'} data-by={m.delivery?.by && m.delivery.by !== 'human' ? 'agent' : 'him'}>
-        {m.text && <p className="org-thread-sent-words" data-testid="org-thread-popped-sent-words">{m.text}</p>}
+        {m.text && <p className="org-thread-sent-words" data-testid="org-thread-popped-sent-words">{hisWords(m, t)}</p>}
         {!!m.images?.length && <SentPictures paths={m.images} />}
         <p className="org-thread-stand-in-note" data-testid="org-thread-unread-by-task">{note(m, owner)}</p>
       </div>

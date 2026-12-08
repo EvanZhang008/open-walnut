@@ -7,6 +7,7 @@
 import { CORNER_ORDER, CornerSlot } from '@/components/common/corner-stack';
 import { NoticeCard, type NoticeTone } from '@/components/common/NoticeCard';
 import { AgentText } from '@/components/common/AgentText';
+import { stripTurnMarker } from '@/utils/turn-end-marker';
 import { mayHaveGoneOut, staysUntilDismissed, type Receipt } from './useQuickReceipts';
 
 interface ReceiptsProps {
@@ -58,7 +59,10 @@ export function QuickBarReceipts({ receipts, floating, onOpenChat, onPutBack, on
     <div className="qb-receipts" aria-live="polite">
       {/* Newest nearest the corner (the bottom), as every notice in the stack. */}
       {[...receipts].reverse().map((r) => {
-        const line = r.reply ? firstLine(r.reply) : '';
+        // The reply as the chat shows it: Walnut's own lines left out, and while it streams a last line
+        // that is only the start of one (a card line half written) held back (turn-end-marker.ts).
+        const reply = r.reply ? stripTurnMarker(r.reply, r.state === 'thinking') : '';
+        const line = reply ? firstLine(reply) : '';
         return (
           <NoticeCard
             key={r.id}
@@ -78,7 +82,7 @@ export function QuickBarReceipts({ receipts, floating, onOpenChat, onPutBack, on
           >
             {r.open && (
               <>
-                {r.reply && <AgentText text={r.reply} className="qb-receipt-reply" {...(r.sessionId ? { sessionId: r.sessionId } : { unknownSource: true })} compact />}
+                {reply && <AgentText text={reply} className="qb-receipt-reply" {...(r.sessionId ? { sessionId: r.sessionId } : { unknownSource: true })} compact />}
                 <div className="qb-receipt-actions">
                   {staysUntilDismissed(r) && <button type="button" className="btn btn-sm btn-primary" onClick={() => onResend(r.id)}>Send again</button>}
                   {staysUntilDismissed(r) && <button type="button" className="btn btn-sm" onClick={() => onPutBack(r)}>Put it back</button>}

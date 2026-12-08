@@ -141,6 +141,8 @@ export interface OrgThread {
   awaits?: AckWaits;
   /** Walnut put the task's own ask on this thread (core/org/thread-report-ask.ts): stored as the place only. */
   reportAsk?: { id: string; at: string; ask?: string };
+  /** When it last turned into a decision of the node's own (core/org/threads-model.ts `needsAt`). */
+  needsAt?: string;
   /** Walnut opened it for the task's question (experiment ask_threads, core/org/ask-threads.ts): the decision it was opened for. */
   askThread?: { id: string; at: string };
   /** Projected on read: it reads needs because it holds the task's own ask now; `id` is that ask's

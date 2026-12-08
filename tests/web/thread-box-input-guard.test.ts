@@ -115,7 +115,7 @@ const NO_BOX_SENDS: Record<string, { n: number; why: string }> = {
 /** Calls of a card's `onFollowUp(t.id, ...)` with no box, by file: how many, and why. */
 const NO_BOX_FOLLOW_UPS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/OrgThreads.tsx': { n: 1, why: 'the card\'s one Follow up field: about the card, not one box (drawn only where its boxes draw none)' },
-  'web/src/components/org/thread-card-answer.tsx': { n: 2, why: 'a card waiting on his decision: a choice clicked and its own answer field answer the decision, never one box' },
+  'web/src/components/org/thread-card-answer.tsx': { n: 3, why: 'a card waiting on his decision: a choice clicked and its answer field (the card\'s, or the decision box\'s own: DecisionChoices `field`) answer the decision, never one box' },
 }
 const HELPER = 'web/src/components/org/thread-follow-up-send.ts'
 
@@ -164,16 +164,18 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
 // Review of 6f9f32b109, S2: the web drew box fields by its own `needs` (a decision asked in a task,
 // or threads_decision_one_card off, read as no decision) where the server refused the box.
 describe('one rule draws box fields and keeps a box: the thread\'s own state', () => {
-  it('a card waiting on his decision takes none, whatever this card draws for its decision', async () => {
+  it('every open card takes them, one waiting on his decision too (2026-12-07); a closed one none', async () => {
     const { takesBoxInput } = await import('../../src/core/org/thread-box-follow-up')
-    expect(takesBoxInput({ state: 'needs' })).toBe(false)
+    expect(takesBoxInput({ state: 'needs' })).toBe(true)
     expect(takesBoxInput({ state: 'answered', closed: { how: 'acked' } })).toBe(false)
     for (const state of ['answered', 'working', 'pending', 'waiting', 'new']) expect(takesBoxInput({ state }), state).toBe(true)
   })
   it('the web and the server both ask takesBoxInput, and neither asks anything of its own about a decision', () => {
     const web = codeAlone(read('web/src/components/org/OrgThreads.tsx'))
-    const fields = /const boxFields = ([^;]+);/.exec(web)![1]!
+    // The card's box input (boxInput) asks the thread's own state; its box fields and the decision box's field build on it.
+    const fields = /const boxInput = ([^;]+);/.exec(web)![1]!
     expect(fields).toMatch(/\btakesBoxInput\(t\)/)
+    expect(/const boxFields = ([^;]+);/.exec(web)![1]).toBe('boxInput && inputBoxes(boxes).length > 0')
     expect(fields, 'the card\'s own `needs` is how it draws a decision, not whether the thread waits on one').not.toMatch(/\bneeds\b|state\s*[!=]==/)
     const server = codeAlone(read('src/core/org/threads-model.ts'))
     const box = /const box = ([^?]+)\?/.exec(server)![1]!

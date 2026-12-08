@@ -69,7 +69,6 @@ import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
-import { titleSaysQuestion } from './thread-ask-model';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
 import { AtWorkProvider, useAtWork, useWorkingTasksOf } from './at-work-hooks';
@@ -95,10 +94,12 @@ import type { FoldPlace } from './thread-fold-default';
 import { closedReason, type Writers } from './closed-reason';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords } from './thread-card-text';
-import { AskedIn, DecisionChoices, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
+import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
+import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
-import { cardAckKept, inputBoxes } from './thread-card-boxes-model';
+import { cardAckKept, inputBoxes, storedOfHeld } from './thread-card-boxes-model';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
+import { heldDecisionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, inEntryOrder, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
@@ -238,6 +239,13 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const held = holds && !closed && !asked ? t.heldAsk : undefined;
   // Any kind of item: the task's ask, a question or a prompt its session waits on (taskAskNow).
   const heldItem = held ? owner?.user_status?.actions?.find((i) => i.id === held.id && !i.snoozedUntil) : undefined;
+  // The decision's words, each once (thread-decision-words.ts): its question only where the title does
+  // not say it, its background above the choices (the node's own words for it, whole), and nothing of
+  // it under the field; a summary that is a follow-up's answer or an earlier update stays in its box.
+  const heldQuestion = heldItem?.summary ?? held?.ask;
+  const heldWords = useMemo(() => (held ? heldDecisionOf(t, heldQuestion ?? '', shared) : null), [held, heldQuestion, t, shared]);
+  // Its item a step behind: the question (unless the title says it) and the description, in the agent's own rendering.
+  const heldText = held ? [heldWords?.questionInTitle ? '' : held.ask, heldWords?.detail ?? ''].filter((x) => x.trim()).join('\n\n') || held.ask : '';
   // It waits on him: the one ask card's answer row (its choices, the box, Snooze), never Acknowledge,
   // which is for a card that asks no choice (2026-11-20, the user: "Acknowledge is for when I do not
   // need to make any choice").
@@ -274,17 +282,24 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const ackPatch: OrgThreadPatch | null = cardAckPatch(card, ackGates);
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
   const cardAck = cardAckDrawn(t, ackGates, ackPatch);
-  // Boxed (threads_card_boxes): its follow-ups as boxes; a card whose body is its ask or its
-  // acknowledgement keeps it, its words behind Earlier. Worked out once: the footer asks them too.
-  const boxCard = useMemo(() => (asked || held || known ? { ...card, entries: [], waiting: [] } : card), [card, asked, held, known]);
-  const boxes = useCardBoxes(t, boxCard, shared, needs && !heldItem && !letter && !choice, now);
+  // Boxed (threads_card_boxes): its follow-ups as boxes; an acknowledged card keeps its
+  // acknowledgement, its words behind Earlier. Worked out once: the footer asks them too.
+  // Turning into a decision changes no box (2026-12-07): a card that holds its task's ask draws the
+  // boxes of the thread as stored (storedOfHeld); one asked in a task keeps its own. Its decision is one
+  // box among them, by when it was asked (thread-card-decision.tsx; 2026-12-08, round 2, B1 and B3).
+  const boxThread = useMemo(() => (held ? storedOfHeld(t, heldWords?.boxReply ?? null) : t), [held, t, heldWords?.boxReply]);
+  const boxView = useMemo(() => (held ? cardView(boxThread, shared, replyCard ? { reply: true } : undefined) : card), [held, boxThread, shared, replyCard, card]);
+  const boxCard = useMemo(() => (known ? { ...card, entries: [], waiting: [] } : boxView), [card, boxView, known]);
+  const decisionKind: DecisionKind | null = !boxed ? null : heldItem && owner ? 'held' : oneCard && letter ? 'letter' : choice ? 'choice' : held && needs ? 'behind' : needs ? 'needs' : null;
+  const boxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch; never beside a box's, never "all" or a count.
   const footAck = cardAckKept(boxed, boxes);
   // Each live box its own Follow up field (threads_box_input): then the card draws none of its own.
   // By the thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
-  const boxFields = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !letter && !!onFollowUp && inputBoxes(boxes).length > 0;
+  const boxInput = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !!onFollowUp;
+  const boxFields = boxInput && inputBoxes(boxes).length > 0;
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The words its session writes for it now (threads_card_stream, card-stream.ts), until the stored card holds them.
   const liveNow = useLiveFor(t);
@@ -293,6 +308,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Boxed: the words go in the box of his message they answer, or a box of their own (thread-card-boxes.tsx).
   const liveWriting = live ? live.writing : null;
   const boxLive = useMemo(() => (boxed && liveWriting !== null ? { writing: liveWriting, ...(liveSid ? { sid: liveSid } : {}), his: answeredByLive(t, liveSid)?.m ?? null } : null), [boxed, liveWriting, liveSid, t]);
+  // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
+  const boxProps = { t, name, now, state, leave, tasks, chatSid: owner ? resolveTaskSessionId(owner) : null, ...(compact ? { compact } : {}), ...(boxLive ? { live: boxLive } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -379,20 +396,21 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {ackSays && <p className="org-thread-follows org-thread-ack-line" data-testid="org-thread-ack-line" data-deciding={deciding ? 'true' : undefined}>{ackSays}</p>}
       {overdue && <p className="org-thread-overdue" data-testid="org-thread-overdue">{overdue}</p>}
       {asked && <AskedIn a={t.askedIn!} />}
-      {held && (
+      {held && !boxed && (
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
           {heldItem && owner
-            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(titleSaysQuestion(t.title, heldItem.summary) ? { questionAbove: true } : {})} onAnswer={(id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
-            : <CardWords testId="org-thread-held-question"><AgentText text={titleSaysQuestion(t.title, held.ask) ? held.more?.trim() || held.ask : held.more?.trim() ? `${held.ask}\n\n${held.more}` : held.ask} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
-          {held.reply && <CardWords testId="org-thread-reply"><AgentText text={held.reply} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
+            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={heldWords?.detail ?? null} onAnswer={(id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
+            : <CardWords testId="org-thread-held-question"><AgentText text={heldText} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
       )}
       {known && !deciding && <KnownBlock t={t} tasks={tasks} name={name} />}
-      {!boxed && youAsked && <ThreadYouAsked ask={youAsked} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
+      {!boxed && youAsked && <ThreadYouAsked ask={youAsked} t={t} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
         // Its follow-ups as boxes (boxes above).
-        <ThreadCardBoxes t={t} boxes={boxes} name={name} now={now} state={state} leave={leave} tasks={tasks} choices={<DecisionChoices t={t} onFollowUp={onFollowUp} state={state} />} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(compact ? { compact } : {})} {...(boxLive ? { live: boxLive } : {})} {...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {})} />
+        decisionKind
+          ? <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />} />
+          : <ThreadCardBoxes {...boxProps} boxes={boxes} />
       ) : replyCard && (drawn || (desc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries, or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
@@ -431,7 +449,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             <li key={x.messages[0]?.id ?? 'opener'} className="org-thread-exchange" data-testid="org-thread-exchange" data-n={x.n} data-known="false">
               {x.opener && t.opener
                 ? <Answer text={x.opener.text} at={x.opener.at} by={`${name} opened this \u00b7 ${from(x.opener)}`} known={false} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
-                : <Answer text={x.answer!.text} about={x.answer!.about} at={x.answer!.at} by={name} known={false} now={now} re={quoteOf(x)} source={threadAnswerSource(x.answer!)} />}
+                : <Answer text={x.answer!.text} about={x.answer!.about} at={x.answer!.at} by={name} known={false} now={now} re={quoteOf(x, t)} source={threadAnswerSource(x.answer!)} />}
             </li>
           ))}
         </ol>
@@ -454,9 +472,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           user's pick of ten whole-card designs: "2 is good").
           It holds a decision letter: the letter's buttons and box answer it, here and in the inbox at
           once, in the one ask card's row. */}
-      {oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<ThreadLetterAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
-      {choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<ThreadChoiceAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
-      {needs && !heldItem && !letter && !choice && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} />}
+      {!boxed && oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<ThreadLetterAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
+      {!boxed && choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<ThreadChoiceAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
+      {/* Boxed, every decision is its own box with its choices and its own field: this row is the card's foot, its tools alone (S1). */}
+      {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} />}
       {/* A card waiting on him answers in the ask card's row just above (its own box and Snooze, or the
           held ask's): none of them twice, and no Acknowledge. */}
       {/* The ask card's own answer row (actions/ask-card.css), so every card's buttons, box, Snooze

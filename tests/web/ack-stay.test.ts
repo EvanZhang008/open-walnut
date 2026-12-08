@@ -27,8 +27,8 @@ const SHED = row('th-shed00000001', 'shed roof')
 const GATE = row('th-gate00000001', 'garden gate')
 
 describe('the timer', () => {
-  it('is three minutes', () => {
-    expect(ACK_STAY_MS).toBe(180_000)
+  it('is five minutes', () => {
+    expect(ACK_STAY_MS).toBe(300_000)
   })
   it('starts at the first Acknowledge', () => {
     const m = stayAcked(NO_STAYS, BEANS, T0)

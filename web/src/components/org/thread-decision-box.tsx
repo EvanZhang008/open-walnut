@@ -1,0 +1,51 @@
+/**
+ * The one box a decision is drawn in (2026-12-08, round 2, B1: "if it is card it is all card"), for
+ * every decision body kind on every surface that draws its card as boxes (threads_card_boxes): a task's
+ * ask the thread holds (with its item, or a step behind), the thread's own decision, a decision letter,
+ * a Board choice; on the node's own cards (OrgThreads.tsx) and a thread of a task below
+ * (PoppedThreadCard.tsx). One box holding, in this order: the question when the title does not say it,
+ * the description (the node's reply, drawn as a box's answer is, once), the option buttons, and the
+ * decision's own field ("Reply to this decision...": every words field inside reads so, through
+ * AnswerPlaceholder). The card's tools (Snooze, the Watch eye, the menu) stay outside it, in the card's
+ * foot. It sits among the card's boxes by when the decision was asked (boxesInTimeOrder).
+ * Guard: tests/web/thread-decision-body-guard.test.ts.
+ */
+import type { ReactNode } from 'react';
+import { AnswerPlaceholder } from './OrgInlineAnswer';
+import { DECISION_FIELD } from './thread-decision-words';
+
+/** What a card gives its decision box: each part drawn in the box's order. */
+export interface DecisionParts {
+  /** The question, when the card's title does not say it (thread-decision-words.ts questionSaidByTitle). */
+  question?: ReactNode;
+  /** The description: the node's reply for the decision, else the ask's detail, drawn as a box's answer is. None: the box's own words (its model text). */
+  description?: string;
+  /** The option buttons and the decision's own field (or a letter's, a Board choice's, a held ask's answer). */
+  controls?: ReactNode;
+  /** A line about the answer he acts on (sent, failed, snoozed until). */
+  status?: ReactNode;
+  /** Kept on the box (a held ask's id: data-ask-id). */
+  data?: Record<`data-${string}`, string | undefined>;
+}
+
+/**
+ * The decision box. `description`: its words drawn (thread-card-boxes.tsx DecisionRow, as a box's
+ * answer); `lead`: his messages it answers, when the decision is the node's reply to one (his
+ * bubbles, first); `label`: its quiet head, only when it says nothing else of what it decides.
+ */
+export function DecisionBox({ parts, description, lead, label }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null }) {
+  const { controls } = parts;
+  return (
+    // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
+    <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry="decision" data-decision-box="">
+      <AnswerPlaceholder.Provider value={DECISION_FIELD}>
+        {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
+        {lead}
+        {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{parts.question}</div>}
+        {description}
+        {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{controls}</div>}
+        {parts.status}
+      </AnswerPlaceholder.Provider>
+    </li>
+  );
+}

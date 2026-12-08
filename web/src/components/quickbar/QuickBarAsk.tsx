@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { quickAsk, startAskTask } from '@/api/quick';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { AgentText } from '@/components/common/AgentText';
+import { stripTurnMarker } from '@/utils/turn-end-marker';
 import { EmptyState } from '@/components/common/EmptyState';
 
 /** What one quick question or the chat a task starts with may hold (MAX_TEXT_CHARS, quick-input-v1.ts). */
@@ -85,7 +86,7 @@ export function QuickBarAsk({ turns, onTask }: { turns: readonly AskTurn[]; onTa
             <div className="qb-ask-q">{t.question}</div>
             {t.failed
               ? <div className="qb-ask-a qb-ask-failed" role="status">{t.failed}</div>
-              : t.answer ? <AgentText text={t.answer} className="qb-ask-a" unknownSource compact /> : <div className="qb-ask-a">{t.done ? '' : 'Thinking…'}</div>}
+              : t.answer ? <AgentText text={stripTurnMarker(t.answer, !t.done)} className="qb-ask-a" unknownSource compact /> : <div className="qb-ask-a">{t.done ? '' : 'Thinking…'}</div>}
           </div>
         ))}
         <div ref={endRef} />

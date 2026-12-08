@@ -45,9 +45,14 @@
 .org-thread-box-handed .org-thread-entry-handed .org-thread-task { margin-left: 6px; }
 /* The summary this box's words replaced, in the same box. */
 
-/* The decision on a card waiting on him: its choices under its words. */
+/* The decision's box (thread-decision-box.tsx): its question in the ask card's own look (actions/
+   ask-card.css, no dot: the card's head says it waits on him), its description, then its choices
+   and its own field. */
+.org-thread-decision-question { min-width: 0; }
 .org-thread-box.is-decision .org-thread-box-choices { margin-top: 2px; }
 .org-thread-box-choices:empty { display: none; }
+/* A held ask's tools (its Snooze, the list's own) in the card's foot, at the right, as every card's foot. */
+.org-thread-held-foot { justify-content: flex-end; }
 
 /* Earlier: one quiet row under the boxes. */
 .org-thread-boxes-earlier-row { display: flex; align-items: center; min-height: 24px; margin: -2px 0; }
@@ -66,15 +71,26 @@
    of an entry in it he has not read: centred on the line's text, a small gap before it. */
 .org-thread-earlier-unread, .org-thread-box-unread { margin-left: 6px; vertical-align: middle; position: relative; top: -1px; }
 
-/* A live box's own Follow up field (threads_box_input; thread-card-boxes.tsx BoxField): the card's one
-   input box, one small line (a field in a row of small buttons: --input-line-sm), quiet because every
-   box has one. Its mic and send show only while it has the focus or holds words or pictures. It sits
-   on its own line above the time line, so the time, the Acknowledge and its menu keep their places. */
+/* A live box's own Follow up field (threads_box_input; thread-card-boxes.tsx BoxField): the one input
+   box (styles/input-box.css), the same as the decision box's field and every card's, its mic and send
+   in it (2026-12-08, round 2, S2: one field look for every box). It sits on its own line above the
+   time line, so the time, the Acknowledge and its menu keep their places. */
 .org-thread-box-follow { gap: 2px; }
-.org-thread-box-follow .reply-composer { --input-line: var(--input-line-sm); --input-key: var(--input-key-sm); }
-.org-thread-box-follow:not(:focus-within):not(:has(.chat-input-textarea:not(:placeholder-shown))):not(:has(.chat-image-preview)) .chat-input-controls { display: none; }
 /* Greyed with its box or card (threads_ack_stays): drawn, greyed and inert (BoxField), keys hidden, so the card keeps its height. */
 .org-thread-box-field[data-greyed] { opacity: .55; pointer-events: none; }
 .org-thread-box-field[data-greyed] .chat-input-controls { display: none; }
 /* A card greyed whole hides its card-level Follow up (thread-ack-stay.css); a box's own field stays drawn there too. */
 .org-thread[data-ack-stay] .org-thread-box-field[data-greyed] .org-thread-follow { visibility: visible; }
+
+/* The card above a chat with little room (top-thread.css: lean, min, box): a card waiting on his decision
+   keeps its decision box, and the box its answer (its choices and its field), as an ask card keeps its
+   answer row there; its other boxes, its Earlier row and the box's words give way. */
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread > .org-thread-boxes-ground.has-decision,
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card > .ask-card-detail:has(> .org-thread-boxes-ground.has-decision) { display: flex; flex-direction: column; }
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision > :not(.org-thread-boxes),
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision > .org-thread-boxes > :not(.is-decision),
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices) { display: none; }
+/* A card of a task below has no title of its own: its question stays there, on one line above its
+   choices, as its ask card's does (top-thread.css). */
+.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question * { display: inline; white-space: nowrap; }

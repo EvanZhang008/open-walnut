@@ -158,6 +158,27 @@ async function expectAnsweredByWords(letterId: string, words: string, before: nu
 const letterRows = (before: number, words: string) => rowsSince(before).filter((m) => m.includes('[Letter reply]') && m.includes(words))
 const humanTurns = async (letterId: string) => ((await getLetter(letterId))?.thread ?? []).filter((t) => t.from === 'human')
 
+describe('a letter\'s thread says what the letter says (review P7)', () => {
+  // 2026-12-08: the card of a decision letter showed only the reason why the decision is his (the
+  // letter's lead line), where the letter said what he decides, its background and its pick.
+  it('its words are the letter\'s body, whole, never the kind\'s reason alone', async () => {
+    const body = ['The paths are dry now and the gate has its first coat.', '- Open: visitors come on Saturday.\n- Closed: the second coat goes on first.', 'I recommend keeping it closed one more week.'].join('\n\n')
+    const out = await op('human_inbox_send', {
+      subject: 'Open the garden gate to visitors?', type: 'action_required', markdown: body,
+      actions: [{ id: 'closed', label: 'Keep it closed', recommended: true }, { id: 'open', label: 'Open it' }],
+      user_kind: 'user_own', user_kind_why: 'He decides who visits the garden',
+    }, vp.sid)
+    const id = out.letterId as string
+    let thread: Awaited<ReturnType<typeof readThreads>>['threads'][number] | undefined
+    await vi.waitFor(async () => expect((thread = (await readThreads(vp.taskId)).threads.find((t) => t.id === letterThreadId(id)))?.state).toBe('needs'), { timeout: 10_000, interval: 200 })
+    // The letter as stored still leads with the kind line; the thread draws its body without it.
+    expect((await getLetter(id))?.body).toContain('He decides who visits the garden')
+    expect(thread!.reply).toBe(body)
+    expect(thread!.opener?.text).toBe(body)
+    expect(`${thread!.reply} ${thread!.opener?.text}`).not.toContain('He decides who visits the garden')
+  })
+})
+
 describe('his words on a thread holding a letter answer the letter', () => {
   it('the console\'s send naming the thread answers the letter, once', async () => {
     const letter = await decide('Release the new Mac app?')

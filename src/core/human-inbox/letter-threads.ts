@@ -133,11 +133,15 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
     if (!(await letterThreadTask(l, tasks))) return null;
     // It had a thread here that was deleted a week after it closed (held-threads.ts): never a second one.
     if (!holder && (await heldSeen(id)) === 'open') return null;
-    const { letterItem } = await import('../action-needed-facts.js');
+    const { letterItem, letterBodyWords } = await import('../action-needed-facts.js');
     const item = letterItem(l);
+    // The letter's own words, whole (review P7), else its preview's: never the kind's reason alone.
+    const full = await (await import('./store.js')).getLetter(l.id).catch(() => null);
+    const body = full?.body && !full.bodyMissing ? letterBodyWords(full.body, full.bodyFormat) : '';
+    const detail = body || item.detail;
     const input = {
       letter: {
-        id: l.id, task: taskId, subject: item.summary, ...(item.detail ? { detail: item.detail } : {}), preview: item.detail ?? l.textPreview, createdAt: l.createdAt,
+        id: l.id, task: taskId, subject: item.summary, ...(detail ? { detail } : {}), preview: detail ?? l.textPreview, createdAt: l.createdAt,
         options: (l.actions ?? []).map((a) => ({ id: a.id, label: a.label, ...(a.description ? { description: a.description } : {}), ...(a.recommended ? { recommended: true as const } : {}) })),
       },
       by: `task:${taskId}` as const, at,

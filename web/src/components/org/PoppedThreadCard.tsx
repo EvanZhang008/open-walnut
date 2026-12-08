@@ -52,8 +52,10 @@ import { useLeaveCard } from './useLeaveCard';
 import { AckStayContext, AckStayLabel, ackStayAttrs } from './useAckStay';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
-import { cardAckKept } from './thread-card-boxes-model';
+import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { poppedCardAck } from './thread-card-ack';
+import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
+import type { DecisionParts } from './thread-decision-box';
 import { cardView, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 
@@ -93,17 +95,26 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // The result it carries for his thread: the card's own Acknowledge, one rule with the node's cards (thread-card-ack.ts poppedCardAck).
   const carriedAck = poppedCardAck(t, group, badge.stands);
   const until = snoozed ? t.snoozed?.until : undefined;
-  // A thread holding its task's own ask (core/org/thread-report-ask.ts): its question, what the task's
-  // own card says under it, then the thread's own summary.
-  const detail = t.heldAsk ? [t.heldAsk.more, t.heldAsk.reply].filter((x) => x?.trim()).join('\n\n') : t.reply;
+  // A thread holding its task's own ask (core/org/thread-report-ask.ts): its question, then its
+  // background once (thread-decision-words.ts: the node's own words for the decision, the ask's detail
+  // first unless they say it); a summary that is a follow-up's answer stays in its box.
+  const heldWords = useMemo(() => (t.heldAsk ? heldDecisionOf(t, t.heldAsk.ask) : null), [t]);
+  const detail = heldWords ? heldWords.detail : t.reply;
   // threads_reply_is_card in force: the body the node's own cards draw (thread-reply-body.tsx), never the raw summary.
   const replyCard = replyIsCardIn(useExperimentalFlags());
   const foldByState = useExperimental('threads_fold_by_state');
   const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard]);
+  // Holding its task's ask, its boxes are the thread's as stored, the ask the question above them:
+  // turning into a decision changes no box, and its summary is never drawn flat (2026-12-07).
+  const boxThread = useMemo(() => (t.heldAsk ? storedOfHeld(t, heldWords?.boxReply ?? null) : t), [t, heldWords?.boxReply]);
+  const boxCard = useMemo(() => (replyCard && t.heldAsk ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t.heldAsk, replyCard, boxThread, card]);
   // A stack of boxes, one per follow-up of his (threads_card_boxes): the body the node's own cards draw; its choices stay in its answer row.
-  const boxed = useExperimental('threads_card_boxes') && !!card;
+  const boxed = useExperimental('threads_card_boxes') && !!boxCard;
   // A result it carries for his thread here: the card's own Acknowledge closes it on its task, as without boxes, so no box carries one.
-  const boxes = useCardBoxes(t, boxed ? card : null, NO_SHARED, t.state === 'needs', now, carriedAck);
+  // Waiting on his decision, the decision is one box among them, by when it was asked (thread-decision-box.tsx; 2026-12-08, round 2, B1).
+  const decides = boxed && t.state === 'needs';
+  const letter = answersLetter(t);
+  const boxes = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
   const [sent, setSent] = useState<OrgThreadMessage | null>(null);
@@ -139,6 +150,14 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace });
   // Greyed in place after his Acknowledge, in a list (threads_ack_stays, useAckStay.tsx).
   const stays = useContext(AckStayContext);
+  // The card's one field, in its decision box when it waits on his decision: the same words and send.
+  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" onSend={reply('reply')} />;
+  // The decision box's parts: its question (this card has no title of its own), its description once, its choices and its field.
+  const decision: DecisionParts | undefined = decides ? {
+    question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />,
+    ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
+    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} />{field}</>,
+  } : undefined;
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
@@ -156,9 +175,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           </span>
           <ThreadIdMark id={t.id} node={node} />
         </>)}
-        question={<AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />}
-        detail={boxed && card
-          ? <ThreadCardBoxes t={t} boxes={boxes} name={owner.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} />
+        // Its decision says its question in its own box (boxed); else the card's question line.
+        {...(decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" /> })}
+        detail={boxed
+          ? <ThreadCardBoxes t={t} boxes={boxes} name={owner.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={t.state === 'needs'} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
@@ -170,7 +190,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
-        answer={<><AckStayLabel m={stays} threadId={t.id} />{answersLetter(t) ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
+        answer={<><AckStayLabel m={stays} threadId={t.id} />{decision ? null : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,

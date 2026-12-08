@@ -93,7 +93,7 @@ describe('Show in chat only where the chat is on screen', () => {
   it('the box reads the context: no chat, no button and no Show in chat item', () => {
     const boxes = code(`${ORG}/thread-card-boxes.tsx`)
     expect(boxes).toMatch(/const beside = useChatBeside\(\)/)
-    expect(boxes).toMatch(/<Bubble key=\{m\.id\} m=\{m\} onShow=\{beside \? show : null\} \/>/)
+    expect(boxes).toMatch(/<Bubble key=\{m\.id\} m=\{m\} t=\{t\} onShow=\{beside \? show : null\} \/>/)
     expect(boxes).toMatch(/onShow=\{beside \? \(\) => show\(his\) : null\}/)
     // The static bubble has no role, no focus stop and no tooltip.
     const statics = boxes.slice(boxes.indexOf('if (!onShow) return'), boxes.indexOf('const show = (e: MouseEvent)'))

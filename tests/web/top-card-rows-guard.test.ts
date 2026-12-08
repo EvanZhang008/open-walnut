@@ -46,6 +46,8 @@ const CARD: Record<string, Kind> = {
   KnownBlock: as('banner'),
   ThreadYouAsked: never('drawn only off the boxed card (!boxed)'),
   ThreadCardBoxes: as('plain'),
+  // A card waiting on his decision draws its boxes through it (thread-card-decision.tsx): the same ground, the decision one box in it.
+  CardDecisionBoxes: as('plain'),
   ThreadReplyBody: never('the card without boxes: the boxed card draws ThreadCardBoxes instead'),
   'org-thread-reply': never('the card without boxes: its summary or Walnut\'s own line'),
   'org-thread-summary-stale': never('the card without boxes: under its summary'),
@@ -64,7 +66,7 @@ const CARD: Record<string, Kind> = {
   'div.ask-card-answer': as('plain'),
 }
 
-/** Every row inside the boxes' block (ThreadCardBoxes' ground). */
+/** Every row inside the boxes' block (ThreadCardBoxes' ground, drawn by BoxesGround). */
 const GROUND: Record<string, Kind> = {
   'org-thread-earlier-answers': as('line'),
   'ol.org-thread-boxes': as('plain'),
@@ -76,6 +78,7 @@ const GROUND: Record<string, Kind> = {
 const PLAIN_CLASS: Record<string, string> = {
   'org-thread-head': '.org-thread-head',
   ThreadCardBoxes: '.org-thread-boxes-ground',
+  CardDecisionBoxes: '.org-thread-boxes-ground',
   'div.ask-card-answer': '.org-thread-actions',
   NeedsAnswer: '.org-thread-ask',
   'org-thread-letter-card': '.org-thread-ask',
@@ -84,7 +87,8 @@ const PLAIN_CLASS: Record<string, string> = {
 
 describe('every row of the compact boxed card is measured as a seeded card, or never drawn there', () => {
   const card = [...new Set(cardRows(at('web/src/components/org/OrgThreads.tsx'), 'ThreadCard', 'org-thread'))]
-  const ground = [...new Set(cardRows(at('web/src/components/org/thread-card-boxes.tsx'), 'ThreadCardBoxes', 'org-thread-boxes-ground'))]
+  // The ground is drawn by BoxesGround (ThreadCardBoxes draws it, with what goes above it on a task-below card).
+  const ground = [...new Set(cardRows(at('web/src/components/org/thread-card-boxes.tsx'), 'BoxesGround', 'org-thread-boxes-ground'))]
 
   it('reads the rows from the source', () => {
     expect(card).toContain('org-thread-head')

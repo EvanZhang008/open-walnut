@@ -25,10 +25,10 @@ vi.hoisted(() => {
   Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
 })
 
-import { BOX_INPUT, BOX_KINDS, boxQuestionName, boxRefOf, cardBoxesOf, inputBoxes, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
-import { boxDraftKey, cardDraftKey, carryCardDraft } from '../../web/src/components/org/thread-box-draft'
+import { BOX_INPUT, BOX_KINDS, boxQuestionName, boxRefOf, cardBoxesOf, cardDraftBox, inputBoxes, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxDraftKey, cardDraftKey, carryCardDraft, carryCardDraftToDecision, decisionDraftKey } from '../../web/src/components/org/thread-box-draft'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
-import { NO_STAYS, boxFollowed, boxGreyed, cardGreyed, drawStays, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, drawStays, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { markDraftSent, readDraft, writeDraft } from '../../web/src/utils/drafts'
 import { setReadsNothingRead } from '../../src/core/org/reads-nothing'
 import { cardView, exchangesOf, listedForHim } from '../../src/core/org/thread-view'
@@ -64,13 +64,14 @@ describe('which boxes draw their own field', () => {
     const all = BOX_KINDS.filter((k) => k !== 'decision').map((k) => box(k))
     expect(inputBoxes({ decision: null, open: all }).map((x) => x.kind)).toEqual(['answer', 'holding', 'waiting', 'update', 'opener'])
   })
-  it('none behind Earlier, and none on a card waiting on his decision (it keeps its own answer field)', () => {
+  it('none behind Earlier; on a card waiting on his decision every follow-up box draws one, the decision box none (its answer row answers it)', () => {
     const read = { ...BREAD, messages: BREAD.messages.map((m) => ({ ...m, readAt: iso(0) })) } as OrgThread
     const b = boxesOf(read)
     expect(b.open).toEqual([])
     expect(b.earlier.length).toBe(2)
     expect(inputBoxes(b)).toEqual([])
-    expect(inputBoxes({ decision: box('decision'), open: [box('answer')] })).toEqual([])
+    // 2026-12-07: he could not reply to the newest answer of a decision card where it was.
+    expect(inputBoxes({ decision: box('decision'), open: [box('answer'), box('waiting')] }).map((x) => x.kind)).toEqual(['answer', 'waiting'])
     expect(typeof BOX_INPUT.decision).toBe('string')
   })
 })
@@ -104,6 +105,27 @@ describe('words wait per box', () => {
     carryCardDraft('th-2', 'tm-b')
     expect(readDraft(boxDraftKey('th-2', 'tm-b'))).toBe('Own words')
     expect(readDraft(cardDraftKey('th-2'))).toBe('Older words')
+  })
+  it('the decision\'s own field keeps its words under a key of its own, never a box\'s; the card\'s older words go into it once (review C3)', () => {
+    expect(new Set([decisionDraftKey('th-4'), cardDraftKey('th-4'), boxDraftKey('th-4', 'tm-b'), boxDraftKey('th-4', 'decision')]).size).toBe(4)
+    writeDraft(decisionDraftKey('th-4'), 'Spread it this week, but only the left bin')
+    // A follow-up box drawn later (a remount) takes nothing of the decision's words.
+    carryCardDraft('th-4', 'tm-b')
+    expect(readDraft(boxDraftKey('th-4', 'tm-b'))).toBe('')
+    expect(readDraft(decisionDraftKey('th-4'))).toBe('Spread it this week, but only the left bin')
+    // Words typed in the card's one field before this change go into the decision's field, once, never over its own.
+    writeDraft(cardDraftKey('th-5'), 'Wait for March')
+    carryCardDraftToDecision('th-5')
+    expect(readDraft(decisionDraftKey('th-5'))).toBe('Wait for March')
+    expect(readDraft(cardDraftKey('th-5'))).toBe('')
+    writeDraft(cardDraftKey('th-4'), 'Older words')
+    carryCardDraftToDecision('th-4')
+    expect(readDraft(decisionDraftKey('th-4'))).toBe('Spread it this week, but only the left bin')
+  })
+  it('the card\'s one field\'s words go into the decision\'s own field on a decision card, else into the newest box with a field (review C3)', () => {
+    expect(cardDraftBox({ decision: box('decision'), open: [box('answer'), box('waiting')] })).toBe('k-decision')
+    expect(cardDraftBox({ decision: null, open: [box('answer'), box('waiting', { key: 'k-newest' })] })).toBe('k-newest')
+    expect(cardDraftBox({ decision: null, open: [] })).toBeNull()
   })
   it('words of a send from the card\'s field still on its way are no draft to carry', () => {
     writeDraft(cardDraftKey('th-3'), 'Is the oven hot yet?')
@@ -217,7 +239,7 @@ describe('his words from the card\'s last unread box', () => {
   })
   it('at the one timer\'s end it leaves its place with the rest, then is drawn where its state puts it', () => {
     const m = stayAcked(kept(), ROLLS, T0 + 1_000)
-    expect(m.deadline).toBe(T0 + 1_000 + 180_000)
+    expect(m.deadline).toBe(T0 + 1_000 + ACK_STAY_MS)
     expect(releaseIds(m)).toEqual([BREAD.id, ROLLS.id])
     expect(releaseBoxes(m)).toEqual([[BREAD.id, 'tm-aaaaaaaaaaa2']])
     expect(placeOf([drawnOf(NO_STAYS, filed)])).toBe(placeOf([filed]))

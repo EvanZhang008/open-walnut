@@ -741,6 +741,10 @@ function stripBanners(text) {
   // message, so the test prefixes still lead.
   const framed = body.match(/^\s*<walnut-message kind="peer-note" from="(?:Walnut \([^"]*\)|automation: [^"]*)"[^>]*>\n?([\s\S]*?)\n?<\/walnut-message>\s*$/);
   if (framed) body = framed[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  // His words from a card's answer field carry the card's frame (`Answer to "<ask>": `, user-status.ts
+  // cardAnswerWordsOn), which a model reads past: before a test prefix, the prefix still leads.
+  const answerFrame = body.match(/^Answer to "[^"\n]*": (?=slow:|chunk-delay:|stream-partial-)/);
+  if (answerFrame) body = body.slice(answerFrame[0].length);
   return body;
 }
 // The rest of what Walnut wraps around the user's words, which a real model reads

@@ -18,7 +18,7 @@
  * Each box keeps its own draft (never the session's composer, nor the Board's), so words typed here
  * never show up in another box to be sent twice.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
 import { apiGet, apiPut } from '@/api/client';
@@ -128,6 +128,12 @@ export function ThreadOptions({ thread, onAnswer }: {
   );
 }
 
+/**
+ * The words in an empty answer field inside a decision box (thread-decision-box.tsx: "Reply to this
+ * decision..."), in place of a general "Reply…"; none: each field's own.
+ */
+export const AnswerPlaceholder = createContext<string | null>(null);
+
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
 function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
@@ -137,7 +143,8 @@ function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
   sessionId?: string | null;
   taskId?: string;
 }) {
-  return <ReplyComposer placeholder={placeholder} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} />;
+  const decision = useContext(AnswerPlaceholder);
+  return <ReplyComposer placeholder={decision && placeholder === 'Reply\u2026' ? decision : placeholder} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} />;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */

@@ -8,7 +8,7 @@ import type { Task } from '@open-walnut/core';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import type { ImageAttachment } from '@/api/chat';
-import { boxDraftKey, cardDraftKey } from './thread-box-draft';
+import { boxDraftKey, cardDraftKey, carryCardDraftToDecision, decisionDraftKey } from './thread-box-draft';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { AskCardFrame } from '@/components/actions/AskCard';
@@ -17,6 +17,7 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
+import { DECISION_FIELD } from './thread-decision-words';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
@@ -27,8 +28,12 @@ export type { OnFollowUp };
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend, failure, box }: {
+export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft }: {
   threadId: string; title: string;
+  /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
+  placeholder?: string;
+  /** Where its words wait, where it is a field of its own kind (the decision's: decisionDraftKey). */
+  draft?: string;
   /** The node's own task: its session's commands on /, where a file goes, and left out of @. */
   owner: Task | undefined;
   onSend: (text: string, images?: ImageAttachment[]) => Promise<boolean>;
@@ -48,8 +53,8 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box }: {
   return (
     <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group">
       <ReplyComposer
-        placeholder={box ? 'Follow up\u2026' : 'Follow up on this request'}
-        draftKey={box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId)}
+        placeholder={placeholder ?? (box ? 'Follow up\u2026' : 'Follow up on this request')}
+        draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
         sessionId={sessionId}
         {...(owner ? { taskId: owner.id } : {})}
         {...(box ? { label: named } : {})}
@@ -90,16 +95,20 @@ export function AskedIn({ a }: { a: NonNullable<OrgThread['askedIn']> }) {
   );
 }
 
-/** A card's Snooze (with Unsnooze while put aside) and its Watch eye (the task header's WatchButton look). */
-export function ThreadTools({ t, snoozed, state, watched }: { t: OrgThread; snoozed: boolean; state: OrgThreadsState; watched: boolean }) {
+/** A card's Snooze (with Unsnooze while put aside), its Watch eye (the task header's WatchButton look) and its menu: every card's foot, a held ask's card with the ask's own Snooze in place of the thread's. */
+export function ThreadTools({ t, snoozed, state, watched, snooze = true }: {
+  t: OrgThread; snoozed: boolean; state: OrgThreadsState; watched: boolean;
+  /** False on a card holding its task's ask: its Snooze is the ask's own (it puts the ask aside everywhere it shows). */
+  snooze?: boolean;
+}) {
   // A snooze takes the card away (an unsnooze brings it back): through the one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
   return (<>
-    <OrgThreadSnooze
+    {snooze && <OrgThreadSnooze
       title={t.title}
       current={snoozed ? t.snoozed?.until : undefined}
       onSnooze={(until) => void leave.patch({ snooze: until })}
-    />
+    />}
     {/* An icon: the row keeps one line in the side bar (the label is its name and tooltip). */}
     <button
       type="button" className={`btn btn-sm btn-ghost org-thread-watch-btn${watched ? ' is-watched' : ''}`} data-testid="org-thread-watch" aria-pressed={watched}
@@ -151,8 +160,10 @@ export function ChoiceStatus({ c }: { c: Pick<ThreadChoice, 'failed' | 'sent'> }
  * Snooze. A click is his answer in words (the label), filed under the thread like a typed reply.
  * `options` false: the card draws its choices in its decision box instead (threads_card_boxes).
  */
-export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, options = true }: {
+export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, options = true, field = true }: {
   t: OrgThread; owner: Task | undefined; onFollowUp: OnFollowUp; snoozed: boolean; state: OrgThreadsState; watched: boolean; options?: boolean;
+  /** The card's one field; false where its decision box draws the decision's own (DecisionChoices `field`): a second would say the same. */
+  field?: boolean;
 }) {
   const choice = useThreadChoice(t, onFollowUp, state);
   const { leave } = choice;
@@ -165,27 +176,42 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
       status={status.failed || status.sent ? <ChoiceStatus c={status} /> : undefined}
       answer={onFollowUp ? (<>
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
-        {/* The thread's one box, the same on every open card. */}
-        <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {
+        {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
+        {field && <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {
           const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images));
           if (ok) choice.markSent();
           return ok;
-        }} />
+        }} />}
       </>) : undefined}
       tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />}
     />
   );
 }
 
-/** The choices of a card waiting on his decision, in its decision box (threads_card_boxes): the same buttons and send as the answer row's. */
-export function DecisionChoices({ t, onFollowUp, state }: { t: OrgThread; onFollowUp: OnFollowUp; state: OrgThreadsState }) {
+/**
+ * The choices of a card waiting on his decision, in its decision box (threads_card_boxes): the same buttons and send as the answer row's.
+ * `field`: where every other box of the card has its own field (threads_box_input), the decision box has
+ * the decision's own ("Reply to this decision..."): his words answer the decision or ask about it, sent
+ * as the card's one field sent them (Walnut judges which), and the card draws no field of its own.
+ */
+export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread; onFollowUp: OnFollowUp; state: OrgThreadsState; field?: { owner: Task | undefined } }) {
   const choice = useThreadChoice(t, onFollowUp, state);
+  // Before its composer first reads its draft: the card's one field's words, into the decision's own (C3).
+  useState(() => { if (field) carryCardDraftToDecision(t.id); return null; });
   if (!onFollowUp) return null;
-  // The ask card's own answer row (actions/ask-card.css): one row per option, the recommended one blue.
+  const { leave } = choice;
+  // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (
-    <div className="ask-card-answer org-thread-box-choices">
+    <>
       <ThreadOptions thread={t} onAnswer={choice.answer} />
+      {field && (
+        <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} onSend={async (text, images) => {
+          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images));
+          if (ok) choice.markSent();
+          return ok;
+        }} />
+      )}
       <ChoiceStatus c={choice} />
-    </div>
+    </>
   );
 }

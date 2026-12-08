@@ -40,6 +40,9 @@ const READERS: Record<string, string> = {
   'web/src/components/sessions/SessionChatHistory.tsx': 'folds only noActionRows rows',
   'web/src/components/sessions/SessionMessage.tsx': 'draws the words (stripTurnMarker)',
   'web/src/components/sessions/StreamingBlockView.tsx': 'draws the live words (stripTurnMarker)',
+  'web/src/components/quickbar/QuickBarReceipts.tsx': 'draws a receipt\'s reply as its words, live or ended (stripTurnMarker)',
+  'web/src/components/quickbar/QuickBarAsk.tsx': 'draws the quick answer as its words, live or ended (stripTurnMarker)',
+  'web/src/components/sessions/ThreadReviewSidebar.tsx': 'a live answer\'s excerpt is its words (stripTurnMarker)',
 }
 
 const READS_LINE = /readTurnMarker|stripTurnMarker|noActionRows|status="\(\?:agent-ack|\bHELD_ELSEWHERE\b(?!_)/

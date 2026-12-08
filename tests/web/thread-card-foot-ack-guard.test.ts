@@ -42,11 +42,21 @@ function enclosing(src: string, at: number): string {
 }
 const classOf = (src: string, testId: string) => new RegExp(`className="([^"]+)" data-testid="${testId}"`).exec(src)?.[1]
 
-const CARD_KINDS = walk('web/src').filter((f) => /<ThreadCardBoxes\b/.test(code(f)))
+/** Files that mount ThreadCardBoxes but are no card of their own: the part of a card they draw, and why it has no Acknowledge. */
+const CARD_PARTS: Record<string, string> = {
+  // A card waiting on his decision never draws Acknowledge (2026-11-20): its decision box is answered by its choices and field.
+  [`${ORG}/thread-card-decision.tsx`]: 'the decision body of the node\'s card (OrgThreads.tsx): a card waiting on his decision',
+}
+const CARD_KINDS = walk('web/src').filter((f) => /<ThreadCardBoxes\b/.test(code(f)) && !CARD_PARTS[f])
 
 describe('a boxed card keeps its own Acknowledge as the box\'s, in the answer row', () => {
   it('finds the card kinds from the source', () => {
     expect(CARD_KINDS.sort()).toEqual([`${ORG}/OrgThreads.tsx`, `${ORG}/PoppedThreadCard.tsx`])
+    // A card's part that mounts the boxes draws no Acknowledge of either kind.
+    for (const f of Object.keys(CARD_PARTS)) {
+      expect(walk('web/src').filter((x) => /<ThreadCardBoxes\b/.test(code(x)))).toContain(f)
+      expect(code(f), f).not.toMatch(/data-testid="org-thread-ack"|<CardBoxFootAck\b/)
+    }
   })
 
   for (const f of CARD_KINDS) {

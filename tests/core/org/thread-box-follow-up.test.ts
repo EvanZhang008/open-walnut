@@ -88,7 +88,7 @@ describe('a Follow up from one box', () => {
     expect(t.state).toBe('answered')
   })
 
-  it('a box this thread does not hold, or a send to a card waiting on his decision: the box is refused, the send files and reads nothing', () => {
+  it('a box this thread does not hold is refused, the send files and reads nothing; on a card waiting on his decision the box is kept and the decision stays', () => {
     inForce(true)
     const { f, id, q1, q2 } = twoBoxes()
     const foreign = fileMessage(f, { text: 'And the peppers?', via: 'follow-up', at: at(5), threadId: id, re: 'tm-0123456789ab', reAt: at(1) })
@@ -99,12 +99,12 @@ describe('a Follow up from one box', () => {
     expect(one(foreign.file, id).state).toBe('answered')
     const needs = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'needs' as const } : t)) }
     const decided = fileMessage(needs, { text: 'How deep, then?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
-    expect(decided.message.re).toBeUndefined()
+    // 2026-12-07: a card waiting on his decision takes box input. His words from a box are his question
+    // about that box, never the decision's answer: the box is kept and read, the decision stays (its state).
+    expect(decided.message.re).toBe(q1)
     expect(decided.message).toMatchObject({ inBox: true, notLive: true, readsNothing: true })
-    // Typed in a box drawn before the card began to wait on his decision: about that box's question,
-    // never the decision's answer. The decision stays (its state), nothing is read.
     expect(one(decided.file, id).state).toBe('needs')
-    expect(entries(one(decided.file, id))).toEqual([q1, q2])
+    expect(entries(one(decided.file, id))).toEqual([q2])
   })
 
   it('a send that names no box files exactly as before (the same reads, the same state)', () => {
@@ -315,8 +315,8 @@ describe('a box message the node owes nothing on: no reminder, no Stop summary',
 })
 
 // Review round 2 (S4): the card began to wait on his decision between its draw and his send from a box.
-describe('a box send that meets a decision asked since the card was drawn', () => {
-  it('is filed on the thread as his question, not the decision\'s answer: needs and its options stay, nothing read', () => {
+describe('a box send on a card waiting on his decision', () => {
+  it('is filed on the thread as his question, not the decision\'s answer: needs and its options stay, that box alone read', () => {
     inForce(true)
     const { f, id, q1, q2 } = twoBoxes()
     const asked = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'needs' as const, options: ['South bed', 'North bed'] } : t)) }
@@ -326,7 +326,8 @@ describe('a box send that meets a decision asked since the card was drawn', () =
     expect(t.state).toBe('needs')
     expect(t.options).toEqual(['South bed', 'North bed'])
     expect(t.messages.at(-1)).toMatchObject({ text: 'How deep should the holes be?', inBox: true, readsNothing: true })
-    expect(t.messages.find((m) => m.id === q1)!.readAt).toBeUndefined()
+    expect(t.messages.at(-1)!.re).toBe(q1)
+    expect(t.messages.find((m) => m.id === q1)!.readAt).toBe(at(30))
     expect(t.messages.find((m) => m.id === q2)!.readAt).toBeUndefined()
     // The same words from the card's own field answer the decision, as before.
     const plain = one(fileMessage(asked, { text: 'South bed.', via: 'follow-up', at: at(30), threadId: id }).file, id)

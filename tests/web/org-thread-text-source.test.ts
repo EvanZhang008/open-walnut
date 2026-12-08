@@ -73,11 +73,11 @@ describe('guard: every text block in OrgThreads.tsx (and its thread-card-text.ts
 
   it('the blocks are the ones listed, each with its source', () => {
     const agentText = elements('AgentText')
-    // The summary (on its own, and under the task's ask a thread holds), the held ask's question
-    // while its item is a step behind (d145248e3b), Walnut's stand-in line and his words; a new
-    // AgentText must be listed here with its writer.
-    expect(agentText).toHaveLength(5)
-    expect(agentText.filter((a) => /\{\.\.\.threadSummarySource\(t\)\}/.test(a))).toHaveLength(3)
+    // The summary on its own, the held ask's question and description while its item is a step behind
+    // (d145248e3b; the description under the ask went 2026-12-07: it is drawn once, above the choices),
+    // Walnut's stand-in line and his words; a new AgentText must be listed here with its writer.
+    expect(agentText).toHaveLength(4)
+    expect(agentText.filter((a) => /\{\.\.\.threadSummarySource\(t\)\}/.test(a))).toHaveLength(2)
     expect(agentText.filter((a) => /\{\.\.\.threadStandInSource\(t, card\.summary\)\}/.test(a))).toHaveLength(1)
     expect(agentText.filter((a) => /\{\.\.\.THREAD_WORDS_SOURCE\}/.test(a))).toHaveLength(1)
     for (const a of agentText) expect(a, 'never the node\'s own task as the writer').not.toMatch(/\btask=|\bowner\b|\bsessionId=/)
@@ -108,18 +108,22 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
   const elements = (name: string) => [...src.matchAll(new RegExp(`<${name}\\b([\\s\\S]*?)\\/?>`, 'g'))].map((m) => m[1])
 
   it('the answer words and the words being written, each with its writer', () => {
-    // A box's answer: its entry's, its opener's or its exchange's writer (sourceOfBox); words being
-    // written: their session's answer. A new block must be listed here with its writer.
+    // A box's answer and the decision box's own words: its entry's, its opener's or its exchange's
+    // writer (sourceOfBox); words being written: their session's answer. A new block must be listed
+    // here with its writer.
     const desc = elements('ThreadReplyDescription')
-    expect(desc).toHaveLength(2)
+    expect(desc).toHaveLength(3)
     expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(1)
+    // The decision box's words: the card's (its held ask's description, the node's summary), else the box's own writer.
+    expect(desc.filter((a) => /source=\{source\}/.test(a))).toHaveLength(1)
+    expect(src).toMatch(/const source = parts\.description\?\.trim\(\) \? threadSummarySource\(t\) : sourceOfBox\(b, t\);/)
     expect(desc.filter((a) => /source=\{threadAnswerSource\(/.test(a))).toHaveLength(1)
     // The node's earlier update behind Earlier (a summary a newer one replaced): the card's summary, written by its node.
     expect(src).toMatch(/if \(b\.history\) return threadSummarySource\(t\);/)
     expect(elements('AgentText')).toHaveLength(0)
     for (const a of desc) expect(a, 'never the node\'s own task as the writer').not.toMatch(/\btask=|\bowner\b|\bsessionId=/)
     // His words: the card's own Words part, as the old rows draw them.
-    expect(src).toMatch(/<Words m=\{m\} \/>/)
+    expect(src).toMatch(/<Words m=\{m\} t=\{t\} \/>/)
     expect(src).not.toMatch(/dangerouslySetInnerHTML/)
   })
 })

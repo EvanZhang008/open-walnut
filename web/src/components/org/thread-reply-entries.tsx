@@ -80,7 +80,7 @@ export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: n
         {(m.via === 'follow-up' || m.via === 'letter') && (
           <div className="org-thread-via">{m.via === 'follow-up' ? 'Follow up' : `Answering “${m.about ?? 'a letter'}”`}</div>
         )}
-        <Words m={m} />
+        <Words m={m} t={t} />
       </div>
       {(t.messages.length > 1 || !!t.opener) && !t.closed && (
         <button type="button" className="org-thread-link org-thread-split" data-testid="org-thread-split" title="This message is about something else: make it its own thread" onClick={() => void state.split(t.id, m.id)}>

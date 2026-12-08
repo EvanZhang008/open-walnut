@@ -1205,6 +1205,21 @@ export function parseCardAnswer(text: string): CardAnswer | null {
   return cardAnswerReadings(text)[0] ?? null;
 }
 
+/**
+ * His words drawn on the card of the very ask he answered (2026-12-07: his bubble there began with
+ * askAnswerText's frame, `Answer to "<the ask>": `, the ask written above it already): the words
+ * alone when `text` is that frame around one of `asks` (the card's own asks, whitespace aside),
+ * else `text` as it is. Only what a card draws: the stored text, and what the session reads, keep
+ * the frame. Pure.
+ */
+export function cardAnswerWordsOn(text: string, asks: ReadonlyArray<string | undefined>): string {
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const mine = new Set(asks.filter((a): a is string => !!a?.trim()).map(flat));
+  if (!mine.size) return text;
+  const said = cardAnswerReadings(text).find((r) => mine.has(flat(r.ask)));
+  return said?.words ? said.words : text;
+}
+
 /** The task's own line for the state it is in (StatusLine), from its current report. */
 function lineOf(input: UserStatusInput, s: UserStatus): StatusLine | undefined {
   const r = reportIsCurrent(input) ? input.report : null;

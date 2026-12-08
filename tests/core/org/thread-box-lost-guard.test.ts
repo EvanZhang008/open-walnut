@@ -89,10 +89,9 @@ const BOX_REFUSALS: Record<string, { why: string; refuse?: (c: ReturnType<typeof
     why: 'a thread closed since (not by him a moment ago): a new thread follows it',
     refuse: ({ f, id, q1 }) => fileMessage({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, closed: { how: 'dropped' as const, at: at(10), by: 'node' as const } } : t)) }, { text: 'How deep?', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1) }),
   },
-  'takesBoxInput(named)': {
-    why: 'a card waiting on his decision (asked since the card was drawn): no box there; his words are his question, the decision stays',
-    refuse: ({ f, id, q1 }) => fileMessage({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'needs' as const } : t)) }, { text: 'The south bed.', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1) }),
-  },
+  // A card waiting on his decision takes box input too since 2026-12-07 (thread-box-follow-up.test.ts:
+  // the box is kept, the decision stays); what refuses here is a closed card, which isOpen refuses first.
+  'takesBoxInput(named)': { why: 'the web\'s own rule for drawing box fields at all (an open card, one waiting on his decision included)' },
   '!reopened': {
     why: 'a card he closed a moment ago: his words open it again',
     refuse: ({ f, id, q1 }) => fileMessage(updateThread(f, id, { close: 'acked' }, 'human', at(29)).file, { text: 'How deep?', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1), reopenWithin: 10 * 60_000 }),
@@ -216,7 +215,7 @@ const MARK_DROPS: Record<string, { n: number; why: string }> = {
 
 /**
  * Sites that carry a thread id on and are no hop of a box send: a decision answered by his words (a
- * box is refused on a card waiting on his decision, takesBoxInput), words he pasted to import, the
+ * box send says inBox and never answers it, follow-up-answer.ts), words he pasted to import, the
  * store filing its input whole, evidence for a reflection.
  */
 const NOT_A_BOX_HOP: Record<string, { n: number; why: string }> = {

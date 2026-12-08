@@ -1,0 +1,95 @@
+/**
+ * A boxed card's body when it waits on his decision (threads_card_boxes; OrgThreads.tsx ThreadCard):
+ * its boxes with the decision as one box among them (thread-decision-box.tsx), for each decision
+ * body kind of the node's own cards. What each kind puts in the box:
+ *
+ *   held    his task's ask, its item in: the ask card's question (AskCard, unless the title says
+ *           it), the decision's description (heldDecisionOf), the ask's own answer (its options and
+ *           field, OrgInlineAnswer); in the card's foot, outside the box, the ask's own Snooze (it puts
+ *           the ask aside everywhere it shows), the list's tools, and the card's Watch eye and menu
+ *   behind  his task's ask, its item a step behind: the question unless the title says it, the
+ *           description, the thread's options and the decision's own field (DecisionChoices)
+ *   needs   the thread's own decision: its question unless the title says it, its description (the
+ *           box's own words, boxesOfCard), its options and the decision's own field
+ *   letter  a decision letter: its question unless the title says it, the letter's buttons and field
+ *   choice  a Board choice: its question unless the title says it, the choice's buttons and field
+ *
+ * A box with neither question nor description takes the card's summary as its words (C4,
+ * boxesWithDecision); words that only repeat the title or the decision's question are no box and no
+ * description, on every kind (P8, repeatsTitle). Every kind but `held` has its tools in the card's own foot (NeedsAnswer).
+ */
+import type { ReactNode } from 'react';
+import type { ActionItem } from '@open-walnut/user-status';
+import type { Task } from '@open-walnut/core';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { AgentText } from '@/components/common/AgentText';
+import { AskCard, type AskCardParts } from '@/components/actions/ActionNeeded';
+import type { AnswerSettle } from './OrgInlineAnswer';
+import type { CardLeave } from './useLeaveCard';
+import type { OrgThreadsState } from './useOrgThreads';
+import { DecisionChoices, type OnFollowUp } from './thread-card-answer';
+import { ThreadCardBoxes } from './thread-card-boxes';
+import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
+import type { DecisionParts } from './thread-decision-box';
+import { ownQuestionOf, type HeldDecision } from './thread-decision-words';
+import { ThreadLetterAnswer } from './ThreadLetterAnswer';
+import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
+import { threadSummarySource } from './thread-text-source';
+
+/** The decision body kinds of a boxed card (the guard enumerates them: tests/web/thread-decision-body-guard.test.ts). */
+export const DECISION_KINDS = ['held', 'behind', 'needs', 'letter', 'choice'] as const;
+export type DecisionKind = typeof DECISION_KINDS[number];
+
+/** The card's boxes as ThreadCardBoxes takes them, but the decision's parts (given here). */
+type BoxesProps = Omit<Parameters<typeof ThreadCardBoxes>[0], 'decision' | 'boxes'>;
+
+export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, threadTools }: {
+  kind: DecisionKind; t: OrgThread; owner: Task | undefined; boxes: CardBoxes<OrgThreadMessage>;
+  /** The held ask's item (kind `held`). */
+  heldItem?: ActionItem;
+  /** The held decision's words (kinds `held` and `behind`). */
+  heldWords?: HeldDecision | null;
+  leave: CardLeave; onFollowUp: OnFollowUp; state: OrgThreadsState;
+  /** The list's own answer and tools for a held ask (the lead's Tasks page). */
+  askSlot?: { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode };
+  box: BoxesProps;
+  /** The card's own tools beside a held ask's Snooze (the Watch eye, the menu: ThreadTools without its Snooze), so its foot is every card's (review P3). */
+  threadTools?: ReactNode;
+}) {
+  const source = threadSummarySource(t);
+  const words = (text: string) => <AgentText compact inline {...source} text={text} shortLinks testId="org-thread-decision-ask" />;
+  // The held decision's description (the node's reply, whole), once: drawn as a box's answer is.
+  const heldDesc = heldWords?.detail?.trim() ? heldWords.detail : undefined;
+  // The decision box never says nothing of what it decides (C4): with no question and no words, the summary.
+  // What the card already says: its title and the decision's question (P8).
+  const said = { title: t.title, question: t.heldAsk?.ask ?? t.ask };
+  const draw = (drawn: DecisionParts, foot?: ReactNode) => {
+    const { description, ...rest } = drawn;
+    const parts: DecisionParts = description && !repeatsTitle(description, said) ? { ...rest, description } : rest;
+    return (<>
+      <ThreadCardBoxes {...box} boxes={boxesWithDecision(boxes, parts, said)} decision={parts} />
+      {foot}
+    </>);
+  };
+  const choices = <DecisionChoices t={t} onFollowUp={onFollowUp} state={state} field={{ owner }} />;
+  // The thread's own question, where its title does not say it.
+  const asked = ownQuestionOf(t);
+  const ownQuestion = asked ? words(asked) : undefined;
+  const held = t.heldAsk;
+  if (kind === 'held' && heldItem && owner && held) {
+    return (
+      <AskCard task={owner} item={heldItem} threadId={t.id} onAnswer={(id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }}
+        {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={null} {...(askSlot?.tools ? { tools: askSlot.tools } : {})}
+        parts={(p: AskCardParts) => draw(
+          { question: p.question, ...(heldDesc ? { description: heldDesc } : {}), controls: p.controls, status: p.status, data: { ...p.data, 'data-ask-id': held.id } },
+          p.tools || threadTools ? <div className="ask-card-answer org-thread-actions org-thread-held-foot" data-testid="org-thread-held-foot"><span className="ask-card-tools">{p.tools}{threadTools}</span></div> : null,
+        )} />
+    );
+  }
+  if (kind === 'behind' && held) {
+    return draw({ question: heldWords?.questionInTitle ? undefined : words(held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, data: { 'data-ask-id': held.id } });
+  }
+  if (kind === 'letter') return draw({ question: ownQuestion, controls: <ThreadLetterAnswer t={t} leave={leave} /> });
+  if (kind === 'choice') return draw({ question: ownQuestion, controls: <ThreadChoiceAnswer t={t} leave={leave} /> });
+  return draw({ question: ownQuestion, controls: choices });
+}

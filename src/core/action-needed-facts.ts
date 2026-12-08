@@ -7,7 +7,8 @@ import type { ActionItem } from './action-needed.js';
 import { detailOf, promptKind } from './action-needed.js';
 import type { AskOption } from './user-status.js';
 import type { ApprovalView } from './approvals/types.js';
-import type { LetterRecord } from './human-inbox/types.js';
+import type { LetterBodyFormat, LetterRecord } from './human-inbox/types.js';
+import { htmlToText } from '../lib/message-text.js';
 import type { SessionRecord } from './types.js';
 import { USER_KIND_LEAD_WORDS } from './human-inbox/walnut-letters/thread-words.js';
 
@@ -67,6 +68,20 @@ const KIND_LEAD = (() => {
     .replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(KIND, '[^)\\uFF09]*?'));
   return new RegExp(`^\\s*(?:${leads.join('|')})\\s*`);
 })();
+
+/**
+ * A decision letter's own words, whole, as its thread card draws them (2026-12-08, review P7: the
+ * card showed only the reason why the decision is his, the letter's lead line, where the letter
+ * said what he decides, its background and its pick): its body, without the kind line Walnut leads
+ * it with (user-kind-letter.ts withKindLead, an emphasised first paragraph). An HTML body as its
+ * text. Pure.
+ */
+export function letterBodyWords(body: string, format: LetterBodyFormat): string {
+  const words = (format === 'html' ? htmlToText(body) : body).trim();
+  const [first = '', ...rest] = words.split(/\n[ \t]*\n/);
+  const plain = first.trim().replace(/^[_*]+|[_*]+$/g, '').replace(/\\([_*\\])/g, '$1');
+  return KIND_LEAD.test(plain) ? rest.join('\n\n').trim() : words;
+}
 
 /** An open decision letter's item: its subject and its buttons. */
 export function letterItem(l: Pick<LetterRecord, 'id' | 'subject' | 'createdAt' | 'actions'> & { textPreview?: string }): ActionItem {

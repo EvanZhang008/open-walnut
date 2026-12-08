@@ -24,10 +24,11 @@ import path from 'node:path'
 /** Where a card's controls use the shared path: how many `leave.<kind>(` calls, and which controls. */
 const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/OrgThreads.tsx': { n: 4, why: 'the card\'s Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box), its Follow up box, and the held ask\'s answer' },
-  'web/src/components/org/thread-card-answer.tsx': { n: 3, why: 'Snooze (ThreadTools), and on a card waiting on him its choice buttons and its reply box' },
+  'web/src/components/org/thread-card-answer.tsx': { n: 4, why: 'Snooze (ThreadTools), and on a card waiting on him its choice buttons and its reply box (the card\'s, or the decision box\'s own)' },
   'web/src/components/org/PoppedThreadCard.tsx': { n: 4, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box) and its Snooze' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
+  'web/src/components/org/thread-card-decision.tsx': { n: 1, why: 'a boxed card\'s held ask answered in its decision box (its AskCard\'s parts): the answer takes the card away' },
   'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and one box\'s own Follow up field (threads_box_input, leave.boxWords): that box read as its Acknowledge reads it' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }

@@ -15,7 +15,8 @@
  *   update    the node's own news that answers no question of his (a summary it wrote), with its own
  *             Acknowledge
  *   opener    the node's first post on a thread it opened, with its own Acknowledge while unread
- *   decision  on a card waiting on his decision: the first box, the question and its choices
+ *   decision  on a card waiting on his decision: one box, by when it was asked (boxesInTimeOrder),
+ *             its question, description, choices and own field (thread-decision-box.tsx)
  *
  * Open boxes are oldest first. "No answer yet" is drawn only for what the server says still asks the
  * node for an answer (cardView `asks`: in its `waiting`, and asking one, asksAnswer; review round 2,
@@ -111,7 +112,7 @@ export interface EarlierUpdate {
 }
 
 export interface CardBoxes<M extends ViewMessage = ViewMessage> {
-  /** On a card waiting on his decision: its box, drawn first. */
+  /** On a card waiting on his decision: its box, drawn among the open ones by when it was asked (boxesInTimeOrder). */
   decision: CardBox<M> | null;
   open: CardBox<M>[];
   earlier: CardBox<M>[];
@@ -293,18 +294,79 @@ export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'message
  */
 export const BOX_INPUT: Record<BoxKind, true | string> = {
   answer: true, holding: true, waiting: true, update: true, opener: true,
-  // His words on a card waiting on his decision answer that decision (the server files them so, and
-  // reads what the card showed): the card keeps its one answer field, its boxes none.
-  decision: 'a card waiting on his decision keeps its own answer field: his words there answer the decision',
+  // The decision box draws the decision's own field with its choices ("Reply to this decision...",
+  // thread-decision-box.tsx), never a Follow up field; each follow-up box draws its own (inputBoxes).
+  decision: 'the decision box draws the decision\'s own field with its choices (thread-decision-box.tsx), never a Follow up field',
 };
 
 /**
  * The live boxes that draw their own Follow up field, oldest first: the open ones (never one behind
- * Earlier) of a card that waits on no decision. None: the card keeps its own field. Pure.
+ * Earlier), on a card that waits on his decision too (2026-12-07: he could not reply to the newest
+ * answer where it was; the decision box itself draws none: BOX_INPUT). None: the card keeps its own
+ * field. Pure.
  */
 export function inputBoxes<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
-  if (b.decision) return [];
   return b.open.filter((x) => BOX_INPUT[x.kind] === true);
+}
+
+/** The box the card's one field's words go into, once: the decision's own field on a card waiting on his decision (C3), else the newest input box. Pure. */
+export function cardDraftBox<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): string | null {
+  return b.decision ? b.decision.key : inputBoxes(b).at(-1)?.key ?? null;
+}
+
+/**
+ * The open boxes as drawn, the decision box among them by when the decision was asked (2026-12-08,
+ * round 2, B3: nothing he looks at moves because something was added, and the newest is at the
+ * bottom): after every box asked before it, before the follow-ups he typed after it. With no time
+ * it is the newest: last. On a card with no other box it is the first and only one. Pure.
+ */
+export function boxesInTimeOrder<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
+  const d = b.decision;
+  if (!d) return b.open;
+  if (!d.at) return [...b.open, d];
+  const i = b.open.findIndex((x) => (x.asked ?? x.at) > d.at);
+  return i < 0 ? [...b.open, d] : [...b.open.slice(0, i), d, ...b.open.slice(i)];
+}
+
+/**
+ * The decision box takes the card's summary as its words when it has none of its own and nothing else
+ * says what it decides (2026-12-08 review, C4: a decision asked after its summary drew "<name> asks"
+ * and its buttons, its explaining words in an update box beside it): the summary's update box is then
+ * not drawn again, open or behind Earlier. Unchanged when the decision has words, or the card no summary box. Pure.
+ */
+export function decisionTakesSummary<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M> {
+  if (!b.decision || b.decision.text) return b;
+  const isSummary = (x: CardBox<M>) => x.key === 'description' && x.kind === 'update';
+  const summary = b.open.find(isSummary) ?? b.earlier.find(isSummary);
+  if (!summary?.text) return b;
+  return { decision: { ...b.decision, text: summary.text, ...(summary.entry ? { entry: summary.entry } : {}) }, open: b.open.filter((x) => x !== summary), earlier: b.earlier.filter((x) => x !== summary) };
+}
+
+/** Words in the form compared for a repeat: case, spaces and end punctuation aside. */
+const sameWords = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s.,;:!?\u3002\uff01\uff1f\uff1a\uff1b\uff0c]+$/u, '').trim();
+
+/**
+ * Words that say only what the card's title or its decision's question already says (2026-12-08,
+ * review P8: a Board choice's first box was its title again). Pure.
+ */
+export function repeatsTitle(text: string | undefined, said: { title?: string; question?: string }): boolean {
+  const n = sameWords(text ?? '');
+  return !!n && [said.title, said.question].some((s) => !!s && sameWords(s) === n);
+}
+
+/**
+ * The boxes a decision is drawn among, given its parts: a box of the node's words alone (an opener,
+ * an update) that only repeats the title or the question is not drawn, nor are the decision box's
+ * own words that do (P8); with no question, no description and no words or messages of its box, it
+ * takes the summary (C4). Pure.
+ */
+export function boxesWithDecision<M extends ViewMessage>(b: CardBoxes<M>, parts: { question?: unknown; description?: string }, said: { title?: string; question?: string } = {}): CardBoxes<M> {
+  const repeat = (x: CardBox<M>) => !x.messages.length && (x.kind === 'opener' || x.kind === 'update') && repeatsTitle(x.text, said);
+  const decision = b.decision && !b.decision.messages.length && repeatsTitle(b.decision.text, said) ? (({ text: _said, ...rest }) => rest)(b.decision) : b.decision;
+  const same = decision === b.decision && !b.open.some(repeat) && !b.earlier.some(repeat);
+  const kept: CardBoxes<M> = same ? b : { decision, open: b.open.filter((x) => !repeat(x)), earlier: b.earlier.filter((x) => !repeat(x)) };
+  const says = !!parts.question || !!parts.description?.trim() || !!kept.decision?.text || !!kept.decision?.messages.length;
+  return says ? kept : decisionTakesSummary(kept);
 }
 
 /** What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it draws one. Pure. */
@@ -392,8 +454,52 @@ export function liveSlotOf<M extends ViewMessage>(open: readonly CardBox<M>[], s
   return { box: null, own: alone ? { key: his.id, messages: [his] } : { key: 'live', messages: [] } };
 }
 
-/** The model's input from the card's own view: every exchange, the entries, the waiting, and the read update. */
-export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & { closed?: unknown }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean, now: number): CardBoxes<M> {
+/**
+ * The thread asked his decision after its summary was written (`needsAt` after `replyAt`): the
+ * summary is the update it was while the card was in To review, never the decision's words. Pure.
+ */
+export function askedAfterSummary(t: { needsAt?: string; replyAt?: string }): boolean {
+  const asked = t.needsAt ? Date.parse(t.needsAt) : NaN;
+  const wrote = t.replyAt ? Date.parse(t.replyAt) : NaN;
+  return Number.isFinite(asked) && Number.isFinite(wrote) && wrote < asked;
+}
+
+/**
+ * A card that holds its task's ask, as the thread is stored (core/org/thread-report-ask.ts
+ * withHeldAsk takes it off): its own summary and state, the boxes it drew before it held the ask.
+ * `reply`: the summary its boxes draw (thread-decision-words.ts heldDecisionOf `boxReply`); `null`
+ * when the summary is the decision's own words drawn above its choices, so the boxes leave it out;
+ * left out, the summary the task asked with. A thread Walnut opened for this ask (ask-threads.ts)
+ * opened with the ask's own words (its detail, else its question): the decision's words, drawn once
+ * above its choices (heldDecisionOf), never an opener box too. Pure.
+ */
+export function storedOfHeld<T extends { state: string; reply?: string; opener?: { text: string }; askThread?: { id: string }; heldAsk?: { id?: string; ask?: string; more?: string; reply?: string; was: string } }>(t: T, reply?: string | null): T {
+  const h = t.heldAsk;
+  if (!h) return t;
+  const { reply: _asked, ...rest } = t;
+  const kept = reply === undefined ? h.reply : reply;
+  const askWords = t.opener && t.askThread && t.askThread.id === h.id && [h.more, h.ask].some((w) => !!w?.trim() && flat(w) === flat(t.opener!.text));
+  if (askWords) delete (rest as { opener?: unknown }).opener;
+  return { ...rest, state: h.was || t.state, ...(kept?.trim() ? { reply: kept } : {}) } as T;
+}
+
+/**
+ * The model's input from the card's own view: every exchange, the entries, the waiting, and the read update.
+ *
+ * `decision`: the card waits on his decision. `'after'` (and `true` on a thread that asked after its
+ * summary was written, askedAfterSummary): it asked after its boxes were drawn, so turning into a
+ * decision changes no box (2026-12-07: an update box he could follow up lost its box, its field and
+ * its Acknowledge the moment the thread asked him, and was drawn flat). The boxes are the card's as
+ * before, and its decision is a box of its own, by when it was asked (boxesInTimeOrder: last after
+ * the boxes he had), its words the card's (its question, its description: thread-decision-box.tsx).
+ */
+export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & { closed?: unknown; needsAt?: string; heldAsk?: unknown; reportAsk?: { at: string } }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<M> {
+  if (decision === 'after' || (decision && askedAfterSummary(t))) {
+    const b = boxesOfCard(t, card, shared, false, now);
+    // When it was asked: the task's ask by its place on the thread, the thread's own by its needs.
+    const at = (t.heldAsk ? t.reportAsk?.at : t.needsAt) ?? '';
+    return { ...b, decision: { key: 'decision', ackId: 'decision', kind: 'decision', messages: [], at, ack: null } };
+  }
   const exchanges = exchangesOf({ ...t, messages: cardMessages(t, now) });
   // A description he read that no exchange answered: the node's update, behind Earlier.
   const stored = splitEarlier(descriptionOf(t)?.trim() ?? '').head;

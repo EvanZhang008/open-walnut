@@ -60,6 +60,7 @@ import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { threadAskText } from './thread-task-ask.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
+import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import type { ThreadDecision } from './thread-held-decision.js';
 
 /** The question kept on the place, for the record. */
@@ -398,25 +399,43 @@ function withoutPlace(t: OrgThread): OrgThread {
  * thread as stored (2026-11-25, a live walk: a thread's own `ask` of an older decision stayed beside
  * the held ask's new choices and id, so its card asked the old question over the new buttons). One he
  * answered since the task asked reads as stored (his message made it working) until the task asks
- * again. With threads_one_card off (one-card.ts) every thread reads as stored: the places are kept, unread.
+ * again. A question he typed in one of its boxes is no answer: while a turn answers it (the status
+ * shows no ask then), the card keeps the decision its task's report still asks (held-through-box.ts).
+ * With threads_one_card off (one-card.ts) every thread reads as stored: the places are kept, unread.
  */
 export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undefined, threads: readonly T[]): Array<T & { heldAsk?: ThreadHeldAsk }> {
   // threads_one_card, or ask_threads (ask-threads.ts): either one reads the held ask.
-  const ask = (oneCardNow() || askThreadsNow()) && placesAskOnThread(task) ? taskAskNow(task) : null;
-  if (!ask) return [...threads];
+  const on = (oneCardNow() || askThreadsNow()) && placesAskOnThread(task);
+  const ask = on ? taskAskNow(task) : null;
+  if (!ask) {
+    // No ask on the status while a turn answers his question from one of a card's boxes: that card
+    // keeps the decision its task's report still asks (held-through-box.ts; 2026-12-08 review, C2).
+    const reported = on && threads.some((t) => !!t.reportAsk) ? reportAskOf(task?.status_report) : null;
+    if (!reported) return [...threads];
+    return threads.map((t) => {
+      if (!openNotWaiting(t) || snoozedNow(t) || !t.reportAsk || repliedSinceAsk(t, askedSince(task, t, reported))) return t;
+      const kept = askHeldThroughBox(task, t, reported);
+      return kept ? heldOn(t, kept) : t;
+    });
+  }
   // A standing ask is placed under its report's decision (standingAskId); its card keeps the item's id.
   const placedId = placedAskId(task!, ask, reportAskOf(task?.status_report)) ?? ask.id;
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozedNow(t)) return t;
     if (repliedSinceAsk(t, task?.user_status?.at ?? t.reportAsk?.at)) return t;
-    const reply = t.reply?.trim() ? t.reply : undefined;
-    // What the task's own card says under the question (the ask's detail) comes with it: the card that
-    // takes the ask's place reads question, detail, then the thread's summary (2026-11-29: one showed its question and nothing else).
-    const more = ask.more?.trim() ? ask.more : undefined;
-    const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state };
-    return { ...t, state: 'needs' as const, askId: ask.id, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}) };
+    return heldOn(t, ask);
   });
+}
+
+/** `t` reading as it holds `ask`: needs, the ask's id and words, its summary leading with the question, and `heldAsk`. Pure. */
+function heldOn<T extends OrgThread>(t: T, ask: TaskAsk): T & { heldAsk: ThreadHeldAsk } {
+  const reply = t.reply?.trim() ? t.reply : undefined;
+  // What the task's own card says under the question (the ask's detail) comes with it: the card that
+  // takes the ask's place reads question, detail, then the thread's summary (2026-11-29: one showed its question and nothing else).
+  const more = ask.more?.trim() ? ask.more : undefined;
+  const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state };
+  return { ...t, state: 'needs' as const, askId: ask.id, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}) };
 }
 
 /**

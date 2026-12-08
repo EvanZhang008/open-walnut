@@ -28,7 +28,7 @@ import { DisclosureButton } from '@/components/controls';
 import { hidePeek } from '@/utils/truncation-peek';
 import { clockTime, dayDate, fullTime, lineStart, pointInTime } from '@/utils/time';
 import type { AgentTextSource } from '@/utils/agent-text-source';
-import { CardTextFolds, CardWords } from './thread-card-text';
+import { CardTextFolds, CardWords, hisWords } from './thread-card-text';
 import { earlierNote } from './thread-reply-card-model';
 import '@/styles/thread-reply-card.css';
 
@@ -38,12 +38,12 @@ export function ThreadLatest({ text, from }: { text: string; from: 'latest' | 'd
 }
 
 /** "You asked, Nov 30: ..." (today and yesterday in words): his first message, one line; a click opens the conversation at it. */
-export function ThreadYouAsked({ ask, now, onOpen }: { ask: { id: string; at: string; text: string }; now: number; onOpen: (id: string) => void }) {
+export function ThreadYouAsked({ ask, t, now, onOpen }: { ask: { id: string; at: string; text: string }; t: Parameters<typeof hisWords>[1]; now: number; onOpen: (id: string) => void }) {
   const day = dayDate(ask.at, { now });
   const lead = /\d/.test(day) ? `You asked, ${day}:` : `You asked ${day}:`;
   return (
     <button type="button" className="btn btn-link org-thread-asked" data-testid="org-thread-asked" data-message-id={ask.id} title={`${fullTime(ask.at)}: open the conversation at this message`} onClick={() => onOpen(ask.id)}>
-      <span className="org-thread-asked-line"><span className="org-thread-asked-lead">{lead}</span> <span className="org-thread-asked-words">{ask.text}</span></span>
+      <span className="org-thread-asked-line"><span className="org-thread-asked-lead">{lead}</span> <span className="org-thread-asked-words">{hisWords(ask, t)}</span></span>
     </button>
   );
 }

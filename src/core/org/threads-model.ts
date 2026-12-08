@@ -1158,7 +1158,7 @@ export interface FileMessageInput {
   /**
    * Typed in one box of the named thread's card (threads_box_input): the box (ThreadMessage.re) and,
    * when the box drew an Acknowledge, the time it drew (`reAt`): that box is read as its Acknowledge
-   * reads it. Kept only in the named thread, open and not waiting on his decision (takesBoxInput),
+   * reads it. Kept only in the named thread, open (takesBoxInput: one waiting on his decision too, the decision kept),
    * where it names a box (thread-box-follow-up.ts); `reAt` read only on a live filing. Given, the
    * message is always marked typed in a box (ThreadMessage.inBox): kept or refused, it never reads
    * more than that box.
@@ -1353,9 +1353,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     }
     // His own message in a snoozed thread brings it back; one he closed minutes ago opens again.
     // His answer ends its needs, and its options with it (a choice clicked is filed as his words).
-    // Typed in one box of a card that began to wait on his decision since it was drawn (a race of the
-    // draw and the send): about that box's question, not the decision's answer, so the decision, its
-    // options and its state stay, nothing is read, and the node gets his question.
+    // Typed in one box of a card waiting on his decision: about that box's question, not the decision's
+    // answer, so the decision, its options and its state stay (that box read when kept, below), and the
+    // node gets his question.
     const keepsDecision = inBox && !reopened && target.state === 'needs';
     const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;

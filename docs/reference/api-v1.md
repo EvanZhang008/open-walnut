@@ -3388,10 +3388,11 @@ primary box the same endpoints serve directly — no bridge involved.
     of his last message in it, or `"opener"` / `"description"` for the node's own box), `threadReAt`
     the time that box's Acknowledge drew (left out when it drew none). The message is filed with
     `re: threadRe` and reads that box as its Acknowledge would (`ack_answers`), nothing else on the
-    card; the card keeps its state while another box is unread. A box the thread does not hold, a
-    thread waiting on his decision, or the experiment off: the box is not kept and the message
-    reads nothing (it never reads the whole card); on a thread waiting on his decision it is his
-    question, never the decision's answer (the thread stays waiting). A client sends the two
+    card; the card keeps its state while another box is unread. On a thread waiting on his decision
+    the box is kept too (2026-12-07): his question about that box, never the decision's answer, so
+    the thread stays waiting with its options and the held ask stays on its card. A box the thread
+    does not hold, or the experiment off: the box is not kept and the message reads nothing (it
+    never reads the whole card). A client sends the two
     fields only to a server whose `GET /api/config` (the phone: `GET /api/v1/config`) lists `thread-box-v1` in `sendCapabilities`. The companion relays both fields; when the
     host's daemon on the way does not carry them yet (capability `thread-box-v1`) the send is
     refused `409 host_updating` ("Not sent ..."), never filed without its box.

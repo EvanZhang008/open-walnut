@@ -1,0 +1,137 @@
+/**
+ * A decision's words on its card, each written once (web/src/components/org/thread-decision-words.ts):
+ * the question only where the title does not say it, the description once above the choices (the
+ * node's reply for the decision, whole, the ask's detail then not drawn), and nothing of the
+ * decision under the answer field.
+ *
+ * Fails when the question line comes back under a title that says it, when a question the title does
+ * not say is dropped, when the ask's detail is drawn beside a reply, when a thread's own reply (no
+ * summary the task asked with) is left out, or when a follow-up's answer or an earlier update is
+ * taken for the decision's words.
+ */
+import { describe, expect, it } from 'vitest'
+import { heldDecisionOf, questionSaidByTitle } from '../../web/src/components/org/thread-decision-words'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const NOW = Date.parse('2026-11-10T12:00:00.000Z')
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+
+const FIRST = 'Should the compost go on the vegetable beds this week, or wait?'
+const REWORDED = 'Spread the compost on the vegetable beds this week or wait?'
+const MORE = 'The left bin has sat since August at 60 degrees; see notes/compost.md for the log.'
+const REPLY = 'The compost in the left bin is ready: it sat since August and held 60 degrees for weeks (notes/compost.md has the log). Spreading this week feeds the beds before the frost; waiting keeps both bins full until March, and the new clippings have nowhere to go.'
+
+const card = (extra: Partial<OrgThread> = {}): OrgThread => ({
+  id: 'th-0a1b2c3d4e5f', title: FIRST, state: 'needs', createdAt: at(90), updatedAt: at(5), replyAt: at(20), replyIs: 'reply',
+  ask: REWORDED, reply: `${REWORDED}\n\n${MORE}\n\n${REPLY}`, reportAsk: { id: 'as-1', ask: FIRST, at: at(20) },
+  heldAsk: { id: 'as-1', ask: REWORDED, more: MORE, reply: REPLY, was: 'pending' }, messages: [],
+  ...extra,
+} as unknown as OrgThread)
+
+describe('the question, once', () => {
+  it('a title that is the question, or the question the task first asked, says it', () => {
+    expect(questionSaidByTitle(REWORDED, REWORDED)).toBe(true)
+    expect(questionSaidByTitle(FIRST, REWORDED, FIRST)).toBe(true)
+  })
+  it('the same decision in other words is said by the title', () => {
+    expect(questionSaidByTitle('Spread compost on the vegetable beds this week?', REWORDED)).toBe(true)
+  })
+  it('a title that is a subject of its own keeps the question line', () => {
+    expect(questionSaidByTitle('Compost bins', REWORDED)).toBe(false)
+    // The same words as a subject, asking nothing: the question says what he decides.
+    expect(questionSaidByTitle('Compost on the vegetable beds this week', 'Spread the compost on the vegetable beds this week?')).toBe(false)
+    expect(questionSaidByTitle('Garden plan for the winter', 'Order the seed trays from the farm shop?')).toBe(false)
+  })
+})
+
+describe('the description, once, above the choices: the node\'s reply', () => {
+  it('the shape that drew the question three times: the question once (the title), the reply once, the ask\'s detail gone', () => {
+    expect(heldDecisionOf(card(), REWORDED)).toEqual({ questionInTitle: true, detail: REPLY, summaryHere: true })
+  })
+  it('a detail the reply leaves out is not drawn either: the reply is the card', () => {
+    const t = card({ heldAsk: { id: 'as-1', ask: REWORDED, more: 'The bins hold 400 litres in all.', reply: REPLY, was: 'pending' } } as Partial<OrgThread>)
+    expect(heldDecisionOf(t, REWORDED).detail).toBe(REPLY)
+  })
+  it('a thread whose card line set needs (no summary the task asked with): its own reply, the ask\'s detail gone', () => {
+    const W = '**Decide the shed roof.** Why: the felt leaks at the ridge.\n\n- Felt again: one day\n- Tin: two days, lasts longer\n\nSee notes/shed.md.'
+    const t = card({ reply: W, replyAt: at(10), heldAsk: { id: 'as-1', ask: REWORDED, more: 'Felt - tin - shingles; felt is cheapest - tin lasts.', was: 'answered' } } as Partial<OrgThread>)
+    expect(heldDecisionOf(t, REWORDED)).toMatchObject({ detail: W, summaryHere: true })
+  })
+  it('no reply at all: the ask\'s detail, as before', () => {
+    const t = card({ reply: `${REWORDED}\n\n${MORE}`, heldAsk: { id: 'as-1', ask: REWORDED, more: MORE, was: 'pending' } } as Partial<OrgThread>)
+    expect(heldDecisionOf(t, REWORDED)).toEqual({ questionInTitle: true, detail: MORE, summaryHere: false })
+  })
+
+  it('a summary that is a follow-up\'s answer stays in its box; the decision keeps the ask\'s detail', () => {
+    const answer = 'Spread it on the tomato beds first, two inches deep, then water it in well.'
+    const t = card({
+      reply: `${REWORDED}\n\n${answer}`, replyAt: at(40),
+      heldAsk: { id: 'as-1', ask: REWORDED, more: MORE, reply: answer, was: 'answered' },
+      messages: [{ id: 'tm-0000000000y1', at: at(42), text: 'Which beds first?', readsNothing: true, answer: { text: answer, at: at(40), part: true } }],
+    } as Partial<OrgThread>)
+    expect(heldDecisionOf(t, REWORDED)).toEqual({ questionInTitle: true, detail: MORE, summaryHere: false, boxReply: answer })
+  })
+  it('an update written before an answer he had when the task asked stays its box; the decision keeps the ask\'s detail', () => {
+    const t = card({
+      replyAt: at(60), reply: `${REWORDED}\n\n${REPLY}`,
+      messages: [{ id: 'tm-0000000000z1', at: at(30), text: 'Which beds first?', readsNothing: true, answer: { text: 'The tomato beds.', at: at(25), part: true } }],
+    } as Partial<OrgThread>)
+    expect(heldDecisionOf(t, REWORDED)).toMatchObject({ summaryHere: false, boxReply: REPLY, detail: MORE })
+  })
+})
+
+// The code review's probe of 2026-12-08 (C1), as tests: what the description is before and after his
+// first follow-up in a box is answered. Judged by when the task asked, never by an answer since.
+describe('his follow-up in a box never takes the description away (review C1)', () => {
+  const ASK = 'Spread the compost on the vegetable beds this week or wait?'
+  const MORE_X = 'The left bin has sat since August at 60 degrees; see notes/compost.md.'
+  const REPLY_X = 'The compost in the left bin is ready. Spreading this week feeds the beds before the frost; waiting keeps both bins full until March.'
+  const base = card({
+    title: ASK, ask: ASK, replyAt: at(20), reply: `${ASK}\n\n${MORE_X}\n\n${REPLY_X}`, reportAsk: { id: 'as-1', ask: ASK, at: at(15) },
+    heldAsk: { id: 'as-1', ask: ASK, more: MORE_X, reply: REPLY_X, was: 'answered' },
+  } as Partial<OrgThread>)
+  const follow = { id: 'tm-0000000000a1', at: at(4), text: 'How deep?', via: 'follow-up', inBox: true, re: 'description', readsNothing: true, answer: { text: 'Two inches.', at: at(3), part: true } }
+  it('before a follow-up: the node\'s reply is the description', () => {
+    expect(heldDecisionOf(base, ASK)).toEqual({ questionInTitle: true, detail: REPLY_X, summaryHere: true })
+  })
+  it('after his box follow-up is answered, the summary kept: still the node\'s reply (an answer since the ask is no reason)', () => {
+    const after = { ...base, messages: [follow] } as unknown as OrgThread
+    expect(heldDecisionOf(after, ASK)).toEqual({ questionInTitle: true, detail: REPLY_X, summaryHere: true })
+  })
+  it('after it, the summary rewritten to that answer: the answer stays in its box, the decision keeps the ask\'s detail', () => {
+    const rewritten = { ...base, replyAt: at(3), reply: `${ASK}\n\n${MORE_X}\n\nTwo inches.`, heldAsk: { ...base.heldAsk!, reply: 'Two inches.' }, messages: [follow] } as unknown as OrgThread
+    expect(heldDecisionOf(rewritten, ASK)).toEqual({ questionInTitle: true, detail: MORE_X, summaryHere: false, boxReply: 'Two inches.' })
+  })
+  it('a thread that set needs with its reply keeps that reply as the description, even where it also answers his message', () => {
+    const answer = 'Two inches deep, then water it in; my pick is to spread it this week.'
+    const t = { ...base, needsAt: at(20), replyAt: at(20), reply: `${ASK}\n\n${MORE_X}\n\n${answer}`, heldAsk: { ...base.heldAsk!, reply: answer, was: 'needs' },
+      messages: [{ id: 'tm-0000000000a2', at: at(25), text: 'How deep?', readsNothing: true, answer: { text: answer, at: at(20), part: true } }] } as unknown as OrgThread
+    expect(heldDecisionOf(t, ASK)).toMatchObject({ detail: answer, summaryHere: true })
+  })
+})
+
+// Card Y exactly as the production-switch spec stores it and the server projects it (thread-decision-card.spec.ts):
+// two follow-ups typed in the decision's field, the first read, the summary the first one's answer.
+describe('card Y as stored: the decision keeps its own words (B2)', () => {
+  const Y_ASK = 'Spread the tomato beds now or wait for spring?'
+  const TOMATO = 'Spread it on the tomato beds first, two inches deep, then water it in well so it settles before the next frost comes.'
+  const BEANS = 'The bean rows can take what is left, but only after the last frost, or the young roots burn in the fresh heat of it.'
+  const Y_MORE = 'The beds were dug last week; the compost bin is full and the frost is due in ten days.'
+  const frame = (w: string) => `Answer to "${Y_ASK}": ${w}`
+  const y = (more?: string) => ({
+    id: 'th-00000000d102', title: Y_ASK, titled: true, state: 'needs', createdAt: at(63), updatedAt: at(3), askId: 'as-y',
+    ask: Y_ASK, reply: [Y_ASK, more, TOMATO].filter(Boolean).join('\n\n'), replyAt: at(40), replyIs: 'reply', known: { through: 'tm-00000000d2a1', at: at(36) },
+    reportAsk: { id: 'as-y', ask: Y_ASK, at: at(1) },
+    heldAsk: { id: 'as-y', ask: Y_ASK, ...(more ? { more } : {}), reply: TOMATO, was: 'answered' },
+    messages: [
+      { id: 'tm-00000000d2a1', at: at(42), text: frame('Which beds first?'), via: 'follow-up', readsNothing: true, readAt: at(36), answer: { text: TOMATO, at: at(40), part: true } },
+      { id: 'tm-00000000d2a2', at: at(36), text: frame('And the beans?'), via: 'follow-up', readsNothing: true, answer: { text: BEANS, at: at(30), part: true } },
+    ],
+  } as unknown as OrgThread)
+  it('its summary is the first follow-up\'s answer: that answer stays in its box, and with the ask\'s detail the decision draws it', () => {
+    expect(heldDecisionOf(y(Y_MORE), Y_ASK)).toEqual({ questionInTitle: true, detail: Y_MORE, summaryHere: false, boxReply: TOMATO })
+  })
+  it('with no detail and no reply of its own that set needs, nothing else is the decision\'s: the answer is still never taken for it', () => {
+    expect(heldDecisionOf(y(), Y_ASK)).toEqual({ questionInTitle: true, summaryHere: false, boxReply: TOMATO })
+  })
+})

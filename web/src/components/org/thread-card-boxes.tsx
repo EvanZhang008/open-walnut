@@ -34,7 +34,7 @@
  * redraws it alone; once the stored card takes their place (storedTookOver) the same box draws the
  * stored answer in the same commit.
  */
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Task } from '@open-walnut/core';
 import { readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -55,7 +55,8 @@ import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
 import { useBoxStay, useCardGreyed } from './useAckStay';
-import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesOfCard, compactLineOf, earlierName, earlierNew, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { carryCardDraft } from './thread-box-draft';
 import { useBoxesInSight } from './thread-card-boxes-sight';
@@ -79,9 +80,9 @@ function BoxLiveWords({ t, sid }: { t: OrgThread; sid?: string }) {
 export const CHAT_ROW_GONE_TEXT = "Couldn't find this message in the chat.";
 
 /** His words, as the chat's own bubble; with the chat on screen beside the card (`onShow`), a click shows that message there. */
-function Bubble({ m, onShow }: { m: OrgThreadMessage; onShow: ((m: OrgThreadMessage) => void) | null }) {
+function Bubble({ m, t, onShow }: { m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null }) {
   // No chat on screen (Threads only, the Org page): his words, and nothing to press (review round 2, R2-3).
-  if (!onShow) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble is-static" data-testid="org-thread-bubble" data-message-id={m.id}><Words m={m} /></div></div>;
+  if (!onShow) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble is-static" data-testid="org-thread-bubble" data-message-id={m.id}><Words m={m} t={t} /></div></div>;
   const show = (e: MouseEvent) => {
     // A selection made in the bubble is his, not a click on it; a link in his words opens the link.
     if ((window.getSelection?.()?.toString() ?? '').trim()) return;
@@ -92,7 +93,7 @@ function Bubble({ m, onShow }: { m: OrgThreadMessage; onShow: ((m: OrgThreadMess
     <div className="org-thread-q">
       <div className="session-msg session-msg-user org-thread-bubble" role="button" tabIndex={0} data-hover-tip="Show this message in the chat" data-testid="org-thread-bubble" data-message-id={m.id}
         onClick={show} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onShow(m); } }}>
-        <Words m={m} />
+        <Words m={m} t={t} />
       </div>
     </div>
   );
@@ -113,7 +114,6 @@ function labelOf(b: Box, t: OrgThread, name: string): string | null {
   if (b.history) return `${name}'s earlier update`;
   if (b.kind === 'update') return `${name}'s update`;
   if (b.kind === 'opener' && t.opener) return `${name} opened this · ${fromLabel(t.opener)}`;
-  if (b.kind === 'decision' && !b.messages.length) return `${name} asks`;
   return null;
 }
 
@@ -122,7 +122,7 @@ export interface BoxFollow { owner: Task | undefined; onFollowUp: NonNullable<On
 
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
-  earlier: boolean; chatSid: string | null; choices?: ReactNode; live?: BoxLive | null;
+  earlier: boolean; chatSid: string | null; live?: BoxLive | null;
   /** Its own Follow up field, on a live box of a kind that draws one (BOX_INPUT); `carry`: the card's newest such box. */
   follow?: BoxFollow & { carry: boolean };
 }
@@ -146,7 +146,22 @@ function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave
   );
 }
 
-function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, choices, live, follow }: BoxProps) {
+/**
+ * The decision's box (thread-decision-box.tsx): the card's parts, its description the box's own words
+ * when the card gives none, his messages first when the decision answers one of them. Its quiet head
+ * "<name> asks" only when nothing else in it says what it decides.
+ */
+function DecisionRow({ b, t, name, parts, onShow }: { b: Box; t: OrgThread; name: string; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null }) {
+  // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
+  const words = parts.description?.trim() ? parts.description : b.text;
+  const source = parts.description?.trim() ? threadSummarySource(t) : sourceOfBox(b, t);
+  const description = words ? <ThreadReplyDescription text={words} source={source} /> : null;
+  const lead = b.messages.length ? b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />) : null;
+  const says = !!parts.question || !!description || !!lead;
+  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : `${name} asks`} />;
+}
+
+function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, live, follow }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
@@ -182,29 +197,26 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
           {b.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
         </div>
       )}
-      {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={beside ? show : null} />)}
+      {b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
       {live ? (
         <div className="org-thread-box-live" data-testid="org-thread-live" {...(live.writing ? { 'data-writing': '' } : {})}>
           <BoxLiveWords t={t} {...(live.sid ? { sid: live.sid } : {})} />
         </div>
       ) : b.text ? <ThreadReplyDescription text={b.text} source={sourceOfBox(b, t)} /> : null}
-      {choices}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {/* Its own Follow up field, above its time line: Tab goes the field, then its Acknowledge and its menu. */}
       {follow && !earlier && BOX_INPUT[b.kind] === true && <BoxField b={b} t={t} leave={leave} follow={follow} greyed={stay.on || cardStay} />}
-      {b.kind !== 'decision' && (
-        <div className="org-thread-entry-meta">
-          <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
-            {live?.writing ? <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span> : foot}
-            {b.shared ? ' · one reply to this and another thread' : ''}
-          </span>
-          <span className="org-thread-box-end">
-            {stay.label}
-            {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
-            {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
-          </span>
-        </div>
-      )}
+      <div className="org-thread-entry-meta">
+        <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
+          {live?.writing ? <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span> : foot}
+          {b.shared ? ' · one reply to this and another thread' : ''}
+        </span>
+        <span className="org-thread-box-end">
+          {stay.label}
+          {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
+          {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
+        </span>
+      </div>
     </li>
   );
 }
@@ -228,7 +240,7 @@ export function CardBoxFootAck({ onAck }: { onAck: () => void }) {
  * The card's boxes, worked out once for every caller of one card (its footer asks cardAckKept of
  * them); none without a card view. `cardReads`: the card's own Acknowledge reads them all (readByCard).
  */
-export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | null, shared: ReadonlySet<string>, decision: boolean, now: number, cardReads = false): CardBoxes<OrgThreadMessage> {
+export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | null, shared: ReadonlySet<string>, decision: boolean | 'after', now: number, cardReads = false): CardBoxes<OrgThreadMessage> {
   return useMemo(() => {
     if (!card) return NO_BOXES;
     const b = boxesOfCard(t, card, shared, decision, now);
@@ -236,22 +248,29 @@ export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | nu
   }, [t, card, shared, decision, now, cardReads]);
 }
 
-export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [], choices, compact, live, chatSid = null, follow }: {
+interface CardBoxesProps {
   t: OrgThread;
   /** The card's boxes (useCardBoxes). */
   boxes: CardBoxes<OrgThreadMessage>;
   name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   tasks?: readonly Task[];
-  /** The decision's choices, drawn in its box (a card whose answer row draws them passes none). */
-  choices?: ReactNode;
+  /** The decision box's parts (thread-decision-box.tsx): its question, description, choices and own field. */
+  decision?: DecisionParts;
   /** Drawn compact (the card above a chat): the newest box, and a line that opens the card whole (compactLineOf). */
   compact?: { onShowAll: () => void };
   live?: BoxLive | null;
   /** The session his messages went to, where Show in chat looks first. */
   chatSid?: string | null;
-  /** Each live box draws its own Follow up field (threads_box_input; none on a card waiting on his decision: inputBoxes). */
+  /** Each live box draws its own Follow up field (threads_box_input), a card waiting on his decision's too. */
   follow?: BoxFollow;
-}) {
+}
+
+/** A card's boxes on their grey ground. */
+export function ThreadCardBoxes(props: CardBoxesProps) {
+  return <BoxesGround {...props} />;
+}
+
+function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: parts, compact, live, chatSid = null, follow }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -270,29 +289,37 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   const earlierRow = boxes.earlier.length > 0 && !compact;
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(others, boxes.earlier.length, fresh) : null;
-  // The live boxes' own fields; the card's one field's words go into its newest one.
+  // The live boxes' own fields; the card's one field's words go into its newest one, on a decision card into the decision's own field (C3).
   const fields = follow ? inputBoxes({ decision: boxes.decision, open }) : [];
-  const newestField = fields[fields.length - 1]?.key;
-  const row = (b: Box, earlier = false, extra: Partial<BoxProps> = {}) => (
+  const newestField = follow ? cardDraftBox({ decision: boxes.decision, open }) : null;
+  const beside = useChatBeside();
+  const toast = useThreadToast();
+  const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
+  const row = (b: Box, earlier = false) => (b.kind === 'decision'
+    ? <DecisionRow key={b.key} b={b} t={t} name={name} parts={parts ?? {}} onShow={beside ? showHis : null} />
+    : (
     <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null}
-      {...(follow && fields.length && !earlier ? { follow: { ...follow, carry: b.key === newestField } } : {})} {...extra} />
-  );
+      {...(follow && fields.length && !earlier ? { follow: { ...follow, carry: b.key === newestField } } : {})} />
+  ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];
   useBoxesInSight(groundRef, !!compact, t.id, `${newest?.key ?? ''}\n${newest?.at ?? ''}`);
   const ownLive: Box | null = slot?.own ? { key: slot.own.key, ackId: 'live', kind: 'answer', messages: slot.own.messages, at: '', ack: null } : null;
-  if (!boxes.decision && !open.length && !boxes.earlier.length && !ownLive) return null;
+  // The decision box, with the card's parts; a surface that gives it none draws it only where it has words.
+  const decision = boxes.decision && (parts || boxes.decision.text) ? boxes.decision : null;
+  // Every box in time order, the decision among them by when it was asked (B3).
+  const drawn = boxesInTimeOrder({ decision, open });
+  if (!drawn.length && !boxes.earlier.length && !ownLive) return null;
   return (
-    <div ref={groundRef} className="org-thread-boxes-ground" data-testid="org-thread-boxes">
+    <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes">
       {line && (
         <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" aria-label={line.label} onClick={compact!.onShowAll}>
           {line.text}{line.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}
         </DisclosureButton>
       )}
       <ol className="org-thread-boxes">
-        {boxes.decision && row(boxes.decision, false, { choices })}
         {/* A waiting box whose earlier message the words answer is drawn as its two boxes (liveSlotOf `split`). */}
-        {open.map((b) => (slot?.box && slot.split?.of === b ? [row(slot.box), row(slot.split.rest)] : row(b)))}
+        {drawn.map((b) => (slot?.box && slot.split?.of === b ? [row(slot.box), row(slot.split.rest)] : row(b)))}
         {ownLive && <CardBoxRow key={ownLive.key} b={ownLive} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={false} chatSid={chatSid} live={live} />}
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row

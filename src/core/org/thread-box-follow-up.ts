@@ -30,12 +30,15 @@ import { descriptionOf, type Described } from './thread-reply-view.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 
 /**
- * `t` takes a Follow up in each of its boxes: open, and not waiting on his decision (his words there
- * answer the decision, and the server reads what the card showed). The web draws box fields by it
- * (OrgThreads.tsx) and the server keeps a box by it (threads-model.ts fileMessage). Pure.
+ * `t` takes a Follow up in each of its boxes: open. A card waiting on his decision takes them too
+ * (2026-12-07: he could not reply to the newest answer where it was): his words from a box are his
+ * question about that box, never the decision's answer, so the decision, its options and its state
+ * stay (threads-model.ts fileMessage `keepsDecision`; follow-up-answer.ts reads no box message as an
+ * answer). The web draws box fields by it (OrgThreads.tsx) and the server keeps a box by it
+ * (threads-model.ts fileMessage). Pure.
  */
 export function takesBoxInput(t: { state?: string; closed?: unknown }): boolean {
-  return !t.closed && t.state !== 'needs';
+  return !t.closed;
 }
 
 import { BOX_NODE_RE } from './box-ref.js';

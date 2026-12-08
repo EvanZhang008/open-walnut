@@ -33,6 +33,7 @@ import { isTurnHead, type ThreadTree } from '@/utils/thread-tree';
 import { liftReviewCard, askedLine, clampReviewWidth, plainExcerpt, REVIEW_BODY_MAX, REVIEW_BODY_MIN, REVIEW_DRAG_SLOP, REVIEW_GAP, REVIEW_TYPING_BODY, stackReviewCards, stepReviewWidth } from '@/utils/review-sidebar';
 import type { ReviewResize } from '@/hooks/useReviewSidebar';
 import { stripQuestionTag } from '@/utils/question-tag';
+import { stripTurnMarker } from '@/utils/turn-end-marker';
 import type { ImageAttachment } from '@/api/chat';
 import { cardFollowUpPlaceholder } from './ThreadCommentCard';
 import { ThreadReplyBox } from './ThreadReplyBox';
@@ -141,7 +142,8 @@ export function withLiveAnswers(entries: ReviewEntry[], live: ReadonlyMap<string
   if (live.size === 0) return entries;
   return entries.map((e) => {
     const text = live.get(e.key);
-    return text === undefined ? e : { ...e, answer: answerExcerpt(text) };
+    // Streaming: Walnut's own lines out, a last line that is only the start of one held back.
+    return text === undefined ? e : { ...e, answer: answerExcerpt(stripTurnMarker(text, true)) };
   });
 }
 

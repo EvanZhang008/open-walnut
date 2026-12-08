@@ -18,7 +18,8 @@ import { stripQuestionTag } from '@/utils/question-tag';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import type { AgentTextSource } from '@/utils/agent-text-source';
-import type { OrgThreadMessage } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { cardAnswerWordsOn } from '@open-walnut/user-status';
 import { clockTime, pointInTime } from '@/utils/time';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
 
@@ -95,10 +96,20 @@ function sourceAttr(s: AgentTextSource): string {
   return s.unknownSource ? 'unknown' : s.host !== undefined ? 'host' : 'session';
 }
 
-export function Words({ m }: { m: OrgThreadMessage }) {
+/** The asks a card answers (its held ask, its own, its place's, its title): his answer to one of them is drawn as his words alone (cardAnswerWordsOn). */
+export const cardAsksOf = (t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'>): Array<string | undefined> => [t.heldAsk?.ask, t.ask, t.reportAsk?.ask, t.title];
+
+/** His words on the card `t`: his answer to one of its own asks without the frame the session reads (cardAnswerWordsOn). Every draw of his message on a card goes through it. */
+export const hisWords = (m: Pick<OrgThreadMessage, 'text'>, t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'>): string => cardAnswerWordsOn(m.text, cardAsksOf(t));
+
+/**
+ * His message as a card draws it. `t`: the card it is drawn on, so his answer to that card's own ask
+ * reads as his words alone, never with the frame the session reads (cardAnswerWordsOn).
+ */
+export function Words({ m, t }: { m: OrgThreadMessage; t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'> }) {
   // Pictures render as the chat renders them: a path on its own line becomes the image. His words
   // and pictures are his own, on this machine (the primary), whatever host the node runs on.
-  const text = [m.text, ...(m.images ?? [])].filter(Boolean).join('\n\n');
+  const text = [hisWords(m, t), ...(m.images ?? [])].filter(Boolean).join('\n\n');
   return (
     <Fold className="org-thread-words-fold" testId="org-thread-words">
       <AgentText text={text} className="org-thread-words" shortLinks {...THREAD_WORDS_SOURCE} />

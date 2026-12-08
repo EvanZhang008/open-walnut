@@ -220,6 +220,17 @@ export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply
 }
 
 /**
+ * The exchange whose answer a held ask's `reply` is (thread-report-ask.ts withHeldAsk: the thread's
+ * summary when the task asked, often the answer to his last follow-up), by the one rule (summaryHost):
+ * then that answer is drawn in its box alone, never again as the held ask's words (2026-12-07: it was
+ * drawn flat under the decision, and never left). None: the node's own words for the decision. Pure.
+ */
+export function heldReplyHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes & { heldAsk?: { reply?: string } }, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set()): ThreadExchange<M> | undefined {
+  const reply = t.heldAsk?.reply;
+  return reply?.trim() ? summaryHost({ ...t, reply }, exchanges, shared, true) : undefined;
+}
+
+/**
  * The description: the newest answer under a message of his (never one reply shared with another
  * thread, `shared`) when no stored description is newer than it, else the stored one; undefined
  * when neither holds words. A stored description that is the node's words there (summaryHost: an

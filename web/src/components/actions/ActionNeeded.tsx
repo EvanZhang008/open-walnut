@@ -134,7 +134,13 @@ const settled: AnswerSettle = () => {};
 /** One thing a task asks of the user, as the one ask card (AskCard.tsx): what it asks, a line of
  *  why, the box to type in and its buttons, Snooze last. `onAnswer` marks it answered the moment an
  *  answer goes (the block's own pages); alone it waits for the status to drop it. */
-export const AskCard = memo(function AskCard({ task, item, onAnswer = () => settled, failure, below, threadId, questionAbove, answered, pager, tools, onClose, closeLabel, closeTestId }: {
+/** An ask card's parts, for a place that draws them in its own frame (a thread card's decision box: org/thread-decision-box.tsx). */
+export interface AskCardParts {
+  question?: ReactNode; detail?: ReactNode; status: ReactNode; controls: ReactNode; tools?: ReactNode;
+  data: Record<`data-${string}`, string | undefined>;
+}
+
+export const AskCard = memo(function AskCard({ task, item, onAnswer = () => settled, failure, below, threadId, questionAbove, background, answered, pager, tools, onClose, closeLabel, closeTestId, parts }: {
   task: Task; item: ActionItem; onAnswer?: (id: string, said?: string) => AnswerSettle; failure?: AnswerFailure;
   /** Answered from here: its words stay, its answer is the line that says what was said. */
   answered?: AnsweredAsk;
@@ -152,6 +158,13 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
   threadId?: string;
   /** The card around it says the question already (its thread's title): only its detail here. */
   questionAbove?: boolean;
+  /**
+   * The decision's background in place of the item's own detail, said once (a thread card holding
+   * the ask: org/thread-decision-words.ts). `null`: the card says it elsewhere, so none here.
+   */
+  background?: string | null;
+  /** Its parts drawn by the place it is on (a thread card's decision box, its tools in the card's foot), in place of its own frame. */
+  parts?: (p: AskCardParts) => ReactNode;
 }) {
   // A snooze written here reads at once, until the server's value moves (here, or from another
   // place showing the same item): then the server's wins.
@@ -176,7 +189,7 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
   useEffect(() => { if (live) setSeen((s) => (s?.a === live ? s : { id: item.id, a: live })); }, [live, item.id]);
   const words = item.kind === 'approval'
     ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
-    : { question: item.summary, detail: item.detail };
+    : { question: item.summary, detail: background === undefined ? item.detail : background ?? undefined };
   const write = (next: string | null) => {
     setSnoozing({ until: next, from: server });
     setNote('');
@@ -213,23 +226,28 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
   // A live prompt's own card says its question: the card would say it twice.
   const says = !!answered || !!until || (below && !answerHere) || ANSWERS[item.kind] !== 'prompt';
   const source = taskTextSource(task, 'needs');
+  const p: AskCardParts = {
+    data: { 'data-kind': item.kind, 'data-item-id': item.id, 'data-answered': answered ? 'true' : undefined },
+    question: says && !questionAbove ? <AgentText compact inline {...source} text={words.question} shortLinks testId="action-summary" /> : undefined,
+    // The decision's own description from its thread is the node's reply, drawn whole as a chat message and a box's answer draw it.
+    detail: says && words.detail ? (background ? <AgentText compact pictures {...source} text={words.detail} shortLinks testId="action-detail" /> : <AgentText compact inline {...source} text={words.detail} shortLinks testId="action-detail" />) : undefined,
+    status: <>
+      {until ? (
+        <div className="ask-card-status" data-testid="action-snoozed-until">
+          Snoozed until {snoozeUntilText(until)}{item.blocking ? ' · its session waits on it' : ''}
+        </div>
+      ) : null}
+      {note ? <div className="org-answer-error" role="alert" data-testid="action-snooze-note">{note}</div> : null}
+    </>,
+    controls: answer,
+    tools: snooze || pager || tools ? <>{tools}{pager}{snooze}</> : undefined,
+  };
+  if (parts) return parts(p);
   return (
     <AskCardFrame
       testId="action-item"
       className={`action-needed-item${answered ? ' is-answered' : until ? ' is-snoozed' : ''}`}
-      data={{ 'data-kind': item.kind, 'data-item-id': item.id, 'data-answered': answered ? 'true' : undefined }}
-      question={says && !questionAbove ? <AgentText compact inline {...source} text={words.question} shortLinks testId="action-summary" /> : undefined}
-      detail={says && words.detail ? <AgentText compact inline {...source} text={words.detail} shortLinks testId="action-detail" /> : undefined}
-      status={<>
-        {until ? (
-          <div className="ask-card-status" data-testid="action-snoozed-until">
-            Snoozed until {snoozeUntilText(until)}{item.blocking ? ' · its session waits on it' : ''}
-          </div>
-        ) : null}
-        {note ? <div className="org-answer-error" role="alert" data-testid="action-snooze-note">{note}</div> : null}
-      </>}
-      answer={answer}
-      tools={snooze || pager || tools ? <>{tools}{pager}{snooze}</> : undefined}
+      data={p.data} question={p.question} detail={p.detail} status={p.status} answer={p.controls} tools={p.tools}
       {...(onClose ? { onClose, closeLabel, closeTestId } : {})}
     />
   );

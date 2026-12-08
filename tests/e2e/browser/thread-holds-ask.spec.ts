@@ -5,7 +5,7 @@
  * the other waits for him").
  *
  *   1. Threads pane open beside the chat: the thread card reads Needs you and IS the ask (its
- *      question, its words box, the thread's own summary under it), one card of it in the pane;
+ *      question, its words box, the thread's own summary as its description above the choices), one card of it in the pane;
  *      nothing reads Done.
  *      Its choices are buttons, the recommended one first and marked; no Acknowledge (it waits on him).
  *   2. A choice clicked in the thread card: the answer reaches the task's session, filed under that
@@ -131,9 +131,11 @@ test('one card: the thread holds the ask beside the chat, and an answer there re
   const choices = ask.getByTestId('org-answer-form').getByTestId('org-answer-option')
   await expect(choices).toHaveText([`Two tables ${STAMP}`, `Three tables ${STAMP}`])
   await expect(choices.first()).toHaveAttribute('data-recommended', 'true')
-  // The thread's own summary stays under the question; no box or Snooze of the thread's own beside
-  // the ask's, and no Acknowledge: the card waits on him.
-  await expect(card.getByTestId('org-thread-reply')).toContainText('next step: you design the tables and API')
+  // The thread's own summary is the decision's description, once, above its choices (the node's reply:
+  // the ask's own detail is then not drawn); no box or Snooze of the thread's own beside the ask's, and
+  // no Acknowledge: the card waits on him.
+  await expect(ask.getByTestId('action-detail')).toContainText('next step: you design the tables and API')
+  await expect(card).not.toContainText('Two tables at least')
   await expect(card.getByTestId('org-thread-follow-open')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
   // One card of this decision in the pane, and nothing reads Done.

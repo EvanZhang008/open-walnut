@@ -74,6 +74,8 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/org/thread-reply-card.tsx': 'renderer',
   // A task's thread listed above it (threads_pop_up): AgentText opens the summary's paths from its writer.
   'components/org/PoppedThreadCard.tsx': 'renderer',
+  // A boxed card waiting on his decision: its question drawn through AgentText from the thread's writer (threadSummarySource).
+  'components/org/thread-card-decision.tsx': 'renderer',
   // A thread card drawn as boxes (threads_card_boxes): AgentText opens each box's paths from its writer; the card that mounts it handles the click.
   'components/org/ThreadKnown.tsx': 'renderer', // what a task waits on, drawn through AgentText from the session that wrote it
   'components/triage/TriagePanel.tsx': 'hook',

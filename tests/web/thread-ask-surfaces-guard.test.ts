@@ -106,6 +106,7 @@ const HELD_MOUNTS: Record<string, { why: string; re?: RegExp }> = {
   'web/src/components/actions/SessionActionStrip.tsx': { why: 'the strip above a holder only\'s chat: the held thread\'s card, the item left out (a keeper\'s top lists the thread itself: stripItems)', re: /const held = useHeldAskThread\(task\);[\s\S]*\{held && <ThreadAskCard\b[\s\S]*it\.id !== held\?\.item/ },
   'web/src/components/org/OrgThreads.tsx': { why: 'the thread card itself: its held AskCard is the item, under threads_one_card or ask_threads', re: /const held = holds && !closed && !asked \? t\.heldAsk : undefined;/ },
   'web/src/components/actions/ActionNeeded.tsx': { why: 'the item cards themselves, mounted by the files above' },
+  'web/src/components/org/thread-card-decision.tsx': { why: 'the thread card drawn as boxes: its held AskCard\'s parts in its decision box, its tools in the card\'s foot (round 2, B1)', re: /if \(kind === 'held' && heldItem && owner && held\)[\s\S]*<AskCard task=\{owner\} item=\{heldItem\}/ },
   'web/src/components/tasks/SearchAskLine.tsx': { why: 'a search hit folded to one line; opened, its items as a search result (the answer still files on the thread: thread-capture.ts)' },
 }
 

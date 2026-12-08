@@ -3,7 +3,10 @@
  * keeps them per thread; a box's own field per thread and box (its stable key: data-entry), so words
  * typed in one box never show in another. Words he typed in the card's one field before the switch
  * came on are not lost: they move into the card's newest live box (carryCardDraft), once, when that
- * box's field is first drawn and holds nothing of its own (else they stay where they are).
+ * box's field is first drawn and holds nothing of its own (else they stay where they are). A card
+ * waiting on his decision keeps the decision's own field's words under a key of its own
+ * (decisionDraftKey; 2026-12-08 review, C3: they went into the newest follow-up box, where a send is
+ * never his answer); the card's one field's words from before go into the decision's field, once.
  */
 import { clearDraft, draftKey, readDraft, shownDraft, writeDraft } from '@/utils/drafts';
 
@@ -19,12 +22,23 @@ export const boxDraftKey = (threadId: string, key: string): string => draftKey('
  * box's composer reads its draft (it reads it when it is first drawn). Idempotent.
  */
 export function carryCardDraft(threadId: string, key: string): void {
+  moveCardDraft(threadId, boxDraftKey(threadId, key));
+}
+
+/** The decision's own field on a card waiting on his decision (thread-card-answer.tsx DecisionChoices). */
+export const decisionDraftKey = (threadId: string): string => draftKey('thread-follow', threadId, 'decision');
+
+/** The card's one field's words, moved into the decision's own field when that one holds none (as carryCardDraft). Idempotent. */
+export function carryCardDraftToDecision(threadId: string): void {
+  moveCardDraft(threadId, decisionDraftKey(threadId));
+}
+
+function moveCardDraft(threadId: string, into: string): void {
   const from = cardDraftKey(threadId);
   // As the card's field would show them: words of a send still on its way are no draft to carry.
   const words = shownDraft(from);
   if (!words) return;
-  const into = boxDraftKey(threadId, key);
-  // The box holds words of its own: the card's stay where they are, never written over nor dropped.
+  // The field holds words of its own: the card's stay where they are, never written over nor dropped.
   if (readDraft(into)) return;
   writeDraft(into, words);
   clearDraft(from);

@@ -1,0 +1,367 @@
+/**
+ * A card whose body is its ask is all boxes, like any boxed card (2026-12-07: a card waiting on his
+ * decision drew the answer to his follow-up flat under the decision, where it never left, and an
+ * update box lost its box, its field and its Acknowledge the moment the thread asked him). The class,
+ * read from the source (comments and strings blanked through tests/helpers/source-literals.ts):
+ *
+ *  1. every body kind of the thread card (OrgThreads.tsx ThreadCard: a flag read from the thread's
+ *     ask, letter, Board choice, task ask, held ask or acknowledgement) is listed here with where a
+ *     follow-up's answer is drawn on it; a new kind fails until it is listed;
+ *  2. the boxes of every kind but the acknowledged card keep their entries (turning into a decision
+ *     changes no box), and a card holding its task's ask draws the boxes of the thread as stored
+ *     (storedOfHeld), in both the list's card and the task-below card (PoppedThreadCard.tsx);
+ *  3. every flat draw of the node's words on those cards is listed with why it is no follow-up's
+ *     answer, and the held summary is drawn flat only on a card without boxes;
+ *  4. every draw of his message on a card goes through hisWords (thread-card-text.tsx), so his
+ *     answer to the card's own ask never shows the frame the session reads;
+ *  5. every decision body kind of a boxed card is drawn by the one decision box
+ *     (thread-decision-box.tsx; 2026-12-08, round 2, B1): its question, description, choices and own
+ *     field in one box, the card's tools outside it; every surface that draws a card's boxes is found
+ *     from the source and passes the decision its parts, and nothing else draws a decision box;
+ *  6. every reader of the held ask's detail is listed (a new surface that reads it on its own fails),
+ *     and every condition that gates a box's own field is listed term by term (a new one fails).
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { blankComments, sourceLiterals } from '../helpers/source-literals.js'
+import { THREAD_STATES } from '../../src/core/org/threads-model'
+import { takesBoxInput } from '../../src/core/org/thread-box-follow-up'
+
+const ROOT = path.resolve(__dirname, '../..')
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+
+/** `src` with comments and every string, template and pattern blanked: the code alone, indexes kept. */
+function codeAlone(src: string): string {
+  let out = blankComments(src)
+  for (const l of sourceLiterals(out)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
+  return out
+}
+
+/** The text of `function <name>(` up to its closing brace at the start of a line. */
+function fnBody(src: string, name: string): string {
+  const from = src.search(new RegExp(`function ${name}[<(]`))
+  expect(from, `function ${name} in the source`).toBeGreaterThanOrEqual(0)
+  const end = src.indexOf('\n}\n', from)
+  return src.slice(from, end < 0 ? undefined : end)
+}
+
+const CARD = 'web/src/components/org/OrgThreads.tsx'
+const POPPED = 'web/src/components/org/PoppedThreadCard.tsx'
+const DECISION = 'web/src/components/org/thread-card-decision.tsx'
+const ORG_DIR = 'web/src/components/org'
+/** Every source file under web/src. */
+function webFiles(dir = 'web/src', out: string[] = []): string[] {
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const p = `${dir}/${e.name}`
+    if (e.isDirectory()) webFiles(p, out)
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(p)
+  }
+  return out
+}
+/** The `&&` terms of `const <name> = ...;` in `code` (code alone), trimmed. */
+function termsOf(code: string, name: string): string[] {
+  const m = code.match(new RegExp(`const ${name} = ([^;]*);`))
+  expect(m, `const ${name}`).toBeTruthy()
+  return m![1]!.split('&&').map((x) => x.trim())
+}
+
+/** The decision body kinds, read from the source. */
+const DECISION_KINDS_OF = (src: string): string[] => src.match(/export const DECISION_KINDS = \[([^\]]*)\]/)?.[1]?.match(/'(\w+)'/g)?.map((x) => x.slice(1, -1)) ?? []
+
+/** Each body kind of the thread card: where a follow-up's answer is drawn on it, before and after 2026-12-07. */
+const KINDS: Record<string, string> = {
+  asked: 'decided in a task: its boxes as in review (its entries were dropped before, so an update box vanished)',
+  letter: 'a letter decision: its boxes as any boxed card; every live box now has its field (no decision exclusion in inputBoxes)',
+  choice: 'a Board choice: its boxes as any boxed card, each live box with its field',
+  held: 'his task\'s ask: the boxes of the thread as stored (storedOfHeld), the summary there or once above the choices (heldDecisionOf); before, the summary was drawn flat under the field and its entries dropped',
+  needs: 'a one-card decision with no held ask: the decision box by when it was asked, its question, description, choices and own field (2026-12-08, card V and round 2), the other boxes as they were; asked after its summary (askedAfterSummary), no box changes',
+  replyAfterAck: 'a reply after his Acknowledge: drawn with its own Acknowledge as any boxed card (not a body of its own)',
+  known: 'acknowledged: the card says the AI is deciding; his Acknowledge read its boxes, which go behind Earlier',
+}
+
+describe('a card whose body is its ask is all boxes', () => {
+  const src = read(CARD)
+  const card = fnBody(codeAlone(src), 'ThreadCard')
+  const raw = fnBody(src, 'ThreadCard')
+
+  it('every body kind of the thread card is listed with where a follow-up\'s answer is drawn', () => {
+    const kinds = [...card.matchAll(/^\s+const (\w+) = [^\n]*(?:t\.heldAsk|t\.askedIn|t\.letter|t\.choice|answers\w+\(|knownHere\(|t\.state === )/gm)].map((m) => m[1]!)
+    expect(kinds.sort()).toEqual(Object.keys(KINDS).sort())
+  })
+
+  it('only the acknowledged card drops its entries; a held card draws the thread as stored', () => {
+    const boxCard = raw.match(/const boxCard = useMemo\(\(\) => \(([^\n]*)\), \[/)
+    expect(boxCard, 'the boxCard memo').toBeTruthy()
+    const dropped = boxCard![1]!.split('?')[0]!
+    expect(dropped.trim()).toBe('known')
+    expect(raw).toMatch(/const boxThread = useMemo\(\(\) => \(held \? storedOfHeld\(t, heldWords\?\.boxReply \?\? null\) : t\)/)
+    // Every boxes call of the card reads the stored thread.
+    const calls = [...raw.matchAll(/useCardBoxes\((\w+),/g)].map((m) => m[1])
+    expect(calls).toEqual(['boxThread'])
+    // Every decision but the thread's own is asked after its boxes: it changes none of them (the own one: askedAfterSummary).
+    expect(raw).toMatch(/decisionKind \? \(decisionKind === 'needs' \? true : 'after'\) : false/)
+  })
+
+  it('the task-below card holding its task\'s ask draws the boxes of the thread as stored too', () => {
+    const popped = read(POPPED)
+    expect(popped).toMatch(/const boxThread = useMemo\(\(\) => \(t\.heldAsk \? storedOfHeld\(t, heldWords\?\.boxReply \?\? null\) : t\)/)
+    expect([...popped.matchAll(/useCardBoxes\((\w+),/g)].map((m) => m[1])).toEqual(['boxThread'])
+  })
+
+  it('every flat draw of the node\'s words on these cards is listed with why it is no follow-up\'s answer', () => {
+    const FLAT: Record<string, string> = {
+      [`${CARD} org-thread-held-question`]: 'the held ask\'s question and detail, while its item is a step behind, on a card without boxes: the ask, never an answer',
+      [`${CARD} org-thread-reply card.summary`]: 'the summary of a card without its reply-is-card body: no boxes are drawn there',
+      [`${CARD} org-thread-reply is-stand-in`]: 'Walnut\'s stand-in words while the node wrote none: no boxes are drawn there',
+      [`${POPPED} org-thread-popped-ask`]: 'the task-below card\'s question: its question line, or the question in its decision box',
+      [`${POPPED} org-thread-popped-summary detail`]: 'the summary of a card without boxes; holding an ask, its background once (heldDecisionOf)',
+      [`${DECISION} org-thread-decision-ask`]: 'the decision box\'s question line where the title does not say it: the ask itself',
+    }
+    const seen: string[] = []
+    for (const [file, body] of [[CARD, raw], [POPPED, read(POPPED)], [DECISION, read(DECISION)]] as const) {
+      for (const m of body.matchAll(/<(?:CardWords|AgentText)\b[^\n]*/g)) {
+        const line = m[0]
+        // An AgentText inside a CardWords is that one draw.
+        const before = body.slice(0, m.index!)
+        if (line.startsWith('<AgentText') && before.split('<CardWords').length > before.split('</CardWords>').length) continue
+        const id = line.match(/testId="([\w-]+)"/)?.[1] ?? '(no test id)'
+        const what = id === 'org-thread-reply' ? (line.includes('heldReply') ? 'heldReply' : line.includes('is-stand-in') ? 'is-stand-in' : 'card.summary')
+          : id === 'org-thread-popped-summary' ? (line.includes('heldWords.detail') ? 'more' : 'detail') : ''
+        seen.push(`${file} ${id}${what ? ` ${what}` : ''}`)
+      }
+    }
+    expect([...new Set(seen)].sort()).toEqual(Object.keys(FLAT).sort())
+    // Nothing of the decision is drawn under its field: the held summary is its background (above the
+    // choices, heldDecisionOf) or a box, never a flat block after the ask.
+    expect(raw).not.toMatch(/heldReply|held\.reply/)
+    expect(raw).toMatch(/background=\{heldWords\?\.detail \?\? null\}/)
+    // The task-below card picks its description by the same helper: holding an ask, never its summary flat.
+    const popped = read(POPPED)
+    expect(popped).toMatch(/const heldWords = useMemo\(\(\) => \(t\.heldAsk \? heldDecisionOf\(t, t\.heldAsk\.ask\) : null\)/)
+    expect(popped).toMatch(/const detail = heldWords \? heldWords\.detail : t\.reply;/)
+  })
+})
+
+describe('a live box takes its own field in every open state', () => {
+  // 2026-12-07: "a card in needs gets no box fields" was a defect; it never comes back by any door.
+  it('every open state of a thread takes box input, a card waiting on his decision among them', () => {
+    for (const state of THREAD_STATES) expect(takesBoxInput({ state }), state).toBe(true)
+    expect(takesBoxInput({ state: 'needs', closed: { at: 'x' } })).toBe(false)
+  })
+  it('every condition that gates a box\'s own field is listed term by term: a new one fails', () => {
+    // Each term and why it may refuse a field; a term that reads the card's state, its decision or
+    // its kind is none of these (review C5).
+    // Comments blanked, strings kept: the switch's name is a term.
+    const card = blankComments(read(CARD))
+    const boxes = blankComments(read(`${ORG_DIR}/thread-card-boxes.tsx`))
+    expect(termsOf(card, 'boxInput')).toEqual([
+      "useExperimental('threads_box_input')", // the switch
+      'boxed', // only a card drawn as boxes has boxes
+      'takesBoxInput(t)', // the server's rule: an open thread (below)
+      '!!onFollowUp', // a list that takes no words (read only)
+    ])
+    expect(termsOf(card, 'boxFields')).toEqual(['boxInput', 'inputBoxes(boxes).length > 0'])
+    // The box draws its field: given one, not behind Earlier, a kind that takes one (BOX_INPUT).
+    const draws = [...boxes.matchAll(/\{([^{}\n]*)&& <BoxField /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()).filter(Boolean))
+    expect(draws).toEqual([['follow', '!earlier', 'BOX_INPUT[b.kind] === true']])
+    // The ground hands each row its field: given fields, a row not behind Earlier.
+    const hands = [...boxes.matchAll(/\(([^()\n]*) \? \{ follow: /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()))
+    expect(hands).toEqual([['follow', 'fields.length', '!earlier']])
+    expect(fnBody(codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`)), 'inputBoxes')).toMatch(/return b\.open\.filter\(\(x\) => BOX_INPUT\[x\.kind\] === true\);/)
+  })
+  it('no caller refuses a box by the card\'s state or its decision', () => {
+    const code = codeAlone(read('src/core/org/thread-box-follow-up.ts'))
+    expect(fnBody(code, 'takesBoxInput').match(/return [^;]*;/)?.[0]).toBe('return !t.closed;')
+    const model = codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`))
+    expect(fnBody(model, 'inputBoxes')).not.toMatch(/decision/)
+    const server = codeAlone(read('src/core/org/threads-model.ts')).match(/const box = inBox[^;]*;/)?.[0] ?? ''
+    expect(server, 'the server keeps a box').toMatch(/takesBoxInput\(named\)/)
+    expect(server).not.toMatch(/needs|decision|keepsDecision/)
+  })
+})
+
+describe('every decision is one box: its question, description, choices and own field, the tools outside (round 2, B1)', () => {
+  const decision = read(DECISION)
+  const raw = fnBody(read(CARD), 'ThreadCard')
+  it('every decision body kind of a boxed card is drawn through the one decision box', () => {
+    const kinds = decision.match(/export const DECISION_KINDS = \[([^\]]*)\]/)?.[1]?.match(/'(\w+)'/g)?.map((x) => x.slice(1, -1)) ?? []
+    expect(kinds.sort()).toEqual(['behind', 'choice', 'held', 'letter', 'needs'])
+    const body = fnBody(decision, 'CardDecisionBoxes')
+    // Each kind but the last (`needs`) has its own branch; every one of them ends in draw(), the one
+    // door to the boxes with the decision's parts (the held one through its ask card's parts).
+    const branches = [...body.matchAll(/if \(kind === '(\w+)'/g)].map((m) => m[1]!)
+    expect([...branches, 'needs'].sort()).toEqual(kinds)
+    expect(body.match(/return draw\(/g)?.length, 'every branch but held returns draw()').toBe(kinds.length - 1)
+    expect(body).toMatch(/parts=\{\(p: AskCardParts\) => draw\(/)
+    // draw() is the one ThreadCardBoxes there, and passes the decision its parts.
+    expect([...body.matchAll(/<ThreadCardBoxes [^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/decision=\{parts\}/)])
+    // The boxes draw every decision row through DecisionRow, and it draws the one DecisionBox.
+    const boxesSrc = read(`${ORG_DIR}/thread-card-boxes.tsx`)
+    expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
+    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/return <DecisionBox /)
+    // The words the box says, or the summary when its parts say nothing (C4): the model decides (boxesWithDecision).
+    expect(body).toMatch(/boxes=\{boxesWithDecision\(boxes, parts, said\)\}/)
+    // The node's card: a boxed decision card draws CardDecisionBoxes; its own foot holds the tools alone.
+    expect(raw).toMatch(/decisionKind\s*\? <CardDecisionBoxes /)
+    expect(raw).toMatch(/<NeedsAnswer [^>]*options=\{!boxed\} field=\{!boxed\}/)
+  })
+  it('every decision body kind keeps the foot of every card: Snooze, Watch and the menu (review P3)', () => {
+    // 2026-12-08: a card turning into a held ask kept only the ask's Snooze; Watch and the menu went.
+    // Trunk's held card reused the ask card's tool row (96573046e8) with no reason given to drop them.
+    // Comments blanked, strings kept: the Watch button is found by its class.
+    const answer = blankComments(read(`${ORG_DIR}/thread-card-answer.tsx`))
+    const tools = fnBody(answer, 'ThreadTools')
+    // The thread's tools: its Snooze unless the card's Snooze is the ask's, the Watch eye, the menu.
+    expect(tools).toMatch(/\{snooze && <OrgThreadSnooze/)
+    expect(tools).toMatch(/<button[\s\S]*org-thread-watch-btn[\s\S]*state\.update\(t\.id, \{ watch: !watched \}\)/)
+    expect(tools).toMatch(/<ThreadLayerMenu t=\{t\} \/>/)
+    // The ask card's tool row holds the ask's own Snooze.
+    expect(read('web/src/components/actions/ActionNeeded.tsx')).toMatch(/tools: snooze \|\| pager \|\| tools \? <>\{tools\}\{pager\}\{snooze\}<\/> : undefined/)
+    const decisionKinds = decision.match(/export const DECISION_KINDS = \[([^\]]*)\]/)?.[1]?.match(/'(\w+)'/g)?.map((x) => x.slice(1, -1)) ?? []
+    // Where each kind's foot comes from, and the Snooze it holds.
+    const FOOT: Record<string, string> = {
+      held: 'the decision\'s held foot: the ask card\'s tools (the ask\'s Snooze) and the thread\'s Watch and menu',
+      behind: 'NeedsAnswer: ThreadTools whole',
+      needs: 'NeedsAnswer: ThreadTools whole',
+      letter: 'NeedsAnswer: ThreadTools whole',
+      choice: 'NeedsAnswer: ThreadTools whole',
+    }
+    expect(Object.keys(FOOT).sort()).toEqual([...decisionKinds].sort())
+    // Every kind but held: the card draws NeedsAnswer, which draws ThreadTools with its own Snooze.
+    expect(raw).toMatch(/\(boxed \? !!decisionKind && decisionKind !== 'held' : [^)]*\) && <NeedsAnswer /)
+    const needs = fnBody(answer, 'NeedsAnswer')
+    expect([...needs.matchAll(/<ThreadTools [^>]*\/>/g)].map((m) => m[0])).toEqual([expect.not.stringMatching(/snooze=/)])
+    // Held: the card hands its decision the thread's tools without their Snooze, and the held foot
+    // draws them after the ask's own tools.
+    expect([...raw.matchAll(/threadTools=\{<ThreadTools ([^>]*)\/>\}/g)].map((m) => m[1]!.trim())).toEqual(['t={t} snoozed={snoozed} state={state} watched={watched} snooze={false}'])
+    expect(decision).toMatch(/data-testid="org-thread-held-foot"><span className="ask-card-tools">\{p\.tools\}\{threadTools\}<\/span>/)
+  })
+  it('every decision body kind draws its answer as the others do: options one per row, its field on its own row (review P6)', () => {
+    // 2026-12-08: a Board choice's wrapper was not flattened into the answer row, so its options sat
+    // side by side and its field was a short stub, where every other decision draws rows.
+    const css = blankComments(read('web/src/components/actions/ask-card.css'))
+    const flat = new Set([...css.matchAll(/\.ask-card-answer :is\(([^)]*)\) \{ display: contents; \}/g)].flatMap((m) => m[1]!.split(',').map((c) => c.trim().replace(/^\./, ''))))
+    const body = fnBody(decision, 'CardDecisionBoxes')
+    // The controls each kind hands its decision box, read from its branch.
+    const controls: Record<string, string[]> = {
+      held: ['OrgInlineAnswer'], // AskCard's controls: its answer (actions/ActionNeeded.tsx)
+      behind: ['DecisionChoices'], needs: ['DecisionChoices'], // `choices`
+      letter: [body.match(/kind === 'letter'\) return draw\(\{[^}]*controls: <(\w+) /)?.[1] ?? '(none)'],
+      choice: [body.match(/kind === 'choice'\) return draw\(\{[^}]*controls: <(\w+) /)?.[1] ?? '(none)'],
+    }
+    expect(Object.keys(controls).sort()).toEqual([...DECISION_KINDS_OF(decision)].sort())
+    expect(body).toMatch(/const choices = <DecisionChoices /)
+    expect(read('web/src/components/actions/ActionNeeded.tsx')).toMatch(/<OrgInlineAnswer alert=/)
+    // Each component's own wrappers, read from its source: every one is flattened into the row.
+    const answer = read(`${ORG_DIR}/thread-card-answer.tsx`)
+    const roots: Record<string, string[]> = {
+      OrgInlineAnswer: [read(`${ORG_DIR}/OrgInlineAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-answer-inline"/)?.[1] ?? '(none)'],
+      // Its options (ThreadOptions draws AskOptions) and its field (FollowUp).
+      DecisionChoices: [
+        read(`${ORG_DIR}/OrgInlineAnswer.tsx`).match(/<div className="([\w-]+)" data-testid=\{testId\}>/)?.[1] ?? '(none)',
+        fnBody(answer, 'FollowUp').match(/<div className=\{`([\w-]+)\$\{/)?.[1] ?? '(none)',
+      ],
+      ThreadLetterAnswer: [read(`${ORG_DIR}/ThreadLetterAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-letter"/)?.[1] ?? '(none)'],
+      ThreadChoiceAnswer: [read(`${ORG_DIR}/ThreadChoiceAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-choice"/)?.[1] ?? '(none)'],
+    }
+    expect(fnBody(answer, 'DecisionChoices')).toMatch(/<ThreadOptions [\s\S]*<FollowUp /)
+    for (const [kind, parts] of Object.entries(controls)) {
+      for (const c of parts) {
+        expect(roots[c], `${kind}: ${c}`).toBeDefined()
+        for (const root of roots[c]!) expect(flat.has(root), `${kind}: ${c}'s wrapper .${root} is flattened into the answer row`).toBe(true)
+      }
+    }
+    // In that row an option is a row of its own and the field takes its own line under them.
+    expect(css).toMatch(/\.ask-card-answer \.org-answer-options \.btn,\s*\.ask-card-answer \.org-answer-check \{\s*flex: 1 1 100%;/)
+    expect(css).toMatch(/\.ask-card-answer \.org-answer-words \{ order: 3; flex: 1 1 240px;/)
+  })
+  it('every decision body kind leaves out words that only repeat the title or the question (review P8)', () => {
+    const body = fnBody(decision, 'CardDecisionBoxes')
+    expect(body).toMatch(/const said = \{ title: t\.title, question: t\.heldAsk\?\.ask \?\? t\.ask \};/)
+    // The one door every kind is drawn through (draw(), asserted above): its description and its boxes.
+    const draw = body.slice(body.indexOf('const draw = '), body.indexOf('const choices = '))
+    expect(draw).toMatch(/description && !repeatsTitle\(description, said\)/)
+    expect(draw).toMatch(/boxes=\{boxesWithDecision\(boxes, parts, said\)\}/)
+  })
+  it('every surface that draws a card\'s boxes is found from the source and gives its decision its parts', () => {
+    const SURFACES: Record<string, string> = {
+      [CARD]: 'the node\'s own cards: CardDecisionBoxes for a decision, ThreadCardBoxes without one',
+      [POPPED]: 'a thread of a task below: ThreadCardBoxes with its decision\'s parts when it waits on him',
+      [DECISION]: 'the decision body kinds of the node\'s card, each through draw()',
+    }
+    const drawers = webFiles().filter((f) => read(f).includes('<ThreadCardBoxes') && /<ThreadCardBoxes\b/.test(codeAlone(read(f))))
+    expect(drawers.sort()).toEqual(Object.keys(SURFACES).sort())
+    expect(read(POPPED)).toMatch(/<ThreadCardBoxes [^>]*\{\.\.\.\(decision \? \{ decision \} : \{\}\)\}/)
+    expect(read(POPPED)).toMatch(/const decides = boxed && t\.state === 'needs';/)
+    // Nothing but the decision box draws a box of the decision kind.
+    const boxers = webFiles().filter((f) => /is-decision/.test(blankComments(read(f))))
+    expect(boxers).toEqual([`${ORG_DIR}/thread-decision-box.tsx`])
+    // The box's order: question, description, answer (the choices and own field), then status.
+    const box = read(`${ORG_DIR}/thread-decision-box.tsx`)
+    const at = (s: string) => box.indexOf(s)
+    expect(at('parts.question &&')).toBeGreaterThan(0)
+    expect(at('parts.question &&')).toBeLessThan(at('{description}'))
+    expect(at('{description}')).toBeLessThan(at('{controls &&'))
+    // Its own kind wins over what it keeps (a held ask's card names its item's kind: the spec found X's box unmarked).
+    expect(at('{...parts.data}')).toBeGreaterThan(0)
+    expect(at('{...parts.data}')).toBeLessThan(at('data-kind="decision"'))
+    expect(box).toMatch(/<AnswerPlaceholder\.Provider value=\{DECISION_FIELD\}>/)
+  })
+  it('the decision box\'s own field keeps its own words and says it is the decision\'s (S1, C3)', () => {
+    const answer = read(`${ORG_DIR}/thread-card-answer.tsx`)
+    const choices = fnBody(answer, 'DecisionChoices')
+    expect(choices).toMatch(/placeholder=\{DECISION_FIELD\}/)
+    expect(choices).toMatch(/draft=\{decisionDraftKey\(t\.id\)\}/)
+    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp\(t\.id, text, images\)\)/)
+    expect(fnBody(answer, 'NeedsAnswer')).toMatch(/\{field && <FollowUp /)
+  })
+})
+
+describe('every reader of the held ask\'s detail is listed (review C5)', () => {
+  it('a new surface that reads the ask\'s detail on its own fails', () => {
+    const READERS: Record<string, string> = {
+      [`${ORG_DIR}/thread-decision-words.ts`]: 'heldDecisionOf: the one description rule (the reply, else the detail)',
+      [`${ORG_DIR}/thread-card-boxes-model.ts`]: 'storedOfHeld: a thread Walnut opened for the ask has its words as its opener, drawn once',
+    }
+    const MORE = /\b(?:heldAsk|held|h)\??\.more\b/
+    const seen = webFiles().filter((f) => MORE.test(read(f)) && MORE.test(codeAlone(read(f))))
+    expect(seen.sort()).toEqual(Object.keys(READERS).sort())
+  })
+})
+
+describe('his message on a card is his words, never the frame', () => {
+  const ORG = 'web/src/components/org'
+  const files = fs.readdirSync(path.join(ROOT, ORG)).filter((f) => f.endsWith('.tsx')).map((f) => `${ORG}/${f}`)
+
+  it('every read of a message\'s text in the card views is listed: a draw goes through hisWords', () => {
+    const READS: Record<string, string> = {
+      [`${ORG}/thread-card-text.tsx hisWords`]: 'the one helper: cardAnswerWordsOn on the card\'s own asks',
+      [`${ORG}/thread-exchange.tsx quoteOf`]: 'the quote above an answer: a picture alone when he wrote no words, else hisWords',
+      [`${ORG}/ThreadSentWords.tsx ThreadSentWords`]: 'his words the task below has not answered: drawn when he wrote any, through hisWords',
+    }
+    const seen: string[] = []
+    for (const f of files) {
+      // Comments blanked, strings kept: a template's interpolation reads his words too.
+      const code = blankComments(read(f))
+      for (const m of code.matchAll(/\b(?:m|msg|his|ask|message|mine|q)\.text\b/g)) {
+        const before = code.slice(0, m.index!)
+        const fn = [...before.matchAll(/function (\w+)|const (\w+) = \(/g)].map((x) => x[1] ?? x[2]).pop() ?? '?'
+        seen.push(`${f} ${fn}`)
+      }
+    }
+    expect([...new Set(seen)].sort()).toEqual(Object.keys(READS).sort())
+  })
+
+  it('every component that draws his message passes the card it is on', () => {
+    for (const f of files) {
+      const code = codeAlone(read(f))
+      for (const m of code.matchAll(/<(Words|Bubble|ThreadYouAsked)\s[^>]*>/g)) {
+        expect(m[0], `${f}: <${m[1]}> without its card`).toMatch(/\bt=\{/)
+      }
+    }
+    for (const f of ['thread-exchange.tsx', 'ThreadSentWords.tsx', 'thread-reply-card.tsx', 'thread-card-text.tsx']) {
+      expect(read(`${ORG}/${f}`), `${f} draws his words through hisWords`).toMatch(/hisWords\(/)
+    }
+  })
+})

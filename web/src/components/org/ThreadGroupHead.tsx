@@ -57,7 +57,7 @@ export function GroupCount({ count, cards = [] }: Counted) {
  */
 const RING = 25.13;
 const MINUTES = Math.round(ACK_STAY_MS / 60_000);
-/** The ring moves in this many steps, one style write each, never a frame in between (12: 15 s each). */
+/** The ring moves in this many steps, one style write each, never a frame in between (12: 25 s each). */
 export const RING_STEPS = 12;
 const STEP_MS = ACK_STAY_MS / RING_STEPS;
 

@@ -68,7 +68,9 @@ const KINDS: Record<string, { file: string; how: string; check: (src: string, cs
     how: 'the reply\'s first line two lines long; a click opens the whole reply, which scrolls',
     check: (src) => {
       expect(src).toContain('onOpen={() => onToggle(r.id)}');
-      expect(src).toMatch(/<AgentText text=\{r\.reply\} className="qb-receipt-reply"/);
+      // The reply's own words: Walnut's lines out, a half-written one too while it still comes (stripTurnMarker).
+      expect(src).toContain("const reply = r.reply ? stripTurnMarker(r.reply, r.state === 'thinking') : '';");
+      expect(src).toMatch(/<AgentText text=\{reply\} className="qb-receipt-reply"/);
       expect(read('web/src/styles/quickbar.css')).toMatch(/\.qb-receipt-reply \{[^}]*overflow-y: auto/);
     },
   },
