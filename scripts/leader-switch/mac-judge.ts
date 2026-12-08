@@ -57,6 +57,47 @@ export interface GateFacts {
   root: string | null
   /** The last line of the Mac's deploy-queue runner.log ('' when the file is missing or empty), or null in an output from before it was read. */
   runner: string | null
+  /** The Mac's time zone (gate.sh `tz`: `date +%z` and the zone /etc/localtime names), each null when not printed (an older gate). */
+  tz: { offsetS: number | null; zone: string | null }
+  /**
+   * Whether `rows[].start` is the true UTC second: ps's lstart is the Mac's local time, converted with the zone's own rules (or the
+   * offset alone). False with neither (an older gate): then each start is the Mac's local wall time read as if it were UTC, and is
+   * printed as local time, never with a Z (run c509f8 printed 19:05:59 PST as 19:05:59Z).
+   */
+  startsUtc: boolean
+}
+
+/** The offset (seconds east of UTC) of `zone` at the UTC second `t`. */
+function zoneOffsetAt(t: number, zone: string): number {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t * 1000)).map((x) => [x.type, x.value]))
+  return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) % 24, Number(parts.minute), Number(parts.second)) / 1000 - t
+}
+/** The UTC second of a wall time in `zone` (`wall`: that wall time's fields read as UTC), by the zone's rules at that time. */
+export function zonedWallToUtc(wall: number, zone: string): number {
+  const first = wall - zoneOffsetAt(wall, zone)
+  const off = zoneOffsetAt(first, zone)
+  return wall - off
+}
+const validZone = (z: string): boolean => { try { new Intl.DateTimeFormat('en-US', { timeZone: z }); return true } catch { return false } }
+/** gate.sh's `tz` part: `+HHMM` or `-HHMM`, then the path /etc/localtime links to (`.../zoneinfo/<Area>/<City>`). */
+export function parseTz(text: string): { offsetS: number | null; zone: string | null } {
+  const [first, second] = text.split('\n').map((l) => l.trim())
+  const m = /^([+-])(\d\d)(\d\d)$/.exec(first ?? '')
+  const offsetS = m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 3600 + Number(m[3]) * 60) : null
+  const z = /\/zoneinfo\/([A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*)$/.exec(second ?? '')?.[1] ?? null
+  return { offsetS, zone: z && validZone(z) ? z : null }
+}
+/**
+ * The rows with their start as the true UTC second. parsePs read the lstart text with this computer's zone; its wall fields are
+ * taken back from that zone and converted with the Mac's zone (or offset). With neither, the wall time read as UTC (see startsUtc).
+ */
+function rowsInUtc(rows: ProcRow[], tz: { offsetS: number | null; zone: string | null }): ProcRow[] {
+  return rows.map((r) => {
+    const d = new Date(r.start * 1000)
+    const wall = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / 1000
+    const start = tz.zone ? zonedWallToUtc(wall, tz.zone) : tz.offsetS !== null ? wall - tz.offsetS : wall
+    return { ...r, start }
+  })
 }
 
 const num = (s: string | undefined, d = NaN) => { const n = Number((s ?? '').trim()); return Number.isFinite(n) ? n : d }
@@ -81,7 +122,7 @@ export function parseGate(raw: string): GateFacts {
     cltPath: /^\//.test(g('clt')) ? g('clt') : null, tools, hostKeyKnown: num(g('hostkey'), 0) > 0, sshAgentKeys: num(g('sshagent'), 0),
     reach: (() => { const m = /^rc (\d+)(?:\n([\s\S]*))?$/.exec(g('reach').trim()); return m ? { rc: Number(m[1]), last: (m[2] ?? '').trim() } : null })(),
     home: g('home').split('\n')[0]!.trim(), user: g('user').trim(), uid: num(g('uid')), rootExists: g('root_exists').startsWith('yes'), nowMs: /^\d+$/.test(g('now_ms').trim()) ? Number(g('now_ms').trim()) : NaN,
-    listeners: parseListeners(g('listeners')), rows: parsePsRows(g('ps')), paths: parseLsofPaths(g('paths')), comm: g('comm').split('\n').flatMap((l) => { const m = /^\s*(\d+)\s+(.+)$/.exec(l); return m ? [{ pid: Number(m[1]), name: m[2]!.trim() }] : [] }),
+    listeners: parseListeners(g('listeners')), rows: rowsInUtc(parsePsRows(g('ps')), parseTz(g('tz'))), paths: parseLsofPaths(g('paths')), comm: g('comm').split('\n').flatMap((l) => { const m = /^\s*(\d+)\s+(.+)$/.exec(l); return m ? [{ pid: Number(m[1]), name: m[2]!.trim() }] : [] }),
     launchctl: g('launchctl'), launchAgents: g('launchagents'),
     pwLease: g('pwlease').split('\n').map((l) => l.trim()).filter(Boolean), simLock: g('simlock').trim(), ssh,
     psUnread: g('ps').split('\n').filter((l) => l.trim() && parsePsRows(l).length === 0),
@@ -89,6 +130,8 @@ export function parseGate(raw: string): GateFacts {
     root: s.has('root') ? g('root').split('\n')[0]!.trim() : null,
     runner: s.has('runner') ? (g('runner').split('\n').pop() ?? '').trim() : null,
     ephemeral: (() => { const [lo, hi] = g('ephemeral').split(/\s+/).map(Number); return Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo! && hi! <= 65535 ? [lo!, hi!] as [number, number] : null })(),
+    tz: parseTz(g('tz')),
+    startsUtc: (() => { const t = parseTz(g('tz')); return t.zone !== null || t.offsetS !== null })(),
   }
 }
 
@@ -389,7 +432,7 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
 }
 
 /** Two Mac snapshots compared the way the production verdict does: without the session CLIs of the person's own work, with the Mac's classes. */
-const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true, ...(logOnly ? { logOnly } : {}) })
+const macDiff = (before: string, after: string, logOnly?: { gone: ReadonlySet<string>; added: ReadonlySet<string>; why: string }, production?: ReadonlySet<number>) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true, ...(logOnly ? { logOnly } : {}), ...(production ? { production } : {}) })
 /** The deploy tool's deploy processes (classifyProcs `deploy`) in a Mac snapshot, one line each. */
 export const deployLines = (snap: string): string[] => { const procs = parseSnapshot(snap); const c = classifyProcs(procs, { mac: true }); return procs.filter((p) => c.get(p.pid) === 'deploy').map((p) => `${p.pid} ${p.tick} ${p.cmd}`) }
 
@@ -444,26 +487,40 @@ export function waitingDeployKeys(snap: string): Set<string> {
 export interface FreezeHeld { before?: boolean; later?: boolean[] }
 
 /**
+ * A start second as text: true UTC with a Z, or (`local`: a start that is the Mac's wall time read as UTC, GateFacts.startsUtc false)
+ * that wall time said to be the Mac's local time.
+ */
+export function startWhen(t: string, local: boolean): string {
+  if (!/^\d+$/.test(t)) return t
+  const iso = new Date(Number(t) * 1000).toISOString().replace(/\.000Z$/, 'Z')
+  return local ? `${iso.slice(0, 10)} ${iso.slice(11, 19)} (the Mac's local time)` : iso
+}
+
+/**
  * The production processes that came or went, compact, for a FAIL's detail: `went: pid 102 started 2026-12-03T08:00:05Z <program> [class]`,
  * at most `max`, then how many more.
  */
-export function describeChanged(changed: readonly ProcChange[], max = 6): string {
-  const when = (t: string) => (/^\d+$/.test(t) ? new Date(Number(t) * 1000).toISOString().replace(/\.000Z$/, 'Z') : t)
+export function describeChanged(changed: readonly ProcChange[], max = 6, o: { local?: boolean } = {}): string {
+  const when = (t: string) => startWhen(t, o.local === true)
   const one = (c: ProcChange) => `${c.sign === '+' ? 'came' : 'went'}: pid ${c.pid} started ${when(c.tick)} ${c.program.slice(0, 120)} [${c.cls}]`
   return [...changed.slice(0, max).map(one), ...(changed.length > max ? [`${changed.length - max} more`] : [])].join(' | ')
 }
 
-export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false, held: FreezeHeld = {}): ProductionVerdict {
+/**
+ * `production`: the pids that held a production port (3456, 3457, 3491) at a gate (productionPids): with it, a Walnut-shaped process
+ * that is not the production (classifyProcs `other-work`) is logged only, and otherWorkChanges names it. Without it, as before.
+ */
+export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false, held: FreezeHeld = {}, production?: ReadonlySet<number>): ProductionVerdict {
   const last = later[later.length - 1] ?? before
   const none = new Set<string>()
   const waitB = held.before ? waitingDeployKeys(before) : none
   const waitOf = (i: number) => (held.before && held.later?.[i] ? waitingDeployKeys(later[i]!) : none)
   const why = "it waits in the deploy queue under this run's freeze"
   // A gone waiting process of `before` is logged only when the snapshot it is gone from is held too (a freeze ended mid-run is not).
-  const diff = (i: number) => { const w = waitOf(i); return macDiff(before, later[i]!, { gone: w === none ? none : waitB, added: w, why }) }
+  const diff = (i: number) => { const w = waitOf(i); return macDiff(before, later[i]!, { gone: w === none ? none : waitB, added: w, why }, production) }
   // Each later snapshot's diff, once (the last one is the verdict's own; any of them changing counts).
   const diffs = later.map((_, i) => diff(i))
-  const d = diffs.length ? diffs[diffs.length - 1]! : macDiff(before, last)
+  const d = diffs.length ? diffs[diffs.length - 1]! : macDiff(before, last, undefined, production)
   // A change seen in any snapshot counts, even when the processes came back by the last one (a deploy that already ended).
   const everChanged = diffs.some((x) => x.abort.length > 0)
   // A deploy of the Mac's production under way in any snapshot, the gate's included (one still building at the end changed
@@ -479,6 +536,46 @@ export function productionVerdict(before: string, later: string[], shape: Deploy
   if (!shape) return { kind: 'abort', lines, changed, why: ['no production-deploy shape was given, so every change of a production process is an abort', ...(deploying.length ? ['the Mac\'s deploy tool ran a deploy during the run'] : [])] }
   const j = judgeDeploy(before, later, shape, ctx, final)
   return j.shape ? { kind: 'void', lines, why: [], changed } : { kind: 'abort', lines, why: j.why, changed }
+}
+
+/** The pids that hold a production port (NEVER_PORTS) in these gates: the production server (and whatever else holds one). */
+export function productionPids(...gates: Array<Pick<GateFacts, 'listeners'>>): Set<number> {
+  return new Set(gates.flatMap((g) => g.listeners.filter((l) => NEVER_PORTS.includes(Number(l.addr.slice(l.addr.lastIndexOf(':') + 1)))).map((l) => l.pid)))
+}
+
+/** What a process of other work is, by its command line (for the NOTE that names it). */
+export function describeOtherWork(cmd: string, program: string): string {
+  const task = /\/\.local\/state\/open-walnut\/tasks\/([0-9a-z]{8})[0-9a-z-]*\//.exec(cmd)?.[1]
+  if (task) return `another task's host_exec job (task ${task})`
+  if (/^ssh: .*\[mux\]$/.test(cmd.trim())) return 'an ssh control master ([mux])'
+  const verb = /(?:^|\s)\S*\/walnut-cloud (\S+)/.exec(cmd)?.[1]
+  if (verb) return `walnut-cloud ${verb} (the Mac's own pipeline)`
+  const tool = /(?:^|\s|\/)walnut tools call (?:--\S+ )*([A-Za-z0-9_.-]+)/.exec(cmd)?.[1]
+  if (tool) return `a Walnut CLI call (walnut tools call ${tool})`
+  if (/(^|\/)walnut-dtach /.test(cmd)) return 'a Walnut terminal session (walnut-dtach)'
+  return `a Walnut-shaped process (${program.slice(program.lastIndexOf('/') + 1) || cmd.split(' ')[0]})`
+}
+
+/** One process of other work that came or went (otherWorkChanges), with what it is. */
+export interface OtherWorkChange { sign: '+' | '-'; pid: number; tick: string; cmd: string; what: string }
+/** Every process of other work (classifyProcs `other-work`, with `production`) that came or went from `before` through `later`, once each. */
+export function otherWorkChanges(before: string, later: string[], production: ReadonlySet<number>): OtherWorkChange[] {
+  if (!production.size) return []
+  const out: OtherWorkChange[] = []
+  const seen = new Set<string>()
+  const b = parseSnapshot(withoutTurns(before))
+  const cb = classifyProcs(b, { mac: true, production })
+  const key = (p: { pid: number; tick: string }) => `${p.pid} ${p.tick}`
+  const bKeys = new Set(b.map(key))
+  const add = (sign: '+' | '-', p: (typeof b)[number]) => { const k = `${sign} ${key(p)}`; if (seen.has(k)) return; seen.add(k); out.push({ sign, pid: p.pid, tick: p.tick, cmd: p.cmd, what: describeOtherWork(p.cmd, p.program) }) }
+  for (const snap of later) {
+    const procs = parseSnapshot(withoutTurns(snap))
+    const c = classifyProcs(procs, { mac: true, production })
+    const keys = new Set(procs.map(key))
+    for (const p of b) if (!keys.has(key(p)) && cb.get(p.pid) === 'other-work') add('-', p)
+    for (const p of procs) if (!bKeys.has(key(p)) && c.get(p.pid) === 'other-work') add('+', p)
+  }
+  return out
 }
 
 // ---------------------------------------------------------------- host_exec answers

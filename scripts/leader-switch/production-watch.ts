@@ -38,16 +38,25 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *   helper          a short-lived helper by its program: git and its remote helpers (any push, the production's data
  *                   sync among them), and the MCP server of an agent session (`walnut-core ... mcp-server`): logged only;
  *   the tool with any other verb (or none) is `other`.
+ *   other-work      on a Mac whose production is known (`production`: the pids holding its ports 3456, 3457, 3491 at a gate), a
+ *                   Walnut-shaped process that is not the production: not one of its programs (PRODUCTION_SHAPES), not its
+ *                   daemon, not a holder of its ports, not an ancestor of a holder (its boot chain) and not below any of these
+ *                   (run c509f8: another task's host_exec job, the trunk follower, a terminal's ssh control master, a session's
+ *                   Walnut CLI call came and went): logged only, and the Mac judge names each in a NOTE. Without a known
+ *                   production nothing is other-work (nothing is loosened);
  *   service         the production daemon itself, its boot script, walnut-net, a production server: any change ABORTs;
  *   other           anything else listed: any change ABORTs.
  * A process of the production's own shape (the server, the daemon, Walnut.app, walnut-net, the launcher) is never
  * pipeline, deploy or helper, whatever its parents: a deploy that starts a new server is still a change of the production.
  */
-export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'pipeline' | 'deploy' | 'helper' | 'other'
-/** The classes whose change is logged, never an ABORT ('pipeline' and 'helper' are only ever given on a Mac: classifyProcs `mac`). */
-export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session', 'pipeline', 'helper'])
-/** Which snapshots are classified: a Mac's (the Mac judge) adds the classes of the Mac's own pipeline and helpers. */
-export interface ClassifyOptions { mac?: boolean }
+export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'pipeline' | 'deploy' | 'helper' | 'other-work' | 'other'
+/** The classes whose change is logged, never an ABORT ('pipeline', 'helper' and 'other-work' are only ever given on a Mac: classifyProcs `mac`). */
+export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session', 'pipeline', 'helper', 'other-work'])
+/**
+ * Which snapshots are classified: a Mac's (the Mac judge) adds the classes of the Mac's own pipeline and helpers; with `production`
+ * (the pids that held a production port at a gate) also other-work.
+ */
+export interface ClassifyOptions { mac?: boolean; production?: ReadonlySet<number> }
 
 const baseOf = (x: string) => x.slice(x.lastIndexOf('/') + 1)
 /** The words that can name the program or its script: the program, and the first three words of the command (`bash <script> ...`). */
@@ -88,6 +97,10 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
   const deploys = new Set([...roots.filter((r) => DEPLOY_VERB.test(r.verb!)).map((r) => r.pid), ...(o.mac ? procs.filter((p) => !isProductionShaped(p) && isDeployRootCmd(p.cmd)).map((p) => p.pid) : [])])
   const pipeline = new Set(roots.filter((r) => PIPELINE_VERBS.has(r.verb!)).map((r) => r.pid))
   const under = (p: SnapProc, set: ReadonlySet<number>) => set.has(p.pid) || p.chain.some((a) => set.has(a))
+  // A Mac whose production is known: the production's processes are its own programs, its daemon, the holders of its ports and
+  // their boot chain (each holder's ancestors), and everything below any of them; every other Walnut-shaped one is other work.
+  const holders = o.mac && o.production?.size ? procs.filter((p) => o.production!.has(p.pid)) : []
+  const prodRoots = new Set<number>(holders.length ? [...daemons.keys(), ...procs.filter(isProductionShaped).map((p) => p.pid), ...holders.flatMap((p) => [p.pid, ...p.chain])] : [])
   const out = new Map<number, ProcClass>()
   for (const p of procs) {
     if (daemons.has(p.pid)) { out.set(p.pid, 'service'); continue }
@@ -97,6 +110,7 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
     else if (o.mac && !isProductionShaped(p) && under(p, deploys)) out.set(p.pid, 'deploy')
     else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
     else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
+    else if (prodRoots.size && p.kind === 'service' && !under(p, prodRoots)) out.set(p.pid, 'other-work')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out

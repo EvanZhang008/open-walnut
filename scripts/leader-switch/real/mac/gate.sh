@@ -61,6 +61,8 @@ sec root; echo "$ROOT"
 sec runner; tail -1 "$HOME/.local/state/open-walnut/deploy-queue/runner.log" 2>/dev/null
 # The gate's own shell: the judge leaves it, its parents (the host_exec job) and its children (this ps) out of "another run".
 sec self; echo $$
+# The Mac's zone (read only): ps's lstart is local time; the judge converts it to UTC with the zone's rules (or this offset).
+sec tz; date +%z; readlink /etc/localtime 2>/dev/null
 sec now_ms; perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'
 # The ports the OS picks for a listener (the plan's range must hold them: a daemon there opens one).
 sec ephemeral; sysctl -n net.inet.ip.portrange.first net.inet.ip.portrange.last 2>/dev/null

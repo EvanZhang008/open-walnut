@@ -100,8 +100,8 @@ describe('judgeMacEvidence', () => {
     const c = get(judgeMacEvidence(files({ 'post.txt': after })), /production processes are the same/)
     expect(c.ok).toBe(false)
     expect(c.detail).toMatch(/no production-deploy shape was given/)
-    expect(c.detail).toMatch(/went: pid 102 started \S+ \/Users\/sam\/\.local\/share\/open-walnut\/net\/bin\/walnut-net/)
-    expect(c.detail).toMatch(/came: pid 130 started \S+ \/Applications\/Walnut\.app\/Contents\/MacOS\/walnut-server/)
+    expect(c.detail).toMatch(/went: pid 102 started (?:\S+Z|\S+ \S+ \(the Mac's local time\)) \/Users\/sam\/\.local\/share\/open-walnut\/net\/bin\/walnut-net/)
+    expect(c.detail).toMatch(/came: pid 130 started (?:\S+Z|\S+ \S+ \(the Mac's local time\)) \/Applications\/Walnut\.app\/Contents\/MacOS\/walnut-server/)
     expect(c.detail.length).toBeLessThan(900)
   })
   it('a deploy of the production is VOID (never a pass, never a plain fail) when the shape file says so', () => {
