@@ -1689,16 +1689,11 @@ async function replyOnce(
     for (const r of passed) {
       const at = await resolveReplyDestination(r.fromSessionId, { exclude: [caller.record.claudeSessionId, originSid] });
       if (!at) continue;
-      const opts = {
-        replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null },
-        yours: r.id,
-        final: answeredFor,
-        finalAsker: { title: (await senderTitleOf(origin)) || null, taskId: origin.taskId ?? null },
-      };
+      const finalAsker = { title: (await senderTitleOf(origin)) || null, taskId: origin.taskId ?? null };
       // The asker that read this answer itself decides: never "nothing to relay" to it.
       await tellOrRide(at.session.claudeSessionId, `onward-${r.id}`, marks.nearerAsks?.includes(r.id)
-        ? handoff.youDecideLine({ ...opts, final: answeredFor.id })
-        : wentPastLine(opts));
+        ? handoff.youDecideLine({ replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null }, yours: r.id, final: answeredFor.id, finalAsker })
+        : wentPastLine({ replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null }, yours: r.id, final: answeredFor, finalAsker }));
     }
   }
   log.session.info('session reply delivered to asker', {

@@ -87,9 +87,10 @@ function argsAt(text: string, open: number): string {
  * How each envelope call site may name its sender. The server reads sender-name.ts
  * (`senderTitleOf`, or a value it returned: `replierTitle`, `framingCallerOf`'s caller in
  * send-frame.ts); the daemon reads its task-first `callerIdentity` (`me.title`), or the
- * relayed caller another daemon named that way (`from.title`).
+ * relayed caller another daemon named that way (`from.title`). The chain lines name the asker
+ * that decides by `nearerWho` / `fartherWho` (session-send-core.ts whoOf, which reads senderTitleOf).
  */
-const NAMED_BY_TASK = /senderTitleOf\(|\breplierTitle\b|opts\.caller\.title|\bme\.title\b|\bfrom\.title\b/
+const NAMED_BY_TASK = /senderTitleOf\(|\breplierTitle\b|opts\.caller\.title|\bme\.title\b|\bfrom\.title\b|\b(?:nearer|farther)Who\b/
 /** Definitions, type signatures and wrappers that pass a sender through untouched. */
 const PASS_THROUGH = /^\s*(?:originalText|request)\s*[,:]/
 
@@ -99,7 +100,7 @@ describe('ratchet: every envelope names its sender by the task', () => {
     const bad: string[] = []
     for (const file of sources()) {
       const text = fs.readFileSync(file, 'utf8')
-      const re = /\b(?:kit\.)?(buildPeerWrapper|buildReplyDeliveryText|buildForkHandoffNotice|wentPastLine)\(/g
+      const re = /\b(?:kit\.|handoff\.)?(buildPeerWrapper|buildReplyDeliveryText|buildForkHandoffNotice|wentPastLine|youDecideLine|handledByNearerLine|nearerGotItTooLine)\(/g
       for (let m = re.exec(text); m; m = re.exec(text)) {
         const before = text.slice(Math.max(0, m.index - 20), m.index)
         if (/function\s*$/.test(before)) continue
