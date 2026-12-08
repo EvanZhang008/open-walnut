@@ -268,7 +268,7 @@ export function EventCreateForm({
 
       {error && <div className="cal-event-form-error cal-event-form-error-box">{error}</div>}
       <div className="cal-event-form-footer">
-        <button type="button" className="btn btn-sm" onClick={() => { titleDraft.clear(); onClose(); }}>Cancel</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => { titleDraft.clear(); onClose(); }}>Cancel</button>
         <button
           type="button"
           className="btn btn-sm btn-primary cal-event-form-create"

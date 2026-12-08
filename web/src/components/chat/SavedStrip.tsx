@@ -211,7 +211,7 @@ function SavedEditRow({ sessionId, item, saved, onDone }: { sessionId: string; i
             <button type="button" className="btn btn-sm" onClick={() => { draft.setText(item.text); setBase(item.version); }}>Use that</button>
           </>
         )}
-        <button type="button" className="btn btn-sm" onClick={cancel}>Cancel</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={cancel}>Cancel</button>
         <button type="button" className="btn btn-sm btn-primary" disabled={!draft.text.trim() && !item.images?.length}
           onClick={() => { if (newer) setBase(item.version); gate.send(); }}>{newer ? 'Save mine' : 'Save changes'}</button>
       </div>

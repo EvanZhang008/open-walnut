@@ -620,7 +620,7 @@ export function AskObjectDrawer(props: AskObjectDrawerProps) {
                     </button>
                   </>
                 ) : (
-                  <button className="btn btn-sm" onClick={() => setView({ kind: 'compose' })}>
+                  <button className="btn btn-sm btn-ghost" onClick={() => setView({ kind: 'compose' })}>
                     Back
                   </button>
                 )}

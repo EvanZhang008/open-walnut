@@ -129,7 +129,7 @@ export function CommandForm({ command, onSave, onCancel }: CommandFormProps) {
       </div>
 
       <div className="form-actions">
-        <button type="button" className="btn" onClick={() => { clearDrafts(); onCancel(); }}>
+        <button type="button" className="btn btn-ghost" onClick={() => { clearDrafts(); onCancel(); }}>
           Cancel
         </button>
         <button aria-busy={saving ? true : undefined} type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>

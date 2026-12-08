@@ -441,7 +441,7 @@ function RunCard({ job, store, openNote, quietFor, useView, locked, otherFolder 
                     <span className="ni-confirm-inline">
                       Replace it with Notion's version? Yours is kept beside it as "{stemOfNote(p)} (your edit)".{' '}
                       <span className="ni-acts">
-                        <button className="btn btn-sm" onClick={() => setTaking(null)}>Cancel</button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => setTaking(null)}>Cancel</button>
                         <button className="btn btn-sm btn-primary" onClick={() => void takeNotion(p)} disabled={locked} data-testid="ni-take-notion-yes">Replace</button>
                       </span>
                     </span>

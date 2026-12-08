@@ -299,7 +299,7 @@ export function AgentForm({ agent, cloneFrom, onSave, onCancel }: AgentFormProps
         </div>
 
         <div className="form-actions">
-          <button type="button" className="btn" onClick={() => { kept.clear(); onCancel(); }} disabled={saving}>
+          <button type="button" className="btn btn-ghost" onClick={() => { kept.clear(); onCancel(); }} disabled={saving}>
             Cancel
           </button>
           <button aria-busy={saving ? true : undefined} type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>

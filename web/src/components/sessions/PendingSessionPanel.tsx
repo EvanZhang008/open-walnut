@@ -182,7 +182,7 @@ export function PendingSessionPanel({ cwd, host, hostLabel, label, message, real
                 Retry
               </button>
             )}
-            <button className="btn" onClick={onClose}>
+            <button className={`btn${onRetry ? ' btn-ghost' : ''}`} onClick={onClose}>
               Dismiss
             </button>
           </div>

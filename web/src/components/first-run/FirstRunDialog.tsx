@@ -382,7 +382,7 @@ export function FirstRunDialog({ steps, mode, onClose, onAddByHand }: {
                   : 'You can add machines any time in Settings › Remote Hosts.'}
             </span>
             <span className="fr-actions">
-              {index > 0 && <button type="button" tabIndex={0} className="btn" onClick={() => setIndex(index - 1)}>Back</button>}
+              {index > 0 && <button type="button" tabIndex={0} className={`btn${primaryStrong ? ' btn-ghost' : ''}`} onClick={() => setIndex(index - 1)}>Back</button>}
               <button
                 type="button"
                 tabIndex={0}

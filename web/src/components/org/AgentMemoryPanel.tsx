@@ -261,7 +261,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
         {isMain && <WalnutMemory onOpen={openMemory} held={dirty} />}
 
         <div className="app-modal-actions wn-dialog-foot">
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>{dirty ? 'Cancel' : 'Close'}</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>{dirty ? 'Cancel' : 'Close'}</button>
           <button aria-busy={busy ? true : undefined} type="button" className="btn btn-primary" onClick={gate.send} disabled={(!dirty && !gate.micBusy && !gate.waiting) || busy || !fresh} data-testid="am-save" {...dictationWaitProps(gate)}>
             {busy ? 'Saving…' : 'Save'}
           </button>

@@ -118,7 +118,7 @@ export function ConfirmDialog({
           )}
           <div className="app-modal-actions wn-dialog-foot">
             {cancelLabel && (
-              <button ref={cancelRef} className="btn" onClick={() => { draft.clear(); onCancel(); }}>
+              <button ref={cancelRef} className="btn btn-ghost" onClick={() => { draft.clear(); onCancel(); }}>
                 {cancelLabel}
               </button>
             )}

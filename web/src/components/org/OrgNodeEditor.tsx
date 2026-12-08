@@ -202,7 +202,7 @@ export function OrgNodeEditor({ mode, onClose, onBusy, onDone }: Props) {
         )}
         {error && <p className="oc-confirm-error" role="alert" data-testid="org-node-error">Not saved. {error}</p>}
         <div className="oc-confirm-actions">
-          <button type="button" className="btn btn-sm" onClick={() => { form.clear(formKey); onClose(); }} disabled={busy}>Cancel</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => { form.clear(formKey); onClose(); }} disabled={busy}>Cancel</button>
           <button aria-busy={busy ? true : undefined} type="submit" className="btn btn-sm btn-primary" data-testid="org-node-save" disabled={!canSave && !gate.waiting} {...dictationWaitProps(gate)}>
             {busy ? 'Working…' : mode.kind === 'edit' ? 'Save' : 'Create'}
           </button>

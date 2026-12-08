@@ -808,7 +808,7 @@ export function AskWalnutSlot({
                   >
                     Retry
                   </button>
-                  <button className="btn btn-sm" onClick={() => { const wasMain = pending.main; setPending(null); if (!wasMain) setNewMode(true); }}>
+                  <button className="btn btn-sm btn-ghost" onClick={() => { const wasMain = pending.main; setPending(null); if (!wasMain) setNewMode(true); }}>
                     Back
                   </button>
                 </div>

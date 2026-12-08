@@ -290,7 +290,7 @@ export function WorkspacePreparingPanel({ taskId, initialTask, message, launchEr
             <button aria-busy={retrying ? true : undefined} className="btn btn-primary" onClick={() => { void retry(); }} disabled={retrying} data-testid="workspace-preparing-retry">
               {retrying ? 'Retrying…' : 'Retry'}
             </button>
-            <button className="btn" onClick={() => { void dismissStart(); }} data-testid="workspace-preparing-dismiss-start"
+            <button className="btn btn-ghost" onClick={() => { void dismissStart(); }} data-testid="workspace-preparing-dismiss-start"
               title="Give up this start: the task keeps its workspace, and no session starts">Dismiss</button>
           </div>
         )}

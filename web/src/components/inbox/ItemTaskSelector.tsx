@@ -104,7 +104,7 @@ export function ItemTaskSelector({ open, letterId, itemId, onClose, onChoose, on
         </div>}
       <footer className="wn-dialog-foot"><div>Selected task: {selected?.title ?? 'None'}
         {selected?.phase === 'COMPLETE' && <p>This task is completed. Open it to review or choose an open task.</p>}</div>
-        <button type="button" className="btn btn-sm hib-row-btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-sm btn-ghost hib-row-btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-sm btn-primary" disabled={!selected || selected.phase === 'COMPLETE' || loading || error}
           onClick={() => { if (selected) onChoose(selected); }}>Continue</button>
       </footer>

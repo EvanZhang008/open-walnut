@@ -93,7 +93,7 @@ export function AgentCard({ agent, onEdit, onClone, onDelete, onReset }: AgentCa
                   {confirmAction === 'delete' ? 'Delete this agent?' : 'Reset to the built-in version?'}
                 </p>
                 <div className="agent-confirm-actions">
-                  <button className="btn btn-sm" onClick={close}>
+                  <button className="btn btn-sm btn-ghost" onClick={close}>
                     Cancel
                   </button>
                   <button

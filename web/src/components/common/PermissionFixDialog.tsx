@@ -223,7 +223,7 @@ export function PermissionFixDialog({ permission, launcherName, onClose, onGrant
         )}
 
         <div className="app-modal-actions wn-dialog-foot">
-          <button className="btn" onClick={onClose}>
+          <button className={`btn${state !== 'granted' && (showPromptButton || !aStepOpensSettings) ? ' btn-ghost' : ''}`} onClick={onClose}>
             {state === 'granted' ? 'Done' : 'Close'}
           </button>
           {state !== 'granted' && showPromptButton && (

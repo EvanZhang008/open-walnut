@@ -227,7 +227,7 @@ export function MailGroupCard({ request }: { request: MailGroupCardRequest }) {
           <p className="mail-correct-field-error" role="alert" data-testid="mail-group-card-error">{error ?? renameProblem}</p>
         )}
         <div className="mail-correct-actions">
-          <button type="button" className="btn btn-sm" disabled={saving} onClick={() => { draft.clear(); close(true); }} data-testid="mail-group-card-cancel">
+          <button type="button" className="btn btn-sm btn-ghost" disabled={saving} onClick={() => { draft.clear(); close(true); }} data-testid="mail-group-card-cancel">
             Cancel
           </button>
           <button

@@ -103,7 +103,7 @@ export function MemberPicker({ picked, onChange, host, onHost, exclude, autoFocu
             onChange={(e) => setPerson({ ...person, email: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); personGate.send(); } }} />
           <Checkbox rowClassName="topic-person-bot" data-testid="topic-person-bot" checked={person.bot} onChange={(bot) => setPerson({ ...person, bot })} label="It is a bot" />
           <span className="topic-person-actions">
-            <button type="button" className="btn" onClick={() => setPerson(null)}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setPerson(null)}>Cancel</button>
             <button type="button" className="btn btn-primary" data-testid="topic-person-add" disabled={!personOk && !personGate.micBusy && !personGate.waiting} onClick={personGate.send} {...dictationWaitProps(personGate)}>Add</button>
           </span>
           <p className="topic-muted">They get the topic by email and can reply to it. Nothing is mailed until you send a message.</p>

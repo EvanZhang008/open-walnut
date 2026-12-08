@@ -93,7 +93,7 @@ export function CommandCard({ command, onEdit, onDelete }: CommandCardProps) {
                 <div className="cmd-confirm-popover wn-overlay" role="dialog" aria-label={`Delete /${command.name}?`}>
                   <p className="cmd-confirm-text">Delete /{command.name}?</p>
                   <div className="cmd-confirm-actions">
-                    <button className="btn btn-sm" onClick={close}>
+                    <button className="btn btn-sm btn-ghost" onClick={close}>
                       Cancel
                     </button>
                     <button className="btn btn-sm btn-primary btn-danger" onClick={() => { onDelete(command.name); close(); }}>

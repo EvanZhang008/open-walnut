@@ -91,7 +91,7 @@ export function GoalRow({ store, goal, compact }: { store: RhythmStore; goal: st
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} aria-busy={busy || undefined} data-testid="rhythm-goal-save" onClick={save}>
             {busy ? 'Saving…' : 'Save goal'}
           </button>
-          <button type="button" className="btn btn-sm" disabled={busy} data-testid="rhythm-goal-cancel" onClick={cancel}>Cancel</button>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={busy} data-testid="rhythm-goal-cancel" onClick={cancel}>Cancel</button>
         </div>
         {error && <p className="rhythm-error" role="status" data-testid="rhythm-goal-error">{error}</p>}
       </div>

@@ -186,7 +186,7 @@ export function MailFilterCard({ request }: { request: MailFilterRequest }) {
           <p className="mail-correct-field-error" role="alert" data-testid="mail-filter-error">{error ?? problem}</p>
         )}
         <div className="mail-correct-actions">
-          <button type="button" className="btn btn-sm" disabled={saving} onClick={() => { clearDrafts(); close(true); }} data-testid="mail-filter-cancel">
+          <button type="button" className="btn btn-sm btn-ghost" disabled={saving} onClick={() => { clearDrafts(); close(true); }} data-testid="mail-filter-cancel">
             Cancel
           </button>
           <button

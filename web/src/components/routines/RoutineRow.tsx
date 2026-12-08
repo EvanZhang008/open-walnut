@@ -320,7 +320,7 @@ export function RoutineRow({
             {confirmDelete ? (
               <>
                 <span className="routine-confirm-text cron-confirm-text">Delete this routine?</span>
-                <button type="button" className="btn btn-sm" onClick={() => setConfirmDelete(false)}>Cancel</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmDelete(false)}>Cancel</button>
                 <button type="button" className="btn btn-sm btn-primary btn-danger" onClick={() => { setConfirmDelete(false); onDelete(routine.id); }}>Delete</button>
               </>
             ) : (

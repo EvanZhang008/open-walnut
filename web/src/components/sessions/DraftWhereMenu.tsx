@@ -295,7 +295,7 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
           </span>
         </span>
         {found && <span className={`${badge()} draft-v6-tag`} data-testid="draft-v6-where-project" title="The project whose code this folder is"><span>{projectDisplayName(found.project)}</span></span>}
-        <button type="button" className="btn btn-sm" data-testid="draft-v6-where-cancel" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-sm btn-ghost" data-testid="draft-v6-where-cancel" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-sm btn-primary" data-testid="draft-v6-use-path" data-state={pending.kind === 'none' ? pending.why : pending.kind === 'folder' ? 'valid' : 'auto'}
           disabled={pending.kind === 'none'} onClick={() => commit(pending)}>
           {pending.kind === 'none' ? NONE_WORDS[pending.why] // empty-state-ok: the button's words

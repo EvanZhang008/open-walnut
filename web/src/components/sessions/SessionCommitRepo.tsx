@@ -325,7 +325,7 @@ export function SessionCommitRepo(props: {
             {pushTarget.url && <div className="scd-muted scd-url">{pushTarget.url}</div>}
           </div>
           <div className="scd-confirm-actions">
-            <button type="button" className="btn" onClick={() => onConfirm(null)}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={() => onConfirm(null)}>Cancel</button>
             <button type="button" className="btn btn-primary" data-testid="scd-confirm-ok" onClick={() => { onConfirm(null); void start({ action: 'push', branch: repo.branch, setUpstream: !repo.upstream }); }}>Push</button>
           </div>
         </div>
@@ -338,7 +338,7 @@ export function SessionCommitRepo(props: {
             <textarea ref={prBodyBox} className="scd-message" data-draft-key={prDraft.key ?? undefined} value={prBody} onChange={(e) => setPrBody(e.target.value)} placeholder="Description (optional)" rows={2} aria-label="Pull request description" />
           </MicField>
           <div className="scd-confirm-actions">
-            <button type="button" className="btn" onClick={() => onConfirm(null)}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={() => onConfirm(null)}>Cancel</button>
             <button type="button" className="btn btn-primary" data-testid="scd-confirm-ok" disabled={!prTitle.trim()} onClick={prGate.send} {...dictationWaitProps(prGate)}>Open PR</button>
           </div>
         </div>

@@ -140,7 +140,7 @@ export function ItemConfirmation({ draftKey, item, actionId, target, retry, agai
     {error && <p className="hii-error">{error} <button type="button" className="btn btn-sm hib-row-btn" onClick={() => setAttempt(n => n + 1)}>Try again</button></p>}
     {plan && <ItemOperationDetails plan={plan} previous={previousPlan} />}
     <div className="hii-confirm-footer">
-      <button type="button" className="btn btn-sm hib-row-btn" onClick={onClose} title={submitted ? 'Close this view. Submitted work continues.' : undefined}>{submitted ? 'Close' : 'Cancel'}</button>
+      <button type="button" className="btn btn-sm btn-ghost hib-row-btn" onClick={onClose} title={submitted ? 'Close this view. Submitted work continues.' : undefined}>{submitted ? 'Close' : 'Cancel'}</button>
       <button type="button" className="btn btn-sm btn-primary" disabled={blocked || !ready && !gate.micBusy && !gate.waiting}
         onClick={gate.send} {...dictationWaitProps(gate)}>{submitting ? again ? 'Marking read…' : attach ? 'Attaching…' : 'Creating…'
           : submitted ? 'Submitted' : again ? 'Confirm mark read' : attach ? 'Confirm attachment' : 'Confirm and start'}</button>

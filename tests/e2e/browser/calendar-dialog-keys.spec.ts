@@ -10,7 +10,8 @@
  *   - Save with no title: off, opaque, the off words on the plain key's grey.
  *   - A read-only calendar's event: Hide event alone; its title's mic is off at full strength (the off
  *     words, nothing faded, its unconfigured fade too) and stays so under the pointer.
- *   - A new event: Cancel the plain key, Add event off until it has a title, blue once it can be
+ *   - A new event: Cancel the quiet key (a dismissal beside the main action, as in every dialog:
+ *     tests/web/dismissal-key-guard.test.ts), Add event off until it has a title, blue once it can be
  *     pressed, and blue while it adds (aria-busy: it is busy, not off).
  *   - A task: Save, Unschedule and Open task, Open task at the row's end.
  *   - On a phone (390 wide): both dialogs are on the phone layer, so every key takes a finger (44 px),
@@ -203,7 +204,7 @@ test('a read-only calendar\'s event shows Hide event alone', async ({ page }) =>
   await page.keyboard.press('Escape')
 })
 
-test('a new event: Cancel is the plain key; Add event is off until it has a title, and blue while it adds', async ({ page }) => {
+test('a new event: Cancel is the quiet key; Add event is off until it has a title, and blue while it adds', async ({ page }) => {
   const today = localDay(0)
   const title = `CalKeysNew ${Date.now()}`
   await openCalendar(page)
@@ -216,10 +217,11 @@ test('a new event: Cancel is the plain key; Add event is off until it has a titl
 
   const cancel = popover.getByRole('button', { name: 'Cancel', exact: true })
   const add = popover.locator('.cal-event-form-create')
-  // One main action per dialog (Add event); every other option the plain grey key, never a ghost one.
-  expect((await look(cancel)).cls).toMatch(/(^|\s)btn btn-sm(\s|$)/)
-  expect((await look(cancel)).cls).not.toMatch(/btn-ghost/)
-  expect((await look(cancel)).bg).toBe(fam.plainBg)
+  // One main action per dialog (Add event). Cancel only dismisses, so it is the quiet key beside it,
+  // as in every other dialog (standard.md, the key family); an option that does something stays plain.
+  expect((await look(cancel)).cls).toMatch(/(^|\s)btn btn-sm btn-ghost(\s|$)/)
+  expect((await look(cancel)).bg).toBe(fam.ghostBg)
+  expect(fam.ghostBg).not.toBe(fam.plainBg)
 
   // The title has no box of its own: its card shows the focus edge (rule 19), grey, never a ring.
   const card = popover.locator('.cal-form-card:has(.cal-event-form-title)')
