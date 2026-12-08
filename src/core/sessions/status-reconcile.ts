@@ -10,7 +10,9 @@
  * status's `stale` mark), and the four-hour re-check of an ask (needs-recheck.ts) still runs. One
  * ask per session per RETRY_GAP_MS at most, at most MAX_PER_TURN_END for one turn end (an answer
  * that never reads is not asked all day), at most PER_PASS per pass and one pass at a time, so a
- * host coming back with many sessions is caught up over a few passes, never in one burst. A
+ * host coming back with many sessions is caught up over a few passes, never in one burst. An ask
+ * that never left this server (no link to the session's host) is no try: it is not counted, and the
+ * host's other sessions wait for the next pass. A
  * Personal AI chat lane has no status of its own (the turn-end hook skips it too), and an ACP
  * engine answers a hidden ask with a turn of its own, so neither is asked. The same tick runs out
  * the watches set on tasks (task-watch.ts).
@@ -169,7 +171,10 @@ export async function runStatusReconcile(nowMs = Date.now()): Promise<string[]> 
     const { listTasks } = await import('../task-manager.js');
     const { listSessionsForTasks } = await import('../session-tracker.js');
     const { sessionRunner } = await import('../../providers/claude-code-session.js');
-    const { askStatus } = await import('./status-question.js');
+    const { askStatus, statusAskNeverLeft } = await import('./status-question.js');
+    const { cliHostOf } = await import('./session-row-owner.js');
+    // A host whose link was down this pass: its other sessions wait for the next one.
+    const unreachable = new Set<string>();
     const open = (await listTasks()).filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done' && !t.plugin_only);
     const byId = new Map(open.map((t) => [t.id, t] as const));
     const quieted = new Set(open.flatMap((t) => (t.team_stop?.members ?? []).map((m) => m.id)));
@@ -181,6 +186,8 @@ export async function runStatusReconcile(nowMs = Date.now()): Promise<string[]> 
       if (asked.length >= PER_PASS) break;
       const task = s.taskId ? byId.get(s.taskId) : undefined;
       if (!task || quieted.has(task.id) || (orgOff && isOrgNode(task))) continue;
+      const host = cliHostOf(s);
+      if (unreachable.has(host)) continue;
       const ended = statusMissed(task, s, nowMs);
       if (ended === null) continue;
       const last = lastAsked.get(s.claudeSessionId);
@@ -195,6 +202,16 @@ export async function runStatusReconcile(nowMs = Date.now()): Promise<string[]> 
       asked.push(task.id);
       log.session.info('status reconcile: its status misses its last turn, asked again', { taskId: task.id, sessionId: s.claudeSessionId });
       await askStatus(task.id, s.claudeSessionId, ended, 'reconcile');
+      if (statusAskNeverLeft(s.claudeSessionId)) {
+        // The question never reached the session (no link to its host): not a try. Uncounted, so
+        // the retry gap and the per-turn cap still hold for the asks it really gets, and the next
+        // pass after its link is back asks it (2026-12-08: a flapping link spent both of a turn's
+        // asks on questions that never left).
+        if (last) lastAsked.set(s.claudeSessionId, last); else lastAsked.delete(s.claudeSessionId);
+        await saveAsked(nowMs);
+        asked.pop();
+        unreachable.add(host);
+      }
     }
   } catch (err) {
     log.session.warn('status reconcile pass failed', { error: err instanceof Error ? err.message : String(err) });

@@ -12,6 +12,7 @@ import { isSupersededSession } from '../sessions/engine-switch-marker.js';
 import path from 'node:path';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
+import { hostTryLevel } from '../session-channel/leader-links.js';
 import { buildTitleQuestion } from '../session-title-backend.js';
 import { cleanTitleAnswer, screenTitle } from '../title-answer.js';
 import { configuredUiLanguage, nonEnglishUiLanguage, uiLanguageName } from '../ui-language.js';
@@ -982,7 +983,8 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
       // remembered, so the stores it reaches keep it for a better rule (credential-originals.ts).
       selfReport = maskRemembering(selfReport);
     } catch (err) {
-      log.session.warn('turn-complete-summary: provider self-report failed — skipped (next turn will merge)', {
+      // No link to its host (the request never left): the link's outage, told by its record: info.
+      log.session[hostTryLevel(err)]('turn-complete-summary: provider self-report failed — skipped (next turn will merge)', {
         sessionId: p.sessionId, taskId: p.taskId,
         error: err instanceof Error ? err.message : String(err),
         elapsedMs: Date.now() - askedAt,
@@ -1619,7 +1621,7 @@ async function titleViaAcpSelfReport(
       buildTitleQuestion(message, placeholder, requirement), 60_000)).trim();
     return cleanTitleAnswer(answer, { words: message });
   } catch (err) {
-    log.session.warn('session-auto-title: acp self-report title failed', {
+    log.session[hostTryLevel(err)]('session-auto-title: acp self-report title failed', {
       errorKind: err instanceof Error ? err.name : typeof err,
       error: err instanceof Error ? err.message : String(err),
     });

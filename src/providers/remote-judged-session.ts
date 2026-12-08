@@ -21,6 +21,7 @@ import type { LiveState } from '../core/session-channel/host-api.js'
 import type { HostTurnState } from '../core/sessions/turn-run-host.js'
 import { judgingHostOf } from '../core/sessions/judge-of.js'
 import { isNotPendingRefusal } from '../core/session-channel/host-permission.js'
+import { HostRequestNotSent } from '../core/session-channel/leader-links.js'
 
 export interface HostCallBody { sid: string; target: HostCallTarget; member: string; args: unknown[] }
 /** `timeoutMs`: how long the link waits for the answer (leader-side.ts callHost; its own default otherwise). */
@@ -28,7 +29,43 @@ export type CallHost = (host: string, body: HostCallBody, timeoutMs?: number) =>
 
 let caller: CallHost | null = null
 
-/** Installed by the leader side (session-channel/leader-side.ts); tests install a fake. */
+/**
+ * Members that carry their own time budget: the index of its `timeoutMs` in `args` (a runner
+ * member's session id rides the body, never `args`) and the method's default when it is left out.
+ * The link waits for that budget and BUDGET_SLACK_MS more whenever that is longer than callHost's
+ * 60 s default, never shorter: 2026-12-08, the status question gave a host-run session 3 minutes
+ * and the leader gave up on its answer after 60 s ("the host server did not answer within 60s"),
+ * its answer lost while the host still waited for it. Ratchet:
+ * tests/providers/remote-call-own-budget.test.ts names every allowlisted member with a time budget.
+ */
+export const OWN_BUDGET_ARG: Readonly<Record<string, { at: number; byDefault?: number }>> = {
+  askSideQuestion: { at: 1, byDefault: 60_000 },
+  requestTurnCompleteSelfReport: { at: 1 },
+  getSettingsSnapshot: { at: 0, byDefault: 5_000 },
+  applyModel: { at: 1, byDefault: 15_000 },
+  applyEffort: { at: 1, byDefault: 15_000 },
+  getContextUsage: { at: 0, byDefault: 45_000 },
+  getUsage: { at: 0, byDefault: 45_000 },
+  getBinaryVersion: { at: 0, byDefault: 45_000 },
+  generateSessionTitle: { at: 1, byDefault: 20_000 },
+  stopBackgroundTask: { at: 1, byDefault: 10_000 },
+  rewindFiles: { at: 2, byDefault: 30_000 },
+}
+/** The hop to the host and back, on top of a member's own budget. */
+export const BUDGET_SLACK_MS = 15_000
+/** callHost's own wait (leader-side.ts) when none is given. */
+export const LINK_DEFAULT_WAIT_MS = 60_000
+
+/** How long the link waits for `member`'s answer when its own budget needs longer than callHost's default; else undefined (that default). */
+export function linkWaitFor(member: string, args: readonly unknown[]): number | undefined {
+  const own = OWN_BUDGET_ARG[member]
+  if (!own) return undefined
+  const given = args[own.at]
+  const budget = typeof given === 'number' && Number.isFinite(given) && given > 0 ? given : own.byDefault
+  if (budget === undefined) return undefined
+  return budget + BUDGET_SLACK_MS > LINK_DEFAULT_WAIT_MS ? budget + BUDGET_SLACK_MS : undefined
+}
+
 export function setRemoteJudgedCaller(fn: CallHost | null): void {
   caller = fn
 }
@@ -151,8 +188,9 @@ export class RemoteJudgedSession {
   private target(): HostCallTarget { return this.kind === 'acp' ? 'acp' : 'session' }
 
   /** One call to the host; the value it answered. */
-  call(member: string, args: unknown[] = [], target: HostCallTarget = this.target(), timeoutMs?: number): Promise<unknown> {
-    if (!caller) return Promise.reject(new Error(`session ${this.sid} runs on ${this.host}, and this server has no link to it`))
+  call(member: string, args: unknown[] = [], target: HostCallTarget = this.target(), timeoutMs: number | undefined = linkWaitFor(member, args)): Promise<unknown> {
+    // No link at all: the call never left this server (HostRequestNotSent), as for a link that is down.
+    if (!caller) return Promise.reject(new HostRequestNotSent(this.host, new Error(`session ${this.sid} runs on ${this.host}, and this server has no link to it`)))
     // Encoded for the wire where it is sent (leader-side.ts callHost: host-calls.ts callArgsOut).
     return timeoutMs === undefined ? caller(this.host, { sid: this.sid, target, member, args }) : caller(this.host, { sid: this.sid, target, member, args }, timeoutMs)
   }

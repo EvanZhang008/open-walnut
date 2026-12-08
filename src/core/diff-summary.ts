@@ -39,6 +39,7 @@ import path from 'node:path';
 import { structuredPatch } from 'diff';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
+import { hostTryLevel } from './session-channel/leader-links.js';
 import { SessionControlError } from './sessions/session-controls.js';
 import { configuredUiLanguage, normalizeLang, uiLanguageName } from './ui-language.js';
 
@@ -420,7 +421,7 @@ async function summarizeInner(
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    log.web.warn('diff-summary side question failed', { sessionId, relPath: file.relPath, error: msg });
+    log.web[hostTryLevel(err)]('diff-summary side question failed', { sessionId, relPath: file.relPath, error: msg });
     // "No live session" = the CLI was idle-reaped; a retry after relaunching
     // the session works, so this is 503 (transient), not a hard failure.
     if (/no live session/i.test(msg)) {
@@ -577,7 +578,7 @@ async function triageInner(sessionId: string, langHint?: string): Promise<Triage
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    log.web.warn('diff-summary triage failed', { sessionId, error: msg });
+    log.web[hostTryLevel(err)]('diff-summary triage failed', { sessionId, error: msg });
     if (/no live session/i.test(msg)) {
       throw new DiffSummaryError('Session not running — triage generates while it is live', 503);
     }

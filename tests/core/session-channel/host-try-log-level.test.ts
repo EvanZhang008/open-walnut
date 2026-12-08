@@ -79,6 +79,39 @@ describe('every retry toward a host logs a link outage at info', () => {
     expect(bad).toEqual([])
   })
 
+  // 2026-12-08, the log.spike alarm on "status question failed": the Mac's network dropped several
+  // times an hour, and every reconcile pass warned once per session on the unreachable host.
+  it('every catch around a status or self-report question takes its level from hostTryLevel', () => {
+    const ASK = /\.requestTurnCompleteSelfReport\(/g
+    const bad: string[] = []
+    let asks = 0
+    for (const { f, text } of files) {
+      if (f.startsWith('providers' + path.sep)) continue
+      for (const m of text.matchAll(ASK)) {
+        // The body of a function handed on (`ask: (q) => runner.requestTurnCompleteSelfReport(...)`)
+        // is caught where that function is called, not by a try around the hand-off.
+        if (/=>\s*\(?\s*(?:await\s+)?[\w.]*$/.test(text.slice(Math.max(0, m.index! - 120), m.index!))) continue
+        // The innermost `try {` whose block holds the call, and the catch after it.
+        let at = m.index!
+        let end = -1
+        while ((at = text.lastIndexOf('try {', at - 1)) >= 0) {
+          const open = text.indexOf('{', at)
+          const close = open + blockAt(text, at).length
+          if (close > m.index!) { end = close; break }
+        }
+        if (end < 0) continue
+        if (!/^\s*catch\s*(?:\(\s*\w+\s*\))?\s*\{/.test(text.slice(end))) continue
+        asks++
+        const handler = blockAt(text, end)
+        const bare = handler.match(/\blog\.(?:\w+\.)?(warn|error)\(\s*'([^']*)/)
+        if (bare) bad.push(`${f}: '${bare[2]}' logs a ${bare[1]} for a question that may never have left; take its level from hostTryLevel(err)`)
+      }
+    }
+    // The known askers, so a lost scan fails here instead of passing empty.
+    expect(asks).toBeGreaterThanOrEqual(4)
+    expect(bad).toEqual([])
+  })
+
   it('the sessions with cancelled lines are recovered one by one through recoverCancelledOf', () => {
     const loops = files.flatMap(({ f, text }) => [...text.matchAll(/cancelledSessionIds\(\)/g)].map((m) => ({ f, at: m.index! })))
     const outside = loops.filter(({ f, at }) => {

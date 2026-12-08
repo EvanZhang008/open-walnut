@@ -297,6 +297,42 @@ describe('the reconcile loop', () => {
     }
   })
 
+  it('an ask that never left (no link to its host) is no try: logged at info, uncounted, asked again once the link is back', async () => {
+    const { runStatusReconcile, __resetStatusReconcile } = await import('../../../src/core/sessions/status-reconcile.js')
+    const { HostRequestNotSent } = await import('../../../src/core/session-channel/leader-links.js')
+    const { log } = await import('../../../src/logging/index.js')
+    const own = (await addTask({ title: 'Water the beds', project: 'Garden' })).task
+    await updateTaskRaw(own.id, { phase: 'IN_PROGRESS' }, { source: 'test' })
+    const sid = 'status-q-reconcile-unreached'
+    const fake = { sessionId: sid, askSideQuestion: vi.fn(async (): Promise<string> => { throw new HostRequestNotSent('devbox', new Error('the host devbox is not connected')) }), detach: () => {}, kill: () => {}, get active() { return false } }
+    const sessions = (sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions
+    sessions.set(sid, fake)
+    const warn = vi.spyOn(log.session, 'warn')
+    try {
+      await createSessionRecord(sid, own.id, 'Garden')
+      const now = Date.now()
+      await updateSessionRecord(sid, { process_status: 'idle', last_status_change: new Date(now - 10 * 60_000).toISOString() })
+      await __resetStatusReconcile()
+      // Three passes with the link down: each tries, none counts, none warns.
+      for (let i = 0; i < 3; i++) expect(await runStatusReconcile(now + i * 5 * 60_000)).toEqual([])
+      expect(fake.askSideQuestion).toHaveBeenCalledTimes(3)
+      expect(warn.mock.calls.filter((c) => c[0] === 'status question failed')).toEqual([])
+      // The link is back: asked at once, and both of the turn's asks are still there.
+      fake.askSideQuestion.mockImplementation(async () => 'nothing to read')
+      expect(await runStatusReconcile(now + 15 * 60_000)).toEqual([own.id])
+      expect(await runStatusReconcile(now + 46 * 60_000)).toEqual([own.id])
+      expect(await runStatusReconcile(now + 77 * 60_000)).toEqual([])
+      // An ask that left and got no answer is a try, and a warn.
+      fake.askSideQuestion.mockImplementation(async () => { throw new Error('the host server did not answer within 60s') })
+      expect(await askStatus(own.id, sid, now)).toBe(false)
+      expect(warn.mock.calls.filter((c) => c[0] === 'status question failed')).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+      sessions.delete(sid)
+      await __resetStatusReconcile()
+    }
+  })
+
   it('asks that never read are capped per request, though each ask moves the status change and the server restarts between them', async () => {
     const { runStatusReconcile, stopStatusReconcile, __resetStatusReconcile } = await import('../../../src/core/sessions/status-reconcile.js')
     const { createSessionRecord, updateSessionRecord } = await import('../../../src/core/session-tracker.js')

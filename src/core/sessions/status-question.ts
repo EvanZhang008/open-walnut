@@ -24,6 +24,7 @@ import { setReportPending } from './report-pending.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import type { ReplyTurn } from '../org/thread-question.js';
 import type { TurnBound } from '../org/reply-card-op.js';
+import { hostTryLevel, requestNotSent } from '../session-channel/leader-links.js';
 
 /** The turn whose end armed a question, as that end saw it (org/reply-card.ts turnEndedWith): passed by value to the answered check. */
 type EndedTurn = Promise<ReplyTurn | undefined>;
@@ -45,6 +46,16 @@ const rerun = new Map<string, { taskId: string; turnEndedMs: number; turn?: Ende
  * read) hands that turn's status back to the summary, which asks the lines itself.
  */
 const owned = new Map<string, 'armed' | 'answered' | 'failed'>();
+/**
+ * The sessions whose last ask never left this server (no link to their host up: requestNotSent).
+ * The session was not asked, so the reconcile loop does not count that try (status-reconcile.ts).
+ */
+const neverLeft = new Set<string>();
+
+/** Whether this session's last status ask never reached its host (its link was down). */
+export function statusAskNeverLeft(sessionId: string): boolean {
+  return neverLeft.has(sessionId);
+}
 
 /**
  * Whether Walnut keeps this session's threads from its status answer (org/threads-kept.ts): its
@@ -266,6 +277,8 @@ async function askableSession(sessionId: string): Promise<boolean> {
 
 /** Ask the status now. Never throws; answers whether a status was stored. */
 export async function askStatus(taskId: string, sessionId: string, turnEndedMs: number, why: 'turn-end' | 'reconcile' | 'watch' = 'turn-end', turn?: EndedTurn): Promise<boolean> {
+  // Only this ask's own outcome says whether its host was reachable (an early return learns nothing).
+  neverLeft.delete(sessionId);
   if (await routerScopedStatus(taskId, sessionId)) {
     cancelStatusQuestion(sessionId);
     owned.set(sessionId, 'answered');
@@ -345,7 +358,13 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     log.session.info('status question answered', { sessionId, taskId, why, state: report.state, elapsedMs: Date.now() - askedAt });
     return stored;
   } catch (err) {
-    log.session.warn('status question failed', { sessionId, taskId, why, error: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - askedAt });
+    // A question that never left (no link to the session's host) is the link's outage, which the
+    // host's link record tells, and the next turn end or reconcile pass asks again: info. 2026-12-08,
+    // the log.spike alarm: the Mac's network dropped several times an hour and every reconcile pass
+    // warned once per session on the unreachable host (30 an hour). An ask that left and got no
+    // answer may have reached the session: still a warn.
+    if (requestNotSent(err)) neverLeft.add(sessionId);
+    log.session[hostTryLevel(err)]('status question failed', { sessionId, taskId, why, error: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - askedAt });
     return false;
   } finally {
     inFlight.delete(sessionId);
@@ -434,4 +453,5 @@ export function __resetStatusQuestion(): void {
   flightEnds.clear();
   rerun.clear();
   owned.clear();
+  neverLeft.clear();
 }
