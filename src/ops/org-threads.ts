@@ -312,7 +312,10 @@ defineOp({
 /** `card_note` / `card_whole`: the read of an answered card this call put in his sight (core/org/card-full.ts, threads_card_full). */
 type CardRead = { card_note?: string; card_whole?: true }
 /** `title_kept`: the title was not written, the thread's subject was taken already (threads_reply_is_card; core/org/thread-latest-write.ts). */
-type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; title_kept?: string } & CardRead
+type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; title_kept?: string; skipped?: Array<{ id: string; code: string }> } & CardRead
+
+/** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
+const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code})`).join(', ')}.` : null)
 
 /** What the op says next: what the card leaves unsaid first; a card read whole is never asked to be cut short. */
 const cardNext = (body: CardRead, long: string | null): string | null => body.card_note ?? (body.card_whole ? null : long)
@@ -392,7 +395,7 @@ defineOp({
     try {
       body = await patchThreadCall(call, id, String(threadId), patch)
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
-    const long = [body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
+    const long = [skippedNote(body), body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`

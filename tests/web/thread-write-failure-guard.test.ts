@@ -60,8 +60,33 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/thread-card-boxes.tsx': 'web/src/components/org/thread-card-boxes.tsx',
   'web/src/components/org/thread-reply-entries.tsx': 'web/src/components/org/thread-reply-entries.tsx',
   'web/src/components/org/useThreadLayerMove.ts': 'web/src/components/org/OrgThreads.tsx',
+  // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
+  'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',
 }
-const WRITE = /\b(?:state\.(?:update|split)|leave\.patch)\(/
+const WRITE = /\b(?:state\.(?:update|split)|leave\.patch|given\.update)\(/
+
+/** The arguments of each `leave.patch(` call inside the elements carrying `testid` (balanced parentheses). */
+function patchArgs(src: string, testid: string): string[][] {
+  const out: string[][] = []
+  for (const m of src.matchAll(new RegExp(`data-testid="${testid}"`, 'g'))) {
+    const end = src.indexOf('</button>', m.index)
+    const el = src.slice(m.index, end < 0 ? undefined : end)
+    const at = el.indexOf('leave.patch(')
+    if (at < 0) continue
+    let depth = 0
+    const args: string[] = []
+    let cur = ''
+    for (const ch of el.slice(at + 'leave.patch('.length)) {
+      if (depth === 0 && ch === ')') { args.push(cur.trim()); break }
+      if (depth === 0 && ch === ',') { args.push(cur.trim()); cur = ''; continue }
+      if ('([{'.includes(ch)) depth++
+      if (')]}'.includes(ch)) depth--
+      cur += ch
+    }
+    out.push(args)
+  }
+  return out
+}
 
 describe('every thread card write says its failure on the card', () => {
   it('found the thread API\'s writes', () => {
@@ -89,7 +114,7 @@ describe('every thread card write says its failure on the card', () => {
 
   it('the store keeps every refused write and split as its card\'s failure, in his words', () => {
     const src = code('web/src/components/org/useOrgThreads.ts')
-    expect(src).toMatch(/node\.failures\.set\(threadId, failureOfPatch\(patch, failureWords\(err\)\)\)/)
+    expect(src).toMatch(/node\.failures\.set\(threadId, failureOfPatch\(patch, failureWords\(err\), opts\?\.box\)\)/)
     expect(src).toMatch(/node\.failures\.set\(threadId, \{ how: 'split', why: failureWords\(err\) \}\)/)
   })
 
@@ -113,8 +138,24 @@ describe('the words', () => {
     expect(failureWords(new ApiError(409, 'raw', body('thread_closed')))).toBe(CLOSED_WORDS)
     expect(failureWords(new ApiError(500, 'boom'))).toBe(NOT_SAVED_WORDS)
   })
+  // 2026-12-08 review R3: a card's Acknowledge naming one entry (threads_card_boxes off) was filed on a
+  // box no surface drew, so its failure showed nowhere. The control that sent the write says where.
+  it('a failure is said where the control that sent the write is: a box\'s own Acknowledge in its box, anything else on the card', () => {
+    const one = { ack_answers: [{ id: 'tm-0000be0011', at: 'x' }] }
+    expect(failureHere(failureOfPatch(one, 'w')), 'the card\'s own Acknowledge naming one entry: the card\'s line').toEqual({ how: 'ack', why: 'w' })
+    expect(failureHere(failureOfPatch(one, 'w', 'tm-0000be0011'), 'tm-0000be0011'), 'that box\'s own Acknowledge: its line').toEqual({ how: 'ack', why: 'w', box: 'tm-0000be0011' })
+    expect(failureHere(failureOfPatch(one, 'w', 'tm-0000be0011')), 'never also the card\'s').toBeNull()
+    // In the source: every box's own Acknowledge says it is the box, every card's own does not.
+    for (const f of files(ORG)) {
+      const src = code(f)
+      for (const args of patchArgs(src, 'org-thread-entry-ack')) expect(args.length, `${f}: a box's Acknowledge that does not name its box (${args.join(', ')})`).toBe(2)
+      for (const args of patchArgs(src, 'org-thread-ack')) expect(args.length, `${f}: the card's Acknowledge names a box`).toBe(1)
+    }
+    expect(code('web/src/components/org/useLeaveCard.ts')).toMatch(/state\.update\(threadId, patch, card, \{ \.\.\.\(box !== undefined \? \{ box \} : \{\}\)/)
+  })
+
   it('a box\'s own Acknowledge is that box\'s; the card\'s Acknowledge, a snooze, a watch are the card\'s', () => {
-    expect(failureOfPatch({ ack_answers: [{ id: 'description', at: 'x' }] }, 'w')).toEqual({ how: 'ack', why: 'w', box: 'description' })
+    expect(failureOfPatch({ ack_answers: [{ id: 'description', at: 'x' }] }, 'w', 'description')).toEqual({ how: 'ack', why: 'w', box: 'description' })
     expect(failureOfPatch({ ack_answers: [{ id: 'description', at: 'x' }, { id: 'tm-1', at: 'y' }] }, 'w')).toEqual({ how: 'ack', why: 'w' })
     expect(failureOfPatch({ close: 'acked' }, 'w')).toEqual({ how: 'ack', why: 'w' })
     expect(failureOfPatch({ snooze: '2026-12-08T09:00:00.000Z' }, 'w').how).toBe('snooze')

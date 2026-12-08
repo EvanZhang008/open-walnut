@@ -1,0 +1,80 @@
+/**
+ * His press on a card's last box is a box stay on every card, one box or many (experiment
+ * threads_ack_stays; web/src/components/org/ack-stay.ts stayLastBox, boxPressAnswered, useAckStay.tsx
+ * update). 2026-12-08 review R1, the incident's own shape: a card with ONE box, the node rewrote that
+ * box after he saw it, he pressed its Acknowledge; the page guessed from its stale row that the press
+ * took the card, greyed the card whole, and the next read put it back live with no word (the server
+ * had read nothing). Now:
+ *  - the press greys that box, the card keeping its place, while the write is out (no news ends it);
+ *  - the server read it: the card greys whole, as it stood at his press;
+ *  - the server read nothing (its entry filed anew since he saw it, `skipped`): the box stays greyed
+ *    as he saw it, its picture where it stood (thread-box-pictures.ts), the new words a live box.
+ * Invented garden data.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, drawStays, settleStays, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
+import { blankComments } from '../helpers/source-literals'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
+
+const at = (min: number) => new Date(Date.UTC(2026, 11, 8, 7, min)).toISOString()
+const T0 = Date.UTC(2026, 11, 8, 8, 0)
+/** One box: the answer read, only the node's update unread. */
+const card = (reply: string, replyAt: string): OrgThread => ({
+  id: 'th-0000000ce001', title: 'The compost bins', titled: true, state: 'answered', createdAt: at(0), updatedAt: replyAt, reply, replyAt,
+  messages: [{ id: 'tm-0000ce0011', at: at(2), text: 'Are the bins turned?', via: 'chat', answer: { text: 'Yes, both.', at: at(4) }, readAt: at(5) }],
+} as unknown as OrgThread)
+const before = card('The bins are turned.', at(10))
+const after = card('The bins are turned; the left one needs a lid.', at(20))
+const listed = (rows: readonly OrgThread[]) => new Set(rows.map((t) => t.id))
+const seen = { description: at(10) }
+
+describe('his press on a card\'s last box greys that box, never the card on a guess', () => {
+  it('while the write is out: the box greyed, the card in its place, not greyed whole; no news ends it', () => {
+    const m = stayLastBox(NO_STAYS, before, 'description', T0, seen)
+    expect(cardGreyed(m, before.id)).toBe(false)
+    expect(boxGreyed(m, before.id, 'description', at(10))).toBe(true)
+    // The server's answer drawn first (the node's newer words): still his press, out.
+    expect(settleStays(m, [after], listed([after]))).toBe(m)
+    // Drawn as it stood at his press, in its place, also once the list's own row reads his press as
+    // taken (useOrgThreads draws a pending write's row as the server would file it: closed).
+    expect(drawStays([after], m)![0]!.state).toBe('answered')
+    const closed = { ...after, closed: true, state: 'done' } as unknown as OrgThread
+    expect(drawStays([closed], m)![0], 'never the guess of the list').toBe(before)
+  })
+
+  it('the server read nothing (filed anew since he saw it): the box stays greyed as he saw it, the card live, its new words a box of their own', () => {
+    let m = stayLastBox(NO_STAYS, before, 'description', T0, seen)
+    m = boxPressAnswered(m, before.id, false, T0 + 200)
+    m = settleStays(m, [after], listed([after]))
+    expect(m.stays.size, 'the stay is kept: nothing is put back with no word').toBe(1)
+    expect(cardGreyed(m, before.id)).toBe(false)
+    expect(boxGreyed(m, before.id, 'description', at(10)), 'the box as he saw it').toBe(true)
+    expect(boxGreyed(m, before.id, 'description', at(20)), 'the node\'s new words').toBe(false)
+    // The box he pressed drawn where it stood, greyed, beside the live one (thread-box-pictures.ts).
+    type Box = CardBox<OrgThread['messages'][number]>
+    const box = (when: string, text: string): Box => ({ key: 'description', ackId: 'description', kind: 'update', messages: [], text, at: when, ack: { id: 'description', at: when } } as Box)
+    const drawn = withStayPictures([box(at(20), after.reply!)], m.stays.get(before.id), () => [box(at(10), before.reply!)])
+    expect(drawn.map((b) => b.ack!.at)).toEqual([at(10), at(20)])
+  })
+
+  it('the server read it: the card greys whole, as it stood at his press', () => {
+    let m = stayLastBox(NO_STAYS, before, 'description', T0, seen)
+    m = boxPressAnswered(m, before.id, true, T0 + 200)
+    expect(cardGreyed(m, before.id)).toBe(true)
+    expect(m.stays.get(before.id)!.row).toBe(before)
+    expect(m.deadline).toBeGreaterThan(T0)
+  })
+
+  it('the hook greys the card whole on its own Acknowledge only; a box\'s own press waits for the server', () => {
+    const src = blankComments(fs.readFileSync('web/src/components/org/useAckStay.tsx', 'utf8'))
+    expect(src).toMatch(/const whole = how === 'ack' && box === undefined;/)
+    expect(src).toMatch(/last \? stayLastBox\(/)
+    expect(src).toMatch(/else if \(last\) setHeld\(\(h\) => \(\{ key: h\.key, m: boxPressAnswered\(h\.m, threadId, !none, Date\.now\(\)\) \}\)\);/)
+  })
+})

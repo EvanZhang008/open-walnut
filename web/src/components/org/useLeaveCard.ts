@@ -25,8 +25,8 @@ export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string
 export interface CardLeave {
   /** His words went from the card: it leaves now, `send` is the write. Resolves whether it was taken. */
   words: (how: Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>, words: string, send: () => Promise<WordsSent>) => Promise<boolean>;
-  /** Acknowledge, Snooze (and every other patch of the card's own controls). */
-  patch: (patch: OrgThreadPatch) => Promise<boolean>;
+  /** Acknowledge, Snooze (and every other patch of the card's own controls); `box`: the box whose own Acknowledge sent it. */
+  patch: (patch: OrgThreadPatch, box?: string) => Promise<boolean>;
   /**
    * His words from one box's own field (threads_box_input): `send` first; once taken, the box is read
    * as its Acknowledge reads it (`seen`: none when it drew no Acknowledge), with the same motion, and
@@ -68,7 +68,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);
       return ok;
     },
-    patch: (patch) => patchCard(state, threadId, patch, motion, card),
+    patch: (patch, box) => patchCard(state, threadId, patch, motion, card, box),
     boxWords: async (box, words, send) => {
       // A refusal that says why goes on to the box's "Not sent" line (thread-follow-up-send.ts FollowUpRefused).
       const ok = await send().catch((e: unknown) => { if (e instanceof FollowUpRefused) throw e; return false; });
@@ -97,9 +97,11 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
 /**
  * His press on a card's own control (Acknowledge, Snooze, a box's Acknowledge): noted as his own leave
  * for the close motion, then written. A write the server refuses takes the note back: only an accepted
- * write makes a leave his (leave-motion-parts.ts noteOwnLeave). The hook's `patch`.
+ * write makes a leave his (leave-motion-parts.ts noteOwnLeave), and one it read nothing of (every entry
+ * it named filed anew since he saw it: `skipped`) takes it back too. `box`: the box whose own
+ * Acknowledge sent it (its failure is said there). The hook's `patch`.
  */
-export async function patchCard(state: OrgThreadsState, threadId: string, patch: OrgThreadPatch, motion: boolean, card?: string): Promise<boolean> {
+export async function patchCard(state: OrgThreadsState, threadId: string, patch: OrgThreadPatch, motion: boolean, card?: string, box?: string): Promise<boolean> {
   const row = state.threads?.find((t) => t.id === threadId);
   const how = patchLeaves(patch, row, state.threads ?? undefined);
   let undo: () => void = () => {};
@@ -108,9 +110,11 @@ export async function patchCard(state: OrgThreadsState, threadId: string, patch:
   }
   // One answer read alone, the card staying: that answer leaves the card with the close motion.
   else if (patch.ack_answers) undo = noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
-  const ok = await state.update(threadId, patch, card);
-  // Refused: whatever leaves next is not his (the node's move a moment later is the node's).
-  if (!ok) undo();
+  const named = (patch.ack_answers?.length ?? 0) + (patch.ack_answer !== undefined ? 1 : 0);
+  let none = false;
+  const ok = await state.update(threadId, patch, card, { ...(box !== undefined ? { box } : {}), skipped: (s) => { none = named > 0 && s.length >= named; } });
+  // Refused, or read nothing: whatever leaves next is not his (the node's move a moment later is the node's).
+  if (!ok || none) undo();
   // Taken: the card his read takes away goes now; one that goes later is the node's (ANSWERED_MS).
   else if (!how && patch.ack_answers && motion) entryAcksAnswered(threadId);
   return ok;

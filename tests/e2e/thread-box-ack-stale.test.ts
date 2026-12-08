@@ -12,7 +12,14 @@
  *   2. the same for the box of an answer filed anew since he saw it: taken, the new answer unread;
  *   3. the whole card's "Acknowledge all" (several entries named) whose every entry changed is still
  *      refused as changed (409): the guard holds where it protects him, a press that would read
- *      words he never saw.
+ *      words he never saw;
+ *   4. a card with ONE box (its answers read, only the node's update unread), the update rewritten
+ *      since: his box press is taken, reads nothing, writes nothing (no `updatedAt`), and the answer
+ *      names it in `skipped`; the card stays answered, the newer update its own unread box
+ *      (2026-12-08 review R1: the page greyed the whole card and then put it back with no word);
+ *   5. only his own box press from a page that reads `skipped` is taken so (`ack_skip_stale`): the
+ *      same press without it (an installed older phone app), with the older `ack_answer` field, or
+ *      from a node, is refused as changed with its words, as before (review R2).
  * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -38,6 +45,7 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const BEDS = 'th-0000000a5e01'
 const NETS = 'th-0000000a5e02'
 const ASK = 'tm-0000a5e011'
+const ONE = 'th-0000000a5e03'
 
 /** One card in To review: the node's own update (no answer says it) and his question with its answer, both unread. */
 const card = (id: string, title: string): OrgThread => ({
@@ -60,7 +68,9 @@ beforeAll(async () => {
   leadId = (await ensureProjectLead('Allotment')).id
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
-  await fs.writeFile(path.join(dir, `${leadId}.json`), JSON.stringify({ version: 1, taskId: leadId, threads: [card(BEDS, 'The raised beds'), card(NETS, 'The berry nets')] }))
+  // A card with one box: its answer read, only the node's update unread.
+  const one = { ...card(ONE, 'The compost bins'), messages: [{ ...card(ONE, '').messages[0]!, id: 'tm-0000a5e031', readAt: at(7) }] }
+  await fs.writeFile(path.join(dir, `${leadId}.json`), JSON.stringify({ version: 1, taskId: leadId, threads: [card(BEDS, 'The raised beds'), card(NETS, 'The berry nets'), one] }))
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await switches(true)
@@ -77,9 +87,10 @@ describe('a box\'s Acknowledge is about that box only', () => {
     await store.patchThread(leadId, BEDS, { reply: 'The raised beds are mulched; the left one also has new compost.' }, `task:${leadId}`)
     const rewritten = await read(BEDS)
     expect(rewritten.replyAt).not.toBe(drawn)
-    // What his page sends today for that box.
-    const res = await press(BEDS, { ack_answers: [{ id: 'description', at: drawn }] })
+    // What his page sends for that box: its own press, from a page that reads what was skipped.
+    const res = await press(BEDS, { ack_answers: [{ id: 'description', at: drawn }], ack_skip_stale: true })
     expect(res.status).toBe(200)
+    expect(((await res.json()) as { skipped?: unknown }).skipped).toEqual([{ id: 'description', code: 'thread_changed' }])
     const after = await read(BEDS)
     expect(after.closed).toBeUndefined()
     expect(after.state).toBe('answered')
@@ -92,8 +103,9 @@ describe('a box\'s Acknowledge is about that box only', () => {
     const before = await read(NETS)
     // His page drew the answer of minute 5; the one of minute 6 was filed in its place since.
     expect(before.messages[0]!.answer!.at).toBe(at(6))
-    const res = await press(NETS, { ack_answers: [{ id: 'tm-0000a5e021', at: at(5) }] })
+    const res = await press(NETS, { ack_answers: [{ id: 'tm-0000a5e021', at: at(5) }], ack_skip_stale: true })
     expect(res.status).toBe(200)
+    expect(((await res.json()) as { skipped?: unknown }).skipped).toEqual([{ id: 'tm-0000a5e021', code: 'thread_changed' }])
     const after = await read(NETS)
     expect(after.messages[0]!.readAt).toBeUndefined()
     expect(after.closed).toBeUndefined()
@@ -107,5 +119,36 @@ describe('a box\'s Acknowledge is about that box only', () => {
     expect(((await res.json()) as { code?: string; error?: { code?: string } }).error?.code ?? 'thread_changed').toBe('thread_changed')
     const after = await read(BEDS)
     expect(entries(after)).toEqual(entries(now))
+  })
+
+  it('a card with one box, its update rewritten since: taken, nothing read, nothing written, the skipped entry named', async () => {
+    const before = await read(ONE)
+    const drawn = before.replyAt!
+    expect(entries(before)).toEqual([`description@${drawn}`])
+    await store.patchThread(leadId, ONE, { reply: 'The compost bins are turned; the left one also needs a lid.' }, `task:${leadId}`)
+    const rewritten = await read(ONE)
+    const file = await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')
+    const res = await press(ONE, { ack_answers: [{ id: 'description', at: drawn }], ack_skip_stale: true })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { thread: OrgThread; skipped?: unknown }
+    expect(body.skipped).toEqual([{ id: 'description', code: 'thread_changed' }])
+    expect(body.thread.state).toBe('answered')
+    // A press that read nothing writes nothing: the same file, the same updatedAt.
+    expect(await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')).toBe(file)
+    const after = await read(ONE)
+    expect(after.updatedAt).toBe(rewritten.updatedAt)
+    expect(after.closed).toBeUndefined()
+    expect(entries(after)).toEqual([`description@${rewritten.replyAt}`])
+  })
+
+  it('the same stale press from an older phone app, with the older field, or from a node: refused as changed, as before', async () => {
+    const now = await read(ONE)
+    const old = { ack_answers: [{ id: 'description', at: at(10) }] }
+    const phone = await press(ONE, old)
+    expect(phone.status).toBe(409)
+    const legacy = await press(NETS, { ack_answer: 'tm-0000a5e021', ack_answer_at: at(5), ack_skip_stale: true })
+    expect(legacy.status).toBe(409)
+    await expect(store.patchThread(leadId, ONE, { ...old, ack_skip_stale: true }, `task:${leadId}`)).rejects.toMatchObject({ code: 'thread_changed' })
+    expect(entries(await read(ONE))).toEqual(entries(now))
   })
 })

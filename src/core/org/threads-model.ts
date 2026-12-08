@@ -71,7 +71,7 @@ import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-b
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { ackAnswersOn, ackSeenOf, owesHim, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -1460,6 +1460,12 @@ export interface ThreadPatch {
   ack_answer_at?: string;
   /** Several answers he read, each { id, at } as his card drew it: exactly these leave his card ("Acknowledge all"). */
   ack_answers?: AckSeen[];
+  /**
+   * With ack_answers naming one entry, from his own box's Acknowledge on a page that reads `skipped`:
+   * an entry filed anew since he saw it is taken and reads nothing (said in `skipped`), never refused.
+   * Without it (an older phone app, a node, an agent) the press is refused as before (thread-answer-ack.ts ownBoxPress).
+   */
+  ack_skip_stale?: boolean;
   /** Put it aside until this time: an ISO datetime or a duration from now ("4h", "3d"); "" takes the snooze off. */
   snooze?: string;
   /** true lists it in his Watching group (it stays in its own group too), false ends the watch (a node never ends one of his). */
@@ -1989,7 +1995,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // or his reaction since, either read against his words when they were judged (`unseen`).
   const seen = ackSeenOf(patch);
   if (seen) {
-    const acked = ackAnswersOn(next, seen, at);
+    const acked = ackAnswersOn(next, seen, at, undefined, ownBoxPress(by, patch));
     if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
     const read = !!opts.unseen?.has(id);
     const onHisWord = !!closeAskOf(cur, patch.user_words) && (!read || opts.closeAsked === true);

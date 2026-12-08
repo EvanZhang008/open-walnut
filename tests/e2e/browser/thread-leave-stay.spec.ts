@@ -50,7 +50,7 @@ const VARIANTS: Array<[string, View]> = [['1440-light', W1440], ['1440-dark', { 
 const th = (n: number) => `th-${String(5100 + n).padStart(12, '0')}`
 const tm = (n: number) => `tm-${String(7100 + n).padStart(12, '0')}`
 /** The cards, by what they are for: the incident, the one above it, each walk's, and each still's. */
-const C = { above: th(1), incident: th(2), follow: th(3), small: th(4), smallFail: th(5), reload: th(6), refused: th(7), top: th(8), moved: th(9) } as const
+const C = { above: th(1), incident: th(2), follow: th(3), small: th(4), smallFail: th(5), reload: th(6), refused: th(7), top: th(8), moved: th(9), oneBox: th(10) } as const
 const STILL = (v: string, k: 'boxes' | 'move' | 'follow' | 'refused') => th(20 + VARIANTS.findIndex(([n]) => n === v) * 4 + ['boxes', 'move', 'follow', 'refused'].indexOf(k))
 const TOPICS = ['compost bins', 'leaf mould', 'worm bin', 'bean trench', 'nettle tea', 'comfrey patch', 'hot heap', 'bokashi bucket', 'mulch pile', 'wood chips']
 const desc = (n: number, again = false) => `The ${TOPICS[n % TOPICS.length]} are turned${again ? '; the left one also needs a lid before the rain' : ' and the brown layer is topped up'}.`
@@ -85,6 +85,8 @@ test.beforeAll(async ({ request }) => {
   // The incident's card the oldest of To review, the card above it next: many cards above them, Needs you out of view.
   const threads = [
     twoBox(C.incident, 2, 300), twoBox(C.above, 1, 290), twoBox(C.follow, 3, 40), twoBox(C.small, 4, 41), twoBox(C.smallFail, 5, 42), twoBox(C.reload, 6, 43), twoBox(C.refused, 7, 44), twoBox(C.moved, 9, 45),
+    // One box: his question's answer read (47 min ago), only the node's later update unread (40 min ago; review R1).
+    (({ messages, ...t }) => ({ ...t, replyAt: at(40), updatedAt: at(40), messages: messages.map(({ readsNothing: _r, ...m }) => ({ ...m, readAt: at(47) })) }))(twoBox(C.oneBox, 10, 46)),
     ...VARIANTS.flatMap(([v], i) => (['boxes', 'move', 'follow', 'refused'] as const).map((k, j) => twoBox(STILL(v, k), 20 + i * 4 + j, 50 + i * 4 + j))),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -393,10 +395,13 @@ test('walk 6: the card above a chat greys in place on his Acknowledge, then a pl
   await expect(card).toBeVisible({ timeout: 30_000 })
   const ack = card.getByTestId('org-thread-entry-ack').or(card.getByTestId('org-thread-ack')).first()
   const cardTop = await y(card)
+  const cardH = (await card.boundingBox())!.height
   expect(await press(page, ack, C.top)).toBe(200)
   await expect(card).toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText('Acknowledged')
   expect(Math.abs((await y(card)) - cardTop), 'greyed in place').toBeLessThanOrEqual(1)
+  // Only a look over it: its height as it was (2026-12-08, the user: the grey only an overlay).
+  expect(Math.abs((await card.boundingBox())!.height - cardH), `its height (${cardH} px at his click)`).toBeLessThanOrEqual(1)
   fs.mkdirSync(`${OUT}/stills`, { recursive: true })
   await still(page, strip, 'top-card-acked-1440-light')
   await stayEnds(page)
@@ -427,6 +432,42 @@ test('walk 7: at 800 x 600, walk 1 again and a refused box press: no part of a b
   expect((await seen(page)).listError).toBe(0)
   await still(page, other, 'box-refused-800x600')
   expect((await seen(page)).fill).toBe(0)
+})
+
+// 2026-12-08 review R1, the incident's own shape on a card with ONE box: the page greyed the whole
+// card on a guess from its stale row, then put it back live with no word (the server read nothing).
+test('walk 9: a card with one box, its update rewritten behind the page: his press greys that box only, the new words a live box, nothing put back', async ({ page, request }) => {
+  await preparePage(page, W1440)
+  await openLead(page, PROJECT, C.oneBox)
+  const card = await openCard(page, C.oneBox)
+  await expect(boxesOf(card)).toHaveCount(1)
+  const update = boxOf(card, 'description')
+  const reads = await holdReads(page, lead.task)
+  await asNode(request, C.oneBox, { reply: desc(10, true), state: 'answered' })
+  await expect.poll(reads.held, { timeout: 15_000 }).toBeGreaterThan(0)
+  await expect(update).toContainText(desc(10))
+  const was = (await update.boundingBox())!
+  expect(await press(page, update.getByTestId('org-thread-entry-ack'), C.oneBox), 'his press is taken').toBe(200)
+  const greyed = card.locator('[data-ack-stay-box]')
+  await expect(greyed).toHaveCount(1)
+  await expect(greyed.getByTestId('thread-ack-stay-label')).toHaveText('Acknowledged')
+  await expect(card, 'never the card greyed whole on a guess').not.toHaveAttribute('data-ack-stay', '')
+  // The server's answer already carries the node's new words (a live box of their own below it): the
+  // box he pressed keeps its own height and place, the grey only a look over it.
+  const grey = (await greyed.boundingBox())!
+  console.log('leavestay one-box greyed box', JSON.stringify({ was, grey }))
+  expect(Math.abs(grey.height - was.height), 'the greyed box keeps its height').toBeLessThanOrEqual(1)
+  expect(Math.abs(grey.y - was.y), 'the greyed box keeps its place').toBeLessThanOrEqual(1)
+  await reads.release()
+  const fresh = card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]:not([data-ack-stay-box])', { hasText: desc(10, true) })
+  await expect(fresh).toHaveCount(1, { timeout: 15_000 })
+  await expect(fresh.getByTestId('org-thread-entry-ack')).toBeVisible()
+  await framesDrawn(page, 30)
+  await expect(greyed, 'the box he pressed stays greyed as he saw it').toHaveCount(1)
+  await expect(greyed).toContainText(desc(10))
+  await expect(card).not.toHaveAttribute('data-ack-stay', '')
+  await expect(page.getByTestId('org-thread-write-failed')).toHaveCount(0)
+  expect((await stored(request, C.oneBox)).state, 'the card is still his to read').toBe('answered')
 })
 
 test('walk 8: a reload during a stay: nothing greyed, no error, the box read on the server', async ({ page, request }) => {

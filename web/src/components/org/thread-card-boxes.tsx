@@ -217,7 +217,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, li
           {/* This box's own Acknowledge that did not go, and why (thread-write-failure.tsx). */}
           {ack && <CardWriteFailure failure={leave.failure} box={ack.id} />}
           {stay.label}
-          {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
+          {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] }, ack.id)}>Acknowledge</button>}
           {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
       </div>

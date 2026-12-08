@@ -2,7 +2,7 @@
  * What a node's thread store (useOrgThreads.ts) gives every surface that draws its threads: the rows,
  * the writes, and the marks of his own actions with their failures.
  */
-import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import type { OrgThread, OrgThreadPatch, OrgThreadSkip } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import type { HeardBox } from './thread-drawn-now';
 import type { WriteFailure } from './thread-write-failure';
@@ -12,7 +12,9 @@ export interface OrgThreadsState {
   error: string | null;
   /** `card`: the card he acted on (useLeaveCard.ts), which an Acknowledge or a Snooze takes away in this frame. */
   /** `quiet`: a write he did not make himself (a passive read mark): a refusal is logged, never shown to him. */
-  update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: { quiet?: boolean }) => Promise<boolean>;
+  /** `box`: the box whose own control sent it (its ack id); none: the card's own control. Its failure is said there. */
+  /** `skipped`: told what the server did not read of his press (an entry filed anew since he saw it), before it resolves. */
+  update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts) => Promise<boolean>;
   split: (threadId: string, messageId: string) => Promise<boolean>;
   /**
    * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
@@ -39,6 +41,9 @@ export interface OrgThreadsState {
   /** Reads that caught this node's surfaces up (useThreadsCatchUp): a Threads pane draws no move across one. */
   catchUp?: number;
 }
+
+/** How a write is made: by him or not, from which control, and who hears what the server skipped. */
+export interface WriteOpts { quiet?: boolean; box?: string; skipped?: (skipped: readonly OrgThreadSkip[]) => void }
 
 /** His action on a card that failed: which control and why, said on that card (thread-write-failure.tsx). */
 export type LeftFailure = WriteFailure;

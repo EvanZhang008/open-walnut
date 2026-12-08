@@ -170,7 +170,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
                 <div className="org-thread-entry-ackline">
                   <CardWriteFailure failure={leave.failure} box={ackId} />
                   <BoxStaySlot />
-                  {holdAck && ackId && <button type="button" className={holdPrimary ? 'btn btn-sm btn-primary org-thread-entry-ack' : 'btn btn-sm org-thread-entry-ack'} {...(holdPrimary ? { 'data-primary': '' } : {})} data-testid="org-thread-entry-ack" title="Mark this reply as read. The question stays open until its answer comes." onClick={() => void leave.patch({ ack_answers: [{ id: ackId, at: h.answer!.at }] })}>Acknowledge</button>}
+                  {holdAck && ackId && <button type="button" className={holdPrimary ? 'btn btn-sm btn-primary org-thread-entry-ack' : 'btn btn-sm org-thread-entry-ack'} {...(holdPrimary ? { 'data-primary': '' } : {})} data-testid="org-thread-entry-ack" title="Mark this reply as read. The question stays open until its answer comes." onClick={() => void leave.patch({ ack_answers: [{ id: ackId, at: h.answer!.at }] }, ackId)}>Acknowledge</button>}
                 </div>
               )}
             </BoxStayRow>
@@ -188,7 +188,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               {e.at && <span className="org-thread-entry-by" title={fullTime(e.at)}>{when(e.at, now)}</span>}
               {/* An unread answer reads on its own whatever the card's state (U1): its Acknowledge reads it and changes nothing else. */}
               {entryAck && <CardWriteFailure failure={leave.failure} box={ackSeenOfEntry(e).id} />}
-              {entryAck && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ackSeenOfEntry(e)] })}>Acknowledge</button>}
+              {entryAck && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ackSeenOfEntry(e)] }, ackSeenOfEntry(e).id)}>Acknowledge</button>}
               <BoxStaySlot />
             </div>
             {/* What the card said before this answer: after its footer, folded (U3). */}

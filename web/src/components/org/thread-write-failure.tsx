@@ -47,9 +47,12 @@ export function failureWords(err: unknown): string {
   return NOT_SAVED_WORDS;
 }
 
-/** The control a patch came from, and the box when it was one box's own Acknowledge. Pure. */
-export function failureOfPatch(patch: OrgThreadPatch, why: string): WriteFailure {
-  const one = patch.ack_answers?.length === 1 ? patch.ack_answers[0]!.id : patch.ack_answer;
+/**
+ * What failed and where it is said: `box`, the box whose own control sent the write (its caller says
+ * so); none, the card's own control, whatever the patch names (2026-12-08 review: a card's Acknowledge
+ * naming one entry was filed on a box no surface drew). Pure.
+ */
+export function failureOfPatch(patch: OrgThreadPatch, why: string, box?: string): WriteFailure {
   const how: WriteHow = patch.close === 'dropped' ? 'drop'
     : patch.close || patch.ack_answers || patch.ack_answer ? 'ack'
     : patch.snooze !== undefined ? 'snooze'
@@ -57,7 +60,7 @@ export function failureOfPatch(patch: OrgThreadPatch, why: string): WriteFailure
     : patch.reopen ? 'reopen'
     : patch.branch_of !== undefined ? 'move'
     : 'other';
-  return { how, why, ...(one && how === 'ack' ? { box: one } : {}) };
+  return { how, why, ...(box !== undefined ? { box } : {}) };
 }
 
 /** His words' own failures, said by their box's "Not sent" line, never by this one. */

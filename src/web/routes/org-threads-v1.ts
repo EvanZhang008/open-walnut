@@ -62,7 +62,7 @@ import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
-import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, type AckSkipped, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
 import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
@@ -792,6 +792,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     const seen = parseAckAnswers(b.ack_answers)
     if (!seen) throw new RouteError(400, 'bad_request', `ack_answers must be 1 to ${ACK_ANSWERS_MAX} items, each { "id": "tm-..." (or "opener", "description"), "at": "<the answer's time as his card drew it>" }.`)
     patch.ack_answers = seen
+    // His box's own press from a page that reads `skipped` (thread-answer-ack.ts ownBoxPress).
+    if (b.ack_skip_stale === true) patch.ack_skip_stale = true
   }
   // What he saw goes with his ack of one answer (review round 3, S2); a node's own ack is held to his reaction instead.
   if (patch.ack_answer !== undefined && by === 'human' && !ackAtValid(patch.ack_answer_at)) throw new RouteError(400, 'bad_request', 'ack_answer needs ack_answer_at: the answer\'s time as his card drew it (ISO).')
@@ -813,6 +815,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const titleKeptNote = patch.title !== undefined && !mergeInto ? await titleKeptFor(task.id, id, patch.title, by) : undefined
   if (titleKeptNote) delete patch.title
   let thread
+  // What his Acknowledge named that was not read, and why: said in the answer (threads-store.ts patchThread).
+  const heard: { skipped?: AckSkipped } = {}
+  const told = (s: AckSkipped) => { heard.skipped = s }
   // A task's thread below: changed on its one record, where it lives.
   const there = Object.keys(patch).length && !mergeInto ? await elsewhereThread(task.id, id) : null
   // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
@@ -822,16 +827,16 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     throw new ThreadError('bad_input', 409, `Thread ${id} lives on ${there.node}'s Threads: it hangs under a thread there, never under one of this node's.`)
   }
   if (there) {
-    thread = await patchThread(there.node, id, patch, by, source, { author: true })
+    thread = await patchThread(there.node, id, patch, by, source, { author: true, told })
     await noteNodeHandOff(task.id, by, was, patch, thread)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeView(task.id, (await readThreads(task.id)).threads)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
-    res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...await cardRead(there.node, thread) })
+    res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...await cardRead(there.node, thread), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })
     return
   }
   if (Object.keys(patch).length) {
-    thread = await patchThread(task.id, id, patch, by, source, { author: true })
+    thread = await patchThread(task.id, id, patch, by, source, { author: true, told })
     await noteNodeHandOff(task.id, by, was, patch, thread)
   }
   let mergedOn: { task: string; title: string } | undefined
@@ -853,7 +858,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, ack_answers, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {

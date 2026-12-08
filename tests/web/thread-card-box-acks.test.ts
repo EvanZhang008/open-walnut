@@ -86,7 +86,7 @@ describe('every Acknowledge a box draws is one the server reads alone', () => {
     for (const kind of BOX_KINDS.filter((k) => CARDS[k].ack)) {
       const { t } = CARDS[kind]
       const box = ofKind(t, kind)!
-      const a = ackAnswersOn(t, [{ ...box.ack!, at: at(90) }], at(0))
+      const a = ackAnswersOn(t, [{ ...box.ack!, at: at(90) }], at(0), undefined, true)
       expect(a.ok, kind).toBe(true)
       expect(boxesOf(after(t, a)).open.map((x) => x.key), kind).toEqual(boxesOf(t).open.map((x) => x.key))
     }

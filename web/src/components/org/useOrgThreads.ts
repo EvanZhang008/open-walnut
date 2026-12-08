@@ -21,9 +21,9 @@ import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
 import { failureOfPatch, failureWords } from './thread-write-failure';
-import type { LeaveSettle, LeftFailure, OrgThreadsState } from './org-threads-state';
+import type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
 
-export type { LeaveSettle, LeftFailure, OrgThreadsState } from './org-threads-state';
+export type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
 export { heardOn, type HeardBox } from './thread-drawn-now';
 
 /**
@@ -367,15 +367,19 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     return () => { gone = true; window.clearTimeout(id); };
   }, [threads, enabled, load]);
 
-  const update = useCallback(async (threadId: string, patch: OrgThreadPatch, card?: string, opts?: { quiet?: boolean }): Promise<boolean> => {
+  const update = useCallback(async (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts): Promise<boolean> => {
     if (!taskId) return false;
     // Only this thread changes, so a refused write undoes only itself (never another card's).
     const node = nodeOf(taskId);
     // His new action on the card: the reason an earlier one failed is no longer what he reads there.
     if (!opts?.quiet && node.failures.delete(threadId)) notifyLeft();
-    const leaves = leaveAtOnce ? patchLeaves(patch, node.read?.find((t) => t.id === threadId), node.read ?? undefined) : null;
+    const predicted = leaveAtOnce ? patchLeaves(patch, node.read?.find((t) => t.id === threadId), node.read ?? undefined) : null;
     // His Acknowledge or Snooze: its card goes in this frame, the list's redraw and the write a frame later.
-    const mark = leaves ? markLeft(taskId, threadId, leaves, (t) => optimistic(t, patch, node.read ?? [t]), card) : undefined;
+    // A box's own press takes the card only once the server says it read it (the page's row may be
+    // stale: the node rewrote that box since he saw it; 2026-12-08 review R1).
+    const boxPress = opts?.box !== undefined;
+    const view = (t: OrgThread) => optimistic(t, patch, node.read ?? [t]);
+    let mark = predicted && !boxPress ? markLeft(taskId, threadId, predicted, view, card) : undefined;
     if (mark) await afterPaint();
     node.pending.set(threadId, patch);
     const drawn = redraw(taskId);
@@ -393,10 +397,16 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     // Out until its answer is drawn (threads-work.ts); the read after it is out on its own before this ends.
     const landed = threadsWorkBegin();
     try {
-      const saved = await patchOrgThread(taskId, threadId, patch);
+      // His box's own press: an entry filed anew since he saw it is named back (`skipped`), never refused.
+      const sent = opts?.box !== undefined && patch.ack_answers?.length === 1 ? { ...patch, ack_skip_stale: true } : patch;
+      const { thread: saved, skipped } = await patchOrgThread(taskId, threadId, sent);
       // Saved: the change is part of the list now, so nothing draws back while the read is out. An
-      // Acknowledge the server kept open (its work still runs: pending, experiment ack_means_known) is drawn as it answered.
+      // Acknowledge the server kept open (its work still runs: pending, experiment ack_means_known), or
+      // one it read nothing of (an entry filed anew since he saw it: `skipped`), is drawn as it answered.
       const kept = (patch.close || patch.ack_answers) && saved && !saved.closed && saved.id === threadId ? saved : null;
+      if (skipped) opts?.skipped?.(skipped);
+      const readAll = !skipped?.length || skipped.length < (patch.ack_answers?.length ?? 0);
+      if (boxPress && predicted && readAll && !kept) mark = markLeft(taskId, threadId, predicted, view, card);
       if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!)) : t));
       done();
       redraw(taskId);
@@ -413,7 +423,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       predict();
       // Said on the card, beside the control he pressed, in his words (thread-write-failure.tsx); the
       // read after it draws what the card holds now (a refusal because it changed: the new version).
-      if (!opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, failureWords(err))); notifyLeft(); }
+      if (!opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, failureWords(err), opts?.box)); notifyLeft(); }
       void load('failed');
       return false;
     } finally {

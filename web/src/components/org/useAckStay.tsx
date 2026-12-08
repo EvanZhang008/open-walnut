@@ -18,11 +18,11 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { ICON_CHECK } from '@/components/common/Icons';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
-import type { HeardBox, OrgThreadsState } from './useOrgThreads';
+import type { HeardBox, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { patchLeaves, type AckSeen } from './thread-left';
 import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { NO_STAYS, boxFollowed, boxGreyed, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, type AckStays } from './ack-stay';
+import { NO_STAYS, boxFollowed, boxGreyed, boxPressAnswered, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, stayLastBox, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
@@ -68,7 +68,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     });
   }, [m.deadline]);
 
-  const update = useLeanCallback(async (threadId: string, patch: OrgThreadPatch, card?: string, opts?: { quiet?: boolean }): Promise<boolean> => {
+  const update = useLeanCallback(async (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts): Promise<boolean> => {
     const rows = drawStays(given.threads, latest.current) ?? [];
     const row = rows.find((t) => t.id === threadId);
     // Whether it takes the card is read on the list as it stands (a box he read earlier is read there), never on its picture.
@@ -81,17 +81,25 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     const all = [...before, ...seen];
     const judged = before.length ? { ...patch, ack_answers: all } : patch;
     const how = row && now && !opts?.quiet && patch.close !== 'dropped' ? patchLeaves(judged, now, given.threads ?? undefined) : undefined;
-    // His Acknowledge of the card (it greys whole), or of boxes that leave it while it stays for him (they grey in it).
-    const whole = how === 'ack';
-    const boxes = row && how === null && !opts?.quiet && seen.length ? seen.map((a) => a.id) : undefined;
+    // His Acknowledge of the card (it greys whole), or of boxes that leave it while it stays for him (they
+    // grey in it). A box's own press greys that box only, also on the card's last box: the card greys
+    // whole once the server says it read it (stayLastBox, boxPressAnswered; 2026-12-08 review R1).
+    const box = opts?.box;
+    const whole = how === 'ack' && box === undefined;
+    const last = how === 'ack' && box !== undefined && seen.length === 1;
+    const boxes = row && (how === null || last) && !opts?.quiet && seen.length ? seen.map((a) => a.id) : undefined;
+    const at = Object.fromEntries(seen.map((a) => [a.id, a.at]));
     if (whole || boxes) {
       focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS);
       if (boxes) boxSeen.current.set(threadId, all);
       else boxSeen.current.delete(threadId);
-      setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : stayBoxes(h.m, row!, boxes!, Date.now(), false, Object.fromEntries(seen.map((a) => [a.id, a.at]))) }));
+      setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : last ? stayLastBox(h.m, row!, boxes![0]!, Date.now(), at) : stayBoxes(h.m, row!, boxes!, Date.now(), false, at) }));
     }
-    const ok = await given.update(threadId, patch, whole || boxes ? undefined : card, opts);
+    let none = false;
+    const told: WriteOpts | undefined = last ? { ...opts, skipped: (s) => { none = s.length >= seen.length; opts?.skipped?.(s); } } : opts;
+    const ok = await given.update(threadId, patch, whole || boxes ? undefined : card, told);
     if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
+    else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
     return ok;
   }, [given.update, given.threads]);
 

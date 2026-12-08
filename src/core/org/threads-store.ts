@@ -30,7 +30,7 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
-import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
@@ -501,8 +501,9 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
  * its reply) has it read by meaning (card-whole.ts); Walnut's own writes never do (a letter's update
  * filed on its thread, a topic's thread, a thread moved with its work, an owed wait, a step aside).
  * tests/core/org/ask-clarity-doors.test.ts lists every caller of the store's doors by which it is.
+ * `told`: hears what an Acknowledge named that was not read (patchThread).
  */
-export interface ThreadDoor { author?: boolean }
+export interface ThreadDoor { author?: boolean; told?: (skipped: AckSkipped) => void }
 
 /**
  * A card its author hands him, or rewords while it waits, that refers to content not on it: 409
@@ -663,17 +664,23 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
  * lock, so the write decides again from the card as it is then (thread-answer-ack.ts ackPatchNow):
  * the close, and the card back to working while it still owes him an answer.
  */
-async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string): Promise<AckPlan | null> {
+async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string, by: ThreadWriter): Promise<AckPlan | null> {
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
   const seen = ackSeenOf(rest);
   if (!cur || !seen) return null;
-  const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads));
+  const own = ownBoxPress(by, rest);
+  // How the press is read is decided here; nothing of it is written.
+  delete rest.ack_skip_stale;
+  const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads), own);
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
+  const skipped = acked.skipped.length ? { skipped: acked.skipped } : {};
+  // His press read nothing (its one entry filed anew since he saw it): nothing of it is written (patchThread).
+  if (acked.none) return { seen, fields: {}, closes: false, own, ...skipped, none: true };
   const fields = { ...(rest.ack_answer !== undefined ? { ack_answer: rest.ack_answer } : {}), ...(rest.ack_answer_at !== undefined ? { ack_answer_at: rest.ack_answer_at } : {}), ...(rest.ack_answers !== undefined ? { ack_answers: rest.ack_answers } : {}) };
   const closes = ackClosesCard(cur, acked) && !rest.close;
   if (closes) { delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked'; }
-  return { seen, fields, closes };
+  return { seen, fields, closes, own, ...skipped };
 }
 
 /**
@@ -694,12 +701,17 @@ async function owedAckKeepsCard(taskId: string, id: string, rest: ThreadPatch): 
   return null;
 }
 
+/** What his press named that was not read, and why (`thread_changed`: filed anew since he saw it). */
+export type AckSkipped = NonNullable<AckPlan['skipped']>;
+
 /**
  * `source`: as for openNodeThread; it is recorded only when the patch changes the summary (`reply`).
  * `ask_owner`: the task that already asks him this thread's decision (thread-task-ask.ts): stored
  * with that task's decision id and words now, and the task linked; such a write is a pointer, never
  * refused as a second ask. "" takes it off; a write that changes what the thread asks drops it
  * unless it still asks that decision (thread-task-ask.ts askOwnerKept).
+ * `door.told`: told what an Acknowledge named that was not read, when anything was (the route and the
+ * op say it: 2026-12-08 review R2, never a 200 that read nothing with no word).
  */
 export async function patchThread(taskId: string, id: string, patch: ThreadPatch, by: ThreadWriter, source?: ThreadTextSource, door: ThreadDoor = {}): Promise<OrgThread> {
   await oneCardOn();
@@ -717,7 +729,17 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const pressSeen = by === 'human' && rest.close === 'acked' && replyIsCardNow() ? await owedAckKeepsCard(taskId, id, rest) : null;
   // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
   // Acknowledge of the card, through that path below (and a node's, through every close check).
-  const ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined ? await ackLastIsClose(taskId, id, rest, at) : null;
+  let ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined ? await ackLastIsClose(taskId, id, rest, at, by) : null;
+  if (ackPlan?.skipped?.length) door.told?.(ackPlan.skipped);
+  // His press that reads nothing (its one entry filed anew since he saw it) writes nothing: no change,
+  // no `updatedAt`, no event, the card as it is with what was skipped. Anything else in the patch goes on.
+  if (ackPlan?.none) {
+    delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers;
+    ackPlan = null;
+    const more = Object.keys(rest).some((k) => k !== 'user_words') || ownerId !== undefined || place !== undefined || placeWhy !== undefined || branchTo !== undefined || branchWas !== undefined || branchName !== undefined;
+    const now = more ? undefined : (await readThreads(taskId)).threads.find((t) => t.id === id);
+    if (now) return now;
+  }
   let owner: ThreadAskOwner | null | undefined;
   if (ownerId !== undefined) {
     if (typeof ownerId !== 'string') throw new ThreadError('bad_input', 400, 'ask_owner must be a task id, or "" to take it off.');

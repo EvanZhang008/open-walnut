@@ -179,6 +179,8 @@ export interface OrgThreadPatch {
   ack_answer_at?: string;
   /** "Acknowledge all": exactly the entries drawn, each his message (tm-...) or "opener"/"description" with its time as drawn. */
   ack_answers?: Array<{ id: string; at: string }>;
+  /** With ack_answers naming his one box: an entry filed anew since is taken, reads nothing and is named in the answer's `skipped`. */
+  ack_skip_stale?: boolean;
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;
@@ -195,9 +197,13 @@ export interface OrgThreadPatch {
   branch_was?: { by: string; at: string; via?: BranchVia };
 }
 
-export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<OrgThread> {
-  const res = await apiPatch<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, patch);
-  return res.thread;
+/** An entry his press named that the server did not read, and why (`thread_changed`: filed anew since he saw it). */
+export interface OrgThreadSkip { id: string; code: string }
+
+/** The thread as saved, and what his press named that was not read (absent: everything was). */
+export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<{ thread: OrgThread; skipped?: OrgThreadSkip[] }> {
+  const res = await apiPatch<{ thread: OrgThread; skipped?: OrgThreadSkip[] }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, patch);
+  return { thread: res.thread, ...(res.skipped?.length ? { skipped: res.skipped } : {}) };
 }
 
 /** His reply on a thread of a task below this node: filed on that task's thread and sent to it.

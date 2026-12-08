@@ -109,7 +109,7 @@ export function parseAckAnswers(v: unknown): Array<Required<AckSeen>> | null {
 export const ackAtValid = (v: unknown): v is string => ISO(v);
 
 export type AnswersAck<M extends ViewMessage> =
-  | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; owed?: boolean; skipped: Array<{ id: string; code: AckRefusal }>; entriesRead?: NodeEntriesRead }
+  | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; owed?: boolean; skipped: Array<{ id: string; code: AckRefusal }>; entriesRead?: NodeEntriesRead; none?: true }
   | Extract<AnswerAck<M>, { ok: false }>;
 
 /** The node entries read on their own (ViewThread.entriesRead): each the time of the entry he read. */
@@ -156,17 +156,27 @@ function previousEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[]
  * them as he saw it and the card owes him no answer (owesHim; else `owed`). Named alone (a boxed card's box,
  * threads_card_boxes), each is read on its own (nodeEntriesOn, `entriesRead`).
  *
- * One box's own press (one entry named) is about that box only: when what he saw there was filed anew
- * since (`thread_changed`), the press is taken and reads nothing, so what replaced it stays unread as
- * its own box and the card stays (2026-12-07: three presses on an update box were refused as changed,
- * none counted and nothing told him why). The guard holds for a press that names several entries (the
- * card's "Acknowledge all"): a stale one is skipped, and with nothing left to read it is refused, so
- * no press reads words he never saw. Pure.
+ * His own press on one box (`own`: ownBoxPress) is about that box only: when what he saw there was
+ * filed anew since (`thread_changed`), the press is taken and reads nothing (`none`, the entry named in
+ * `skipped`), so what replaced it stays unread as its own box and the card stays (2026-12-07: three
+ * presses on an update box were refused as changed, none counted and nothing told him why). Every other
+ * press keeps the guard: a node's or an agent's write, the older one-answer field (`ack_answer`, an
+ * older phone app), and a press that names several entries (the card's "Acknowledge all"): a stale one
+ * is skipped, and with nothing left to read it is refused, so no press reads words he never saw. Pure.
  */
-export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string> = NONE): AnswersAck<M> {
+export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string> = NONE, own = false): AnswersAck<M> {
   const acked = answersRead(t, seen, at, shared);
-  if (acked.ok || acked.code !== 'thread_changed' || seen.length !== 1) return acked;
-  return { ok: true, messages: t.messages, answers: [], last: false, skipped: [{ id: seen[0]!.id, code: 'thread_changed' }] };
+  if (!own || acked.ok || acked.code !== 'thread_changed' || seen.length !== 1) return acked;
+  return { ok: true, messages: t.messages, answers: [], last: false, skipped: [{ id: seen[0]!.id, code: 'thread_changed' }], none: true };
+}
+
+/**
+ * His own press on one box from a page that reads what was skipped: by him, `ack_answers` naming one
+ * entry with `ack_skip_stale` (never the older `ack_answer`, nor a client that does not ask: an installed
+ * older phone app keeps the refusal it says, 2026-12-08 review R2). Pure.
+ */
+export function ownBoxPress(by: string, p: { ack_answer?: unknown; ack_answers?: readonly unknown[]; ack_skip_stale?: boolean }): boolean {
+  return by === 'human' && p.ack_skip_stale === true && p.ack_answer === undefined && p.ack_answers?.length === 1;
 }
 
 function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string>): AnswersAck<M> {
@@ -244,7 +254,8 @@ export function ackClosesCard(t: { state?: string; closed?: unknown }, acked: An
 export interface AckFields { ack_answer?: string; ack_answer_at?: string; ack_answers?: AckSeen[] }
 
 /** What the store decided from the card read before the write's lock (threads-store.ts ackLastIsClose): the answers named, as sent, and whether they are the card's close. */
-export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean }
+/** `own`: his own one-box press (ownBoxPress); `skipped`: what the press named that is not read; `none`: it reads nothing. */
+export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal }>; none?: boolean }
 
 /**
  * The patch of his press as the card is under the write's lock (threads-store.ts patchThread). The
@@ -256,7 +267,7 @@ export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean }
  */
 export function ackPatchNow<P extends AckFields & { close?: string; state?: string }>(t: (ViewThread & { state?: string; closed?: unknown }) | undefined, shared: ReadonlySet<string>, rest: P, plan: AckPlan, at: string, owedToWork: boolean): { patch: P; closes: boolean } {
   if (!t || t.closed) return { patch: rest, closes: plan.closes };
-  const acked = ackAnswersOn(t, plan.seen, at, shared);
+  const acked = ackAnswersOn(t, plan.seen, at, shared, plan.own);
   // Refused now: the write reads them again (threads-model.ts updateThread) and says why.
   if (!acked.ok) return { patch: rest, closes: plan.closes };
   const closes = plan.closes && ackClosesCard(t, acked);

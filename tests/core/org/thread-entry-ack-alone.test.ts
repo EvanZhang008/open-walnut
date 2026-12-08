@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch'
-import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AnswersAck } from '../../../src/core/org/thread-answer-ack'
+import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ownBoxPress, type AnswersAck } from '../../../src/core/org/thread-answer-ack'
 import { cardView, summaryUnread, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 
 const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
@@ -56,10 +56,22 @@ describe('the node update, acknowledged alone', () => {
 
   it('a stale time (the update was rewritten since he saw it): his box press is taken, nothing read, the newer one stays', () => {
     const t = thread([answered(0)], { reply: 'The posts are set; the paint comes Monday instead.', replyAt: at(7) })
-    const a = ackAnswersOn(t, [{ id: 'description', at: at(5) }], at(10))
-    expect(a).toMatchObject({ ok: true, answers: [], last: false, skipped: [{ id: 'description', code: 'thread_changed' }] })
+    const a = ackAnswersOn(t, [{ id: 'description', at: at(5) }], at(10), undefined, true)
+    expect(a).toMatchObject({ ok: true, answers: [], last: false, none: true, skipped: [{ id: 'description', code: 'thread_changed' }] })
     expect(a.ok && a.entriesRead).toBeFalsy()
     expect(kinds({ ...t, ...(a.ok ? { messages: a.messages } : {}) })).toEqual(['tm-0000aa', 'description'])
+  })
+
+  // 2026-12-08 review R2: the relaxed rule is his own box press from a page that reads `skipped` only.
+  it('a stale time from anyone else (a node, an agent, an older phone app, the older ack_answer field): refused as changed, as before', () => {
+    const t = thread([answered(0)], { reply: 'The posts are set; the paint comes Monday instead.', replyAt: at(7) })
+    expect(ackAnswersOn(t, [{ id: 'description', at: at(5) }], at(10))).toMatchObject({ ok: false, code: 'thread_changed', status: 409 })
+    const press = { ack_answers: [{ id: 'description', at: at(5) }] }
+    expect(ownBoxPress('human', { ...press, ack_skip_stale: true })).toBe(true)
+    expect(ownBoxPress('human', press), 'a client that does not ask (an installed older phone app)').toBe(false)
+    expect(ownBoxPress('task:lead', { ...press, ack_skip_stale: true }), 'a node or an agent').toBe(false)
+    expect(ownBoxPress('human', { ack_answer: 'tm-0000aa', ack_skip_stale: true }), 'the older one-answer field').toBe(false)
+    expect(ownBoxPress('human', { ack_answers: [...press.ack_answers, { id: 'tm-0000aa', at: at(0) }], ack_skip_stale: true }), 'Acknowledge all').toBe(false)
   })
 
   it('a stale time named beside another stale entry (the card\'s Acknowledge all): refused as changed', () => {
@@ -96,7 +108,7 @@ describe('the opener, acknowledged alone', () => {
 
   it('a stale time: his box press is taken, nothing read', () => {
     const t = thread([], { opener: { ...opener.opener, at: at(1) }, state: 'working' })
-    const a = ackAnswersOn(t, [{ id: 'opener', at: at(0) }], at(10))
+    const a = ackAnswersOn(t, [{ id: 'opener', at: at(0) }], at(10), undefined, true)
     expect(a).toMatchObject({ ok: true, answers: [], last: false, skipped: [{ id: 'opener', code: 'thread_changed' }] })
     expect(a.ok && a.entriesRead).toBeFalsy()
   })
