@@ -293,7 +293,7 @@ test('the document survives resizing and a refused save, then opens its session 
     await expect(page.locator(`.main-page-session-column[data-column-id="${fixture!.slots.sessionIds[0]}"]`)).toBeVisible()
     expect(errors).toEqual([])
   } finally {
-    await page.unroute(`**/api/tasks/${TASK}/description`)
+    await page.unroute(`**/api/tasks/${TASK}/description`).catch(() => {})
     await request.put(`${base()}/api/tasks/${TASK}/description`, { data: { content: original } })
   }
 })

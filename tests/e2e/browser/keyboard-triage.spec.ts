@@ -1581,7 +1581,7 @@ test('deleting the task of the column the person is in moves the caret on, and i
     await expect(composer(page, 'b')).toHaveValue('keep this draft')
     await composer(page, 'b').fill('')
   } finally {
-    await page.route('**/api/tasks/batch/delete', (route) => route.abort())
+    await page.route('**/api/tasks/batch/delete', (route) => route.abort()).catch(() => {})
     await page.request.post('/api/tasks/batch/delete/cancel', { data: { task_ids: [TID('b')] } }).catch(() => {})
   }
   expect((await page.request.get(`/api/tasks/${TID('b')}`)).ok()).toBe(true)
@@ -1674,7 +1674,7 @@ test('a delete the server refuses seconds later puts the column back but leaves 
     await takenBack
     await composer(page, 'a').fill('')
   } finally {
-    await page.route('**/api/tasks/batch/delete', (route) => route.abort())
+    await page.route('**/api/tasks/batch/delete', (route) => route.abort()).catch(() => {})
     await page.request.post('/api/tasks/batch/delete/cancel', { data: { task_ids: [TID('b')] } }).catch(() => {})
   }
   expect((await page.request.get(`/api/tasks/${TID('b')}`)).ok()).toBe(true)

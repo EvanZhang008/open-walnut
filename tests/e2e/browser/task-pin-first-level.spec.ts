@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Response } from '@playwright/test'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
@@ -82,8 +82,16 @@ test('first-level pin choices switch tiers, unpin, undo and keep custom names in
     await expect(menu.getByTestId('kebab-unpin')).toHaveCount(0)
     await expect(menu.locator('.task-kebab-tier-options [aria-pressed="true"]')).toHaveCount(0)
     await page.keyboard.press('Escape')
-    const pinAnswered = page.waitForResponse(response => response.url().endsWith('/api/focus/batch') && response.request().method() === 'POST')
-    const undoAnswered = page.waitForResponse(response => response.url().endsWith(`/api/focus/tasks/${task.id}`) && response.request().method() === 'DELETE')
+    // Both writes are batches (pin-restore.ts, 2026-12-07): the pin names its tier, and its Undo,
+    // sent once the pin has answered, takes exactly this task off the board (tier null, no family).
+    const batchOf = (response: Response) => response.url().endsWith('/api/focus/batch') && response.request().method() === 'POST'
+      ? response.request().postDataJSON() as { task_ids: string[]; tier: string | null; family?: boolean }
+      : null
+    const pinAnswered = page.waitForResponse(response => { const body = batchOf(response); return !!body && body.tier !== null })
+    const undoAnswered = page.waitForResponse(response => {
+      const body = batchOf(response)
+      return !!body && body.tier === null && body.family === false && body.task_ids.length === 1 && body.task_ids[0] === task.id
+    })
     releasePin()
     expect((await pinAnswered).ok()).toBe(true)
     expect((await undoAnswered).ok()).toBe(true)
@@ -140,7 +148,8 @@ test('first-level pin choices switch tiers, unpin, undo and keep custom names in
     expect(errors).toEqual([])
   } finally {
     releaseHeld?.()
-    await page.unroute('**/api/focus/batch')
+    // A test that timed out has closed its page: the cleanup on the server below still runs.
+    await page.unroute('**/api/focus/batch').catch(() => {})
     await request.delete(`/api/focus/tasks/${task.id}`)
     await request.delete(`/api/tasks/${task.id}?force=true`)
     await request.delete(`/api/focus/tiers/${tierId}`)

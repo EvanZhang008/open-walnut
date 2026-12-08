@@ -20,6 +20,11 @@
  *    (`unrouteAll`) puts the cut back right after, as the page still writes after it.
  * 4. A file that seeds the kanban team (which holds the ticket link rule) cleans it with
  *    cleanKanbanTeam, which lets go of the rule (board-kanban-ticket-link.ts).
+ * 5. A `finally` that cleans the server never lets a page call stop it first: a test that timed
+ *    out has closed its page, so an awaited `page.unroute`/`page.route` throws there and the
+ *    deletes after it never run (2026-12-08, CI: task-pin-first-level timed out, left its custom
+ *    tier behind, and its retry failed on creating that tier again). Such a page call ends in
+ *    `.catch(() => {})`.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -92,6 +97,30 @@ export function seedsKanbanUncleaned(src: string): boolean {
   return /\bseedKanbanTeam\(/.test(src) && !/test\.afterAll\([^\n]*cleanKanbanTeam\(|^\s*await cleanKanbanTeam\(/m.test(src)
 }
 
+/** A server write: the APIRequestContext (`request`, `page.request`, `api`) or a fetch. */
+const SERVER_WRITE = /\bawait\s+(?:(?:page\.)?request|api)\.(?:delete|post|put|patch)\(|\bawait\s+fetch\(/
+/** An awaited call on the page itself (never its request context) that can throw once the page closed. */
+const PAGE_CALL = /\bawait\s+page\.(?!request\b)\w+\(/
+
+/** Lines (1-based) of a `finally` block's page call that would stop the server cleanup after it. */
+export function pageCallBlocksServerCleanup(src: string): number[] {
+  const hits: number[] = []
+  const lines = src.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    if (!/\}\s*finally\s*\{\s*$/.test(lines[i]!)) continue
+    const indent = lines[i]!.search(/\S/)
+    let pageLine = -1
+    for (let j = i + 1; j < lines.length; j++) {
+      const line = lines[j]!
+      // The block ends at its closing brace, back at the indent of `} finally {`.
+      if (line.trim().startsWith('}') && line.search(/\S/) <= indent) break
+      if (pageLine < 0 && PAGE_CALL.test(line) && !line.includes('.catch(')) pageLine = j
+      else if (pageLine >= 0 && SERVER_WRITE.test(line)) { hits.push(pageLine + 1); break }
+    }
+  }
+  return hits
+}
+
 describe('a browser spec puts the shared server\'s settings back', () => {
   it('catches the shapes it was written for', () => {
     const kanban = "export async function setTicketLinkRule(api) {\n  await call(api, 'PUT', '/api/v1/tasks/meta/tag-display', { pattern: 'ticket:*', link: KANBAN_TICKET_LINK })\n}"
@@ -112,6 +141,13 @@ describe('a browser spec puts the shared server\'s settings back', () => {
     expect(unrouteAllUncut(cut)).toEqual([3])
     expect(unrouteAllUncut(cut.replace("'ignoreErrors' })\n", "'ignoreErrors' })\n    await isolateUiPrefs(page)\n"))).toEqual([])
     expect(unrouteAllUncut(cut.replace('isolateUiPrefs(page)', 'isolateUiPrefsContext(context)'))).toEqual([])
+
+    const closing = "  } finally {\n    releaseHeld?.()\n    await page.unroute('**/api/focus/batch')\n    await request.delete(`/api/focus/tasks/${id}`)\n  }"
+    expect(pageCallBlocksServerCleanup(closing)).toEqual([3])
+    expect(pageCallBlocksServerCleanup(closing.replace("batch')\n", "batch').catch(() => {})\n"))).toEqual([])
+    // Cleanup through the page's own request context is a server write, never a page call.
+    expect(pageCallBlocksServerCleanup("  } finally {\n    await page.request.delete('/x').catch(() => {})\n    await page.request.post('/y')\n  }")).toEqual([])
+    expect(pageCallBlocksServerCleanup("  } finally {\n    await page.route('**/z', (r) => r.abort())\n    await page.request.post('/z/cancel')\n  }")).toEqual([2])
 
     const seeded = "test.beforeAll(async () => { team = await seedKanbanTeam(api, { engine, litter }) })\ntest.afterAll(async () => {\n  for (const id of litter) await fetch(`${API}/api/tasks/${id}`, { method: 'DELETE' })\n})"
     expect(seedsKanbanUncleaned(seeded)).toBe(true)
@@ -139,6 +175,11 @@ describe('a browser spec puts the shared server\'s settings back', () => {
   it('a page cut off with isolateUiPrefs stays cut off after its routes are dropped', () => {
     const left = sources.flatMap((f) => unrouteAllUncut(read(f)).map((line) => `${f}:${line}`))
     expect(left, 'call isolateUiPrefs(page) again right after page.unrouteAll').toEqual([])
+  })
+
+  it('a finally that cleans the server runs its cleanup even after the page closed', () => {
+    const left = sources.flatMap((f) => pageCallBlocksServerCleanup(read(f)).map((line) => `${f}:${line}`))
+    expect(left, 'end the page call with .catch(() => {}), or do the server cleanup first').toEqual([])
   })
 
   it('every kanban file lets go of the ticket link rule', () => {
