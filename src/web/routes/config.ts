@@ -2,7 +2,7 @@
  * Config routes — read/write application configuration.
  */
 import { experimentalConfigView, writeTestExperimental } from '../../core/experimental-prefs.js'
-import { validExperimentalFlags } from '../../core/experimental.js'
+import { effectiveExperimentalFlags, validExperimentalFlags } from '../../core/experimental.js'
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
@@ -163,7 +163,12 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // that run here, so the console tells a session here from one on the Mac. Absent
     // everywhere else (the Mac, the companion): their answer is unchanged.
     const replicaHostKey = role() === 'replica' && placement() === 'host' ? (process.env.WALNUT_HOST_KEY ?? '').trim() : ''
-    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), ...(await serverMachineFact(_req, config as never)), configWrites: 'merge', sendCapabilities: SEND_CAPABILITIES, webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
+    // `config.experimental` is what is STORED (the choices a person made; Settings reads and writes
+    // it back, so "Every experiment on" stays one switch). `experimentalEffective` is what is IN
+    // FORCE, every registered switch resolved the way /api/v1/config reads it (2026-12-08: an audit
+    // read the stored map, saw no sign of a switch that was on, and told the user it was off).
+    const view = experimentalConfigView(shown)
+    res.json({ config: configForClients(view), experimentalEffective: effectiveExperimentalFlags(view.experimental), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), ...(await serverMachineFact(_req, config as never)), configWrites: 'merge', sendCapabilities: SEND_CAPABILITIES, webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
   } catch (err) {
     next(err)
   }
