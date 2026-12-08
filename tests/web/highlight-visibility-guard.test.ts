@@ -151,6 +151,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
   // A box greyed in place in its card (threads_ack_stays): its own Acknowledge and menu, hidden with their room kept.
   'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] :is(.org-thread-box-end, .org-thread-entry-ack)': CONTROL,
+  // The card's "Acknowledge n replies" while its boxes grey one by one and fewer than two are left: the key's room, kept hidden so nothing moves (CardAckAll.tsx).
+  'web/src/components/org/CardAckAll.tsx :: inline (1)': CONTROL,
   // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.
   'web/src/styles/globals.css :: .session-history[data-keep-tiled]::after': 'an empty 1 px line that only widens the layer: no words a painter marks',
   // The Settings pane's hidden 2049 px line, the same device (settings-nav.css).
