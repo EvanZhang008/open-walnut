@@ -13031,14 +13031,14 @@ async function acpFolderGone(session: AcpSession): Promise<string | null> {
  * folder this leader could not make ready (host-judged-send.ts) share it.
  */
 export async function parkOnGoneFolder(sessionId: string, rows: QueuedMessage[], reason: string, folder?: { cwd: string; host?: string | null }, o: { quiet?: boolean } = {}): Promise<void> {
+  const since = Date.now()
   if (rows.length > 0) await parkMessages(rows, reason).catch(() => {})
   await noteFolderGoneOnce(sessionId, folder?.cwd, folder?.host)
   // Quiet: the task's workspace is being made again, whose end sends the rows: nothing failed yet.
   if (rows.length === 0 || o.quiet) return
   // The folder came back meanwhile (its task's directory made again, the session moved into it):
   // what noteFolderGone already sent is not reported as failed.
-  const ids = new Set(rows.map((m) => m.id))
-  const still = (await getQueue(sessionId).catch(() => rows)).filter((m) => ids.has(m.id) && m.status === 'parked').map((m) => m.id)
+  const still = await stillFailedAfterNote(sessionId, rows.map((m) => m.id), since)
   if (still.length === 0) return
   reportParkedBatch(sessionId, still, reason)
 }
@@ -13053,6 +13053,23 @@ export function reportParkedBatch(sessionId: string, rowIds: string[], reason: s
   bus.emit(EventNames.SESSION_ERROR, {
     sessionId, error: reason, errorKind: 'delivery_failed' as const, parked: true,
   }, ['main-ai'], { source: 'session-runner' })
+}
+
+/**
+ * The rows of a batch refused on a gone folder that still failed once the folder was noted: the
+ * note may bring the folder back and send them (its task's directory made again, the session moved
+ * into it, core/sessions/folder-gone.ts). Sent again: left the queue, or taken out of their park
+ * since `since`. A row whose park write failed, or that went back to pending on its own, failed.
+ */
+async function stillFailedAfterNote(sessionId: string, ids: readonly string[], since: number): Promise<string[]> {
+  const rows = await getQueue(sessionId).catch(() => null)
+  if (!rows) return [...ids]
+  const byId = new Map(rows.map((m) => [m.id, m]))
+  return ids.filter((id) => {
+    const m = byId.get(id)
+    if (!m) return false
+    return m.status === 'parked' || (m.heldSpans?.at(-1)?.end ?? 0) < since
+  })
 }
 
 /** Record a gone folder for a refused start or resume (core/sessions/folder-gone.ts); never throws. */
@@ -16892,19 +16909,20 @@ export class SessionRunner {
     // Retry that ran while the batch still read 'processing' picked nothing up,
     // leaving the message pending with no send to deliver it.
     if (verdict.kind === 'permanent') this.cancelBudgetRetry(sessionId)
+    const settleStart = Date.now()
     const settled = verdict.kind === 'permanent' ? parkMessages(msgs, verdict)
       : unanswered ? revertIfQueued(msgs) : revertToPending(msgs)
     void settled.catch(() => {}).then(async () => {
       // Recorded before the error goes out, as in processNextNow's catch.
       if (verdict.code === 'cwd_missing') await noteFolderGoneOnce(sessionId)
       const ids = new Set(msgs.map((m) => m.id))
-      // A gone folder that came back meanwhile (its task's directory made again, the session moved
-      // into it, core/sessions/folder-gone.ts) sent the rows: only those still parked failed.
-      const folderBack = verdict.code === 'cwd_missing'
-      const failed = unanswered || folderBack
-        ? (await getQueue(sessionId)).filter((m) => ids.has(m.id) && (!folderBack || m.status === 'parked')).map((m) => m.id)
+      // A gone folder the note brought back sent the rows: only those it did not send failed.
+      const folderGone = verdict.code === 'cwd_missing'
+      const failed = folderGone ? await stillFailedAfterNote(sessionId, msgs.map((m) => m.id), settleStart)
+        : unanswered
+        ? (await getQueue(sessionId)).filter((m) => ids.has(m.id)).map((m) => m.id)
         : msgs.map((m) => m.id)
-      if (folderBack && failed.length === 0) return
+      if (folderGone && failed.length === 0) return
       // Nothing reached the host (its link is down): the rows wait for it, said as a wait.
       const linkHost = slow || unanswered ? null : await this.linkDownHost(sessionId, err)
       let retryAt: string | undefined
@@ -18844,11 +18862,18 @@ export class SessionRunner {
       }
       revokeEchoClaims(sessionId, msgs.map((m) => m.id))
       const verdict = classifyDeliveryFailure(err)
+      const settleStart = Date.now()
       if (verdict.kind === 'permanent') await parkMessages(msgs, verdict).catch(() => {})
       else await revertToPending(msgs).catch(() => {})
       // A gone folder is recorded before the error goes out: the panel reads it on that
       // error and offers to continue in a new folder (core/sessions/folder-gone.ts).
-      if (verdict.code === 'cwd_missing') await noteFolderGoneOnce(sessionId)
+      // A folder the note brought back sent the rows: only those it did not send failed.
+      let failedIds = msgs.map((m) => m.id)
+      if (verdict.code === 'cwd_missing') {
+        await noteFolderGoneOnce(sessionId)
+        failedIds = await stillFailedAfterNote(sessionId, failedIds, settleStart)
+        if (failedIds.length === 0) return
+      }
 
       // Nothing reached the host (its link is down): the rows wait for it, said as a wait,
       // and the error carries the next try, so the panel shows the bubble's note, no error row.
@@ -18862,7 +18887,7 @@ export class SessionRunner {
       }
       // Claude Code not installed: the bubble says what to do (the parked row's reason), once.
       const saidOnMessage = verdict.code === 'claude_missing' && msgs.length > 0
-      reportBatchFailed(sessionId, msgs.map((m) => m.id), saidOnMessage ? verdict.reason : errorMsg, verdict.kind === 'permanent' ? { waitsFor: verdict.waitsFor } : undefined)
+      reportBatchFailed(sessionId, failedIds, saidOnMessage ? verdict.reason : errorMsg, verdict.kind === 'permanent' ? { waitsFor: verdict.waitsFor } : undefined)
 
       // delivery_failed: the batch is back in 'pending', or parked (see settleResumeFailure).
       bus.emit(EventNames.SESSION_ERROR, {

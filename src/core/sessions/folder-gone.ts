@@ -161,7 +161,7 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
       // Its task's own directory, or a folder in it (a sweep removed the directory): brought back
       // here, and what waited goes out, so nothing is offered. A directory the host would not make
       // (a full disk) is recorded below, and the delivery clock tries again (folder-wait.ts).
-      back = await bringBackOwnTaskDir(sessionId, record.taskId, cwd, host)
+      back = await bringBackOwnTaskDir(sessionId, record.taskId, cwd, host, { afterRefusal: true })
       if (back === 'continued') return null
       if (back === 'restored') {
         await folderIsBack(sessionId, record.taskId)
@@ -224,7 +224,7 @@ export function cannotBringBack(sessionId: string, cwd: string): boolean {
  * cannot come back by itself (the host cannot make the directory, or the conversation's history is
  * gone too): the caller records the folder for the person's button.
  */
-export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd: string, host: string | null | undefined): Promise<BringBack> {
+export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd: string, host: string | null | undefined, o: { afterRefusal?: boolean } = {}): Promise<BringBack> {
   const failed = (why: string): BringBack => {
     cannotBring.add(bringKey(sessionId, cwd))
     log.session.warn('folder gone: its task directory cannot be brought back by itself', { sessionId, taskId, cwd, host: host ?? '__local__', why })
@@ -242,7 +242,7 @@ export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd
     // The refusal that brought us here is recorded before its batch is parked (the spawn's error
     // and the queue's settle share one note): the move waits for that batch, so it sends it with
     // its notice instead of leaving it parked behind a folder that is back (2026-12-08, on prod).
-    await batchSettled(sessionId)
+    if (o.afterRefusal) await batchSettled(sessionId)
     const r = await continueInNewFolder(sessionId, { by: 'walnut:task-dir', why: 'task-dir' })
     return r.status === 'continued' ? 'continued' : 'no'
   } catch (err) {
@@ -255,7 +255,9 @@ export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd
   }
 }
 
-/** Until no row of `sessionId` is on its way to a CLI (at most SETTLE_WAIT_MS). */
+const SETTLE_WAIT_MS = 10_000
+
+/** Until no row of `sessionId` is on its way to a CLI (at most SETTLE_WAIT_MS, then said). */
 async function batchSettled(sessionId: string): Promise<void> {
   const { getQueue } = await import('../session-message-queue.js')
   const until = Date.now() + SETTLE_WAIT_MS
@@ -264,8 +266,9 @@ async function batchSettled(sessionId: string): Promise<void> {
     if (!rows.some((m) => m.status === 'processing')) return
     await new Promise((r) => setTimeout(r, 100))
   }
+  // A row still on its way: the move goes on, and what it does not send the delivery clock sends.
+  log.session.warn('folder gone: a row of the session was still on its way to its CLI; moving it anyway', { sessionId, waitedMs: SETTLE_WAIT_MS })
 }
-const SETTLE_WAIT_MS = 10_000
 
 /**
  * This server moves `sessionId` to another folder by itself: it writes the whole row. A follower's
