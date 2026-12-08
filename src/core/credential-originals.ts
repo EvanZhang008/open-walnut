@@ -161,7 +161,11 @@ function loadKept(d: DatabaseType): Set<string> {
 export function closeOriginals(): void { handle?.close(); handle = null; handleFile = ''; kept = new Set(); remembered.length = 0; }
 
 function rowOf(ref: MaskedRef): Row | null {
-  const d = db();
+  return rowIn(db(), ref);
+}
+
+/** rowOf on a handle already open (a loop opens it once: db() may touch the file system). */
+function rowIn(d: DatabaseType | null, ref: MaskedRef): Row | null {
   if (!d || !kept.has(refKey(ref))) return null;
   return (d.prepare('SELECT original, masked, how, stand_in FROM originals WHERE kind = ? AND key = ? AND field = ?')
     .get(ref.kind, ref.key, ref.field) as Row | undefined) ?? null;
@@ -173,11 +177,16 @@ function formsOf(row: Row): string[] {
 }
 
 function putRow(ref: MaskedRef, original: string, masked: string, how: MaskHow, standIn: string | undefined, prev: Row | null): void {
+  putRowIn(db(), ref, original, masked, how, standIn, prev);
+}
+
+function putRowIn(d: DatabaseType | null, ref: MaskedRef, original: string, masked: string, how: MaskHow, standIn: string | undefined, prev: Row | null): void {
   // The forms of the same original are kept (a reader may still hold an older one); a new original starts afresh.
   const forms = prev && prev.original === original ? listOf(prev.masked).filter((f) => f !== masked) : [];
   const list = JSON.stringify([...forms.slice(-3), masked]);
   if (prev && prev.original === original && prev.masked === list && prev.how === how && (prev.stand_in ?? undefined) === standIn) return;
-  db()?.prepare(`INSERT INTO originals (kind, key, field, original, masked, how, stand_in, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  if (!d) return;
+  d.prepare(`INSERT INTO originals (kind, key, field, original, masked, how, stand_in, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (kind, key, field) DO UPDATE SET original = excluded.original, masked = excluded.masked, how = excluded.how,
     stand_in = excluded.stand_in, at = excluded.at`)
     .run(ref.kind, ref.key, ref.field, original, list, how, standIn ?? null, new Date().toISOString());
@@ -428,7 +437,7 @@ export async function regenerateMaskedText(
       work += 1 + (item.live.length >> 10);
       if (work >= 200) { work = 0; await new Promise((r) => setImmediate(r)); }
       const ref = { kind: store.kind, key: item.key, field: item.field };
-      const row = rowOf(ref);
+      const row = rowIn(d, ref);
       // A field kept with its own derivation is redone from its kept source; one with none, from what it shows.
       const how = row?.how ?? store.fields[item.field];
       const original = originalOf(item.live, row);
@@ -448,7 +457,7 @@ export async function regenerateMaskedText(
         report.changed++;
       }
       // The original stays kept even when the new rule leaves it whole: a revert or a later rule may need it.
-      if (row || next !== rawOf(how, original)) putRow(ref, original, next, how, standIn, row);
+      if (row || next !== rawOf(how, original)) putRowIn(d, ref, original, next, how, standIn, row);
     }
   }
   if (opts.dryRun) return report;
@@ -488,8 +497,8 @@ export async function revertLastRegeneration(stores: readonly MaskedStore[]): Pr
     if (store && (await store.write(r.key, r.field, r.next, r.prev))) {
       reverted++;
       const ref = { kind: r.kind, key: r.key, field: r.field };
-      const row = rowOf(ref);
-      if (row) putRow(ref, row.original, r.prev, row.how, row.stand_in ?? undefined, row);
+      const row = rowIn(d, ref);
+      if (row) putRowIn(d, ref, row.original, r.prev, row.how, row.stand_in ?? undefined, row);
     } else skipped++;
   }
   d.prepare('DELETE FROM regen_log WHERE run = ?').run(run);
