@@ -86,6 +86,7 @@ export function parseGate(raw: string): GateFacts {
   for (const l of g('tools').split('\n')) { const m = /^(\S+)=(yes|no)$/.exec(l.trim()); if (m) tools[m[1]!] = m[2] === 'yes' }
   const ssh: Record<string, string> = {}
   for (const l of g('ssh').split('\n')) { const i = l.indexOf(' '); if (i > 0) ssh[l.slice(0, i)] = l.slice(i + 1).trim() }
+  const tz = parseTz(g('tz'))
   return {
     os: os ?? '', arch: arch ?? '', ncpu: num(g('ncpu')), load1: num(/\{\s*([\d.]+)/.exec(g('loadavg'))?.[1]),
     memAvailBytes: (pages('free') + pages('inactive') + pages('speculative')) * pageSize,
@@ -94,7 +95,7 @@ export function parseGate(raw: string): GateFacts {
     cltPath: /^\//.test(g('clt')) ? g('clt') : null, tools, hostKeyKnown: num(g('hostkey'), 0) > 0, sshAgentKeys: num(g('sshagent'), 0),
     reach: (() => { const m = /^rc (\d+)(?:\n([\s\S]*))?$/.exec(g('reach').trim()); return m ? { rc: Number(m[1]), last: (m[2] ?? '').trim() } : null })(),
     home: g('home').split('\n')[0]!.trim(), user: g('user').trim(), uid: num(g('uid')), rootExists: g('root_exists').startsWith('yes'), nowMs: /^\d+$/.test(g('now_ms').trim()) ? Number(g('now_ms').trim()) : NaN,
-    listeners: parseListeners(g('listeners')), rows: rowsInUtc(parsePsRows(g('ps')), parseTz(g('tz'))), paths: parseLsofPaths(g('paths')), comm: g('comm').split('\n').flatMap((l) => { const m = /^\s*(\d+)\s+(.+)$/.exec(l); return m ? [{ pid: Number(m[1]), name: m[2]!.trim() }] : [] }),
+    listeners: parseListeners(g('listeners')), rows: rowsInUtc(parsePsRows(g('ps')), tz), paths: parseLsofPaths(g('paths')), comm: g('comm').split('\n').flatMap((l) => { const m = /^\s*(\d+)\s+(.+)$/.exec(l); return m ? [{ pid: Number(m[1]), name: m[2]!.trim() }] : [] }),
     launchctl: g('launchctl'), launchAgents: g('launchagents'),
     pwLease: g('pwlease').split('\n').map((l) => l.trim()).filter(Boolean), simLock: g('simlock').trim(), ssh,
     psUnread: g('ps').split('\n').filter((l) => l.trim() && parsePsRows(l).length === 0),
@@ -102,8 +103,8 @@ export function parseGate(raw: string): GateFacts {
     root: s.has('root') ? g('root').split('\n')[0]!.trim() : null,
     runner: s.has('runner') ? (g('runner').split('\n').pop() ?? '').trim() : null,
     ephemeral: parseEphemeralRange(g('ephemeral')),
-    tz: parseTz(g('tz')),
-    startsUtc: parseTz(g('tz')).zone !== null,
+    tz,
+    startsUtc: tz.zone !== null,
   }
 }
 

@@ -156,8 +156,9 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
 
   const c = f['cleanup.txt']!
   const left = c.split('\n').filter((l) => /^LEFT( |$)|^cleanup: a process of the rehearsal is still there/.test(l))
-  const cleanedUp = /\[exit 0\]\s*$/m.test(c) && /root_gone/.test(c) && left.length === 0 && !after.rootExists
-  add('mac: the cleanup ended every process of the run by pid and removed its root', /\[exit 0\]\s*$/m.test(c) && /root_gone/.test(c) && left.length === 0, left.length ? `${left.length} left: ${left[0]!.slice(0, 120)}` : /\[exit 0\]/.test(c) ? 'exit 0, root gone' : `no [exit 0] in cleanup.txt`)
+  const cleanupEnded = /\[exit 0\]\s*$/m.test(c) && /root_gone/.test(c) && left.length === 0
+  const cleanedUp = cleanupEnded && !after.rootExists
+  add('mac: the cleanup ended every process of the run by pid and removed its root', cleanupEnded, left.length ? `${left.length} left: ${left[0]!.slice(0, 120)}` : /\[exit 0\]/.test(c) ? 'exit 0, root gone' : `no [exit 0] in cleanup.txt`)
   add('mac: the root is gone after the cleanup', !after.rootExists, after.rootExists ? 'the root still exists' : 'absent')
 
   const ctx = { home: before.home, uid: String(before.uid) }
@@ -252,7 +253,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // A system service's write for a process (macServiceWritten) is no file write of the process: the sandbox's refusal proves nothing
   // there. Only the self test's own preference decoy (this run's root's name) is named, when the self test refused that preference.
   const service = macServiceWritten(before.home)
-  const prefDecoy = before.root && mayProve && selftestRefusedPref(f['selftest.txt']) ? selfTestDecoys(before.root).prefPlist(before.home) : null
+  const prefsRefused = mayProve && selftestRefusedPref(f['selftest.txt'])
+  const prefDecoy = before.root && prefsRefused ? selfTestDecoys(before.root).prefPlist(before.home) : null
   const byOther: Array<{ entry: string; file: string; proof: string }> = []
   const byUnsandboxed: Array<{ entry: string; file: string; decoy: boolean }> = []
   const bySelfTest: string[] = []
@@ -260,7 +262,6 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   // plist themselves (file-write* is denied there), and an attempt is a logged denial. So with the cleanup done, S5's preference
   // refusal and its control, and 0 run denials, a changed plist is other work's; one whose domain names the run never is.
   const prefFile = macPrefFile(before.home)
-  const prefsRefused = mayProve && selftestRefusedPref(f['selftest.txt'])
   const byOtherPref: string[] = []
   // A crash report left here is neither the run's by its process or name nor proved other work's: of unknown source, with why.
   const crashFile = macCrashReportFile(before.home)
