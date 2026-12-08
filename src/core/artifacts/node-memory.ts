@@ -18,7 +18,8 @@ import type { AgentMemory } from '../sessions/agent-memory.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import { writeTextFile } from '../../utils/fs.js';
 import { isFollower } from '../server-role.js';
-import { artifactsDir, memoryCopyOf, TASK_ID_RE } from './paths.js';
+import { artifactsByProject, artifactsDir, memoryCopyOf, TASK_ID_RE } from './paths.js';
+import { TREE_PROJECTS_DIR } from './unify/layout.js';
 import { keepMasked, type MaskedStore } from '../credential-originals.js';
 
 export interface StoredMemory extends AgentMemory {
@@ -151,14 +152,32 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
   });
 }
 
+/**
+ * The ids of the tasks whose memory folder exists where memoryCopyOf puts it, in either layout: `nodes/<id>/` by task
+ * id, or the one tree's `memory/<id>/` and `projects/<project>/memory/<id>/` (unify/layout.ts). A folder a task left
+ * behind (it moved project) is not its memory. Reading only `nodes/` in the one tree saw none: a new rule never redid
+ * a memory, and every start's sweep forgot their kept originals (2026-12-07, a case number kept masked).
+ */
+export async function nodeMemoryIds(): Promise<string[]> {
+  const root = artifactsDir();
+  const ls = (dir: string): Promise<string[]> => fsp.readdir(dir).catch(() => [] as string[]);
+  if (!artifactsByProject()) return (await ls(path.join(root, 'nodes'))).filter((id) => TASK_ID_RE.test(id));
+  const dirs = [path.join(root, 'memory'), ...(await ls(path.join(root, TREE_PROJECTS_DIR))).map((p) => path.join(root, TREE_PROJECTS_DIR, p, 'memory'))];
+  const ids = new Set<string>();
+  for (const dir of dirs) {
+    for (const id of await ls(dir)) {
+      if (TASK_ID_RE.test(id) && path.join(dir, id, 'MEMORY.md') === memoryCopyOf(id)) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 /** The nodes' memories, for credential-originals.ts to redo when the rule changes. */
 export const memoryMaskedStore: MaskedStore = {
   kind: 'agent-memory',
   fields: { text: 'upstream' },
   async *scan() {
-    const nodes = path.join(artifactsDir(), 'nodes');
-    for (const id of await fsp.readdir(nodes).catch(() => [] as string[])) {
-      if (!TASK_ID_RE.test(id)) continue;
+    for (const id of await nodeMemoryIds()) {
       const read = await readMemoryFileAt(memoryCopyOf(id)).catch(() => ({ format: 'none' as const }));
       if (read.format === 'file' && read.memory.text) yield { key: id, field: 'text', live: read.memory.text.trim() };
     }

@@ -377,6 +377,35 @@ describe('a change of the rule reaches every store (the guard)', () => {
     expect((await readNodeMemory(task.id))?.text).toBe('Own words FALSEHIT\nRemember FALSEHIT here')
   })
 
+  // 2026-12-07: an older rule masked a case number in a lead's memory, which lives in its project's folder of the one
+  // tree; the store read only `nodes/`, so no rule redid it and each start's sweep forgot its original.
+  it("a node's memory in its project's folder of the one tree: redone, and its original outlives a sweep", async () => {
+    const CASE = 'K0412345'
+    const { applyCurrentRule, _setMaskRuleForTesting, maskRemembering, sweepOriginals } = await import('../../src/core/credential-originals.js')
+    _setMaskRuleForTesting((how, t, s) => (how === 'upstream' ? applyCurrentRule(how, t, s) : applyCurrentRule(how, t, s).split(CASE).join('•••')))
+    const paths = await import('../../src/core/artifacts/paths.js')
+    const homes = await import('../../src/core/artifacts/unify/task-homes.js')
+    const tm = await import('../../src/core/task-manager.js')
+    const { task } = await tm.addTask({ title: 'Personal lead', project: 'Acme' })
+    paths.setArtifactsByProject(true)
+    homes.loadTaskHomes(paths.artifactsDir(), [{ id: task.id, project: 'Acme' }])
+    try {
+      const line = maskRemembering(`- Acme Legal ${CASE}, the open case`)
+      const { changeNodeMemory, readNodeMemory } = await import('../../src/core/artifacts/node-memory.js')
+      await changeNodeMemory(task.id, () => ({ text: `# Lead memory\n${line}`, at: new Date().toISOString() }))
+      expect(paths.memoryCopyOf(task.id)).toContain(path.join('projects', 'Acme', 'memory', task.id))
+      expect((await readNodeMemory(task.id))?.text).toBe('# Lead memory\n- Acme Legal •••, the open case')
+      const { maskedStores } = await import('../../src/core/credential-stores.js')
+      expect(await sweepOriginals(await maskedStores())).toBe(0)
+      await currentRule()
+      await regenerate()
+      expect((await readNodeMemory(task.id))?.text).toBe(`# Lead memory\n- Acme Legal ${CASE}, the open case`)
+    } finally {
+      paths.setArtifactsByProject(false)
+      homes.clearTaskHomes()
+    }
+  })
+
   it('a session title', async () => {
     await olderRule()
     const tracker = await import('../../src/core/session-tracker.js')
