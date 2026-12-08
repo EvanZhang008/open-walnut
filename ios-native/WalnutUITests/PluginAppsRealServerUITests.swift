@@ -139,8 +139,12 @@ final class PluginAppsRealServerUITests: XCTestCase {
         let to = web.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6))
         from.press(forDuration: 0.15, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
 
-        let saved = webText(web, "Saved")
-        XCTAssertTrue(film("saving", seconds: 60, until: { saved.exists && !hint.exists }), "the drawing never saved")
+        // The status line reads exactly "Saved" only once the server took the write
+        // (DrawingWorkspace.tsx STATUS_TEXT). A CONTAINS match also took "Unsaved changes" and
+        // passed run 47992778861 before anything was saved.
+        let saved = web.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Saved")).firstMatch
+        let unsaved = webText(web, "Unsaved changes")
+        XCTAssertTrue(film("saving", seconds: 60, until: { saved.exists && !hint.exists && !unsaved.exists }), "the drawing never saved")
         shot("saved")
 
         // Back to the list, then Done closes the page.
