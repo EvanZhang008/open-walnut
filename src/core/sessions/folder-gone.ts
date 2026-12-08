@@ -239,6 +239,10 @@ export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd
       return await folderState(cwd, host) === 'present' ? 'restored' : 'no'
     }
     if (place !== 'inside' || !(await movesSessionsHere(sessionId))) return 'no'
+    // The refusal that brought us here is recorded before its batch is parked (the spawn's error
+    // and the queue's settle share one note): the move waits for that batch, so it sends it with
+    // its notice instead of leaving it parked behind a folder that is back (2026-12-08, on prod).
+    await batchSettled(sessionId)
     const r = await continueInNewFolder(sessionId, { by: 'walnut:task-dir', why: 'task-dir' })
     return r.status === 'continued' ? 'continued' : 'no'
   } catch (err) {
@@ -250,6 +254,18 @@ export async function bringBackOwnTaskDir(sessionId: string, taskId: string, cwd
     return 'no'
   }
 }
+
+/** Until no row of `sessionId` is on its way to a CLI (at most SETTLE_WAIT_MS). */
+async function batchSettled(sessionId: string): Promise<void> {
+  const { getQueue } = await import('../session-message-queue.js')
+  const until = Date.now() + SETTLE_WAIT_MS
+  while (Date.now() < until) {
+    const rows = await getQueue(sessionId).catch(() => [])
+    if (!rows.some((m) => m.status === 'processing')) return
+    await new Promise((r) => setTimeout(r, 100))
+  }
+}
+const SETTLE_WAIT_MS = 10_000
 
 /**
  * This server moves `sessionId` to another folder by itself: it writes the whole row. A follower's

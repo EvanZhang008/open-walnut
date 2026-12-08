@@ -112,6 +112,10 @@ describe('every gone-folder refusal is recorded', () => {
     // A session goes on in another folder by itself only where its whole row is written: never on a
     // follower's copy, never a row its host judges (its folder fields are the host's).
     expect(gone).toMatch(/export async function bringBackOwnTaskDir[\s\S]*?movesSessionsHere\(sessionId\)[\s\S]*?continueInNewFolder\(/)
+    // The move waits for the refused batch to park: the spawn's error notes the folder before the
+    // queue's settle parks it, and a move before that sent nothing (2026-12-08, on prod: the row
+    // waited 90 s for the clock and its asker heard it was not delivered).
+    expect(gone).toMatch(/export async function bringBackOwnTaskDir[\s\S]*?await batchSettled\(sessionId\)\s*\n\s*const r = await continueInNewFolder\(/)
     expect(gone).toMatch(/export async function movesSessionsHere[\s\S]*?isFollower\(\)[\s\S]*?judgedByHost\(record\)/)
     expect(wait).toMatch(/export async function walnutBringsBack[\s\S]*?cannotBringBack\([\s\S]*?movesSessionsHere\(sessionId\)/)
     // One answer to "does Walnut bring this folder back": nothing reads the workspace half alone.

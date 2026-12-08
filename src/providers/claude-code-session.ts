@@ -16898,9 +16898,13 @@ export class SessionRunner {
       // Recorded before the error goes out, as in processNextNow's catch.
       if (verdict.code === 'cwd_missing') await noteFolderGoneOnce(sessionId)
       const ids = new Set(msgs.map((m) => m.id))
-      const failed = unanswered
-        ? (await getQueue(sessionId)).filter((m) => ids.has(m.id)).map((m) => m.id)
+      // A gone folder that came back meanwhile (its task's directory made again, the session moved
+      // into it, core/sessions/folder-gone.ts) sent the rows: only those still parked failed.
+      const folderBack = verdict.code === 'cwd_missing'
+      const failed = unanswered || folderBack
+        ? (await getQueue(sessionId)).filter((m) => ids.has(m.id) && (!folderBack || m.status === 'parked')).map((m) => m.id)
         : msgs.map((m) => m.id)
+      if (folderBack && failed.length === 0) return
       // Nothing reached the host (its link is down): the rows wait for it, said as a wait.
       const linkHost = slow || unanswered ? null : await this.linkDownHost(sessionId, err)
       let retryAt: string | undefined

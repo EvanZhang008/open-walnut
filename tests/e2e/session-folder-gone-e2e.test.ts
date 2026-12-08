@@ -497,4 +497,40 @@ describe('a reopened task whose own directory the sweep removed (2026-12-07)', (
     expect(daemon.getCommandHistoryFor('start').slice(since.start).filter((c) => c.payload.sid !== sid)).toEqual([])
     expect((await getSessionByClaudeId(sid))?.archived).toBeFalsy()
   }, 60_000)
+
+  it('a folder inside it, noted before its refused batch is parked: the move waits for the park and sends it, the notice first', async () => {
+    // 2026-12-08 on prod: the spawn's error noted the folder while the queue's settle had not yet parked
+    // the batch; the move sent nothing, the row parked behind a folder that was back, its asker heard
+    // it was not delivered, and only the delivery clock sent it, 90 s later and without the notice.
+    const { ensureTaskDirOnHost } = await import('../../src/core/sessions/task-dir-place.js')
+    const { parkMessages } = await import('../../src/core/session-message-queue.js')
+    const { mutateStore } = await import('../../src/core/session-queue-store.js')
+    const { noteFolderGone } = await import('../../src/core/sessions/folder-gone.js')
+    const taskId = (await addTask({ title: 'Late park', project: 'Test' })).task.id
+    const made = await ensureTaskDirOnHost(taskId, '__local__')
+    if ('error' in made) throw new Error(made.error)
+    const clone = path.join(made.path, 'meadow')
+    await fs.mkdir(clone, { recursive: true })
+    const { sid } = await startIn('Late park', clone, taskId)
+    await writeTranscript(sid, await fs.realpath(clone))
+    await fs.rm(made.path, { recursive: true, force: true })
+
+    // The refused batch is still on its way to the CLI when the folder is noted (written as the
+    // runner's take leaves it, so no send of this test's own picks it up).
+    const row = { id: `qm-${randomUUID()}`, sessionId: sid, message: 'Is the meadow mowed?', status: 'processing' as const, enqueuedAt: new Date().toISOString() }
+    await mutateStore((st) => { (st.queues[sid] ??= []).push(row as never) })
+    const batch = [row as never]
+    const since = mark()
+    const noted = noteFolderGone(sid, { cwd: clone })
+    await new Promise((r) => setTimeout(r, 400))
+    await parkMessages(batch, `Working directory no longer exists: ${clone}`)
+    await noted
+
+    await vi.waitFor(() => {
+      const msg = linesTo(sid, since).map((l) => l.message).filter((m) => m.includes('Is the meadow mowed?')).at(-1)
+      expect(msg).toContain('outcome="folder-moved"')
+      expect(msg!.indexOf('outcome="folder-moved"')).toBeLessThan(msg!.indexOf('Is the meadow mowed?'))
+    }, { timeout: 15_000 })
+    expect((await getSessionByClaudeId(sid))?.cwd).toBe(made.path)
+  }, 60_000)
 })
