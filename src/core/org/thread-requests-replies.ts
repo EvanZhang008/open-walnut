@@ -22,7 +22,7 @@
 import type { OrgThread } from './threads-model.js';
 import { descriptionOf, EARLIER_LABEL } from './thread-reply-view.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
-import { answerKind, answerMark, answersAsk, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, REQUEST_REPLIES_MAX, type ReplyKind, type ThreadReply } from './thread-requests.js';
+import { answerKind, answerMark, actSettlesDecision, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, REQUEST_REPLIES_MAX, type ReplyKind, type ThreadReply } from './thread-requests.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 
 /** Words written by one session for one request within this time are one reply. */
@@ -131,7 +131,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */
 function holdsAsk(e: Edit): boolean {
   const all = e.keys().flatMap((k) => e.head(k)?.replies() ?? []);
-  return all.some((r) => r.kind === 'ask' && (e.t.askId ? r.askId === e.t.askId : !answersAsk(r.acted?.how)));
+  return all.some((r) => r.kind === 'ask' && (e.t.askId ? r.askId === e.t.askId : !actSettlesDecision(r.acted?.how)));
 }
 
 const optionsSig = (t: OrgThread) => (t.options ?? []).map((x) => x.label).join('\u0001');
@@ -174,7 +174,7 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string): v
   };
   if (ev.kind === 'ask') {
     // Asked again while he has not answered it: the decision is stored once. Any other: a reply of its own.
-    const open = findLast(replies, (r) => r.kind === 'ask' && !answersAsk(r.acted?.how) && (!r.askId || !ev.askId || r.askId === ev.askId));
+    const open = findLast(replies, (r) => r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!r.askId || !ev.askId || r.askId === ev.askId));
     if (open >= 0) merge(open);
     else append();
   } else {

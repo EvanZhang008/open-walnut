@@ -22,7 +22,7 @@ import { movedAway, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { exchangesOf } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
-import { answerMark, answerReply, answersAsk, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
+import { answerMark, answerReply, actSettlesDecision, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 
@@ -313,7 +313,7 @@ function actOnAsk(e: Edit, askId: string, at: string): void {
     const head = e.head(key);
     const replies = head?.replies();
     if (!head || !replies?.length) continue;
-    const hit = replies.findIndex((r) => r.kind === 'ask' && r.askId === askId && !answersAsk(r.acted?.how));
+    const hit = replies.findIndex((r) => r.kind === 'ask' && r.askId === askId && !actSettlesDecision(r.acted?.how));
     if (hit < 0) continue;
     replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } };
     head.set({ replies });
@@ -325,7 +325,7 @@ function actOnAsk(e: Edit, askId: string, at: string): void {
   const head = key ? e.head(key) : null;
   const replies = head?.replies() ?? [];
   let hit = -1;
-  for (let i = replies.length - 1; i >= 0; i--) if (replies[i]!.kind === 'ask' && !replies[i]!.askId && !answersAsk(replies[i]!.acted?.how)) { hit = i; break; }
+  for (let i = replies.length - 1; i >= 0; i--) if (replies[i]!.kind === 'ask' && !replies[i]!.askId && !actSettlesDecision(replies[i]!.acted?.how)) { hit = i; break; }
   if (head && hit >= 0) { replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } }; head.set({ replies }); }
 }
 
@@ -374,7 +374,7 @@ function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string
     let changed = false;
     const next = replies.map((r) => {
       if (r.acted || (upTo && r.at > upTo) || (only && !only(r)) || (!mine && !r.for?.includes(no))) return r;
-      if (r.kind === 'ask' && !answersAsk(how)) return r;
+      if (r.kind === 'ask' && !actSettlesDecision(how)) return r;
       changed = true;
       return { ...r, acted: { at, how } };
     });

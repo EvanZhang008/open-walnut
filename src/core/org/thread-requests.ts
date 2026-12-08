@@ -168,7 +168,7 @@ export function splitRequestKey(key: string): { node: string; req: number } {
 export const isPointerThread = (t: { messages: readonly unknown[]; opener?: unknown }): boolean => !t.messages.length && !t.opener;
 
 /** Only the acts that answer a decision read it: his choice, a close, or the rules before numbers. */
-export const answersAsk = (how: ReplyAct | undefined): boolean => how === 'choice' || how === 'close' || how === 'legacy';
+export const actSettlesDecision = (how: ReplyAct | undefined): boolean => how === 'choice' || how === 'close' || how === 'legacy';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
@@ -248,7 +248,7 @@ export function requestStatus(replies: readonly ThreadReply[], t: Pick<RequestTh
   const lastAsk = last('ask');
   const lastAnswer = last('answer');
   // An ask a later result settled is history; only the newest ask can wait on him.
-  if (lastAsk >= 0 && lastAsk > lastAnswer && !answersAsk(replies[lastAsk]!.acted?.how) && askStands(replies[lastAsk]!, t)) return 'needs';
+  if (lastAsk >= 0 && lastAsk > lastAnswer && !actSettlesDecision(replies[lastAsk]!.acted?.how) && askStands(replies[lastAsk]!, t)) return 'needs';
   if (open.some((r) => r.kind === 'update' || r.kind === 'answer')) return 'fyi';
   if (lastAnswer >= 0 && replies[lastAnswer]!.acted && lastAnswer >= lastAsk) return 'done';
   return 'working';
