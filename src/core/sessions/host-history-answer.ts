@@ -54,7 +54,7 @@ import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
 import { log } from '../../logging/index.js'
-import { findRowDelta } from './host-history-delta.js'
+import { findRowDelta, slowLineDue } from './host-history-delta.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -79,7 +79,7 @@ export type HistoryAnswer =
    * are `lead`, then the leader's rows `from` to `from + keep`, then `rows`. `chars`: the whole
    * answer's (what the leader keeps); `sent`: the rows this answer carries.
    */
-  | { k: 'delta'; version: string; chars: number; base: string; head: HistoryWireHead; lead: SessionHistoryMessage[]; from: number; keep: number; rows: SessionHistoryMessage[]; sent: number; t?: HostAnswerTiming }
+  | { k: 'delta'; version: string; chars: number; base: string; baseRows: number; head: HistoryWireHead; lead: SessionHistoryMessage[]; from: number; keep: number; rows: SessionHistoryMessage[]; sent: number; t?: HostAnswerTiming }
   | { k: 'page'; rows?: SessionHistoryMessage[]; text?: string }
   | { k: 'gone' }
   | { k: 'busy' }
@@ -222,7 +222,9 @@ const ROW_HASH_MAX_VERSIONS = 256
 const ROW_HASH_MAX_TOTAL = 200_000
 const answeredRows = new Map<string, string[]>()
 let answeredRowsTotal = 0
-registerMemoryHolder({ name: 'host-history.row-hashes', budgetBytes: ROW_HASH_MAX_TOTAL * 40, read: () => ({ entries: answeredRows.size, chars: answeredRowsTotal * 16 }) })
+registerMemoryHolder({ name: 'host-history.row-hashes', budgetBytes: ROW_HASH_MAX_TOTAL * 40, read: () => ({ entries: answeredRows.size, chars: answeredRowsTotal * 40 }) })
+/** Readers asked once per exact arguments (a byte range, a tool result, a subagent, an anchor, a search body): never polled, so never a delta's base. */
+const ONE_OFF_READS: ReadonlySet<string> = new Set(['readSessionHistoryRange', 'readSessionRowToolResult', 'readSingleSubagentHistory', 'readHistoryReachingAnchor', 'readSessionBody'])
 
 function noteAnswered(version: string, hashes: string[] | undefined): void {
   if (!hashes || hashes.length === 0 || hashes.length > ROW_HASH_MAX_TOTAL) return
@@ -334,17 +336,20 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   }
   const t: HostAnswerTiming = { readMs, encodeMs: Date.now() - encodeAt }
   const answer = answerOf(e, value, tag, now, t)
-  if (answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta') noteAnswered(answer.version, e.rowHashes)
-  // How long ago the leader asked, by its clock: the link's way here and this host's queue before the read began.
+  // Only the readers a page polls keep their rows' hashes (a one-off page is never asked again), and a `same` keeps its own fresh.
+  if ((answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta' || answer.k === 'same') && !ONE_OFF_READS.has(member)) noteAnswered(answer.version, e.rowHashes)
+  // How long ago the leader asked, by its clock (so only a hint: the clocks of two machines differ):
+  // the link's way here and this host's queue before the read began. Logged, never the trigger.
   const askedMsAgo = typeof tag?.at === 'number' ? readAt - tag.at : undefined
-  if (readMs + t.encodeMs >= HOST_ANSWER_SLOW_MS || (askedMsAgo ?? 0) >= HOST_ANSWER_SLOW_MS) {
+  const lines = readMs + t.encodeMs >= HOST_ANSWER_SLOW_MS ? slowLineDue(`answer\u0000${sid}\u0000${member}`) : 0
+  if (lines) {
     // Which step a slow answer spent its time on (2026-12-08: reads past the leader's 4.5 s ceiling, nothing logged here).
     const os = await import('node:os')
     log.session.info('host history answer slow', {
       sessionId: sid, member, readMs, encodeMs: t.encodeMs, answer: answer.k,
       ...(askedMsAgo !== undefined ? { askedMsAgo } : {}),
       chars: e.chars, ...(answer.k === 'delta' ? { sent: answer.sent } : {}), ...(answer.k === 'paged' ? { pages: answer.pages } : {}),
-      rows: e.rows?.length ?? 0, load1: Math.round(os.loadavg()[0]! * 10) / 10,
+      rows: e.rows?.length ?? 0, load1: Math.round(os.loadavg()[0]! * 10) / 10, ...(lines > 1 ? { slowLines: lines } : {}),
     })
   }
   return { ok: true, value: answer }
@@ -361,7 +366,7 @@ function answerOf(e: Encoded, value: unknown, tag: HistoryReadTag | undefined, n
     const d = findRowDelta(held, e.rowHashes, e.rowChars, PAGE_CHARS)
     if (d && d.sent < e.chars) {
       return {
-        k: 'delta', version: e.version, chars: e.chars, base: tag!.known!, head: e.head,
+        k: 'delta', version: e.version, chars: e.chars, base: tag!.known!, baseRows: held.length, head: e.head,
         lead: e.rows.slice(0, d.lead), from: d.from, keep: d.keep, rows: e.rows.slice(d.lead + d.keep), sent: d.sent, t,
       }
     }

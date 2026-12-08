@@ -291,17 +291,22 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   const asides = (await drawsHiddenParts()) ? { asides: true } : {}
   const startedAt = Date.now()
   // The steps of this read, for the slow-read line: each call's time, what the host spent, what moved.
-  const steps: ReadSteps = { calls: 0, firstMs: 0, pages: 0, pagesMs: 0 }
+  const steps: ReadSteps = { calls: 0, callsMs: 0, lastMs: 0, pages: 0, pagesMs: 0 }
   let answer: HistoryAnswer
   try {
     const ask = async (read: HistoryReadTag): Promise<HistoryAnswer> => {
       const at = Date.now()
-      const a = await call(member, extra, { ...read, at })
       steps.calls++
-      steps.firstMs += Date.now() - at
-      steps.kind = a.k
-      if ('t' in a && a.t) steps.host = a.t
-      return a
+      try {
+        const a = await call(member, extra, { ...read, at })
+        steps.kind = a.k
+        steps.host = 't' in a && a.t ? a.t : undefined
+        return a
+      } finally {
+        // Counted when the call fails too (a timed-out ask is what the slow line is for).
+        steps.lastMs = Date.now() - at
+        steps.callsMs += steps.lastMs
+      }
     }
     // A delta is asked only of the version held now: the rows it keeps are taken from that very answer.
     answer = await ask({ id, ...(held ? { known: held.version, deltas: true } : {}), ...asides })

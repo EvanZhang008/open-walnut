@@ -35,7 +35,7 @@ import {
   HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller,
 } from '../../../src/core/sessions/host-history-reads.js'
 import { _forgetAnsweredRowsForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
-import { findRowDelta } from '../../../src/core/sessions/host-history-delta.js'
+import { SLOW_LOG_EVERY_MS, _resetSlowLinesForTesting, findRowDelta, slowLineDue } from '../../../src/core/sessions/host-history-delta.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
@@ -108,6 +108,7 @@ beforeEach(async () => {
   _resetLineParseCountForTesting()
   await _resetHostHistoryReadsForTesting()
   _setHistoryPagingForTesting(null)
+  _resetSlowLinesForTesting()
   sent.length = 0
   linkCharsPerMs = 0
   roundTripMs = 0
@@ -183,6 +184,19 @@ describe('a live session\'s poll moves only what changed', () => {
     expect(newer.ok && newer.value.k).toBe('delta')
   })
 
+  it('kept rows that are not the ones the host hashed (edited in place) are never the base: the read is asked again whole', async () => {
+    await writeTurns(10, 500)
+    const first = await whole()
+    // A consumer that edits the kept array in place breaks the premise the version stands for.
+    first.push({ ...first[0]!, text: 'not the host\'s row' })
+    await append(turn(10, 500))
+    const got = await whole()
+    expect(reads().map((r) => r.kind)).toEqual(['full', 'delta', 'full'])
+    expect(reads()[2]!.read?.known).toBeUndefined()
+    _resetHistoryCacheForTesting()
+    expect(got).toEqual(await local())
+  })
+
   it('a delta larger than a page answers in pages, whole, as before', async () => {
     await writeTurns(10, 500)
     await whole()
@@ -242,6 +256,16 @@ describe('on a slow link a live session\'s poll stays under the history route\'s
   }, 20_000)
 })
 
+describe('slow lines are throttled per session and reader', () => {
+  it('one line each SLOW_LOG_EVERY_MS, the next one counting those it stood for', () => {
+    expect(slowLineDue('k', 1_000)).toBe(1)
+    expect(slowLineDue('k', 2_000)).toBe(0)
+    expect(slowLineDue('k', 3_000)).toBe(0)
+    expect(slowLineDue('other', 3_000)).toBe(1)
+    expect(slowLineDue('k', 1_000 + SLOW_LOG_EVERY_MS)).toBe(3)
+  })
+})
+
 describe('findRowDelta', () => {
   const chars = (n: number) => new Array(n).fill(10)
   it('keeps the longest run of the held rows the answer starts with, after a few rows of its own (a sliding window)', () => {
@@ -250,6 +274,9 @@ describe('findRowDelta', () => {
     expect(findRowDelta(['a', 'b', 'c', 'd'], ['x', 'b', 'c', 'd', 'e'], chars(5), 1_000)).toEqual({ lead: 1, from: 1, keep: 3, sent: 20 })
     // The last held row changed: kept up to it, it and the rest sent.
     expect(findRowDelta(['a', 'b', 'c'], ['a', 'b', 'c2', 'd'], chars(4), 1_000)).toEqual({ lead: 0, from: 0, keep: 2, sent: 20 })
+  })
+  it('a short row repeated early never hides the real run: every place a starting row occurs is tried', () => {
+    expect(findRowDelta(['x', 'r', 'y', 'r', 'a', 'b'], ['r', 'a', 'b', 'n'], chars(4), 1_000)).toEqual({ lead: 0, from: 3, keep: 3, sent: 10 })
   })
   it('answers null when nothing is shared, or what it would send is more than the cap', () => {
     expect(findRowDelta(['a', 'b'], ['x', 'y'], chars(2), 1_000)).toBeNull()
