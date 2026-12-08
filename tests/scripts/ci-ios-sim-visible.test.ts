@@ -26,14 +26,17 @@ function run(seenFrom: number, tries: number | null = 3, opts: { afterRecover?: 
   const fake = path.join(dir, 'xcodebuild')
   const seen = opts.afterRecover ? `[ -f "${dir}/rebooted" ]` : `[ $n -ge ${seenFrom} ]`
   fs.writeFileSync(fake, `#!/usr/bin/env bash
+if [ "$1" = -showsdks ]; then echo 'iOS Simulator SDKs:'; echo '	Simulator - iOS 26.5   -sdk iphonesimulator26.5'; exit 0; fi  # not a listing: not counted
 n=$(( $(cat "${dir}/n" 2>/dev/null || echo 0) + 1 )); echo $n > "${dir}/n"
 echo '	{ platform:iOS Simulator, id:dvtdevice-DVTiOSDeviceSimulatorPlaceholder-iphonesimulator:placeholder, name:Any iOS Simulator Device }'
+echo 'xcodebuild: warning: the simulator service did not answer' >&2
 if ${seen}; then echo '	{ platform:iOS Simulator, arch:arm64, id:${UDID}, OS:26.5, name:iPhone 17 Pro }'; fi
 `, { mode: 0o755 })
   const simctl = path.join(dir, 'simctl')
   fs.writeFileSync(simctl, `#!/usr/bin/env bash
 echo "simctl $1" >> "${dir}/steps"
 if [ "$1" = boot ] && grep -q '^restart$' "${dir}/steps"; then touch "${dir}/rebooted"; fi
+if [ "$1" = list ] && [ "$2" = runtimes ]; then echo 'iOS 26.5 (26.5 - 23F77) - com.apple.CoreSimulator.SimRuntime.iOS-26-5'; exit 0; fi
 if [ "$1" = list ]; then echo '    iPhone 17 Pro (${UDID}) (Booted)'; fi
 `, { mode: 0o755 })
   const r = spawnSync('bash', [SCRIPT, UDID], {
@@ -66,6 +69,17 @@ describe('the iOS job waits until xcodebuild sees its simulator', () => {
     expect(r.out).toContain(`::error title=iOS simulator::xcodebuild never listed the booted simulator ${UDID}`)
     expect(r.out).toContain(`iPhone 17 Pro (${UDID}) (Booted)`)
     expect(r.out).toMatch(/xcodebuild listed these destinations:\n.*name:Any iOS Simulator Device/)
+  })
+
+  // 2026-12-08, CI run 48101157015 (ui 9/9): never listed, and nothing said why.
+  it('a failure prints what xcodebuild said, the runtimes simctl has and the SDKs xcodebuild knows', () => {
+    const r = run(99, 3)
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/xcodebuild said on its last try:\n  xcodebuild: warning: the simulator service did not answer/)
+    expect(r.out).toMatch(/simulator runtimes simctl has:\n  iOS 26\.5 \(26\.5 - 23F77\)/)
+    expect(r.out).toMatch(/SDKs xcodebuild knows:\n(?: {2}.*\n)* {2}.*-sdk iphonesimulator26\.5/)
+    // The SDK lookup after the last try is not a try: the listings stay the tries.
+    expect(r.calls).toBe(3)
   })
 
   // 2026-11-07, CI run 42339693777: Booted to simctl, absent from xcodebuild for two minutes.

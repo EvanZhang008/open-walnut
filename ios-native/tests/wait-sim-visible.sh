@@ -13,6 +13,10 @@
 # service at try 3 (90 s), which started the wait over, and failed. Each try takes 20 to 40 s
 # of xcodebuild besides the sleep, so the defaults now wait about 10 minutes and restart only
 # after about 5, past the slowest listing seen.
+# 2026-12-08 (CI run 48101157015, ui 9/9): the same never-listed case again, with nothing to
+# say why: xcodebuild's own error words were dropped. A failure now also prints what xcodebuild
+# said on its last try, the simulator runtimes simctl has, and the SDKs xcodebuild knows, so the
+# next one names its cause (a runtime the SDK does not match, a service that did not answer).
 #   wait-sim-visible.sh <udid>   (run from ios-native/, with Walnut.xcodeproj generated)
 # Knobs: WALNUT_SIM_WAIT_TRIES (14), WALNUT_SIM_WAIT_SECS (20), WALNUT_SIM_RECOVER_AT (7,
 # 0 = never), XCODEBUILD (xcodebuild), SIMCTL (xcrun simctl), WALNUT_SIM_SERVICE_RESTART
@@ -27,6 +31,7 @@ xb="${XCODEBUILD:-xcodebuild}"
 read -r -a simctl <<<"${SIMCTL:-xcrun simctl}"
 restart="${WALNUT_SIM_SERVICE_RESTART:-launchctl kickstart -k user/$(id -u)/com.apple.CoreSimulator.CoreSimulatorService}"
 listed=""
+said=""
 
 recover() {
   echo "restarting the simulator service and booting $udid again"
@@ -37,7 +42,9 @@ recover() {
 }
 
 for ((i = 1; i <= tries; i++)); do
-  listed=$("$xb" -project Walnut.xcodeproj -scheme Walnut -showdestinations 2>/dev/null)
+  err=$(mktemp)
+  listed=$("$xb" -project Walnut.xcodeproj -scheme Walnut -showdestinations 2>"$err")
+  said=$(tail -n 20 "$err"); rm -f "$err"
   if grep -q "id:$udid[ ,}]" <<<"$listed"; then
     echo "xcodebuild sees simulator $udid (try $i)"
     exit 0
@@ -51,4 +58,10 @@ echo "::error title=iOS simulator::xcodebuild never listed the booted simulator 
 "${simctl[@]}" list devices 2>/dev/null | grep -F -- "$udid" || true
 echo "xcodebuild listed these destinations:"
 grep -F "platform:" <<<"$listed" || echo "  (none)"
+echo "xcodebuild said on its last try:"
+[ -n "$said" ] && sed 's/^/  /' <<<"$said" || echo "  (nothing)"
+echo "simulator runtimes simctl has:"
+"${simctl[@]}" list runtimes 2>&1 | sed 's/^/  /' || true
+echo "SDKs xcodebuild knows:"
+"$xb" -showsdks 2>&1 | grep -iE "simulator|iphoneos" | sed 's/^/  /' || echo "  (none)"
 exit 1
