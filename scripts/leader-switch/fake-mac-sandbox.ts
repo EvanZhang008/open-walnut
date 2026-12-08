@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Transport } from './transport.js'
 import { judgeSandboxDenials } from './mac-evidence.js'
+import { psBrokerCommand } from './mac-ps-broker.js'
 
 const FAKE_MAC = path.join(import.meta.dirname, 'real', 'fake-mac')
 const MAC = path.join(import.meta.dirname, 'real', 'mac')
@@ -51,7 +52,8 @@ export function judgeFakeSelfTest(out: string): { ok: boolean; missing: string[]
  * C1's host_exec_stop) and keeps what it printed as ps-broker.txt. The cleanup ends it too (its cwd is the root's run folder).
  */
 export async function fakeMacPsBroker(inner: Transport, R: string, evidence: (name: string, text: string) => void): Promise<{ stop: () => void }> {
-  const child = inner.spawn(`mkdir -p ${shq(`${R}/run`)} && cd ${shq(`${R}/run`)} && exec ${shq(`${R}/bin/bun`)} ${shq(`${R}/code/scripts/leader-switch/real/mac/ps-broker.ts`)} ${shq(R)}`)
+  // The sheet's own command (mac-ps-broker.ts psBrokerCommand): make-root.sh made the run, tmp and machine folders, as the Mac's S2 does.
+  const child = inner.spawn(psBrokerCommand(R))
   let out = ''
   child.stdout.on('data', (d: Buffer) => { out += d.toString('utf8') })
   child.stderr.on('data', (d: Buffer) => { out += d.toString('utf8') })

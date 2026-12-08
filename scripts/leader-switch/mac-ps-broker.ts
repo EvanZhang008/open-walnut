@@ -32,9 +32,16 @@ const REFUSED_FLAGS: Record<string, string> = { N: 'it names a file for ps to re
 /** A value: words of a format (`pid=`, `%cpu`, `pid,args`), pid lists, user and group ids or names, terminal names. */
 const VALUE_RE = /^[A-Za-z0-9_,=%:. -]+$/
 
-/** Why `argv` is not a ps listing the broker runs, or null when it is. */
+/** The flags that list every process (or every one with a terminal): `-E` (each process's environment) never goes with them. */
+const ALL_PROCESSES = ['A', 'a', 'x', 'e', 'd']
+
+/**
+ * Why `argv` is not a ps listing the broker runs, or null when it is. `-E` prints a process's environment: only for the pids a caller
+ * names (`-p`, as src/providers/cli-owner-core.ts and port-scan-core.ts send it), never with a flag that lists every process.
+ */
 export function judgePsArgv(argv: readonly unknown[]): string | null {
   if (argv.length > 64) return `${argv.length} arguments (at most 64)`
+  const seen = new Set<string>()
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (typeof a !== 'string') return `argument ${i + 1} is not a string`
@@ -45,6 +52,7 @@ export function judgePsArgv(argv: readonly unknown[]): string | null {
     for (let c = 1; c < a.length; c++) {
       const ch = a[c]!
       if (REFUSED_FLAGS[ch]) return `-${ch} is refused: ${REFUSED_FLAGS[ch]}`
+      seen.add(ch)
       if (BOOL_FLAGS.has(ch)) continue
       if (VALUE_FLAGS.has(ch)) {
         const attached = a.slice(c + 1)
@@ -57,11 +65,19 @@ export function judgePsArgv(argv: readonly unknown[]): string | null {
       return `-${ch} is not one of ps's listing flags the broker passes`
     }
   }
+  if (seen.has('E')) {
+    if (!seen.has('p')) return '-E (the processes\' environment) is passed only with -p (the pids it is for)'
+    const all = ALL_PROCESSES.find((f) => seen.has(f))
+    if (all) return `-E (the processes' environment) is never passed with -${all}, which lists every process`
+  }
   return null
 }
 
-const ENV_VALUE_RE = /^[A-Za-z0-9_.+:/-]{0,64}$/
-/** The variables passed on: PS_ENV_KEYS only, plain short values; a TZ that names a file (`/...`, `:...`) or goes up (`..`) is dropped. */
+const ENV_VALUE_RE = /^[A-Za-z0-9_.+:/,-]{0,64}$/
+/**
+ * The variables passed on: PS_ENV_KEYS only, plain short values; a TZ that names a file (`/...`, `:...`) or goes up (`..`) is dropped.
+ * A POSIX TZ rule (`EST5EDT,M3.2.0,M11.1.0`) keeps its commas; no other variable holds a '/' or a ','.
+ */
 export function psEnvOf(env: unknown): Record<string, string> {
   const out: Record<string, string> = {}
   if (!env || typeof env !== 'object') return out
@@ -69,7 +85,7 @@ export function psEnvOf(env: unknown): Record<string, string> {
     const v = (env as Record<string, unknown>)[k]
     if (typeof v !== 'string' || !ENV_VALUE_RE.test(v)) continue
     if (k === 'TZ' && (/^[:/]/.test(v) || v.includes('..'))) continue
-    if (k !== 'TZ' && v.includes('/')) continue
+    if (k !== 'TZ' && /[/,]/.test(v)) continue
     out[k] = v
   }
   return out
@@ -109,22 +125,53 @@ export interface BrokerOptions {
   ps: string
   /** How often the root is looked for (ms). */
   everyMs?: number
+  /** A connection with nothing to say or send for this long is destroyed (ms): a bit over ps's own 60 s. */
+  idleMs?: number
+  /** At most this many requests run at once; another one is refused (exit 2). */
+  maxRunning?: number
   log?: (s: string) => void
 }
 
-/** Listens on `socket` (0600), answers each connection's one request, ends when the root is gone. Resolves once listening. */
+export const BROKER_IDLE_MS = 65_000
+export const BROKER_MAX_RUNNING = 4
+
+/** Whether a broker answers at `socket` now: true when one connects, false when nothing listens there (ECONNREFUSED, ENOENT). */
+function socketAnswers(socket: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const c = net.createConnection(socket)
+    c.once('connect', () => { c.destroy(); resolve(true) })
+    c.once('error', (e: NodeJS.ErrnoException) => (e.code === 'ECONNREFUSED' || e.code === 'ENOENT' ? resolve(false) : reject(e)))
+  })
+}
+
+/**
+ * Listens on `socket` (0600), answers each connection's one request, ends when the root is gone. Resolves once listening. A socket
+ * left by a broker that ended (nothing answers on it) is removed first; a live one refuses the start. A client may half-close after
+ * its request (allowHalfOpen: its text up to the end is the request, and the answer still goes back).
+ */
 export async function startPsBroker(o: BrokerOptions): Promise<{ close: () => Promise<void>; closed: Promise<void> }> {
-  if (fs.existsSync(o.socket)) throw new Error(`${o.socket} is already there (another broker of this run?): not started`)
-  const server = net.createServer((conn) => {
+  if (fs.existsSync(o.socket)) {
+    if (await socketAnswers(o.socket)) throw new Error(`a ps broker already answers at ${o.socket}: not started (stop that one first)`)
+    fs.unlinkSync(o.socket)
+    o.log?.(`ps-broker: removed ${o.socket}, left by a broker that ended (nothing answered on it)`)
+  }
+  const conns = new Set<net.Socket>()
+  let running = 0
+  const max = o.maxRunning ?? BROKER_MAX_RUNNING
+  const server = net.createServer({ allowHalfOpen: true }, (conn) => {
+    conns.add(conn)
+    conn.on('close', () => conns.delete(conn))
     let buf = ''
     let done = false
     conn.on('error', () => {})
+    conn.setTimeout(o.idleMs ?? BROKER_IDLE_MS, () => conn.destroy())
     conn.setEncoding('utf8')
+    const send = (a: PsAnswer) => { if (!conn.destroyed) conn.end(`${JSON.stringify({ code: a.code, stdout: a.stdout.toString('base64'), stderr: a.stderr.toString('base64') })}\n`) }
     const answer = (text: string) => {
       done = true
-      void answerPsRequest(text, o.ps).then((a) => {
-        conn.end(`${JSON.stringify({ code: a.code, stdout: a.stdout.toString('base64'), stderr: a.stderr.toString('base64') })}\n`)
-      })
+      if (running >= max) { send({ code: 2, stdout: Buffer.alloc(0), stderr: Buffer.from(`ps-broker: refused, not run: ${max} requests already run (at most ${max} at once)\n`) }); return }
+      running++
+      void answerPsRequest(text, o.ps).then((a) => { running--; send(a) })
     }
     conn.on('data', (d: string) => {
       if (done) return
@@ -133,7 +180,7 @@ export async function startPsBroker(o: BrokerOptions): Promise<{ close: () => Pr
       if (nl >= 0) answer(buf.slice(0, nl))
       else if (buf.length > REQUEST_MAX) answer('')
     })
-    // A client that ended without a newline: its text is the request.
+    // A client that half-closed without a newline: its text is the request.
     conn.on('end', () => { if (!done) answer(buf) })
   })
   const old = process.umask(0o177)
@@ -144,13 +191,20 @@ export async function startPsBroker(o: BrokerOptions): Promise<{ close: () => Pr
   let resolveClosed!: () => void
   const closed = new Promise<void>((r) => { resolveClosed = r })
   let closing: Promise<void> | null = null
+  // Every open connection is destroyed (server.close alone waits on them), the socket removed.
   const close = (): Promise<void> => (closing ??= new Promise<void>((resolve) => {
     clearInterval(watch)
     server.close(() => resolve())
-    try { if (fs.existsSync(o.socket)) fs.unlinkSync(o.socket) } catch { /* the root went with it */ }
+    for (const c of conns) c.destroy()
+    removeSocket(o.socket)
   }).then(resolveClosed))
   const watch = setInterval(() => { if (!fs.existsSync(o.root)) { o.log?.(`ps-broker: ${o.root} is gone: ending`); void close() } }, o.everyMs ?? 2000)
   return { close, closed }
+}
+
+/** Removes the broker's socket when it is there (the root may already be gone). */
+export function removeSocket(socket: string): void {
+  try { if (fs.existsSync(socket)) fs.unlinkSync(socket) } catch { /* the root went with it */ }
 }
 
 /** The client's side: one request, the answer written to `out` and `err`. Resolves to ps's exit code; 1 when there is no broker. */
@@ -181,6 +235,17 @@ export function runPsClient(socket: string, argv: string[], env: NodeJS.ProcessE
       }
     })
   })
+}
+
+/**
+ * The command of the broker's job (the sheet's S4b and the fake Mac's): in the root's run folder, with nothing of the account's
+ * environment (the root's home and temp folder, a system PATH, no transpiler cache). One function for both, so the fake runs what the
+ * Mac runs. The root must be a plain path (the command is pasted unquoted).
+ */
+export function psBrokerCommand(root: string): string {
+  const R = root.replace(/\/+$/, '')
+  if (!/^\/[A-Za-z0-9_./-]+$/.test(R) || R.split('/').includes('..')) throw new Error(`the ps broker's root must be a plain absolute path: ${JSON.stringify(root)}`)
+  return `cd ${R}/run && exec /usr/bin/env -i HOME=${R}/machine TMPDIR=${R}/tmp PATH=/usr/bin:/bin:/usr/sbin LC_ALL=C BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/ps-broker.ts ${R}`
 }
 
 /** The script prepare.sh writes as <root>/psbin/ps (its text: both prepare.sh print the same; tests/scripts/mac-ps-broker.test.ts holds them equal). */

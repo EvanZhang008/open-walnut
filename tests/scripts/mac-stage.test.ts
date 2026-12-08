@@ -91,7 +91,7 @@ describe('the sheet', () => {
   it('has every step with its values filled in', () => {
     for (const s of ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C0', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
     // The deploy hold: started after the gate and before anything is made, ended last (also after a VOID or an ABORT).
-    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status && { tail -1 '/Users/sam/.local/state/open-walnut/deploy-queue/runner.log' 2>/dev/null || echo "runner.log missing"; }`)
+    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && echo "operator-step freeze-start $(date +%s)" && bash scripts/deploy-freeze.sh status && { tail -1 '/Users/sam/.local/state/open-walnut/deploy-queue/runner.log' 2>/dev/null || echo "runner.log missing"; }`)
     // A deploy already stopping or starting production when the freeze came is not held: the runner's last line says so. The three
     // lines that go on are deploy-queue.sh's own dq_log lines, with this run's reason (a stale line of another freeze does not count).
     expect(sheet).toContain('"runner <pid> done: nothing waits"')
@@ -116,7 +116,7 @@ describe('the sheet', () => {
     expect(dq).toContain('dq_log "the deploy\'s build is ready; it waits $1"')
     expect(dq).toContain('dq_hold_set "for a freeze (${frozen#* }) to end at')
     expect(dq).toContain('dq_log "the freeze ended: ')
-    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status`)
+    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh end ; echo "operator-step freeze-end $(date +%s)" ; bash scripts/deploy-freeze.sh status`)
     expect(sheet.indexOf('\nF1 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
     expect(sheet.indexOf('\nF1 ')).toBeLessThan(sheet.indexOf('\nS2 '))
     expect(sheet.indexOf('\nF2 ')).toBeGreaterThan(sheet.indexOf('\nC2 '))
@@ -147,6 +147,12 @@ describe('the sheet', () => {
     expect(sheet.indexOf('\nS0 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
     expect(sheet.indexOf('\nS0 ')).toBeLessThan(sheet.indexOf('\nF1 '))
     expect(sheet).toMatch(/started BEFORE S2,\s+and S2 waits for its line "DIAL  dial: listening on \/home\/u\/.local\/state\/open-walnut\/tasks\/t\/s\/ag-ab12cd\.sock, waiting for the agent"/)
+  })
+  it('red: F1 and F2 print their operator-step line by the Mac\'s clock, and the sheet says to save every such line as operator-steps.txt', () => {
+    expect(sheet).toContain('bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && echo "operator-step freeze-start $(date +%s)" && bash scripts/deploy-freeze.sh status')
+    expect(sheet).toContain('echo "operator-step freeze-end $(date +%s)"')
+    expect(sheet).toMatch(/goes to \/home\/u\/.local\/state\/open-walnut\/tasks\/t\/evidence\/mac-rehearsal\/r1\/operator-steps\.txt before C2's judge/)
+    expect(sheet).toContain('`; echo "operator-step quiet-on|quiet-off $(date +%s)"`')
   })
   it('S4b starts the ps broker outside the sandbox before S5, with this run\'s paths, and C1 stops its job (no system program is copied)', () => {
     expect(sheet).toMatch(/^S4b the ps broker, as its own background job OUTSIDE the sandbox \(wait_for file \/private\/tmp\/wrb-ab12cd\/run\/ps\.sock\), cwd \/private\/tmp\/wrb-ab12cd\/run/m)

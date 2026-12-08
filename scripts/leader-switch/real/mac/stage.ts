@@ -5,7 +5,8 @@
  */
 import { agentEnvFor, agentSocket, masterArgs, judgePlan, type DialPlan } from '../../mac-dial.js'
 import { renderSandboxProfile } from '../../mac-sandbox.js'
-import { psSocketOf } from '../../mac-ps-broker.js'
+import { psBrokerCommand, psSocketOf } from '../../mac-ps-broker.js'
+import { OPERATOR_STEP_WINDOW_S } from '../../mac-written.js'
 
 export interface StageInput {
   run: string
@@ -95,7 +96,7 @@ S0  right after the stage, on the clouddev host itself, never inside \`walnut-de
 F1  only after S1 says go, or its only wait reasons are deploy processes (every wait line starts "a deploy of the Mac's production
     is under way: pid"; any other wait or a refuse stops here), and the deploy freeze is live (the lead says so): hold the Mac's
     deploy queue for the run (inline):
-    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ${i.run}" && bash scripts/deploy-freeze.sh status && { tail -1 ${shq(`${i.home}/.local/state/open-walnut/deploy-queue/runner.log`)} 2>/dev/null || echo "runner.log missing"; }
+    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ${i.run}" && echo "operator-step freeze-start $(date +%s)" && bash scripts/deploy-freeze.sh status && { tail -1 ${shq(`${i.home}/.local/state/open-walnut/deploy-queue/runner.log`)} 2>/dev/null || echo "runner.log missing"; }
     The status must say "frozen until ... (leader-switch drill ${i.run})"; anything else stops here (nothing of the run is made yet).
     The runner's last line (deploy-queue.sh's own dq_log lines) goes on only when no deploy is under way, that is when it is one of:
       "runner <pid> done: nothing waits"
@@ -122,7 +123,7 @@ S4  pull and verify (background job or foreground under 10 minutes):
 S4b the ps broker, as its own background job OUTSIDE the sandbox (wait_for file ${psSocketOf(R)}), cwd ${R}/run: the root's ps
     (S5 writes it as ${R}/psbin/ps) asks it, and it runs the real /bin/ps with that argv once it passed its check (mac-ps-broker.ts);
     no system program is copied, and it runs with the root's home and temp folder, never the account's. It writes nothing but its socket and ends when the root is gone (C1) or when its job is stopped:
-    cd ${R}/run && exec /usr/bin/env -i HOME=${R}/machine TMPDIR=${R}/tmp PATH=/usr/bin:/bin:/usr/sbin LC_ALL=C BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/ps-broker.ts ${R}
+    ${psBrokerCommand(R)}
     The job ended, or no socket: stop here (C1, then report; nothing of the run has started).
 S5  prepare (a staged file; it and its sandboxed children write to a file of the root and read /dev/null, never this job's own log,
     which the sandbox denies): sh ${R}/code/scripts/leader-switch/real/mac/prepare.sh ${R} </dev/null >${R}/run/selftest.out 2>&1 ; rc=$? ; cat ${R}/run/selftest.out ; exit $rc
@@ -149,7 +150,11 @@ C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/po
     rm -f /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids
     then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence} --known-written ${i.evidence}/known-written.txt --task ${i.task}   (PASS exit 0, FAIL 1, VOID 4; known-written.txt: the globs of the files this Mac's other programs write, which the operator keeps outside any repo and copies in first)
 F2  last, after C2 (and after any VOID or ABORT): end the hold (inline), save as ${i.evidence}/freeze-end.txt:
-    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status
+    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh end ; echo "operator-step freeze-end $(date +%s)" ; bash scripts/deploy-freeze.sh status
+Operator steps: every line \`operator-step <step> <epoch>\` the Mac printed (F1 and each F1 restart: freeze-start, F2: freeze-end; the quiet
+    window's own commands, \`walnut-cloud quiet on|off\`, end with \`; echo "operator-step quiet-on|quiet-off $(date +%s)"\`), one a line, in order,
+    goes to ${i.evidence}/operator-steps.txt before C2's judge: a file of those steps (~/.config/walnut/hold, ~/.cache/walnut-cloud/quiet/window,
+    window.deploy, the freeze file) is the operator's only when written within ${OPERATOR_STEP_WINDOW_S} s of such a step (mac-written.ts); else it is of unknown source.
 After a VOID (a deploy of the Mac's production during the run) or an ABORT: C0, C1, C2 and F2 first, then stop and report to the lead. The run is made
     once (Evan's word): no rerun, no ledger, no waiting for the production to settle and starting again.
 `
