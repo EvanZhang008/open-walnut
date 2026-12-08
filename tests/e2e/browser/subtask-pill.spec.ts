@@ -196,6 +196,11 @@ test('a subtask in another project is a top-level row there, and its Worker pill
   await expect(team).toHaveCount(0)
   await expect(row(parent)).toHaveClass(/task-focused/, { timeout: 10_000 })
   await expect(row(far)).not.toHaveClass(/task-focused/)
+  // The locate cleared the search, and the results left with it in the same frame. Results that
+  // stayed after the field emptied were still clickable, and the Leader flyout opened from one of
+  // them closed itself when they went (2026-12-08, web/src/hooks/useDeferredQuery.ts).
+  await expect(page.locator('.todo-search-input')).toHaveValue('')
+  expect(await page.locator('.todo-search-results').count()).toBe(0)
 
   // The Leader pill opens the list of subtasks: both of them, the one in the
   // other project labelled with that project; a row leads to that subtask.

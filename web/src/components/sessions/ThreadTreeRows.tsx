@@ -14,7 +14,7 @@
  */
 import { EmptyState } from '@/components/common/EmptyState';
 import {
-  forwardRef, useCallback, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
+  forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent,
 } from 'react';
 import type {
@@ -28,6 +28,7 @@ import { REMOVE_CONFIRM_BODY, removeQuestionTitle } from '@/components/sessions/
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { ThreadTreeRow, type TreeRowAction } from '@/components/sessions/ThreadTreeRow';
 import { canRestorePins } from '@/hooks/useSessionPins';
+import { useDeferredQuery } from '@/hooks/useDeferredQuery';
 import type { ThreadTree } from '@/utils/thread-tree';
 import { statusOf, type ThreadLiveState, type ThreadMetaIndex } from '@/utils/thread-meta';
 import {
@@ -135,8 +136,9 @@ export const ThreadTreeRows = forwardRef<ThreadTreeRowsHandle, ThreadTreeRowsPro
 
   // The list follows the search through a deferred value: a keystroke paints the
   // input at once and the rows re-render right after, interruptibly (C38). Enter
-  // and ArrowDown in the search read a FRESH flatten, never the lagging list.
-  const query = useDeferredValue(p.query);
+  // and ArrowDown in the search read a FRESH flatten, never the lagging list. An
+  // emptied search draws the whole tree at once (hooks/useDeferredQuery.ts).
+  const query = useDeferredQuery(p.query);
   const optsFor = useCallback((q: string) => ({
     filter: p.filter, query: q, collapsed: p.collapsed, doneGroupsOpen: p.doneGroupsOpen,
     showHidden: p.showHidden, pending: p.pending, drafts: p.drafts, currentKey: p.currentKey,

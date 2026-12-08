@@ -11,11 +11,12 @@
  * move when the search answers; its own hits that show the words follow. Hidden (×) until the first
  * line changes.
  */
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import * as ICONS from '@/components/common/Icons';
 import { useTaskListSelect } from '@/contexts/TasksContext';
 import { useTaskSearch } from '@/hooks/useTaskSearch';
+import { useDeferredQuery } from '@/hooks/useDeferredQuery';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { arrangeSearchResults, taskMatchesLiterally } from '@/components/tasks/search-relevance';
 import { projectDisplayName } from '@/utils/project-display';
@@ -69,7 +70,7 @@ export function useTaskMatches(text: string, on: boolean): {
   matches: TaskMatch[]; strongFirst: boolean; open: (id: string) => void; hide: () => void; shiftEnter: () => boolean;
 } {
   const query = on ? matchQuery(text) : '';
-  const deferred = useDeferredValue(query);
+  const deferred = useDeferredQuery(query);
   const search = useTaskSearch();
   const { setQuery } = search;
   useEffect(() => { setQuery(deferred); }, [deferred, setQuery]);

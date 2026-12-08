@@ -1,10 +1,11 @@
 import { countRender } from '@/utils/render-count';
 import { matchParentRef, refNamesId } from '../../../../src/lib/id-ref';
-import { useState, useMemo, useEffect, useLayoutEffect, useRef, useDeferredValue, memo, startTransition, type CSSProperties, type Dispatch, type SetStateAction, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, memo, startTransition, type CSSProperties, type Dispatch, type SetStateAction, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { MicField, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useSameSet } from '@/hooks/useSameSet';
+import { useDeferredQuery } from '@/hooks/useDeferredQuery';
 import { sameOrder } from './useStableOrder';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
@@ -2380,7 +2381,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const [searchReset, setSearchReset] = useState(0);
   // The empty answer's Clear search empties the field too (the bar keeps its own draft of the text).
   const clearSearchField = useLeanCallback(() => { clearSearch(); setSearchReset((version) => version + 1); }, [clearSearch]);
-  const deferredSearchQuery = useDeferredValue(searchQuery);
+  // An emptied search leaves search mode at once (hooks/useDeferredQuery.ts).
+  const deferredSearchQuery = useDeferredQuery(searchQuery);
   const isSearchMode = deferredSearchQuery.trim().length > 0;
   // Org conversations stay off the board, but an explicit search must find them.
   const tasks = useMemo(() => rawTasks.filter((t) => !t.title.startsWith('.metadata')
