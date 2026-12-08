@@ -13,9 +13,16 @@
  *  3. a write the server refuses (rail and pane): every box live again, the button back with its count,
  *     the card's line saying why;
  *  4. a card taller than its list: the actions row stays in sight at the list's bottom edge and takes its
- *     normal place once the card's end is in view (position: sticky, never a fixed overlay).
+ *     normal place once the card's end is in view (position: sticky, never a fixed overlay); his press
+ *     there greys the card with the row where it was, "Acknowledged" in sight (2026-12-08 review, B1:
+ *     the row jumped to the card's end), and the same after the last of his presses box by box; a box's
+ *     own Acknowledge reached with Tab scrolls above the stuck row, never under it (N2);
+ *  5. the card of a task below (PoppedThreadCard.tsx) on the rail: the same press, the same facts (N3);
+ *  6. a waiting card with reply boxes and the node's update: after his press and the stay, no box he
+ *     acknowledged is drawn again, also on a fresh page (D1: the update came back with its Acknowledge).
  * The page pins production's switches for itself (page-flags.ts); the shared fixture server holds only
- * the three its reads of a reply card need, inside each test (beforeEach to afterEach), never every_experiment.
+ * the three its reads of a reply card need, inside each test (beforeEach to afterEach), and the card of
+ * a task below one more (threads_pop_up) inside its own test; never every_experiment.
  * Every wait is for an end value; no fixed sleeps. Never production.
  */
 import fs from 'node:fs'
@@ -29,6 +36,8 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, RAIL, endTimer, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { ACK_STAY_MS } from '../../../web/src/components/org/ack-stay'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
+import { ACK_WORD } from '../../../web/src/components/org/stay-words'
+import { rowPlace, scrollCard, stuck, type RowPlace } from './thread-card-ack-all-rows'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Orchard rows ${STAMP}`
@@ -48,8 +57,10 @@ const nodes: Record<Where, Node> = { rail: { task: '', sid: '' }, pane: { task: 
 const HEX = { rail: 'a1', pane: 'b2', only: 'c3' } as const
 const tid = (where: Where, k: string) => `th-${HEX[where]}${k}`.padEnd(15, '0')
 const mid = (where: Where, k: string, i: number) => `tm-${HEX[where]}${k}${i}`.padEnd(15, '0')
-/** The cards of one place: the whole-card press, the one-by-one press, the refused one, the tall one, two fillers. */
-const CARDS = { whole: 'e1', steps: 'e2', refused: 'e3', tall: 'e4', fill1: 'e5', fill2: 'e6' } as const
+/** The cards of one place: the whole-card press, the one-by-one press, the refused one, two tall ones, two fillers, a waiting one with the node's update. */
+const CARDS = { whole: 'e1', steps: 'e2', refused: 'e3', tall: 'e4', fill1: 'e5', fill2: 'e6', tallSteps: 'e7', waiting: 'e8' } as const
+/** The card of a task below the rail's lead (threads_pop_up). */
+const BELOW = 'f1'
 const PLANTS = ['plum', 'pear', 'quince', 'cherry']
 
 test.describe.configure({ mode: 'default' })
@@ -59,12 +70,14 @@ test.use({ viewport: { width: V.width, height: V.height } })
 const at = (now: number, minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const WORDS = 'The ladder is in the barn; the rows are pruned, the loppers are oiled and the ties are replaced, so nothing more is needed here before the frost. '
 /** A card of `n` unread boxes, asked before any was answered (a message after an answer reads it). */
-function card(where: Where, k: string, title: string, n: number, minAgo: number, long = false) {
+function card(where: Where, k: string, title: string, n: number, minAgo: number, long = false, extra: { state?: string; via?: string; update?: string } = {}) {
   const now = Date.now()
   return {
-    id: tid(where, k), title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(now, minAgo + 90), updatedAt: at(now, minAgo),
+    id: tid(where, k), title: `${title} ${STAMP}`, titled: true, state: extra.state ?? 'answered', createdAt: at(now, minAgo + 90), updatedAt: at(now, minAgo),
+    // The node's update, written after the answers: a box of its own with its Acknowledge.
+    ...(extra.update ? { reply: extra.update, replyAt: at(now, minAgo - 1) } : {}),
     messages: Array.from({ length: n }, (_, i) => ({
-      id: mid(where, k, i + 1), at: at(now, minAgo + 60 - i), text: `How do the ${PLANTS[i % PLANTS.length]} rows look?`, via: 'chat', readsNothing: true,
+      id: mid(where, k, i + 1), at: at(now, minAgo + 60 - i), text: `How do the ${PLANTS[i % PLANTS.length]} rows look?`, via: extra.via ?? 'chat', readsNothing: true,
       answer: { text: long ? WORDS.repeat(9) : `The ${PLANTS[i % PLANTS.length]} rows are pruned and tied.`, at: at(now, minAgo - i * 0.1), part: true },
     })),
   }
@@ -72,6 +85,8 @@ function card(where: Where, k: string, title: string, n: number, minAgo: number,
 const cardsOf = (where: Where) => [
   card(where, CARDS.whole, 'Whole press', 3, 10), card(where, CARDS.steps, 'Press by press', 3, 11), card(where, CARDS.refused, 'Refused press', 3, 12),
   card(where, CARDS.tall, 'Tall card', 4, 13, true), card(where, CARDS.fill1, 'Filler one', 1, 30), card(where, CARDS.fill2, 'Filler two', 1, 31),
+  card(where, CARDS.tallSteps, 'Tall press by press', 3, 14, true),
+  card(where, CARDS.waiting, 'Waiting with an update', 2, 15, false, { state: 'pending', update: 'The quince rows wait for the new ties from the shop.' }),
 ]
 
 test.beforeAll(async ({ request }) => {
@@ -92,6 +107,18 @@ test.beforeAll(async ({ request }) => {
     fs.writeFileSync(`${walnutHome}/org/threads/${nodes[where].task}.json`, JSON.stringify({ version: 1, taskId: nodes[where].task, threads: cardsOf(where) }))
     await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${nodes[where].task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid(where, CARDS.whole)) ?? false, { timeout: 30_000 }).toBe(true)
   }
+  // A task below the rail's lead, whose card (his follow-ups answered, unread) the lead's rail lists.
+  const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Graft the rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: nodes.rail.task })).task.id
+  made.push(below)
+  await send(request, 'patch', `/api/tasks/${below}`, { threads_on: true })
+  // A lead lists a thread of a task below while his reply on it is on its way (thread-popup.ts): his
+  // newest message waits for the task (no session to take it yet) and reads nothing before it, so the
+  // three follow-ups answered before it stay unread and the card owes him an answer: his press on the
+  // card reads the three and the card stays listed (a press that closed it would take it off the lead's list).
+  const grafts = card('rail', BELOW, 'Grafts below', 3, 16, true, { via: 'follow-up' })
+  grafts.messages.push({ id: mid('rail', BELOW, 4), at: at(Date.now(), 2), text: 'And the cherry grafts?', via: 'chat', readsNothing: true, delivery: { state: 'pending' } } as unknown as typeof grafts.messages[number])
+  fs.writeFileSync(`${walnutHome}/org/threads/${below}.json`, JSON.stringify({ version: 1, taskId: below, threads: [grafts] }))
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${below}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid('rail', BELOW)) ?? false, { timeout: 30_000 }).toBe(true)
   for (const where of ['rail', 'pane', 'only'] as const) {
     await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: nodes[where].task })
     await expect.poll(async () => (nodes[where].sid = (await (await request.get(`/api/tasks/${nodes[where].task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
@@ -208,7 +235,7 @@ for (const where of WHERES) {
       expect(sent[0]!.ack_answers!.map((a) => a.id).sort()).toEqual([...msgs].sort())
       // Greyed whole, in place: in the DOM, its height and every row where it was, no fold, no receipt row.
       await expect(card).toHaveAttribute('data-ack-stay', '')
-      await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText('Acknowledged')
+      await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(ACK_WORD)
       // The label stands at the boxes' left edge, not at the wider edge of the row that holds it.
       const labelLeft = (await card.getByTestId('thread-ack-stay-label').first().boundingBox())!.x
       const boxLeft = (await card.getByTestId('org-thread-entry').first().boundingBox())!.x
@@ -279,58 +306,206 @@ for (const where of WHERES) {
     })
   }
 
-  test(`${where}: a card taller than its list keeps its actions row at the list's bottom edge, and in its place at the card's end`, async ({ page }) => {
+  test(`${where}: a card taller than its list keeps its actions row at the list's bottom edge, in its place at the card's end, and there when he presses it`, async ({ page }) => {
     await openList(page, where)
     const id = tid(where, CARDS.tall)
     const card = page.locator(cardSelIn(where, id))
     await expect(card).toHaveCount(1, { timeout: 30_000 })
     if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(4))
-    const row = card.locator('.org-thread-actions, .ask-card-answer').filter({ has: page.getByTestId('org-thread-ack-all') }).first()
-    // Where the list ends on screen, and the scroller it scrolls in.
-    const seeAt = (offset: number | 'end') => card.evaluate((el, offset) => {
-      let s = el.parentElement
-      while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement
-      const box = s ?? document.documentElement
-      const bounds = box.getBoundingClientRect()
-      const bottom = Math.min(bounds.bottom, window.innerHeight)
-      const c = el.getBoundingClientRect()
-      box.scrollTop += offset === 'end' ? c.bottom - (bottom - 24) : c.top - (bounds.top + offset)
-      return { tall: c.height > bottom - bounds.top }
-    }, offset)
-    const read = () => card.evaluate((el) => {
-      let s = el.parentElement
-      while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement
-      const bounds = (s ?? document.documentElement).getBoundingClientRect()
-      const bottom = Math.min(bounds.bottom, window.innerHeight)
-      const r = el.querySelector<HTMLElement>('[data-testid="org-thread-ack-all"]')!.closest<HTMLElement>('.org-thread-actions, .ask-card-answer')!
-      const rr = r.getBoundingClientRect()
-      const boxes = el.querySelectorAll('[data-testid="org-thread-entry"]')
-      const last = boxes[boxes.length - 1]!.getBoundingClientRect()
-      const c = el.getBoundingClientRect()
-      return { position: getComputedStyle(r).position, rowTop: rr.top, rowBottom: rr.bottom, listBottom: bottom, listTop: bounds.top, lastBoxBottom: last.bottom, cardBottom: c.bottom, cardTop: c.top, cardHeight: c.height }
-    })
-    expect((await seeAt(40)).tall, 'the seeded card is taller than the list').toBe(true)
+    expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
     await framesDrawn(page, 6)
-    const heightAtTop = (await read()).cardHeight
+    const heightAtTop = (await rowPlace(card)).cardHeight
     // The card's end is below the list: the row sits on the list's bottom edge, in sight.
-    let r = await read()
+    let r = await rowPlace(card)
     expect(r.position).toBe('sticky')
     expect(r.cardBottom, 'the card\'s end is out of sight').toBeGreaterThan(r.listBottom + 40)
-    await expect.poll(async () => { const x = await read(); return Math.round(x.rowBottom - x.listBottom) }, { timeout: 5_000 }).toBeLessThanOrEqual(0)
-    r = await read()
+    await expect.poll(async () => { const x = await rowPlace(card); return Math.round(x.rowBottom - x.listBottom) }, { timeout: 5_000 }).toBeLessThanOrEqual(0)
+    r = await rowPlace(card)
     await stills(page, page.locator(rootSel(where)), `${where}-sticky-mid`)
     expect(r.rowTop, 'the row is inside the list').toBeGreaterThanOrEqual(r.listTop)
     expect(r.listBottom - r.rowBottom, 'the row is at the list\'s bottom edge').toBeLessThanOrEqual(2)
     await expect(card.getByTestId('org-thread-ack-all')).toBeInViewport({ ratio: 1 })
+    // The row is on the card's own ground: no band of another colour at the card's foot (N1).
+    expect(await groundsOf(card), 'the row and the card share one ground').toEqual({ same: true })
     // The card's end in view: the row is in its normal place, under its last box, inside the card.
-    await seeAt('end')
+    await scrollCard(card, 'end')
     await framesDrawn(page, 6)
-    r = await read()
+    r = await rowPlace(card)
     expect(r.cardBottom).toBeLessThanOrEqual(r.listBottom)
     expect(r.rowTop, 'under the last box').toBeGreaterThanOrEqual(r.lastBoxBottom - 1)
     expect(r.rowBottom, 'inside the card').toBeLessThanOrEqual(r.cardBottom + 1)
     expect(r.cardHeight, 'the sticky row changes no height').toBeCloseTo(heightAtTop, 0)
     await stills(page, page.locator(rootSel(where)), `${where}-sticky-end`)
+    // Back to the middle, the row stuck: his press there greys the card, the row where it was (B1).
+    await scrollCard(card, 40)
+    await expect.poll(async () => stuck(await rowPlace(card)), { timeout: 5_000 }).toBe(true)
+    await stills(page, page.locator(rootSel(where)), `${where}-sticky-before-press`)
+    await pressStuck(page, card, id, () => pointerClick(page, card.getByTestId('org-thread-ack-all')), `${where}-sticky-after-press`, rootSel(where))
   })
+
+  test(`${where}: on a tall card pressed box by box, the stuck row stays where it was through the last press`, async ({ page }) => {
+    await openList(page, where)
+    const id = tid(where, CARDS.tallSteps)
+    const msgs = [1, 2, 3].map((i) => mid(where, CARDS.tallSteps, i))
+    const card = await openCard(page, where, id)
+    const all = card.getByTestId('org-thread-ack-all')
+    await expect(all).toHaveText(ackRepliesLabel(3))
+    expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
+    const press = async (m: string) => {
+      const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/threads/${id}`), { timeout: 30_000 })
+      await ownAck(card, m).click()
+      expect((await answered).status()).toBe(200)
+    }
+    if (where === 'rail') {
+      // N2: the first box's own Acknowledge, under the stuck row, reached with Tab: it scrolls above the row.
+      const target = `[data-testid="org-thread-entry"][data-ack-id="${msgs[0]}"] [data-testid="org-thread-entry-ack"]`
+      await scrollCard(card, { at: target, px: 18 })
+      await framesDrawn(page, 4)
+      const under = await rowPlace(card)
+      expect(stuck(under), 'the row is stuck').toBe(true)
+      const hidden = (await ownAck(card, msgs[0]!).boundingBox())!
+      expect(hidden.y + hidden.height, 'the Acknowledge starts under the row').toBeGreaterThan(under.rowTop)
+      await focusBefore(card, target)
+      await page.keyboard.press('Tab')
+      await expect(ownAck(card, msgs[0]!)).toBeFocused()
+      await framesDrawn(page, 6)
+      const shown = (await ownAck(card, msgs[0]!).boundingBox())!
+      const after = await rowPlace(card)
+      expect(stuck(after), 'the row is still stuck').toBe(true)
+      expect(shown.y + shown.height, 'the focused Acknowledge is above the stuck row').toBeLessThanOrEqual(after.rowTop + 0.5)
+      expect(shown.y, 'and inside the list').toBeGreaterThanOrEqual(after.listTop)
+    }
+    // From the card's end up: the last box, then the second; the count goes, its room stays, the row stays sticky.
+    await press(msgs[2]!)
+    await expect(all).toHaveText(ackRepliesLabel(2))
+    await press(msgs[1]!)
+    await expect(all).toHaveCount(0)
+    expect((await rowPlace(card)).position, 'the row keeps its sticky place while the button only keeps its room').toBe('sticky')
+    // The first box's Acknowledge in sight above the stuck row: his last press greys the card whole, the row where it was.
+    await scrollCard(card, { at: `[data-testid="org-thread-entry"][data-ack-id="${msgs[0]}"] [data-testid="org-thread-entry-ack"]`, px: 200 })
+    await expect.poll(async () => stuck(await rowPlace(card)), { timeout: 5_000 }).toBe(true)
+    await stills(page, page.locator(rootSel(where)), `${where}-steps-tall-before-last`)
+    await pressStuck(page, card, id, () => pointerClick(page, ownAck(card, msgs[0]!)), `${where}-steps-tall-after-last`, rootSel(where))
+  })
+}
+
+test('rail: the card of a task below draws the button and its stuck row, and his press there greys it in place', async ({ page, request }) => {
+  const release = await holdServerFlags(request, walnutHomeOfRun, { threads_pop_up: true })
+  try {
+    const id = tid('rail', BELOW)
+    // The lead's list holds the card of the task below (the server reads it with the switch held).
+    await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${nodes.rail.task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === id) ?? false, { timeout: 30_000 }).toBe(true)
+    await openList(page, 'rail')
+    const card = await openCard(page, 'rail', id)
+    await expect(card).toHaveClass(/\bis-popped\b/)
+    await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
+    expect((await scrollCard(card, 40)).tall, 'the seeded card is taller than the list').toBe(true)
+    await expect.poll(async () => stuck(await rowPlace(card)), { timeout: 5_000 }).toBe(true)
+    expect(await groundsOf(card), 'the row and the card share one ground').toEqual({ same: true })
+    await stills(page, page.locator(RAIL), 'rail-popped-before-press')
+    await pressStuck(page, card, id, () => pointerClick(page, card.getByTestId('org-thread-ack-all')), 'rail-popped-after-press', RAIL)
+  } finally {
+    await release(request)
+  }
+})
+
+test('rail: a waiting card\'s press reads its replies and the node\'s update; after the stay none of them is drawn again', async ({ page, request }) => {
+  await openList(page, 'rail')
+  const id = tid('rail', CARDS.waiting)
+  const card = await openCard(page, 'rail', id)
+  // Two replies and the update, each with its own Acknowledge: the card's button reads three.
+  await expect(card.locator('[data-testid="org-thread-entry"][data-ack-id="description"]').getByTestId('org-thread-entry-ack')).toBeVisible()
+  await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
+  const sent = patchesOf(page, id)
+  const pressedFrom = await page.evaluate(() => Date.now())
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/threads/${id}`), { timeout: 30_000 })
+  await card.getByTestId('org-thread-ack-all').click()
+  expect((await answered).status()).toBe(200)
+  expect(sent[0]!.ack_answers!.map((a) => a.id).sort()).toEqual(['description', mid('rail', CARDS.waiting, 1), mid('rail', CARDS.waiting, 2)].sort())
+  await expect(card).toHaveAttribute('data-ack-stay', '')
+  // The stay (ACK_STAY_MS from the press) ends with the page's clock moved past it.
+  expect(Number(await card.getAttribute('data-ack-until'))).toBeGreaterThanOrEqual(pressedFrom + ACK_STAY_MS)
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(page.locator(`${cardSelIn('rail', id)}[data-ack-stay]`)).toHaveCount(0)
+  await framesDrawn(page, 10)
+  await expect(noAckLeft(page, id)).resolves.toBe(0)
+  // The server keeps every read: the update's own mark is stored, and a fresh page draws nothing he acknowledged.
+  const stored = async () => ((await (await request.get(`/api/v1/tasks/${nodes.rail.task}/threads`)).json()) as { threads?: Array<{ id: string; entriesRead?: { description?: string } }> }).threads?.find((t) => t.id === id)
+  expect((await stored())?.entriesRead?.description, 'the update\'s read mark').toBeTruthy()
+  const fresh = await page.context().newPage()
+  try {
+    await openList(fresh, 'rail')
+    await expect(noAckLeft(fresh, id)).resolves.toBe(0)
+  } finally {
+    await fresh.close()
+  }
+})
+
+/** The card shown whole if it is folded, then every Acknowledge drawn for it anywhere on the page (its boxes', the card's). */
+async function noAckLeft(page: Page, id: string): Promise<number> {
+  const cards = page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  for (const c of await cards.all()) if (await c.getByTestId('org-thread-folded').count()) await c.getByTestId('org-thread-show').click()
+  await framesDrawn(page, 4)
+  return page.locator(`[data-thread-id="${id}"] :is([data-testid="org-thread-entry-ack"], [data-testid="org-thread-ack-all"], [data-testid="org-thread-ack"])`).count()
+}
+
+/**
+ * His press on a card whose actions row is stuck at the list's bottom edge: the card greys whole in
+ * place, the row's top where it was (1 px) and still at the list's bottom edge, "Acknowledged" inside
+ * the viewport, and the card's height and every other row where they were (B1).
+ */
+async function pressStuck(page: Page, card: Locator, id: string, click: () => Promise<void>, still: string, root: string): Promise<void> {
+  const before: RowPlace = await rowPlace(card)
+  const rows = await layoutOf(card)
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/threads/${id}`), { timeout: 30_000 })
+  await click()
+  expect((await answered).status()).toBe(200)
+  await expect(card).toHaveAttribute('data-ack-stay', '')
+  await framesDrawn(page, 10)
+  const after = await rowPlace(card)
+  expect(after.position, 'the row keeps its sticky place for the stay').toBe('sticky')
+  expect(Math.abs(after.rowTop - before.rowTop), 'the row\'s top moved').toBeLessThanOrEqual(1)
+  expect(after.listBottom - after.rowBottom, 'the row is still at the list\'s bottom edge').toBeLessThanOrEqual(2)
+  expect(Math.abs(after.cardTop - before.cardTop), `the card moved: ${JSON.stringify({ before, after })}`).toBeLessThanOrEqual(1)
+  const label = card.locator('.org-thread-actions, .ask-card-answer').filter({ has: page.locator('.org-thread-ack-all') }).getByTestId('thread-ack-stay-label')
+  await expect(label).toHaveText(ACK_WORD)
+  await expect(label).toBeInViewport({ ratio: 1 })
+  sameLayout(rows, await layoutOf(card), 'greyed whole on the stuck row')
+  expect(await groundsOf(card), 'the greyed row and the greyed card share one ground').toEqual({ same: true })
+  await stills(page, page.locator(root), still)
+}
+
+/** The ground the stuck row paints and the card's own ground under it, the same colour (N1). */
+function groundsOf(card: Locator): Promise<{ same: boolean; row?: string; card?: string }> {
+  return card.evaluate((el) => {
+    const row = el.querySelector<HTMLElement>('.org-thread-ack-all')!.closest<HTMLElement>('.org-thread-actions, .ask-card-answer')!
+    // The card's ground: the nearest box up from the row that paints one.
+    let g: HTMLElement | null = row.parentElement
+    while (g && g !== el.parentElement && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(g).backgroundColor)) g = g.parentElement
+    const a = getComputedStyle(row).backgroundColor
+    const b = g ? getComputedStyle(g).backgroundColor : ''
+    return a === b ? { same: true } : { same: false, row: a, card: b }
+  })
+}
+
+/**
+ * His pointer's press on a key where it is on screen: the mouse at its middle, as he presses it.
+ * Playwright's own click first scrolls the key into view by the list's scroll padding, which a
+ * person's press never does, and that scroll is what these steps measure.
+ */
+async function pointerClick(page: Page, key: Locator): Promise<void> {
+  await expect(key).toBeInViewport({ ratio: 1 })
+  const b = (await key.boundingBox())!
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+}
+
+/** Focuses the control that comes before `sel` in the tab order, without scrolling. */
+async function focusBefore(card: Locator, sel: string): Promise<void> {
+  await card.evaluate((el, sel) => {
+    const target = el.querySelector<HTMLElement>(sel)!
+    const all = Array.from(document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'))
+      .filter((x) => x.tabIndex >= 0 && !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden')
+    all[all.indexOf(target) - 1]!.focus({ preventScroll: true })
+  }, sel)
 }
