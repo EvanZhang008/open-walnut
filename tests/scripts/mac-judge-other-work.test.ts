@@ -327,6 +327,17 @@ describe('a file a system service writes on a process\'s behalf is never proved 
     expect(crashNote(c)).toMatchObject({ files: [expect.stringMatching(/Some App-2026-12-07-190000\.ips .*pid 998 \(\/Applications\/Some App\.app/)], filesFile: 'other-work-crashes.txt' })
     expect(crashCheck(c)).toMatchObject({ ok: false, detail: expect.stringMatching(/^1 crash report\(s\) of a program the run runs.*helper-2026/) })
     expect(unknownCheck(c).detail).toMatch(/^1 of unknown source: .*Thing-2026-12-07-190002\.crash/)
+    // The order: the report's own process first. A run-named program (node) whose pid and path are none of the run's is other work's
+    // with the guarantees; the name decides only when the process cannot be told (no pid or path, or no guarantees).
+    const nodeOther = `${H}/Library/Logs/DiagnosticReports/node-2026-12-07-190005.ips`
+    const nodeBlank = `${H}/Library/Logs/DiagnosticReports/node-2026-12-07-190006.ips`
+    const nd = CRASHES([`${nodeOther}\tpid 995\tpath /opt/other/bin/node\tnot-run`, `${nodeBlank}\tpid -\tpath -\tunknown`])
+    const n = run([nodeOther, nodeBlank], { 'sandbox-denials.txt': nd })
+    expect(crashNote(n)).toMatchObject({ files: [expect.stringMatching(/node-2026-12-07-190005\.ips .*pid 995 \(\/opt\/other\/bin\/node\)/)] })
+    expect(crashCheck(n)).toMatchObject({ ok: false, detail: expect.stringMatching(/^1 crash report\(s\) .*node-2026-12-07-190006/) })
+    const nn = run([nodeOther], { 'sandbox-denials.txt': nd.replace('run denials: 0', 'run denials: 1') })
+    expect(crashNote(nn)).toBeUndefined()
+    expect(crashCheck(nn)!.ok).toBe(false)
     // Without the run's guarantees (a run denial), not-run proves nothing: unknown.
     const d = run([other], { 'sandbox-denials.txt': den.replace('run denials: 0', 'run denials: 1') })
     expect(crashNote(d)).toBeUndefined()

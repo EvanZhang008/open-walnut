@@ -211,15 +211,23 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const steps = operatorStepTimes(f['operator-steps.txt'])
   const byOperator: string[] = []
   const notInWindow = new Map<string, 'outside' | 'no-mtime'>()
-  // A crash report of a program the run runs (ReportCrash, by the process's name: written-since.sh lists the folder's names): a FAIL
-  // of its own, taken before any list or proof could pass it.
-  // A report whose own process is one of the run's (sandbox-denials.sh read its pid and path: a run pid, or a path under the root) too.
+  // The run's own guarantees: the cleanup done and 0 run denials (with the self test's denials seen). Only with them is anything proved
+  // to be other work's.
+  const denials = f['sandbox-denials.txt'] !== undefined ? judgeSandboxDenials(f['sandbox-denials.txt']) : null
+  const mayProve = cleanedUp && denials?.ok === true
+  // A crash report (ReportCrash writes one for any crashing process), taken before any list or proof could pass it, by its own
+  // process first (sandbox-denials.sh read its pid and path from it): the run's (a run pid, or a path under the root) is a FAIL;
+  // not the run's is other work's with the run's guarantees; else, named for a program the run runs (bun, B's daemon, node, ...), a FAIL.
   const runCrash = macRunCrashReport(before.home)
   const crashOf = crashReportsOf(f['sandbox-denials.txt'])
   const crashes: string[] = []
+  const byOtherCrash: Array<{ file: string; pid: number; path: string }> = []
   const rest = split.rest.split('\n').filter((l) => {
     const m = /^f (.+)$/.exec(l.trimEnd())
-    if (m && (runCrash.test(m[1]!) || crashOf.get(m[1]!)?.verdict === 'run')) { crashes.push(m[1]!); return false }
+    const crash = m ? crashOf.get(m[1]!) : undefined
+    if (crash?.verdict === 'run') { crashes.push(m![1]!); return false }
+    if (crash?.verdict === 'not-run' && mayProve) { byOtherCrash.push({ file: m![1]!, pid: crash.pid!, path: crash.path! }); return false }
+    if (m && runCrash.test(m[1]!)) { crashes.push(m[1]!); return false }
     if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false }
     const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps, Number.isFinite(after.nowMs) ? Math.floor(after.nowMs / 1000) : undefined) : null
     if (op === 'window') { byOperator.push(m![1]!); return false }
@@ -227,9 +235,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     return true
   }).join('\n')
   const sorted = sortWritten(rest, [...pipeline, ...(o.known ?? [])])
-  // A file of unknown source that other work wrote, with the proof (otherWorkProof); only when the run's own guarantees hold.
-  const denials = f['sandbox-denials.txt'] !== undefined ? judgeSandboxDenials(f['sandbox-denials.txt']) : null
-  const mayProve = cleanedUp && denials?.ok === true
+  // A file of unknown source that other work wrote, with the proof (otherWorkProof); only when the run's own guarantees hold (mayProve).
   // The sandbox denies the run's processes every write outside the root but MAC_RUN_WRITABLE_OUTSIDE_ROOT, and the self test showed it
   // refusing one (prepare.sh, S5: a decoy file outside the root, with its control). With that line and 0 run denials, a file written
   // anywhere else outside the root is no sandboxed run process's: it is a process's outside the sandbox (other work on the Mac, the
@@ -249,10 +255,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const prefFile = macPrefFile(before.home)
   const prefsRefused = mayProve && selftestRefusedPref(f['selftest.txt'])
   const byOtherPref: string[] = []
-  // A crash report of a program not named for the run (ReportCrash writes one for any crashing process): other work's only when
-  // its own pid is none of the run's and its path is not under the root (both read from the report), with the run's guarantees.
+  // A crash report left here is neither the run's by its process or name nor proved other work's: of unknown source, with why.
   const crashFile = macCrashReportFile(before.home)
-  const byOtherCrash: Array<{ file: string; pid: number; path: string }> = []
   const reasonOf = new Map<string, string>()
   const w = { ...sorted, unknown: sorted.unknown.filter((e) => {
     const file = e.replace(/ \(type \w\)$/, '')
@@ -264,7 +268,6 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     }
     if (crashFile.test(file)) {
       const p = crashOf.get(file)
-      if (mayProve && p?.verdict === 'not-run') { byOtherCrash.push({ file, pid: p.pid!, path: p.path! }); return false }
       reasonOf.set(file, p ? (p.verdict === 'unknown' ? '; a crash report with no pid and process path read from it' : '') : '; a crash report sandbox-denials.sh did not read (no pid and process path read from it)')
       return true
     }
@@ -289,7 +292,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${why(file)})` })
   const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...unknownFiles, ...w.notes, ...split.unbacked]
   if (f['written-since.txt'] !== undefined) {
-    out.push({ name: 'mac: no program the run runs crashed while it ran (no crash report in ~/Library/Logs/DiagnosticReports named for bun, B\'s daemon, node, git, ssh, a shell or a Walnut program, nor one whose own pid is the run\'s or whose path is under its root)', ok: crashes.length === 0,
+    out.push({ name: 'mac: no program the run runs crashed while it ran (no crash report in ~/Library/Logs/DiagnosticReports whose own pid is the run\'s or whose path is under its root, nor, where its process could not be told from the run\'s, one named for bun, B\'s daemon, node, git, ssh, a shell or a Walnut program)', ok: crashes.length === 0,
       detail: crashes.length ? `${crashes.length} crash report(s) of a program the run runs, written while it ran: ${crashes.slice(0, 4).map((x) => `${x} (${when(x)})`).join(' | ')}; read each on the Mac to see whose process crashed (crash-reports.txt)` : 'none',
       ...(crashes.length ? { files: crashes.map((x) => `${x} (${when(x)})`), filesFile: 'crash-reports.txt' } : {}) })
   }
