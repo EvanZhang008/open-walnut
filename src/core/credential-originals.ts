@@ -277,10 +277,15 @@ function restoreFrom(line: string, pairs: ReadonlyArray<readonly [o: string, m: 
   // A line of masks and signs alone (`•••`) fits any pair: only its own row may restore it.
   if (needWords && line.split(CREDENTIAL_MASK).join('').replace(/[^\p{L}\p{N}]/gu, '').length < 3) return null;
   // A cheap first look: some of the line's words between masks are in the pair's masked line.
-  const keys = line.split(CREDENTIAL_MASK).map((p) => collapse(p).replace(/(?:…|\.\.\.)$/, '')).filter((p) => p.length >= 3);
+  // The first words may carry a prefix the pair has not (`worker: password: •••`): they count when they end with the
+  // pair's first words.
+  const parts = line.split(CREDENTIAL_MASK).map((p) => collapse(p).replace(/(?:…|\.\.\.)$/, ''));
+  const keys = parts.filter((p) => p.length >= 3);
   let found: string | null = null;
   for (const [o, m] of pairs) {
-    if (keys.length && !keys.some((k) => m.includes(k) || collapse(m).includes(k))) continue;
+    const mc = collapse(m);
+    const m0 = collapse(m.split(CREDENTIAL_MASK)[0]);
+    if (keys.length && !keys.some((k) => mc.includes(k)) && !(m0.length >= 3 && parts[0].endsWith(m0))) continue;
     const r = line === m ? o : restoreLine(line, o, m);
     if (r === null) continue;
     if (found !== null && found !== r) return null;
@@ -293,11 +298,13 @@ function restoreFrom(line: string, pairs: ReadonlyArray<readonly [o: string, m: 
 const CHECK_HOW = new Set(['written', 'mask', 'free', 'without']);
 
 /**
- * The original of a text handed to a store: the field's kept original, or its masked lines put back. `how`: the
- * field's strength, when lines may come from the rule's recent memory (a write); a regeneration passes none and reads
- * only the field's own row.
+ * The original of a text handed to a store: the field's kept original, or its masked lines put back. A line exactly
+ * as the field's own row masked it gets its original (a better rule then judges it anew); a line changed since (cut,
+ * shortened, words taken out) and a line from the rule's recent memory (`recent`: a write, never a regeneration) get
+ * their values back only when the field's own strength (`how`) masks every one of them again: an edit that took out
+ * the words naming a value keeps its mask.
  */
-function originalOf(incoming: string, row: Row | null, how?: MaskHow): string {
+function originalOf(incoming: string, row: Row | null, how: MaskHow, recentToo: boolean): string {
   if (row && formsOf(row).includes(incoming)) return row.original;
   if (!incoming.includes(CREDENTIAL_MASK)) return incoming;
   const own: Array<[string, string]> = [];
@@ -310,14 +317,13 @@ function originalOf(incoming: string, row: Row | null, how?: MaskHow): string {
     }
   }
   const now = Date.now();
-  const recent = how === undefined ? [] : remembered.filter((r) => now - r.at <= REMEMBER_MS).map((r) => [r.o, r.m] as const);
-  const check = how !== undefined && CHECK_HOW.has(how) ? how : 'mask';
+  const recent = recentToo ? remembered.filter((r) => now - r.at <= REMEMBER_MS).map((r) => [r.o, r.m] as const) : [];
+  const check = CHECK_HOW.has(how) ? how : 'mask';
   return incoming.split('\n').map((line) => {
     if (!line.includes(CREDENTIAL_MASK)) return line;
-    const mine = restoreFrom(line, own, false);
-    if (mine !== null) return mine;
-    const back = recent.length ? restoreFrom(line, recent, true) : null;
-    // Only when the store's own rule hides every value put back: a cut that lost the naming words keeps its mask.
+    const exact = own.filter(([, m]) => m === line).map(([o]) => o);
+    if (exact.length && exact.every((o) => o === exact[0])) return exact[0];
+    const back = restoreFrom(line, own, false) ?? (recent.length ? restoreFrom(line, recent, true) : null);
     return back !== null && maskedAgain(line, back, check) ? back : line;
   }).join('\n');
 }
@@ -364,7 +370,7 @@ export function keepMasked(ref: MaskedRef, text: string, how: MaskHow, standInGi
       if (masked === rawOf(how, text)) return masked;
     }
     const row = rowOf(ref);
-    const original = originalOf(text, row, how);
+    const original = originalOf(text, row, how, true);
     const standIn = how === 'upstream' ? upstreamLines(text, original, row) : standInOf();
     const masked = masked0(original, standIn);
     if (masked !== rawOf(how, original)) putRow(ref, original, masked, how, standIn, row);
@@ -440,7 +446,7 @@ export async function regenerateMaskedText(
       const row = rowIn(d, ref);
       // A field kept with its own derivation is redone from its kept source; one with none, from what it shows.
       const how = row?.how ?? store.fields[item.field];
-      const original = originalOf(item.live, row);
+      const original = originalOf(item.live, row, how, false);
       const standIn = how === 'upstream' ? (row?.stand_in ?? undefined) : item.standIn ?? row?.stand_in ?? undefined;
       const next = apply(how, original, standIn);
       if (opts.dryRun) {
