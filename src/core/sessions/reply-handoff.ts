@@ -104,3 +104,66 @@ export function wentPastLine(opts: {
   const read = opts.replier.taskId ? `; task_history ${opts.replier.taskId} shows it` : '';
   return `${who} answered your ${opts.yours}, which carried ${opts.final.id}: Walnut gave the answer straight to ${to} as the answer to ${opts.final.id}, and both are settled. Nothing to relay${read}.`;
 }
+
+/**
+ * Two askers of one chain read the same full answer (2026-12-08, the org reflection): Main asked
+ * the Walnut lead (rq-A), the lead handed it on (rq-B carries rq-A) and asked the worker one more
+ * thing itself (rq-C). The worker answered rq-B and rq-C in one task_send, so the answer went to
+ * Main as the answer to rq-A and to the lead as the answer to rq-C; within a minute both told the
+ * user they had decided the same thing. Then the asker nearest the worker (the lead) decides what
+ * follows and tells the user; the farther one (Main) reads the answer marked as handled.
+ * The rows below are the answers' fingerprints (session-requests.ts answerDigest), so the same
+ * holds when the worker sends the two in separate calls, in either order.
+ */
+const answeredBy = (r: SessionRequest, by: { sessionId: string; taskId?: string }): boolean =>
+  r.toSessionId === by.sessionId || (!!by.taskId && r.toTaskId === by.taskId);
+const recent = (r: SessionRequest, now: number, windowMs: number): boolean =>
+  !!r.answeredAt && now - Date.parse(r.answeredAt) <= windowMs;
+
+/**
+ * A direct answer with these words from this replier to one of `askers` (the chain's askers in
+ * between): that asker read it, so it is the one who decides. Pure.
+ */
+export function sameAnswerNearer(rows: readonly SessionRequest[], opts: {
+  digest: string; by: { sessionId: string; taskId?: string }; askers: ReadonlySet<string>; now: number; windowMs: number;
+}): SessionRequest | undefined {
+  return rows.find((r) => !r.forwardedTo && !r.sameAnswerAs && r.answerDigest === opts.digest
+    && opts.askers.has(r.fromSessionId) && answeredBy(r, opts.by) && recent(r, opts.now, opts.windowMs));
+}
+
+/**
+ * A request of `asker` it handed on to this replier, whose answer with these words already went
+ * past it to the chain's outer asker (`deliveredTo`, as the answer to `forwardedTo`). Pure.
+ */
+export function sameAnswerFarther(rows: readonly SessionRequest[], opts: {
+  digest: string; by: { sessionId: string; taskId?: string }; asker: string; now: number; windowMs: number;
+}): SessionRequest | undefined {
+  return rows.find((r) => !!r.forwardedTo && !!r.deliveredTo && r.deliveredTo !== opts.asker
+    && r.answerDigest === opts.digest && r.fromSessionId === opts.asker
+    && answeredBy(r, opts.by) && recent(r, opts.now, opts.windowMs));
+}
+
+type Who = { title?: string | null; taskId?: string | null };
+const named = (w: Who, fallback: string): string =>
+  w.title ? `"${w.title}"${w.taskId ? ` (${w.taskId})` : ''}` : (w.taskId ?? fallback);
+
+/** In the farther asker's copy: the nearer asker has this answer too and handles it. */
+export function handledByNearerLine(nearer: Who): string {
+  const who = named(nearer, 'the task you asked');
+  return `${who} asked this task too and got this same answer: ${who} decides what follows and tells the user. `
+    + 'You need not decide anything here or tell the user.';
+}
+
+/** To the farther asker, after the fact: the nearer asker got the same answer later and handles it. */
+export function nearerGotItTooLine(opts: { nearer: Who; replier: Who; final: string }): string {
+  const who = named(opts.nearer, 'The task you asked');
+  return `${who} got the same answer from ${named(opts.replier, 'the task it handed your request to')} as your answer to ${opts.final}: `
+    + `${who} decides what follows and tells the user. You need not decide anything here or tell the user.`;
+}
+
+/** To the nearer asker, in place of wentPastLine: it read the answer itself, so it is the one who decides. */
+export function youDecideLine(opts: { replier: Who; yours: string; final: string; finalAsker: Who }): string {
+  const to = named(opts.finalAsker, 'the original asker');
+  return `${named(opts.replier, 'The task you asked')} answered your ${opts.yours} (it carried ${opts.final}) with this same answer: `
+    + `${to} got it as the answer to ${opts.final} and is told you handle it. You decide what follows and tell the user; ${to} does not.`;
+}

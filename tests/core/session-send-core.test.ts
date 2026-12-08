@@ -1283,6 +1283,92 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
     expect(line).not.toContain('412 rows');
   });
 
+  /**
+   * 2026-12-08, the org reflection: Main asked the Walnut lead (rq-29d8d6d832f7), the lead handed it
+   * on (rq-ceb72d1ae8e5 carries it) and later asked the worker one more thing (rq-601694c350ab).
+   * The worker answered both in one task_send at 06:54Z: Main read the answer as the answer to its
+   * request and the lead read it as the answer to its own, and within a minute both told the user
+   * they had decided the same switch. The nearer asker (the lead) decides and tells the user;
+   * Main's copy says so. Replayed here in each order the answers can come in.
+   */
+  describe('one answer reaching two askers of one chain: the nearer one decides', () => {
+    const ANSWER = 'The phone plugin works. Turn the switch on or not, and who does it: your call.';
+    async function chainAndOwn() {
+      const { a, b } = await chain();
+      const { createSessionRequest } = await import('../../src/core/session-requests.js');
+      const c = await createSessionRequest({ fromSessionId: LEAD, fromTaskId: 'task-lead', toSessionId: WORKER, toTaskId: 'task-worker', text: 'and does it run on the phone?' });
+      return { a, b, c };
+    }
+    beforeEach(async () => {
+      // Lines an earlier test left for these sessions are not this test's.
+      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+      for (const sid of [MAIN, LEAD]) pendingStatusNote(sid)?.markTold();
+    });
+    const MAIN_MARK = '"Personal lead" (task-lead) asked this task too and got this same answer: "Personal lead" (task-lead) decides what follows and tells the user. You need not decide anything here or tell the user.';
+
+    it('in one call (the replayed reply): the lead reads it first, Main reads it marked as the lead\'s to handle', async () => {
+      const { a, b, c } = await chainAndOwn();
+      const result = await performSessionSend({ text: ANSWER, inReplyTo: b.id, alsoAnswers: [c.id], callerSid: WORKER });
+      expect(result.answered?.sort()).toEqual([b.id, c.id].sort())
+      expect(sendMessageToSession).toHaveBeenCalledTimes(2);
+      expect(dispatched(0).sid).toBe(LEAD);
+      expect(deliveredText(0)).toContain(ANSWER);
+      expect(deliveredText(0)).not.toContain('You need not decide');
+      expect(dispatched(1).sid).toBe(MAIN);
+      expect(deliveredText(1)).toContain(ANSWER);
+      expect(deliveredText(1)).toContain(MAIN_MARK);
+      for (const r of [a, b, c]) expect((await getSessionRequest(r.id))?.status).toBe('replied');
+      // The lead is told it decides, never "nothing to relay".
+      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+      const note = pendingStatusNote(LEAD);
+      expect(note?.text).toContain(`answered your ${b.id} (it carried ${a.id}) with this same answer`);
+      expect(note?.text).toContain('You decide what follows and tell the user; "Main" (task-main) does not.');
+      expect(note?.text).not.toContain('Nothing to relay');
+      note?.markTold();
+    });
+
+    it('in two calls, the lead\'s first: the same marks', async () => {
+      const { b, c } = await chainAndOwn();
+      await performSessionSend({ text: ANSWER, inReplyTo: c.id, callerSid: WORKER });
+      await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: WORKER });
+      expect(dispatched(0).sid).toBe(LEAD);
+      expect(dispatched(1).sid).toBe(MAIN);
+      expect(deliveredText(1)).toContain(MAIN_MARK);
+      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+      const note = pendingStatusNote(LEAD);
+      expect(note?.text).toContain('You decide what follows and tell the user');
+      note?.markTold();
+    });
+
+    it('in two calls, Main\'s first: the lead\'s copy says it decides, and Main is told the lead handles it', async () => {
+      const { a, b, c } = await chainAndOwn();
+      await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: WORKER });
+      expect(dispatched(0).sid).toBe(MAIN);
+      expect(deliveredText(0)).not.toContain('You need not decide');
+      await performSessionSend({ text: ANSWER, inReplyTo: c.id, callerSid: WORKER });
+      expect(dispatched(1).sid).toBe(LEAD);
+      expect(deliveredText(1)).toContain(`answered your ${b.id} (it carried ${a.id}) with this same answer`);
+      expect(deliveredText(1)).toContain('You decide what follows and tell the user; "Main" (task-main) does not.');
+      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+      const main = pendingStatusNote(MAIN);
+      expect(main?.text).toContain(`"Personal lead" (task-lead) got the same answer from "Worker" (task-worker) as your answer to ${a.id}`);
+      expect(main?.text).toContain('You need not decide anything here or tell the user.');
+      main?.markTold();
+      pendingStatusNote(LEAD)?.markTold();
+    });
+
+    it('two different answers are two answers: no marks', async () => {
+      const { b, c } = await chainAndOwn();
+      await performSessionSend({ text: 'It runs on the phone.', inReplyTo: c.id, callerSid: WORKER });
+      await performSessionSend({ text: 'Done: the plugin is in.', inReplyTo: b.id, callerSid: WORKER });
+      expect(deliveredText(1)).not.toContain('You need not decide');
+      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+      const note = pendingStatusNote(LEAD);
+      expect(note?.text).toContain('Nothing to relay');
+      note?.markTold();
+    });
+  });
+
   it('a chain of hand-offs ends at the outermost asker, and every asker in between reads one line', async () => {
     const { a, b } = await chain();
     const { createSessionRequest } = await import('../../src/core/session-requests.js');
