@@ -179,7 +179,7 @@ describe('gateway tools.list', () => {
     if (!r.ok) return;
     const ops = r.result.ops as Array<{ name: string; signature?: string; params?: unknown }>;
     for (const op of ops) expect(op.signature, op.name).toBeTruthy();
-    expect(ops.find((o) => o.name === 'note_read')?.signature).toBe('path?, id?, offset?, section?');
+    expect(ops.find((o) => o.name === 'note_read')?.signature).toBe('path?, id?, offset?, section?, limit?');
     expect(ops.find((o) => o.name === 'walnut_status')?.signature).toBe('(none)');
     // The full catalog stays light: per-parameter descriptions ride only the
     // single-op request below.
