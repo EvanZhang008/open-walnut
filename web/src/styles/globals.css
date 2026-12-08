@@ -11726,13 +11726,6 @@ body.walnut-dragging {
 }
 
 .todo-group-action-btn {
-  /* One size whatever it draws: the three dots are 3 px wide and 12 px tall, where the typed ones were a
-     character 17 px tall with this padding, and a project's row takes its height from this key. */
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 17px;
-  min-height: 17px;
   font-size: var(--font-size-md);
   line-height: 1;
   color: var(--fg-muted);
@@ -11742,6 +11735,13 @@ body.walnut-dragging {
   opacity: 0;
   transition: opacity 0.15s, color 0.15s, background 0.15s;
 }
+
+/* The project's three dots: an icon 3 px wide and 12 px tall where a typed character stood. The key centres it
+   and keeps the character's width and its line (line-height 1, at each place's own text size: 13 px in a
+   project's header, 12 px in a pinned tier), so no row changes height with the icon in it. The plus key beside
+   it wears the shared class alone and is as it was. */
+.todo-group-action-btn-dots { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3em; }
+.todo-group-action-btn-dots::before { content: ''; height: 1em; }
 
 .todo-group-project-header:hover .todo-group-action-btn,
 .todo-group-action-wrap[data-menu-open] .todo-group-action-btn {

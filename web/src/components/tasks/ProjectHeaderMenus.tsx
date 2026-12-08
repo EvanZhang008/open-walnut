@@ -286,7 +286,7 @@ export function ProjectKebabMenu({ project, isFavorite, onToggleFavorite, onView
     <span className={wrapClassName ?? 'todo-group-action-wrap'} data-menu-open={(open || busy) || undefined}>
       <button
         ref={btnRef}
-        className={btnClassName ?? 'todo-group-action-btn'}
+        className={btnClassName ?? 'todo-group-action-btn todo-group-action-btn-dots'}
         onClick={(e) => { e.stopPropagation(); setCursorAnchor(null); setOpen(!open); }}
         onPointerDown={(e) => e.stopPropagation()}
         title="Project actions"
