@@ -9,7 +9,8 @@
  * unread carries its finding. An unasked decision goes into a session mid-turn (queued), even right
  * after another note; a repeat that rode and was lost to a restart is told again. With the switch
  * off, or the org off, a pass does nothing.
- * Mocked: constants and the model (the judge seam); no CLI is started.
+ * Mocked: constants and the model (the judge seam). A note that wakes a lead starts the test run's
+ * stand-in CLI, which reads it: the row is in its hands for about a second, then leaves the queue.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -31,6 +32,7 @@ import { RUN_HOLD_MS } from '../../src/web/routes/thread-audit-v1.js'
 import { ANSWER_BY_HEADER } from '../../src/lib/answer-by.js'
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { deleteMessage, getQueue } from '../../src/core/session-message-queue.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { AFTER_TURN_REASON, isAfterTurnHold } from '../../src/core/sessions/queue-after-turn.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { resetThreadAuditSoonForTests, runThreadAuditPass, runThreadAuditSoon, setAuditJudgeOverride, startThreadAudit, threadAuditClockRuns, threadAuditSoonWaiting, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
@@ -60,6 +62,14 @@ const setThread = (taskId: string, id: string, patch: Partial<OrgThread>) =>
   writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, ...patch } : t)) }, out: undefined }))
 // Walnut's own notification under the check's source (thread-audit.ts auditMessage), never his words.
 const notes = async (lead: Lead) => (await getQueue(lead.sid)).filter((m) => m.source === THREAD_AUDIT_SOURCE || m.message.includes('outcome="threads-audit"'))
+// The rows a session read (SESSION_MESSAGES_DELIVERED: told at the proof its CLI has the line, before the row leaves the queue).
+const readRows = new Set<string>()
+const READ_ROWS = 'thread-audit-e2e-read-rows'
+/** Where a note of the check is: its row's status while it is in the queue; once gone, `read` when its session read it, else `taken back`. */
+const noteFate = async (lead: Lead, id: string): Promise<string> =>
+  (await notes(lead)).find((m) => m.id === id)?.status ?? (readRows.has(id) ? 'read' : 'taken back')
+/** The two places of a note its session took: in its CLI's hands, or read. */
+const TAKEN = ['processing', 'read']
 const setSwitch = async (on: boolean) => expect((await api('PUT', '/api/config', { experimental: { threads_audit: on } })).status).toBe(200)
 
 let judged: string[] = []
@@ -69,8 +79,12 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   setAuditJudgeOverride(async (input) => { judged.push(input); return '1 SAME: one irrigation timer, told twice' })
+  bus.subscribe(READ_ROWS, (event) => {
+    for (const id of (event.data as { messageIds?: string[] } | undefined)?.messageIds ?? []) readRows.add(id)
+  }, { global: true, interest: [EventNames.SESSION_MESSAGES_DELIVERED] })
 }, 60_000)
 afterAll(async () => {
+  bus.unsubscribe(READ_ROWS)
   setAuditJudgeOverride(null)
   _resetOrgEnabledForTesting()
   await stopServer()
@@ -82,6 +96,7 @@ describe('the thread check', () => {
   let timerA = ''
   let timerB = ''
   let paint = ''
+  let noteId = ''
 
   it('with the switch off a pass does nothing', async () => {
     lead = await newLead()
@@ -117,6 +132,7 @@ describe('the thread check', () => {
     expect(judged[0]).not.toContain('again')
     const sent = await notes(lead)
     expect(sent).toHaveLength(1)
+    noteId = sent[0].id
     const note = sent[0].message
     expect(note).toContain('Walnut\'s thread check')
     expect(note).toMatch(new RegExp(`thread_update \\{"id":"(${timerA}|${timerB})","merge_into":"(${timerA}|${timerB})"\\}`))
@@ -151,14 +167,21 @@ describe('the thread check', () => {
   })
 
   it('once the lead merges the two and rewrites the summary, the next pass counts both fixed', async () => {
+    // Idle, the lead's session takes the note at once. The merge waits for that: a note still waiting in
+    // its queue would be taken back, and the lead merges because it read the note.
+    await vi.waitFor(async () => expect(TAKEN).toContain(await noteFate(lead, noteId)), { timeout: 15_000, interval: 250 })
     const merged = await executeOp('thread_update', { id: timerB, merge_into: timerA }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: lead.sid })
     expect(merged.ok, JSON.stringify(merged)).toBe(true)
     await setThread(lead.id, paint, { reply: 'The new gate is hung and primed; it gets barn red on Saturday, as you picked.' })
     const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
     expect(r.json).toMatchObject({ ran: true, told: [] })
     expect(r.json.fixed).toMatchObject({ repeat: 1, unasked: 1 })
-    // The note named the pair merged since; idle, its session took it at once (in its CLI's hands, it cannot be taken back): its review ends.
-    expect((await notes(lead)).map((m) => m.status)).toEqual(['processing'])
+    // The note named the pair merged since. Its session took it, so it is never taken back: in its CLI's
+    // hands it stays in the queue as it was, and once read it left the queue by that read. Its review ends.
+    const left = await notes(lead)
+    expect(left.map((m) => m.id).filter((id) => id !== noteId)).toEqual([])
+    expect(left.map((m) => m.status).filter((status) => status !== 'processing')).toEqual([])
+    expect(TAKEN).toContain(await noteFate(lead, noteId))
     expect((await readAudit()).nodes[lead.id]?.sent).toBeUndefined()
     const c = await api('GET', `/api/v1/thread-audit?task=${lead.id}`)
     expect(c.json.totals.fixed).toMatchObject({ repeat: 1, unasked: 1, stale: 0, thin: 0 })
