@@ -18,7 +18,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
+import { _forgetNumberMarks, readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 
 let NODE = 'node-requests'
@@ -41,6 +41,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _setThreadsExportEveryForTesting(undefined)
     _resetThreadsBackendForTesting(db)
+    _forgetNumberMarks()
     setThreadsRequests(true)
   })
 
@@ -73,6 +74,25 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const r = requestsOf(moved)
     expect(r.map((x) => [x.no, x.round, x.replies.map((y) => [y.name, y.text])])).toEqual([[2, 'B', [['B1', 'The garden centre on the ring road.']]]])
     expect(moved.tno).toBe(2)
+  })
+
+  it('writes of one node at once never give the same number (finding 6)', async () => {
+    const all = await Promise.all(['Rake the leaves?', 'Cover the pond?', 'Net the fruit cage?', 'Sharpen the shears?'].map((text, i) =>
+      store.fileThreadMessage(NODE, { text, via: 'chat', at: ago(10 - i) })))
+    const nos = await Promise.all(all.map(async (r) => (await read(r.thread.id)).messages[0]!.req))
+    expect(new Set(nos).size).toBe(4)
+    expect(await readNumberMarks(NODE)).toEqual({ req: 5, thread: 5 })
+  })
+
+  it('a split, a merge and a move write no reply and mark nothing read (finding 10)', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Where do the bulbs go?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Along the south fence.', at: ago(29) }]]))
+    const q2 = await store.fileThreadMessage(NODE, { text: 'Can we order more crocus?', via: 'chat', at: ago(5), threadId: q1.thread.id })
+    const split = await store.splitThread(NODE, q1.thread.id, q2.message.id, 'human')
+    await store.mergeThread(NODE, split.thread.id, q1.thread.id, 'human')
+    const t = await read(q1.thread.id)
+    const reqs = requestsOf(t)
+    expect(reqs.map((r) => [r.no, r.replies.map((x) => [x.name, x.acted?.how ?? null])])).toEqual([[1, [['A1', null]]], [2, []]])
   })
 
   it('off: nothing is written; on again, what was written is kept and the new is numbered after it', async () => {

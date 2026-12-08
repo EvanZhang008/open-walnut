@@ -139,6 +139,69 @@ export function replyPlace(name: string): number {
   return m ? Number(m[1]) : 0;
 }
 
+/** A request's key in its thread: its number with the node that gave it (numbers are per node). */
+export const requestKey = (req: number, node?: string): string => `${node ?? ''}#${req}`;
+export function splitRequestKey(key: string): { node: string; req: number } {
+  const k = key.lastIndexOf('#');
+  return { node: key.slice(0, k), req: Number(key.slice(k + 1)) };
+}
+
+/** A thread record that holds no conversation (a merged or moved thread's pointer). */
+export const isPointerThread = (t: { messages: readonly unknown[]; opener?: unknown }): boolean => !t.messages.length && !t.opener;
+
+/** Only the acts that answer a decision read it: his choice, a close, or the rules before numbers. */
+export const answersAsk = (how: ReplyAct | undefined): boolean => how === 'choice' || how === 'close' || how === 'legacy';
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
+
+/** One stored reply as kept, or null (a hand edit, a bad sync): a malformed reply is dropped, never thrown on. */
+function validReply(r: unknown): ThreadReply | null {
+  if (!r || typeof r !== 'object') return null;
+  const x = r as Partial<ThreadReply>;
+  if (!isStr(x.name) || !isStr(x.text) || !isTime(x.at) || !isTime(x.filedAt)) return null;
+  if (!(REPLY_KINDS as readonly string[]).includes(x.kind as string) || !(REPLY_SOURCES as readonly string[]).includes(x.from as string)) return null;
+  let out = x as ThreadReply;
+  if (x.acted !== undefined && !(x.acted && typeof x.acted === 'object' && isTime(x.acted.at) && (REPLY_ACTS as readonly string[]).includes(x.acted.how))) { const { acted: _bad, ...rest } = out; out = rest; }
+  if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
+  if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
+  return out;
+}
+
+/** A head's replies as kept: the well-formed ones. Pure. */
+export function validReplies(v: unknown): ThreadReply[] {
+  if (!Array.isArray(v)) return [];
+  const out: ThreadReply[] = [];
+  for (const r of v) { const ok = validReply(r); if (ok) out.push(ok); }
+  return out;
+}
+
+const validNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1;
+
+/**
+ * The requests' fields of a message or first post as an older or another writer may have left them:
+ * each kept only well-formed, else taken off (a number, its node, a round, replies, a reaction), so
+ * no malformed field ever stops a write (review 2026-12-08, finding 7). In place on a fresh copy. Pure.
+ */
+export function normalizeRequestFields<T extends RequestFields>(x: T): T {
+  if (x.req === undefined && x.reqNode === undefined && x.round === undefined && x.replies === undefined && x.reactsTo === undefined) return x;
+  const drop: Array<keyof RequestFields> = [];
+  if (x.req !== undefined && !validNo(x.req)) drop.push('req');
+  if (x.reqNode !== undefined && !(isStr(x.reqNode) && x.reqNode.length > 0 && x.reqNode.length <= 128)) drop.push('reqNode');
+  if (x.round !== undefined && !(isStr(x.round) && /^[A-Z]{1,4}$/.test(x.round))) drop.push('round');
+  if (x.reactsTo !== undefined && !(x.reactsTo && typeof x.reactsTo === 'object' && validNo(x.reactsTo.req) && (x.reactsTo.reqNode === undefined || isStr(x.reactsTo.reqNode)))) drop.push('reactsTo');
+  const replies = x.replies === undefined ? undefined : validReplies(x.replies);
+  const repliesBad = x.replies !== undefined && !(Array.isArray(x.replies) && replies!.length === x.replies.length);
+  if (!drop.length && !repliesBad) return x;
+  const out = { ...x };
+  for (const k of drop) delete out[k];
+  if (repliesBad) { if (replies!.length) out.replies = replies; else delete out.replies; }
+  return out;
+}
+
+/** A thread number as kept, else none. */
+export const validTno = (v: unknown): v is number => validNo(v);
+
 const KIND_RANK: Record<ReplyKind, number> = { working: 0, update: 1, answer: 2, ask: 3 };
 export const higherKind = (a: ReplyKind, b: ReplyKind): ReplyKind => (KIND_RANK[b] > KIND_RANK[a] ? b : a);
 
@@ -166,26 +229,24 @@ export function requestStatus(replies: readonly ThreadReply[], t: Pick<RequestTh
   const lastAsk = last('ask');
   const lastAnswer = last('answer');
   // An ask a later result settled is history; only the newest ask can wait on him.
-  if (lastAsk >= 0 && lastAsk > lastAnswer && !replies[lastAsk]!.acted && askStands(replies[lastAsk]!, t)) return 'needs';
+  if (lastAsk >= 0 && lastAsk > lastAnswer && !answersAsk(replies[lastAsk]!.acted?.how) && askStands(replies[lastAsk]!, t)) return 'needs';
   if (open.some((r) => r.kind === 'update' || r.kind === 'answer')) return 'fyi';
   if (lastAnswer >= 0 && replies[lastAnswer]!.acted && lastAnswer >= lastAsk) return 'done';
   return 'working';
 }
 
-/** A thread record that holds no conversation (a merged or moved thread's pointer). */
-const isPointer = (t: RequestThread) => !t.messages.length && !t.opener;
-
 /** The requests of a thread, in order (a first post first). Pure. */
 export function requestsOf(t: RequestThread): ThreadRequestView[] {
-  if (isPointer(t)) return [];
+  if (isPointerThread(t)) return [];
   const out: ThreadRequestView[] = [];
   const byNo = new Map<string, ThreadRequestView>();
-  const keyOf = (no: number, node?: string) => `${node ?? ''}#${no}`;
+  const keyOf = requestKey;
+  const pushed = new Set<ThreadRequestView>();
   const legacy = derivedOf(t);
   if (t.opener) {
     const o = t.opener;
     if (o.req !== undefined) {
-      const v: ThreadRequestView = { no: o.req, ...(o.reqNode ? { node: o.reqNode } : {}), round: o.round ?? FIRST_ROUND, from: o.from, messageIds: [], at: o.at, replies: o.replies ? [...o.replies] : [], status: 'working' };
+      const v: ThreadRequestView = { no: o.req, ...(o.reqNode ? { node: o.reqNode } : {}), round: o.round ?? FIRST_ROUND, from: o.from, messageIds: [], at: o.at, replies: validReplies(o.replies), status: 'working' };
       byNo.set(keyOf(o.req, o.reqNode), v);
       out.push(v);
     } else {
@@ -193,17 +254,15 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
       if (d) out.push(d);
     }
   }
-  let run: ThreadRequestView | null = null;
   for (const m of t.messages) {
     // His reaction or choice: an act on a request, not one of its own.
-    if (m.reactsTo) { run = null; continue; }
+    if (m.reactsTo) continue;
     if (m.req === undefined) {
       // A message filed while the switch was off: its exchange, as before.
       const d = legacy.byMessage.get(m.id);
-      if (d && d !== run) { out.push(d); run = d; }
+      if (d && !pushed.has(d)) { out.push(d); pushed.add(d); }
       continue;
     }
-    run = null;
     const key = keyOf(m.req, m.reqNode);
     let v = byNo.get(key);
     if (!v) {
@@ -213,7 +272,7 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
     }
     v.messageIds.push(m.id);
     if (m.round && v.round !== m.round && !v.replies.length) v.round = m.round;
-    if (m.replies?.length) v.replies.push(...m.replies);
+    if (m.replies?.length) v.replies.push(...validReplies(m.replies));
   }
   const sharedIn = new Map<ThreadRequestView, ThreadReply[]>();
   for (const v of out) {

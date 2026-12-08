@@ -44,3 +44,33 @@ export async function keepNumberMarks(node: string, marks: NumberMarks): Promise
     return file;
   });
 }
+
+/**
+ * The marks this process holds per node, read from the file once and advanced inside each write's
+ * step, which runs under the node's lock: two writes of one node never give the same number, even
+ * when both read the file before either wrote (review 2026-12-08, finding 6). The file is the floor
+ * across restarts.
+ */
+const held = new Map<string, NumberMarks>();
+
+/** Load the node's marks into the process once (before its write takes the lock). */
+export async function loadNumberMarks(node: string): Promise<void> {
+  if (held.has(node)) return;
+  const read = await readNumberMarks(node);
+  const now = held.get(node);
+  held.set(node, now ? { req: Math.max(now.req, read.req), thread: Math.max(now.thread, read.thread) } : read);
+}
+
+/** The node's marks as this process holds them (synchronous: inside a write's step). */
+export function numberMarksNow(node: string): NumberMarks {
+  return held.get(node) ?? { ...FIRST_MARKS };
+}
+
+/** The marks a write's step gave, kept at once (each only grows). */
+export function advanceNumberMarks(node: string, marks: NumberMarks): void {
+  const was = numberMarksNow(node);
+  held.set(node, { req: Math.max(was.req, marks.req), thread: Math.max(was.thread, marks.thread) });
+}
+
+/** Test seam: forget what the process holds. */
+export function _forgetNumberMarks(): void { held.clear(); }

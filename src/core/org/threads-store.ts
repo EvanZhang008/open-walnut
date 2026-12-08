@@ -31,8 +31,8 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
-import { withRequests, type NumberMarks, type RequestActs } from './thread-requests-write.js';
-import { keepNumberMarks, readNumberMarks } from './thread-numbers.js';
+import { withRequests, type RequestActs } from './thread-requests-write.js';
+import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
@@ -222,15 +222,21 @@ export async function listThreadNodes(): Promise<string[]> {
  * tests/core/org/thread-needs-push-guard.test.ts), and makes the joins that waited on a decision
  * this write ended, in the same write (joinsDue; tests/core/org/thread-join-later-guard.test.ts).
  */
-async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, acts?: RequestActs | null): Promise<R> {
+/** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
+interface WriteOpts { acts?: RequestActs | null; move?: { from?: string } | null }
+
+async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
   leaderOnly();
   // A write lands after the filings a send left pending on this node (thread-filings.ts).
   await filingsSettled(taskId);
   // threads_requests: every write numbers what is new and files the replies and his acts it made
-  // (thread-requests-write.ts), on the file as the write left it; the marks it gave are kept after.
-  // The switch as last read (set at boot and on every config change, like threads_feed_stable).
-  const reqMarks = threadsRequestsNow() ? await readNumberMarks(taskId) : null;
-  let reqLeft: NumberMarks | null = null;
+  // (thread-requests-write.ts), on the file as the write left it. The switch as last read (set at
+  // boot and on every config change, like threads_feed_stable); the marks as the process holds them,
+  // advanced inside the step (under the node's lock), kept on disk after.
+  const requests = threadsRequestsNow();
+  if (requests) await loadNumberMarks(taskId);
+  const reqAt = new Date().toISOString();
+  const keptMarks = requests ? numberMarksNow(taskId) : null;
   // Its threads are about to change: no pointer of another node reads the copy kept of them.
   pointerThreads.delete(taskId);
   let out: R | undefined;
@@ -259,10 +265,12 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const titleLang = await letterLang();
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
   const step = (read: ThreadsFile): ThreadsFile => {
-    const out = stepCore(read);
-    if (!reqMarks) return out;
-    const r = withRequests(read, out, { node: taskId, marks: reqMarks, at: new Date().toISOString(), acts: acts ?? null });
-    reqLeft = r.marks;
+    const made = stepCore(read);
+    if (!requests) return made;
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null });
+    advanceNumberMarks(taskId, r.marks);
+    // The write's answer is the thread as stored, its numbers and replies on it.
+    out = freshOut(out, r.file);
     return r.file;
   };
   const stepCore = (read: ThreadsFile): ThreadsFile => {
@@ -294,9 +302,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       forgetKeptJson(file);
     }
   }
-  if (reqMarks && reqLeft && ((reqLeft as NumberMarks).req > reqMarks.req || (reqLeft as NumberMarks).thread > reqMarks.thread)) {
+  const left = keptMarks ? numberMarksNow(taskId) : null;
+  if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
     // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.
-    await keepNumberMarks(taskId, reqLeft).catch((err) => log.task.warn('thread numbers not kept', { taskId, error: err instanceof Error ? err.message : String(err) }));
+    await keepNumberMarks(taskId, left).catch((err) => log.task.warn('thread numbers not kept', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   if (entered.length) {
     const threads = entered;
@@ -868,7 +877,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, by === 'human' ? pressActs(id, rest) : null);
+  }, by === 'human' ? pressActs(id, rest) : {});
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -884,11 +893,28 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
  * acknowledged, or the whole card he acknowledged or closed. The write marks them only where it
  * changed what a press changes.
  */
-function pressActs(id: string, rest: ThreadPatch): RequestActs | null {
+function pressActs(id: string, rest: ThreadPatch): WriteOpts {
   const seen = ackSeenOf(rest);
-  if (seen?.length) return { thread: id, seen };
-  if (rest.close === 'acked' || rest.close === 'dropped') return { thread: id, seen: 'all' };
-  return null;
+  if (seen?.length) return { acts: { thread: id, seen } };
+  // A drop is no read of what it held; his Acknowledge of the card is.
+  if (rest.close === 'acked') return { acts: { thread: id, seen: 'all' } };
+  return {};
+}
+
+/**
+ * A write's answer with its threads as stored after the requests layer: a thread (by id), or an
+ * answer that carries one (`thread`, and its `message` by id). Anything else as it was.
+ */
+function freshOut<R>(out: R | undefined, file: ThreadsFile): R | undefined {
+  if (!out || typeof out !== 'object') return out;
+  const byId = (t: unknown) => (t && typeof t === 'object' && typeof (t as OrgThread).id === 'string' && Array.isArray((t as OrgThread).messages) ? file.threads.find((x) => x.id === (t as OrgThread).id) : undefined);
+  const same = byId(out);
+  if (same) return same as unknown as R;
+  const o = out as unknown as { thread?: unknown; message?: { id?: unknown } };
+  const t = byId(o.thread);
+  if (!t) return out;
+  const message = o.message && typeof o.message.id === 'string' ? t.messages.find((m) => m.id === o.message!.id) : undefined;
+  return { ...o, thread: t, ...(message ? { message } : {}) } as unknown as R;
 }
 
 /** A merge whose `when` found the file changed since its caller read it: nothing was written. */
@@ -913,7 +939,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
-  });
+  }, { move: {} });
   emit({ taskId, kind: 'merged', threadId: intoId });
   if (joined) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: fromId, by: placerOf(by), writer: by, how: 'joined', kept: thread.id });
   return thread;
@@ -936,7 +962,7 @@ export async function markMergedThere(taskId: string, threadId: string, into: { 
     if (!t?.movedTo || (t.movedTo.merged === into.id && t.mergedInto?.id === into.id)) return { file: cur, out: null };
     const mergedInto = { id: into.id, title: into.title, at: new Date().toISOString(), by, task: into.task, taskTitle: into.taskTitle };
     return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, movedTo: { ...t.movedTo!, merged: into.id }, mergedInto } : x)) }, out: null };
-  });
+  }, { move: {} });
 }
 
 /** Ids of threads merged into this node's threads before a merge kept them, written into those threads (threads-model.ts keepMergedIds). */
@@ -944,7 +970,7 @@ export async function keepMergedIdsOn(taskId: string, joined: ReadonlyArray<{ id
   return mutateThreads(taskId, (cur) => {
     const r = keepMergedIds(cur, joined);
     return { file: r.file, out: r.added };
-  });
+  }, { move: {} });
 }
 
 export interface SplitThreadOptions {
@@ -978,7 +1004,7 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     const file = into || ('undo' in r && r.undo) ? r.file : splitBranch(r.file, r.thread.id, threadId, by, at);
     const thread = file.threads.find((t) => t.id === r.thread.id) ?? r.thread;
     return { file, out: { thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}) } };
-  });
+  }, { move: {} });
   emit(into ? { taskId, kind: 'merged', threadId: into } : { taskId, kind: 'split', threadId: res.thread.id });
   return res;
 }
@@ -1031,7 +1057,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
     const r = moveThreadIn(f, cur, from, by, at, why, kind, owners);
     prior = r.prior;
     return { file: r.file, out: r.thread };
-  });
+  }, { move: { from: from.task } });
   let left: OrgThread;
   // threads_pop_up: the move changes the owner; only a pointer stays behind (threadHolder follows it).
   const relocate = threadsPopUpNow();
@@ -1039,7 +1065,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
     left = await mutateThreads(from.task, (f) => {
       const r = (relocate ? relocateThreadOut : moveThreadOut)(f, threadId, to, by, at, why, kind);
       return { file: r.file, out: r.thread };
-    });
+    }, { move: {} });
   } catch (err) {
     // He closed it in between (a move of another server's is not possible: only the primary moves):
     // the source stays as he left it, and the copy goes back to what was there before, unless
@@ -1051,14 +1077,14 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
       if (!now || mark(now) !== came) return { file: f, out: undefined };
       const rest = f.threads.filter((t) => t.id !== threadId);
       return { file: { ...f, threads: prior ? [...rest, prior] : rest }, out: undefined };
-    });
+    }, { move: {} });
     throw err;
   }
   if (left.messages.length !== cur.messages.length || left.messages.some((m, i) => m.id !== cur.messages[i]?.id)) {
     moved = await mutateThreads(to.task, (f) => {
       const next = addMovedMessages(f, left, at);
       return { file: next, out: next.threads.find((t) => t.id === threadId) ?? moved };
-    });
+    }, { move: { from: from.task } });
   }
   // His replies on their way go with it, to the session that owns it now (thread-reply-follow.ts).
   await (await import('./thread-reply-follow.js')).repliesFollowMove(from.task, to.task, threadId, left);
@@ -1163,7 +1189,7 @@ export async function joinOneReplyCards(taskId: string): Promise<OneReplyMerge[]
   const joined = await mutateThreads(taskId, (cur) => {
     const one = mergeOneReply(cur, at);
     return { file: one.file, out: one.merged };
-  });
+  }, { move: {} });
   saidOneReply(taskId, joined, 'check');
   return joined;
 }

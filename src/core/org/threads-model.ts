@@ -92,7 +92,7 @@ import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedStat
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-import type { RequestFields, RequestThreadFields } from './thread-requests.js';
+import { normalizeRequestFields, validTno, type RequestFields, type RequestThreadFields } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
@@ -796,7 +796,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   }
   if (next.answer && !(typeof next.answer === 'object' && isStr(next.answer.text) && isStr(next.answer.at))) delete next.answer;
   else if (next.answer) next.answer = withFiledAt(withHandedTo(withSource(next.answer, false)));
-  return normalizedAnswerOff(withoutErrorAnswer(next));
+  return normalizeRequestFields(normalizedAnswerOff(withoutErrorAnswer(next)));
 }
 
 /** A stored answer's `filedAt` as kept: a time, else none (it reads by `at` alone, as before). */
@@ -877,7 +877,8 @@ function normalizeThread(t: unknown): OrgThread | null {
       next.closed = { ...x.closed, at: isStr(x.closed.at) ? x.closed.at : updatedAt, by: isStr(x.closed.by) ? x.closed.by : 'human' };
     } else delete next.closed;
   }
-  if (opener) next.opener = opener; else delete next.opener;
+  if (opener) next.opener = normalizeRequestFields(opener); else delete next.opener;
+  if (next.tno !== undefined && !validTno(next.tno)) delete next.tno;
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;

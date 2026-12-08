@@ -187,13 +187,25 @@ yet. "Every experiment on" turns it on.
   words twice are one, a decision asked again while unanswered is that same reply); one answer filed on
   several requests is one reply under the newest, `for: [older numbers]`. His acts mark replies
   `acted`: a box reply (`re`), a choice, a reaction, and the Acknowledge or close the store's
-  `patchThread` names (only where the write changed what a press changes).
+  `patchThread` names (only where the write changed what a press changes). Only a choice or a close
+  answers a decision: an Acknowledge, a reaction or a box reply leaves it Needs you. A write that only
+  moves things (a move between nodes, a merge, a split; the store passes `move`) files no reply and
+  marks nothing; an answer no reply holds yet (written while the switch was off, or by an older
+  release) is filed at the next write that is no move. The replies are filed by
+  `thread-requests-replies.ts`; the editable copy with its index of request heads is
+  `thread-requests-edit.ts`, so a write stays linear however long the thread. The marks are cached
+  per node in the process and advanced inside the write's step (under the node lock), so two writes
+  at once never give one number twice.
 - **Old threads**: a thread with no numbers reads as requests derived from its exchanges
   (`thread-requests.ts` `requestsOf`); its node's first write with the switch on numbers it whole,
   oldest first, its answers becoming its first replies with their read state. Replay on a copy of his
   threads (2026-12-08 17:00, 179 nodes, 1,232 threads): 1,799 requests, at most 10 ms a node, the
   files 17% bigger, a second pass changes nothing, and every request reads the status the derived
-  view gave except 8 old "ok" messages, which are reactions now.
+  view gave except 8 old "ok" messages, which are reactions now. After the review fixes: 1,790
+  replies, files 4.29 MB to 5.04 MB, at most 19 ms a node.
+- **Going back**: rehearsed against the published 0.6.46 on a temp home (this build writes, 0.6.46
+  writes over it, this build writes again): 0.6.46 keeps every new field through its rewrites, and
+  the next write here numbers what 0.6.46 added, after the marks.
 - **The one status rule**: `requestStatus` (Needs you, For your information, In progress, Done) in
   `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
 - **Off**: nothing new is written; what was written is kept (an older build spreads the fields

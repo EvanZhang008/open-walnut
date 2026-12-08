@@ -8,6 +8,7 @@
  * keeping its numbers, and the ONE status rule. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
+import { slowerBy } from '../../helpers/wall-clock-cures.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { FIRST_MARKS, withRequests, type NumberMarks, type RequestActs } from '../../../src/core/org/thread-requests-write.js'
@@ -95,7 +96,7 @@ describe('numbers', () => {
 
   it('a thread from another node keeps its numbers, marked as that node\'s, and takes a thread number here', () => {
     const moved = thread('th-dddddd000001', 1, [msg('tm-e00001', 1, 'Fence the beans?', { req: 7, round: 'A' })], { tno: 3, movedFrom: { task: 'node-other', title: 'Other', at: at(2), by: 'human' } })
-    const r = withRequests(file([]), file([moved]), { node: NODE, marks: { req: 2, thread: 5 }, at: at(3) })
+    const r = withRequests(file([]), file([moved]), { node: NODE, marks: { req: 2, thread: 5 }, at: at(3), move: { from: 'node-other' } })
     const t = get(r.file, 'th-dddddd000001')
     expect(t.messages[0]).toMatchObject({ req: 7, reqNode: 'node-other' })
     expect(t.tno).toBe(5)
@@ -244,6 +245,90 @@ describe('his reaction and a shared reply', () => {
     // His Acknowledge of the older box reads the shared reply too.
     const g = write(f, (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: get(x, 'th-gggggg000001').messages.map((m) => ({ ...m, readAt: at(30) })) }), { req: 3, thread: 2 }, 30, { thread: 'th-gggggg000001', seen: [{ id: 'tm-i00001', at: at(25) }] }).file
     expect(requestsOf(get(g, 'th-gggggg000001')).map((q) => q.status)).toEqual(['done', 'done'])
+  })
+})
+
+describe('review round 1: the cases a diff got wrong', () => {
+  const M = { req: 2, thread: 2 }
+  const T = 'th-hhhhhh000001'
+  const asked = () => write(file([]), (x) => put(x, thread(T, 1, [msg('tm-j00001', 1, 'Should I lift the tulips?')]))).file
+  const needs = (x: ThreadsFile, id: string, extra: Partial<OrgThread> = {}) => put(x, { ...get(x, T), state: 'needs', ask: 'Lift now or wait?', askId: id, options: [{ label: 'Now' }, { label: 'Wait' }], reply: 'Lift now or wait a week?', ...extra } as OrgThread)
+  const chose = (x: ThreadsFile, id: string, min: number) => put(x, { ...get(x, T), state: 'working', messages: [...get(x, T).messages, msg(`tm-j0${min}`, min, 'Now', { answers: { ask_id: id } })] })
+
+  it('a new decision in the same words after he answered the last one is a new reply, and waits on him (finding 1)', () => {
+    let f = write(asked(), (x) => needs(x, 'ak-0000000011'), M, 5).file
+    f = write(f, (x) => chose(x, 'ak-0000000011', 8), M, 8).file
+    f = write(f, (x) => needs(x, 'ak-0000000012'), M, 20).file
+    const q = requestsOf(get(f, T))[0]!
+    expect(q.replies.map((r) => [r.name, r.kind, r.askId, r.acted?.how])).toEqual([['A1', 'ask', 'ak-0000000011', 'choice'], ['A2', 'ask', 'ak-0000000012', undefined]])
+    expect(q.status).toBe('needs')
+  })
+
+  it.each([
+    ['his Acknowledge', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: get(x, T).messages.map((m) => ({ ...m, readAt: at(30) })) }), M, 30, { thread: T, seen: [{ id: 'tm-j00001', at: at(25) }] })],
+    ['his "ok, thanks"', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: [...get(x, T).messages, msg('tm-j00030', 30, 'ok thanks')] }), M, 30)],
+  ])('%s reads the news but never a decision still waiting (finding 2)', (_, press) => {
+    let f = write(asked(), (x) => put(x, withAnswer(get(x, T), ['tm-j00001'], 'They are still green: give them time.', 5, { sid: 's-1' } as never)), M, 5).file
+    f = write(f, (x) => needs(x, 'ak-0000000013'), M, 25).file
+    const q = requestsOf(get(press(f).file, T))[0]!
+    expect(q.replies.map((r) => [r.kind, r.acted?.how])).toEqual([['answer', expect.any(String)], ['ask', undefined]])
+    expect(q.status).toBe('needs')
+  })
+
+  it('an answer written while the switch was off (or by an older release) is filed at the next write (finding 3)', () => {
+    const f = asked()
+    // Written without the layer: the answer is there, no reply for it.
+    const off = put(f, withAnswer(get(f, T), ['tm-j00001'], 'Yes, once the leaves yellow.', 9))
+    const r = write(off, (x) => put(x, { ...get(x, T), title: 'Tulips' }), M, 40)
+    const q = requestsOf(get(r.file, T))[0]!
+    expect(q.replies.map((x) => [x.name, x.text])).toEqual([['A1', 'Yes, once the leaves yellow.']])
+    expect(q.status).toBe('fyi')
+  })
+
+  it('a thread moved back over its own pointer keeps the other node\'s numbers as that node\'s, and a move acts on nothing (finding 4)', () => {
+    const pointer = { ...thread(T, 1, []), closed: { how: 'dropped', at: at(2), by: 'human' }, movedTo: { task: 'node-other', title: 'Other', at: at(2), by: 'human' }, tno: 3 } as OrgThread
+    const back = thread(T, 1, [msg('tm-j00050', 1, 'Fence the beans?', { req: 7, round: 'A', re: 'tm-j00049' } as Partial<ThreadMessage>)], { tno: 4, movedFrom: { task: 'node-other', title: 'Other', at: at(9), by: 'human' } })
+    const r = withRequests(file([pointer]), file([back]), { node: NODE, marks: { req: 50, thread: 50 }, at: at(10), move: { from: 'node-other' } })
+    const t = get(r.file, T)
+    expect(t.messages[0]).toMatchObject({ req: 7, reqNode: 'node-other' })
+    expect(t.tno).toBe(50)
+    expect(r.marks).toEqual({ req: 50, thread: 51 })
+  })
+
+  it('a merge (a move write) files no reply from its carried summary (finding 5)', () => {
+    let f = asked()
+    f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-j00001'], 'Lift them when the foliage has died back fully.', 5)), M, 5).file
+    const r = withRequests(f, put(f, { ...get(f, T), reply: 'Feed the dahlias weekly. **Earlier on this card:** Lift them when the foliage has died back fully.' }), { node: NODE, marks: M, at: at(50), move: {} })
+    expect(requestsOf(get(r.file, T))[0]!.replies.map((x) => x.text)).toEqual(['Lift them when the foliage has died back fully.'])
+  })
+
+  it('a malformed field is taken off, never thrown on (finding 7)', () => {
+    const bad = thread(T, 1, [msg('tm-j00060', 1, 'Water the ferns?', { req: 'x' as never, replies: [null, { name: 'A1' }] as never })], { tno: -3 })
+    expect(() => withRequests(file([bad]), file([bad]), { node: NODE, marks: FIRST_MARKS, at: at(2) })).not.toThrow()
+    const t = get(withRequests(file([bad]), file([bad]), { node: NODE, marks: FIRST_MARKS, at: at(2) }).file, T)
+    expect(t.messages[0]!.req).toBe(1)
+    expect(t.tno).toBe(1)
+  })
+
+  it('numbering a long old thread stays linear (finding 8)', async () => {
+    // A thread of question, answer, "ok, thanks": 100 times the messages is about 100 times the work, never 10,000.
+    const oldThread = (n: number) => {
+      const messages: ThreadMessage[] = []
+      for (let i = 0; i < n; i++) messages.push(msg(`tm-${(0x100000 + i).toString(16)}`, i, i % 2 ? 'ok, thanks' : `Row ${i}: water it?`, i % 2 ? {} : { answer: { text: `Row ${i}: yes, a little.`, at: at(i + 0.5) } }))
+      return thread('th-hhhhhh000002', 0, messages)
+    }
+    const small = oldThread(40)
+    const big = oldThread(4000)
+    const number = (t: OrgThread) => withRequests(file([t]), file([t]), { node: NODE, marks: FIRST_MARKS, at: at(5000) })
+    expect(requestsOf(get(number(big).file, 'th-hhhhhh000002'))).toHaveLength(2000)
+    expect(await slowerBy(() => number(small), () => number(big))).toBeLessThan(1_000)
+  })
+
+  it('words of two turns with no session named are two replies; an ask never absorbs a result (finding 9)', () => {
+    let f = write(asked(), (x) => put(x, withAnswer(get(x, T), ['tm-j00001'], 'Leave them two more weeks.', 5)), M, 5).file
+    f = write(f, (x) => needs(x, 'ak-0000000014', { reply: 'Or lift the early ones now?' }), M, 6).file
+    const q = requestsOf(get(f, T))[0]!
+    expect(q.replies.map((x) => x.kind)).toEqual(['answer', 'ask'])
   })
 })
 

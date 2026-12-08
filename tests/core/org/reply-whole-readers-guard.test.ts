@@ -83,7 +83,7 @@ describe('a reply whole is read only through descriptionOf', () => {
  */
 const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
-  'src/core/org/thread-requests-write.ts descriptionOf': [3, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them) and a decision\'s words as its ask reply, capped like an answer'],
+  'src/core/org/thread-requests-replies.ts descriptionOf': [3, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them) and a decision\'s words as its ask reply, capped like an answer'],
   'src/core/org/thread-reply-view.ts descriptionOf': [2, 'replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole'],
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/reply-earlier.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
