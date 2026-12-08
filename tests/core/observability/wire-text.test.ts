@@ -81,6 +81,28 @@ describe('wire text meter', () => {
     expect(rl).toContain("noteWireText('http-out'");
   });
 
+  it('names the caller behind a one-line session lookup, not the lookup itself', () => {
+    installBlockingCallTiming();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-thin-'));
+    const db = new Database(path.join(dir, 'c.sqlite'));
+    try {
+      db.exec("CREATE TABLE t (id TEXT, body TEXT)");
+      db.prepare('INSERT INTO t VALUES (?, ?)').run('a', 'y'.repeat(10_000));
+      const stmt = db.prepare('SELECT body FROM t WHERE id = ? AND 1 = 1');
+      // Named as the session lookups are: a caller's frames come after them.
+      // Not a tail call (the engine drops a frame that returns a call): the lookups decode the row.
+      function getSessionsForTaskSync(): unknown { const row = stmt.get('a'); return row ? { row } : null; }
+      function statusPassWantsTasks(): void { getSessionsForTaskSync(); }
+      statusPassWantsTasks();
+      const row = sqliteCallersTop(10).find((r) => r.label.includes('AND 1 = 1'));
+      expect(row?.caller, row?.caller).toMatch(/^getSessionsForTaskSync:statusPassWantsTasks/);
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+      _resetBlockingCallsForTesting();
+    }
+  });
+
   it('names who read the SQLite text, through a real statement: the first read for itself, one in SQL_CALLER_EVERY after it for that many', () => {
     installBlockingCallTiming();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-callers-'));

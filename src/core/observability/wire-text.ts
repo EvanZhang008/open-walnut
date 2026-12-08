@@ -130,17 +130,26 @@ const sqlReads = new Map<string, number>();
 const sqlCallers = new Map<string, { label: string; caller: string; n: number; chars: number }>();
 // The frames of the read itself (this meter, the observer, lib/sqlite.ts's statement), skipped.
 const READ_FRAMES = new Set(['noteSqliteRows', 'sqlCallerOf', 'rows', 'noteRows', 'get', 'all', 'iterate', 'values', 'timed', 'Error']);
+/**
+ * One-line lookups with hundreds of callers, skipped too, so the frames named are who asked:
+ * 2026-12-08 the Mac read 292 MB through getSessionsForTask and 424 MB through getSessionByClaudeId
+ * in 31 minutes, and the meter named only the two lookups (and an anonymous frame) as the readers.
+ */
+const THIN_READERS = new Set(['getSessionByClaudeIdSync', 'getSessionByClaudeId', 'getSessionsForTaskSync', 'getSessionsForTask']);
 
 function sqlCallerOf(): string {
   const names: string[] = [];
+  let thin = '';
   for (const line of (new Error().stack ?? '').split('\n').slice(1)) {
     const name = /^\s*at (?:async )?([\w$.<>]+) \(/.exec(line)?.[1] ?? /^\s*at (?:async )?([\w$.<>]+)$/.exec(line)?.[1];
     if (!name) continue;
     if (names.length === 0 && READ_FRAMES.has(name.replace(/^.*\./, ''))) continue;
+    if (names.length === 0 && THIN_READERS.has(name)) { thin = thin || name; continue; }
     names.push(name);
     if (names.length === 3) break;
   }
-  return names.join('<') || '?';
+  const who = names.join('<') || '?';
+  return thin ? `${thin}:${who}` : who;
 }
 
 /** The rows one SQLite read handed back (lib/sqlite.ts, through blocking-calls.ts). */
