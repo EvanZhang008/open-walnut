@@ -20,7 +20,7 @@ import { changeNodeMemory } from '../../../src/core/artifacts/node-memory.js';
 import { createSessionRecord, updateSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js';
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
 import { HOOK_CONTEXT_MAX, collectOpenItems } from '../../../src/core/sessions/open-items.js';
-import { MCP_TOOL_HEADER, RELOAD_TOOLS_MAX, _resetLoadedToolsForTesting, mcpToolsCalledBy, noteMcpToolCall, noteMcpToolRequest, reloadToolsLine, startLoadedToolsStore, stopLoadedToolsStore, _rowWriteSettledForTesting, setRowWriter } from '../../../src/core/sessions/loaded-tools.js';
+import { MCP_TOOL_HEADER, RELOAD_LATER_MAX, RELOAD_TOOLS_MAX, _resetLoadedToolsForTesting, mcpToolsCalledBy, noteMcpToolCall, noteMcpToolRequest, reloadToolsLine, startLoadedToolsStore, stopLoadedToolsStore, _rowWriteSettledForTesting, setRowWriter } from '../../../src/core/sessions/loaded-tools.js';
 import { executeOp } from '../../../src/ops/index.js';
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js';
 import { writeToolsOnRecord } from '../../../src/core/sessions/loaded-tools-record.js';
@@ -54,11 +54,36 @@ describe('the tools a session called, read back after a compaction', () => {
     expect(reloadToolsLine('s1')).toContain('any other one the same way');
   });
 
-  it('names at most RELOAD_TOOLS_MAX tools, and stays a short line', () => {
-    for (let i = 0; i < 60; i++) noteMcpToolCall('s1', `a_rather_long_op_name_${i}`, i);
-    expect(mcpToolsCalledBy('s1')).toHaveLength(RELOAD_TOOLS_MAX);
-    expect(mcpToolsCalledBy('s1')[0]).toBe('a_rather_long_op_name_59');
-    expect(reloadToolsLine('s1').length).toBeLessThan(900);
+  it('loads the last RELOAD_TOOLS_MAX in one query and only names the older ones, within a small line', () => {
+    for (let i = 0; i < 80; i++) noteMcpToolCall('s1', `a_rather_long_op_name_${i}`, i);
+    expect(mcpToolsCalledBy('s1')).toHaveLength(RELOAD_TOOLS_MAX + RELOAD_LATER_MAX);
+    expect(mcpToolsCalledBy('s1')[0]).toBe('a_rather_long_op_name_79');
+    const line = reloadToolsLine('s1');
+    const query = /ToolSearch "select:([^"]*)"/.exec(line)![1]!.split(',');
+    expect(query).toHaveLength(RELOAD_TOOLS_MAX);
+    // The cost, bounded: 60 names of 24 characters here. Measured 2026-12-08 on a real session's 60 tool
+    // names: 579 characters before, 1,294 after (the hook's text has HOOK_CONTEXT_MAX, 9,500).
+    expect(line.length).toBeLessThan(2_200);
+  });
+
+  // 2026-12-08, a lead's session after a compaction: 7 refused calls, 3 on tools it had used but that
+  // ranked 17th, 30th and 45th by recency, beyond a 12-name line. The class: any tool the session
+  // called must be named by the line, whatever its rank.
+  it('names every tool a session called, down to the oldest the store keeps', () => {
+    const used = Array.from({ length: RELOAD_TOOLS_MAX + RELOAD_LATER_MAX }, (_, i) => `tool_${i}`);
+    used.forEach((op, i) => noteMcpToolCall('s1', op, i));
+    const line = reloadToolsLine('s1');
+    for (const op of used) expect(line).toMatch(new RegExp(`(:|,|\\s|mcp__walnut__)${op}[,."]`));
+    // The older ones are named bare, never in the one query, so the post-compaction context stays small.
+    const [, later] = line.split('Used earlier');
+    expect(later).toContain('tool_0.');
+    expect(later).not.toContain('mcp__walnut__tool_0');
+    expect(line).toContain('ToolSearch "select:mcp__walnut__tool_59,');
+  });
+
+  it('a session that called few tools has no earlier list', () => {
+    noteMcpToolCall('s1', 'task_get');
+    expect(reloadToolsLine('s1')).not.toContain('Used earlier');
   });
 
   it('the compaction readback carries the line, named or not; a read outside a compaction does not', async () => {
@@ -81,6 +106,18 @@ describe('the tools a session called, read back after a compaction', () => {
     // The line first (it is short), then the role's rules: a cut takes the end, never either.
     expect(hook.text.startsWith('Tools:')).toBe(true);
     expect(hook.text.indexOf('Restated after the compaction')).toBeGreaterThan(hook.text.indexOf('select:mcp__walnut__task_send'));
+  });
+
+  it('the line comes ahead of the goal\'s text and the role\'s rules, near the top of the hook', async () => {
+    const { sid, task } = await session();
+    await updateTaskRaw(task.id, { description: `Ship the marina report. ${'It has many parts. '.repeat(40)}` });
+    noteMcpToolCall(sid, 'task_send');
+    const text = (await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text;
+    // 2026-12-08: it stood 2.3 KB into the hook, behind the goal's text.
+    const goal = text.indexOf('What this task was set to do');
+    expect(goal).toBeGreaterThan(0);
+    expect(text.indexOf('Tools:')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('Tools:')).toBeLessThan(goal);
   });
 
   it('a `full` read gets no line (an engine with no ToolSearch reads `full` too); a completed task\'s session, which may go on, gets it', async () => {

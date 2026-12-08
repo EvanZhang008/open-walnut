@@ -276,8 +276,10 @@ export async function collectOpenItems(
       // His unanswered messages stay first, ahead of the role's rules too (a cut never takes them).
       // The tools line ahead of the role's rules: a lead's restatement is cut from its end, and the line
       // after them went with it (12-03 and 12-04: 5 calls right after a compaction whose hook text had no
-      // Tools line; ledger O20). It is one short line.
-      const head = (text: string) => [owed, recent, request, tools, lead, text].filter(Boolean).join('\n\n');
+      // Tools line; ledger O20). Right after his unanswered messages, ahead of his recent words and the
+      // goal's text (2026-12-08: it stood 2.3 KB into the hook, behind them, and 4 of 7 refused calls
+      // were on tools it named).
+      const head = (text: string) => [owed, tools, recent, request, lead, text].filter(Boolean).join('\n\n');
       if (changed && opts.parts && !opts.full) {
         // The session has hooks of the instructions' own: they carry them, whole, right now.
         const split = instructionRestatementParts(caller.record, task, HOOK_CONTEXT_MAX);

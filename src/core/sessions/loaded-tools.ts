@@ -26,9 +26,16 @@ const SID_HEADER = 'x-walnut-caller-sid';
 
 /** The server's name in Claude Code's MCP config: its tools are `mcp__walnut__<op>`. */
 const TOOL_PREFIX = 'mcp__walnut__';
-/** The most tools the line names: the ones called last. */
+/** The most tools the line says to load now, in one call: the ones called last. */
 export const RELOAD_TOOLS_MAX = 12;
-export const PER_SESSION_MAX = 40;
+/**
+ * The most further tools it only names, older ones, to load one by one before a first call
+ * (2026-12-08: 3 of 7 refused calls right after a compaction were on tools the session had used,
+ * ranked 17th, 30th and 45th by recency among 68, so beyond a line of 12). Bare names, so the
+ * whole line stays near 1.4 KB.
+ */
+export const RELOAD_LATER_MAX = 48;
+export const PER_SESSION_MAX = RELOAD_TOOLS_MAX + RELOAD_LATER_MAX;
 const SESSIONS_MAX = 2_000;
 
 const called = new Map<string, Map<string, number>>();
@@ -112,12 +119,12 @@ export function setRowWriter(fn: RowWriter | undefined): void { writeRow = fn; }
 /** The record write the last call started, done or not needed. */
 export const _rowWriteSettledForTesting = (): Promise<void> => lastRowWrite;
 
-/** The tools the session called, the last one first, at most RELOAD_TOOLS_MAX. */
+/** The tools the session called, the last one first, at most RELOAD_TOOLS_MAX + RELOAD_LATER_MAX. */
 export function mcpToolsCalledBy(sid: string, fromRecord: readonly string[] = []): string[] {
   // This server's own notes first (they hold the order of use), then what the record names beyond them.
   const own = [...(called.get(sid)?.keys() ?? [])].reverse();
   const names = [...own, ...(Array.isArray(fromRecord) ? fromRecord : []).filter((op) => typeof op === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(op) && !own.includes(op))];
-  return names.slice(0, RELOAD_TOOLS_MAX);
+  return names.slice(0, RELOAD_TOOLS_MAX + RELOAD_LATER_MAX);
 }
 
 /** A request's headers read: the session's MCP tool call noted, when they name one. */
@@ -137,9 +144,13 @@ const DROPPED = 'Tools: the compaction dropped the schemas of the on-demand tool
  * (2026-12-05: 9 of 39 refused calls came after a readback with no line, 5 on a tool it did not name).
  */
 export function reloadToolsLine(sid: string, fromRecord: readonly string[] = []): string {
-  const ops = mcpToolsCalledBy(sid, fromRecord);
-  if (!ops.length) return `${DROPPED} Load each one again before you next call it: ToolSearch "select:${TOOL_PREFIX}<tool>".`;
-  return `${DROPPED} Before you next need one of those you used, load them in one call: ToolSearch "select:${ops.map((op) => TOOL_PREFIX + op).join(',')}"; any other one the same way before its first call.`;
+  const all = mcpToolsCalledBy(sid, fromRecord);
+  if (!all.length) return `${DROPPED} Load each one again before you next call it: ToolSearch "select:${TOOL_PREFIX}<tool>".`;
+  const now = all.slice(0, RELOAD_TOOLS_MAX);
+  const later = all.slice(RELOAD_TOOLS_MAX);
+  // Older tools are only named: loading dozens of schemas at once would fill the room the compaction freed.
+  const earlier = later.length ? ` Used earlier, load each the same way (prefix ${TOOL_PREFIX}) before its first call: ${later.join(',')}.` : '';
+  return `${DROPPED} Before you next need one of those you used, load them in one call: ToolSearch "select:${now.map((op) => TOOL_PREFIX + op).join(',')}"; any other one the same way before its first call.${earlier}`;
 }
 
 export function _resetLoadedToolsForTesting(): void {
