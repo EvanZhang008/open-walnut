@@ -394,9 +394,30 @@ export function writesByCommand(cmd: string, is: (word: string) => boolean): boo
   // The arguments up to a pipe or a list separator.
   const rest: string[] = []
   for (const x of w.slice(at + 1)) { if (['|', '||', '&&', ';', '&'].includes(x)) break; rest.push(x) }
-  const args = rest.filter((x) => !x.startsWith('-'))
+  // Each program's options as this reads them: flags with no value, and options whose value is the next word (skipped). Any other
+  // option (cp/mv -t, install -d, rsync -e, a long option) changes which word is written: not sure, so no proof.
+  const shape = OPTION_SHAPES[p]!
+  const args: string[] = []
+  for (let i = 0; i < rest.length; i++) {
+    const x = rest[i]!
+    if (x === '--') { args.push(...rest.slice(i + 1)); break }
+    if (!x.startsWith('-') || x === '-') { args.push(x); continue }
+    if (shape.value.includes(x)) { i++; continue }
+    if (shape.attached.some((a) => x.startsWith(a))) continue
+    if (!shape.flags.test(x)) return false
+  }
   if (p === 'tee' || p === 'touch') return args.some(is)
   return args.length >= 2 && is(args[args.length - 1]!)
+}
+
+/** The options writesByCommand reads per program (macOS and GNU spellings alike); anything else is a shape it is not sure of. */
+const OPTION_SHAPES: Record<string, { flags: RegExp; value: string[]; attached: string[] }> = {
+  tee: { flags: /^(?:-[ai]+|--append|--ignore-interrupts)$/, value: [], attached: [] },
+  touch: { flags: /^(?:-[acfhm]+|--no-create)$/, value: ['-r', '-t', '-d', '-A'], attached: ['--reference=', '--date='] },
+  cp: { flags: /^-[finpRrvaLPHXcx]+$/, value: [], attached: [] },
+  mv: { flags: /^-[finv]+$/, value: [], attached: [] },
+  install: { flags: /^-[cpvCs]+$/, value: ['-m', '-o', '-g'], attached: [] },
+  rsync: { flags: /^-[aAvzrlptgoDhHPXqcuSWxn]+$/, value: [], attached: [] },
 }
 
 /** The files a person reads, in order (design/mac-step-commands.md section 8). */

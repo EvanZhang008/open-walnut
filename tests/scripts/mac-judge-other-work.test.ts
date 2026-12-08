@@ -220,6 +220,14 @@ describe('a write of unknown source is other work\'s only with a proof (run c509
     for (const cmd of [`tail -F ${f}`, `cat ${f}`, `cp ${f} /b`, `grep x ${f}`, `less ${f}`, `tee ${f}.bak`, `ls ${f} | tee /other`])
       expect(writesByCommand(cmd, is), cmd).toBe(false)
   })
+  it('red: writesByCommand skips the values of options that take one (touch -r/-t/-d, install -m/-o/-g), and a shape it is not sure of (cp/mv -t, install -d, an unknown option, rsync -e) is no proof', () => {
+    const f = '/tmp/x/w.txt'
+    const is = (w: string) => w === f
+    for (const cmd of [`touch -r ${f} /b`, `touch -d ${f} /b`, `cp -t /dir ${f}`, `mv -t /dir ${f}`, `cp --target-directory=/dir ${f}`, `install -d ${f}`, `cp -S .bak /a ${f}`, `rsync -e ssh /a ${f}`, `rsync --rsh=ssh /a ${f}`, `mv -b /a ${f}`])
+      expect(writesByCommand(cmd, is), cmd).toBe(false)
+    for (const cmd of [`touch -t 202612071900 ${f}`, `touch -c ${f}`, `install -m 644 /a ${f}`, `install -o sam -g staff /a ${f}`, `cp -p /a ${f}`, `cp -Rf /a ${f}`, `rsync -av /a ${f}`, `tee -a ${f}`])
+      expect(writesByCommand(cmd, is), cmd).toBe(true)
+  })
   it('no proof without the run\'s own guarantees: run denials not 0, no sandbox count, or a cleanup that left a process: every file stays unknown', () => {
     const bad = [
       { 'sandbox-denials.txt': DENIALS.replace('run denials: 0', 'run denials: 1') },
