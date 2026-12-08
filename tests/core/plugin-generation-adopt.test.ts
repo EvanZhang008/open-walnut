@@ -23,13 +23,21 @@ function deadPid(): number {
   return r.pid as number
 }
 
+/**
+ * A racy window a minute in the future: no file counts as stamped "near the copy's start", so a
+ * copy's signature vouches for it. A window of 0 was not enough: Date.now() is whole milliseconds,
+ * and a file written in the same millisecond as the copy (a fast runner) still counted as recent,
+ * left the copy without a source hash, and nothing was taken over (flaky on the deep test 2026-12-08).
+ */
+const SETTLED = -60_000_000_000n
+
 beforeEach(async () => {
   tmp = await fsp.mkdtemp(path.join(await fsp.realpath(os.tmpdir()), 'plugin-adopt-'))
   cacheRoot = path.join(tmp, 'cache')
   resetGenerationStateForTesting()
   setCopyRetryDelayForTesting(1)
   // Files written a moment ago count as settled, as a plugin's files of days ago do on the Mac.
-  setRacyWindowForTesting(0n)
+  setRacyWindowForTesting(SETTLED)
 })
 
 afterEach(async () => {
@@ -58,7 +66,7 @@ async function orphan(root: string, pid = deadPid()): Promise<void> {
   const stamp = JSON.parse(await fsp.readFile(path.join(root, STAMP), 'utf8'))
   await fsp.writeFile(path.join(root, STAMP), JSON.stringify({ ...stamp, pid }))
   resetGenerationStateForTesting()
-  setRacyWindowForTesting(0n)
+  setRacyWindowForTesting(SETTLED)
 }
 
 async function listed(id: string): Promise<string[]> {
@@ -120,7 +128,7 @@ describe('a stopped process\'s plugin copy is taken over when the source is unch
     const stamp = JSON.parse(await fsp.readFile(path.join(a.root, STAMP), 'utf8'))
     // An older build's stamp: pid, dir and time only.
     await fsp.writeFile(path.join(a.root, STAMP), JSON.stringify({ pid: deadPid(), dir, createdAt: stamp.createdAt }))
-    resetGenerationStateForTesting(); setRacyWindowForTesting(0n)
+    resetGenerationStateForTesting(); setRacyWindowForTesting(SETTLED)
     const b = await createPluginGeneration({ id: 'p', dir, entryRelative: 'index.cjs', cacheRoot })
     expect(b.root).not.toBe(a.root)
     await orphan(b.root)
@@ -188,7 +196,7 @@ describe('a stopped process\'s plugin copy is taken over when the source is unch
     expect((await createPluginGeneration({ id: 'p', dir, entryRelative: 'index.cjs', cacheRoot })).root).not.toBe(first.root)
     const old = new Date(Date.now() - 120_000)
     await fsp.utimes(lock, old, old)
-    resetGenerationStateForTesting(); setRacyWindowForTesting(0n)
+    resetGenerationStateForTesting(); setRacyWindowForTesting(SETTLED)
     const taken = await createPluginGeneration({ id: 'p', dir, entryRelative: 'index.cjs', cacheRoot })
     expect(await fsp.stat(first.root).then(() => true, () => false)).toBe(false)
     expect(await fsp.readFile(path.join(taken.root, 'lib/v.cjs'), 'utf8')).toBe('module.exports = "v1"\n')
