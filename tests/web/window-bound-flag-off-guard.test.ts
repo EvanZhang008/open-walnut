@@ -5,6 +5,9 @@
  * box's top edge, and no pass takes a place of its own. 2026-12-08 review: the experiment's new
  * place keeping ran with it off too (a hold taken in the pass, put back by message rows), and a
  * reopened page whose kept row was above the first window flashed one frame at the wrong place.
+ * One change applies with it off too: a growth step's place taken on a box with nothing to scroll,
+ * by a reader off the end, leaves the box at its top (reader-row.ts `stepFromTopOfAll`), since
+ * that bug was in today's restore as well (first-open-wheel-before-rows.spec.ts).
  *
  * The node tier draws no chat, so this reads SessionChatHistory.tsx: every use of the new place
  * keeping sits behind the flag, and today's restore is there as it was.
@@ -57,6 +60,11 @@ describe('the chat with the window experiment off', () => {
     expect(restore.slice(off, on)).toContain('if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;')
     expect(restore.slice(off, on)).toContain('else el.scrollTop = el.scrollHeight - p.dist;')
     expect(count('putPlaceBack('), 'putPlaceBack only in the flag-on branch').toBe(1)
+    // The one exception, for both: a growth step's own place on a box with nothing to scroll.
+    const top = restore.indexOf('if (held?.growth && stepFromTopOfAll(held, el.clientHeight, isAtBottom.current)) {')
+    expect(top, 'the top-of-all return comes before either branch').toBeGreaterThanOrEqual(0)
+    expect(top).toBeLessThan(off)
+    expect(SRC).toContain('step: windowGrowth + 1, growth: true }')
   })
 
   it('lets go of no place on its own, and computes the live end only with the flag on', () => {

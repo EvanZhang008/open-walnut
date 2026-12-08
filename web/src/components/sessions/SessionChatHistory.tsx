@@ -59,7 +59,7 @@ import { typedUserText } from '@open-walnut/history-injected-banner';
 import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
-import { placeAfterScroll, placeIn, putPlaceBack, takePlace, type ReaderPlace } from './reader-row';
+import { placeAfterScroll, placeIn, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
@@ -865,7 +865,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // the message rows on screen), and a hold no pass used is let go before the next frame.
   // `waits`: taken in a commit for the pass it asks next (an older page's), which the restore of
   // that same commit leaves for it.
-  const stepPlace = useRef<(ReaderPlace & { sid: string; step: number; waits?: boolean }) | null>(null);
+  const stepPlace = useRef<(ReaderPlace & { sid: string; step: number; waits?: boolean; growth?: boolean }) | null>(null);
   /** Keep the reader's place through a change about to open rows above them. */
   const holdPlace = (waits = false) => {
     const el = containerRef.current;
@@ -3821,7 +3821,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       const since = Date.now() - lastScrollAt.current;
       if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) { timer = setTimeout(step, STEP_SCROLL_QUIET_MS); return; }
       const el = containerRef.current;
-      if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1 };
+      if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1, growth: true };
       startTransition(() => setWindowGrowth((n) => n + 1));
     };
     const raf = requestAnimationFrame(() => { timer = setTimeout(step, 0); });
@@ -3871,6 +3871,13 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     const passPlace = taken && el && !pinned ? { ...taken, moved: el.scrollTop - taken.scrollTop } : taken;
     const p = held ?? passPlace;
     if (!p || !el) return;
+    if (held?.growth && stepFromTopOfAll(held, el.clientHeight, isAtBottom.current)) {
+      // The reader is at the top of what was drawn: the rows the growth step opened above are theirs
+      // to read on, and the box stays where it is. Not a place held for "Load earlier turns" or an
+      // older page, which keeps the rows the reader was on in view.
+      if (windowGrowth >= held.step) stepPlace.current = null;
+      return;
+    }
     if (!windowBoundOn) {
       if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;
       else el.scrollTop = el.scrollHeight - p.dist;

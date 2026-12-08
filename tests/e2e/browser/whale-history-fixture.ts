@@ -147,11 +147,12 @@ export async function pinWindowBound(page: import('@playwright/test').Page, on: 
 
 /**
  * Resolves once a timeline box's open has landed: it can scroll, and its content height has not
- * changed for `frames` frames running (the first screen and then the full read are in). Measured
- * 2026-12-08 in WebKit on clouddev: a wheel sent the moment the last turn was in the DOM landed
- * while the box had nothing to scroll yet (scrollHeight 690 of 690); the open's own follow then
- * kept the box at the bottom as the rows came, and the first "Load earlier turns" press of the
- * spec timed out in most runs, on this branch and on its base alike.
+ * changed for `frames` frames running (the first screen and then the full read are in). The specs'
+ * scroll-to-top helpers read "at the top" as scrollTop 0, which a box with nothing to scroll yet
+ * also reads (2026-12-08, WebKit on clouddev: scrollHeight 690 of 690 the moment the last turn was
+ * in the DOM). They then send no wheel at all, the open rightly follows to the bottom, and the
+ * spec's first "Load earlier turns" press misses. A real wheel at that moment holds, which
+ * first-open-wheel-before-rows.spec.ts pins; this wait keeps the helpers from sending none.
  */
 export async function boxSettled(box: import('@playwright/test').Locator, frames = 60, timeoutMs = 30_000): Promise<void> {
   const ok = await box.evaluate((el, [n, ms]) => new Promise<boolean>((resolve) => {

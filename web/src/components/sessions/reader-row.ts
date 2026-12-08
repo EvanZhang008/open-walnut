@@ -73,6 +73,18 @@ export function placeAfterScroll(el: HTMLElement, p: ReaderPlace, bound: boolean
 }
 
 /**
+ * A growth step's place taken while the box had nothing to scroll (every row drawn in view), by a
+ * reader who left the end: they are at the top of the transcript, not at its end. Kept by its
+ * distance from the bottom (a box with no scroll range measures its own height) or by a row (the
+ * rows drawn first are the newest), the place lands the box at the end. Seen 2026-12-08: a wheel
+ * up while a session opened, before its box could scroll, was taken back by the render window's
+ * next step, and the first "Load earlier turns" press missed (first-open-wheel-before-rows.spec.ts).
+ */
+export function stepFromTopOfAll(place: ReaderPlace, clientHeight: number, following: boolean): boolean {
+  return !following && place.scrollTop + place.moved <= 0 && place.dist <= clientHeight + 1;
+}
+
+/**
  * Put the box back at `place`: the first remembered message row still drawn where it was, else
  * the row at the top. False when none is left (the caller falls back to the distance from the
  * bottom).

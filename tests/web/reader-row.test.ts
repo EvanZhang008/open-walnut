@@ -9,7 +9,7 @@
  * attributes and its box on screen.
  */
 import { describe, expect, it } from 'vitest'
-import { focusElement, placeAfterScroll, readerRowIndex, type ReaderPlace } from '../../web/src/components/sessions/reader-row'
+import { focusElement, placeAfterScroll, readerRowIndex, stepFromTopOfAll, type ReaderPlace } from '../../web/src/components/sessions/reader-row'
 
 type Box = { top: number; bottom: number }
 interface FakeRow { attrs: Record<string, string>; box: Box; inner: FakeRow[] }
@@ -124,5 +124,21 @@ describe('placeAfterScroll', () => {
     expect(p.marks[0]!.top, 'the tops stay as measured').toBe(40)
     Object.assign(p, placeAfterScroll(el(2400), p, true))
     expect(p, 'measured again').toMatchObject({ scrollTop: 2400, moved: 0, marks: [] })
+  })
+})
+
+describe('stepFromTopOfAll', () => {
+  // A box 690 high. A place measured with nothing to scroll has dist == scrollHeight == 690.
+  const place = (scrollTop: number, dist: number, moved = 0): ReaderPlace => ({ row: null, top: 0, marks: [], dist, scrollTop, moved })
+  it('a reader who left the end, on a box with nothing to scroll, is at its top (2026-12-08: a wheel up while the session opened)', () => {
+    expect(stepFromTopOfAll(place(0, 690), 690, false)).toBe(true)
+    expect(stepFromTopOfAll(place(0, 400), 690, false), 'rows shorter than the box').toBe(true)
+  })
+  it('a reader who follows keeps the end', () => {
+    expect(stepFromTopOfAll(place(0, 690), 690, true)).toBe(false)
+  })
+  it('a box that scrolls keeps its place: the top of a long transcript, or its end', () => {
+    expect(stepFromTopOfAll(place(0, 1675), 690, false), 'at the top of a box that scrolls').toBe(false)
+    expect(stepFromTopOfAll(place(985, 690), 690, false), 'at the end of a box that scrolls').toBe(false)
   })
 })
