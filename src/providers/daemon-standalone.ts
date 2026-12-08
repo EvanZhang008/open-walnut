@@ -72,7 +72,7 @@ import { unpackReplicaSyncLists } from './replica-sync-gz.js'
 import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
-import { createFollowerGateway, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -3158,7 +3158,7 @@ const followerGateway = createFollowerGateway<ServerWebSocket<WsData>>({
   // link, held for the Mac when it takes nothing either (follower-gateway-core.ts askElsewhere).
   leaderElsewhere: (home) => leaderBook.backupLead(home) !== null,
   relayElsewhere: (call, answer, timeoutMs) => forwardToBackup(call.home, call.capability, call.callerSid, call.payload, answer, timeoutMs),
-  holdForLeader: (call) => (ownAnswersOff(call.home) ? null : offlineHost.holdWrite(call.home, call.callerSid, call.capability, call.payload) as FollowerGatewayResponse | null),
+  holdForLeader: (call, about) => (ownAnswersOff(call.home) ? null : offlineHost.holdWrite(call.home, call.callerSid, call.capability, call.payload, undefined, holdOptionsOf(about)) as FollowerGatewayResponse | null),
   now: () => Date.now(),
   send: (ws, ev, data) => { try { sendEvent(ws, ev, data); return true } catch { return false } },
   nextRelayId: () => ++gatewayRelayCounter,

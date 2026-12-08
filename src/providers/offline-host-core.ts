@@ -565,8 +565,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const LOCK_RETRY_MS = [100, 300, 900]
   const DRAIN_BATCH = 200
   const QUEUED_OPS = ['task_update', 'task_complete']
-  /** Held while nothing can take them (holdWrite); the Mac's twin list: offline-handover.ts HELD_OPS. */
-  const HELD_OPS = ['task_send', 'session_send', 'agent_memory_write']
+  /**
+   * Held while nothing can take them (holdWrite); the Mac's twin list: offline-handover.ts HELD_OPS.
+   * The set-up calls among them (usage_watch, trigger_create) only for a Mac that drains `held-setup`.
+   */
+  const HELD_OPS = ['task_send', 'session_send', 'agent_memory_write', 'usage_watch', 'trigger_create']
+  /** The usage_watch actions that write, the only ones held (a read is answered as before). */
+  const USAGE_WATCH_WRITES = ['set', 'exempt', 'drop', 'ship']
+  /** A held op that is a message (a message id, the delivery words); the rest are writes. */
+  const isMessageOp = (name: string): boolean => name === 'task_send' || name === 'session_send'
   /**
    * Inputs task_update retired (its `retiredInput` in src/ops/tasks.ts): dropped, never a
    * reason to refuse, as the server's executor drops them (an older session still sends
@@ -2914,7 +2921,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   // ── writes held for the server: nothing else could take them (holdWrite) ──
 
   /**
-   * A message (task_send, session_send) or a memory write (agent_memory_write) that neither this
+   * A message (task_send, session_send), a memory write (agent_memory_write) or a set-up call (a
+   * usage_watch write, a kept-local trigger_create; for a Mac that drains `held-setup`: 2026-12-08,
+   * both came back needs_leader while the Mac slept and had to be run again) that neither this
    * host nor the cloud companion can carry out while the Walnut server is away is held here, and
    * the caller hears "queued", not an error (2026-11-13, the org reflection: a VP's sends to another
    * host's task and to its own lead, and its memory writes, failed with hub_unreachable at 04:01,
@@ -2925,17 +2934,45 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * ledger), as the session that made it. Only for a Mac that drains `held-op` (MAC_DRAINS); never a
    * call outside a known session, nor one whose arguments ride in a file. Null: not held.
    */
-  /** `opIdWithoutCall`: the record's op id when the call has no call id (a follower's own op id: its retry is held once). */
-  function holdWrite(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>, opIdWithoutCall?: string): GatewayResult | null {
+  /**
+   * `opIdWithoutCall`: the record's op id when the call has no call id (a follower's own op id: its
+   * retry is held once). `keptLocal`: this host's own server refused it as a call about a task the
+   * Mac keeps local (follower-gateway-core.ts settle), the only trigger_create held. `setUpOnly`: the
+   * gateway asks beside the companion's "took nothing" (holdOptionsOf): only a set-up call is held.
+   */
+  function holdWrite(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>, opIdWithoutCall?: string, opts: { keptLocal?: boolean; setUpOnly?: boolean } = {}): GatewayResult | null {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
       if (capability !== 'tools.call' || HELD_OPS.indexOf(name) === -1 || typeof payload.argsFile === 'string') return null
+      const setUp = name === 'usage_watch' || name === 'trigger_create'
+      if (opts.setUpOnly === true && !setUp) return null
       if (!hasHome(home) || !drainsKind(home, 'held-op')) return null
       const callerSid = callerSidOf(home, rawCallerSid)
       if (!callerSid || !sessionOf(home, callerSid)) return null
       const raw = (payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args) ? payload.args : {}) as Record<string, unknown>
       const args: Record<string, unknown> = { ...raw }
       const me = callerIdentity(home, callerSid)
+      let note = ''
+      if (setUp) {
+        if (!drainsKind(home, 'held-setup')) return null
+        if (name === 'trigger_create' && opts.keptLocal !== true) return null
+        if (name === 'usage_watch') {
+          if (typeof args.action !== 'string' || USAGE_WATCH_WRITES.indexOf(args.action) === -1) return null
+          // A watch, an exemption or a ship is for the caller's own task by default: pinned now (a drop names its watch).
+          if (args.action !== 'drop' && (typeof args.task !== 'string' || !args.task.trim()) && me.taskId) args.task = me.taskId
+        }
+        if (name === 'trigger_create') {
+          // The Mac names the trigger: an id of the caller's would read as one this host gave (opTriggerCreate refuses one too).
+          delete args.id
+          // A park applied when the Mac is back, maybe hours later, would park a task that is working by then.
+          if (args.wait !== undefined || args.wait_until !== undefined) note = ' The wait was not applied: the task is not parked.'
+          delete args.wait
+          delete args.wait_until
+          // `session` stays as the caller gave it ("this", or none): the leader resolves the caller's task,
+          // host and cwd from its session record, as online. A task id there names no host, and the
+          // route's check-host policy refuses a host's session a check on the Mac (round 2 review).
+        }
+      }
       if (name === 'agent_memory_write') {
         // Its own task by default (GET /me online): pinned now, so the replay writes the same one.
         if (typeof args.task !== 'string' || !args.task.trim()) {
@@ -2943,7 +2980,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           args.task = me.taskId
         }
       }
-      return appendHeld(home, callerSid, name, args, payload.callId, opIdWithoutCall)
+      return appendHeld(home, callerSid, name, args, payload.callId, opIdWithoutCall, note)
     } catch (err) {
       deps.log('warn', 'offline host: a write could not be held', { home, error: (err as Error).message })
       return null
@@ -2952,15 +2989,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /**
    * The held `op` record of a call whose target is already decided (holdWrite, and the
-   * follower's memory folder note: followerCall). Needs a Mac that drains `held-op`.
+   * follower's memory folder note: followerCall). Needs a Mac that drains `held-op`. `note`: words
+   * the answer adds of what was left out of the record (a trigger's park).
    */
-  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string): GatewayResult {
+  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string, note = ''): GatewayResult {
     // The caller's call id (src/lib/op-call-id.ts) keys the record: a retry of the same call is
     // answered from the first one, never written twice. Without one, each call is its own.
     const callId = typeof rawCallId === 'string' && /^oc-[A-Za-z0-9_-]{8,48}$/.test(rawCallId) ? rawCallId : ''
     const stable = callId ? callId.slice(3).split('_').join('-') : ''
-    const message = name !== 'agent_memory_write'
-    if (message && (typeof args.messageId !== 'string' || !/^qm-[A-Za-z0-9-]{1,64}$/.test(args.messageId))) {
+    if (isMessageOp(name) && (typeof args.messageId !== 'string' || !/^qm-[A-Za-z0-9-]{1,64}$/.test(args.messageId))) {
       // The server's own retry fence for a message (send-queue.ts), from the call id when given.
       args.messageId = stable ? `qm-host-${stable}` : messageId(undefined)
     }
@@ -2977,17 +3014,32 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     deps.log('info', 'offline host: write held for the server', { home, op: name, callerSid, seq: saved.seq, opId: saved.opId, duplicate: saved.duplicate === true })
     // A duplicate answers the saved record's own message id (a regenerated one would name nothing).
     const rec = (saved.duplicate ? journal.byOpId(home, saved.opId) : undefined) ?? { seq: saved.seq, args }
-    return ok(heldAnswerOf(home, name, rec, saved.duplicate === true))
+    return ok(heldAnswerOf(home, name, rec, saved.duplicate === true, note))
   }
 
   /** The answer of a held `op` record: its first call's, and its retry's (with `duplicate`), alike. */
-  function heldAnswerOf(home: string, name: string, rec: { seq?: unknown; args?: unknown }, duplicate: boolean): Record<string, unknown> {
+  function heldAnswerOf(home: string, name: string, rec: { seq?: unknown; args?: unknown }, duplicate: boolean, note = ''): Record<string, unknown> {
     const args = (rec.args && typeof rec.args === 'object' ? rec.args : {}) as Record<string, unknown>
-    const message = name !== 'agent_memory_write'
+    const message = isMessageOp(name)
     // A note that asks nothing (wake=false) is not delivered when the server is back: it waits for
     // its target's next message there, as online (quiet-notes.ts), and no reply comes.
     const quiet = message && args.in_reply_to === undefined && rules.holdsQuietly(rules.ruleInputOf(args))
     const head = { queued: true, offline: true, held: true, op: name, seq: rec.seq, ...(message ? { messageId: args.messageId } : {}), ...(duplicate ? { duplicate: true } : {}) }
+    // A set-up call: nothing for the caller to remember or redo; the Mac runs it, or tells this session why not.
+    if (name === 'usage_watch') {
+      return {
+        ...head,
+        outcome: `Held on this host: the Walnut server is away. Nothing to redo: when it is back it runs it once (usage_watch ${String(args.action)}), as this session, and tells this session if it refuses it. ${offlineNote(home)} Do NOT resend.`,
+        next: 'Nothing else is required.',
+      }
+    }
+    if (name === 'trigger_create') {
+      return {
+        ...head,
+        outcome: `Held on this host: the task this trigger is for is kept local on your Mac, so the trigger is not armed on this host meanwhile. Nothing to redo: your Mac creates and arms it when it is back, once, as this session, and tells this session if it refuses it.${note} ${offlineNote(home)} Do NOT resend.`,
+        next: 'Nothing else is required: do not create it again. trigger_list names it once your Mac is back.',
+      }
+    }
     if (quiet) {
       return {
         ...head,

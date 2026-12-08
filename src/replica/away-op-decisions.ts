@@ -5,7 +5,9 @@
  *
  *   host    answered here: a read from this replica's copies (with this host's journal folded
  *           over them), or a write journaled for the leader with its answer given now
- *   held    kept whole and run by the leader on its return (the caller hears it was held)
+ *   held    kept whole and run by the leader on its return (the caller hears it was held): this
+ *           server refuses it finally for want of a leader, as a `leader` row, and the daemon holds
+ *           it (follower-gateway-core.ts settle, offline-host-core.ts holdWrite)
  *   leader  `needs_leader` with a reason, the caller's final answer (local-calls.ts awayReply marks
  *           it `detail.final`): the daemon never answers it with its own offline code, which did
  *           no more for any of these ops. It goes on only while the Mac answers again or the
@@ -13,18 +15,33 @@
  *           holds every `leader` row to it
  *
  * `by` names the module that answers a write here (or refuses it with its own reason) when the
- * route's row alone does not say it. One row per op in the registry (src/ops), checked by
+ * route's row alone does not say it. `cannotHold` says why a `leader` write cannot be held for the
+ * leader instead (AWAY_CANNOT_HOLD): tests/replica/away-hold-ratchet.test.ts asks it of every new
+ * leader write row. One row per op in the registry (src/ops), checked by
  * tests/replica/away-op-decisions.test.ts: an op with no row, a stale row, or a row the route
  * table contradicts fails it. tools.list and walnut_status read it (capability-router.ts,
  * away-reads.ts) to tell a caller what answers here.
  */
 
 export type AwayOpAnswer = 'host' | 'held' | 'leader'
-export interface AwayOpDecision { answer: AwayOpAnswer; why: string; by?: string }
+
+/** Why a write the leader answers while away cannot be held for it and run when it is back. */
+export const AWAY_CANNOT_HOLD = {
+  /** The caller needs what it answers now (an id, a result, a yes or no) to go on. */
+  answer_needed: 'the caller needs its answer now to go on',
+  /** It acts on the world now (a command, a stop, a send through a host); run later it would act at the wrong time. */
+  acts_now: 'it acts now, and run later it would act at the wrong time',
+  /** It changes state only the leader holds whole, judged against what the leader has then. */
+  leader_state: 'it changes state only the leader holds, judged against what it has then',
+} as const
+export type AwayCannotHold = keyof typeof AWAY_CANNOT_HOLD
+
+export interface AwayOpDecision { answer: AwayOpAnswer; why: string; by?: string; cannotHold?: AwayCannotHold }
 
 const read = (why = 'a read on this replica\'s copies (the route table\'s read default)'): AwayOpDecision => ({ answer: 'host', why })
 const host = (why: string, by?: string): AwayOpDecision => ({ answer: 'host', why, ...(by ? { by } : {}) })
 const leader = (why: string, by?: string): AwayOpDecision => ({ answer: 'leader', why, ...(by ? { by } : {}) })
+const held = (why: string, by: string): AwayOpDecision => ({ answer: 'held', why, by })
 /** A write route with no away row: route-table.ts answers needs_leader. */
 const macWrite = (what: string): AwayOpDecision => leader(`${what} is the leader's to write; its route has no away row (needs_leader)`)
 
@@ -37,6 +54,7 @@ const SENDS = 'src/replica/away-sends.ts'
 const STARTS = 'src/replica/away-starts.ts'
 const WRITES = 'src/replica/away-writes.ts'
 const NOTES = 'src/replica/away-notes.ts'
+const HELD = 'src/providers/offline-host-core.ts'
 
 export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   // ── tasks ──
@@ -181,7 +199,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
 
   // ── triggers ──
   trigger_list: host('the routines copy with this host\'s own triggers over it (follower.triggers)', TRIGGERS),
-  trigger_create: host('validated by the leader\'s rules, armed here at once and journaled as the op record the leader replays', TRIGGERS),
+  trigger_create: host('validated by the leader\'s rules, armed here at once and journaled as the op record the leader replays; one by a task kept local on the Mac is refused here and held whole by the daemon, armed by the leader once it is back', TRIGGERS),
   trigger_test: host('the check run once on this host (follower.trigger.test)', TRIGGERS),
   trigger_pause: host('a trigger this host runs: paused here and journaled', TRIGGERS),
   trigger_resume: host('a trigger paused here: resumed and journaled', TRIGGERS),
@@ -200,7 +218,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   day_review: host(LOCAL_ONLY),
   health_monitor: leader('the health monitor runs on the leader only: its route answers not_running on every follower', 'src/web/routes/health-monitor-v1.ts'),
   health_alarm_set: macWrite('A health alarm'),
-  usage_watch: leader('real use is counted by the leader\'s server only, and a watch or an exemption is the leader\'s to write: its route has no away row (needs_leader)', 'src/web/routes/usage-watch-v1.ts'),
+  usage_watch: held('real use is counted by the leader\'s server only (its route has no away row): a write (set, exempt, drop, ship) is held whole by the daemon and run by the leader once it is back; a read (get, list, report, errors, help, probe) needs the leader', HELD),
   health_monitor_settings: macWrite('Health monitor settings'),
   places_status: host(LOCAL_ONLY),
   places_visits: host(LOCAL_ONLY),

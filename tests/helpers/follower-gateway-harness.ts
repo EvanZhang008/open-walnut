@@ -20,12 +20,14 @@ export function setup(o: { linked?: Sock | null } = {}) {
   const relayed: Array<{ call: HandOff; answer: (r: FollowerGatewayResponse) => void; timeoutMs: number }> = []
   /** Calls the gateway asked to hold for the Mac (the twins' offlineHost.holdWrite). */
   const holds: HandOff[] = []
+  /** What each hold was told of the refusal (`kept_local`: a call about a task the Mac keeps local). */
+  const holdsWhy: Array<string | undefined> = []
   const g = createFollowerGateway<Sock>({
     follower: () => (link.ws && link.ws.answersLocal ? link.ws : null),
     mayWrite: () => state.mayWrite,
     leaderElsewhere: () => state.companion,
     relayElsewhere: (c, answer, timeoutMs) => { if (!state.companion || !state.companionLinked) return false; relayed.push({ call: c, answer, timeoutMs }); return true },
-    holdForLeader: (c) => { holds.push(c); return state.held },
+    holdForLeader: (c, about) => { holds.push(c); holdsWhy.push(about); return state.held },
     answersOnline: (ws) => ws.answersOnline === true,
     now: () => state.now,
     send: (ws, ev, data) => { if (ws.broken) return false; ws.sent.push({ ev, data }); return true },
@@ -40,7 +42,7 @@ export function setup(o: { linked?: Sock | null } = {}) {
   })
   // The timers set so far only: one a fired timer sets fires on the next call.
   const fire = () => { for (const t of [...timers]) if (!t.cleared) { t.cleared = true; t.fn() } }
-  return { g, sock, link, timers, fire, state, logs, relayed, holds }
+  return { g, sock, link, timers, fire, state, logs, relayed, holds, holdsWhy }
 }
 
 export const call = (over: Record<string, unknown> = {}) => ({ home: '/h', capability: 'tools.call', callerSid: 'sess-1', payload: { name: 'task_update', args: { id: 't1' } }, deadline: 31_000, ...over })

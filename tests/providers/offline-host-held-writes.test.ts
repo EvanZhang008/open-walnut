@@ -115,8 +115,10 @@ describe('the held write path stays wired end to end', () => {
     const host = listIn(read('src/providers/offline-host-core.ts'), /const HELD_OPS = \[([^\]]*)\]/)
     const mac = listIn(read('src/core/offline-handover.ts'), /const HELD_OPS[^=]*= new Set\(\[([^\]]*)\]\)/)
     expect(host).toEqual(mac)
-    expect(host).toEqual(['agent_memory_write', 'session_send', 'task_send'])
+    expect(host).toEqual(['agent_memory_write', 'session_send', 'task_send', 'trigger_create', 'usage_watch'])
     expect(MAC_DRAINS).toContain('held-op')
+    // The set-up calls among them (a usage_watch write, a kept-local trigger_create) need a leader that says so.
+    expect(MAC_DRAINS).toContain('held-setup')
   })
 
   it('the daemon holds a write where its offline answer ends in hub_unreachable', () => {

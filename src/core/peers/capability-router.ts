@@ -300,7 +300,7 @@ async function awayCatalog(): Promise<{ of(name: string): 'host' | 'held' | 'lea
   const { AWAY_OP_DECISIONS } = await import('../../replica/away-op-decisions.js');
   return {
     of: (name) => AWAY_OP_DECISIONS[name]?.answer ?? 'leader',
-    hint: 'Your Mac is away: this host\'s Walnut answers the ops marked away:"host" (writes are kept and reach the Mac when it is back); an op marked away:"leader" answers needs_leader until the Mac is back.',
+    hint: 'Your Mac is away: this host\'s Walnut answers the ops marked away:"host" (writes are kept and reach the Mac when it is back); an op marked away:"held" is kept whole and run by the Mac when it is back (its reads still need the Mac); an op marked away:"leader" answers needs_leader until the Mac is back.',
   };
 }
 

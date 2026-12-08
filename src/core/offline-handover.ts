@@ -434,8 +434,11 @@ interface Batch {
   fill?: JournalFill | null;
 }
 
-/** The ops a host holds while nothing can take them (offline-host-core.ts holdWrite, MAC_DRAINS `held-op`). */
-const HELD_OPS: ReadonlySet<string> = new Set(['task_send', 'session_send', 'agent_memory_write']);
+/**
+ * The ops a host holds while nothing can take them (offline-host-core.ts holdWrite, MAC_DRAINS `held-op`;
+ * the set-up calls, a usage_watch write and a kept-local trigger_create, for a Mac that drains `held-setup`).
+ */
+const HELD_OPS: ReadonlySet<string> = new Set(['task_send', 'session_send', 'agent_memory_write', 'usage_watch', 'trigger_create']);
 /** v1 kinds keep their meaning; v2 kinds the Mac applies are APPLIED_V2_KINDS. */
 const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']);
 /** Retries of a record that threw, on the same connection, before it is given up (section 5). */
@@ -519,11 +522,12 @@ function recordCall(host: string, record: OfflineRecord): { callId?: string } {
 }
 
 /**
- * The task an op record writes. A trigger's id is a routine's, and a held message's `id` is the
- * task it was sent to, not one it writes: neither names a task.
+ * The task an op record writes. A trigger's id is a routine's, a held message's `id` is the task it
+ * was sent to, and a held usage_watch's `id` is a watch: none names a task it writes (a usage_watch
+ * given up must never give up that task's later records).
  */
 function opTask(record: Extract<OfflineRecord, { kind: 'op' }>): string | undefined {
-  if (record.op.startsWith('trigger_') || record.op === 'task_send' || record.op === 'session_send') return undefined;
+  if (record.op.startsWith('trigger_') || record.op === 'task_send' || record.op === 'session_send' || record.op === 'usage_watch') return undefined;
   return String(record.args?.id ?? record.args?.task ?? '') || undefined;
 }
 
@@ -1142,8 +1146,10 @@ async function applyRecord(
       // stored once however often it is replayed). There is no updated_at race to
       // judge here: nobody writes a board's html, or switches a host's trigger, on
       // this side while that host's sessions are away.
-      // A message or a memory write a host held while neither this Mac nor the companion could take
-      // it (offline-host-core.ts holdWrite) goes the same way: once, under the record's own call id.
+      // A message, a memory write or a set-up call (a usage_watch write, a kept-local trigger_create) a
+      // host held while neither this Mac nor the companion could take it (offline-host-core.ts holdWrite)
+      // goes the same way: once, under the record's own call id. A refusal tells the session that made
+      // it (a session's own refused write is no letter: letter-rules.ts refusedBySession).
       if (record.op.startsWith('board_') || record.op.startsWith('trigger_') || HELD_OPS.has(record.op)) {
         const { executeOp } = await import('../ops/index.js');
         const { hostOrigin } = await import('../lib/caller-origin.js');
@@ -1160,10 +1166,14 @@ async function applyRecord(
           return;
         }
         // The same words under another id are another message: the server's refusal of it stands (replayFailure).
-        // A create needs the host's daemon and the routines engine right now: an answer that
-        // says either is away (a 5xx, a timeout) is tried again, never taken as a refusal that
-        // would lift the hold of a trigger the host has run for hours.
-        if (!r.ok) throw record.op === 'trigger_create' && !isRefusal(r.message) ? new Error(r.message) : replayFailure(r);
+        // A create the host ARMED (its record carries the trigger it runs) needs the host's daemon and
+        // the routines engine right now: an answer that says either is away (a 5xx, a timeout) is tried
+        // again, never taken as a refusal that would lift the hold of a trigger the host has run for
+        // hours. A HELD create (no trigger on the record: nothing runs on the host) is any held op:
+        // its bad arguments are a refusal told to its session (round 1 review: "Invalid arguments" was
+        // retried with the host's later records waiting, then lettered to the user).
+        const armedHere = record.op === 'trigger_create' && (record as { trigger?: unknown }).trigger !== undefined;
+        if (!r.ok) throw armedHere && !isRefusal(r.message) ? new Error(r.message) : replayFailure(r);
         result.replayed++;
         if (record.op.startsWith('board_')) {
           log.session.info('offline handover: board write applied', { host, op: record.op, boardTaskId: String(record.args.task ?? ''), callerSid: record.callerSid });

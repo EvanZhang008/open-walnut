@@ -1,10 +1,11 @@
 /**
- * Ratchet: an op the decision table marks `leader` (src/replica/away-op-decisions.ts) is the
+ * Ratchet: an op the decision table marks `leader` or `held` (src/replica/away-op-decisions.ts) is the
  * follower's final answer while the leader is away, never handed back to the daemon's own offline
  * code (follower-gateway-core.ts FALLS_BACK). The real startServer boots as a host replica with
  * `host-local-calls`, the leader away, and each such op runs through local-calls.ts as this host's
  * own session call: the capability router, the executor, this replica's own routes. Its answer must
  * be a refusal that is not a hand-back: a `needs_leader` marked `detail.final`, or another code.
+ * A `held` row must answer exactly that final `needs_leader`: the daemon holds it for the leader then.
  * A new op marked `leader` passes only if it does the same; an op whose made-up arguments its
  * schema refuses (bad_request) names the arguments the probe must send (ARGS).
  */
@@ -104,7 +105,8 @@ describe('an op marked leader is the follower\'s final answer away', () => {
     let finals = 0
     const codes: Record<string, number> = {}
     for (const op of listOps({ includeDeprecated: true })) {
-      if (AWAY_OP_DECISIONS[op.name]?.answer !== 'leader') continue
+      const row = AWAY_OP_DECISIONS[op.name]?.answer
+      if (row !== 'leader' && row !== 'held') continue
       probed++
       const r = await callHere(1000 + probed, op.name, argsOf(op))
       const code = typeof r.errorCode === 'string' ? r.errorCode : ''
@@ -117,6 +119,8 @@ describe('an op marked leader is the follower\'s final answer away', () => {
       // op a session off the Mac may not run (localHostGateway) is its final answer, here as on the leader.
       else if (code === 'bad_request' && /Invalid arguments for/.test(String(r.error))) wrong.push(`${op.name}: the probe's arguments were refused (${said}): add them to ARGS`)
       else if (FALLS_BACK.includes(code) && detail.final !== true) wrong.push(`${op.name}: handed back to the daemon (${said})`)
+      // A `held` row: the follower refuses it finally for want of a leader, and the daemon holds it (follower-gateway-core.ts settle).
+      else if (row === 'held' && !(code === 'needs_leader' && detail.final === true)) wrong.push(`${op.name}: held, but not refused finally for want of a leader (${said}), so the daemon never holds it`)
     }
     expect(probed).toBeGreaterThan(80)
     expect(wrong).toEqual([])

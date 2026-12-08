@@ -22,7 +22,9 @@
  *                      the daemon's own away answer; what the companion does not take either
  *                      (its "needs the Walnut server"), or with no link to it now, ends as the
  *                      follower said, or held for the Mac where the daemon holds such a call
- *                      (holdForLeader: a message, a memory write)
+ *                      (holdForLeader: a message, a memory write, a set-up call). Nobody leading
+ *                      elsewhere, or a call about a task the Mac keeps local (never relayed): held
+ *                      the same way, else the refusal stands
  *   a plugin job's     the follower's answer is final; no follower: `hub_unreachable`
  *   a same-host send   while the leader answers (`online`, 'follower-peer-v1'): handed to a
  *                      follower that said `answersOnline`, in place of the daemon's own
@@ -57,6 +59,20 @@
  */
 
 export const FOLLOWER_GATEWAY_CAPABILITY = 'follower-gateway-v1'
+
+/**
+ * Why a call is offered to the hold beside the companion's "took nothing": `kept_local`, the follower
+ * refused it as about a task the Mac keeps local; `nobody_leads`, its final needs_leader with nobody
+ * leading elsewhere. Either way only a set-up call is held (a usage_watch write, a kept-local
+ * trigger_create): a message or a memory write is held only where the companion took nothing, as
+ * before (round 1 review: a MEMORY.md replace refused on purpose was held, a passing refusal waited).
+ */
+export type HoldAbout = 'kept_local' | 'nobody_leads'
+
+/** The options of offlineHost.holdWrite for a hold asked `about` (both daemon twins pass these). */
+export function holdOptionsOf(about?: HoldAbout): { keptLocal: boolean; setUpOnly: boolean } {
+  return { keptLocal: about === 'kept_local', setUpOnly: about !== undefined }
+}
 
 export interface FollowerGatewayResponse {
   ok: boolean
@@ -95,10 +111,12 @@ export interface FollowerGatewayDeps<S> {
   relayElsewhere?(call: HandOff, answer: (r: FollowerGatewayResponse) => void, timeoutMs: number): boolean
   /**
    * What this host keeps for the Mac of a call no leader took (the twins' offlineHost.holdWrite: a
-   * message or a memory write, held as the follower's own hold is, which the daemon refuses while
-   * the companion leads), or null.
+   * message, a memory write or a set-up call, held as the follower's own hold is, which the daemon
+   * refuses while the companion leads), or null. `about`: why it is asked beside the companion's
+   * "took nothing" (HoldAbout, holdOptionsOf: then only a set-up call is held). A failed answer (a
+   * full journal, a brake) is the caller's answer, and nothing was held.
    */
-  holdForLeader?(call: HandOff): FollowerGatewayResponse | null
+  holdForLeader?(call: HandOff, about?: HoldAbout): FollowerGatewayResponse | null
   /** Whether that follower takes a same-host send while the leader answers (its hello's `answersOnline`). */
   answersOnline?(ws: S): boolean
   /**
@@ -345,17 +363,22 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     const code = !resp.ok && resp.error ? resp.error.code : ''
     // `final`: the follower's word stands (a same-host send while the leader answers still goes on).
     // Only while no leader answers here: the Mac back takes what it refused.
-    const detail = !resp.ok && resp.error ? resp.error.detail as { final?: unknown } | undefined : undefined
-    const final = !e.call.online && !!detail && typeof detail === 'object' && detail.final === true && deps.mayWrite(e.call.home)
-    if (code === 'needs_leader' && !!detail && typeof detail === 'object' && (detail as { why?: unknown }).why === 'leader_answers' && waitOutLag(relayId, e)) return 'ok'
+    const detail = !resp.ok && resp.error && resp.error.detail && typeof resp.error.detail === 'object' ? resp.error.detail as { final?: unknown; why?: unknown } : undefined
+    const final = !e.call.online && detail?.final === true && deps.mayWrite(e.call.home)
+    const why = detail?.why
+    if (code === 'needs_leader' && why === 'leader_answers' && waitOutLag(relayId, e)) return 'ok'
     // The companion leading: the leader that answers now, asked directly (see the top). Never a call
     // about a task the Mac keeps local (kept-local-calls.ts `task_kept_local`): it waits for the Mac
     // alone, and the companion does not keep host-private tasks out of what it answers.
-    const keptLocal = !!detail && typeof detail === 'object' && (detail as { why?: unknown }).why === 'task_kept_local'
+    const keptLocal = why === 'task_kept_local'
     if (final && code === 'needs_leader' && !keptLocal && e.call.fallback && deps.leaderElsewhere?.(e.call.home) === true) {
       askElsewhere(relayId, e, resp)
       return 'ok'
     }
+    // Nobody leads elsewhere, or a call about a kept-local task (never the companion's): a set-up call
+    // is held for the Mac (holdOptionsOf), anything else's refusal stands as before. Never a
+    // `leader_answers` (the Mac answers: the caller asks it again).
+    if (final && code === 'needs_leader' && why !== 'leader_answers' && e.call.fallback && holdFor(relayId, e, keptLocal ? 'kept_local' : 'nobody_leads')) return 'ok'
     if (e.call.fallback && !e.call.noOwnAnswer && FALLS_BACK.indexOf(code) !== -1 && !final) {
       deps.log('info', 'gateway: this host\'s Walnut server handed the call back', { relayId, code, op: e.call.payload.name })
       e.call.fallback()
@@ -380,9 +403,9 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
   function askElsewhere(relayId: number, e: Pending, refused: FollowerGatewayResponse): void {
     const op = typeof e.call.payload.name === 'string' ? e.call.payload.name : undefined
     const stand = (why: 'not_taken' | 'no_link' | 'no_time') => {
-      const held = deps.holdForLeader?.(e.call) ?? null
-      deps.log('info', held ? 'gateway: a call nobody leading takes now is held for the Mac' : 'gateway: this host\'s Walnut server\'s refusal stands', { relayId, op, why })
-      e.respond(held ?? refused)
+      if (holdFor(relayId, e, undefined, why)) return
+      deps.log('info', 'gateway: this host\'s Walnut server\'s refusal stands', { relayId, op, why })
+      e.respond(refused)
     }
     // The companion gets what is left of the call's deadline, never a whole hub wait of its own on
     // top of the follower's: the caller hears by its own deadline. None left: nothing is asked.
@@ -393,6 +416,22 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     const sent = deps.relayElsewhere?.(e.call, (r) => (notTaken(r) ? stand('not_taken') : e.respond(r)), timeoutMs) === true
     if (sent) deps.log('info', 'gateway: this host\'s Walnut server needs a leader for the call; asked of the cloud companion, which leads', { relayId, op, timeoutMs })
     else stand('no_link')
+  }
+
+  /**
+   * Offered to the hold (holdForLeader) and answered by it: true. Its answer is the caller's, held or
+   * a hold that failed (a full journal, a brake: logged as what it was). False: it is no call the
+   * daemon holds, and the caller still waits for its answer.
+   */
+  function holdFor(relayId: number, e: Pending, about?: HoldAbout, why?: string): boolean {
+    const held = deps.holdForLeader?.(e.call, about) ?? null
+    if (!held) return false
+    const op = typeof e.call.payload.name === 'string' ? e.call.payload.name : undefined
+    const at = { relayId, op, ...(why ? { why } : {}), ...(about ? { about } : {}) }
+    if (held.ok) deps.log('info', 'gateway: a call nobody leading takes now is held for the Mac', at)
+    else deps.log('warn', 'gateway: a call nobody leading takes now could not be held for the Mac', { ...at, code: held.error?.code })
+    e.respond(held)
+    return true
   }
 
   /** A follower socket closed: what it was sent and never answered ends now. */

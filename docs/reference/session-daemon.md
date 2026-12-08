@@ -382,6 +382,29 @@ own reason. A bulk read the host can partly answer stays row by row, and a host'
 tasks are not listed yet. A refusal about a task the Mac keeps local (`task_kept_local`) is never
 relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integration/companion-made-task-twins.test.ts`.
 
+**A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps
+it in the host's journal as an `op` record under the call's own id (`held-<call id>`; a retry meets the
+first) and the caller hears `held: true` with nothing to redo (`offline-host-core.ts` holdWrite,
+`HELD_OPS`): a message (`task_send`, `session_send`) and an `agent_memory_write` (Mac drains `held-op`),
+and the set-up calls (Mac drains `held-setup`; 2026-12-08: a `usage_watch exempt` and a kept-local
+`trigger_create` came back needs_leader while the Mac slept and had to be run again by hand): a
+`usage_watch` write (set, exempt, drop, ship; a read never) and a `trigger_create` this host's own server
+refused as `task_kept_local` (not armed on the host meanwhile; any other trigger_create is armed here as
+before; a held one keeps no park: `wait` is dropped and the answer says so; its `session` stays as the
+caller gave it, so the Mac's route reads the caller's host and directory from its session record, as
+online: a task id there would name no host and be refused by the check-host policy). It is held where the daemon's own away answer ends in `hub_unreachable`,
+and where this host's server refuses a session's call finally for want of a leader and the companion,
+leading, does not take it. Where nobody leads elsewhere, or the call is about a kept-local task (never
+asked of the companion), only a set-up call is held (`holdOptionsOf`); a message or a memory write gets
+the refusal as before. The Mac replays each once when it drains the journal, through the op, as the
+session, under that call id (`offline-handover.ts` `HELD_OPS`, the daemon's twin); a refusal (bad
+arguments, a designed refusal) tells that session and is no letter, a 5xx or timeout is tried again, and
+one still failing after its retries is given up into the user's letter like any other record. An older
+Mac never gets one: the caller hears the old refusal. Ratchet:
+`tests/replica/away-hold-ratchet.test.ts` (a write op whose away row answers `leader` is `held` or says
+why it cannot be, `cannotHold`; a `held` row is in both `HELD_OPS`; a kept-local task's own-task writes
+are held or listed as still refused). E2E: `tests/providers/daemon-gateway-held-setup-twins-e2e.test.ts`.
+
 **A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create
 reached the companion, the task was made, its start answered "start it with task_start once your Mac
 answers", the caller never did, and the task sat not started for 80 minutes after the Mac was back).

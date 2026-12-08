@@ -56,7 +56,7 @@ describe('follower gateway daemon wiring', () => {
     // ...telling the companion that rest (answerInMs), and a timeout says the call may have run.
     expect(src).toMatch(/answerInMs: (timeoutMs|typeof timeoutMs === 'number' \? timeoutMs : undefined),/)
     expect(src).toContain('did not answer in time; the call may have run, read before trying again')
-    expect(src).toMatch(/holdForLeader: (\(call\) => \(ownAnswersOff\(call\.home\) \? null : |function \(call\) \{ return )offlineHost\.holdWrite\(call\.home, call\.callerSid, call\.capability, call\.payload\)/)
+    expect(src).toMatch(/holdForLeader: (\(call, about\) => \(ownAnswersOff\(call\.home\) \? null : |function \(call, about\) \{ return )offlineHost\.holdWrite\(call\.home, call\.callerSid, call\.capability, call\.payload, undefined, holdOptionsOf\(about\)\)/)
     // A session's call while the leader still takes this host's journal goes to the follower too, and
     // so does an outside caller's read (D2: never answered from the copy while a follower answers).
     expect(src).toContain('const followers = !!home && (!target || offlineHost.pendingHandover(home)) && (!external || readable) && !plan.ownServerAsked')

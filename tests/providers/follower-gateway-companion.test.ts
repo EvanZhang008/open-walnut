@@ -176,13 +176,14 @@ describe('follower gateway: a final refusal while the companion leads', () => {
     expect(on.relayed).toEqual([])
   })
 
-  it('with no companion leading, a final refusal stands as before (no relay, no hold)', () => {
+  it('with no companion leading, a final refusal is offered to the hold only: nothing relayed, and with no hold it stands as before', () => {
     const s = setup()
     const respond = vi.fn()
     s.g.handOff(call({ fallback: vi.fn(), ...hostExec }), respond)
     s.g.settle(s.sock, 101, refused)
     expect(respond).toHaveBeenCalledWith(refused)
     expect(s.relayed).toEqual([])
-    expect(s.holds).toEqual([])
+    // The daemon's hold decides by the op (offlineHost.holdWrite): host_exec is none it holds.
+    expect(s.holds.map((c) => c.payload.name)).toEqual(['host_exec'])
   })
 })
