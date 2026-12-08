@@ -8,7 +8,7 @@
  * (tests/web/thread-fold-by-state.test.ts reads threadBadge's returns). Pure.
  */
 import type { ThreadGroup } from '@open-walnut/thread-groups';
-import { holdingAckRead } from '@open-walnut/thread-view';
+import { holdingAckRead, summaryUnread, unreadReplies, type ViewThread } from '@open-walnut/thread-view';
 import type { ThreadBadge } from './thread-badge';
 import { TRIAGE_LABEL } from './thread-triage';
 
@@ -72,4 +72,15 @@ export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}): boolean
  */
 export function foldGroupOf(b: ThreadBadge): string {
   return b.stands ?? b.group;
+}
+
+/**
+ * The time of the newest words of the node on the card he has not read ('' for none): an unread reply
+ * (unreadReplies: a result, holding words, a hand-off's words) or an unread summary. His fold is kept
+ * with it (useAskFold `news`): a later one opens the card again. Pure but for the switches it reads.
+ */
+export function unreadNewsAt(t: ViewThread & { closed?: unknown }): string {
+  const times = unreadReplies(t).map((x) => x.answer?.at ?? '');
+  if (t.replyAt && summaryUnread(t)) times.push(t.replyAt);
+  return times.reduce((a, b) => ((Date.parse(b) || 0) > (Date.parse(a) || 0) ? b : a), '');
 }

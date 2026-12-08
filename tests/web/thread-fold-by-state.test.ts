@@ -13,7 +13,8 @@
  *  - a kind of thread card draws no fold, or folds through anything but useThreadFold;
  *  - with threads_holding_ack in force, a card drawn in the results group or Needs you starts folded by
  *    its word (2026-12-08, the user, paraphrased: what is for him to act on is open by default), or his
- *    own fold of such a card is not kept.
+ *    own fold of such a card is not kept, or it holds over new unread words that arrived after it
+ *    (2026-12-08, the lead's ruling: new words are new content for him, the card opens again).
  * Mounted for real (linkedom + the web app's own React), since the drops run in effects, on the
  * real view memory over a stub localStorage, so what is stored is what a browser would keep.
  */
@@ -27,7 +28,7 @@ import { FOR_INFO_LABEL, THREAD_GROUPS } from '../../src/core/org/thread-groups.
 import type { ThreadBadge } from '../../web/src/components/org/thread-badge'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { TRIAGE_LABEL } from '../../web/src/components/org/thread-triage'
-import { CARD_STARTS, OPEN_GROUPS, cardStartsFolded, cardWord, foldGroupOf, type CardWord } from '../../web/src/components/org/thread-fold-default'
+import { CARD_STARTS, OPEN_GROUPS, cardStartsFolded, cardWord, foldGroupOf, unreadNewsAt, type CardWord } from '../../web/src/components/org/thread-fold-default'
 import { setHoldingAckRead } from '../../src/core/org/thread-view'
 import { NOW, threadShapes } from '../core/org/thread-shapes'
 
@@ -41,7 +42,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
   experimentalOn: () => false,
 }))
 
-const { useAskFold, OPENED } = await import('../../web/src/components/actions/AskFold')
+const { useAskFold, OPENED, FOLD_NEWS } = await import('../../web/src/components/actions/AskFold')
 const { viewKey } = await import('../../web/src/utils/view-memory')
 const { useThreadFold } = await import('../../web/src/components/org/thread-fold')
 
@@ -294,29 +295,90 @@ describe('useThreadFold', () => {
     expect((await at(badge('waiting'))).folded).toBe(false)
   })
 
-  it('threads_holding_ack in force: a Working card with an unread reply starts open; his fold is kept over a reload; one he folded stays folded when the reply comes', async () => {
-    byStateOn = true
-    setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
-    try {
-      const workingUnread = badge('read', { label: 'Working', stands: 'working' })
-      expect(await at(workingUnread)).toMatchObject({ folded: false, byState: true })
-      await run(got.fold)
-      await reload()
-      expect(await at(workingUnread)).toMatchObject({ folded: true, byDefault: false })
-      // A Working card he folded himself, then a reply he has not read: as he left it.
-      store.clear()
-      await reload()
-      await run((await at(badge('working'))).fold)
-      expect(kept(FOLD)).toBe('working||')
-      expect((await at(workingUnread)).folded).toBe(true)
-      // The Needs you card starts open too.
-      expect((await at(badge('needs'))).folded).toBe(false)
-    } finally { setHoldingAckRead(() => undefined) }
-  })
-
   it('a place where the card does not fold (the top of a chat) never folds it', async () => {
     byStateOn = true
     expect((await at(badge('waiting'), { on: false })).folded).toBe(false)
+  })
+})
+
+describe('threads_holding_ack in force: his fold holds for what the card showed, new words open it again', () => {
+  type TF = ReturnType<typeof useThreadFold>
+  let got: TF
+  const T0 = '2026-12-09T09:00:00.000Z'
+  const at1 = '2026-12-09T09:01:00.000Z'
+  const at2 = '2026-12-09T10:01:00.000Z'
+  const q = (id: string, when: string, answer?: Record<string, unknown>, readAt?: string) => ({ id, at: when, text: `ask ${id}`, via: 'chat', readsNothing: true, ...(answer ? { answer } : {}), ...(readAt ? { readAt } : {}) })
+  const card = (messages: unknown[]) => ({ id: 't1', title: 'The north bed', state: 'working', createdAt: T0, updatedAt: T0, messages }) as unknown as Parameters<typeof useThreadFold>[0]
+  const held = (when: string) => ({ text: 'The beds are dug; the compost comes Friday.', at: when, part: true, interim: true })
+  const one = card([q('tm-a1', T0, held(at1))])
+  const two = card([q('tm-a1', T0, held(at1)), q('tm-a2', '2026-12-09T10:00:00.000Z', held(at2))])
+  const twoFirstRead = card([q('tm-a1', T0, held(at1), at1), q('tm-a2', '2026-12-09T10:00:00.000Z', held(at2))])
+  const oneRead = card([q('tm-a1', T0, held(at1), at1)])
+  const Probe = ({ t }: { t: Parameters<typeof useThreadFold>[0] }) => { got = useThreadFold(t, threadBadge(t as never, true, Date.parse('2026-12-09T12:00:00.000Z')), true); return null }
+  const view = async (t: Parameters<typeof useThreadFold>[0]): Promise<TF> => { await act(async () => { root!.render(h(Probe, { t })) }); return got }
+  beforeEach(async () => {
+    byStateOn = true
+    setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
+    const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
+    const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
+    const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
+    const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
+    setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true)
+  })
+  afterEach(async () => {
+    setHoldingAckRead(() => undefined)
+    const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
+    const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
+    const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
+    const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
+    setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false)
+  })
+
+  it('the news his fold covers is its newest unread words (unreadNewsAt)', () => {
+    expect(unreadNewsAt(one)).toBe(at1)
+    expect(unreadNewsAt(two)).toBe(at2)
+    expect(unreadNewsAt(oneRead)).toBe('')
+  })
+
+  it('he folds a card in the results group; new unread words arrive: it opens again, open by default', async () => {
+    expect((await view(one)).folded).toBe(false)
+    await run(got.fold)
+    expect(kept(FOLD)).toBe(`working||${FOLD_NEWS}${at1}`)
+    expect((await view(one)).folded).toBe(true)
+    expect(await view(two)).toMatchObject({ folded: false, byDefault: false })
+    expect(kept(FOLD)).toBeUndefined()
+  })
+
+  it('he folds it, the page loads again, nothing new: still folded', async () => {
+    await view(one)
+    await run(got.fold)
+    await reload()
+    expect(await view(one)).toMatchObject({ folded: true, byDefault: false })
+  })
+
+  it('he folds it, then his own Acknowledge reads one of its boxes: still folded', async () => {
+    await view(two)
+    await run(got.fold)
+    expect(await view(twoFirstRead)).toMatchObject({ folded: true, byDefault: false })
+    // What is kept now covers what is left unread, so only words newer than those open it.
+    expect(kept(FOLD)).toBe(`working||${FOLD_NEWS}${at2}`)
+  })
+
+  it('a fold kept before this change (no news with it) covers everything on the card now, until the next new words', async () => {
+    keep(FOLD, 'working||')
+    expect(await view(one)).toMatchObject({ folded: true, byDefault: false })
+    expect(kept(FOLD)).toBe(`working||${FOLD_NEWS}${at1}`)
+    await reload()
+    expect((await view(one)).folded).toBe(true)
+    expect((await view(two)).folded).toBe(false)
+  })
+
+  it('switch off: the fold is kept as before, by its signature alone', async () => {
+    setHoldingAckRead(() => undefined)
+    await view(one)
+    await run(got.fold)
+    expect(kept(FOLD)).toBe('working||')
+    expect((await view(two)).folded).toBe(true)
   })
 })
 

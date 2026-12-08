@@ -1651,8 +1651,13 @@ the switch in force every results card is carried by a box's Acknowledge (the ca
 of a card without boxes, which is drawn only with `threads_card_boxes` off, where this switch is not in
 force). **Open where he must act**: a card drawn in the results group or Needs you starts open whatever
 its stored state (`thread-fold-default.ts` `OPEN_GROUPS`, `cardStartsFolded`); the fold-by-state default
-applies only to the other groups, and his own fold or Show of one card is kept as before (a Working card
-he folded stays folded when a reply comes, since its fold is kept under its work's word). `tests/web/results-ack-guard.test.ts` holds a row for every box kind
+applies only to the other groups, and his own fold or Show of one card is kept as before. His own fold
+holds for what the card showed when he folded it: it is kept with the time of the newest words on it he
+had not read (`thread-fold-default.ts` `unreadNewsAt`, `AskFold.tsx` `useAskFold` `news`, kept as
+`<signature>|@<time>`), and newer unread words open the card again (2026-12-08, the lead's ruling: new
+words are new content for him); a decision opens it as before (a new signature). With nothing new it
+stays folded over a reload, and his Acknowledge of another box keeps it folded. A fold kept before this
+(no time with it) covers what is on the card now and is kept with that time from then on. `tests/web/results-ack-guard.test.ts` holds a row for every box kind
 (`BOX_KINDS`), every group (`THREAD_GROUPS`) and every reason (`READ_REASONS` and the finished kind),
 checked against the source, and over generated threads asserts: a card in the results group offers an
 Acknowledge, one in Needs you its decision box, a box with unread words its own Acknowledge, no box with

@@ -19,6 +19,7 @@
  *     on that box;
  *  5. a follow-up typed in the hand-off's box: the message is filed with that box, and its words are
  *     read; drawn again, the box keeps its hand-off line with no Acknowledge;
+ *  5d. his own fold of a results card opens again when new words arrive after it;
  *  5c. a cold load with the config held back: the moment kept with the switches draws the results
  *     group right in every frame (no fold, no box without its Acknowledge);
  *  5b. open by default (round 2): every card in the results group is drawn open with its Acknowledge in
@@ -530,4 +531,30 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   await expect.poll(async () => (await one()).messages.find((m) => m.id === 'tm-00000000c8e1')?.readAt ?? '', { timeout: 30_000 }).not.toBe('')
   expect((await one()).closed).toBeFalsy()
   await still(card, 'pane-follow-acked-1440-light')
+})
+
+test('his own fold of a results card opens again when a new answer arrives after it, with its Acknowledge; the rows above keep their place', async ({ context, request }) => {
+  const page = await context.newPage()
+  const rail = await openOrg(page, LOOKS[0]!)
+  const read = groupIn(rail, 'read')
+  const card = await openByDefault(cardIn(read, T.follow))
+  await card.getByTestId('org-thread-close').click()
+  await expect(cardIn(read, T.follow)).toHaveAttribute('data-user-folded', 'true')
+  // The rows above it, and where each is drawn.
+  const above = async () => page.evaluate((id) => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])'))
+    const i = rows.findIndex((r) => r.dataset.threadId === id)
+    return rows.slice(0, Math.max(0, i)).map((r) => `${r.dataset.threadId}@${Math.round(r.getBoundingClientRect().top)}`)
+  }, T.follow)
+  const before = await above()
+  expect(before.length).toBeGreaterThan(0)
+  // A new answer arrives: the node's final answer on his follow-up.
+  const res = await request.patch(`/api/v1/tasks/${lead.task}/threads/${T.follow}`, { data: { state: 'answered', reply: RESULT }, headers: { 'x-walnut-caller-sid': lead.sid } })
+  expect(res.ok(), await res.text()).toBe(true)
+  const opened = cardIn(read, T.follow)
+  await expect(opened).not.toHaveAttribute('data-user-folded', 'true', { timeout: 30_000 })
+  await expect(boxOf(opened, M.f1).getByTestId('org-thread-entry-ack')).toBeVisible()
+  expect(await above()).toEqual(before)
+  await still(opened, 'fold-opened-by-news-1440-light')
+  await page.close()
 })

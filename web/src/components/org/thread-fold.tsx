@@ -15,7 +15,8 @@ import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/
 import { useExperimental } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
 import type { ThreadBadge } from './thread-badge';
-import { cardStartsFolded, foldGroupOf, type FoldPlace } from './thread-fold-default';
+import { holdingAckRead } from '@open-walnut/thread-view';
+import { cardStartsFolded, foldGroupOf, unreadNewsAt, type FoldPlace } from './thread-fold-default';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -33,13 +34,16 @@ keepAskFolds('org-thread', THREAD_FOLDS_MAX);
  * user opened from a chat's thread link (`focused`) opens too, so its focus mark shows on the card.
  * With threads_fold_by_state on, a card with no choice of his starts as its word's rule says
  * (`place`: where the list draws it); `line`: a card that is one line already (a merged record)
- * never starts folded. `byState` tells the card its folded line says the news.
+ * never starts folded. `byState` tells the card its folded line says the news. With
+ * threads_holding_ack in force his fold holds only for the words it showed when he folded it: newer
+ * words he has not read open it again (useAskFold `news`).
  */
 export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false }: { focused?: boolean; place?: FoldPlace; line?: boolean } = {}) {
   const byState = useExperimental('threads_fold_by_state');
   const group = byState ? foldGroupOf(badge) : badge.group;
   const starts = byState ? !line && cardStartsFolded(badge, place) : undefined;
-  const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts);
+  // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsAt).
+  const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts, holdingAckRead() ? unreadNewsAt(t) : undefined);
   const { folded, show } = fold;
   useEffect(() => { if (focused && folded) show(); }, [focused, folded, show]);
   return { ...fold, byState };
