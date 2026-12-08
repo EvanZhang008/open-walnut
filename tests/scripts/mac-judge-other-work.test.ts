@@ -148,6 +148,15 @@ describe('the start times the judge prints are UTC, or say they are the Mac\'s l
     // A zone with no readable offset line, or no readable gate clock, cannot be checked: refused.
     expect(gateClockRefusal(parseGate(gate(ps, { tz: 'x\n/var/db/timezone/zoneinfo/America/Los_Angeles' })))).toMatch(/could not be checked/)
   })
+  it('red: two gates of which one printed the zone and the other did not are refused, never judged (their starts would differ by the offset)', () => {
+    const c = judge(gate(PROD, { tz: TZ_LA }), gate(PROD))
+    expect(c).toHaveLength(1)
+    expect(c[0]).toMatchObject({ ok: false, name: expect.stringMatching(/^mac: both gates read the Mac's clock the same way/), detail: expect.stringMatching(/preflight\.txt printed the Mac's zone, post\.txt did not/) })
+    expect(judge(gate(PROD), gate(PROD, { tz: TZ_LA }))[0]!.detail).toMatch(/post\.txt printed the Mac's zone, preflight\.txt did not/)
+    // Both alike (both zoned, or both old) are judged as before.
+    expect(judge(gate(PROD, { tz: TZ_LA }), gate(PROD, { tz: TZ_LA })).length).toBeGreaterThan(1)
+    expect(judge(gate(PROD), gate(PROD)).length).toBeGreaterThan(1)
+  })
   it('red: the FAIL detail prints true UTC with the zone, and says "the Mac\'s local time" without it (never a local time with a Z)', () => {
     const gone = PROD.filter((l) => !l.startsWith('   110'))
     const withTz = prodCheck(judge(gate(PROD, { tz: TZ_LA }), gate(gone, { tz: TZ_LA }))).detail

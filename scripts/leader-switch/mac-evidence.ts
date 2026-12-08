@@ -146,6 +146,13 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   if (missing.length) { add('mac: the operator saved the four files (preflight, post, cleanup, written-since)', false, `missing: ${missing.join(', ')}`); return out }
   const before = parseGate(f['preflight.txt']!)
   const after = parseGate(f['post.txt']!)
+  // One gate's starts true UTC (the Mac's zone printed) and the other's the wall time read as UTC: every long-running process would
+  // look gone and back by the offset. Such a pair is refused, never judged.
+  if (before.startsUtc !== after.startsUtc) {
+    const [zoned, bare] = before.startsUtc ? ['preflight.txt', 'post.txt'] : ['post.txt', 'preflight.txt']
+    add('mac: both gates read the Mac\'s clock the same way (both with its zone, or both without)', false, `${zoned} printed the Mac's zone, ${bare} did not: their process starts differ by the offset, so the two are not compared (run the gate of both with today's gate.sh)`)
+    return out
+  }
 
   const c = f['cleanup.txt']!
   const left = c.split('\n').filter((l) => /^LEFT( |$)|^cleanup: a process of the rehearsal is still there/.test(l))
