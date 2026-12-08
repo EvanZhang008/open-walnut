@@ -44,9 +44,11 @@ vi.mock('../../src/core/sessions/status-thread-carded.js', async (orig) => {
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
-import { cliTakes, filedUnder, flow, hostLineStarts, hostTurnEnds, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, hostLineStarts, hostSaysLate, hostTurnEnds, hostTurnWrites, restartFlow, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 import { removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
-import { noteHeldOnHost, noteHostReportsLines, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
+import { noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
+import { resetHeldCards } from '../../src/core/org/reply-card.js'
+import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { log } from '../../src/logging/index.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { SAME_END_MS } from '../../src/core/sessions/turn-ends.js'
@@ -156,4 +158,33 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
   }
 })
 
+describe('T1: after a real restart on the same data, two late ends heard in order', () => {
+  it('his two messages on one thread: the first holds only the first end\'s answer, the second only the second\'s', async () => {
+    await apart()
+    const one = await ask('Which pears ripen first?')
+    const pear = one.thread
+    const two = await ask('And where do the pears keep best?', pear)
+    // The host's CLI takes M1 and ends E1, then takes M2 and ends E2, while the leader is down.
+    hostLineStarts(one.q)
+    const r1 = `Comice ripen first.\n\n<walnut-card thread="${pear}" state="working" latest="Comice ripen first"/>`
+    const e1 = await hostTurnWrites(one.q, r1)
+    await apart()
+    const r2 = `Keep the pears in the cool shed.\n\n<walnut-card thread="${pear}" state="answered" latest="Pears keep in the shed"/>`
+    const e2 = await hostTurnWrites(two.q, r2)
+    // The leader restarts on the same data: its memory is gone (the host-held rows reload from sqlite
+    // at their first read, as at boot), the host reports again, and the channel says what it missed, in order.
+    await restartFlow(() => { resetHeldCards(); resetTurnEnds(); resetHostHeldForTesting() })
+    noteHostReportsLines(HOST, true)
+    const was = rows('reply card lines applied')
+    hostSaysLate(r1, e1)
+    hostLineStarts(two.q)
+    hostSaysLate(r2, e2)
+    await written(was, 2)
+    expect((await answerOf('Which pears ripen first?')).answer).toContain('Comice ripen first')
+    expect((await answerOf('Which pears ripen first?')).answer).not.toContain('cool shed')
+    expect((await answerOf('And where do the pears keep best?')).answer).toContain('cool shed')
+    expect((await answerOf('And where do the pears keep best?')).answer).not.toContain('Comice')
+    expect(await threadNow(pear)).toMatchObject({ state: 'answered', latest: 'Pears keep in the shed' })
+  }, 120_000)
+})
 

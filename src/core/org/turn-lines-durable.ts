@@ -57,8 +57,10 @@ const isSent = (r: TurnRow): boolean => r.role === 'user' && !r.injected && !r.q
 function endRow(rows: readonly TurnRow[], end: TurnEndKnown): { at: number; byTime: boolean } {
   const ids = new Set(end.ids ?? []);
   for (let i = rows.length - 1; i >= 0; i--) if (isReply(rows[i]!) && rows[i]!.msgId && ids.has(rows[i]!.msgId!)) return { at: i, byTime: false };
+  // A row written after this end is a later turn's, whatever its words (two turns may begin alike).
+  const byEnd = (r: TurnRow) => { const at = Date.parse(r.timestamp); return !Number.isFinite(at) || at <= end.untilMs + END_SLACK_MS; };
   const head = fold(end.words ?? '').slice(0, WORDS_HEAD);
-  if (head) for (let i = rows.length - 1; i >= 0; i--) if (isReply(rows[i]!) && fold(textOf(rows[i]!)).startsWith(head)) return { at: i, byTime: false };
+  if (head) for (let i = rows.length - 1; i >= 0; i--) if (isReply(rows[i]!) && byEnd(rows[i]!) && fold(textOf(rows[i]!)).startsWith(head)) return { at: i, byTime: false };
   for (let i = rows.length - 1; i >= 0; i--) {
     const at = Date.parse(rows[i]!.timestamp);
     if (isReply(rows[i]!) && Number.isFinite(at) && at <= end.untilMs + END_SLACK_MS) return { at: i, byTime: true };

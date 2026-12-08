@@ -118,7 +118,7 @@ describe('an end older than one already read keeps its hands off what was writte
     expect(out.fields.thread_titles?.map((l) => l.id)).toEqual([beds])
     expect(out.refused).toEqual([expect.objectContaining({ kind: 'newer', thread: compost })])
     expect(out.spoke.map((s) => s.id)).toEqual([beds])
-    return refusalText(out.refused[0]!).then((text) => expect(text).toContain('its words are still filed under his message'))
+    return refusalText(out.refused[0]!).then((text) => expect(text).toContain('was not applied (its words are filed). Nothing to redo.'))
   })
 
   it('with nothing newer known (an end heard late but in order) every line is written as at a live end', () => {
@@ -184,8 +184,14 @@ describe('an older end\'s structural lines on a thread a newer turn wrote: told,
     expect(text).toMatch(/NOT put to him/)
     expect(text).toMatch(/next reply/)
     expect(text).toContain(`needs line again in your next reply, on ${Y}, asking: "${ask}"`)
-    // A state line's own words say its words are still filed.
-    expect(await refusalText(refusal.newer(Y))).toContain('its words are still filed under his message')
+    // Each told message is what the session must do, in two sentences at most (review round 2, T4).
+    for (const r of [refusal.newer(Y, { ask }), refusal.newer(Y), refusal.newer(Y, { what: 'merge' }), refusal.turnUnread(at(35))]) {
+      const words = (await refusalText(r)).replace(`"${ask}"`, '"ask"')
+      expect(words.split(/(?<=[.:])\s+(?=[A-Z])/).filter((x) => /\.$/.test(x.trim())).length, words).toBeLessThanOrEqual(2)
+    }
+    expect(await refusalText(refusal.turnUnread(at(35)))).toContain(at(35))
+    // A state line's own words say its words are filed and nothing is to redo.
+    expect(await refusalText(refusal.newer(Y))).toContain('was not applied (its words are filed). Nothing to redo.')
   })
 
   it('writtenSince names a thread whose place moved after the end: split out, merged into, moved here, given a parent, closed', () => {

@@ -78,6 +78,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/reply-part-answers.ts > partAnswers': 'the writer: which messages a turn\'s part is filed under',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
   'src/core/org/thread-answer-write.ts > earlierTurnAnswer': 'the writer: whether an answer an earlier turn filed gives way to a part',
+  'src/core/org/thread-answer-write.ts > sameEndPart': 'the writer: whether one end\'s part is already filed on the thread (holding or not, as it was filed)',
   'src/core/org/thread-answer-write.ts > replacesAnswer': 'the writer: whether a new answer takes a stored one\'s place (holding words give way to a result)',
   'src/core/org/thread-view.ts > exchangesOfNow': 'each exchange\'s read state: holding words filed before threads_holding_ack came on are read (heldBeforeSwitch); unreadReplyOf reads that `known`',
   'src/core/org/thread-answer-ack.ts > ackOwedState': 'the state after his press: Waiting when only a hand-off\'s result is owed, which the press itself already read',

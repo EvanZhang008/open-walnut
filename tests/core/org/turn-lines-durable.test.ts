@@ -58,6 +58,21 @@ describe('a late turn\'s rows: from the row that opens it to its own end, never 
     expect(byTime.whole).toBe(false)
   })
 
+  it('found by its words, a later turn that begins with the same words is never read for it (rows after its end are a later turn\'s)', () => {
+    const same = 'Checked the beds again today and the soil is still too wet to dig, so the planting waits. '.repeat(2)
+    const rows = parse([
+      user('can we plant the beans?', at(24)),
+      reply('msg-e1', `${same}\n\n${LINE_A}`, at(26)),
+      user('and now?', at(40)),
+      reply('msg-e2', `${same}\n\n${LINE_B}`, at(42)),
+    ])
+    // The end of 01:26, heard late with no message ids: its own row, not the later one of 01:42.
+    const turn = turnRows(rows, { words: same, untilMs: ms(26) })
+    expect(turn.ids).toEqual(['msg-e1'])
+    expect(turn.texts[0]).toContain(LINE_A)
+    expect(turn.whole).toBe(true)
+  })
+
   it('a tail window that starts inside the turn: what it holds, by the clock as a tie-break, and not whole', () => {
     const rows = parse([
       reply('msg-e0', 'Thirty centimetres.', at(20)),

@@ -76,6 +76,32 @@ export async function startFlow(opts: { sid: string; title: string; project: str
   ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(flow.sid, fake)
 }
 
+/**
+ * The leader restarts on the same data: its server stops, `forget` drops what only its memory held
+ * (as a new process starts with none), and a new server starts on the same home and session.
+ */
+export async function restartFlow(forget: () => void): Promise<void> {
+  await settleStatusQuestion(flow.sid, 10_000)
+  const fake = (sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.get(flow.sid)
+  await stopServer()
+  forget()
+  const server = await startServer({ port: 0, dev: true })
+  flow.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  if (fake) (sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(flow.sid, fake)
+}
+
+/** A host's turn ends while the leader is not there to hear it: only its transcript holds `rows` and the reply. Answers its runner turn and when it ended. */
+export async function hostTurnWrites(rows: QueuedMessage[], reply: string): Promise<{ gen: number; at: number }> {
+  await writeChat([...rows.map((r) => ({ type: 'user' as const, text: r.message })), { type: 'assistant' as const, text: reply }])
+  turnGen += 1
+  return { gen: turnGen, at: Date.now() }
+}
+
+/** The leader's channel says a host's turn end it missed, read back late with its own time. */
+export function hostSaysLate(reply: string, end: { gen: number; at: number }): void {
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen: end.gen, result: reply, isError: false, totalCost: 0.01 * end.gen, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'host-channel', late: true, timestamp: end.at })
+}
+
 export async function stopFlow(): Promise<void> {
   delete process.env.WALNUT_THREAD_JOIN_SECS
   delete process.env.WALNUT_THREAD_REOPEN_SECS

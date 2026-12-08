@@ -14,15 +14,19 @@
 import type { BusEvent } from '../event-bus.js';
 import { latestEnd, SAME_END_MS } from './turn-ends.js';
 
-/** What the result handler may do for `event`, a `session:result`: move the phase, and notify. */
-export interface LateResultSteps { phase: boolean; notify: boolean; why?: 'newer_end' }
+/**
+ * What the result handler may do for `event`, a `session:result`: move the phase, notify, and clear
+ * the session's slot after an error (`clear`: a late error result clears it only when the session's
+ * record says its process ended, stopped or in error, since the host's next turn may already run: review round 2 of Part A, T3).
+ */
+export interface LateResultSteps { phase: boolean; notify: boolean; clear: boolean; why?: 'newer_end' }
 
-/** For a result heard live: everything, as before. For a late one: no notice, and no phase move behind a newer end. */
+/** For a result heard live: everything, as before. For a late one: no notice, no phase move behind a newer end, no slot cleared unless it stopped. */
 export async function lateResultSteps(event: Pick<BusEvent, 'late' | 'timestamp'>, sessionId: string | undefined): Promise<LateResultSteps> {
-  if (!event.late) return { phase: true, notify: true };
-  if (!sessionId) return { phase: true, notify: false };
+  if (!event.late) return { phase: true, notify: true, clear: true };
+  if (!sessionId) return { phase: true, notify: false, clear: false };
   const rec = await import('../session-tracker.js').then((m) => m.getSessionByClaudeId(sessionId)).catch(() => null);
   const newest = latestEnd(sessionId, rec);
   const behind = newest !== undefined && newest - event.timestamp >= SAME_END_MS;
-  return behind ? { phase: false, notify: false, why: 'newer_end' } : { phase: true, notify: false };
+  return behind ? { phase: false, notify: false, clear: false, why: 'newer_end' } : { phase: true, notify: false, clear: rec?.process_status === 'stopped' || rec?.process_status === 'error' };
 }

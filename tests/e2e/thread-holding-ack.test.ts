@@ -29,7 +29,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { holdingAckNow, holdingAckSince } from '../../src/core/org/holding-ack-switch.js'
-import { cardView, exchangesOf } from '../../src/core/org/thread-view.js'
+import { cardView, exchangesOf, seenFrom } from '../../src/core/org/thread-view.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { userStateOf } from '../../src/core/org/org-tree.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
@@ -123,7 +123,7 @@ describe('holding words he can read get their own Acknowledge', () => {
     await ack(beds, [{ id: q.id, at: q.answer!.at }])
     const after = await listed(beds)
     expect(after.closed).toBeFalsy()
-    expect(after.messages[0]!.readAt).toBe(q.answer!.at)
+    expect(after.messages[0]!.readAt).toBe(seenFrom(q.answer!))
     expect(after).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
     expect(await one(beds)).toMatchObject({ shown: false })
     expect(boxes(after)).toEqual([{ kind: 'holding', messages: [q.id], ack: null }])
@@ -158,7 +158,7 @@ describe('holding words he can read get their own Acknowledge', () => {
     await vi.waitFor(async () => { expect((await listed(pump)).messages[1]!.answer).toMatchObject({ interim: true }) }, { timeout: 20_000, interval: 300 })
     await asked2
     const after = await listed(pump)
-    expect(after.messages[0]!.readAt).toBe(q.answer!.at)
+    expect(after.messages[0]!.readAt).toBe(seenFrom(q.answer!))
     expect(exchangesOf(after)[0]!.known).toBe(true)
     // The short working line under his new question is words of the node: his to read, its own
     // Acknowledge (2026-12-08, words are words), so the card is in the results group.
@@ -191,7 +191,7 @@ describe('holding words he can read get their own Acknowledge', () => {
     const after = await listed(gate)
     expect(userStateOf(await getTask(worker))).toBe('waiting')
     expect(after.closed).toBeFalsy()
-    expect(after.messages[0]!.readAt).toBe(q.answer!.at)
+    expect(after.messages[0]!.readAt).toBe(seenFrom(q.answer!))
     expect(after).toMatchObject({ state: 'pending', shown: false, counted: false, group: 'waiting' })
   }, 60_000)
 
@@ -214,7 +214,7 @@ describe('holding words he can read get their own Acknowledge', () => {
     expect(t).toMatchObject({ shown: true, group: 'read' })
     await ack(herbs, [{ id: b!.id, at: b!.answer!.at }])
     const after = await listed(herbs)
-    expect(after.messages.map((m) => m.readAt)).toEqual([b!.answer!.at, b!.answer!.at])
+    expect(after.messages.map((m) => m.readAt)).toEqual([seenFrom(b!.answer!), seenFrom(b!.answer!)])
     expect(after).toMatchObject({ shown: false, group: 'working' })
   }, 60_000)
 

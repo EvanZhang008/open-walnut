@@ -128,7 +128,7 @@ the dispatcher picks hooks by (`firesLate`, `firesWithheld`).
 - **Never silent** (A3, M2): a late end's own record of the turn is what streamed to the leader,
   which the down link did not carry. So its messages are read from the session's transcript, each as
   the session wrote it, its lines in place (`org/turn-lines-durable.ts`, within 8 seconds). The rows
-  are the transcript's own structure: this end's row, found by its message ids or its words, and back
+  are the transcript's own structure: this end's row, found by its message ids or its words (at or before its own time), and back
   from it to the row that opens the turn by the history's one turn rule (`lib/turn-end-marker.ts`
   `turnStartsOf`, `spanEndsInAnswer`: a message that came while the turn worked, a Stop hook's
   sent-back note and a compaction stay inside it); the leader's clock is only a tie-break where that
@@ -145,7 +145,9 @@ the dispatcher picks hooks by (`firesLate`, `firesWithheld`).
   covering every answer given before it (2026-11-24).
 - **A late result's other steps** (S8): the server's result handler raises no notice for a result
   heard late (no error card, no result note), and moves no phase and clears no session slot when a
-  newer end of the session is known (`sessions/late-result.ts`). The phase's own stale-result gate
+  newer end of the session is known (`sessions/late-result.ts`). A late error result clears the slot
+  (and sets the phase to waiting) only when the session's record says its process ended (stopped or
+  error): the host's next turn may already run. The phase's own stale-result gate
   (`phase.ts` `superseded-turn`) reads only a session this server's runner holds, so it does not stop
   a host-run session's late result.
 - **No backfill**: only turn ends heard after this change count.

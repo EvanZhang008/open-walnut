@@ -6819,7 +6819,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       if (isError || !taskId) {
         // A foreground error does not mean that background work still running has ended; the error notification is kept on its own.
         // A turn the endpoint wait holds keeps its session and phase: Walnut continues it (endpoint-wait.ts).
-        if (taskId && sessionId && !workContinues && !turnKept && steps.phase) {
+        if (taskId && sessionId && !workContinues && !turnKept && steps.phase && steps.clear) {
           try {
             const { clearSessionSlot, clearSession } = await import('../core/task-manager.js')
             const { task } = await clearSessionSlot(taskId, sessionId)
