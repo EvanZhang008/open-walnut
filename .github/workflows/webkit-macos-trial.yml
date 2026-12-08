@@ -18,7 +18,8 @@ on:
 
 concurrency:
   group: webkit-macos-trial
-  cancel-in-progress: true
+  # A newer run waits its turn; none is cancelled (tests/scripts/workflows-never-cancel-guard.test.ts).
+  cancel-in-progress: false
 
 env:
   # The CUDA provider onnxruntime-node fetches by default is never used here.

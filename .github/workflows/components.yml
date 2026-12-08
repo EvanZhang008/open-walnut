@@ -36,12 +36,13 @@ on:
 permissions:
   contents: read
 
-# A newer check replaces an older one; a publish runs in its own group and is never cancelled.
+# A newer pull request check replaces an older one; every other run (a push's publish, a dispatched
+# check) waits its turn and is never cancelled; a publish runs in its own group.
 # A pending publish is still dropped when a newer one queues behind it; the release gates
 # hold any commit whose archives are not out, and the newer run publishes the newer pins.
 concurrency:
   group: components-${{ github.ref }}-${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && 'publish' || 'check' }}
-  cancel-in-progress: ${{ !(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # A push builds only when a pinned archive is not out yet.

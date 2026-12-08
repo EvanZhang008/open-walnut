@@ -21,7 +21,8 @@ on:
 
 concurrency:
   group: nightly-extra-tests
-  cancel-in-progress: true
+  # A newer run waits its turn; none is cancelled (tests/scripts/workflows-never-cancel-guard.test.ts).
+  cancel-in-progress: false
 
 permissions:
   contents: read
