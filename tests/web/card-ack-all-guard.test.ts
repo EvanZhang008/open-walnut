@@ -9,7 +9,9 @@
  *  - The compact card (above a chat, a task row's card) draws only its newest box, so it never draws the
  *    button: OrgThreads.tsx hands the card's `compact` to CardAckAll, which asks boxesAckAll, which refuses it.
  *  - The count and the patch come from thread-card-ack.ts (boxesAckAll, ackAnswersPatch, ackRepliesLabel):
- *    no other file writes the label or builds an `ack_answers` patch for the card.
+ *    no other file writes the label, and no file but that one writes an `ack_answers` patch inline (an
+ *    object key or a shorthand): every read of answers, a box's own press included, is built by
+ *    ackAnswersPatch.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,6 +25,8 @@ const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { w
   .flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [`${dir}/${e.name}`] : []))
   .sort()
 const code = (f: string) => blankComments(read(f))
+/** An `ack_answers` patch written inline: an object key (quoted or not) or a shorthand property. A read (`patch.ack_answers`) or the type's optional key (`ack_answers?:`) is none. */
+const INLINE_ACK_ANSWERS = /\b['"]?ack_answers['"]?\s*:|[{,]\s*ack_answers\s*[,}]/
 
 /** Every file that mounts the boxes, and what it does about the card's button. */
 const MOUNTS: Record<string, { draws: boolean; why: string }> = {
@@ -62,11 +66,14 @@ describe('the card button of a card drawn as boxes', () => {
   })
 
   it('the label and the patch are written in thread-card-ack.ts alone', () => {
+    const builder = code(`${ORG}/thread-card-ack.ts`)
+    expect(builder, 'the one builder').toMatch(/export const ackAnswersPatch = [^\n]*\(\{ ack_answers: /)
     for (const f of walk('web/src')) {
       if (f === `${ORG}/thread-card-ack.ts`) continue
       const src = code(f)
       expect(src, `${f} writes the card button's label`).not.toMatch(/Acknowledge \$\{[^}]*\} replies/)
-      expect(src, `${f} builds an ack_answers patch of its own for the card`).not.toMatch(/ack_answers: \w+\.map\(/)
+      // Any ack_answers written inline, a key (`ack_answers: [...]`, quoted too) or a shorthand (`{ ack_answers }`).
+      expect(src, `${f} writes an ack_answers patch inline: build it with ackAnswersPatch (thread-card-ack.ts)`).not.toMatch(INLINE_ACK_ANSWERS)
     }
   })
 

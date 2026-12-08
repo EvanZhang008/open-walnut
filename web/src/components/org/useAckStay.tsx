@@ -20,6 +20,7 @@ import { ICON_CHECK } from '@/components/common/Icons';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { patchLeaves, type AckSeen } from './thread-left';
+import { ackAnswersPatch } from './thread-card-ack';
 import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { NO_STAYS, boxFollowed, boxGreyed, boxPressAnswered, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, stayLastBox, type AckStays } from './ack-stay';
@@ -79,7 +80,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     const stay = latest.current.stays.get(threadId);
     const before = stay && !stay.whole && seen.length ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
     const all = [...before, ...seen];
-    const judged = before.length ? { ...patch, ack_answers: all } : patch;
+    const judged = before.length ? { ...patch, ...ackAnswersPatch(all) } : patch;
     const how = row && now && !opts?.quiet && patch.close !== 'dropped' ? patchLeaves(judged, now, given.threads ?? undefined) : undefined;
     // His Acknowledge of the card (it greys whole), or of boxes that leave it while it stays for him (they
     // grey in it). A box's own press greys that box only, also on the card's last box: the card greys
@@ -114,7 +115,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
       // The boxes greyed on it count as read there too, as for his Acknowledge (update above).
       const stay = latest.current.stays.get(threadId);
       const before = stay && !stay.whole ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
-      const last = patchLeaves({ ack_answers: [...before, seen] }, now, given.threads ?? undefined) === 'ack';
+      const last = patchLeaves(ackAnswersPatch([...before, seen]), now, given.threads ?? undefined) === 'ack';
       // Never onward to a button (focusOnward is his Acknowledge's): a second Enter would acknowledge a box he may not have read.
       focusAfterWords(threadId);
       boxSeen.current.set(threadId, [...before, seen]);

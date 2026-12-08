@@ -251,7 +251,7 @@ describe('thread card words', () => {
     expect(read(path.join(WEB, 'components/sessions/ThreadsOnlyView.tsx')), 'Threads only draws the Threads view itself').toMatch(/<OrgThreads\b/)
     // Its own Acknowledge goes through the card's one leave path (useLeaveCard.ts), naming its answer.
     const entries = read(path.join(ORG, 'thread-reply-entries.tsx'))
-    expect(entries).toMatch(/leave\.patch\(\{ ack_answers: \[ackSeenOfEntry\(e\)\] \}, ackSeenOfEntry\(e\)\.id\)/)
+    expect(entries).toMatch(/leave\.patch\(ackAnswersPatch\(\[ackSeenOfEntry\(e\)\]\), ackSeenOfEntry\(e\)\.id\)/)
     expect(entries).not.toMatch(/state\.update\(|patchOrgThread\(/)
   })
 

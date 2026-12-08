@@ -16,6 +16,7 @@ import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { patchLeaves, type LeaveHow } from './thread-left';
+import { ackAnswersPatch } from './thread-card-ack';
 import { entryAcksAnswered, noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
 import { FollowUpRefused } from './thread-follow-up-send';
 
@@ -76,7 +77,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       if (box.seen) {
         // The same motion his Acknowledge of this box makes (patch above): the card's close when it was its last box, else that box's.
         const row = state.threads?.find((t) => t.id === threadId);
-        const how = patchLeaves({ ack_answers: [box.seen] }, row, state.threads ?? undefined);
+        const how = patchLeaves(ackAnswersPatch([box.seen]), row, state.threads ?? undefined);
         if (how) noteOwnLeave(threadId, motion);
         else noteOwnEntryAcks(threadId, [box.seen.id], motion);
       }

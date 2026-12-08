@@ -272,13 +272,14 @@ describe('every surface that draws thread cards runs the shared close motion', (
   it('every row with an Acknowledge of one answer alone carries what the motion reads to play its close', async () => {
     const { ENTRY_ROWS } = await import('../../web/src/components/org/leave-motion-parts')
     expect(ENTRY_ROWS).toBe('[data-entry][data-ack-id]')
-    // Found from the source: a control that reads one answer alone sends an ack_answers list written out.
+    // Found from the source: a control that reads one answer alone sends a list written out, built by ackAnswersPatch.
     // A box's own Follow up reads that box as its Acknowledge would: these hooks predict which motion
     // it plays (patchLeaves) and draw no row of their own; the box's rows are thread-card-boxes.tsx's.
     const PREDICT_ONLY = ['web/src/components/org/useAckStay.tsx', 'web/src/components/org/useLeaveCard.ts']
     for (const f of PREDICT_ONLY) expect(threadElements(codeOf(f)), f).toEqual([])
-    const files = FILES.filter((f) => /ack_answers:\s*\[/.test(codeOf(f)) && !PREDICT_ONLY.includes(f))
-    expect(FILES.filter((f) => PREDICT_ONLY.includes(f) && /ack_answers:\s*\[/.test(codeOf(f)))).toEqual(PREDICT_ONLY)
+    const listed = /\backAnswersPatch\(\[/
+    const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f))
+    expect(FILES.filter((f) => PREDICT_ONLY.includes(f) && listed.test(codeOf(f)))).toEqual(PREDICT_ONLY)
     expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-card-boxes.tsx', 'web/src/components/org/thread-reply-entries.tsx'])
     for (const f of files) {
       const rows = threadElements(codeOf(f)).filter((e) => /^org-thread-entry(-holding)?$/.test(e.testid))

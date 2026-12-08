@@ -72,7 +72,7 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // enumerated (tests/web/thread-card-box-acks.test.ts runs ackAnswersOn on the id each box sends;
         // a new kind fails there). The button is this one line, sending exactly the box's `ack`, and saying
         // it is that box's control (its failure is drawn there: thread-write-failure-guard.test.ts).
-        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && <button[^>]*onClick=\{\(\) => void leave\.patch\(\{ ack_answers: \[ack\] \}, ack\.id\)\}/.test(line)) return
+        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && <button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(\[ack\]\), ack\.id\)\}/.test(line)) return
         // A boxed card's own key (CardBoxFootAck): it sends its caller's patch, so every mount of it is gated (below).
         if (file.endsWith('thread-card-boxes.tsx') && /data-testid="org-thread-ack" onClick=\{onAck\}>Acknowledge<\/button>/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)

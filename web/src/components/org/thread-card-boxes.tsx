@@ -62,6 +62,7 @@ import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { carryCardDraft } from './thread-box-draft';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { CardWriteFailure } from './thread-write-failure';
+import { ackAnswersPatch } from './thread-card-ack';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -176,7 +177,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, li
   const seen = !earlier && !live ? b.seen : undefined;
   const mark = seen ? { key: `${t.id}\n${seen.id}\n${seen.at}`, value: seen } : null;
   useSeenOnScreen(ref, mark, readMsFor(seen?.text), (v) => {
-    void writeSeen(`${t.id}\n${v.id}\n${v.at}`, () => state.update(t.id, { ack_answers: [{ id: v.id, at: v.at }] }, undefined, { quiet: true }), { threadId: t.id, messageId: v.id });
+    void writeSeen(`${t.id}\n${v.id}\n${v.at}`, () => state.update(t.id, ackAnswersPatch([v]), undefined, { quiet: true }), { threadId: t.id, messageId: v.id });
   });
   const show = (m: OrgThreadMessage | undefined) => {
     // The session that answered his messages here, else the card's own.
@@ -217,7 +218,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, li
           {/* This box's own Acknowledge that did not go, and why (thread-write-failure.tsx). */}
           {ack && <CardWriteFailure failure={leave.failure} box={ack.id} />}
           {stay.label}
-          {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] }, ack.id)}>Acknowledge</button>}
+          {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ack]), ack.id)}>Acknowledge</button>}
           {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
       </div>

@@ -132,7 +132,7 @@ describe('every group count', () => {
 const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why: string }> = {
   'web/src/components/org/thread-card-boxes.tsx': { kind: 'greys', uses: 2, why: 'a box\'s own Acknowledge (two unread answers on one card); its quiet seen write is no press of his and moves nothing (useAckStay update: quiet)' },
   'web/src/components/org/thread-reply-entries.tsx': { kind: 'greys', uses: 2, why: 'the card without boxes: an entry\'s own Acknowledge, a holding row\'s Acknowledge' },
-  'web/src/components/org/thread-card-ack.ts': { kind: 'moves nothing', uses: 1, why: 'the one builder of the card\'s read (ackAnswersPatch) behind the card\'s own Acknowledge (cardAckPatch, drawn by OrgThreads.tsx ThreadCard; one answer, or all of them) and the boxed card\'s "Acknowledge n replies" (boxesAckAll, CardAckAll.tsx; no box option: the card greys whole): when it takes the card it greys whole; when the card stays (a question on holding words) its entries grey as rows of thread-reply-entries.tsx' },
+  'web/src/components/org/thread-card-ack.ts': { kind: 'moves nothing', uses: 5, why: 'the one builder of the card\'s read (ackAnswersPatch, and its four calls there) behind the card\'s own Acknowledge (cardAckPatch, drawn by OrgThreads.tsx ThreadCard; one answer, or all of them) and the boxed card\'s "Acknowledge n replies" (boxesAckAll, CardAckAll.tsx; no box option: the card greys whole): when it takes the card it greys whole; when the card stays (a question on holding words) its entries grey as rows of thread-reply-entries.tsx' },
   'web/src/components/org/useAckStay.tsx': { kind: 'moves nothing', uses: 3, why: 'the stay itself: it reads the patch, and judges it with the boxes still greyed on the card (no write); a box\'s Follow up (threads_box_input) judged the same way' },
   'web/src/components/org/thread-left.ts': { kind: 'moves nothing', uses: 2, why: 'which patch takes the card (patchLeaves), pure' },
   'web/src/components/org/useOrgThreads.ts': { kind: 'moves nothing', uses: 3, why: 'the store\'s answer of the server, drawn under the stay; a box\'s own press asks to be told what was skipped (ack_skip_stale), and takes the card only once nothing it named was skipped' },
@@ -162,7 +162,8 @@ function tagsWithAckId(code: string): string[] {
 }
 
 describe('every part that leaves a card he still reads after his own press', () => {
-  const named = (f: string): number => (codeAlone(codeOf(f)).match(/\back_answers?\b/g) ?? []).length
+  // A patch of his read is named by its field or by its one builder (thread-card-ack.ts ackAnswersPatch).
+  const named = (f: string): number => (codeAlone(codeOf(f)).match(/\back_answers?\b|\backAnswersPatch\(/g) ?? []).length
   const parts = FILES.filter((f) => named(f) > 0 || /data-ack-id=/.test(codeOf(f)))
   it('is classed', () => {
     for (const f of parts) expect(PARTS[f], `${f} writes his read of answers or draws a row with its own Acknowledge: class it in PARTS`).toBeTruthy()
