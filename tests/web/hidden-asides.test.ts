@@ -5,8 +5,16 @@
  * everything or only Walnut's, everything by default).
  */
 import { describe, expect, it } from 'vitest'
-import { STATE_LINES_SHOWN_MAX, asideDuration, asideLine, asideLines, sentBackPlace } from '../../web/src/components/sessions/hidden-asides-model'
+import { STATE_LINES_SHOWN_MAX, asideDuration, asideLine as asideLineOf, asideLines as asideLinesOf, sentBackPlace } from '../../web/src/components/sessions/hidden-asides-model'
+import { asideAbout, stateLineWords } from '../../web/src/components/sessions/hidden-line-words'
 import type { HistoryAside } from '../../web/src/types/session'
+
+/** The session's engine as its chat names it: every line of the engine's starts with it. */
+const E = 'Claude Code'
+const asideLine = (a: HistoryAside) => asideLineOf(a, E)
+const asideLines = (rows: Parameters<typeof asideLinesOf>[0], opts: { after: boolean; engine: boolean }) => asideLinesOf(rows, { ...opts, engineName: E })
+/** What a line of the engine's bookkeeping opens to: its name, what it is, its fields. */
+const item = (name: string, text?: string, as = name.replace(/ \u00d7\d+$/, '')) => ({ name, words: stateLineWords(as, E, text), ...(text === undefined ? {} : { text }) })
 
 const note: HistoryAside = { who: 'walnut', kind: 'note', text: '[Walnut note for you only: the user never sees it] Write it again.' }
 const lines: HistoryAside = { who: 'engine', kind: 'lines', text: 'attachment:output_style ×2, last-prompt, api-request-blob', count: 4 }
@@ -15,12 +23,12 @@ const hooks: HistoryAside = { who: 'engine', kind: 'system:stop_hook_summary', t
 
 describe('asideLine', () => {
   it('a note for the model alone opens to its text', () => {
-    expect(asideLine(note)).toEqual({ who: 'walnut', kind: 'note', label: 'Walnut: note for the agent only', items: [note.text] })
+    expect(asideLine(note)).toEqual({ who: 'walnut', kind: 'note', label: 'Walnut: note for the agent only', about: asideAbout('walnut', 'note', E), items: [note.text] })
   })
 
   it('the engine\'s state lines from a parse that kept no line\'s fields are one plain line that counts and names them', () => {
-    expect(asideLine(lines)).toEqual({ who: 'engine', kind: 'lines', label: 'Engine: 4 state lines', detail: lines.text })
-    expect(asideLine({ ...lines, count: 1, text: 'last-prompt' }).label).toBe('Engine: 1 state line')
+    expect(asideLine(lines)).toEqual({ who: 'engine', kind: 'lines', label: 'Claude Code: 4 bookkeeping lines', detail: lines.text })
+    expect(asideLine({ ...lines, count: 1, text: 'last-prompt' }).label).toBe('Claude Code: 1 bookkeeping line')
   })
 
   it('the engine\'s state lines open to each line: its name, what it is, its own fields', () => {
@@ -36,14 +44,13 @@ describe('asideLine', () => {
       ],
     }
     expect(asideLine(kept)).toEqual({
-      who: 'engine', kind: 'lines', label: 'Engine: 7 state lines', detail: lines.text,
+      who: 'engine', kind: 'lines', label: 'Claude Code: 7 bookkeeping lines', detail: lines.text, about: asideAbout('engine', 'lines', E),
       items: [
-        'attachment:output_style \u00d72 (an attachment the engine wrote into the transcript)\n{"attachment":{"type":"output_style","style":"Concise"}}',
-        `last-prompt (the transcript's newest line by its id, or the last prompt's first words)\n{"leafUuid":"u-9"}`,
-        'api-request (one request to the model: its parameters)\n{"id":"r-1","params":{"model":"m\n[cut: the first 32 characters]',
-        'api-request-blob (a copy of a message as it was sent to the model)\n[not kept: 1,501 characters]',
-        // A line with no words for it shows by its name.
-        'atis-latch\n{"atis":""}',
+        item('attachment:output_style \u00d72', '{"attachment":{"type":"output_style","style":"Concise"}}'),
+        item('last-prompt', '{"leafUuid":"u-9"}'),
+        item('api-request', '{"id":"r-1","params":{"model":"m\n[cut: the first 32 characters]'),
+        item('api-request-blob', '[not kept: 1,501 characters]'),
+        item('atis-latch', '{"atis":""}'),
         // Counted by the parse past what it kept.
         '1 more line: named above, not shown',
       ],
@@ -58,24 +65,24 @@ describe('asideLine', () => {
   })
 
   it('a system line is named by its subtype, with what it measured', () => {
-    expect(asideLine(duration)).toMatchObject({ label: 'Engine: turn duration', detail: '2m 16s', items: [duration.text] })
-    expect(asideLine(hooks)).toMatchObject({ label: 'Engine: stop hook summary', detail: '2 hooks' })
+    expect(asideLine(duration)).toMatchObject({ label: 'Claude Code: turn duration', detail: '2m 16s', items: [duration.text] })
+    expect(asideLine(hooks)).toMatchObject({ label: 'Claude Code: stop hook summary', detail: '2 hooks' })
     // Cut short by the server's cap: the number is still read by its key.
     expect(asideLine({ ...hooks, text: '{"subtype":"stop_hook_summary","hookCount":1,"hookInfos":[{"comm', cut: 900 })).toMatchObject({ detail: '1 hook' })
-    expect(asideLine({ who: 'engine', kind: 'system:api_metrics', text: '{}' }).label).toBe('Engine: api metrics')
+    expect(asideLine({ who: 'engine', kind: 'system:api_metrics', text: '{}' }).label).toBe('Claude Code: api metrics')
   })
 
   it('a line the engine wrote into the conversation is named by its tag', () => {
-    expect(asideLine({ who: 'engine', kind: 'cli-line', text: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' }).label).toBe('Engine: background task notice')
-    expect(asideLine({ who: 'engine', kind: 'cli-line', text: '<new-tag>x</new-tag>' }).label).toBe('Engine: <new-tag> line')
+    expect(asideLine({ who: 'engine', kind: 'cli-line', text: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' }).label).toBe('Claude Code: background task notice')
+    expect(asideLine({ who: 'engine', kind: 'cli-line', text: '<new-tag>x</new-tag>' }).label).toBe('Claude Code: <new-tag> line')
     // Walnut's own request that kept the cache warm is Walnut's: "only Walnut's" keeps it.
     expect(asideLine({ who: 'walnut', kind: 'cache-warm-up', text: '<walnut-cache-warmup>x' }).label).toBe('Walnut: cache warm-up')
-    expect(asideLine({ who: 'walnut', kind: 'cache-warm-up-reply', text: 'Ready.' }).label).toBe('Walnut: cache warm-up reply')
+    expect(asideLine({ who: 'walnut', kind: 'cache-warm-up-reply', text: 'Ready.' }).label).toBe("Walnut: cache warm-up, the model's reply")
   })
 
   it('a rewound branch counts its lines and opens to its first message', () => {
-    expect(asideLine({ who: 'engine', kind: 'rewound', text: 'try the other bed', count: 7 })).toEqual({ who: 'engine', kind: 'rewound', label: 'Engine: rewound branch', detail: '7 lines', items: ['try the other bed'] })
-    expect(asideLine({ who: 'engine', kind: 'rewound', text: '', count: 1 })).toEqual({ who: 'engine', kind: 'rewound', label: 'Engine: rewound branch', detail: '1 line' })
+    expect(asideLine({ who: 'engine', kind: 'rewound', text: 'try the other bed', count: 7 })).toEqual({ who: 'engine', kind: 'rewound', label: 'Claude Code: rewound branch', detail: '7 lines', about: asideAbout('engine', 'rewound', E), items: ['try the other bed'] })
+    expect(asideLine({ who: 'engine', kind: 'rewound', text: '', count: 1 })).toEqual({ who: 'engine', kind: 'rewound', label: 'Claude Code: rewound branch', detail: '1 line' })
   })
 
   it('a text the server cut says how much of it is there', () => {
@@ -83,7 +90,7 @@ describe('asideLine', () => {
   })
 
   it('a kind this build does not know still shows, by its own name', () => {
-    expect(asideLine({ who: 'engine', kind: 'later-kind', text: 'words' })).toMatchObject({ label: 'Engine: later-kind', items: ['words'] })
+    expect(asideLine({ who: 'engine', kind: 'later-kind', text: 'words' })).toMatchObject({ label: 'Claude Code: later-kind', items: ['words'] })
     expect(asideLine({ who: 'walnut', kind: 'later-kind', text: 'words' })).toMatchObject({ label: 'Walnut: later-kind' })
   })
 })
@@ -115,22 +122,25 @@ describe('asideLines', () => {
     const step = (id: string, text: string, count?: number) => ({ id, asides: [{ who: 'engine' as const, kind: 'lines', text, ...(count ? { count } : {}) }] })
     const run = [step('s-1', 'api-request-blob \u00d72, last-prompt', 3), step('s-2', 'api-request-blob \u00d72', 2), step('s-3', 'atis-latch')]
     expect(asideLines(run, { after: false, engine: true })).toEqual([
-      { at: 's-1:0', who: 'engine', kind: 'lines', label: 'Engine: 6 state lines', detail: 'api-request-blob \u00d74, last-prompt, atis-latch' },
+      { at: 's-1:0', who: 'engine', kind: 'lines', label: 'Claude Code: 6 bookkeeping lines', detail: 'api-request-blob \u00d74, last-prompt, atis-latch' },
     ])
     // Their kept lines follow each other; the same line again right after is counted with it.
     const kept = (id: string, name: string, n: number) => ({ id, asides: [{ who: 'engine' as const, kind: 'lines', text: name, lines: Array.from({ length: n }, () => ({ name, text: '{}' })) , ...(n > 1 ? { count: n } : {}) }] })
     const [joined] = asideLines([kept('s-1', 'mode', 1), kept('s-2', 'mode', 1), kept('s-3', 'last-prompt', 1)], { after: false, engine: true })
-    expect(joined).toMatchObject({ label: 'Engine: 3 state lines', detail: 'mode \u00d72, last-prompt', items: ["mode \u00d72 (the session's mode)\n{}", "last-prompt (the transcript's newest line by its id, or the last prompt's first words)\n{}"] })
+    expect(joined).toMatchObject({ label: 'Claude Code: 3 bookkeeping lines', detail: 'mode \u00d72, last-prompt', items: [item('mode \u00d72', '{}'), item('last-prompt', '{}')] })
     // One of them from a parse that kept no line's fields: the joined count opens to the other's, and counts the rest.
+    // What a kind is, is said once in a fold: on the first line of its name.
+    const [twice] = asideLines([kept('s-1', 'mode', 1), kept('s-2', 'last-prompt', 1), { id: 's-3', asides: [{ who: 'engine' as const, kind: 'lines', text: 'mode', lines: [{ name: 'mode', text: '{"mode":"plan"}' }] }] }], { after: false, engine: true })
+    expect(twice!.items).toEqual([item('mode', '{}'), item('last-prompt', '{}'), { name: 'mode', text: '{"mode":"plan"}' }])
     const [mixed] = asideLines([kept('s-1', 'mode', 1), step('s-2', 'atis-latch \u00d72', 2)], { after: false, engine: true })
-    expect(mixed).toMatchObject({ label: 'Engine: 3 state lines', detail: 'mode, atis-latch \u00d72', items: ["mode (the session's mode)\n{}", '2 more lines: named above, not shown'] })
+    expect(mixed).toMatchObject({ label: 'Claude Code: 3 bookkeeping lines', detail: 'mode, atis-latch \u00d72', items: [item('mode', '{}'), '2 more lines: named above, not shown'] })
     // Another line between them keeps them apart, in the order written.
     const apart = [step('s-1', 'last-prompt'), { id: 's-2', asides: [note, { who: 'engine' as const, kind: 'lines', text: 'atis-latch' }] }]
-    expect(asideLines(apart, { after: false, engine: true }).map((l) => l.label)).toEqual(['Engine: 1 state line', 'Walnut: note for the agent only', 'Engine: 1 state line'])
+    expect(asideLines(apart, { after: false, engine: true }).map((l) => l.label)).toEqual(['Claude Code: 1 bookkeeping line', 'Walnut: note for the agent only', 'Claude Code: 1 bookkeeping line'])
   })
 
   it('a row kept past the server\'s cap says how many lines were not kept', () => {
-    expect(asideLine({ who: 'engine', kind: 'more', text: '', count: 6 })).toEqual({ who: 'engine', kind: 'more', label: 'Engine: 6 more lines not kept' })
+    expect(asideLine({ who: 'engine', kind: 'more', text: '', count: 6 })).toEqual({ who: 'engine', kind: 'more', label: 'Claude Code: 6 more lines not kept' })
   })
 })
 

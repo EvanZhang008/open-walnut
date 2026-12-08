@@ -333,7 +333,7 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   const reply = row.locator('.session-msg');
   const fold = row.getByTestId('hidden-sent-back-fold');
   await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
-  await expect(fold.locator('.tool-run-label')).toHaveText('Reply sent back');
+  await expect(fold.locator('.tool-run-label')).toHaveText('Walnut: reply sent back');
   await expect(fold.locator('.process-fold-after')).toHaveText('\u00b7 not in your language');
   expect(await fold.locator('.process-fold-after').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
   // Closed, none of its words show; the reply's own hidden line stands after its words, once.
@@ -347,7 +347,8 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   const order = await row.evaluate((el) => [...el.querySelectorAll('[data-testid="hidden-sent-back-fold"], [data-testid="hidden-aside"], .markdown-body, .session-msg-content > [data-testid="hidden-marks"]')]
     .map((c) => (c.matches('[data-testid="hidden-sent-back-fold"]') ? 'sent-back' : c.matches('[data-testid="hidden-aside"]') ? c.getAttribute('data-kind') : c.matches('.markdown-body') ? 'words' : 'marks')));
   expect(order).toEqual(['lines', 'sent-back', 'note', 'words', 'marks']);
-  await fold.getByRole('button', { name: /Reply sent back/ }).click();
+  await fold.getByRole('button', { name: /Walnut: reply sent back/ }).click();
+  await expect(fold.getByTestId('hidden-about')).toHaveText('Claude Code wrote this reply. Walnut sent it back because it was not in your language, and shows the rewrite in its place.');
   // Opened: the reply whole, one item, its line break kept.
   await expect(fold.getByTestId('hidden-mark')).toHaveText([held]);
   await noteFold.getByRole('button', { name: /note for the agent only/ }).click();
@@ -428,15 +429,15 @@ test('on: the lines no chat draws stand beside the row they were written by, the
   // Before the first reply: the engine's state lines, one plain line that counts and names them.
   const first = hist.locator('[data-message-id="hp-1"]').getByTestId('hidden-asides');
   await expect(first).toHaveCount(1, { timeout: 30_000 });
-  expect(await asideWords(first)).toEqual(['engine | Engine: 4 state lines \u00b7 attachment:output_style \u00d72, last-prompt, api-request-blob']);
+  expect(await asideWords(first)).toEqual(['engine | Claude Code: 4 bookkeeping lines \u00b7 attachment:output_style \u00d72, last-prompt, api-request-blob']);
   expect(await first.getByTestId('hidden-mark').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
   // Before his next message: how the turn before it ended, a note for the agent alone, a background task notice.
   const next = hist.locator('[data-message-id="hp-u2"]').getByTestId('hidden-asides');
   expect(await asideWords(next)).toEqual([
-    'engine | Engine: stop hook summary | \u00b7 2 hooks',
-    'engine | Engine: turn duration | \u00b7 2m 16s',
+    'engine | Claude Code: stop hook summary | \u00b7 2 hooks',
+    'engine | Claude Code: turn duration | \u00b7 2m 16s',
     'walnut | Walnut: note for the agent only | ',
-    'engine | Engine: background task notice | ',
+    'engine | Claude Code: background task notice | ',
   ]);
   // Closed, no text of theirs is on screen; each opens in place to its own.
   for (const hidden of ['HP_HOOK', 'HP_NOTE_ONLY', 'HP_TASK_b1']) await expect(hist).not.toContainText(hidden);
@@ -451,7 +452,7 @@ test('on: the lines no chat draws stand beside the row they were written by, the
   expect(asidesBox.bottom).toBeLessThanOrEqual(bubbleBox.top);
   // After the chat's last row: what the engine wrote when the turn ended.
   const last = hist.locator('[data-message-id="hp-2"]').locator('[data-testid="hidden-asides"][data-after]');
-  expect(await asideWords(last)).toEqual(['engine | Engine: turn duration | \u00b7 2s']);
+  expect(await asideWords(last)).toEqual(['engine | Claude Code: turn duration | \u00b7 2s']);
   const [replyBox, afterBox] = await hist.locator('[data-message-id="hp-2"]').evaluate((row) => {
     const box = (el: Element | null) => { const r = el!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
     return [box(row.querySelector('.session-msg')), box(row.querySelector('[data-testid="hidden-asides"][data-after]'))];
@@ -462,7 +463,7 @@ test('on: the lines no chat draws stand beside the row they were written by, the
   expect(errors).toEqual([]);
 });
 
-test('on: a count of the engine\'s state lines opens in place to each line: its name, what it is, its own fields', async ({ page }) => {
+test('on: a count of the engine\'s bookkeeping lines opens in place to each line: its name, what it is, its own fields', async ({ page }) => {
   // 2026-12-07, the user, of the count: "can u acutally show the detail line? ot sur ehwat are tehse", then "not clickable. fix".
   await pinExperiment(page, true);
   const kept = [
@@ -479,7 +480,7 @@ test('on: a count of the engine\'s state lines opens in place to each line: its 
   await expect(hist).toContainText('HP_A_TWO', { timeout: 30_000 });
   const first = hist.locator('[data-message-id="hp-1"]').getByTestId('hidden-asides');
   await expect(first).toHaveCount(1, { timeout: 30_000 });
-  expect(await asideWords(first)).toEqual(['engine | Engine: 5 state lines | \u00b7 attachment:output_style \u00d72, last-prompt, api-request, api-request-blob']);
+  expect(await asideWords(first)).toEqual(['engine | Claude Code: 5 bookkeeping lines | \u00b7 attachment:output_style \u00d72, last-prompt, api-request, api-request-blob']);
   // Closed: nothing a line holds is on screen.
   for (const hidden of ['HP_STYLE', 'HP_LEAF', 'HP_REQ']) await expect(hist).not.toContainText(hidden);
   const fold = first.getByTestId('hidden-aside-fold');
@@ -487,12 +488,30 @@ test('on: a count of the engine\'s state lines opens in place to each line: its 
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
-  await expect(fold.getByTestId('hidden-mark')).toHaveText([
-    'attachment:output_style \u00d72 (an attachment the engine wrote into the transcript)\n{"attachment":{"type":"output_style","style":"HP_STYLE"}}',
-    `last-prompt (the transcript's newest line by its id, or the last prompt's first words)\n{"leafUuid":"HP_LEAF"}`,
-    'api-request (one request to the model: its parameters)\n{"id":"HP_REQ","params":{"model":"m\n[cut: the first 35 characters]',
-    'api-request-blob (a copy of a message as it was sent to the model)\n[not kept: 1,501 characters]',
-  ], { useInnerText: true });
+  // 2026-12-09, the user, of this fold when it read "Engine": "is this the walnut one or the claude code one, can we
+  // make it clear there, also what is this?" Opened, it says first whose lines these are, then each line what it is.
+  await expect(fold.getByTestId('hidden-about')).toHaveText("Lines from Claude Code's own session file at this place: its bookkeeping, written by Claude Code, not by Walnut. What each kind is stands under its name. Some carry text that came from elsewhere (a queued message, a hook's output).");
+  await expect(fold.getByTestId('hidden-mark')).toHaveCount(4);
+  await expect(fold.locator('.chat-hidden-mark-name')).toHaveText(['attachment:output_style \u00d72', 'last-prompt', 'api-request', 'api-request-blob']);
+  await expect(fold.locator('.chat-hidden-mark-words')).toHaveText([
+    'Something Claude Code attached for the model here: the reply style in effect, repeated to the model each turn.',
+    "Claude Code's bookmark of where the conversation ends now: the id of its newest line, sometimes with the last prompt's first words.",
+    'One request Claude Code sent to the model: its settings (model, limits), not the messages.',
+    "Claude Code's copy of one message exactly as it went to the model.",
+  ]);
+  // Under its head each line holds its own fields as written.
+  const marks = fold.getByTestId('hidden-mark');
+  await expect(marks.nth(0)).toContainText('{"attachment":{"type":"output_style","style":"HP_STYLE"}}');
+  await expect(marks.nth(1)).toContainText('{"leafUuid":"HP_LEAF"}');
+  await expect(marks.nth(2)).toContainText('{"id":"HP_REQ","params":{"model":"m\n[cut: the first 35 characters]', { useInnerText: true });
+  await expect(marks.nth(3)).toContainText('[not kept: 1,501 characters]');
+  // The sentence is in the reading font, the name and the fields in the code font: it does not read as more data.
+  const fonts = await marks.nth(0).evaluate((el) => {
+    const font = (sel: string) => getComputedStyle(el.querySelector(sel)!).fontFamily;
+    return { name: font('.chat-hidden-mark-name'), words: font('.chat-hidden-mark-words') };
+  });
+  expect(fonts.name).toContain('monospace');
+  expect(fonts.words).not.toContain('monospace');
   expect(await fold.getByTestId('hidden-mark').first().evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
   // The reply under it stays where it is read: below the opened lines.
   const [foldBox, replyBox] = await hist.locator('[data-message-id="hp-1"]').evaluate((row) => {
@@ -508,8 +527,45 @@ test('on: a count of the engine\'s state lines opens in place to each line: its 
   await expect(hist).not.toContainText('HP_LEAF');
   // The older parse's count: a plain line, nothing to open.
   const plain = hist.locator('[data-message-id="hp-2"]').getByTestId('hidden-asides');
-  expect(await asideWords(plain)).toEqual(['engine | Engine: 2 state lines \u00b7 last-prompt, atis-latch']);
+  expect(await asideWords(plain)).toEqual(['engine | Claude Code: 2 bookkeeping lines \u00b7 last-prompt, atis-latch']);
   await expect(plain.getByRole('button')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('on: the fold of the user\'s screenshot says it is Claude Code\'s, and each of its lines what it is', async ({ page }) => {
+  // 2026-12-09: "Engine: 59 state lines · queue-operation:remove ×55, last-prompt, mode, atis-latch, queue-operation:dequeue",
+  // opened to raw fields. The user: "is this the walnut one or the claude code one ... also what is this?"
+  await pinExperiment(page, true);
+  const notice = (n: number) => ({ name: 'queue-operation:remove', text: `{"operation":"remove","content":"<task-notification>\\n<task-id>HP_BG${n}</task-id>\\n<summary>Monitor event`, more: true });
+  const kept = [notice(1), notice(2), { name: 'last-prompt', text: '{"leafUuid":"HP_LEAF"}' }, { name: 'mode', text: '{"mode":"normal"}' }, { name: 'atis-latch', text: '{"atis":""}' }, { name: 'queue-operation:dequeue', text: '{"operation":"dequeue"}' }];
+  const { hist, errors } = await openChat(page, ASIDE_ROWS, {}, {}, {
+    'hp-1': [{ who: 'engine', kind: 'lines', text: 'queue-operation:remove ×55, last-prompt, mode, atis-latch, queue-operation:dequeue', count: 59, lines: kept }],
+  });
+  await expect(hist).toContainText('HP_A_TWO', { timeout: 30_000 });
+  const first = hist.locator('[data-message-id="hp-1"]').getByTestId('hidden-asides');
+  await expect(first).toHaveCount(1, { timeout: 30_000 });
+  // The line names its writer before it is opened.
+  expect(await asideWords(first)).toEqual(['engine | Claude Code: 59 bookkeeping lines | · queue-operation:remove ×55, last-prompt, mode, atis-latch, queue-operation:dequeue']);
+  await expect(hist).not.toContainText('Engine:');
+  const fold = first.getByTestId('hidden-aside-fold');
+  await fold.getByRole('button').click();
+  await expect(fold.getByTestId('hidden-about')).toContainText('written by Claude Code, not by Walnut');
+  await expect(fold.locator('.chat-hidden-mark-name')).toHaveText(['queue-operation:remove', 'queue-operation:remove', 'last-prompt', 'mode', 'atis-latch', 'queue-operation:dequeue']);
+  await expect(fold.locator('.chat-hidden-mark-words')).toHaveText([
+    // Said once for the kind, on its first line: the second remove has its name and its fields.
+    'Claude Code took a waiting message out of its queue: handed to the model in the middle of a turn, or dropped. The message is in "content" when it has text.',
+    "Claude Code's bookmark of where the conversation ends now: the id of its newest line, sometimes with the last prompt's first words.",
+    'Which mode Claude Code is working in, noted again each turn (for example normal).',
+    'An internal marker Claude Code writes for itself after a turn. It is not documented, and it was empty in every transcript read so far.',
+    'Claude Code took the next waiting message from its queue to start a turn with it.',
+  ]);
+  await expect(fold.getByTestId('hidden-mark').nth(1)).toHaveText(/^queue-operation:remove\{"operation":"remove".*HP_BG2/s);
+  // The sentence stands under the name, never beside it: one layout for a short sentence and a long one.
+  const stacked = await fold.getByTestId('hidden-mark-head').evaluateAll((heads) => heads.filter((h) => h.children.length === 2).map((h) => h.children[1]!.getBoundingClientRect().top >= h.children[0]!.getBoundingClientRect().bottom - 1));
+  expect(stacked).toEqual([true, true, true, true, true]);
+  // The lines the parse only counted are said last, as before.
+  await expect(fold.getByTestId('hidden-mark').last()).toHaveText('53 more lines: named above, not shown');
+  await page.screenshot({ path: `${SHOTS}/hidden-lines-whose.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
 });
 
@@ -522,7 +578,7 @@ const LONG_ROWS = [
   { role: 'user', text: 'HP_LAST_ASK and then?', timestamp: at(21), msgId: 'hp-u-last' },
   { role: 'assistant', timestamp: at(22), msgId: 'hp-last', text: 'HP_LAST the last answer.' },
 ];
-/** `n` state lines as the parse keeps them, each cut at its first 300 characters. */
+/** `n` bookkeeping lines as the parse keeps them, each cut at its first 300 characters. */
 const longLines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => ({ name: `attachment:hp_${tag}_${i}`, text: `{"${tag}":"${`HP_${tag.toUpperCase()}_${i} `.repeat(40)}`.slice(0, 300), more: true }));
 const countOf = (n: number, tag: string, after = false) => ({ who: 'engine', kind: 'lines', text: `${n} lines of ${tag}`, count: n, lines: longLines(n, tag), ...(after ? { after: true } : {}) });
 /**
@@ -721,7 +777,7 @@ test('on: when a turn ends, the lines the engine wrote after its last row show u
   const readsThen = rawReads.length;
   asides['hp-live'] = [{ who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":61000}', after: true }];
   await expect(after).toHaveCount(1, { timeout: 30_000 });
-  expect(await asideWords(after)).toEqual(['engine | Engine: turn duration | \u00b7 1m 1s']);
+  expect(await asideWords(after)).toEqual(['engine | Claude Code: turn duration | \u00b7 1m 1s']);
   expect(rawReads.length).toBeGreaterThan(readsThen);
   expect(errors).toEqual([]);
 });

@@ -5,7 +5,7 @@
  * that growth (the follower leaves a reader's own click alone, so a row opened
  * mid-read never moves the page), and with the composer lying over the box the
  * opened body stood under it. The reader clicked and saw nothing open
- * (2026-12-07: the last "Engine: N state lines" line of a chat).
+ * (2026-12-07: the last count of the engine's bookkeeping lines in a chat).
  *
  * So for that one case, a click while following the end, the box scrolls just
  * far enough for the opened row to stand in the room: its bottom edge in view,

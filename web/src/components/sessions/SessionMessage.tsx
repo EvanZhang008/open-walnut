@@ -65,6 +65,7 @@ import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { showHintTagsAsTyped } from '@/utils/hint-display';
 import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-marker';
 import { FiledThreadLine, HiddenCardLines, HiddenMarks } from './hidden-card-lines';
+import type { AsideItem } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
@@ -407,12 +408,16 @@ export function HiddenHintsFold({ hints, disclosureId }: { hints: readonly { kin
  * parts shown: one fold line in the hidden-mark colour, closed at first, that opens in place to
  * the items, each whole.
  */
-export function HiddenPartFold({ label, after, afterIds, items, disclosureId, testId }: {
-  label: string; after?: string; afterIds?: boolean; items: readonly string[]; disclosureId?: string; testId: string;
+export function HiddenPartFold({ label, after, afterIds, about, items, disclosureId, testId }: {
+  label: string; after?: string; afterIds?: boolean;
+  /** What the hidden part is and who wrote it, in one sentence: said first once it is open. */
+  about?: string;
+  items: readonly (string | AsideItem)[]; disclosureId?: string; testId: string;
 }) {
   const [open, setOpen] = useRowDisclosure(disclosureId, false);
   return (
     <FoldLine label={label} after={after} afterIds={afterIds} hiddenTone open={open} onToggle={() => setOpen((p) => !p)} testId={testId}>
+      {about && <p className="chat-hidden-about" data-testid="hidden-about">{about}</p>}
       <HiddenMarks whole={items} />
     </FoldLine>
   );

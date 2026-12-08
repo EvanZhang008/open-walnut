@@ -964,7 +964,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const { blocks: streamBlocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
   // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written, and
   // the transcript's lines no chat draws beside the row they stand by (read again when a turn ends).
-  const writtenReplies = useWrittenReplies(sessionId, history.messages, !isStreaming);
+  const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming);
   const sentBackMsgIds = useSentBackMsgIds(sessionId);
   // A streaming reply whose words do not read in the user's language yet is not drawn until a tool
   // follows it or its turn ends (stream/sent-back.ts heldReplies): the check may send it back. A history

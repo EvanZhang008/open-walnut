@@ -24,6 +24,23 @@
 }
 /* A tag's name stays whole: a break at its hyphen made the raw tag hard to read. */
 .chat-hidden-mark-name { white-space: nowrap; }
+/* A mark with a head of its own (one of the engine's bookkeeping lines): its name as written, then
+   under it what it is in a plain sentence, in the reading font so it does not read as more of
+   the data below. A long name wraps (a tag's name in a hidden line does not). */
+.chat-hidden-mark-head { display: flex; flex-direction: column; min-width: 0; }
+.chat-hidden-mark-head > .chat-hidden-mark-name { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.chat-hidden-mark-words { font-family: var(--font-sans); white-space: normal; }
+/* What a fold of hidden parts is and who wrote it: one sentence above what it opens to, its words
+   starting where the marks' own do. */
+.chat-hidden-about {
+  max-width: 100%;
+  margin: 0 0 4px;
+  padding: 0 8px;
+  color: var(--hidden-mark);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+}
 /* A thread id in a mark is a link in the mark's own colour. */
 .chat-hidden-mark .msg-reply-thread-link[data-bare] { color: inherit; font: inherit; }
 

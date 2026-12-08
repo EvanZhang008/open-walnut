@@ -11,6 +11,7 @@ import { useContext, useMemo } from 'react';
 import { ThreadIdMark } from '@/components/org/ThreadIdMark';
 import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
+import type { AsideItem } from './hidden-asides-model';
 import { FILED_WORDS, filedRow, hiddenItems, hiddenPieces, tagNameRuns, threadNow } from './hidden-card-lines-model';
 import { useWrittenReply } from './written-replies';
 import '@/styles/hidden-marks.css';
@@ -42,15 +43,23 @@ function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) 
  * so he can test): one tinted line per item (hiddenItems), in the hidden-mark colour, each as wide
  * as its words. The text is the session's own, a card line's thread id a link, as in the fold.
  */
-export function HiddenMarks({ text, whole }: { text?: string; whole?: readonly string[] }) {
+export function HiddenMarks({ text, whole }: { text?: string; whole?: readonly (string | AsideItem)[] }) {
   // `whole`: items given as they are (a hint of several lines is one item), else the lines of `text`.
   const items = useMemo(() => whole ?? hiddenItems(text ?? ''), [text, whole]);
   if (!items.length) return null;
   return (
     <div className="chat-hidden-marks" data-testid="hidden-marks" data-find-skip="">
-      {items.map((item, i) => (
-        <div key={i} className="chat-hidden-mark" data-testid="hidden-mark"><HiddenPieces text={item} unbroken /></div>
-      ))}
+      {items.map((item, i) => (typeof item === 'string'
+        ? <div key={i} className="chat-hidden-mark" data-testid="hidden-mark"><HiddenPieces text={item} unbroken /></div>
+        : (
+          <div key={i} className="chat-hidden-mark" data-testid="hidden-mark">
+            <div className="chat-hidden-mark-head" data-testid="hidden-mark-head">
+              <span className="chat-hidden-mark-name">{item.name}</span>
+              {item.words && <span className="chat-hidden-mark-words">{item.words}</span>}
+            </div>
+            {item.text && <HiddenPieces text={item.text} unbroken />}
+          </div>
+        )))}
     </div>
   );
 }

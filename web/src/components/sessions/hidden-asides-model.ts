@@ -4,8 +4,18 @@
  * Pure, so the words have their own test (tests/web/hidden-asides.test.ts).
  */
 import type { AsideLineDetail, HistoryAside } from '@/types/session';
+import { WALNUT_NAME, asideAbout, cliLineWords, isRunnerLine, isRunnerSubtype, linesAboutWithRunner, stateLineWords } from './hidden-line-words';
 
-/** One drawn line: who wrote the hidden line, its name, a few words after it, and its text when it has one (it opens to it). */
+/**
+ * One line of a fold with a head of its own: its name, what it is in a sentence (said once per
+ * kind in a fold: the first of its name), then its text as written.
+ */
+export interface AsideItem { name: string; words?: string; text?: string }
+
+/**
+ * One drawn line: who wrote the hidden line (in its label: the session's engine by name, or
+ * Walnut), its name, a few words after it, and its text when it has one (it opens to it).
+ */
 export interface AsideLine {
   /** Its row and its place among that row's asides, as read: the same whatever else is drawn or left out. */
   at?: string;
@@ -13,40 +23,11 @@ export interface AsideLine {
   kind: string;
   label: string;
   detail?: string;
-  /** The text the line opens to, one item; none: a plain line. */
-  items?: readonly string[];
+  /** What it is and who wrote it, in one sentence: said first in what the line opens to. */
+  about?: string;
+  /** What the line opens to; none: a plain line. */
+  items?: readonly (string | AsideItem)[];
 }
-
-/** The engine's own tags on a line it wrote into the conversation, in words. */
-const CLI_LINE_NAMES: Record<string, string> = {
-  'task-notification': 'background task notice',
-  'local-command-stdout': 'command output',
-  'local-command-stderr': 'command output',
-  'local-command-caveat': 'command caveat',
-  'command-name': 'command',
-  'system-reminder': 'system reminder',
-};
-
-/**
- * What a state line of the engine is, in a few words: the ones read in real transcripts
- * (2026-12-07, the user: "not sure what are these"). Another one shows by its name alone.
- */
-const STATE_LINE_WORDS: Record<string, string> = {
-  'api-request': 'one request to the model: its parameters',
-  'api-request-blob': 'a copy of a message as it was sent to the model',
-  'api-request-shape': 'the system prompt and tools that requests share',
-  'last-prompt': "the transcript's newest line by its id, or the last prompt's first words",
-  mode: "the session's mode",
-  'cost-state': 'cost and token totals so far',
-  'tools-used': 'the tools the session has used so far',
-  'file-history-snapshot': 'the files kept for undo at this message',
-  'file-history-delta': 'a file kept for undo',
-  'queue-operation:enqueue': 'a message put in the queue',
-  'queue-operation:dequeue': 'a message taken from the queue',
-  'queue-operation:remove': 'a message that left the queue: delivered mid-turn, or dropped',
-};
-const stateLineWords = (name: string): string | undefined =>
-  STATE_LINE_WORDS[name] ?? (name.startsWith('attachment:') ? 'an attachment the engine wrote into the transcript' : undefined);
 
 /** A fold of state lines opens to at most this many; the rest are counted. */
 export const STATE_LINES_SHOWN_MAX = 60;
@@ -77,12 +58,11 @@ function asideBody(a: HistoryAside): readonly string[] | undefined {
   return a.text ? [withCutNote(a.text, a.cut)] : undefined;
 }
 
-/** One state line as the item its fold opens to: its name, what it is, then its own fields. */
-function stateLineItem(d: AsideLineDetail): string {
-  const words = stateLineWords(d.name);
-  const head = `${d.name}${d.count && d.count > 1 ? ` \u00d7${d.count}` : ''}${words ? ` (${words})` : ''}`;
-  if (!d.text) return d.size ? `${head}\n[not kept: ${d.size.toLocaleString('en-US')} characters]` : head;
-  return d.more ? `${head}\n${d.text}\n[cut: the first ${d.text.length.toLocaleString('en-US')} characters]` : `${head}\n${d.text}`;
+/** One state line as the item its fold opens to: its name, what it is (`words`: none for a kind already said), then its own fields. */
+function stateLineItem(d: AsideLineDetail, words: string | undefined): AsideItem {
+  const head = { name: `${d.name}${d.count && d.count > 1 ? ` \u00d7${d.count}` : ''}`, ...(words ? { words } : {}) };
+  if (!d.text) return d.size ? { ...head, text: `[not kept: ${d.size.toLocaleString('en-US')} characters]` } : head;
+  return { ...head, text: d.more ? `${d.text}\n[cut: the first ${d.text.length.toLocaleString('en-US')} characters]` : d.text };
 }
 
 /**
@@ -90,48 +70,68 @@ function stateLineItem(d: AsideLineDetail): string {
  * None when the parse kept no line's fields (an older parse, or a host not yet updated): the
  * count stays a plain line.
  */
-function stateLineItems(a: HistoryAside): readonly string[] | null {
+function stateLineItems(a: HistoryAside, engine: string): readonly (string | AsideItem)[] | null {
   if (!a.lines?.length) return null;
   const shown = a.lines.slice(0, STATE_LINES_SHOWN_MAX);
   const rest = (a.count ?? 1) - shown.reduce((n, d) => n + (d.count ?? 1), 0);
-  return [...shown.map(stateLineItem), ...(rest > 0 ? [`${plural(rest, 'more line')}: named above, not shown`] : [])];
+  // What a kind is, is said on its first line here: fifty-five of one kind are not fifty-five sentences.
+  const said = new Set<string>();
+  const wordsOnce = (d: AsideLineDetail): string | undefined => {
+    const words = stateLineWords(d.name, engine, d.text);
+    if (said.has(words)) return undefined;
+    said.add(words);
+    return words;
+  };
+  return [...shown.map((d) => stateLineItem(d, wordsOnce(d))), ...(rest > 0 ? [`${plural(rest, 'more line')}: named above, not shown`] : [])];
 }
 
-/** One aside as its drawn line. */
-export function asideLine(a: HistoryAside): AsideLine {
-  const line = (label: string, detail?: string, items: readonly string[] | null | undefined = asideBody(a)): AsideLine => ({ who: a.who, kind: a.kind, label, ...(detail ? { detail } : {}), ...(items ? { items } : {}) });
+/**
+ * One aside as its drawn line. `engine`: the session's engine as the chat names it ("Claude
+ * Code"): the engine's own lines are labelled with it, Walnut's with "Walnut", so no line leaves
+ * its writer to be guessed.
+ */
+export function asideLine(a: HistoryAside, engine: string): AsideLine {
+  // A system line of Walnut's own session runner reaches here among the engine's: it is named Walnut's.
+  const by = a.who === 'walnut' || (a.kind.startsWith('system:') && isRunnerSubtype(a.kind.slice('system:'.length))) ? WALNUT_NAME : engine;
+  const line = (name: string, detail?: string, items: readonly (string | AsideItem)[] | null | undefined = asideBody(a), about = asideAbout(a.who, a.kind, engine)): AsideLine => ({
+    who: a.who, kind: a.kind, label: `${by}: ${name}`, ...(detail ? { detail } : {}), ...(items ? { about, items } : {}),
+  });
   if (a.who === 'walnut') {
-    if (a.kind === 'note') return line('Walnut: note for the agent only');
-    if (a.kind === 'digest-request') return line('Walnut: side chat digest request');
+    if (a.kind === 'note') return line('note for the agent only');
+    if (a.kind === 'digest-request') return line('side chat digest request');
     // Walnut's own request that kept the prompt cache warm (an older Walnut wrote it), and the reply to it.
-    if (a.kind === 'cache-warm-up') return line('Walnut: cache warm-up');
-    if (a.kind === 'cache-warm-up-reply') return line('Walnut: cache warm-up reply');
-    return line(`Walnut: ${a.kind}`);
+    if (a.kind === 'cache-warm-up') return line('cache warm-up');
+    if (a.kind === 'cache-warm-up-reply') return line("cache warm-up, the model's reply");
+    return line(a.kind);
   }
-  // The engine's state lines at this place: named and counted in the text, opening to what each holds.
-  if (a.kind === 'lines') return line(`Engine: ${plural(a.count ?? 1, 'state line')}`, a.text, stateLineItems(a));
+  // The engine's bookkeeping lines at this place: named and counted in the text, opening to what each holds.
+  if (a.kind === 'lines') {
+    const runner = a.lines?.some((d) => isRunnerLine(d.name, d.text));
+    return line(plural(a.count ?? 1, 'bookkeeping line'), a.text, stateLineItems(a, engine), runner ? linesAboutWithRunner(engine) : undefined);
+  }
   // Past the server's cap on one row: counted, not kept.
-  if (a.kind === 'more') return line(`Engine: ${plural(a.count ?? 1, 'more line')} not kept`, undefined, null);
-  if (a.kind === 'rewound') return line('Engine: rewound branch', plural(a.count ?? 1, 'line'));
+  if (a.kind === 'more') return line(`${plural(a.count ?? 1, 'more line')} not kept`, undefined, null);
+  if (a.kind === 'rewound') return line('rewound branch', plural(a.count ?? 1, 'line'));
   if (a.kind === 'cli-line') {
-    const tag = /^<([\w-]+)/.exec(a.text)?.[1];
-    return line(`Engine: ${tag ? CLI_LINE_NAMES[tag] ?? `<${tag.slice(0, 40)}> line` : 'line'}`);
+    const words = cliLineWords(/^<([\w-]+)/.exec(a.text)?.[1], engine);
+    return line(words.name, undefined, asideBody(a), words.about);
   }
   if (a.kind.startsWith('system:')) {
     const sub = a.kind.slice('system:'.length);
     const ms = sub === 'turn_duration' ? numberIn(a.text, 'durationMs') : undefined;
     const hooks = sub === 'stop_hook_summary' ? numberIn(a.text, 'hookCount') : undefined;
-    return line(`Engine: ${sub.replace(/_/g, ' ')}`, ms !== undefined ? asideDuration(ms) : hooks !== undefined ? plural(hooks, 'hook') : undefined);
+    return line(sub.replace(/_/g, ' '), ms !== undefined ? asideDuration(ms) : hooks !== undefined ? plural(hooks, 'hook') : undefined);
   }
-  return line(`Engine: ${a.kind}`);
+  return line(a.kind);
 }
 
 /**
  * The lines to draw at one place, for the rows drawn there in order: before them (`after` false)
  * or after the last one. `engine` false: only Walnut's (Settings > Experimental, "The engine's
- * own lines too"). Each line names its row and its place there (`at`).
+ * own lines too"); `engineName`: the session's engine as the chat names it. Each line names its
+ * row and its place there (`at`).
  */
-export function asideLines(rows: ReadonlyArray<{ id: string; asides: readonly HistoryAside[] }>, opts: { after: boolean; engine: boolean }): AsideLine[] {
+export function asideLines(rows: ReadonlyArray<{ id: string; asides: readonly HistoryAside[] }>, opts: { after: boolean; engine: boolean; engineName: string }): AsideLine[] {
   const kept = rows.flatMap(({ id, asides }) => asides.flatMap((a, n) => (
     !!a.after === opts.after && (opts.engine || a.who === 'walnut') ? [{ at: `${id}:${n}`, aside: a }] : [])));
   // The engine's state lines of rows drawn as one (the steps of a run) are one line, counted
@@ -142,7 +142,7 @@ export function asideLines(rows: ReadonlyArray<{ id: string; asides: readonly Hi
     if (last && item.aside.kind === 'lines' && last.aside.kind === 'lines') last.aside = joinedStateLines(last.aside, item.aside);
     else out.push({ ...item });
   }
-  return out.map(({ at, aside }) => ({ at, ...asideLine(aside) }));
+  return out.map(({ at, aside }) => ({ at, ...asideLine(aside, opts.engineName) }));
 }
 
 /** Two counts of state lines as one: each name once, its counts added, in the order first met. */
