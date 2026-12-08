@@ -111,7 +111,7 @@ final class WatchingTierUITests: XCTestCase {
             XCTAssertFalse(count.exists, "\(step): a Watching heading with no rows")
         } else {
             XCTAssertTrue(count.waitForExistence(timeout: 5), "\(step): no Watching heading")
-            XCTAssertEqual(count.label, "\(ids.count)", "\(step): the Watching count")
+            XCTAssertEqual(settledLabel(count, "\(ids.count)"), "\(ids.count)", "\(step): the Watching count")
         }
     }
 

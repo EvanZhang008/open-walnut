@@ -97,7 +97,7 @@ final class DirectorsUITests: XCTestCase {
         openOrgDrawer(app)
         let fold = element(app, "chat.drawer.directors.fold.project:walnut")
         XCTAssertTrue(fold.waitForExistence(timeout: 20), "no Directors fold under the Walnut VP")
-        XCTAssertTrue(fold.label.hasPrefix("3 directors"), "the fold reads \(fold.label)")
+        XCTAssertTrue(waitForLabelMatching(fold) { $0.hasPrefix("3 directors") }, "the fold reads \(fold.label)")
         // Folded by default; a VP with none has no fold row.
         XCTAssertFalse(element(app, "chat.drawer.director.d1").exists, "the fold opened by itself")
         XCTAssertFalse(element(app, "chat.drawer.directors.fold.project:atlas").exists)

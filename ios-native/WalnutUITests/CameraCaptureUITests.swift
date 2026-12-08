@@ -71,6 +71,6 @@ final class CameraCaptureUITests: XCTestCase {
         id("camera.close", in: app).tap()
         let harness = id("camera.harness.added", in: app)
         XCTAssertTrue(harness.waitForExistence(timeout: 10))
-        XCTAssertEqual(harness.label, "photos=2 clips=1 stills=true")
+        XCTAssertEqual(settledLabel(harness, "photos=2 clips=1 stills=true"), "photos=2 clips=1 stills=true")
     }
 }

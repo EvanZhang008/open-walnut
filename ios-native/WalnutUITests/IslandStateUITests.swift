@@ -49,7 +49,7 @@ final class IslandStateUITests: XCTestCase {
         review.tap()
         let text = app.staticTexts["islandResult.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10), "the review sheet never opened")
-        XCTAssertTrue(text.label.contains("Quiz result: 3/3 right."), text.label)
+        XCTAssertTrue(waitForLabelMatching(text) { $0.contains("Quiz result: 3/3 right.") }, text.label)
         attach("4-review-sheet")
         let send = app.buttons["islandResult.send"]
         XCTAssertTrue(send.isEnabled)

@@ -84,7 +84,7 @@ final class ComposerAttachmentMenuUITests: XCTestCase {
         let camera = id("chat.camera", in: app)
         XCTAssertTrue(camera.waitForExistence(timeout: 10),
                       "this device reports a camera, so the menu must offer Take Photo")
-        XCTAssertEqual(camera.label, "Take Photo")
+        XCTAssertEqual(settledLabel(camera, "Take Photo"), "Take Photo")
         XCTAssertTrue(camera.isHittable, "a visible item that cannot be tapped is worse than none")
         XCTAssertLessThan(
             photo.frame.minY, camera.frame.minY,

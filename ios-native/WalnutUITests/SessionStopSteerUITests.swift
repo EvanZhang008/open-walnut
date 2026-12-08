@@ -142,7 +142,7 @@ final class SessionStopSteerUITests: XCTestCase {
         attach(app, "3-queued")
         let row = elements(app, beginningWith: "session.queue.row.").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(row.label.contains("Skip the slow shards"))
+        XCTAssertTrue(waitForLabelMatching(row) { $0.contains("Skip the slow shards") })
 
         // Edit it.
         row.tap()
@@ -157,7 +157,7 @@ final class SessionStopSteerUITests: XCTestCase {
         XCTAssertTrue(element(app, "session.queue.edit.text").waitForNonExistence(timeout: 10), "Save left the sheet up")
         let edited = elements(app, beginningWith: "session.queue.row.").firstMatch
         XCTAssertTrue(edited.waitForExistence(timeout: 10))
-        XCTAssertTrue(edited.label.contains("older than a week"), "the strip does not show the edited words")
+        XCTAssertTrue(waitForLabelMatching(edited) { $0.contains("older than a week") }, "the strip does not show the edited words")
 
         // Withdraw it with the cross, take it back, withdraw it for good.
         elements(app, beginningWith: "session.queue.withdraw.").firstMatch.tap()
@@ -168,7 +168,7 @@ final class SessionStopSteerUITests: XCTestCase {
         element(app, "session.queue.undo").tap()
         let again = elements(app, beginningWith: "session.queue.row.").firstMatch
         XCTAssertTrue(again.waitForExistence(timeout: 20), "Undo did not bring the message back")
-        XCTAssertTrue(again.label.contains("older than a week"))
+        XCTAssertTrue(waitForLabelMatching(again) { $0.contains("older than a week") })
         elements(app, beginningWith: "session.queue.withdraw.").firstMatch.tap()
         XCTAssertTrue(again.waitForNonExistence(timeout: 10))
         XCTAssertFalse(text(app, containing: "older than a week").exists, "its words are still on the page")
@@ -443,7 +443,7 @@ final class SessionStopSteerUITests: XCTestCase {
         XCTAssertTrue(element(app, "session.queue.edit.text").waitForNonExistence(timeout: 10), "Save left the sheet up")
         let saved = elements(app, beginningWith: "session.queue.row.").firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
-        XCTAssertTrue(saved.label.contains("from last year"), "the strip does not show the corrected words")
+        XCTAssertTrue(waitForLabelMatching(saved) { $0.contains("from last year") }, "the strip does not show the corrected words")
         elements(app, beginningWith: "session.queue.send.").firstMatch.tap()
         XCTAssertTrue(text(app, containing: "get oriented").waitForExistence(timeout: 30), "Send was not answered")
     }
@@ -502,7 +502,7 @@ final class SessionStopSteerUITests: XCTestCase {
         row.tap()
         let sendNow = element(app, "session.queue.sendNow")
         XCTAssertTrue(sendNow.waitForExistence(timeout: 10), "no Send now in the sheet")
-        XCTAssertTrue(sendNow.label.contains("Interrupt"), "a running turn: the button says it interrupts")
+        XCTAssertTrue(waitForLabelMatching(sendNow) { $0.contains("Interrupt") }, "a running turn: the button says it interrupts")
         sendNow.tap()
         let confirm = app.alerts.buttons["Interrupt & send"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "a stop is asked first")

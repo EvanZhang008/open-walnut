@@ -429,7 +429,7 @@ final class ThreadsModesUITests: XCTestCase {
         element(app, "session.menu").tap()
         let showChat = app.buttons["session.onlyChat"]
         XCTAssertTrue(showChat.waitForExistence(timeout: 10), "the menu has no Show Chat")
-        XCTAssertEqual(showChat.label, "Show Chat")
+        XCTAssertEqual(settledLabel(showChat, "Show Chat"), "Show Chat")
         showChat.tap()
         XCTAssertTrue(element(app, "threadsOnly.chatBack").waitForExistence(timeout: 10), "Show Chat showed no chat")
         XCTAssertFalse(page.exists, "the threads stayed over the chat")
@@ -577,7 +577,7 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "branches")).firstMatch.exists, "a branch count is still drawn")
         let line = tiles.descendants(matching: .any)["org.thread.parent"]
         XCTAssertTrue(line.waitForExistence(timeout: 5), "the branch's card does not name its parent")
-        XCTAssertEqual(line.label, "Part of Kitchen remodel")
+        XCTAssertEqual(settledLabel(line, "Part of Kitchen remodel"), "Part of Kitchen remodel")
         XCTAssertTrue(bringIntoSight(app, line), "the parent line is not in sight")
         shot(app, "13-branch-names-parent")
         // The parent's title brings its own card into view (it is in a fold: the fold opens for the visit).
@@ -626,7 +626,7 @@ final class ThreadsModesUITests: XCTestCase {
         while Date() < moved, movesWritten() < 2 { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertEqual(movesWritten(), 2, "the second move was not written")
         XCTAssertTrue(movedLine.waitForExistence(timeout: 5), "the moved thread's card does not name its new parent")
-        XCTAssertEqual(movedLine.label, "Part of Kitchen remodel")
+        XCTAssertEqual(settledLabel(movedLine, "Part of Kitchen remodel"), "Part of Kitchen remodel")
         XCTAssertTrue(light.exists, "the moved thread lost its own card")
         shot(app, "16-moved-under")
     }

@@ -453,7 +453,7 @@ final class AgentTextLinksUITests: XCTestCase {
         let body = element(inbox, "inbox.letter.document")
         let letterCode = inbox.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", code.marker)).firstMatch
         XCTAssertTrue(letterCode.waitForExistence(timeout: 20), "the letter shows no code block")
-        XCTAssertTrue(letterCode.label.contains(marks), "the letter's code lost its characters: \(letterCode.label)")
+        XCTAssertTrue(waitForLabelMatching(letterCode) { $0.contains(marks) }, "the letter's code lost its characters: \(letterCode.label)")
         var reads = try fileReads()
         try capture(inbox, "agent-code-letter-before")
         tapReady(link(in: body, "readme.txt", contains: true), in: body)

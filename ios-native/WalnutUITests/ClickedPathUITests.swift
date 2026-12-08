@@ -68,7 +68,7 @@ final class ClickedPathUITests: XCTestCase {
 
         let note = app.descendants(matching: .any)["session.files.viewer.hostNote"]
         XCTAssertTrue(note.waitForExistence(timeout: 20), "the viewer does not say the file came from the Mac")
-        XCTAssertTrue(note.label.contains("Opened from your Mac."), note.label)
+        XCTAssertTrue(waitForLabelMatching(note) { $0.contains("Opened from your Mac.") }, note.label)
         XCTAssertFalse(app.descendants(matching: .any)["session.files.viewer.missing"].exists)
         let player = app.descendants(matching: .any)["session.media.player"]
         XCTAssertTrue(player.waitForExistence(timeout: 30), "the MP4 did not open in the player")

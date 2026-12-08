@@ -103,7 +103,7 @@ final class PeerMessageUITests: XCTestCase {
         let app = try open("long")
         let description = descriptions(app).firstMatch
         XCTAssertTrue(description.waitForExistence(timeout: 20))
-        XCTAssertEqual(description.label, "Build checks: Checks passed; release pending")
+        XCTAssertEqual(settledLabel(description, "Build checks: Checks passed; release pending"), "Build checks: Checks passed; release pending")
         XCTAssertFalse(app.buttons.matching(identifier: "chat.peerMessage").firstMatch.exists)
         checkPrivateTextIsAbsent(app)
         let frame = description.frame
@@ -219,7 +219,7 @@ final class PeerMessageUITests: XCTestCase {
         let app = try open("longtitle", accessible: true)
         let description = descriptions(app).firstMatch
         XCTAssertTrue(description.waitForExistence(timeout: 20))
-        XCTAssertTrue(description.label.contains("A longer description"))
+        XCTAssertTrue(waitForLabelMatching(description) { $0.contains("A longer description") })
         XCTAssertFalse(app.buttons.matching(identifier: "chat.peerMessage").firstMatch.exists)
         checkPrivateTextIsAbsent(app)
         try capture(app, "long-title-accessible-bottom")
@@ -281,7 +281,7 @@ final class PeerMessageUITests: XCTestCase {
         // One row for the message and the call it led to, as on the web; the answer below it.
         let fold = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Received 1 message'")).firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 20))
-        XCTAssertTrue(fold.label.contains("Ran 1 tool"), fold.label)
+        XCTAssertTrue(waitForLabelMatching(fold) { $0.contains("Ran 1 tool") }, fold.label)
         XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS 'The release is ready.'")).firstMatch.exists)
         XCTAssertEqual(descriptions(app).count, 0)
         checkPrivateTextIsAbsent(app); try capture(app, "turn-closed")
@@ -289,7 +289,7 @@ final class PeerMessageUITests: XCTestCase {
         // Opened: the message's one line, then the call; the line itself opens nothing.
         let description = descriptions(app).firstMatch
         XCTAssertTrue(description.waitForExistence(timeout: 10))
-        XCTAssertEqual(description.label, "Build checks: Checks passed; release pending")
+        XCTAssertEqual(settledLabel(description, "Build checks: Checks passed; release pending"), "Build checks: Checks passed; release pending")
         XCTAssertEqual(descriptions(app).count, 1)
         // The call is its own folded run inside, as on the web; it opens to the chip.
         let run = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ran a command'")).firstMatch

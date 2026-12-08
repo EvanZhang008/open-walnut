@@ -69,7 +69,7 @@ final class VoiceModeUITests: VoiceModeUITestBase {
         XCTAssertTrue(element(app, "voiceAsk.page").waitForExistence(timeout: 10), "Talk to Walnut did not open")
         let status = element(app, "voiceMode.status")
         XCTAssertTrue(status.waitForExistence(timeout: 5), "no status line in voice mode")
-        XCTAssertTrue(status.label.contains("Tap the mic"), "fresh voice mode says what to do: \(status.label)")
+        XCTAssertTrue(waitForLabelMatching(status) { $0.contains("Tap the mic") }, "fresh voice mode says what to do: \(status.label)")
         attach(app, "voice-ask-ready")
 
         // One take: tap, a moment of talking, tap to send.
@@ -128,7 +128,7 @@ final class VoiceModeUITests: VoiceModeUITestBase {
         sessionVoice.tap()
         XCTAssertTrue(status.waitForExistence(timeout: 5), "voice mode did not turn on from the session page")
         sleep(3)
-        XCTAssertTrue(status.label.contains("Tap the mic and talk"), "an old answer was read on re-entry: \(status.label)")
+        XCTAssertTrue(waitForLabelMatching(status) { $0.contains("Tap the mic and talk") }, "an old answer was read on re-entry: \(status.label)")
 
         // A second round on the same page is read too.
         mic.tap()

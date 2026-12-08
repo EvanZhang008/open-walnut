@@ -76,7 +76,7 @@ extension LetterReplyUITests {
         XCTAssertTrue(statusLine(app, prefix: "Sending to ").waitForExistence(timeout: 10), "\(statusLabels(app))")
         let unsure = statusLine(app, prefix: "Not confirmed. ")
         XCTAssertTrue(unsure.waitForExistence(timeout: 30), "the wait never ended: \(statusLabels(app))")
-        XCTAssertEqual(unsure.label, "Not confirmed. It may have reached \(Self.storeTitle). Retry is safe, it will not send twice.")
+        XCTAssertEqual(settledLabel(unsure, "Not confirmed. It may have reached \(Self.storeTitle). Retry is safe, it will not send twice."), "Not confirmed. It may have reached \(Self.storeTitle). Retry is safe, it will not send twice.")
         XCTAssertTrue(app.buttons["inbox.letter.replyRetry"].exists, "no way forward")
         XCTAssertFalse(app.buttons["inbox.letter.replyEdit"].exists, "Edit would send it again under a new id")
         try await stub.screenshot(app, "never-settles-1-not-confirmed")

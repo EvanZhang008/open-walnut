@@ -102,6 +102,30 @@ func waitForValueContaining(_ element: XCUIElement, _ text: String, timeout: Tim
     pollUntil(timeout: timeout) { (readOnce(element)?.value as? String)?.contains(text) == true }
 }
 
+/// True once `element`'s label passes `check`, within `timeout`.
+///
+/// An element is in the tree before its words settle: a chat title exists while it still names
+/// the chat it is opening, a row while its status line is still coming. Read once right after
+/// `waitForExistence`, the label held what was there a moment before (2026-12-08, CI run
+/// 48057499129: QuickQuestionRenameUITests read the opened chat's title before it said "CEO",
+/// and the failure message, read a moment later, showed "CEO, Idle · Mac"). Every check of a
+/// label right after its element appears waits here;
+/// `tests/web/ios-ui-test-label-wait-guard.test.ts` fails on one read at once again.
+func waitForLabelMatching(_ element: XCUIElement, timeout: TimeInterval = 15, _ check: (String) -> Bool) -> Bool {
+    pollUntil(timeout: timeout) { readOnce(element).map { check($0.label) } == true }
+}
+
+/// The label of `element` once it reads `expected`, or its last label when it never did within
+/// `timeout`: `XCTAssertEqual(settledLabel(e, x), x)` still prints what it read.
+func settledLabel(_ element: XCUIElement, _ expected: String, timeout: TimeInterval = 15) -> String {
+    var last = ""
+    _ = pollUntil(timeout: timeout) {
+        last = readOnce(element)?.label ?? last
+        return last == expected
+    }
+    return last
+}
+
 /// True once `element` is off the screen, within `timeout`: it no longer exists, or it has no frame.
 ///
 /// A sheet that closed can leave its views in the accessibility tree a while with a frame of

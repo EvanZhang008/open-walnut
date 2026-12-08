@@ -72,7 +72,7 @@ extension ModelPillHealUITests {
         // One label by the row's state (the record's turn is final), the "last call" scope kept.
         let turnRow = app.descendants(matching: .any)["composer.modelSheet.speedRow.0"]
         XCTAssertTrue(turnRow.waitForExistence(timeout: 5), "the Speed page has no turn row")
-        XCTAssertEqual(turnRow.label, "Last turn, GPT-6.1 Sol, last call")
+        XCTAssertEqual(settledLabel(turnRow, "Last turn, GPT-6.1 Sol, last call"), "Last turn, GPT-6.1 Sol, last call")
         XCTAssertFalse(app.staticTexts["This turn"].exists, "a final turn is named Last turn only")
         XCTAssertEqual(staticText(app, "composer.modelSheet.speedRow.0.0"), "Tokens 137")
         XCTAssertEqual(staticText(app, "composer.modelSheet.speedRow.0.1"), "First token 2.6s")

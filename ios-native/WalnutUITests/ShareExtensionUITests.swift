@@ -72,7 +72,7 @@ final class ShareExtensionUITests: XCTestCase {
         openWalnut(in: photos)
         let recipient = element(photos, "share.recipient")
         XCTAssertTrue(recipient.waitForExistence(timeout: 20), "the Share extension's sheet did not open")
-        XCTAssertTrue(recipient.label.contains("CEO"), "a share goes to the CEO unless the person picks: \(recipient.label)")
+        XCTAssertTrue(waitForLabelMatching(recipient) { $0.contains("CEO") }, "a share goes to the CEO unless the person picks: \(recipient.label)")
         XCTAssertTrue(element(photos, "share.image.0").exists, "the shared picture is not on the sheet")
         snap("sheet-to-ceo")
         let message = field(photos)

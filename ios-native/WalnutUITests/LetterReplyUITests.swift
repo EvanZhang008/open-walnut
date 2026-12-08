@@ -270,7 +270,7 @@ final class LetterReplyUITests: XCTestCase {
 
         let failed = statusLine(app, prefix: "Not sent. ")
         XCTAssertTrue(failed.waitForExistence(timeout: 20), "\(statusLabels(app))")
-        XCTAssertEqual(failed.label, "Not sent. Your Mac is not connected to Walnut right now. Your reply is kept here; Retry when it is back.")
+        XCTAssertEqual(settledLabel(failed, "Not sent. Your Mac is not connected to Walnut right now. Your reply is kept here; Retry when it is back."), "Not sent. Your Mac is not connected to Walnut right now. Your reply is kept here; Retry when it is back.")
         XCTAssertTrue(element(app, "inbox.letter.pendingReply").exists, "the words are gone")
         XCTAssertEqual(element(app, "inbox.letter.pendingReply").label, text)
         XCTAssertEqual(fieldText(replyField(app)), "")
@@ -344,7 +344,7 @@ final class LetterReplyUITests: XCTestCase {
 
         let unsure = statusLine(app, prefix: "Not confirmed. ")
         XCTAssertTrue(unsure.waitForExistence(timeout: 90), "\(statusLabels(app))")
-        XCTAssertEqual(unsure.label, "Not confirmed. It may have reached \(Self.storeTitle). Retry is safe, it will not send twice.")
+        XCTAssertEqual(settledLabel(unsure, "Not confirmed. It may have reached \(Self.storeTitle). Retry is safe, it will not send twice."), "Not confirmed. It may have reached \(Self.storeTitle). Retry is safe, it will not send twice.")
         try await Task.sleep(for: .seconds(2))
         XCTAssertTrue(unsure.exists, "the line changed with nothing settled: \(statusLabels(app))")
         XCTAssertFalse(app.buttons["inbox.letter.replyEdit"].exists, "Edit would send it again under a new id")
@@ -1192,7 +1192,7 @@ final class LetterReplyUITests: XCTestCase {
         try await record(app, stub, seconds: 2.5, shot: "voice-4-recording-before-failure")
         let error = element(app, "inbox.letter.voiceError")
         XCTAssertTrue(error.waitForExistence(timeout: 20), "no transcription failure message")
-        XCTAssertEqual(error.label, "Voice unavailable: No speech engine is reachable right now. Recording saved.")
+        XCTAssertEqual(settledLabel(error, "Voice unavailable: No speech engine is reachable right now. Recording saved."), "Voice unavailable: No speech engine is reachable right now. Recording saved.")
         // ONE notice: the error already says the take was saved, so there is no
         // second row saying "1 recording saved" (2026-09-29 gate, P2-2). Its
         // Retry and Discard ride on it.
@@ -1422,7 +1422,7 @@ final class LetterReplyUITests: XCTestCase {
         app.buttons["inbox.letter.mic"].tap()
         let error = element(app, "inbox.letter.voiceError")
         XCTAssertTrue(error.waitForExistence(timeout: 15), "no permission message")
-        XCTAssertEqual(error.label, "Microphone access denied. Enable it in Settings.")
+        XCTAssertEqual(settledLabel(error, "Microphone access denied. Enable it in Settings."), "Microphone access denied. Enable it in Settings.")
         let settings = app.buttons["inbox.letter.voiceOpenSettings"]
         XCTAssertTrue(settings.exists, "no way to Settings from the permission message")
         XCTAssertGreaterThanOrEqual(drawnPoints(settings.frame.height), 44, "Open Settings is \(settings.frame)")

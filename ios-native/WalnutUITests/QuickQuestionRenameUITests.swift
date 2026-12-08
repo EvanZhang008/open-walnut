@@ -84,18 +84,18 @@ final class QuickQuestionRenameUITests: XCTestCase {
         openDrawer(app, view: "Chats")
         let heading = app.staticTexts["chat.drawer.asksHeading"]
         XCTAssertTrue(heading.waitForExistence(timeout: 30), "the drawer has no asks heading")
-        XCTAssertEqual(heading.label, "Quick question")
+        XCTAssertEqual(settledLabel(heading, "Quick question"), "Quick question")
         XCTAssertTrue(app.buttons["chat.drawer.newChat"].label.contains("New quick question"))
         let row = placeholderRow(app)
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the placeholder ask is not in the drawer")
-        XCTAssertTrue(row.label.contains("Quick question"), "drawer row reads \"\(row.label)\"")
+        XCTAssertTrue(waitForLabelMatching(row) { $0.contains("Quick question") }, "drawer row reads \"\(row.label)\"")
         XCTAssertFalse(anything(app, labelled: "Ask Walnut").exists, "the drawer still shows \"Ask Walnut\"")
         attach(app, "drawer-quick-question")
 
         row.tap()
         let title = app.buttons["session.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 30), "the ask's chat did not open")
-        XCTAssertTrue(title.label.contains("Quick question"), "chat title reads \"\(title.label)\"")
+        XCTAssertTrue(waitForLabelMatching(title) { $0.contains("Quick question") }, "chat title reads \"\(title.label)\"")
         XCTAssertFalse(title.label.contains("Ask Walnut"), "chat title still says \"Ask Walnut\"")
         attach(app, "chat-title-quick-question")
     }
@@ -106,12 +106,12 @@ final class QuickQuestionRenameUITests: XCTestCase {
         openDrawer(app, view: "Org")
         let ceo = app.buttons["chat.drawer.org.ceo"]
         XCTAssertTrue(ceo.waitForExistence(timeout: 30), "no CEO row in the drawer's Org view")
-        XCTAssertTrue(ceo.label.hasPrefix("CEO"), "the org row reads \"\(ceo.label)\"")
+        XCTAssertTrue(waitForLabelMatching(ceo) { $0.hasPrefix("CEO") }, "the org row reads \"\(ceo.label)\"")
         attach(app, "drawer-org-ceo")
         ceo.tap()
         let title = app.buttons["session.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 30), "the CEO chat did not open")
-        XCTAssertTrue(title.label.contains("CEO"), "the opened chat reads \"\(title.label)\"")
+        XCTAssertTrue(waitForLabelMatching(title) { $0.contains("CEO") }, "the opened chat reads \"\(title.label)\"")
         attach(app, "opened-ceo")
         app.buttons["session.menu"].tap()
         let details = app.buttons["session.taskDetails"]
@@ -145,7 +145,7 @@ final class QuickQuestionRenameUITests: XCTestCase {
         title.tap()
         let project = app.buttons["task.prop.project"]
         XCTAssertTrue(project.waitForExistence(timeout: 30), "task details have no project field")
-        XCTAssertTrue(project.label.contains("Quick question"), "project reads \"\(project.label)\"")
+        XCTAssertTrue(waitForLabelMatching(project) { $0.contains("Quick question") }, "project reads \"\(project.label)\"")
         XCTAssertTrue(app.buttons["task.title"].label.contains("Quick question"))
         XCTAssertFalse(anything(app, labelled: "Ask Walnut").exists)
         attach(app, "task-project-quick-question")
@@ -191,7 +191,7 @@ final class QuickQuestionRenameUITests: XCTestCase {
         XCTAssertFalse(app.buttons["task.project.create"].exists)
         storedRow.tap()
         XCTAssertTrue(project.waitForExistence(timeout: 15))
-        XCTAssertTrue(project.label.contains("Quick question"))
+        XCTAssertTrue(waitForLabelMatching(project) { $0.contains("Quick question") })
         attach(app, "project-picked-from-stored-name")
     }
 

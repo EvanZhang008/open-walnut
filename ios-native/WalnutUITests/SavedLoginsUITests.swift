@@ -48,7 +48,7 @@ final class SavedLoginsUITests: XCTestCase {
         let row = app.buttons["setup.savedLogin"].firstMatch
         // At once, with the pairing screen: a list that fills in late reads as lost (2026-11-18).
         XCTAssertTrue(row.waitForExistence(timeout: 1), "Disconnect did not keep the login, or it showed late")
-        XCTAssertTrue(row.label.contains("127.0.0.1"), "the row names the Walnut: \(row.label)")
+        XCTAssertTrue(waitForLabelMatching(row) { $0.contains("127.0.0.1") }, "the row names the Walnut: \(row.label)")
 
         // 2. It outlives a relaunch (the erase must keep the install marker). Home first, as a
         // person leaves an app before swiping it away: the preferences reach disk on the way

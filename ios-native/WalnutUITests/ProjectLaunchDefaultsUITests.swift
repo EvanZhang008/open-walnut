@@ -62,7 +62,7 @@ final class ProjectLaunchDefaultsUITests: XCTestCase {
 
         let line = element(app, "newSessionChat.projectDefaults")
         XCTAssertTrue(line.waitForExistence(timeout: 10), "no project defaults line")
-        XCTAssertTrue(line.label.contains("Learning") && line.label.contains("Accept Edits"), line.label)
+        XCTAssertTrue(waitForLabelMatching(line) { $0.contains("Learning") } && line.label.contains("Accept Edits"), line.label)
         XCTAssertEqual(modePill.label, "Permission mode: Accept Edits, project default")
         XCTAssertTrue(modelPill.label.contains("Sonnet") && modelPill.label.contains("project default"), modelPill.label)
         sleep(2)

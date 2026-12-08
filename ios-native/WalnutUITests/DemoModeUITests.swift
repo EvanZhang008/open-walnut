@@ -212,7 +212,7 @@ final class DemoModeUITests: XCTestCase {
         let date = app.buttons["board.view.date"]
         XCTAssertTrue(date.waitForExistence(timeout: 10))
         for _ in 0..<3 where !date.label.contains("All") { date.tap() }
-        XCTAssertTrue(date.label.contains("All"), "a future demo task must be visible for the Pin walk")
+        XCTAssertTrue(waitForLabelMatching(date) { $0.contains("All") }, "a future demo task must be visible for the Pin walk")
         let row = element(app, "board.row.t-crash")
         scrollBoard(to: row, in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 30))
@@ -222,7 +222,7 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         let pin = app.buttons["task.prop.board"]
         XCTAssertTrue(pin.waitForExistence(timeout: 10))
-        XCTAssertTrue(pin.label.hasPrefix("Pin"), "the placement must be called Pin: \(pin.label)")
+        XCTAssertTrue(waitForLabelMatching(pin) { $0.hasPrefix("Pin") }, "the placement must be called Pin: \(pin.label)")
         XCTAssertFalse(pin.label.contains("Board"))
         for (choice, placement) in [("Satellite", "Satellite"), ("Satellite", "Not pinned"),
                                     ("Focus", "Focus"), ("Focus", "Not pinned"), ("Focus", "Focus")] {
@@ -328,7 +328,7 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         let pin = app.buttons["task.prop.board"]
         XCTAssertTrue(pin.waitForExistence(timeout: 10))
-        XCTAssertTrue(pin.label.contains("Satellite"), "the legacy wait pin must display as Satellite")
+        XCTAssertTrue(waitForLabelMatching(pin) { $0.contains("Satellite") }, "the legacy wait pin must display as Satellite")
         func storedTask() async throws -> [String: Any] {
             var request = URLRequest(url: url.appendingPathComponent("api/v1/tasks/\(taskId)"))
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -420,8 +420,8 @@ final class DemoModeUITests: XCTestCase {
         offline.buttons["Details, dates & priority"].tap()
         let offlinePin = offline.buttons["task.prop.board"]
         XCTAssertTrue(offlinePin.waitForExistence(timeout: 10))
-        XCTAssertTrue(offlinePin.label.hasPrefix("Pin"))
-        XCTAssertTrue(offlinePin.label.contains("Virtual Teammate"), "offline cache lost the custom placement")
+        XCTAssertTrue(waitForLabelMatching(offlinePin) { $0.hasPrefix("Pin") })
+        XCTAssertTrue(waitForLabelMatching(offlinePin) { $0.contains("Virtual Teammate") }, "offline cache lost the custom placement")
         let offlineShot = XCTAttachment(screenshot: offline.screenshot())
         offlineShot.name = "pin-offline-reopened"
         offlineShot.lifetime = .keepAlways
@@ -606,7 +606,7 @@ final class DemoModeUITests: XCTestCase {
             leaveDemo(app)
         }
         XCTAssertTrue(tryDemo.waitForExistence(timeout: 15), "no Try the demo on the pairing screen")
-        XCTAssertEqual(tryDemo.label, "Try the demo")
+        XCTAssertEqual(settledLabel(tryDemo, "Try the demo"), "Try the demo")
         // The privacy policy, right under Try the demo (guideline 5.1.1).
         let setupPolicy = element(app, "setup.privacyPolicy")
         scrollTo(setupPolicy, in: app)
@@ -691,7 +691,7 @@ final class DemoModeUITests: XCTestCase {
         // It is on the page from the first look, named, and waits for words.
         let saveTodo = app.buttons["newSessionChat.saveAsTodo"]
         XCTAssertTrue(saveTodo.waitForExistence(timeout: 10), "no Save as todo on the create page")
-        XCTAssertEqual(saveTodo.label, "Save as todo")
+        XCTAssertEqual(settledLabel(saveTodo, "Save as todo"), "Save as todo")
         XCTAssertFalse(saveTodo.isEnabled, "Save as todo is live with nothing to save")
         let draftComposer = element(app, "chat.composer")
         XCTAssertTrue(draftComposer.waitForExistence(timeout: 10), "no composer on the create page")
@@ -876,7 +876,7 @@ final class DemoModeUITests: XCTestCase {
         let fold = element(app, "search.fold.completed")
         scrollClearOfTheTabBar(fold, in: app)
         XCTAssertTrue(fold.waitForExistence(timeout: 10), "no Completed fold")
-        XCTAssertTrue(fold.label.contains("Completed (1)"), "the fold reads \(fold.label)")
+        XCTAssertTrue(waitForLabelMatching(fold) { $0.contains("Completed (1)") }, "the fold reads \(fold.label)")
         XCTAssertTrue(clearOfTheTabBar(fold, in: app),
                       "the fold stays under the tab bar (fold \(fold.frame), bar \(app.tabBars.firstMatch.frame))")
         fold.tap()
@@ -893,7 +893,7 @@ final class DemoModeUITests: XCTestCase {
         folded.tap()
         let linked = element(app, "newSessionChat.linkedTask")
         XCTAssertTrue(linked.waitForExistence(timeout: 15), "the finished task did not open its draft")
-        XCTAssertTrue(linked.label.contains("home screen widget"), "the draft is linked to \(linked.label)")
+        XCTAssertTrue(waitForLabelMatching(linked) { $0.contains("home screen widget") }, "the draft is linked to \(linked.label)")
         let cancelDraft = app.navigationBars.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancelDraft.waitForExistence(timeout: 10), "no Cancel on the draft")
         cancelDraft.tap()

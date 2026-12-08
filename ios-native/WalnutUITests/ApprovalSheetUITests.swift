@@ -177,7 +177,7 @@ final class ApprovalSheetUITests: XCTestCase {
     private func assertEnded(_ app: XCUIApplication, saying words: String, within timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         let result = app.staticTexts["approval.result"]
         XCTAssertTrue(result.waitForExistence(timeout: timeout), "the sheet never showed its end", file: file, line: line)
-        XCTAssertTrue(result.label.contains(words), result.label, file: file, line: line)
+        XCTAssertTrue(waitForLabelMatching(result) { $0.contains(words) }, result.label, file: file, line: line)
         XCTAssertFalse(result.label.contains("a device"), result.label, file: file, line: line)
         XCTAssertFalse(app.buttons["approval.deny"].exists, "an ended request kept its Deny", file: file, line: line)
         XCTAssertFalse(app.buttons["approval.approve"].exists, "an ended request kept its Approve", file: file, line: line)
@@ -216,7 +216,7 @@ final class ApprovalSheetUITests: XCTestCase {
         details.tap()
         let detail = app.descendants(matching: .any)["approval.detail"].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        XCTAssertTrue(detail.label.contains("refs/heads/mainline"), detail.label)
+        XCTAssertTrue(waitForLabelMatching(detail) { $0.contains("refs/heads/mainline") }, detail.label)
         XCTAssertFalse(detail.label.contains("walnut-single-use-v1"), "Details holds the exact context, not its envelope")
         shot(app, "push-2-details-open")
         Thread.sleep(forTimeInterval: 2)

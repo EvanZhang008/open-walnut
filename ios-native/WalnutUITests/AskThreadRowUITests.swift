@@ -175,10 +175,10 @@ final class AskThreadRowUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 45), "the task's row shows no ask card")
         let summary = element(app, "action.summary.\(Self.itemID)")
         XCTAssertTrue(summary.waitForExistence(timeout: 10), "the ask's question is not on its row")
-        XCTAssertTrue(summary.label.contains("Bamboo or metal for the bean trellis"), "the question reads: \(summary.label)")
+        XCTAssertTrue(waitForLabelMatching(summary) { $0.contains("Bamboo or metal for the bean trellis") }, "the question reads: \(summary.label)")
         let detail = element(app, "action.detail.\(Self.itemID)")
         XCTAssertTrue(detail.waitForExistence(timeout: 10), "the ask's why is not on its row")
-        XCTAssertTrue(detail.label.hasPrefix("Bamboo is cheaper"), "the why reads: \(detail.label)")
+        XCTAssertTrue(waitForLabelMatching(detail) { $0.hasPrefix("Bamboo is cheaper") }, "the why reads: \(detail.label)")
         XCTAssertTrue(card.staticTexts["Ask"].waitForExistence(timeout: 5), "the item is not labelled as an ask")
         return card
     }

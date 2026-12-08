@@ -221,7 +221,7 @@ final class VoiceDictationUITests: XCTestCase {
         let voiceSend = app.buttons["chat.voiceSend"]
         XCTAssertTrue(voiceSend.waitForExistence(timeout: 15), "no Send beside Stop while recording")
         XCTAssertTrue(app.buttons["chat.voiceStop"].exists, "Stop stays beside Send")
-        XCTAssertEqual(voiceSend.label, "Stop and send")
+        XCTAssertEqual(settledLabel(voiceSend, "Stop and send"), "Stop and send")
         shoot(app, "send-waits-1-recording")
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         return (composer, voiceSend)
