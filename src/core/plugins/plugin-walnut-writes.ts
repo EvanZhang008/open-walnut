@@ -19,7 +19,7 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { PLUGIN_RUN_TAG, type TaskPhase, type TaskPriority } from '../types.js'
 import { createPluginNotes } from './notes-service.js'
 import {
-  FILE_INTO_FOLDER_CHUNK, filingFields, filingItem, publicFolder, publicPinGroup, publicTask,
+  FILE_INTO_FOLDER_CHUNK, filingFields, filingItem, pluginTaskView, publicFolder, publicPinGroup,
   type FilingItemInput,
 } from './plugin-task-shapes.js'
 
@@ -109,7 +109,7 @@ export const PLUGIN_WRITES = {
       end_date: input.endDate,
       ...(scope.keepsTasks ? { plugin_only: scope.pluginId } : {}),
     }, input.idempotency_key, input)
-    if (reused) return publicTask(task)
+    if (reused) return pluginTaskView(scope.pluginId, task)
     const created = input.phase && input.phase !== task.phase
       ? (await updateTask(task.id, { phase: input.phase })).task
       : task
@@ -117,7 +117,7 @@ export const PLUGIN_WRITES = {
     // open browser learned the row existed and the search index never picked it up. Emitted AFTER
     // the optional phase update so the payload is the task as it was persisted.
     bus.emit(EventNames.TASK_CREATED, { task: created }, ['web-ui'], { source: `plugin/${scope.pluginId}` })
-    return publicTask(created)
+    return pluginTaskView(scope.pluginId, created)
   },
 
   async 'tasks.update'(scope: PluginWriteScope, id: string, patch: Record<string, unknown>) {
@@ -125,7 +125,15 @@ export const PLUGIN_WRITES = {
     await providerMayWrite(scope, id, 'tasks.update')
     const { updateTask, updateDescription, updateNote, getTask } = await import('../task-manager.js')
     if (typeof patch.description === 'string') await updateDescription(id, patch.description)
-    if (typeof patch.note === 'string') await updateNote(id, patch.note)
+    if (typeof patch.note === 'string') {
+      // A note the plugin was handed masked (private-tasks/sync-exit-mask.ts) is merged with the local one; one that
+      // cannot be merged safely leaves the local note whole, and the user is told.
+      const { exitEchoGuardOn, mayBeExitEcho, reportExitConflict, restoreExitEcho } = await import('../private-tasks/sync-exit-mask.js')
+      const local = mayBeExitEcho(patch.note) && await exitEchoGuardOn() ? (await getTask(id).catch(() => null))?.note : undefined
+      const note = restoreExitEcho(patch.note, local)
+      if (note === null) reportExitConflict(scope.pluginId, id, 'note')
+      else await updateNote(id, note)
+    }
     const structural = {
       ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
       ...(typeof patch.priority === 'string' ? { priority: patch.priority as TaskPriority } : {}),
@@ -141,7 +149,7 @@ export const PLUGIN_WRITES = {
       ...(Array.isArray(patch.dependsOn) ? { set_depends_on: patch.dependsOn as string[] } : {}),
     }
     const task = Object.keys(structural).length > 0 ? (await updateTask(id, structural)).task : await getTask(id)
-    return publicTask(task)
+    return pluginTaskView(scope.pluginId, task)
   },
 
   async 'tasks.keepInPlugin'(scope: PluginWriteScope, ids: string[], keep = true) {
@@ -179,7 +187,7 @@ export const PLUGIN_WRITES = {
     mayWrite('tasks.complete')
     await providerMayWrite(scope, id, 'tasks.complete')
     const { completeTask } = await import('../task-manager.js')
-    return publicTask((await completeTask(id, { source: 'plugin' })).task)
+    return pluginTaskView(scope.pluginId, (await completeTask(id, { source: 'plugin' })).task)
   },
 
   async 'tasks.delete'(scope: PluginWriteScope, id: string) {

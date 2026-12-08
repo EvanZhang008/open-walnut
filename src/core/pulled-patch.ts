@@ -26,6 +26,7 @@
 import { log } from '../logging/index.js';
 import { matchIdRef } from '../lib/id-ref.js';
 import type { Task } from './types.js';
+import { restoreExitEchoes } from './private-tasks/sync-exit-mask.js';
 
 type Ids = { has(id: string): boolean; ids: readonly string[] };
 
@@ -74,10 +75,17 @@ export function resolvePulledLinks<T extends Partial<Pick<Task, 'parent_task_id'
 
 const TEXT_FIELDS = ['description', 'summary', 'note'] as const;
 
-/** The patch without the text fields it would empty. */
-export function keepLocalText<T extends Partial<Pick<Task, 'description' | 'summary' | 'note'>>>(
-  updates: T, existing: Partial<Pick<Task, 'id' | 'description' | 'summary' | 'note'>> | undefined,
+/**
+ * The patch without the text fields it would empty, and (`exitEchoes`) with the masked lines of its note,
+ * summary and log that are the echo of what went out to the service (private-tasks/sync-exit-mask.ts) given
+ * their local lines back, or the local field kept whole when they cannot be traced.
+ */
+export function keepLocalText<T extends Partial<Pick<Task, 'description' | 'summary' | 'note' | 'conversation_log'>>>(
+  pulled: T, existing: Partial<Pick<Task, 'id' | 'description' | 'summary' | 'note' | 'conversation_log'>> | undefined,
+  opts: { exitEchoes?: boolean; onConflict?: (field: 'note' | 'summary' | 'conversation_log') => void } = {},
 ): T {
+  // Only while the exit masks (experiment sync_masks_credentials): otherwise nothing that went out was masked.
+  const updates = opts.exitEchoes ? restoreExitEchoes(pulled, existing, opts.onConflict) : pulled;
   let out = updates;
   // Undo the older misread: a description read as the note, the local description emptied. The
   // body now gives the description back; the note holding exactly that text is the same copy.

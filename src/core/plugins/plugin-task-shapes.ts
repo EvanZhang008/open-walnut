@@ -7,6 +7,17 @@ import { projectOrInbox } from '../inbox-project.js'
 import type { Task } from '../types.js'
 import type { SlimTask } from '../task-manager.js'
 
+/**
+ * The task as plugin `pluginId` sees it through the plugin API (its reads and the answers of its writes): a plugin
+ * whose service others read gets the masked view of the note, summary and log, as its sync does
+ * (private-tasks/sync-exit-mask.ts). Every answer of the plugin API goes through this, never publicTask itself
+ * (tests/core/private-tasks/sync-exit-mask.test.ts).
+ */
+export async function pluginTaskView(pluginId: string, task: Task) {
+  const { exitMaskedTask, exitMasksFor } = await import('../private-tasks/sync-exit-mask.js')
+  return publicTask(await exitMasksFor(pluginId) ? exitMaskedTask(task) : task)
+}
+
 export function publicTask(task: Task) {
   return {
     id: task.id,

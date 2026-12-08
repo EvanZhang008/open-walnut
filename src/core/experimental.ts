@@ -790,6 +790,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When you pin a task, unpin it or move it to another tier (Focus, Satellite, a tier of your own), every pinned subtask of it goes to the same place, and so do theirs: from the task menu, a drag, the board, an agent or the phone. A subtask that is not pinned stays unpinned, and moving a subtask never moves its parent. Undo puts each task back where it was. Off: only the task you picked moves, except on the Home board, which moves the subtasks drawn in its card.',
     default: false,
   },
+  {
+    id: 'sync_masks_credentials',
+    name: 'Codes and passwords stay out of shared task services',
+    summary: 'A task service others read gets a task\'s notes and summary with codes and passwords hidden.',
+    description: 'When a task syncs to a service others read (one whose check is on in Settings > Task providers), a code, a password or a key in its notes or its summary goes out as •••. Your notes in Walnut keep every word, and a hidden line that comes back from the service never replaces yours. A service only you read gets them as written. Off: notes and summaries go out as written.',
+    default: false,
+  },
 ] as const;
 
 /**

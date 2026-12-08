@@ -8124,8 +8124,20 @@ function startPluginSyncPolling(): void {
           await new Promise<void>((resolve) => setImmediate(resolve))
           lastBreath = Date.now()
         }
+        // A service others read sees a task's note, summary and log masked (private-tasks/sync-exit-mask.ts), and
+        // the masked lines a pull brings back are traced to the local lines, or the local text stays whole.
+        const { exitEchoGuardOn, exitMaskedTask, exitMaskedText, exitMasksFor, reportExitConflict, EXIT_MASKED_FIELDS } = await import('../core/private-tasks/sync-exit-mask.js')
+        const exitMasks = await exitMasksFor(plugin.id)
+        const exitEchoes = await exitEchoGuardOn()
+        const exitViews = new WeakMap<object, typeof localTasks[number]>()
+        const shown = <T extends typeof localTasks[number]>(t: T): T => {
+          if (!exitMasks || !t) return t
+          let view = exitViews.get(t)
+          if (!view) exitViews.set(t, view = exitMaskedTask(t))
+          return view as T
+        }
         const ctx: SyncPollContext = {
-          getTasks: () => localTasks,
+          getTasks: () => (exitMasks ? localTasks.map(shown) : localTasks),
           updateTask: async (id, updates) => {
             await breathe()
             // pushInflight guard: skip pull update if task has active push
@@ -8134,7 +8146,7 @@ function startPluginSyncPolling(): void {
               log.web.debug(`${plugin.id} sync: skipping pull update — push inflight`, { taskId: id })
               const existingTask = localTasks.find(t => t.id === id)
               const read = existingTask ?? await (await import('../core/task-manager.js')).getTask(id)
-              return providerVisible(read) ? read : redactedForProvider(read)
+              return providerVisible(read) ? shown(read) : redactedForProvider(read)
             }
             // Clear stale sync_error when a remote pull successfully updates the task
             const existingTask = localTasks.find(t => t.id === id)
@@ -8146,7 +8158,9 @@ function startPluginSyncPolling(): void {
                 return redactedForProvider(current)
               }
             }
-            const linked = keepLocalText(resolvePulledLinks(updates, existingTask, linkIndex), existingTask)
+            const linked = keepLocalText(resolvePulledLinks(updates, existingTask, linkIndex), existingTask, {
+              exitEchoes, onConflict: (field) => reportExitConflict(plugin.id, id, field),
+            })
             const effectiveUpdates = (existingTask?.sync_error && !('sync_error' in linked))
               ? { ...linked, sync_error: undefined }
               : linked
@@ -8155,7 +8169,10 @@ function startPluginSyncPolling(): void {
             // Text a pull wrote is outside already: pushing it back is not new (push-check.ts).
             const pulledText: Record<string, string> = {}
             for (const f of ['title', 'description', 'note', 'summary'] as const) {
-              if (f in effectiveUpdates && typeof updatedTask[f] === 'string') pulledText[f] = updatedTask[f] as string
+              if (!(f in effectiveUpdates) || typeof updatedTask[f] !== 'string') continue
+              // What is outside is the copy the service holds: the masked one for a service others read.
+              const text = updatedTask[f] as string
+              pulledText[f] = exitMasks && (EXIT_MASKED_FIELDS as readonly string[]).includes(f) ? exitMaskedText(text) : text
             }
             if (Object.keys(pulledText).length) await approveOutsideText(id, pulledText, plugin.id)
             const index = localTasks.findIndex(t => t.id === id)
@@ -8165,7 +8182,7 @@ function startPluginSyncPolling(): void {
               changeCount++
               tickEvents.push({ name: EventNames.TASK_UPDATED, data: { task: updatedTask } })
             }
-            return updatedTask
+            return shown(updatedTask)
           },
           addTask: async (taskData) => {
             await breathe()

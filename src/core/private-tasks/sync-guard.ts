@@ -10,7 +10,8 @@
  *     (edit-stop.ts; sync-gate.ts tells the user and Main): the edit never leaves Walnut.
  *
  * A refusal throws PrivateTaskBlockedError, which the push paths read as "kept local", not as a
- * failed push.
+ * failed push. What passes goes out to a service others read with its note, summary and log masked
+ * (sync-exit-mask.ts, experiment sync_masks_credentials); the check above judged the whole words.
  */
 import { log } from '../../logging/index.js';
 import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../leader/switch/doors.js';
@@ -18,6 +19,7 @@ import type { IntegrationSync } from '../integration-types.js';
 import type { Task } from '../types.js';
 import { matchPrivateWords } from './private-words.js';
 import { acceptedWords, checkPushText, isNeutralText, type PushText } from './push-check.js';
+import { carryPluginWrites, exitMaskedTask, exitMaskedText, exitMasksFor } from './sync-exit-mask.js';
 
 export class PrivateTaskBlockedError extends Error {
   readonly code = 'private_task';
@@ -184,6 +186,19 @@ async function check(pluginId: string, method: string, args: unknown[]): Promise
   throw new PrivateTaskBlockedError(task.id, 'model');
 }
 
+/** The field updates whose text argument is masked at the exit (sync-exit-mask.ts EXIT_MASKED_FIELDS). */
+const EXIT_FIELD_METHODS: Partial<Record<keyof IntegrationSync, true>> = { updateNote: true, updateSummary: true, updateConversationLog: true };
+
+/** The masked view of a write's arguments (sync-exit-mask.ts): each task, and the text a field update of an exit field sends. */
+function exitMaskedArgs(method: string, args: unknown[]): unknown[] {
+  const fieldUpdate = !!EXIT_FIELD_METHODS[method as keyof IntegrationSync];
+  return args.map((arg, i) => {
+    if (isTask(arg)) return exitMaskedTask(arg);
+    if (i === 1 && typeof arg === 'string' && fieldUpdate) return exitMaskedText(arg);
+    return arg;
+  });
+}
+
 const GUARDED = Symbol('private-task-guard');
 
 /** The plugin's sync with every task-carrying method checked first. Idempotent. */
@@ -220,7 +235,14 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
         return async (...args: unknown[]) => {
           door(args);
           await check(pluginId, prop, args);
-          return (value as (...a: unknown[]) => unknown).apply(target, args);
+          // What goes out to a service others read: the note and the summary with codes and passwords masked.
+          const sent = writesOut(prop) && await exitMasksFor(pluginId) ? exitMaskedArgs(prop, args) : args;
+          try {
+            return await (value as (...a: unknown[]) => unknown).apply(target, sent);
+          } finally {
+            // What the plugin wrote on a masked copy (its remote ids in ext) reaches the task its caller holds.
+            sent.forEach((arg, i) => { if (arg !== args[i] && isTask(arg)) carryPluginWrites(args[i] as unknown as Record<string, unknown>, arg as unknown as Record<string, unknown>); });
+          }
         };
       }
       if (!writesOut(prop)) return value;

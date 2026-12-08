@@ -232,6 +232,14 @@ export function maskCredentials(text: string, found?: string[]): string {
   return out
 }
 
+/**
+ * maskCredentials without telling the observer: for a copy that leaves Walnut and that no store keeps
+ * (private-tasks/sync-exit-mask.ts), whose lines must never become the original of another record's.
+ */
+export function maskCredentialsUntold(text: string): string {
+  return !text || !mayHoldCredential(text) ? text : maskAll(text)
+}
+
 function maskAll(text: string, found?: string[]): string {
   const hide = (v: string): string => { found?.push(v); return CREDENTIAL_MASK }
   let out = text

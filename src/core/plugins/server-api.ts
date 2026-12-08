@@ -57,7 +57,7 @@ import { createPluginWriter, forwardOnPlacedBackend, leaderNotes, needsLeader, w
 import { credentialConfigKeys, onlyConfigKeys } from './credential-places.js'
 import { patchSourceConfig, pluginConfigsOf } from './backend-load.js'
 import type { PluginWriteScope, TaskCreateInput } from './plugin-walnut-writes.js'
-import { publicFolder, publicPinGroup, publicTask, publicTaskSummary, type FilingItemInput } from './plugin-task-shapes.js'
+import { pluginTaskView, publicFolder, publicPinGroup, publicTaskSummary, type FilingItemInput } from './plugin-task-shapes.js'
 import { getDb } from '../task-db.js'
 import type { AgentDefinition, Task, TaskPhase } from '../types.js'
 import type { TaskQuery } from '../task-query.js'
@@ -518,7 +518,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
           // A task kept local in a project that syncs is not there for a sync plugin
           // (private-tasks/visibility.ts), and another plugin's own task is not this one's.
           if (!visibleToThisPlugin(task) || !(await providerVisible())(task)) return null
-          return publicTask(task)
+          return pluginTaskView(pluginId, task)
         } catch (error) {
           if (error instanceof Error && /not found|No task found matching/i.test(error.message)) return null
           throw error

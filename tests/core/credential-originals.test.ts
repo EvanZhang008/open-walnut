@@ -447,6 +447,8 @@ const MASKERS: Record<string, string> = {
   'src/core/human-inbox/letter-threads.ts': 'exit: a letter thread line',
   'src/core/topics/topics-model.ts': 'exit: a topic list line',
   'src/core/sessions/session-rewind.ts': 'exit: a rewind label',
+  'src/core/private-tasks/sync-exit-mask.ts': "exit: a task's note, summary and log as a service others read gets them",
+  'src/core/private-tasks/exit-echo-merge.ts': 'exit: merges what a service sent back with the local text; it only reads the mask',
   // Stored beside the raw text it is cut from, or only until it is answered: not redone, the source stays whole.
   'src/core/subagents/registry.ts': 'kept with its source: a run description beside its prompt',
   'src/core/session-requests.ts': 'short-lived: a request preview until it is answered',
