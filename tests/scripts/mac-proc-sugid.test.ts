@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { guardedPath } from '../setup/exec-guard.js'
 import { standInKnownMissing, standInSkipTitle, standInSupport } from '../helpers/fake-mac-stand-in.js'
 import { psSocketOf } from '../../scripts/leader-switch/mac-ps-broker.js'
 
@@ -73,8 +74,12 @@ describe('mac-proc under the sandbox stand-in (a setuid ps is refused)', () => {
   it('red: a write outside the root is refused under the stand-in, as the Mac\'s profile refuses it (deny file-write* but the root); the root and the stand-in\'s log stay writable', () => {
     const outside = path.join(base, 'outside-the-root')
     const homeFile = path.join(os.homedir(), `.sugid-write-probe-${process.pid}`)
-    const r = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', `echo a > '${R}/run/w' && echo b >> '${K}/kernel.log' && echo in-ok; (echo c > '${outside}') 2>/dev/null || echo out-refused; (echo d > '${homeFile}') 2>/dev/null || echo home-refused`], { encoding: 'utf8', timeout: 60_000 })
+    const script = `echo a > '${R}/run/w' && echo b >> '${K}/kernel.log' && echo in-ok; (echo c > '${outside}') 2>/dev/null || echo out-refused; (echo d > '${homeFile}') 2>/dev/null || echo home-refused`
+    const r = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', script], { encoding: 'utf8', timeout: 60_000 })
     expect(r.stdout.split('\n').filter(Boolean)).toEqual(['in-ok', 'out-refused', 'home-refused'])
+    // The driver's transport runs it with no HOME (FakeTransport's env is PATH only): the same, the home by its passwd entry.
+    const bare = spawnSync('sh', [path.join(FAKE, 'sandbox.sh'), K, '/bin/sh', '-c', script], { encoding: 'utf8', timeout: 60_000, env: { PATH: guardedPath([], '/usr/local/bin:/usr/bin:/bin') } })
+    expect(bare.stdout.split('\n').filter(Boolean), bare.stderr).toEqual(['in-ok', 'out-refused', 'home-refused'])
     expect(fs.existsSync(outside)).toBe(false)
     expect(fs.existsSync(homeFile)).toBe(false)
     // The self test says so, with its control, and removed its decoy.

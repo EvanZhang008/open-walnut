@@ -29,7 +29,7 @@ if [ "${1:-}" = --inner ]; then
   if [ -s "$K/root" ]; then
     R=$(cat "$K/root")
     for d in "$R" "$K"; do mount --bind "$d" "$d"; done
-    for d in "$HOME" /tmp /var/tmp; do
+    for d in "$SANDBOX_ACCOUNT_HOME" /tmp /var/tmp; do
       [ -d "$d" ] || continue
       mount --rbind "$d" "$d" && mount -o remount,bind,ro "$d"
     done
@@ -39,4 +39,8 @@ if [ "${1:-}" = --inner ]; then
 fi
 K=${1:?kernel dir}; shift
 [ -f "$K/stub" ] && [ -f "$K/stubbed" ] || { echo "fake sandbox: $K is not a kernel dir prepare.sh made" >&2; exit 125; }
+# This account's home by its passwd entry (the driver runs this with no HOME; inside the namespace the account is uid 0).
+SANDBOX_ACCOUNT_HOME=$(getent passwd "$(id -u)" | cut -d: -f6)
+[ -n "$SANDBOX_ACCOUNT_HOME" ] || SANDBOX_ACCOUNT_HOME=${HOME:-}
+export SANDBOX_ACCOUNT_HOME
 exec unshare -r -m /bin/sh "$DIR/sandbox.sh" --inner "$K" "$(id -u)" "$(id -g)" "$@"
