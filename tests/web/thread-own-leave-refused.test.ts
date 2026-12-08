@@ -6,12 +6,12 @@
  * its write and never taken back. A refused press now takes its note back; an accepted one keeps it;
  * a newer press of his on the same card is never undone by an older refusal.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
 import { patchCard } from '../../web/src/components/org/useLeaveCard'
-import { entryLeftByHimAt, leftByHimAt, noteOwnLeave } from '../../web/src/components/org/leave-motion-parts'
+import { ANSWERED_MS, answersLeftByHimAt, entryLeftByHimAt, leftByHimAt, noteOwnLeave } from '../../web/src/components/org/leave-motion-parts'
 import type { OrgThreadsState } from '../../web/src/components/org/useOrgThreads'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -56,5 +56,25 @@ describe('a press noted as his is taken back when its write is refused', () => {
     refuse(false)
     await first
     expect(leftByHimAt([t.id])).toBe(second)
+  })
+})
+
+// 2026-12-07: the node moved a card to Needs you seconds after his accepted press on one of its boxes;
+// the card's leave was read as his, so it never stayed in place to say where it went.
+describe('a card that leaves long after his accepted press on one of its answers is not his', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('his box press taken: the card is his to take at once, the node\'s once ANSWERED_MS passed', async () => {
+    const t = row('th-00000000aa05')
+    let now = 1_000_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    expect(await patchCard(stateOf(t, true), t.id, { ack_answers: [{ id: 'description', at: at(9) }] }, true)).toBe(true)
+    // The read his write starts takes the card: his.
+    now += 200
+    expect(answersLeftByHimAt([t.id])).not.toBeNull()
+    // The node moves it a few seconds later: not his. The box's own leave stays his.
+    now += ANSWERED_MS + 1
+    expect(answersLeftByHimAt([t.id])).toBeNull()
+    expect(entryLeftByHimAt(t.id, 'description')).not.toBeNull()
   })
 })

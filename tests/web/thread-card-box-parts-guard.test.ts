@@ -91,8 +91,9 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // The carried note never asks to be open: unread is a mark behind Earlier, nothing more.
     expect(MODEL).toMatch(/out\.push\(\{ key: NOTE_KEY, text: note, \.\.\.\(at \? \{ under: at \} : \{\}\), \.\.\.\(summaryUnread\(t\) && !t\.closed \? \{ unread: true as const \} : \{\}\) \}\);/)
     expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)
-    // The compact card draws the newest open box alone, the others counted.
-    expect(VIEW).toMatch(/const open = newestOnly \? boxes\.open\.slice\(-1\) : boxes\.open;/)
+    // The compact card draws the newest open box alone, the others counted (the boxes as drawn: a greyed box he acknowledged stays among them, thread-box-pictures.ts).
+    expect(VIEW).toMatch(/const drawn = useMemo\(\(\) => withStayPictures\(boxes\.open, /)
+    expect(VIEW).toMatch(/const open = newestOnly \? drawn\.slice\(-1\) : drawn;/)
     // No box carries another's Acknowledge id: only its own (the close motion takes one box per press).
     expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : undefined\}/)
     // The card without boxes draws the server's entries; none of them is the note (it rides its summary's entry).

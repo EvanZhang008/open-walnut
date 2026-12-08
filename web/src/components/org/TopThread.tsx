@@ -153,7 +153,7 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
     return () => setTopThreads(task.id, null);
   }, [task.id, hidden, list]);
   const rootRef = useRef<HTMLDivElement>(null);
-  // Its card that leaves fades as a grey box over the next one (threads_close_motion): one root for
+  // Its card that leaves fades over the next one (threads_close_motion): one root for
   // every form of the top, so the card it shows going to its one line fades too.
   useLeaveMotion(rootRef, task.id, 'early');
   const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x) => cursor.show(x.id));

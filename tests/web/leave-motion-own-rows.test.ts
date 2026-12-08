@@ -16,7 +16,7 @@
  *    is seen change as before (the copy then still leaves the flow early).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FLIP_AT, cardWithAnswers, endAll, hidden, leaving, listInRoot, membersOf, nothingLeft, rowOf, toCover } from './leave-motion-own-rows-kit'
+import { COVER, FLIP_AT, cardWithAnswers, endAll, hidden, leaving, listInRoot, membersOf, nothingLeft, rowOf, toCover } from './leave-motion-own-rows-kit'
 import { dom, flush, installPage, list, page, runTimers } from './leave-motion-dom'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
@@ -253,10 +253,54 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     expect(copy).toBeTruthy()
     expect(hidden(row), 'two screens down: it moves nothing he sees').toBe(false)
     await runTimers((ms) => ms === FLIP_AT)
-    expect(copy.style.position, 'out of the flow at the end of the still hold').toBe('absolute')
+    expect(copy.style.position, 'out of the flow at once, nothing standing still first').toBe('absolute')
     await endAll()
     nothingLeft()
     run.stop()
+  })
+
+  // 2026-12-08, own-rows spec: the copy leaves the flow as its fade starts, so the server's answer (the
+  // head of a group not drawn before) lands while the rows below glide; drawn at its place at once, a
+  // card's title stood over it for 24 frames.
+  it('a row his leave draws once the copy left the flow waits unseen until the glides end; after them, or for an agent\'s close, it shows at once', async () => {
+    const opacityWaits = (el: HTMLElement) => page.played.filter((a) => a.el === el && !a.cancelled && a.frames.length === 2 && a.frames.every((k) => k.opacity === 0))
+    const { root, ul } = listInRoot('glided-')
+    const run = motion.attachLeaveMotion(root)
+    parts.noteOwnLeave('glided-1', true)
+    ul.children[1]!.remove()
+    await flush()
+    const copy = leaving(ul)!
+    await runTimers((ms) => ms === FLIP_AT)
+    expect(copy.style.position, 'out of the flow as its fade starts').toBe('absolute')
+    const late = rowOf('org-thread-group-head')
+    root.appendChild(late)
+    await flush()
+    const waits = opacityWaits(late)
+    expect(waits.length, 'unseen while the rows below glide').toBe(1)
+    // The rows below wait until the cover, then glide 60 px (a 50 px card and its gap: the shortest glide, 220 ms).
+    expect(waits[0]!.duration, 'until the glides end').toBeGreaterThan(COVER)
+    expect(waits[0]!.duration, 'no longer than the glides').toBeLessThanOrEqual(COVER + 220 + 1) // wall-clock-ok: the duration handed to animate(), from the planned glides, not a measured span
+    expect(hidden(late), 'kept in the flow: it moves nothing when it shows').toBe(false)
+    // Once every glide ended, a row drawn shows at once.
+    skew += waits[0]!.duration + 50
+    const after = rowOf('org-thread-group-head')
+    root.appendChild(after)
+    await flush()
+    expect(opacityWaits(after)).toEqual([])
+    await endAll()
+    nothingLeft()
+    run.stop()
+    const agent = listInRoot('glided-agent-')
+    const run2 = motion.attachLeaveMotion(agent.root)
+    agent.ul.children[1]!.remove()
+    await flush()
+    await runTimers((ms) => ms === FLIP_AT)
+    const row = rowOf('org-thread-group-head')
+    agent.root.appendChild(row)
+    await flush()
+    expect(opacityWaits(row), 'no action of his drew it').toEqual([])
+    await endAll()
+    run2.stop()
   })
 
   it('an agent\'s close, and a row above his copy, change as before', async () => {

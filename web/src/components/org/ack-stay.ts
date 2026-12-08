@@ -45,9 +45,12 @@ export const ACK_STAY_MS = 300_000;
  * acknowledged on it) are. `boxes` is kept when the card greys whole, so a refused card press puts
  * back the boxes greyed before it. `followed`: the boxes among them read by his Follow up from the
  * box's own field (threads_box_input), not by its Acknowledge: they say "Followed up". `kept`: such
- * words read its last unread box; the card keeps its place until the timer (drawStays).
+ * words read its last unread box; the card keeps its place until the timer (drawStays). `seen`: the
+ * time each box he pressed showed (its Acknowledge's `at`): a box filed anew since stays greyed as he
+ * saw it, its new words a box of their own (thread-card-boxes.tsx stayPictures; 2026-12-07: his press
+ * on an update the node rewrote meanwhile must grey that update, never the card, never the new one).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string> }
 
 /**
  * The greyed cards and boxes of one list, by thread id, and when they leave (Date.now() ms; null:
@@ -91,13 +94,14 @@ export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
  * in the card, drawn as it stood at his first press on it, and the timer starts again at `now`. The
  * same for boxes his Follow up from their own field read (`followed`, threads_box_input). Pure.
  */
-export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[], now: number, followed = false): AckStays {
+export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[], now: number, followed = false, at?: Readonly<Record<string, string>>): AckStays {
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
   const boxes = new Set([...(was?.boxes ?? []), ...ackIds]);
   const said = followed ? new Set([...(was?.followed ?? []), ...ackIds]) : was?.followed;
+  const seen = at ? new Map([...(was?.seen ?? []), ...ackIds.filter((id) => at[id] !== undefined).map((id) => [id, at[id]!] as const)]) : was?.seen;
   const next: Stay = was ? { ...was, boxes } : held(row, false, boxes);
-  stays.set(row.id, said?.size ? { ...next, followed: said } : next);
+  stays.set(row.id, { ...next, ...(said?.size ? { followed: said } : {}), ...(seen?.size ? { seen } : {}) });
   const deadline = now + ACK_STAY_MS;
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, ackIds), deadline) };
 }
@@ -122,10 +126,15 @@ export function boxFollowed(m: AckStays, id: string, ackId: string | undefined):
   return boxGreyed(m, id, ackId) && !!m.stays.get(id)?.followed?.has(ackId!);
 }
 
-/** That box of the card stands greyed in it (never in a card greyed whole: one grey, not two). Pure. */
-export function boxGreyed(m: AckStays, id: string, ackId: string | undefined): boolean {
+/**
+ * That box of the card stands greyed in it (never in a card greyed whole: one grey, not two); with
+ * `at` (the time the box shows), only as he saw it: the same entry filed anew since is live. Pure.
+ */
+export function boxGreyed(m: AckStays, id: string, ackId: string | undefined, at?: string): boolean {
   const s = m.stays.get(id);
-  return !!s && !s.whole && !!ackId && s.boxes.has(ackId);
+  if (!s || s.whole || !ackId || !s.boxes.has(ackId)) return false;
+  const was = s.seen?.get(ackId);
+  return at === undefined || was === undefined || was === at;
 }
 
 /**
@@ -170,7 +179,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     const back = s.kept ? !!row && listed.has(id) && readBase(row) !== s.base : s.filed && listed.has(id);
     const news = !row || (s.whole && readBase(row) !== s.base) || back || (s.done && !ackedNow(row));
     if (news) { edit().delete(id); continue; }
-    const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => !boxNews(b, s.row, row)));
+    // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
+    const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));
     if (!s.whole && !boxes.size) { edit().delete(id); continue; }
     const filed = s.filed || !listed.has(id);
     const done = s.done || ackedNow(row);

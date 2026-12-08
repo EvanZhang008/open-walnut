@@ -207,6 +207,7 @@ const asksRule = (body: string) => ASKS_DIRECTLY.test(body) || [...ASKERS].some(
 const NOT_DECIDING: Record<string, string> = {
   'src/core/org/thread-groups.ts > groupLabel': 'the word of a group: its caller names the group (threadGroupWhy, or its `stands`)',
   'web/src/components/org/hold-order.ts > usePointerHold': 'the rows held in place under the pointer: its `shown` is its own list, not his sight',
+  'web/src/components/org/thread-went.ts > wentOf': 'the words "Moved to <group>" a card the node moved says while it stays: the group it went to, from the groups the list draws',
   'web/src/components/org/OrgThreadsByState.tsx > MoveNote': 'the line "Moved to <group>": the group a card went to, from the groups it is given',
   'web/src/components/org/OrgThreadsByState.tsx > OrgThreadsByState': 'the fold heads name the groups of the lists it is given (groupThreads, which asks the rule)',
 }

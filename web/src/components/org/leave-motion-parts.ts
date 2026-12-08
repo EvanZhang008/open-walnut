@@ -95,14 +95,36 @@ export function noteOwnEntryAcks(threadId: string, ackIds: readonly string[], on
 }
 
 /**
+ * The read his accepted Acknowledge of answers starts lands this soon after the server took it (ms):
+ * a card that leaves later is the node's doing, not his (2026-12-07: the node moved a card to Needs you
+ * seconds after his press on one of its boxes, and its leave was his, so it never stayed to say so).
+ */
+export const ANSWERED_MS = 3_000;
+/** When the server took his Acknowledge of answers of each thread (performance.now()). */
+const answered = new Map<string, number>();
+
+/** The server took his Acknowledge of answers of this thread (useLeaveCard.ts patchCard). */
+export function entryAcksAnswered(threadId: string, now: number = performance.now()): void {
+  for (const [id, at] of answered) if (now - at > OWN_LEAVE_MS) answered.delete(id);
+  answered.set(threadId, now);
+}
+
+/**
  * When he last acknowledged answers of one of these threads (one alone, or all of a card), or null:
  * a card his Acknowledge of its answers takes away (a Working card drawn for him for an unread
- * answer, back in Working once it is read) is his own leave of it too.
+ * answer, back in Working once it is read) is his own leave of it too, until ANSWERED_MS after the
+ * server took it.
  */
 export function answersLeftByHimAt(ids: readonly string[]): number | null {
   const now = performance.now();
   let at: number | null = null;
-  for (const [k, t] of ownEntries) if (now - t <= OWN_LEAVE_MS && ids.includes(k.slice(0, k.indexOf('\n')))) at = Math.max(at ?? 0, t);
+  for (const [k, t] of ownEntries) {
+    const id = k.slice(0, k.indexOf('\n'));
+    if (now - t > OWN_LEAVE_MS || !ids.includes(id)) continue;
+    const took = answered.get(id);
+    if (took !== undefined && took >= t && now - took > ANSWERED_MS) continue;
+    at = Math.max(at ?? 0, t);
+  }
   return at;
 }
 
@@ -127,7 +149,7 @@ export function watchInput(): void {
   watching = true;
   // Only a click changes the view: a key typed in the chat's box while a card leaves is no change of it.
   // On the page's own clock (inputPressedAt): a stamp on another clock (macOS WebKit under automation
-  // gave about 8.2e11 ms) would start every close's fade in the far future, a grey box left for good.
+  // gave about 8.2e11 ms) would start every close's fade in the far future, a copy left for good.
   document.addEventListener('click', (e) => { input = { at: inputPressedAt(e), outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
   document.addEventListener('keydown', (e) => { input = { at: inputPressedAt(e), outside: false }; }, true);
   // Where the pointer rests, for every list: a close held for the card under it (leave-motion.ts).

@@ -401,8 +401,10 @@ test('flag on: a write that fails brings the card back with his words and the er
   await acknowledge(page, ack)
   await leaveTime(page, 'a refused Acknowledge')
   await expect(cardOf(page, ack)).toBeVisible({ timeout: 15_000 })
-  await expect(paneOf(page).getByTestId('org-threads-error')).toContainText('did not save')
-  await video.caption('It comes back, and the list says it did not save')
+  // Said on the card itself, beside its Acknowledge (thread-write-failure.tsx), never above the list.
+  await expect(cardOf(page, ack).getByTestId('org-thread-write-failed')).toHaveText('Not saved. Try again.')
+  await expect(paneOf(page).getByTestId('org-threads-error')).toHaveCount(0)
+  await video.caption('It comes back, and the card says it did not save')
   await video.hold(1500)
   writes.failPatch = false
   await judgeFrames(page)

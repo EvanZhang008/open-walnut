@@ -1,27 +1,27 @@
 /**
- * A thread card that leaves the list turns into a grey box at once, stands still in its place for about
- * three seconds, then fades and the cards below glide up (experiment threads_close_motion:
- * web/src/components/org/close-motion.ts, leave-motion.ts), measured frame by frame in the page:
- *  1. His Acknowledge: a clearly grey box within about 100 ms, the same box in the same place at 2.5 s,
- *     then fading out steadily, the cards below moving only once it is at 0.15 opacity and never
- *     faster than the glide's plan (expectGlide), all gone by about 3.7 s; the card above and the
- *     scroll never move. The box takes no click.
+ * A thread card that leaves the list fades where it stands from the moment it goes, then the cards
+ * below glide up (experiment threads_close_motion: web/src/components/org/close-motion.ts,
+ * leave-motion.ts); the solid striped grey box and its 3 s hold were retired on 2026-12-07 (the stay
+ * of his Acknowledge is threads_ack_stays, off here). Measured frame by frame in the page:
+ *  1. His Acknowledge: no grey layer, the copy in its place fading out steadily from his press, the
+ *     cards below moving only once it is at 0.15 opacity and never faster than the glide's plan
+ *     (expectGlide), all gone by closeEnd; the card above and the scroll never move.
  *  2. A close from the server above the card under his pointer: that card stays still, the faded
  *     card keeps its room until the pointer leaves the list, then the list closes up.
- *  3. Two leaves a second apart: each runs its own hold, both go.
+ *  3. Two leaves a second apart: each fades in its own place, both go.
  *  4. A close by keyboard: the focus is on a control in view in the list at every frame.
  *  5. The last card at the end of a scrolled list: the scroll and the cards above stay.
- *  6. Reduce Motion: the grey box and its hold stay, then it only fades where it is; nothing slides.
+ *  6. Reduce Motion: it only fades where it is; nothing slides.
  *  7. The switch off: the card is gone in the frame of his action, as before.
- *  8. The card above the chat holds as a grey box, the next thread waiting unseen in its place.
- *  9. The only card left: its list goes with it and it still holds whole.
- * 10. A refusal inside the hold brings the card back as it was, with the reason; news inside the hold
- *     (the answer to his Follow up) brings it back with the news.
- * 11. Stills of one close (grey at 1 s, mid fade, after) for a person to look at.
+ *  8. The card above the chat fades in place, the next thread waiting unseen in its place until then.
+ *  9. The only card left: its list goes with it and it still fades whole in its place.
+ * 10. A refusal brings the card back as it was, with the reason on the card; news (the answer to his
+ *     Follow up) brings it back with the news.
+ * 11. Stills of one close (mid fade, after) for a person to look at.
  * 12. A card with a part of a pixel in its height: the cards below drawn the same before his click and
- *     in the hold, and before and after it leaves the flow (pixel for pixel in Chromium).
+ *     once its copy left the flow (pixel for pixel in Chromium).
  * 13. A card folded to one line (thread-fold.tsx): the fold plays nothing; when its thread closes the
- *     line holds as a grey box, the card below still, then it goes and the card below takes its place.
+ *     line fades as a card does, the card below still until then, then it takes the line's place.
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  * Each is judged on frames only where they are dense enough to show it (denseSample, in the steps that
  * move: movingWindows): a sparse sample is taken again on fresh cards, and the test fails as "could
@@ -34,10 +34,10 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectHeld, frameControl, framesDrawn, freezeMidFade, untilClock, untilRecorded, framesJudged, goneAt, greyAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
-import { FADE_AT_MS, FADE_MS, FLIP_AHEAD_MS, GREY_MS } from '../../../web/src/components/org/close-motion'
+import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectFadesInPlace, frameControl, framesDrawn, freezeMidFade, untilRecorded, framesJudged, goneAt, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { FADE_AT_MS, FADE_MS, FLIP_AHEAD_MS } from '../../../web/src/components/org/close-motion'
 import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-boxes'
-import { copiesHeld, flipNow, holdCopyClocks, releaseCopyClocks, seekCopy } from './thread-close-motion-clocks'
+import { copiesHeld, holdCopyClocks, releaseCopyClocks, seekCopy } from './thread-close-motion-clocks'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -160,14 +160,14 @@ async function untilClosed(page: Page, restFrames = 27): Promise<Rec> {
   return stopFrames(page)
 }
 
-test('his Acknowledge: a grey box at once that holds still for 3 s, then fades, then the cards below glide up; nothing above moves', async ({ page, request }) => {
+test('his Acknowledge: the card fades in its place at once, never a grey box, then the cards below glide up; nothing above moves', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await fresh(request, 'One', 4)
   const video = await startProofVideo(page)
   await openPane(page, ON, 'full')
-  await video.caption('Acknowledge on the second card: it turns grey, holds for three seconds, fades, then the cards below glide up')
-  const { r, above, below, from, click } = await denseSample('his Acknowledge', async (n) => {
+  await video.caption('Acknowledge on the second card: it fades in its place, then the cards below glide up')
+  const { r, above, below, from } = await denseSample('his Acknowledge', async (n) => {
     if (n) await fresh(request, `One${n}`, 4)
     const [above, target, below] = await cardIds(page, 4)
     const ack = page.locator(CARD(target!)).getByTestId('org-thread-ack')
@@ -176,12 +176,7 @@ test('his Acknowledge: a grey box at once that holds still for 3 s, then fades, 
     await startFrames(page, [above!, target!, below!])
     const from = await page.locator(CARD(target!)).boundingBox()
     await ack.click()
-    // The grey box takes no click: a press on it a second in changes nothing.
-    await untilClock(page.locator(`${PANE} [data-testid="thread-leaving"]`), 1_000)
-    const at = (await page.locator(`${PANE} [data-testid="thread-leaving"]`).boundingBox())!
-    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
-    const click = await page.evaluate(() => ({ active: document.activeElement?.closest('[data-leaving]') ? 'in the copy' : 'elsewhere' }))
-    return { r: await untilClosed(page), above: above!, below: below!, from: from!, click }
+    return { r: await untilClosed(page), above: above!, below: below!, from: from! }
   }, (x) => movingWindows(x.r, closeEnd(x.r, [x.below])))
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/frames-ack.json`, JSON.stringify(r))
@@ -192,34 +187,24 @@ test('his Acknowledge: a grey box at once that holds still for 3 s, then fades, 
   expect(Math.abs(r.frames.at(-1)!.cards[below]! - from.y)).toBeLessThanOrEqual(1.5)
   expect(maxMove(r, above)).toBeLessThanOrEqual(1)
   expect(scrollJump(r)).toBeLessThanOrEqual(1)
-  expect(click.active, 'his press on the grey box focused nothing in it').toBe('elsewhere')
-  // The same grey box, whole, in the same place and size, from its first frames to 2.5 s: judged
-  // everywhere (a still box needs no dense frames, only frames).
-  const held = expectHeld(r, 2_500)
-  // Nothing below moved in the hold, nor until the box is faint.
+  // No grey layer; the copy in its place and size, only growing fainter, until the glide: judged everywhere.
+  const held = expectFadesInPlace(r)
+  // Nothing below moved until the copy is faint.
   const start = r.frames[0]!.cards[below]!
   for (const f of r.frames.filter((x) => x.ghosts.length && x.ghosts[0]!.opacity > 0.15)) {
     expect(Math.abs((f.cards[below] ?? start) - start), `the card below at ${Math.round(since(r, f))} ms, box at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(2)
   }
   const gone = goneAt(r, below)
-  expect(gone, 'gone and at rest by about 3.7 s').toBeLessThan(closeEnd(r, [below]) + Math.max(0, longestFrame(r) - 50))
-  expect(gone, 'never before the hold is over').toBeGreaterThan(FADE_AT_MS)
+  expect(gone, 'gone and at rest by its plan\'s end').toBeLessThan(closeEnd(r, [below]) + Math.max(0, longestFrame(r) - 50))
+  expect(gone, 'never before the fade').toBeGreaterThan(FADE_AT_MS)
   expect(errors).toEqual([])
   if (!framesJudged()) return
-  // A clearly grey box within about 100 ms of his click, its words at a third under the grey.
-  const greyMs = greyAt(r)
-  expect(greyMs, 'grey within about 100 ms of his click').toBeLessThanOrEqual(GREY_MS + 34)
-  const read = greyAt80(r)
-  expect(read, 'the card on its way out by 80 ms').toBeTruthy()
-  const { ghost: g, painted } = read!
-  expect(g.fill, 'the grey layer at full by 80 ms').toBeGreaterThanOrEqual(0.95)
-  for (const c of painted) expect(255 - c, `painted ${painted.map(Math.round).join(', ')}: at least 15 below white on each channel`).toBeGreaterThanOrEqual(15)
-  // After the hold it fades steadily, never standing still.
+  // From his press it fades steadily, never standing still.
   const fading = r.frames.filter((f) => f.ghosts.length && since(r, f) > FADE_AT_MS + 20 && since(r, f) < FADE_MS - 20).map((f) => f.ghosts[0]!.opacity)
   expect(fading.length).toBeGreaterThanOrEqual(2)
   for (let i = 1; i < fading.length; i++) expect(fading[i]!).toBeLessThan(fading[i - 1]! - 0.01)
   const step = expectGlide(r, below)
-  measured.ack = { longestFrameMs: Math.round(longestFrame(r)), greyAtMs: Math.round(greyMs), greyFill: g.fill, painted: painted.map(Math.round), held, glide: step, goneMs: Math.round(gone), aboveMovedPx: maxMove(r, above), scrollJumpPx: scrollJump(r), frames: r.frames.length }
+  measured.ack = { longestFrameMs: Math.round(longestFrame(r)), held, glide: step, goneMs: Math.round(gone), aboveMovedPx: maxMove(r, above), scrollJumpPx: scrollJump(r), frames: r.frames.length }
   console.log('close motion, his Acknowledge', JSON.stringify(measured.ack))
 })
 
@@ -240,7 +225,7 @@ test('a close from the server above the card under his pointer keeps that card s
     await page.evaluate(() => { (window as unknown as { __cm: Rec }).__cm.t0 = performance.now() })
     await call(request, 'patch', `${threadsUrl()}/${target}`, { close: 'acked' })
     await expect.poll(() => page.evaluate(() => (window as unknown as { __cm: Rec }).__cm.frames.some((f) => f.ghosts.length > 0)), { timeout: 15_000 }).toBe(true)
-    // Past its hold and its fade, the pointer still resting: the faded card keeps its room.
+    // Past its fade, the pointer still resting: the faded card keeps its room.
     await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __cm: Rec }).__cm.frames.at(-1); return f?.ghosts[0]?.opacity ?? 1 }), { timeout: 10_000 }).toBeLessThan(0.02)
     await framesDrawn(page, 18)
     const held = await stopFrames(page)
@@ -256,7 +241,7 @@ test('a close from the server above the card under his pointer keeps that card s
   expect(maxMove(held, above)).toBeLessThanOrEqual(1)
   expect(scrollJump(held)).toBeLessThanOrEqual(1)
   expect(held.frames.at(-1)!.ghosts.length, 'its room is kept while he reads below it').toBe(1)
-  expectHeld(held, 2_500)
+  expectFadesInPlace(held)
   // The pointer left the list: the faded card gave its room back.
   expect(after.frames.at(-1)!.ghosts.length).toBe(0)
   expect(after.frames.at(-1)!.cards[reading]!).toBeLessThan(was.y - 50)
@@ -268,14 +253,14 @@ test('a close from the server above the card under his pointer keeps that card s
   console.log('close motion, a close from the server', JSON.stringify(measured.background))
 })
 
-test('two leaves a second apart: each holds its own grey box, then each goes', async ({ page, request }) => {
+test('two leaves a second apart: each fades in its own place, then each goes', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await fresh(request, 'Three', 4)
   const seen = watchRows(page)
   const video = await startProofVideo(page)
   await openPane(page, ON, 'full')
-  await video.caption('Acknowledge on two cards a second apart: each turns grey and holds its place, then each goes')
+  await video.caption('Acknowledge on two cards a second apart: each fades in its place, then each goes')
   let clickedAt = 0
   const { r, first, second, third, gap, boxes } = await denseSample('two leaves a second apart', async (n) => {
     if (n) await fresh(request, `Three${n}`, 4)
@@ -289,18 +274,18 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
     // The words of the list from the first card down, every frame (thread-close-motion-boxes.ts).
     await watchBoxes(page, PANE, (await page.locator(CARD(first!)).boundingBox())!.y, 'thread-leaving')
     await ack1.click()
-    await untilClock(page.locator(`${PANE} [data-testid="thread-leaving"]`), 1_000)
-    // Nothing moved in the first one's hold: the second card's button is where it was.
+    // A second later (the first gone by then), the second card, where the list now has it.
+    await untilRecorded(page, 1_000)
     const ack2 = page.locator(CARD(second!)).getByTestId('org-thread-ack')
     await ack2.hover()
     const at2 = await page.evaluate(() => performance.now())
     await ack2.click()
-    await expect(page.locator(`${PANE} [data-testid="thread-leaving"]`)).toHaveCount(2)
+    await expect(page.locator(`${PANE} [data-testid="thread-leaving"]`)).toHaveCount(1)
     const r = await untilClosed(page)
     return { r, first: first!, second: second!, third: third!, gap: at2 - r.t0, boxes: await stopBoxes(page) }
   }, (x) => {
     const end = closeEnd(x.r, [x.third])
-    return [[x.r, 0, GREY_MS + 120], [x.r, x.gap, x.gap + GREY_MS + 120], [x.r, FADE_AT_MS - 40, end], [x.r, x.gap + FADE_AT_MS - 40, x.gap + end]]
+    return [[x.r, 0, end], [x.r, x.gap, x.gap + end]]
   })
   await video.hold(800)
   await video.stop('close-motion-two')
@@ -318,22 +303,15 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
   expect(errors).toEqual([])
   const rel = (t: number | null) => (t === null ? null : t - clickedAt)
   console.log('close motion, two a second apart: what the page said', JSON.stringify({ rows: seen.rows.map((x) => ({ ...x, at: rel(x.at as number) })), requests: seen.requests.map((x) => ({ ...x, sent: rel(x.sent), answered: rel(x.answered) })) }))
-  // Each its own hold: both stand as grey boxes together, and the first is gone before the second's hold ends.
-  const bothAt = r.frames.findIndex((f) => f.ghosts.length === 2)
-  expect(bothAt, 'both on their way out at once').toBeGreaterThan(0)
-  const firstGone = r.frames.findIndex((f, i) => i > bothAt && f.ghosts.length === 1)
-  expect(firstGone, 'the first gone before the second').toBeGreaterThan(0)
-  // Each on its own clock, as each said it played: the full hold (and a wait for the page's work: in
-  // Linux WebKit here the second's write leaves only after a frame, 2.5 s later, and the first's fade
-  // waits for it), each its own row.
+  // Each its own copy, never two grey boxes: the first gone before the second press, each its own row.
+  expect(r.frames.every((f) => f.ghosts.every((g) => g.fill === null)), 'no grey layer').toBe(true)
+  const firstGone = r.frames.findIndex((f, i) => i > 0 && f.ghosts.length === 0 && r.frames.slice(0, i).some((x) => x.ghosts.length > 0))
+  expect(firstGone, 'the first gone').toBeGreaterThan(0)
   await expect.poll(() => seen.rows.filter((x) => (x.motion as { played?: boolean } | undefined)?.played).length, { timeout: 10_000 }).toBe(2)
   const played = seen.rows.map((x) => x.motion as { holdMs: number; ms: number; ended: string })
   for (const m of played) expect(m).toMatchObject({ ended: 'done' })
-  for (const m of played) expect(m.holdMs).toBeGreaterThanOrEqual(3_000)
   if (!framesJudged()) return
-  // Where frames are judged: the first gone while the second still holds whole.
-  expect(since(r, r.frames[firstGone]!)).toBeLessThan(gap + FADE_AT_MS)
-  expect(r.frames[firstGone]!.ghosts[0]!.opacity).toBeGreaterThanOrEqual(0.99)
+  expect(since(r, r.frames[firstGone]!), 'the first gone before the second press').toBeLessThan(gap)
   measured.twoApart = { gapMs: Math.round(gap), firstGoneMs: Math.round(since(r, r.frames[firstGone]!)), glide: expectGlide(r, third), scrollJumpPx: scrollJump(r) }
   console.log('close motion, two a second apart', JSON.stringify(measured.twoApart))
 })
@@ -429,20 +407,20 @@ async function ackSecond(page: Page, request: Parameters<typeof fresh>[0], label
   return { r: await stopFrames(page), above: above!, target: target!, below: below! }
 }
 
-test('Reduce Motion: the grey box and its hold stay, then it only fades where it is and nothing slides', async ({ page, request }) => {
+test('Reduce Motion: it only fades where it is and nothing slides', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await fresh(request, 'Six', 4)
   const video = await startProofVideo(page)
   await openPane(page, ON, 'reduced')
-  await video.caption('Reduce Motion: the card turns grey and holds, fades in place, then the list is set at once')
-  const { r, above, below } = await denseSample('Reduce Motion', (n) => ackSecond(page, request, 'Six', n, null), (x) => [[x.r, 0, GREY_MS + 120], [x.r, FADE_AT_MS - 40, FADE_AT_MS + 300]])
+  await video.caption('Reduce Motion: the card fades in place, then the list is set at once')
+  const { r, above, below } = await denseSample('Reduce Motion', (n) => ackSecond(page, request, 'Six', n, null), (x) => [[x.r, 0, FADE_AT_MS + 300]])
   await video.hold(800)
   await video.stop('close-motion-reduced')
   expect(r.frames.at(-1)!.ghosts.length).toBe(0)
   expect(maxMove(r, above)).toBeLessThanOrEqual(1)
   expect(scrollJump(r)).toBeLessThanOrEqual(1)
-  const held = expectHeld(r, 2_500)
+  const held = expectFadesInPlace(r)
   const tops = new Set(r.frames.map((f) => f.cards[below]).filter((x): x is number => typeof x === 'number').map((x) => Math.round(x)))
   expect(tops.size, 'the card below is where it was, then where it goes: never in between').toBeLessThanOrEqual(2)
   expect(errors).toEqual([])
@@ -478,7 +456,7 @@ test('the switch off: the card is gone in the frame of his action, as before', a
 
 interface TopFrame { at: number; ghost: { opacity: number; fill: number | null; top: number; height: number } | null; card: string | null; cardShown: boolean | null; chat: number | null }
 
-test('the card above the chat holds as a grey box, the next thread waiting unseen in its place until it fades', async ({ page, request }) => {
+test('the card above the chat fades in place, the next thread waiting unseen in its place until it is gone', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await fresh(request, 'Eight', 2)
@@ -489,7 +467,7 @@ test('the card above the chat holds as a grey box, the next thread waiting unsee
   await panel.getByTestId('session-threads-chip').click()
   await expect(page.locator(PANE)).toHaveCount(0)
   const top = panel.getByTestId('top-thread')
-  await video.caption('Above the chat: Acknowledge on the card, it holds as a grey box, then the next thread takes its place')
+  await video.caption('Above the chat: Acknowledge on the card, it fades in place, then the next thread takes its place')
   const { r, first } = await denseSample('the card above the chat', async (n) => {
     if (n) await fresh(request, `Eight${n}`, 2)
     await expect(top).toBeVisible({ timeout: 15_000 })
@@ -522,7 +500,7 @@ test('the card above the chat holds as a grey box, the next thread waiting unsee
     await afterRest(page, 18)
     const r = await page.evaluate(() => { const x = (window as unknown as { __top: { stop: boolean; t0: number; frames: TopFrame[] } }).__top; x.stop = true; return x })
     return { r, first }
-  }, (x) => [[x.r, 0, GREY_MS + 120], [x.r, FADE_AT_MS - 40, FADE_MS + 200]])
+  }, (x) => [[x.r, 0, FADE_MS + 200]])
   await video.hold(800)
   await video.stop('close-motion-top')
   const end = r.frames.at(-1)!
@@ -530,36 +508,32 @@ test('the card above the chat holds as a grey box, the next thread waiting unsee
   expect(end.card, 'the next thread in its place').not.toBe(first)
   expect(end.card).not.toBeNull()
   expect(end.cardShown, 'the next thread shown in its place').toBe(true)
-  // The hold: the grey box whole and still at 2.5 s, the next thread unseen (no click lands on it),
-  // the chat below never moved.
-  const at = r.frames.filter((f) => f.at - r.t0 > 300 && f.at - r.t0 < 2_500)
+  // While its copy fades: no grey layer, in its place and size, the next thread unseen (no click lands
+  // on it), the chat below never moved.
+  const at = r.frames.filter((f) => f.at - r.t0 > 0 && f.ghost && f.ghost.opacity > 0.15)
   expect(at.length).toBeGreaterThan(0)
   const g0 = at[0]!.ghost!
   const chat0 = r.frames[0]!.chat
   for (const f of at) {
-    expect(f.ghost, `the grey box at ${Math.round(f.at - r.t0)} ms`).not.toBeNull()
-    expect(f.ghost!.opacity).toBeGreaterThanOrEqual(0.99)
+    expect(f.ghost!.fill, 'no grey layer').toBeNull()
     expect(Math.abs(f.ghost!.top - g0.top) + Math.abs(f.ghost!.height - g0.height), 'in its place and size').toBeLessThanOrEqual(1)
     if (f.card) expect(f.cardShown, 'the next thread waits unseen').toBe(false)
     if (chat0 !== null && f.chat !== null) expect(Math.abs(f.chat - chat0), 'the chat below holds still').toBeLessThanOrEqual(1)
   }
   expect(errors).toEqual([])
   if (!framesJudged()) return
-  const grey = r.frames.find((f) => f.at - r.t0 >= 80 && f.ghost)
-  expect(grey, 'its card on its way out by 80 ms').toBeTruthy()
-  expect(grey!.ghost!.fill).toBeGreaterThanOrEqual(0.95)
   const gone = r.frames.find((f, i) => f.at > r.t0 && !f.ghost && r.frames.slice(i).every((x) => !x.ghost))!
-  measured.top = { greyAtMs: Math.round(grey!.at - r.t0), goneMs: Math.round(gone.at - r.t0) }
+  measured.top = { fadeFrames: at.length, goneMs: Math.round(gone.at - r.t0) }
   console.log('close motion, above the chat', JSON.stringify(measured.top))
 })
 
-test('the only card left: its list goes with it, and the card still holds whole', async ({ page, request }) => {
+test('the only card left: its list goes with it, and the card still fades whole in its place', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await fresh(request, 'Nine', 1)
   const video = await startProofVideo(page)
   await openPane(page, ON, 'full')
-  await video.caption('Acknowledge on the only card: the list it was in goes too, and the card still holds whole')
+  await video.caption('Acknowledge on the only card: the list it was in goes too, and the card still fades in its place')
   const { r } = await denseSample('the only card left', async (n) => {
     if (n) await fresh(request, `Nine${n}`, 1)
     const [only] = await cardIds(page, 1)
@@ -574,19 +548,19 @@ test('the only card left: its list goes with it, and the card still holds whole'
   expect(r.frames.at(-1)!.ghosts.length).toBe(0)
   expect(scrollJump(r)).toBeLessThanOrEqual(1)
   await expect(page.locator(PANE).getByTestId('org-threads-empty')).toBeVisible()
-  // Still there, a whole grey box, after the commit that took its list away and through its hold.
-  expectHeld(r, 2_500)
+  // Still there, fading in its place, after the commit that took its list away.
+  expectFadesInPlace(r)
   expect(errors).toEqual([])
   if (!framesJudged()) return
   measured.onlyCard = { goneMs: Math.round(goneAt(r)) }
   console.log('close motion, the only card', JSON.stringify(measured.onlyCard))
 })
 
-test('inside the hold the truth wins: a refusal brings the card back as it was, with the reason; news brings it back with the news', async ({ page, request }) => {
+test('the truth wins: a refusal brings the card back as it was, with the reason on the card; news brings it back with the news', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const [refused, answered] = await fresh(request, 'Ten', 3)
-  // His Acknowledge of the first is refused a second after his press, inside the hold.
+  // His Acknowledge of the first is refused a second after his press.
   await page.route(/\/api\/v1\/tasks\/[^/]+\/threads\/[^/?]+$/, async (route) => {
     if (route.request().method() !== 'PATCH' || !route.request().url().endsWith(refused!)) return route.continue()
     await new Promise((res) => setTimeout(res, 1_000))
@@ -607,20 +581,22 @@ test('inside the hold the truth wins: a refusal brings the card back as it was, 
   const back = await stopFrames(page)
   await expect(page.locator(`${PANE} [data-testid="thread-leaving"]`)).toHaveCount(0)
   await expect(page.locator(CARD(refused!)).locator('.thread-leaving-fill')).toHaveCount(0)
-  await expect(page.locator(PANE).getByTestId('org-threads-error')).toContainText('did not save')
-  // In its place: the card below it as far from it as before (the reason's line above the list moves both).
+  // The reason on the card itself, beside its Acknowledge (thread-write-failure.tsx), never a line above the list.
+  await expect(page.locator(CARD(refused!)).getByTestId('org-thread-write-failed')).toHaveText('Not saved. Try again.')
+  await expect(page.locator(PANE).getByTestId('org-threads-error')).toHaveCount(0)
+  // In its place: the card below it as far from it as before.
   const boxAfter = (await page.locator(CARD(refused!)).boundingBox())!
   const nextBoxAfter = (await page.locator(CARD(answered!)).boundingBox())!
   expect(Math.abs((nextBoxAfter.y - boxAfter.y) - (nextBoxBefore.y - boxBefore.y)), 'back in its place').toBeLessThanOrEqual(1)
-  expect(Math.abs(boxAfter.height - boxBefore.height), 'at its size').toBeLessThanOrEqual(1)
+  // At its size, with the reason's line in its answer row (it may add that line's height).
+  expect(boxAfter.height - boxBefore.height, 'at its size, or taller by the reason').toBeGreaterThanOrEqual(-1)
   const backAt = back.frames.find((f) => since(back, f) > 0 && f.cards[refused!] !== null && f.ghosts.length === 0)
   expect(backAt, 'back, no copy beside it, in one frame').toBeTruthy()
-  expect(since(back, backAt!), 'inside the hold').toBeLessThan(FADE_AT_MS)
   // No frame drew both the card back and its grey copy.
   expect(back.frames.some((f) => f.cards[refused!] !== null && f.ghosts.length > 0 && since(back, f) > 0)).toBe(false)
   await video.hold(1_000)
 
-  await video.caption('A Follow up answered inside the hold: the card comes back with the answer')
+  await video.caption('A Follow up answered: the card comes back with the answer')
   const words = `Is the water clear ${STAMP}?`
   const box = page.locator(CARD(answered!)).getByTestId('org-thread-follow-input')
   await box.scrollIntoViewIfNeeded()
@@ -642,10 +618,9 @@ test('inside the hold the truth wins: a refusal brings the card back as it was, 
   const came = await backOf(page)
   expect(came.backAt, 'back with the news').not.toBeNull()
   console.log('close motion, truth in the hold', JSON.stringify({ refusedBackMs: Math.round(since(back, backAt!)), newsBackMs: Math.round(came.backAt!), newsWallMs: newsMs, greyUntilMs: came.greyGoneAt === null ? null : Math.round(came.greyGoneAt), frames: news.frames.length }))
-  expect(came.greySeen, 'it went as a grey box first').toBe(true)
-  expect(came.backAt!, 'the news came inside the hold (else this run could not show it)').toBeLessThan(FADE_AT_MS)
-  // The grey box stood until the card came back, and went in that commit.
-  expect(came.greyGoneAt, 'the grey box gone with the card back').not.toBeNull()
+  expect(came.greySeen, 'it went as a copy first').toBe(true)
+  // The copy was gone by the time the card came back: never both drawn.
+  expect(came.greyGoneAt, 'the copy gone').not.toBeNull()
   expect(came.greyGoneAt!).toBeLessThanOrEqual(came.backAt!)
   expect(came.greyAtBack, 'never both drawn').toBe(false)
   await video.hold(1_000)
@@ -660,7 +635,7 @@ async function still(page: Page, name: string): Promise<void> {
   await page.locator(PANE).screenshot({ path: `${STILLS}/${test.info().project.name}-${name}.png` })
 }
 
-test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page, request }) => {
+test('stills of one close: mid fade, after', async ({ page, request }) => {
   await fresh(request, 'Still', 4)
   await openPane(page, ON, 'full')
   const [, target] = await cardIds(page, 4)
@@ -671,13 +646,8 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
   const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
   await expect(copy).toHaveCount(1)
   await page.mouse.move(4, 450)
-  // Mid fade, held still for the picture: the copy's own animations stopped at that time, then played
-  // on. Armed now, so a slow screenshot of the 1 s still never makes it miss the fade.
-  const midFade = freezeMidFade(copy)
-  midFade.catch(() => {})
-  await untilClock(copy, 1_000)
-  await still(page, 'list-1-grey-at-1s')
-  const frozen = await midFade
+  // Mid fade, held still for the picture: the copy's own animations stopped at that time, then played on.
+  const frozen = await freezeMidFade(copy)
   await still(page, 'list-2-mid-fade')
   await frozen.play()
   await untilGone(page)
@@ -721,7 +691,7 @@ async function drawnSame(name: string, a0: Buffer, b0: Buffer, region: object): 
   }
 }
 
-test('a card with a part of a pixel in its height: nothing below moves at the click, in the hold, or as it leaves the flow', async ({ page, request }) => {
+test('a card with a part of a pixel in its height: nothing below moves at the click or as it leaves the flow', async ({ page, request }) => {
   await fresh(request, 'Flip', 4)
   await openPane(page, ON, 'full')
   const [, target] = await cardIds(page, 4)
@@ -737,7 +707,7 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   const pane = (await page.locator(PANE).boundingBox())!
   const below = { x: pane.x, y: box.y + box.height, width: pane.width, height: Math.min(pane.y + pane.height, 900) - (box.y + box.height) }
   await framesDrawn(page, 2)
-  // Before his click, and inside the hold (1 s on): nothing of the cards below changed.
+  // Before his click, and once its copy left the flow: nothing of the cards below changed.
   const beforeClick = await page.screenshot({ clip: below })
   // The copy's clocks move only when the test moves them (thread-close-motion-clocks.ts): no frame
   // of a loaded host carries it past a moment the test reads (2026-12-05, Linux WebKit at load 20).
@@ -747,31 +717,37 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   await expect(copy).toHaveCount(1)
   expect(await copiesHeld(page), 'its clocks held from the start').toBe(1)
   expect((await copy.boundingBox())!.height, 'its exact height').toBeCloseTo(h, 2)
-  await seekCopy(copy, 1_000)
+  // The fade starts at once (no hold since 2026-12-07), so it leaves the flow at once too: its clock
+  // to do so (FLIP_AHEAD_MS before the fade, at least 0) ends now, every other clock held at its start.
+  await seekCopy(copy, 0)
+  if (await copy.evaluate((el) => getComputedStyle(el).position !== 'absolute')) {
+    // Its clock to leave the flow (FLIP_AHEAD_MS before the fade, so none past 0 now) runs: in the
+    // frame it is out of the flow, every animation of the page stops for the picture.
+    await releaseCopyClocks(page)
+    await page.evaluate(() => new Promise<void>((done) => {
+      const tick = () => {
+        const copy = document.querySelector('[data-testid="thread-leaving"]')
+        if (copy && getComputedStyle(copy).position === 'absolute') {
+          for (const a of document.getAnimations()) if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.pause()
+          done()
+        } else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }))
+  }
+  expect(FADE_AT_MS - FLIP_AHEAD_MS, 'it leaves the flow at once').toBeLessThanOrEqual(0)
   await framesDrawn(page, 2)
-  const inHold = await page.screenshot({ clip: below })
-  await drawnSame('click-to-hold', beforeClick, inHold, below)
-  const flipAt = FADE_AT_MS - FLIP_AHEAD_MS
-  // Held still just before it leaves the flow.
-  await seekCopy(copy, flipAt - 30)
-  expect(await copy.evaluate((el) => getComputedStyle(el).position)).not.toBe('absolute')
-  await framesDrawn(page, 2)
-  const before = await page.screenshot({ clip: below })
-  // Its clock to leave the flow ends (the others stay where they are): out of the flow, the cards
-  // below held by their transform; in the task it left, every animation of the page stops for the picture.
-  await flipNow(copy, flipAt, flipAt + 10)
-  await framesDrawn(page, 2)
-  // Out of the flow, its part of a pixel kept in it: the cards below moved by whole pixels.
+  // Out of the flow, its part of a pixel kept in it: the cards below moved by whole pixels, if at all.
   const keeper = page.locator(`${PANE} [data-testid="thread-leaving-keeper"]`)
   await expect(keeper).toHaveCount(1)
   const after = await page.screenshot({ clip: below })
-  await drawnSame('flip', before, after, below)
+  await drawnSame('flip', beforeClick, after, below)
   await releaseCopyClocks(page)
   await untilGone(page)
   await expect(keeper).toHaveCount(0)
 })
 
-test('a card folded to one line: the fold plays nothing; when its thread closes, the line holds as a grey box as a card does, then goes', async ({ page, request }) => {
+test('a card folded to one line: the fold plays nothing; when its thread closes, the line fades as a card does, then goes', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await fresh(request, 'Fold', 4)
@@ -793,12 +769,12 @@ test('a card folded to one line: the fold plays nothing; when its thread closes,
   await expect(copy).toHaveCount(1, { timeout: 15_000 })
   expect(await copy.evaluate((el) => el.classList.contains('org-thread-folded')), 'the copy is the folded line').toBe(true)
   const r = await untilClosed(page)
-  expectHeld(r, 2_500)
-  // The card below stands still through the grey box's hold, then takes the line's place.
-  const held = r.frames.filter((f) => { const c = f.ghosts[0]?.clock; return c != null && c >= GREY_MS && c <= FADE_AT_MS - 50 })
+  expectFadesInPlace(r)
+  // The card below stands still while the line fades, then takes the line's place.
+  const held = r.frames.filter((f) => f.ghosts.length > 0 && f.ghosts[0]!.opacity > 0.15)
   expect(held.length).toBeGreaterThan(0)
   const at0 = held[0]!.cards[next!]!
-  for (const f of held) expect(Math.abs(f.cards[next!]! - at0), `the card below at ${Math.round(f.ghosts[0]!.clock!)} ms`).toBeLessThanOrEqual(1)
+  for (const f of held) expect(Math.abs(f.cards[next!]! - at0), `the card below, the line at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(1)
   expect(r.frames.at(-1)!.ghosts.length).toBe(0)
   expect(r.frames.at(-1)!.cards[next!]!).toBeLessThan(at0 - 10)
   expect(errors).toEqual([])

@@ -9,16 +9,21 @@
  * just removed back in its place in the same commit, so the keeper sees nothing move. `key` names
  * what the root shows (a node): another one shown starts afresh, and its cards never play a close.
  * `order`: when a card leaves the flow (LeaveOrder), named by every surface. Off: nothing is attached. A root that goes whole with its card (the chat's top, a task row's asks)
- * hands its close over as it unmounts (leave-handover.ts).
+ * hands its close over as it unmounts (leave-handover.ts). `went`: where the node took a card he
+ * reads (a list with the stays on): that card stays, saying so (leave-motion-stay.ts).
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { attachLeaveMotion, type LeaveMotion, type LeaveOrder } from './leave-motion';
+import type { WentOf } from './leave-motion-stay';
 import { handOver, placeOf, type Link } from './leave-handover';
 
-export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, order: LeaveOrder): void {
+export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, order: LeaveOrder, went?: WentOf | null): void {
   const on = useExperimental('threads_close_motion');
   const engine = useRef<LeaveMotion | null>(null);
+  // Read when a card goes, never at the attach: the latest one the surface drew.
+  const wentNow = useRef(went);
+  wentNow.current = went;
   const shown = useRef(key);
   const place = useRef<Link | null>(null);
   useLayoutEffect(() => {
@@ -33,7 +38,7 @@ export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, 
     shown.current = key;
     if (!root) return;
     if (engine.current) engine.current.flush();
-    else engine.current = attachLeaveMotion(root, { order });
+    else engine.current = attachLeaveMotion(root, { order, went: (id, from) => wentNow.current?.(id, from) ?? null });
     place.current = placeOf(root);
   });
   // Run while React still has the root in the page (an unmount's layout cleanup comes before its removal).

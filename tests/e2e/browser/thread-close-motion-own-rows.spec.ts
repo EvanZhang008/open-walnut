@@ -215,8 +215,9 @@ test('his Acknowledge of the one answer that kept a card at work in For your inf
 
 // 2026-12-05, a live recording in dark: the commit of his Acknowledge ended after the frame had
 // begun, so that frame's clock read before his action's stamp; the grey layer had no keyframe there
-// and was drawn whole (its own style), then 83 % in the next frame, then whole again.
-test('his Acknowledge inside a frame begun before it: the grey box grows from nothing, never drawn whole first', async ({ page }) => {
+// and was drawn whole (its own style), then 83 % in the next frame, then whole again. Since the grey
+// box was retired (2026-12-07) the copy fades from his press: it never grows back between frames.
+test('his Acknowledge inside a frame begun before it: no grey box, the copy only grows fainter, never drawn whole again', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await openLead(page)
@@ -227,10 +228,13 @@ test('his Acknowledge inside a frame begun before it: the grey box grows from no
   await ack.scrollIntoViewIfNeeded()
   await ack.hover()
   // One frame: its first callback works 40 ms, then he presses (the commit lands inside the frame);
-  // its second reads the grey layer in that same frame; then twelve frames more.
+  // its second reads the copy in that same frame; then twelve frames more (-1: no copy; -2: a grey layer).
   const seen = await page.evaluate((sel) => new Promise<number[]>((done) => {
     const out: number[] = []
-    const read = () => { const f = document.querySelector('.thread-leaving-fill'); out.push(f ? Number(getComputedStyle(f).opacity) : -1) }
+    const read = () => {
+      const c = document.querySelector<HTMLElement>('[data-testid="thread-leaving"]')
+      out.push(document.querySelector('.thread-leaving-fill') ? -2 : c ? Number(getComputedStyle(c).opacity) : -1)
+    }
     requestAnimationFrame(() => {
       const end = performance.now() + 40 // wall-clock-ok: a busy frame made on purpose; nothing is judged by time
       while (performance.now() < end) { /* the frame's clock stays where it began */ }
@@ -243,11 +247,11 @@ test('his Acknowledge inside a frame begun before it: the grey box grows from no
       requestAnimationFrame(next)
     })
   }), `${cardSel(T.below)} [data-testid="org-thread-ack"]`)
-  console.log('close motion, the grey layer frame by frame from a press inside a begun frame', JSON.stringify(seen))
-  expect(seen[0], 'a grey layer in the frame of his press').toBeGreaterThanOrEqual(0)
-  expect(seen[0], 'drawn from nothing in that frame, never whole').toBeLessThan(0.5)
-  for (let i = 1; i < seen.length; i++) expect(seen[i], `frame ${i}: it only grows`).toBeGreaterThanOrEqual(seen[i - 1]! - 0.01)
-  expect(seen.at(-1), 'whole once grown').toBeGreaterThan(0.99)
+  console.log('close motion, the copy frame by frame from a press inside a begun frame', JSON.stringify(seen))
+  expect(seen.includes(-2), 'never a grey layer').toBe(false)
+  expect(seen.some((o) => o >= 0), 'a copy fades').toBe(true)
+  const drawn = seen.filter((o) => o >= 0)
+  for (let i = 1; i < drawn.length; i++) expect(drawn[i], `frame ${i}: it only grows fainter`).toBeLessThanOrEqual(drawn[i - 1]! + 0.01)
   await untilGone(page)
   expect(errors).toEqual([])
 })

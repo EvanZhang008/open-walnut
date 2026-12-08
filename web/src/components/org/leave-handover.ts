@@ -8,7 +8,7 @@
  * So a root's unmount hands its close over (useLeaveMotion): while React still has the root in the
  * page, it notes the root's place, up to the page; once the commit is in, before the frame is drawn,
  * what React removed around the card (the highest of those it took out) is put back where it stood,
- * in the box that stays, and a run on that box plays the close: the grey box fades with the surface
+ * in the box that stays, and a run on that box plays the close: the card fades with the surface
  * keeping its room, then the room is given back by the same glide (leave-glide.ts), so the chat or
  * the task list under it never jumps.
  *

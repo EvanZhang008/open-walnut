@@ -1,6 +1,6 @@
 /**
  * The model of an acknowledged card that stays in its list (web/src/components/org/ack-stay.ts,
- * experiment threads_ack_stays) and the plan of their leaving together (close-motion.ts releasePlan):
+ * experiment threads_ack_stays) and the plan of their leaving together (close-motion.ts closePlan):
  * the first Acknowledge starts the list's one timer, each further one starts it again, its end lets
  * every greyed card go at once, a card with news leaves the set while the others keep their timer;
  * a box acknowledged while its card stays greys in the card, under the same timer, and a press on
@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, drawStays, dropStay, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayedIn } from '../../web/src/components/org/ack-stay'
-import { COVER_OPACITY, OUT_MS, glideMs, releasePlan } from '../../web/src/components/org/close-motion'
+import { COVER_OPACITY, OUT_MS, REDUCED_FADE_MS, closePlan, glideMs } from '../../web/src/components/org/close-motion'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -140,14 +140,16 @@ describe('news on a greyed card', () => {
   })
 })
 
-describe('their leaving together (releasePlan)', () => {
+describe('their leaving together (closePlan)', () => {
   it('grey already: no grey box, no hold, one fade, then the glide of a close', () => {
-    const plan = releasePlan(237, 'full')!
-    expect(plan).toEqual({ grey: false, holdMs: 0, fadeAtMs: 0, fadeMs: OUT_MS, coverMs: OUT_MS * (1 - COVER_OPACITY), glideMs: glideMs(237), totalMs: OUT_MS * (1 - COVER_OPACITY) + glideMs(237) })
+    const plan = closePlan(237, 'full')!
+    expect(plan).toEqual({ fadeAtMs: 0, fadeMs: OUT_MS, coverMs: OUT_MS * (1 - COVER_OPACITY), glideMs: glideMs(237), totalMs: OUT_MS * (1 - COVER_OPACITY) + glideMs(237) })
+    expect(plan).not.toHaveProperty('grey')
+    expect(plan).not.toHaveProperty('holdMs')
   })
-  it('goes at once with Reduce Motion and with motion off', () => {
-    expect(releasePlan(237, 'reduced')).toBeNull()
-    expect(releasePlan(237, 'off')).toBeNull()
+  it('with Reduce Motion a fast fade where they stand and no glide; with motion off nothing plays', () => {
+    expect(closePlan(237, 'reduced')).toMatchObject({ fadeAtMs: 0, fadeMs: REDUCED_FADE_MS, glideMs: 0, totalMs: REDUCED_FADE_MS })
+    expect(closePlan(237, 'off')).toBeNull()
   })
 })
 
@@ -227,5 +229,25 @@ describe('a box he acknowledges while its card stays', () => {
     const after = settleStays(two, [ownNews], listed([ownNews]))
     expect(boxGreyed(after, TWO.id, 'tm-plot0000001')).toBe(false)
     expect(boxGreyed(after, TWO.id, 'tm-plot0000003')).toBe(true)
+  })
+
+  it('a box pressed with the time it showed stays greyed through news on it; its new words are not that box', () => {
+    const at = { 'tm-plot0000001': TWO.messages[0]!.answer!.at }
+    const m = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0, false, at)
+    expect(boxGreyed(m, TWO.id, 'tm-plot0000001', at['tm-plot0000001'])).toBe(true)
+    // The same entry filed anew since (a later time) is live, not the box he pressed.
+    expect(boxGreyed(m, TWO.id, 'tm-plot0000001', iso(2))).toBe(false)
+    // Without a time asked, the press still holds.
+    expect(boxGreyed(m, TWO.id, 'tm-plot0000001')).toBe(true)
+    const own = { ...TWO, messages: TWO.messages.map((x, i) => (i === 0 ? { ...x, answer: { text: 'It is up and flowering.', at: iso(2) } } : x)) } as unknown as OrgThread
+    const after = settleStays(m, [own], listed([own]))
+    expect(after, 'news on it keeps the box greyed').not.toBe(NO_STAYS)
+    expect(boxGreyed(after, TWO.id, 'tm-plot0000001', at['tm-plot0000001'])).toBe(true)
+    expect(releaseBoxes(after)).toEqual([[TWO.id, 'tm-plot0000001']])
+  })
+  it('a box pressed without a time keeps the old rule: news on it ends its grey', () => {
+    const m = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
+    const own = { ...TWO, messages: TWO.messages.map((x, i) => (i === 0 ? { ...x, answer: { text: 'It is up and flowering.', at: iso(2) } } : x)) } as unknown as OrgThread
+    expect(settleStays(m, [own], listed([own]))).toBe(NO_STAYS)
   })
 })

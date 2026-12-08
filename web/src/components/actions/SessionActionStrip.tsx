@@ -30,6 +30,7 @@ import { backingNode } from '@open-walnut/thread-groups';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
 import { TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 import { floorBoxes, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
+import { useAckStay } from '@/components/org/useAckStay';
 
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
@@ -285,7 +286,9 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 
 /** The top of a chat whose task keeps Threads: the items that are not threads (when the strip is on), then the first thread. */
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
-  const threads = useOrgThreads(task.id, true);
+  // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
+  // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
+  const { state: threads, provide } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`);
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list, working } = useTopThreads(threads, backingNode(task));
   const cursor = useTopCursor(list);
@@ -310,7 +313,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && <TopThread task={task} sessionId={sessionId} threads={threads} list={list} at={at} cursor={cursor} working={working} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />}
+      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} list={list} at={at} cursor={cursor} working={working} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
     </div>
     </ChatBeside.Provider>
   );

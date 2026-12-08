@@ -1,8 +1,8 @@
 /**
  * The close motion (experiment threads_close_motion) on the surfaces beyond the flat Threads list,
  * measured frame by frame in the page (web/src/components/org/leave-handover.ts, leave-glide.ts):
- *  1. The only card above the chat, the chat's top in flow: the top keeps its room until the card's
- *     grey box has faded, then the chat takes the room back by the glide; nothing above moves.
+ *  1. The only card above the chat, the chat's top in flow: the top keeps its room until the card
+ *     has faded, then the chat takes the room back by the glide; nothing above moves.
  *  2. The same with the top floating on glass over the chat (chat_glass_edges).
  *  3. A task row's card in the lead's Tasks (the row is the card): it fades with its section, whose
  *     head goes with it, then the sections below glide up. (On Home by state a row whose card goes
@@ -13,7 +13,8 @@
  *     copy, its keeper of a part of a pixel before it, and the group below stays still until it glides.
  *  5. Threads only under the see-through header (chat_glass_edges): the card nearest the top leaves;
  *     its copy is drawn under the header at every frame, never over it.
- * Each: a grey box at once that holds whole in its place for 3 s, gone by about 3.7 s, what is below
+ * Each (the striped grey box and its 3 s hold retired on 2026-12-07): no grey layer, the copy fading in
+ * its place from the press, gone by closeEnd, what is below
  * it moving only once the box is faint and at most about 20 px a frame, judged only on frames dense
  * enough to show it in the steps that move (denseSample, movingWindows: a sparse sample is taken again
  * on a fresh card; no dense try fails as "could not measure"), on the built page (agent-text.config.ts).
@@ -28,7 +29,7 @@ import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
-import { OUT, STAMP, afterRest, call, closeEnd, denseSample, expectHeld, framesDrawn, untilRecorded, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, peakSpeed, since, stopFrames, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, afterRest, call, closeEnd, denseSample, expectFadesInPlace, framesDrawn, untilRecorded, frameControl, framesJudged, goneAt, longestFrame, maxMove, movingWindows, expectGlide, peakSpeed, since, stopFrames, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
@@ -109,21 +110,17 @@ async function wrapOf(page: Page): Promise<{ copy: string; inGroup: boolean; par
 }
 
 /**
- * The common bar every surface meets: no copy left at the end, `still` never moved, the grey box whole
- * in its place through its hold, and where frames are judged (framesJudged) a grey box by 80 ms, gone
- * by about 3.7 s, `below` still until the box is faint and never over about 20 px a frame.
+ * The common bar every surface meets: no copy left at the end, `still` never moved, no grey layer and
+ * the copy in its place, only growing fainter, until the glide; where frames are judged (framesJudged)
+ * gone by closeEnd, `below` still until the copy is faint and never over about 20 px a frame.
  */
 function expectClose(r: Rec, below: readonly string[], still: readonly string[], name: string): Record<string, unknown> {
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/frames-${name}.json`, JSON.stringify(r))
   expect(r.frames.at(-1)!.ghosts.length, 'no copy left at the end').toBe(0)
   for (const id of still) expect(maxMove(r, id), `${id} never moves`).toBeLessThanOrEqual(1)
-  const held = expectHeld(r, 2_500)
+  const held = expectFadesInPlace(r)
   if (!framesJudged()) return { framesJudged: false, held, movedPx: Object.fromEntries(still.map((id) => [id, +maxMove(r, id).toFixed(1)])) }
-  const grey = greyAt80(r)
-  expect(grey, 'a copy with its grey layer by 80 ms').toBeTruthy()
-  expect(grey!.ghost.fill, 'the grey layer at full by 80 ms').toBeGreaterThanOrEqual(0.95)
-  for (const c of grey!.painted) expect(255 - c, `painted ${grey!.painted.map(Math.round).join(', ')}`).toBeGreaterThanOrEqual(15)
   const early = r.frames.filter((f) => f.ghosts.length && f.ghosts[0]!.opacity > 0.15)
   for (const id of below) {
     const start = r.frames[0]!.cards[id]
@@ -132,18 +129,18 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
     expectGlide(r, id)
   }
   const gone = goneAt(r)
-  // About 3.7 s for a card of the usual height, later for a taller glide (closeEnd). A frame the page
+  // By the fade and the glide for a card of the usual height, later for a taller glide (closeEnd). A frame the page
   // itself held back (its own render work, as long with the motion off) shows the end only when it is
   // drawn: that wait (at most DENSE_FRAME_MS in a sample judged at all) counts on top.
   const far = Math.max(0, ...below.map((id) => maxMove(r, id)))
   const lateMs = Math.max(0, longestFrame(r) - 50)
   const bound = closeEnd(r, below) + lateMs
-  expect(gone, `gone by about 3.7 s, or ${Math.round(bound)} ms for a glide of ${Math.round(far)} px and a frame held ${Math.round(lateMs)} ms`).toBeLessThan(bound)
+  expect(gone, `gone by ${Math.round(bound)} ms for a glide of ${Math.round(far)} px and a frame held ${Math.round(lateMs)} ms`).toBeLessThan(bound)
   return {
     // The longest the page went without a frame from his action on (its own render work: the motion
     // is timed, so a late frame shows it as far as it has come).
     longestFrameMs: Math.round(longestFrame(r)),
-    held, greyAtMs: Math.round(since(r, grey!.frame)), greyFill: grey!.ghost.fill, painted: grey!.painted.map(Math.round), goneMs: Math.round(gone), glidePx: Math.round(far),
+    held, goneMs: Math.round(gone), glidePx: Math.round(far),
     peakPxMs: Object.fromEntries(below.map((id) => [id, +peakSpeed(r, id).toFixed(3)])),
     movedPx: Object.fromEntries([...below, ...still].map((id) => [id, +maxMove(r, id).toFixed(1)])),
   }
@@ -203,7 +200,7 @@ test.afterAll(async ({ request }) => {
 })
 
 for (const glass of [false, true]) {
-  test(`the only card above the chat${glass ? ', on glass' : ''}: the chat keeps its room until the grey box faded, then takes it back by the glide`, async ({ page, request }) => {
+  test(`the only card above the chat${glass ? ', on glass' : ''}: the chat keeps its room until the card faded, then takes it back by the glide`, async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const label = glass ? 'Glass' : 'Top'
@@ -214,7 +211,7 @@ for (const glass of [false, true]) {
     await expect(chip).toBeVisible({ timeout: 30_000 })
     if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
     const top = panel.getByTestId('session-top')
-    await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades as a grey box, then the chat takes its room back`)
+    await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades in place, then the chat takes its room back`)
     const r = await denseSample(`the only card above the chat${glass ? ' on glass' : ''}`, async (n) => {
       if (n) await api.fresh(request, `${label}${n}`, 1)
       await expect(top).toBeVisible({ timeout: 15_000 })
@@ -244,7 +241,7 @@ for (const glass of [false, true]) {
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
-test('a task row\'s card in the lead\'s Tasks: it fades as a grey box with its section, then the sections below glide up', async ({ page, request }) => {
+test('a task row\'s card in the lead\'s Tasks: it fades in place with its section, then the sections below glide up', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await api.closeAll(request)
@@ -259,7 +256,7 @@ test('a task row\'s card in the lead\'s Tasks: it fades as a grey box with its s
   await showTasks(page)
   const rail = page.getByTestId('org-rail')
   const card = rail.locator(`[data-testid="thread-ask-card"][data-task-id="${ids.task}"]`)
-  await video.caption('The lead\'s Tasks: a choice answers the card, it fades as a grey box with its section, then the list closes up')
+  await video.caption('The lead\'s Tasks: a choice answers the card, it fades in place with its section, then the list closes up')
   const { r, marked } = await denseSample('a task row\'s card', async (n) => {
     if (n) await statusNames(request, await asks(request, `shed door ${n}`))
     await expect(card).toBeVisible({ timeout: 30_000 })

@@ -33,10 +33,14 @@ test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
 test.use({ viewport: { width: 1280, height: 900 } })
 
-/** The plan's phases, from the close (ms), the glide until `endMs` (the motion's own end, from its row); a plan with no hold (before it had one) reads 0 for it. */
+/**
+ * The plan's phases, from the close (ms), the glide until `endMs` (the motion's own end, from its row);
+ * a plan with no grey box or no hold (before the hold came, and since the grey box was retired on
+ * 2026-12-07: the fade starts at once) reads 0 for it.
+ */
 function phases(endMs?: number): Array<{ name: string; from: number; to: number }> {
   const p = plan as unknown as Record<string, number>
-  const grey = p.GREY_MS!
+  const grey = p.GREY_MS ?? 0
   const hold = p.HOLD_MS ?? 0
   const fadeAt = grey + hold
   const cover = plan.coverMs()

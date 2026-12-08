@@ -18,7 +18,7 @@
  *     Acknowledge takes it out of the open list into "N closed this week" (who and when stored),
  *     Reopen brings it back; another page and back, and a reload, open on Threads again;
  *  3. a long Unicode request reads in full when opened; an Acknowledge the server refuses puts the
- *     card back and says it did not save;
+ *     card back and says on the card it did not save;
  *  4. a thread the lead opens itself (thread_create, from mail) shows its post as the lead's, with
  *     where it came from; his Follow up lands under it;
  *  5. five asks with three answers (two pairs answered at once), the last answer long, Markdown,
@@ -344,7 +344,9 @@ test('a long Unicode request reads in full; an Acknowledge the server refuses pu
     route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"internal","message":"disk full"}' }) : route.continue()
   ))
   await c.getByTestId('org-thread-ack').click()
-  await expect(page.getByTestId('org-threads-error')).toContainText('did not save')
+  // Said on the card itself, beside its Acknowledge (thread-write-failure.tsx), never above the list.
+  await expect(c.getByTestId('org-thread-write-failed')).toHaveText('Not saved. Try again.')
+  await expect(page.getByTestId('org-threads-error')).toHaveCount(0)
   await expect(c).toBeVisible()
   expect((await threads(request)).find((t) => t.id === thread.id)?.closed).toBeUndefined()
   await page.unroute(`**/api/v1/tasks/${ids.lead}/threads/${thread.id}`)

@@ -2,9 +2,10 @@
  * What the close motion did, said once per close in real use (experiment threads_close_motion): one
  * structured log row for each motion that played, with the kind of leave, how long it took from the
  * card's going to its end, how many frames the page drew meanwhile and the longest gap between them,
- * the phase that gap fell in (grey, hold, fade, glide: close-motion.ts), the longest gap inside the
- * fade and the glide alone (a gap in the still grey box shows nothing, so it is no stutter), and how
- * long the hold played (its plan, and what the fade waited for the page's work: leave-motion-settle.ts).
+ * the phase that gap fell in (hold, fade, glide: close-motion.ts), the longest gap inside the fade
+ * and the glide alone (a gap while the card still stands shows nothing, so it is no stutter), and how
+ * long the fade waited for the page's work before it began (`holdMs`, leave-motion-settle.ts; no
+ * grey phase: none is drawn).
  * One answer of a card he acknowledged alone (an entry) says `part: 'entry'`.
  *
  * His own leave already has its row ('card he took away: left', useOrgThreads.ts markLeft): that row
@@ -17,8 +18,8 @@ import { log } from '@/utils/log';
 /** The kind of leave: his own action, the agent's close (or a read's), one held for his pointer, or one another card took the place of. */
 export type LeaveKind = 'his' | 'agent' | 'held' | 'swap';
 
-/** The phases of a close as it plays (close-motion.ts). */
-export type MotionPhase = 'grey' | 'hold' | 'fade' | 'glide';
+/** The phases of a leave as it plays (close-motion.ts): standing while the fade waits for the page's work, fading, the cards below gliding. */
+export type MotionPhase = 'hold' | 'fade' | 'glide';
 
 export interface FrameCount {
   frames: number;
@@ -57,12 +58,11 @@ export function reportLeave(ids: readonly string[], r: MotionReport, alone = fal
   if (r.played) log.info('org-threads', 'card left with the close motion', { threadId: ids[0], threadIds: ids.length > 1 ? ids : undefined, ...r });
 }
 
-/** When each phase of a close began as it played (performance.now()): its grey's end, its fade's start, its glide's (null: none). */
-export interface PlayedPhases { greyEnd: number; fadeAt: number; coverAt: number | null }
+/** When each phase of a leave began as it played (performance.now()): its fade's start, its glide's (null: none). */
+export interface PlayedPhases { fadeAt: number; coverAt: number | null }
 
 /** The phase `t` falls in. Pure. */
 export function phaseAt(t: number, p: PlayedPhases): MotionPhase {
-  if (t < p.greyEnd) return 'grey';
   if (t < p.fadeAt) return 'hold';
   return p.coverAt === null || t < p.coverAt ? 'fade' : 'glide';
 }

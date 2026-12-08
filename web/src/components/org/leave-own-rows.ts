@@ -36,13 +36,32 @@ const holdsForHim = (g: Ghost): boolean => g.own && !g.swap && (g.state === 'new
 /** The live card an answer's copy stands in; null for a card's copy. */
 const cardOf = (g: Ghost): HTMLElement | null => (g.entry ? g.el.parentElement?.closest<HTMLElement>(CARD_ROWS) ?? null : null);
 
+/** His own leave out of the flow whose rows still glide (closeUp's glidesEnd). */
+const glidesForHim = (g: Ghost): boolean => g.own && !g.swap && g.state === 'out' && g.glidesEnd > performance.now();
+
 /** `n` (no card in it) was drawn by his leave `g`: inside its answer's card, or after it in the list in no other card. */
-export function drawnByHisLeave(g: Ghost, n: HTMLElement, root: HTMLElement): boolean {
-  if (!holdsForHim(g) || !n.isConnected || !root.contains(n) || n.closest(`[${LEAVING_ATTR}]`)) return false;
+export function drawnByHisLeave(g: Ghost, n: HTMLElement, root: HTMLElement, holds = holdsForHim): boolean {
+  if (!holds(g) || !n.isConnected || !root.contains(n) || n.closest(`[${LEAVING_ATTR}]`)) return false;
   if (g.hid.some((h) => h.el === n || h.el.contains(n))) return false;
   const card = n.closest<HTMLElement>(CARD_ROWS);
   const his = card ? card === cardOf(g) : !!((g.wrap ?? g.el).compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
   return his && !pastView(g, n.getBoundingClientRect().top);
+}
+
+/**
+ * A row his leave draws once its copy left the flow, while the rows it moved still glide (the copy
+ * leaves the flow as its fade starts, so the server's answer lands after: the head of a group not drawn
+ * before), waits unseen until every glide ended, as the rows that cannot glide do (shownGlides): at
+ * its place it would stand under a row still gliding over it (2026-12-08, own-rows spec: a card's
+ * title over the new group's head, 24 frames). Whether one did.
+ */
+export function waitForGlides(ghosts: Iterable<Ghost>, n: HTMLElement, root: HTMLElement): boolean {
+  for (const g of ghosts) {
+    if (!drawnByHisLeave(g, n, root, glidesForHim)) continue;
+    g.slides.push(n.animate([{ opacity: 0 }, { opacity: 0 }], { duration: g.glidesEnd - performance.now() }));
+    return true;
+  }
+  return false;
 }
 
 /** The holding leave of his a row React took away belongs to (drawnByHisLeave's rule, read from where it stood). */
@@ -95,7 +114,7 @@ export function keepTaken(ghosts: Iterable<Ghost>, removed: readonly Removed[], 
  * What React took away that a copy held unseen (a row or card his leave drew: holdBeside, keepsOwnLines)
  * leaves the copy's list and is gone with no copy of its own: nothing of it was ever seen (2026-12-05,
  * a live recording: the folded line his whole-card Acknowledge drew in Waiting, taken away by the
- * server's answer 680 ms later, was put back as a second grey box and shown when the first copy left
+ * server's answer 680 ms later, was put back as a second copy and shown when the first copy left
  * the flow). Every other row taken away (or moved), in the order it came.
  */
 export function takeUnseen(ghosts: Iterable<Ghost>, removed: readonly Removed[]): Removed[] {

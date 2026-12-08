@@ -59,11 +59,12 @@ function howItShows(row: HTMLElement): 'glides' | 'waits' | 'stands' {
   return 'stands'
 }
 
-/** The copy's own fade of its box, and whether `el` fades on that same clock with the same frames. */
+/** The copy's own fade (the card as a whole, from the leave), and whether `el` fades on that same clock with the same frames. */
 function onCopyClock(copy: HTMLElement, el: HTMLElement): boolean {
-  const box = page.played.find((a) => a.el === copy && live(a) && a.frames.length === 3 && a.frames.at(-1)?.opacity === 0)
   const plan = closePlan(1, 'full')!
-  return !!box && page.played.some((a) => a.el === el && live(a) && JSON.stringify(a.frames) === JSON.stringify(closeFrames(plan).box) && a.anim.startTime === box.anim.startTime)
+  const frames = JSON.stringify(closeFrames(plan))
+  const box = page.played.find((a) => a.el === copy && live(a) && JSON.stringify(a.frames) === frames)
+  return !!box && page.played.some((a) => a.el === el && live(a) && JSON.stringify(a.frames) === frames && a.anim.startTime === box.anim.startTime)
 }
 
 describe('a row that waited unseen is one of the rows that glide', () => {

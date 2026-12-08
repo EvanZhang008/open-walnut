@@ -118,6 +118,7 @@ import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { AckStayContext, AckStayLabel, ackStayAttrs, useAckStay } from './useAckStay';
 import { CardWriteFailure } from './thread-write-failure';
+import { useWentOf } from './thread-went';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
@@ -602,9 +603,15 @@ export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: 
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
   const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
-  // A card that leaves fades as a grey box and the cards below glide up (threads_close_motion):
+  // A card the node takes from where he reads it stays, saying where it went (threads_ack_stays with
+  // the close motion: leave-motion-stay.ts), in place of the "Moved to" line (thread-moves.ts).
+  const staysOn = useExperimental('threads_ack_stays');
+  const motionOn = useExperimental('threads_close_motion');
+  const stays = staysOn && motionOn;
+  const went = useWentOf(stays && groups ? groups : null, all, (id, g) => { if (g && !shown.has(g)) openFold(g, true); if (owner) askThreadFocus(owner.id, id); });
+  // A card that leaves fades and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
-  useLeaveMotion(rootRef, foldNode, 'early');
+  useLeaveMotion(rootRef, foldNode, 'early', went);
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
   const hold = useThreadsHold(rootRef, open, groups, stable ? { shown, flat: { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)) } : null);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never
@@ -685,7 +692,7 @@ export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: 
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {lifted.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
-      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} movesStay={!!went} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
         <OrgThreadsFlat folds={folds} name={name} card={card} feed={hold.feed} watching={watchingList} triage={triageGroup} open={hold.open} hidden={hold.rest?.hidden ?? hidden} snoozed={hold.rest?.snoozed ?? snoozed} closed={hold.rest?.closed ?? closed}
           empty={!open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />

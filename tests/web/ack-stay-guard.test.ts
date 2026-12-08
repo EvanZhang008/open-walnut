@@ -34,9 +34,10 @@ const codeOf = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
 /** Every string of the source, as its value (JSX attributes included). */
 const stringsOf = (f: string): string[] => sourceLiterals(codeOf(f)).filter((l) => l.quote !== '/').map((l) => l.value)
 
-const SURFACES: Record<string, { kind: 'list' | 'one card'; why: string }> = {
+const SURFACES: Record<string, { kind: 'list' | 'one card'; why: string; via?: string }> = {
   'web/src/components/org/OrgThreads.tsx': { kind: 'list', why: 'the Threads lists (beside a chat, Threads only, the org rail): his Acknowledge greys the card in place, one timer per list' },
-  'web/src/components/org/TopThread.tsx': { kind: 'one card', why: 'the card above a chat shows one card at a time with its pager: the next card takes its place as before' },
+  // 2026-12-07 (leavestay): one leave rule for every surface that draws thread cards, the card above a chat too.
+  'web/src/components/org/TopThread.tsx': { kind: 'list', via: 'web/src/components/actions/SessionActionStrip.tsx', why: 'the card above a chat: greyed in place through the stay its strip (SessionTop) keeps, then the next card takes its place' },
   'web/src/components/org/ThreadAskCard.tsx': { kind: 'one card', why: 'a task row\'s card shows that row\'s one held ask: the row\'s card leaves as before' },
 }
 const CARD_KINDS: Record<string, { greys: boolean; why: string }> = {
@@ -81,7 +82,7 @@ describe('what each surface of the close motion does when he acknowledges a card
   })
   it('a list greys in place, a surface of one card keeps today\'s close', () => {
     for (const [f, s] of Object.entries(SURFACES)) {
-      const calls = codeOf(f)
+      const calls = codeOf(s.via ?? f)
       const greys = /\buseAckStay\(/.test(calls) && /\bprovide\(/.test(calls)
       expect(greys, `${f}: ${s.why}`).toBe(s.kind === 'list')
     }
@@ -137,7 +138,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
   'web/src/components/org/useOrgThreads.ts': { kind: 'moves nothing', uses: 1, why: 'the store\'s answer of the server, drawn under the stay' },
   'web/src/components/org/thread-write-failure.tsx': { kind: 'moves nothing', uses: 5, why: 'reads which box a refused press was, to say why in that box' },
   'web/src/components/org/thread-drawn-now.ts': { kind: 'moves nothing', uses: 4, why: 'the store\'s own prediction of the read (moved out of useOrgThreads.ts), drawn under the stay' },
-  'web/src/components/org/useLeaveCard.ts': { kind: 'moves nothing', uses: 3, why: 'tells the close motion the press was his (a box\'s Follow up too, threads_box_input); the stay decides what stays' },
+  'web/src/components/org/useLeaveCard.ts': { kind: 'moves nothing', uses: 4, why: 'tells the close motion the press was his (a box\'s Follow up too, threads_box_input), and when the server took it; the stay decides what stays' },
   'web/src/components/org/leave-motion-parts.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays' },
   'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 2, why: 'the patch\'s type and its write' },
 }

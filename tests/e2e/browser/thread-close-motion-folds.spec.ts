@@ -7,7 +7,7 @@
  *  2. Needs you: his choice of its options.
  *  3. Working with an answer to his Follow up (drawn for him, folded by its word: his Show opens it):
  *     his Acknowledge of that answer.
- * The card he took away turns grey, holds about 3 s whole in its place, then fades and goes: a
+ * The card he took away fades in its place and goes, never under a grey box (retired 2026-12-07): a
  * redraw of the same thread his own action brings (a folded line, a line in another group) never
  * cancels it. The threads are written into the node's file before its first read; invented garden data.
  */
@@ -18,7 +18,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { afterRest, expectHeld, stopFrames, untilGone, watchFrames } from './thread-close-motion-helpers'
+import { afterRest, expectFadesInPlace, stopFrames, untilGone, watchFrames } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -112,7 +112,7 @@ async function takeAway(page: Page, rail: Locator, id: string, act: (card: Locat
   if (!copied) {
     await page.waitForTimeout(1_000) // fixed-sleep-ok: the report rows of a close that never began, for the message below
     const drawn = await page.evaluate((id) => Array.from(document.querySelectorAll(`[data-testid="org-rail"] [data-thread-id="${id}"]`)).map((e) => `${(e as HTMLElement).dataset.testid}:${(e as HTMLElement).className}`), id)
-    expect(copied, `a grey copy of ${id} (rows ${JSON.stringify(rows)}, drawn ${JSON.stringify(drawn)})`).toBe(true)
+    expect(copied, `a copy of ${id} (rows ${JSON.stringify(rows)}, drawn ${JSON.stringify(drawn)})`).toBe(true)
   }
   await page.mouse.move(4, 450)
   // What else draws the thread while the copy holds: its lines his leave drew, waiting unseen.
@@ -124,7 +124,7 @@ async function takeAway(page: Page, rail: Locator, id: string, act: (card: Locat
   return { r, rows, meanwhile }
 }
 
-test('his own leave of an open card of each kind plays its grey hold, whatever group its thread folds into', async ({ page }) => {
+test('his own leave of an open card of each kind fades in its place, never a grey box, whatever group its thread folds into', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const rail = await openLead(page)
@@ -140,7 +140,7 @@ test('his own leave of an open card of each kind plays its grey hold, whatever g
   for (const [name, id, act] of kinds) {
     const { r, rows, meanwhile } = await takeAway(page, rail, id, act)
     for (const look of meanwhile) expect(look, `${name}: a line of the thread waits unseen while the copy holds`).toMatch(/\(unseen\)$/)
-    const held = expectHeld(r, 2_500)
+    const held = await test.step(`${name}: fades in place`, () => expectFadesInPlace(r))
     expect(r.frames.at(-1)!.ghosts.length, `${name}: no copy left`).toBe(0)
     await expect.poll(() => rows.length, { timeout: 5_000 }).toBeGreaterThan(0)
     // His leave's row carries the motion's fields under `motion`; a leave of one answer alone, its own row.

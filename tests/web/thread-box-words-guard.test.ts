@@ -13,8 +13,8 @@
  *     (ack-stay.ts stayFollowed) and never the card whole, from its last box too;
  *  3. every surface that draws a card with box fields says how his box words show there: a list
  *     (the groups and the flat list of OrgThreads) through useAckStay; one card (the card above a
- *     chat, a task row's card) has no greyed cards, so its box leaves in the close motion saying
- *     "Followed up" (ack-box.ts noteFollowed), never "Acknowledged".
+ *     chat, a task row's card) has no greyed cards, so its box leaves in the plain close motion
+ *     (ack-box.ts and its grey box are retired), never as an Acknowledge.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -137,7 +137,7 @@ describe('the list\'s hold greys the box "Followed up", never the card whole', (
 /** Every file that draws a thread card with its box fields (ThreadItem, or ThreadCardBoxes with `follow`): how his box words show there. */
 const SURFACES: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the lists (in groups and flat): through useAckStay, the box greyed "Followed up" in place',
-  'web/src/components/org/TopThread.tsx': 'the card above a chat, one card: no greyed cards; the box leaves saying "Followed up" (ack-box.ts)',
+  'web/src/components/org/TopThread.tsx': 'the card above a chat, one card: no greyed cards; the box leaves in the plain close motion (no grey box)',
   'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card, one card: as the card above a chat',
 }
 
@@ -149,14 +149,15 @@ describe('every surface with box fields says how his box words show', () => {
   it('each is listed', () => {
     expect(drawers.sort(), 'a new surface drawing box fields: say in SURFACES how his box words show there').toEqual(Object.keys(SURFACES).sort())
   })
-  it('a list draws through the hold; a one-card surface through the card\'s one leave path, whose box send says "Followed up"', () => {
+  it('a list draws through the hold; a one-card surface through the card\'s one leave path, which notes each box his words read away as his own leave', () => {
     expect(codeAlone(read('web/src/components/org/OrgThreads.tsx'))).toMatch(/const \{ state, provide, greyed \} = useAckStay\(given, /)
     const leave = codeAlone(read('web/src/components/org/useLeaveCard.ts'))
     const boxWords = bodyAfter(leave, /boxWords: async \(box, words, send\) =>/)
     expect(boxWords.length).toBeGreaterThan(100)
-    // Each box his words read away is told it was his words; a card they took is told it was no Acknowledge.
-    expect(calls(boxWords, /\bnoteOwnEntryAcks\(/g).length).toBe(calls(boxWords, /\bnoteFollowed\(/g).length)
-    expect(calls(boxWords, /\bnoteFollowed\(/g).length).toBeGreaterThan(0)
-    for (const c of calls(boxWords, /\bnoteAcked\(/g)) expect(argsOf(c.args)[1]).toBe('null')
+    // Each box his words read away is told it was his words, the card's close when it was the last box.
+    expect(calls(boxWords, /\bnoteOwnEntryAcks\(/g).length).toBeGreaterThan(0)
+    expect(calls(boxWords, /\bnoteOwnLeave\(/g).length).toBeGreaterThan(0)
+    // The retired box labels are not noted any more.
+    expect(boxWords).not.toMatch(/\bnoteFollowed\(|\bnoteAcked\(/)
   })
 })

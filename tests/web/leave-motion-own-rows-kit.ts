@@ -11,7 +11,8 @@ import { ACK_ROWS, type AckRowKind } from './thread-ack-rows'
 
 const { document } = dom
 export const COVER = coverMs()
-export const FLIP_AT = FADE_AT_MS - FLIP_AHEAD_MS
+/** The clock that lets a copy leave the flow: with no still hold left to wait out, as short as can be (armFlip). */
+export const FLIP_AT = Math.max(0, FADE_AT_MS - FLIP_AHEAD_MS)
 
 /** Every row of one kind, by its file and name. */
 export const membersOf = (kind: AckRowKind) => Object.entries(ACK_ROWS).flatMap(([file, rows]) => Object.entries(rows).filter(([, r]) => r.kind === kind).map(([name]) => ({ file: file.split('/').at(-1)!, name })))

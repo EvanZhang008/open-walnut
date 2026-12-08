@@ -3,44 +3,35 @@
  *
  * His action brings redraws of every list of its node: the server's answer to his write, the read
  * after it, a read a change of its task starts (threads-work.ts). In a list of 40 long cards each
- * one holds the main thread for 100 ms and more, and when one lands while the grey box fades or the
+ * one holds the main thread for 100 ms and more, and when one lands while the card fades or the
  * cards below glide, a frame is late and the motion stutters (2026-12-04, measured at density:
- * tests/e2e/browser/thread-close-motion-density.spec.ts). They land in the hold, where the box stands
- * still and a late frame shows nothing; one still out SETTLE_GUARD_MS before the fade, or starting
- * from then until the fade, holds the fade where it stands (the box still grey and whole) until no
- * work is out and two frames were drawn after it, at most SETTLE_MAX_MS past the hold in all. Then the
- * fade, and its clock to closing up, play on from where they were.
+ * tests/e2e/browser/thread-close-motion-density.spec.ts). Work still out when a card leaves holds its
+ * fade at its start (the card whole and still, so a late frame shows nothing) until no work is out and
+ * two frames were drawn after it, at most SETTLE_MAX_MS. Then the fade, and its clock to closing up,
+ * play on from where they were.
  */
-import { SETTLE_GUARD_MS, SETTLE_MAX_MS, closeFrames, closePlan } from './close-motion';
+import { SETTLE_MAX_MS, closeFrames, closePlan } from './close-motion';
 import { motionMode } from '@/utils/motion';
-import { onThreadsWorkStart, threadsWorkOut, whenThreadsIdle } from './threads-work';
+import { threadsWorkOut, whenThreadsIdle } from './threads-work';
 import type { Ghost } from './leave-motion-run';
 
-/** The grey box has not started to fade yet (on its own clock, which a wait holds). */
-export function beforeFade(g: Ghost): boolean {
-  const t = g.boxFade?.currentTime;
-  return !!g.plan && t !== null && t !== undefined && Number(t) < g.plan.fadeAtMs;
+/**
+ * Work out on threads at the leave holds its fade at its start, the card still whole, until the work
+ * landed and was painted, at most SETTLE_MAX_MS (see above). Called as the close begins, before a frame
+ * of it is drawn: its clocks go back to their start (timed from his action, a frame drawn now would
+ * show it part faded) and wait there. Never once a fade shows, nor for work that starts while it
+ * plays: a card frozen half faded reads as stuck (2026-12-07: the card above a chat, held at 0.55).
+ */
+export function guardFade(g: Ghost): void {
+  if (!g.plan || g.state === 'done' || g.goesOn || threadsWorkOut() === 0) return;
+  g.at = performance.now();
+  for (const a of clocks(g)) a.currentTime = 0;
+  waitForWork(g);
 }
 
 /** What runs on the close's clock and waits with it: its fades, and its clock to closing up while it fades. */
 function clocks(g: Ghost): Animation[] {
   return g.state === 'fade' && g.timer ? [...g.fades, g.timer] : [...g.fades];
-}
-
-/** From SETTLE_GUARD_MS before the fade on, work out on threads holds it (see above). */
-export function guardFade(g: Ghost): void {
-  const plan = g.plan;
-  if (!plan) return;
-  const at = g.el.animate([], { duration: Math.max(0, plan.fadeAtMs - SETTLE_GUARD_MS) });
-  at.startTime = g.at;
-  g.stops.push(() => at.cancel());
-  at.finished.then(() => {
-    if (g.state === 'done' || !beforeFade(g)) return;
-    // Not once it left the flow at the end of its hold (leave-motion-run.ts armFlip): its glide is set
-    // to its time then, and work that starts in the last moment of the hold lands as it may.
-    g.stops.push(onThreadsWorkStart(() => { if (g.state !== 'done' && beforeFade(g) && !(g.state === 'out' && g.slides.length)) waitForWork(g); }));
-    if (threadsWorkOut() > 0) waitForWork(g);
-  }, () => {});
 }
 
 function waitForWork(g: Ghost): void {
@@ -89,7 +80,7 @@ export function waitsWith(g: Ghost, a: Animation): void {
 export function onCopyClock(g: Ghost, el: Element): void {
   const plan = g.plan ?? closePlan(1, motionMode());
   if (!plan) return;
-  const a = el.animate(closeFrames(plan).box, { duration: plan.fadeMs, easing: 'linear', fill: 'forwards' });
+  const a = el.animate(closeFrames(plan), { duration: plan.fadeMs, easing: 'linear', fill: 'forwards' });
   a.startTime = g.at;
   if (g.boxFade) { a.currentTime = g.boxFade.currentTime; waitsWith(g, a); }
   g.fades.push(a);

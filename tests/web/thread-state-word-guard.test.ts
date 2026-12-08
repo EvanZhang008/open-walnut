@@ -47,8 +47,8 @@ function literals(src: string): string[] {
 
 /** The words a thread never shows as a state any more. */
 const RETIRED = /\b(Answered|To read|Known|Acknowledged)\b/;
-/** An "Acknowledged" a thread file may hold: the Acknowledged group's own label on the phone; and a closed row's reason, never a state (closed-reason.ts). */
-const ACK_ALLOWED = [/case \.known: return "Acknowledged"/g, /chat: 'Answered in the chat'/g];
+/** An "Acknowledged" a thread file may hold: the Acknowledged group's own label on the phone; the word a greyed card or box says while it stays (stay-words.ts); and a closed row's reason, never a state (closed-reason.ts). */
+const ACK_ALLOWED = [/case \.known: return "Acknowledged"/g, /chat: 'Answered in the chat'/g, /export const ACK_WORD = 'Acknowledged';/g];
 /** A "Done" a thread file may hold: the Done group's own label on the phone, the phone sheet's dismiss. */
 const DONE_ALLOWED = [/case \.read: return "Done"/g, /case \.finished: return "Done"/g, /Button\("Done"\) \{ dismiss\(\) \}/g, /day: 'Done, a day passed'/g];
 

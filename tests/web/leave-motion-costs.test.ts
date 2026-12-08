@@ -28,7 +28,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: (_s: string, msg: 
 vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
 
 const { window, document } = dom
-/** The close's clock to closing up: its grey box held and faded to faint (close-motion.ts). */
+/** The close's clock to closing up: the card faded to faint (close-motion.ts coverMs). */
 const COVER = coverMs()
 
 let parts: typeof import('../../web/src/components/org/leave-motion-parts')

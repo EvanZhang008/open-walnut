@@ -1,9 +1,9 @@
 /**
  * The greyed cards of a list leave together (experiment threads_ack_stays, ack-stay.ts): the list's
  * timer ran out and React takes them out in one commit. The close motion (leave-motion.ts) plays that
- * as ONE close of all of them: each is grey already, so no grey box and no hold; they fade together
+ * as ONE close of all of them: they fade together
  * and the cards below glide up once, every copy leaving the flow in the same task, the lowest first,
- * so none is drawn where a copy above it left room (close-motion.ts releasePlan). Several at once, or
+ * so none is drawn where a copy above it left room (close-motion.ts closePlan). Several at once, or
  * a whole group that went with its cards, is still that one close here. With Reduce Motion they go at
  * once. A greyed box of a card that stays (ack-stay.ts stayBoxes) is let go the same way: its box is
  * one of the close's rows, as one answer he acknowledged alone is (leave-motion.ts ownEntry).

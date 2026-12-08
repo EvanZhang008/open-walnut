@@ -34,9 +34,9 @@
  * redraws it alone; once the stored card takes their place (storedTookOver) the same box draws the
  * stored answer in the same commit.
  */
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Task } from '@open-walnut/core';
-import { readMsFor, type CardView } from '@open-walnut/thread-view';
+import { cardView, readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
@@ -54,7 +54,8 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
-import { useBoxStay, useCardGreyed } from './useAckStay';
+import { AckStayContext, useBoxStay, useCardGreyed } from './useAckStay';
+import { withStayPictures } from './thread-box-pictures';
 import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
@@ -167,7 +168,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, li
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
   // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
-  const stay = useBoxStay(t.id, ack?.id);
+  const stay = useBoxStay(t.id, ack?.id, ack?.at);
   const cardStay = useCardGreyed(t.id);
   const toast = useThreadToast();
   const beside = useChatBeside();
@@ -225,6 +226,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, li
 }
 
 const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlier: [] };
+const NO_SHARED: ReadonlySet<string> = new Set();
 
 /**
  * A boxed card's own Acknowledge, kept while no box carries one (cardAckKept): the box's Acknowledge
@@ -282,8 +284,12 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   const [earlierOpen, setEarlierOpen] = useState(false);
   // Compact: the newest box alone, the others counted.
   const newestOnly = !!compact && boxes.open.length > 1;
-  const open = newestOnly ? boxes.open.slice(-1) : boxes.open;
-  const others = boxes.open.length - open.length;
+  // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
+  const stay = useContext(AckStayContext).stays.get(t.id);
+  const decided = !!boxes.decision;
+  const drawn = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
+  const open = newestOnly ? drawn.slice(-1) : drawn;
+  const others = drawn.length - open.length;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew(boxes);
   // In the box drawn for his message they answer; else a box of their own, with his message when no box on screen draws it.

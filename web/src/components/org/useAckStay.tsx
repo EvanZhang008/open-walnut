@@ -20,7 +20,8 @@ import { ICON_CHECK } from '@/components/common/Icons';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, OrgThreadsState } from './useOrgThreads';
 import { patchLeaves, type AckSeen } from './thread-left';
-import { ACK_WORD, FOLLOWED_WORD } from './ack-box';
+import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
+import { armDeadline } from './stay-clock';
 import { NO_STAYS, boxFollowed, boxGreyed, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
@@ -29,34 +30,7 @@ import '@/styles/thread-ack-stay.css';
 /** The greyed cards of the list a card or a group head is drawn in (none outside a list). */
 export const AckStayContext = createContext<AckStays>(NO_STAYS);
 
-/** Past the timer's end by more than this when it is seen (a sleep, a hidden tab): the cards go at once, no motion. */
-export const LATE_MS = 1_000;
-
-/**
- * Calls `fire` once at `deadline` (Date.now() ms): one timeout, no work in between. The time is read
- * again when it fires and when the page is shown again (a timeout is held back in a hidden tab and
- * across a sleep): before the end it waits for the rest; past it, `fire(late)` at once, `late` when
- * it is seen more than LATE_MS after the end or the page is hidden (nothing to watch leave). The
- * returned stop cancels it.
- */
-export function armDeadline(deadline: number, fire: (late: boolean) => void): () => void {
-  const doc = typeof document === 'undefined' ? null : document;
-  let id: ReturnType<typeof setTimeout> | undefined;
-  let on = true;
-  const stop = () => { on = false; clearTimeout(id); doc?.removeEventListener('visibilitychange', shown); };
-  const check = () => {
-    if (!on) return;
-    clearTimeout(id);
-    const now = Date.now();
-    if (now < deadline) { id = setTimeout(check, deadline - now); return; }
-    stop();
-    fire(now - deadline > LATE_MS || doc?.visibilityState === 'hidden');
-  };
-  const shown = () => { if (doc?.visibilityState !== 'hidden') check(); };
-  doc?.addEventListener('visibilitychange', shown);
-  check();
-  return stop;
-}
+export { LATE_MS, armDeadline } from './stay-clock';
 
 export interface AckStayList {
   /** The list's state: its rows with each greyed card as it stood, its Acknowledge greying the card. */
@@ -114,7 +88,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
       focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS);
       if (boxes) boxSeen.current.set(threadId, all);
       else boxSeen.current.delete(threadId);
-      setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : stayBoxes(h.m, row!, boxes!, Date.now()) }));
+      setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : stayBoxes(h.m, row!, boxes!, Date.now(), false, Object.fromEntries(seen.map((a) => [a.id, a.at]))) }));
     }
     const ok = await given.update(threadId, patch, whole || boxes ? undefined : card, opts);
     if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
@@ -241,9 +215,9 @@ export function ackStayAttrs(m: AckStays, threadId: string): { 'data-ack-stay'?:
  * what its row carries (the look of a greyed card, thread-ack-stay.css), and its "Acknowledged"
  * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole.
  */
-export function useBoxStay(threadId: string, ackId: string | undefined): { attrs: { 'data-ack-stay-box'?: ''; 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
+export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: { 'data-ack-stay-box'?: ''; 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
   const m = useContext(AckStayContext);
-  const on = boxGreyed(m, threadId, ackId);
+  const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const word = boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD;
   return {

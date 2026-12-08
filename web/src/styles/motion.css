@@ -14,7 +14,7 @@
      - the picked tab or segment changes: the capsule slides to it (utils/selection-slide.ts);
      - a fold its heading opens: its rows slide down into place under the heading (utils/reveal.ts);
      - the sidebar slides (utils/layout-slide.ts);
-     - a thread card that leaves a list turns into a grey box that fades, then the cards below
+     - a thread card that leaves a list fades where it stands, then the cards below
        glide up into its place (components/org/close-motion.ts, leave-motion.ts).
 
    Only opacity and transform move (the compositor runs them off the page's thread); a property

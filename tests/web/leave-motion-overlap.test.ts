@@ -2,7 +2,7 @@
  * Closes that overlap, and closes that never end (web/src/components/org/leave-motion-run.ts armFlip,
  * dropHolds, settle; leave-motion-parts.ts layerOn), on linkedom (tests/web/leave-motion-dom.ts):
  *
- *  - nothing below a holding card is touched in the hold, and the cards below one that left the flow
+ *  - nothing below a fading card is touched before it leaves the flow, and the cards below one that left
  *    are held by a translate in their own style (holdStill), one hold a card at a time: two or three
  *    leaves that overlap, ending in every order, cut short, undone after one left the flow, stopped or
  *    handed over in the middle, or with a new card drawn meanwhile, leave no style, keeper or copy behind;
@@ -23,7 +23,8 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: (_s: string, msg: 
 vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
 
 const { document } = dom
-const FLIP_AT = FADE_AT_MS - FLIP_AHEAD_MS
+/** The clock that lets a copy leave the flow: no still hold is left to wait out, so it is as short as can be (armFlip). */
+const FLIP_AT = Math.max(0, FADE_AT_MS - FLIP_AHEAD_MS)
 
 let motion: typeof import('../../web/src/components/org/leave-motion')
 let parts: typeof import('../../web/src/components/org/leave-motion-parts')
@@ -51,16 +52,16 @@ const isGlide = (a: Played) => a.frames.some((k) => 'translate' in k)
 /** What the motion may set on an element of the list: none of it is left once it is over. */
 const SET = ['willChange', 'isolation', 'translate', 'clipPath', 'position'] as const
 const setOn = (el: HTMLElement) => SET.filter((k) => el.style[k]).map((k) => `${k}=${el.style[k]}`)
-/** Nothing the motion set is left in the page: no copy, keeper or grey layer, no style on any element of the list. */
+/** Nothing the motion set is left in the page: no copy, keeper or layer drawn over a card, no style on any element of the list. */
 function clean(): void {
   const app = document.getElementById('app')!
   expect(app.querySelectorAll('[data-leaving]').length, 'no copy or keeper').toBe(0)
-  expect(app.querySelectorAll('.thread-leaving-fill').length, 'no grey layer').toBe(0)
+  expect(app.querySelectorAll('.thread-leaving-fill').length, 'no layer drawn over a card').toBe(0)
   const left = Array.from(app.querySelectorAll<HTMLElement>('*')).filter((el) => setOn(el).length)
   expect(left.map((el) => `${el.tagName} ${el.getAttribute('data-thread-id')} ${setOn(el).join(' ')}`), 'nothing left on any element').toEqual([])
 }
 
-/** Ends one close: its flip at the end of its still hold, then its own fades and clocks and the glides it started. */
+/** Ends one close: its flip, then its own fades and clocks and the glides it started. */
 async function endOne(copy: HTMLElement): Promise<void> {
   const flips = page.played.filter((a) => a.el === copy && !a.frames.length && a.duration === FLIP_AT && !a.cancelled)
   const from = flips[0]?.ended ? Infinity : page.played.length
@@ -94,7 +95,7 @@ describe('the cards below a close are held by one close at a time, and nothing i
     for (const order of orders(n)) {
       it(`${n} leaves that overlap, ending in the order ${order.join(', ')}, leave nothing behind`, async () => {
         const { ul, run, copies } = await leaving(`ov${n}${order.join('')}-`, 7, [1, 3, 5].slice(0, n))
-        // During the holds, nothing below them is touched.
+        // While they fade, nothing below them is touched.
         expect((Array.from(ul.children) as HTMLElement[]).filter((c) => !c.hasAttribute('data-leaving')).flatMap(setOn)).toEqual([])
         for (const k of order) {
           await endOne(copies[k]!)
@@ -107,7 +108,7 @@ describe('the cards below a close are held by one close at a time, and nothing i
     }
   }
 
-  it('one cut short in its hold (a refusal) while two others hold: nothing is left', async () => {
+  it('one cut short while it fades (a refusal) while two others hold: nothing is left', async () => {
     const { ul, run, copies } = await leaving('cut-', 7, [1, 3, 5])
     const back = document.createElement('li')
     back.setAttribute('data-testid', 'org-thread')
@@ -178,7 +179,7 @@ describe('the cards below a close are held by one close at a time, and nothing i
     ul.remove()
   })
 
-  it('a new card drawn above and below during the hold: none is left once it ends', async () => {
+  it('a new card drawn above and below while it fades: none is left once it ends', async () => {
     const { ul, run, copies } = await leaving('arrive-', 5, [2])
     for (const [id, before] of [['arrive-top', ul.firstElementChild], ['arrive-end', null]] as const) {
       const li = document.createElement('li')
@@ -210,12 +211,13 @@ describe('a card folded to its line (thread-fold.tsx)', () => {
     await frames(2)
     expect(ul.querySelectorAll('[data-leaving]').length, 'a fold is no leave').toBe(0)
     expect(rows()).toEqual([])
-    // Its thread closes elsewhere: the line goes, and holds as a grey box as a card does.
+    // Its thread closes elsewhere: the line goes, and fades as a card does.
     line.remove()
     await flush()
     const copy = copyOf(ul, 'fold-1')
     expect(copy?.classList.contains('org-thread-folded')).toBe(true)
-    expect(copy.querySelector(':scope > .thread-leaving-fill'), 'its grey box').toBeTruthy()
+    expect(copy.querySelector('.thread-leaving-fill, .thread-leaving-label'), 'no grey box over it').toBeNull()
+    expect(page.played.filter((a) => a.el === copy && a.frames.length), 'one fade, as a card has').toHaveLength(1)
     await endOne(copy)
     clean()
     expect(rows()).toEqual([expect.objectContaining({ played: true, ended: 'done' })])
@@ -224,7 +226,7 @@ describe('a card folded to its line (thread-fold.tsx)', () => {
 })
 
 describe('his own leave redrawn as a line of its thread', () => {
-  it('his Acknowledge of a card\'s answer moves it to its line in another group: the copy holds, the line waits unseen until it leaves the flow', async () => {
+  it('his Acknowledge of a card\'s answer moves it to its line in another group: the copy fades, the line waits unseen until it leaves the flow', async () => {
     const ul = list(4, 'moved-')
     const run = motion.attachLeaveMotion(ul)
     parts.noteOwnEntryAcks('moved-1', ['m1'], true)
@@ -248,7 +250,7 @@ describe('his own leave redrawn as a line of its thread', () => {
 
   // 2026-12-05, a live recording: his whole-card Acknowledge drew its thread's folded line in Waiting
   // (waiting unseen), the server's answer took that line away 680 ms later, and it came back as a
-  // second grey box of its own, shown when the first copy left the flow.
+  // second copy of its own, shown when the first copy left the flow.
   it('the line his leave drew, taken away while it waits unseen, goes with no copy of its own', async () => {
     const ul = list(4, 'unseen-')
     const run = motion.attachLeaveMotion(ul)
@@ -279,9 +281,11 @@ describe('his own leave redrawn as a line of its thread', () => {
   })
 
   // 2026-12-05, a live recording in dark: the commit ended after the frame had begun, so that frame's
-  // clock read before his action's stamp, the grey layer had no keyframe yet and was drawn whole
-  // (its own style), then 83 % in the next frame, then whole again.
-  it('every animation on the close\'s clock that starts away from its resting look draws its first keyframe before that clock', async () => {
+  // clock read before his action's stamp, a layer that starts away from its resting look had no keyframe
+  // yet and was drawn whole (its own style), then part-way in the next frame, then whole again. The
+  // fade now starts at the resting look (opacity 1), so there is nothing to draw in another one; the
+  // rule stays for anything that does start away from it.
+  it('every animation on the close\'s clock starts at its resting look or fills its first keyframe backwards', async () => {
     const ul = list(4, 'clock-')
     const run = motion.attachLeaveMotion(ul)
     parts.noteOwnEntryAcks('clock-1', ['m1'], true)
@@ -290,10 +294,13 @@ describe('his own leave redrawn as a line of its thread', () => {
     await flush()
     await frames(2)
     const timed = page.played.slice(from).filter((a) => a.anim.startTime !== null && a.frames.length > 0)
-    expect(timed.some((a) => (a.el as HTMLElement).classList?.contains('thread-leaving-fill')), 'the grey layer is among them').toBe(true)
-    const away = timed.filter((a) => 'opacity' in a.frames[0]! && Number(a.frames[0]!.opacity) !== 1)
-    expect(away.length).toBeGreaterThan(0)
-    for (const a of away) expect(a.opts.fill, `${(a.el as HTMLElement).className || a.el.tagName}: fills its first keyframe backwards`).toMatch(/^(both|backwards)$/)
+    expect(timed.length, 'the card\'s fade is on the clock').toBeGreaterThan(0)
+    expect(timed.some((a) => (a.el as HTMLElement).classList?.contains('thread-leaving-fill')), 'no grey layer').toBe(false)
+    for (const a of timed) {
+      const first = a.frames[0]!
+      if ('opacity' in first && Number(first.opacity) !== 1) expect(a.opts.fill, `${(a.el as HTMLElement).className || a.el.tagName}: fills its first keyframe backwards`).toMatch(/^(both|backwards)$/)
+      else expect(Number(first.opacity ?? 1), 'starts at the resting look').toBe(1)
+    }
     run.stop()
   })
 
@@ -385,7 +392,7 @@ describe('a card of a height with a part of a pixel', () => {
     await flush()
     const copy = copyOf(ul, 'frac-1')
     expect(copy.style.height || '', 'its own height, nothing set at the click').toBe('')
-    // Its keeper is in the list from the hold's start, with no height: nothing moves.
+    // Its keeper is in the list from the leave, with no height: nothing moves.
     const kept = ul.querySelector('[data-testid="thread-leaving-keeper"]') as HTMLElement
     expect(kept?.nextElementSibling).toBe(copy)
     expect(kept.style.height).toBe('0px')

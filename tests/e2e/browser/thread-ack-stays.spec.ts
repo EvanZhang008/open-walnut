@@ -361,7 +361,9 @@ test('a greyed card that gets news is greyed no more; the other keeps the same t
   expect(still).toEqual(timer)
 })
 
-test('with Reduce Motion the greyed cards go at once when the timer ends, no copy drawn', async ({ page }) => {
+// One leave rule (close-motion.ts closePlan): with Reduce Motion the greyed cards let go fade fast
+// where they stand, as any card that leaves does, and nothing glides (2026-12-08: no longer gone at once).
+test('with Reduce Motion the greyed cards fade fast where they stand when the timer ends, nothing glides', async ({ page }) => {
   const c = CASES[2]!
   const ids = nodes.get(c.name)!.ids
   await openLead(page, c)
@@ -370,9 +372,17 @@ test('with Reduce Motion the greyed cards go at once when the timer ends, no cop
   await record(page)
   expect(await endTimer(page)).toBe(1)
   await expect(page.locator(cardSel(ids[1]!))).toHaveCount(0)
+  await expect(page.locator(`${RAIL} [data-testid="thread-leaving"]`)).toHaveCount(0, { timeout: 5_000 })
   await framesDrawn(page, 4)
   const frames = await stopRecord(page)
-  expect(frames.every((f) => f.copies === 0), 'no copy').toBe(true)
+  // A fast fade where it stands (MOTION_MS.fast), one copy at a time.
+  expect(Math.max(...frames.map((f) => f.copies)), 'one copy').toBeLessThanOrEqual(1)
+  // Each card below takes its place in one step: never a top between where it stood and where it ends.
+  for (const id of new Set(frames.flatMap((f) => Object.keys(f.cards)))) {
+    const tops = frames.map((f) => f.cards[id]).filter((y): y is number => y !== undefined)
+    const steps = tops.filter((y, i) => i > 0 && Math.abs(y - tops[i - 1]!) > 0.5).length
+    expect(steps, `card ${id} glided (${JSON.stringify([...new Set(tops.map(Math.round))])})`).toBeLessThanOrEqual(1)
+  }
 })
 
 test('with the switch off his Acknowledge plays today\'s close: a copy, never a greyed card', async ({ page }) => {

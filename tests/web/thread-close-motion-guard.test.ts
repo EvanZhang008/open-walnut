@@ -260,14 +260,12 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // The card's row and the node's rows go with the patch: answers read leave only when they take the
     // card from where it is drawn (thread-left.ts patchLeaves, answersTakeCard).
     expect(code).toMatch(/const row = state\.threads\?\.find\(\(t\) => t\.id === threadId\);\s*const how = patchLeaves\(patch, row, state\.threads \?\? undefined\);\s*let undo: \(\) => void = \(\) => \{\};\s*if \(how\) \{\s*undo = noteOwnLeave\(threadId, motion\);/)
+    // The grey box and its label are retired (leave-motion.ts plays one fade): no leave carries the card's
+    // title or says Acknowledged any more, so the hook no longer notes it.
+    expect(code).not.toMatch(/noteAcked|noteFollowed/)
     // Each own note returns its undo, which a write the server refuses calls (patchCard, words).
     expect(code).toMatch(/const undo = noteOwnLeave\(threadId, motion\);/)
     expect(code).toMatch(/if \(!ok\) undo\(\);/)
-    // Each own leave says whether it was his Acknowledge, for its grey box's label (ack-box.ts): only
-    // an Acknowledge carries the card's title; a drop, a snooze and his words carry none.
-    expect(code.match(/noteAcked\(threadId, /g)?.length).toBe(4)
-    expect(code).toContain("noteAcked(threadId, how === 'ack' && patch.close !== 'dropped' ? row?.title ?? '' : null, motion);")
-    expect(code.match(/noteAcked\(threadId, null, motion\)/g)?.length).toBe(3)
   })
 
   // 2026-12-04, the user: one answer acknowledged inside a card turns grey for a while too, like a card.
@@ -335,7 +333,7 @@ describe('every caller of the close motion names when its cards leave the flow',
       const calls = [...code.matchAll(/\b(useLeaveMotion|attachLeaveMotion)\(([^;]*?)\)\s*(?:;|$)/gm)]
       expect(calls.length, f).toBeGreaterThan(0)
       for (const m of calls) {
-        const named = m[1] === 'useLeaveMotion' ? /,\s*'(early|at-cover)'\s*$/.exec(m[2]!)?.[1] : /\border:\s*'(early|at-cover)'/.exec(m[2]!)?.[1]
+        const named = m[1] === 'useLeaveMotion' ? /,\s*'(early|at-cover)'\s*(?:,\s*\w+)?$/.exec(m[2]!)?.[1] : /\border:\s*'(early|at-cover)'/.exec(m[2]!)?.[1]
         expect(named, `${f}: ${m[0]}`).toBe(want)
         if (/\bsurface:\s*true\b/.test(m[2]!)) expect(want, `${f}: a surface's run never leaves early`).toBe('at-cover')
       }
@@ -343,12 +341,12 @@ describe('every caller of the close motion names when its cards leave the flow',
   })
 
   it('the hook passes the order on, and only an early run flips early', () => {
-    expect(codeOf(HOOK)).toMatch(/export function useLeaveMotion\(ref: [^)]*, key: string, order: LeaveOrder\)/)
-    expect(codeOf(HOOK)).toMatch(/attachLeaveMotion\(root, \{ order \}\)/)
+    expect(codeOf(HOOK)).toMatch(/export function useLeaveMotion\(ref: [^)]*, key: string, order: LeaveOrder(?:, went\?: WentOf \| null)?\)/)
+    expect(codeOf(HOOK)).toMatch(/attachLeaveMotion\(root, \{ order(?:, went: [^}]*)? \}\)/)
     const motion = codeOf('web/src/components/org/leave-motion.ts')
     expect(motion).toMatch(/const early = !surface && \(opts\.order \?\? 'early'\) === 'early';/)
     expect(motion.match(/armFlip\(/g)?.length).toBe(1)
-    expect(motion).toMatch(/if \(early && mode === 'full'\) armFlip\(/)
+    expect(motion).toMatch(/&& early && mode === 'full'\) armFlip\(/)
   })
 })
 

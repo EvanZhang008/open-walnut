@@ -16,8 +16,7 @@ import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { patchLeaves, type LeaveHow } from './thread-left';
-import { noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
-import { noteAcked, noteFollowed } from './ack-box';
+import { entryAcksAnswered, noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
 import { FollowUpRefused } from './thread-follow-up-send';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
@@ -56,7 +55,6 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
     words: async (how, words, send) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       const undo = noteOwnLeave(threadId, motion);
-      noteAcked(threadId, null, motion);
       const settle = on ? state.leave!(threadId, how, words, card) : null;
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await afterPaint();
@@ -77,18 +75,16 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       if (!ok) return false;
       if (box.seen) {
         // The same motion his Acknowledge of this box makes (patch above): the card's close when it was its last box, else that box's.
-        // His words, not his Acknowledge: the grey box carries no title, a box's says "Followed up" (ack-box.ts).
         const row = state.threads?.find((t) => t.id === threadId);
         const how = patchLeaves({ ack_answers: [box.seen] }, row, state.threads ?? undefined);
-        if (how) { noteOwnLeave(threadId, motion); noteAcked(threadId, null, motion); }
-        else { noteOwnEntryAcks(threadId, [box.seen.id], motion); noteFollowed(threadId, [box.seen.id], motion); }
+        if (how) noteOwnLeave(threadId, motion);
+        else noteOwnEntryAcks(threadId, [box.seen.id], motion);
       }
       state.heard(threadId, undefined, words, box);
       return true;
     },
     answer: (said) => {
       noteOwnLeave(threadId, motion);
-      noteAcked(threadId, null, motion);
       if (!on) return noSettle;
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);
@@ -109,14 +105,14 @@ export async function patchCard(state: OrgThreadsState, threadId: string, patch:
   let undo: () => void = () => {};
   if (how) {
     undo = noteOwnLeave(threadId, motion);
-    // His Acknowledge: its grey box says so, with the card's title (ack-box.ts); a drop or a snooze does not.
-    noteAcked(threadId, how === 'ack' && patch.close !== 'dropped' ? row?.title ?? '' : null, motion);
   }
   // One answer read alone, the card staying: that answer leaves the card with the close motion.
   else if (patch.ack_answers) undo = noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
   const ok = await state.update(threadId, patch, card);
   // Refused: whatever leaves next is not his (the node's move a moment later is the node's).
   if (!ok) undo();
+  // Taken: the card his read takes away goes now; one that goes later is the node's (ANSWERED_MS).
+  else if (!how && patch.ack_answers && motion) entryAcksAnswered(threadId);
   return ok;
 }
 

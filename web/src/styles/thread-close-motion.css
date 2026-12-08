@@ -1,85 +1,22 @@
-/* A thread card on its way out (experiment threads_close_motion, components/org/leave-motion.ts):
-   its place becomes a solid grey box with still diagonal stripes, nothing of the card showing through,
-   and a short muted label at its top left (the user's pick no. 5, 2026-12-05: components/org/ack-box.ts).
-   Only its opacity moves (close-motion.ts). It covers the card's border too, with the card's corner. */
-.thread-leaving-fill {
-  /* The ground: the text colour mixed into the surface; its stripes: the text colour mixed into the
-     ground. Both stay opaque, on a see-through surface too (one mix into the page colour, reviewed:
-     tests/web/btn-fill-surfaces.test.ts); a theme sets only how much. */
-  --ack-ground-mix: 9%;
-  --ack-stripe-mix: 10%;
-  --ack-ground: color-mix(in srgb, var(--fg) var(--ack-ground-mix), var(--bg));
-  --ack-stripe: color-mix(in srgb, var(--fg) var(--ack-stripe-mix), var(--ack-ground));
-  position: absolute;
-  inset: -1px;
-  /* Last in the card and on its top layer, so it paints over every child (its × too). */
-  z-index: 1;
-  border-radius: inherit;
-  overflow: hidden;
-  pointer-events: none;
-  container-type: size;
-  /* Diagonal lines in pixel-aligned square tiles: every tile antialiases the same, so no beat (moire)
-     shows at any zoom; nothing in it moves. Its colour is the ground, so it reads opaque as a colour too. */
-  background: var(--ack-ground) linear-gradient(135deg, var(--ack-stripe) 0 8.8%, var(--ack-ground) 8.8% 41.2%, var(--ack-stripe) 41.2% 58.8%, var(--ack-ground) 58.8% 91.2%, var(--ack-stripe) 91.2%) 0 0 / 20px 20px;
-}
-:root[data-theme="dark"] .thread-leaving-fill {
-  --ack-ground-mix: 15%;
-  --ack-stripe-mix: 12%;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .thread-leaving-fill {
-    --ack-ground-mix: 15%;
-    --ack-stripe-mix: 12%;
-  }
-}
+/* A thread card on its way out (experiment threads_close_motion, components/org/leave-motion.ts): it
+   fades where it stands as itself, nothing drawn over it (close-motion.ts); the solid striped grey box
+   of 2026-12-05 is retired (2026-12-07). A card the node took from his sight stays greyed in place
+   first, saying where it went (leave-motion-stay.ts, thread-ack-stay.css). */
 
-/* What he did and to which card, one line, cut with an ellipsis, on the ground's own colour so the
-   stripes never run under its words. Its room above and below is a border, not padding. */
-.thread-leaving-label {
-  position: absolute;
-  top: 5px;
-  left: 3px;
-  max-width: calc(100% - 10px);
-  box-sizing: border-box;
-  padding: 0 8px;
-  border: 3px solid var(--ack-ground);
-  border-width: 3px 0;
-  border-radius: var(--radius-sm);
-  background: var(--ack-ground);
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  line-height: 16px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* A box too short for the label at its top (a folded line): the label stands in its middle; shorter
-   than the label itself, the box alone. */
-@container (max-height: 31px) {
-  .thread-leaving-label { top: 50%; transform: translateY(-50%); }
-}
-@container (max-height: 21px) {
-  .thread-leaving-label { display: none; }
-}
-
-/* One answer on its way out inside its card (an answer row has no corners and no padding of its own):
-   its grey box is round like the card's other inner boxes (a picture, a task chip: --radius-sm) and
-   reaches a little past its words, into the card's padding and the gap between answers, so its words
-   never touch its edge. Only the grey box grows: the row keeps its size, so nothing moves. */
-.org-thread-entry[data-leaving] {
-  border-radius: var(--radius-sm);
-}
-.org-thread-entry[data-leaving] > .thread-leaving-fill {
-  inset: -4px -6px;
-}
-.org-thread-entry[data-leaving] > .thread-leaving-fill > .thread-leaving-label {
-  top: 6px;
-  left: 2px;
-}
-
-/* A copy that holds as a grey box over the card that took its place (leave-motion.ts COVERS_ATTR):
+/* A copy that holds over the card that took its place (leave-motion.ts COVERS_ATTR):
    what it covers takes no click until the copy is gone, so no press lands on a card he cannot see. */
 [data-leaving][data-covers] ~ * {
   pointer-events: none;
+}
+
+/* The link of a copy that stays, saying where the node took it ("Moved to <group>"): the one thing in
+   the copy he can press (leave-motion-stay.ts opens it alone to the pointer and the keyboard). */
+.org-thread[data-ack-stay] .thread-ack-stay-label button.thread-stay-went-link {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

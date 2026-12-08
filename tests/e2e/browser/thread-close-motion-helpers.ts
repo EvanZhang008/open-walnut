@@ -6,7 +6,7 @@
 import os from 'node:os'
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
-import { FADE_AT_MS, FADE_MS, GLIDE_EASE, GREY_MS, bezierOf, coverMs, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
+import { COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, SETTLE_MAX_MS, bezierOf, coverMs, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 export const OUT = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/closemotion`
@@ -210,65 +210,58 @@ export function goneAt(r: Rec, below?: string): number {
   return i < 0 ? Infinity : since(r, r.frames[i]!)
 }
 /**
- * The first frame from 80 ms on with a copy: its grey layer, and what that layer paints over a white
- * page at 80 ms (each channel at least 15 below white). The box is whole until 80 ms by its plan and
- * fades after, so a frame a busy page drew late is read at the box's 80 ms opacity, never its later one.
+ * When a close is over at the latest: the copy fades from his press (OUT_MS), then the glide
+ * (close-motion.ts); a taller one glides further, at about 20 px a frame (glideMs: 1.35 ms a px from
+ * 220 ms), so that much later.
  */
-export function greyAt80(r: Rec): { frame: Frame; ghost: Ghost; painted: number[] } | null {
-  const frame = r.frames.find((f) => since(r, f) >= 80 && f.ghosts.some((g) => g.fill !== null))
-  const ghost = frame?.ghosts.find((g) => g.fill !== null)
-  if (!frame || !ghost || !ghost.color) return null
-  const box = since(r, frame) <= 100 ? ghost.opacity : 1
-  return { frame, ghost, painted: ghost.color.map((c) => 255 - box * ghost.fill! * (255 - c)) }
-}
+export const closeEnd = (r: Rec, below: readonly string[]) => Math.max(FADE_MS + 390, coverMs() + 1.35 * Math.max(0, ...below.map((id) => maxMove(r, id))) + 120) + fadeWaitedMs(r)
 
 /**
- * When a close is over at the latest: about 3.7 s for a card of the usual height (a grey box by 80 ms
- * held for 3 s, its fade, the glide: close-motion.ts); a taller one glides further, at about 20 px a
- * frame (glideMs: 1.35 ms a px from 220 ms), so that much later.
+ * How long the copy's fade stood still on its own clock before it ended (leave-motion-settle.ts: work
+ * out on threads at the leave holds the fade, at most SETTLE_MAX_MS). That wait landed inside the
+ * hold while the grey box had one; since the box and its hold were retired (2026-12-07) it is on top.
  */
-export const closeEnd = (r: Rec, below: readonly string[]) => Math.max(FADE_MS + 390, coverMs() + 1.35 * Math.max(0, ...below.map((id) => maxMove(r, id))) + 120)
-
-/** Where a frame's sample must be dense (frameGap): the grey's first frames, and from just before the fade to `end`; the still hold between shows nothing that moves. */
-export const movingWindows = (r: Rec, end: number): Array<[Timed, number, number]> => [[r, 0, GREY_MS + 120], [r, FADE_AT_MS - 40, end]]
-
-/**
- * The grey box holds: from its first grey frame on, the copy's frames up to `until` (about 2.5 s after
- * the close) keep that frame's place and size and stay whole and grey. Returns what was read. The
- * hold is read on the copy's own clock where a frame has it: Linux WebKit on a busy host may draw its
- * first grey frame 600 ms late, and a window timed from that frame ran into the fade.
- */
-export function expectHeld(r: Rec, until = 2_500): { frames: number; movedPx: number; resizedPx: number; minOpacity: number; minFill: number } {
-  const first = r.frames.find((f) => since(r, f) >= GREY_MS && f.ghosts.some((g) => (g.fill ?? 0) >= 0.95))
-  expect(first, 'a grey box by its first frames').toBeTruthy()
-  const g0 = first!.ghosts.find((g) => (g.fill ?? 0) >= 0.95)!
-  // Timed from the close: his press, or a close the page learnt of later (a read), at its first grey frame.
-  const from = Math.max(since(r, first!) - GREY_MS, 0)
-  const clockOf = (f: Frame) => f.ghosts.find((x) => x.id === g0.id)?.clock
-  const at = (f: Frame) => clockOf(f) ?? since(r, f) - from
-  const held = r.frames.filter((f) => since(r, f) >= since(r, first!) && at(f) >= 300 && at(f) <= until)
-  expect(held.length, `frames of the hold up to ${until} ms`).toBeGreaterThan(0)
-  expect(at(held.at(-1)!), 'the hold seen at its end').toBeGreaterThan(until - 400)
-  let moved = 0, resized = 0, minOpacity = 1, minFill = 1
-  for (const f of held) {
-    const g = f.ghosts.find((x) => x.id === g0.id) ?? null
-    expect(g, `the grey box still there at ${Math.round(since(r, f))} ms`).toBeTruthy()
-    moved = Math.max(moved, Math.abs(g!.top - g0.top))
-    resized = Math.max(resized, Math.abs((g!.bottom - g!.top) - (g0.bottom - g0.top)))
-    minOpacity = Math.min(minOpacity, g!.opacity)
-    minFill = Math.min(minFill, g!.fill ?? 0)
+export function fadeWaitedMs(r: Rec): number {
+  let waited = 0
+  for (let i = 1; i < r.frames.length; i++) {
+    const a = r.frames[i - 1]!.ghosts[0]?.clock, b = r.frames[i]!.ghosts[0]?.clock
+    if (a == null || b == null || a >= FADE_MS || since(r, r.frames[i - 1]!) < 0) continue
+    if (Math.abs(b - a) < 0.5) waited += r.frames[i]!.at - r.frames[i - 1]!.at
   }
-  expect(moved, 'the grey box keeps its place').toBeLessThanOrEqual(1)
-  expect(resized, 'and its size').toBeLessThanOrEqual(1)
-  expect(minOpacity, 'whole, never fading in the hold').toBeGreaterThanOrEqual(0.99)
-  expect(minFill, 'and grey').toBeGreaterThanOrEqual(0.95)
-  return { frames: held.length, movedPx: +moved.toFixed(1), resizedPx: +resized.toFixed(1), minOpacity, minFill }
+  return Math.min(waited, SETTLE_MAX_MS)
 }
 
-/** When the first frame drew the grey box whole (its grey layer at 0.95 or more), from the press (ms). */
-export function greyAt(r: Rec): number {
-  const f = r.frames.find((x) => since(r, x) > 0 && x.ghosts.some((g) => (g.fill ?? 0) >= 0.95))
-  return f ? since(r, f) : Infinity
+/** Where a frame's sample must be dense (frameGap): from the press to `end`, the fade starting at once (the grey box and its hold were retired on 2026-12-07). */
+export const movingWindows = (r: Timed, end: number): Array<[Timed, number, number]> => [[r, 0, end]]
+
+/**
+ * The close as it plays since the striped grey box was retired (2026-12-07): no grey layer over the
+ * copy in any frame (no `.thread-leaving-fill`), and from its first frame until it is as faint as
+ * COVER_OPACITY (the glide's start) the copy keeps its place and size and only grows fainter, never
+ * held whole. Returns what was read.
+ */
+export function expectFadesInPlace(r: Rec): { frames: number; movedPx: number; resizedPx: number; firstOpacity: number; rose: number } {
+  expect(r.frames.every((f) => f.ghosts.every((g) => g.fill === null)), 'no grey layer over the copy in any frame').toBe(true)
+  const first = r.frames.find((f) => since(r, f) >= 0 && f.ghosts.length > 0)
+  expect(first, 'a copy by its first frames').toBeTruthy()
+  let g0 = first!.ghosts[0]!
+  const fading = r.frames.filter((f) => since(r, f) >= since(r, first!)).map((f) => f.ghosts.find((x) => x.id === g0.id)).filter((g): g is Ghost => !!g && g.opacity > COVER_OPACITY)
+  let moved = 0, resized = 0, rose = 0, last = g0.opacity
+  for (const g of fading) {
+    // The card's copy taken into a copy of its section a frame later (a task row: its section leaves
+    // with it): the new copy holds the first one's place whole, so nothing moved; judged from it on.
+    if (g !== g0 && g.top < g0.top - 1 && g.bottom > g0.bottom - 1 && g0 === first!.ghosts[0]) { g0 = g; last = g.opacity; continue }
+    moved = Math.max(moved, Math.abs(g.top - g0.top))
+    resized = Math.max(resized, Math.abs((g.bottom - g.top) - (g0.bottom - g0.top)))
+    rose = Math.max(rose, g.opacity - last)
+    last = Math.min(last, g.opacity)
+  }
+  // What the copy did frame by frame (ms from the press, top, height, opacity), for a failure's message.
+  const trace = r.frames.filter((f) => since(r, f) >= 0 && f.ghosts.length).slice(0, 14).map((f) => f.ghosts.map((g) => `${Math.round(since(r, f))}:${Math.round(g.top)}+${Math.round(g.bottom - g.top)}@${g.opacity.toFixed(2)}`).join('|')).join(' ')
+  expect(moved, `the copy keeps its place while it fades (${trace})`).toBeLessThanOrEqual(1)
+  expect(resized, `and its size (${trace})`).toBeLessThanOrEqual(1)
+  expect(rose, 'it only grows fainter').toBeLessThanOrEqual(0.02)
+  return { frames: fading.length, movedPx: +moved.toFixed(1), resizedPx: +resized.toFixed(1), firstOpacity: +g0.opacity.toFixed(2), rose: +rose.toFixed(2) }
 }
 
 /** Until the page draws no card on its way out (or `ms` runs out): what a close waits for in place of a fixed sleep. */

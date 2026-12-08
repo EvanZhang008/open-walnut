@@ -126,7 +126,7 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage }: {
+export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay = false }: {
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The groups whose cards are drawn: Needs you and Done always, a folded one he opened (useThreadListFolds.ts). */
   shown: ReadonlySet<ThreadGroup>;
@@ -153,6 +153,8 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
    * card in any group it stands alone under Watching, never with the empty line.
    */
   triage?: ReactNode;
+  /** A card the node moved stays in its place, greyed, saying where it went (leave-motion-stay.ts): no line of its own then. */
+  movesStay?: boolean;
 }) {
   const { moves, dismiss } = useThreadMoves(groups, shown, epoch);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -186,7 +188,7 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
     const list = groups[g];
     const folds = foldsOn || FOLDED_GROUPS.includes(g);
     const open = shown.has(g);
-    const notes = open ? moves.filter((m) => m.from === g) : [];
+    const notes = open && !movesStay ? moves.filter((m) => m.from === g) : [];
     if (!list.some((t) => !feed?.waiting.has(t.id)) && !notes.length) return null;
     // Each line stands where its card stood, among the cards still there.
     const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];
