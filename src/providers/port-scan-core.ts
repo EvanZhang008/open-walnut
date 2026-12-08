@@ -559,6 +559,65 @@ export function injectionRoots(table: Map<number, ProcRow>, env: Map<number, Env
 const EPHEMERAL_MIN = 32_768
 /** A listener on such a port is not probed while younger than this. */
 const ONE_SHOT_SEC = 120
+/** A tool that serves whatever its arguments: its name alone makes the process a dev server. */
+const SERVER_TOOLS = new Set([
+  'vite', 'vitepress', 'next', 'next-server', 'nuxt', 'nuxi', 'astro', 'remix', 'webpack-dev-server', 'parcel',
+  'storybook', 'start-storybook', 'docusaurus', 'eleventy', 'http-server', 'live-server', 'serve', 'rsbuild',
+  'uvicorn', 'gunicorn', 'hypercorn', 'daphne', 'puma', 'rackup', 'jekyll', 'hugo', 'jupyter-lab', 'jupyter-notebook',
+  'http.server', 'SimpleHTTPServer', 'jupyterlab', 'notebook',
+])
+/** A tool that serves only under one of its subcommands (`ng serve`, `flask run`, `rails s`). */
+const SERVE_SUBCOMMANDS: Record<string, readonly string[]> = {
+  ng: ['serve'], webpack: ['serve'], rspack: ['serve', 'dev'], gatsby: ['develop', 'serve'], zola: ['serve'],
+  wrangler: ['dev'], netlify: ['dev'], vercel: ['dev'], expo: ['start'], 'react-scripts': ['start'],
+  'vue-cli-service': ['serve'], flask: ['run'], fastapi: ['dev', 'run'], streamlit: ['run'], mkdocs: ['serve'],
+  rails: ['s', 'server'], 'django-admin': ['runserver'], 'manage.py': ['runserver'], jupyter: ['lab', 'notebook'],
+  hugo: ['server', 'serve'],
+}
+/** A runtime that runs the tool named by its next argument (`node .../vite.js`, `python3 -m flask`). */
+const INTERPRETER = /^(?:node|nodejs|bun|python[\d.]*|ruby[\d.]*)$/
+/** A runtime flag whose value is the next argument (`node --import tsx`, `python3 -X dev`). */
+const VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-X', '-W', '-I', '-C'])
+const base = (arg: string): string => arg.split('/').pop()!.replace(/:$/, '')
+
+/**
+ * Whether a listener's own command names a dev server or web app, the only kind a probe
+ * dials. Only the program itself counts (its executable, or the script or module a runtime
+ * runs), never a word elsewhere on the line: a repository named `uvicorn` running pytest is
+ * a test run. Anything else a session's processes listen on (a build's or a test's fake
+ * server, a database, a callback) gets no request from Walnut: a GET into a test's fake
+ * counts as a call the test never made (2026-12-08: component tests on clouddev failed on
+ * it). An unnamed server is still listed, stops and opens; only its kind and title stay
+ * unknown. A real dev server a test suite starts as its fixture (a browser test's vite) is
+ * still dialled once: accepted, since such a server answers page loads anyway.
+ */
+export function isDevServerCommand(command: string): boolean {
+  const argv = command.trim().split(/\s+/)
+  let at = 0
+  let tool = base(argv[0] ?? '')
+  if (INTERPRETER.test(tool)) {
+    at = 1
+    // The runtime's own flags, and the value after one that takes it (`node -r dotenv/config`).
+    while (argv[at] !== undefined && argv[at]!.startsWith('-') && argv[at] !== '-m' && argv[at] !== '-S') at += VALUE_FLAGS.has(argv[at]!) ? 2 : 1
+    const next = argv[at] ?? ''
+    if (next === '-S') return /^php/.test(tool)
+    if (next === '-m') { at++; tool = argv[at] ?? '' }
+    else {
+      // A package's own script (`node_modules/vite/bin/vite.js`, `node_modules/next/dist/...`).
+      // The last node_modules level: pnpm keeps a package at `.pnpm/<name>@<v>/node_modules/<name>`.
+      const pkg = [...next.matchAll(/(?:^|\/)node_modules\/(?:\.bin\/)?((?:@[^/]+\/)?[^/]+)/g)].pop()?.[1]
+      const script = base(next).replace(/\.(?:js|mjs|cjs|py|rb)$/, '')
+      const known = (t: string) => SERVER_TOOLS.has(t) || t in SERVE_SUBCOMMANDS
+      tool = known(script) || !pkg || pkg.startsWith('.') ? script : pkg.split('/').pop()!
+      if (tool === 'react-scripts' && /\/scripts\/start\.js$/.test(next)) return true
+      if (tool === 'manage' && base(next) === 'manage.py') tool = 'manage.py'
+    }
+  } else if (/^php[\d.]*$/.test(tool)) return argv.slice(1, 4).includes('-S')
+  if (SERVER_TOOLS.has(tool)) return true
+  const subs = SERVE_SUBCOMMANDS[tool]
+  // Its subcommand among the next few words (`flask --app app run`).
+  return !!subs && argv.slice(at + 1, at + 5).some((a) => subs.includes(a))
+}
 
 /** A command that is a sign-in (`gcloud auth login`, `az login`, an `oauth` helper). */
 const LOGIN_COMMAND = /(?:^|[\s/-])(?:auth|login|oauth2?|sso)(?:$|[\s:-])/i
@@ -574,12 +633,20 @@ export function mayBeOneShot(port: number, ageSec: number | null, command = ''):
   return young && (port >= EPHEMERAL_MIN || LOGIN_COMMAND.test(command))
 }
 
-export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortScanner {
+export interface PortScannerOptions {
+  /** Dial any listener a stop may reach, not only a named dev server (a test daemon's fixtures). */
+  probeAny?: boolean
+}
+
+export function createPortScanner(io: PortScanIo = defaultPortScanIo(), opts: PortScannerOptions = {}): PortScanner {
   // A probe's answer per (pid, port), so a poll every few seconds does not reconnect to every server.
   const probes = new Map<string, ProbeResult & { at: number }>()
   // A probe on its way, so two polls asking at once (a panel and its menu, a phone and a
   // browser) connect to a server once.
   const probing = new Map<string, Promise<ProbeResult>>()
+  // When this daemon first saw each listener (pid:port). A process's age is not its socket's:
+  // a test harness running for minutes opens a fresh fake server for each test.
+  const seen = new Map<string, number>()
 
   function kindOf(addresses: string[], port: number, pid: number): Promise<ProbeResult> {
     const key = `${pid}:${port}`
@@ -644,6 +711,11 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
       },
     }
     const snap = await snapshot(ctx, timed)
+    const seenAt = io.now()
+    const live = new Set(snap.listeners.map((l) => `${l.pid}:${l.port}`))
+    for (const key of live) if (!seen.has(key)) seen.set(key, seenAt)
+    for (const key of seen.keys()) if (!live.has(key)) seen.delete(key)
+    const upSec = (pid: number, port: number) => (seenAt - (seen.get(`${pid}:${port}`) ?? seenAt)) / 1000
     // One server per port: its IPv4 and IPv6 sockets, and every worker a pre-fork server
     // (gunicorn, node cluster, uvicorn --reload) shares the socket with, merge into it.
     const byPort = new Map<number, { pids: Set<number>; port: number; addresses: string[]; sid: string; via: Via }>()
@@ -701,14 +773,15 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
           via: s.via,
           stopScope: target?.scope ?? 'none',
         },
-        // A listener inside an agent's own group is not probed: it may be one that takes a
-        // single connection (a login's loopback callback), and the probe would use it up.
-        probe: !!target && !mayBeOneShot(s.port, row?.ageSec ?? null, full),
+        // Dialled only when it is a named dev server Walnut may stop (never inside an agent's
+        // own group), and never a young one that may take a single connection (a login's
+        // loopback callback): the listener's age as this daemon saw it, not its process's.
+        probe: !!target && (opts.probeAny === true || isDevServerCommand(full))
+          && !mayBeOneShot(s.port, upSec(s.pid, s.port), full),
       }
     })
     // Every listener on the host, not only the asked sessions': two panels polling two
     // sessions must not evict each other's answers.
-    const live = new Set(snap.listeners.map((l) => `${l.pid}:${l.port}`))
     for (const key of probes.keys()) if (!live.has(key)) probes.delete(key)
     const worst = slowest as { name: string; ms: number; ok: boolean } | null
     return {
@@ -922,6 +995,8 @@ export interface DaemonPortsDeps {
   resolveSid: (envSid: string) => string
   daemonPid: number
   io?: PortScanIo
+  /** Dial any listener a stop may reach, not only a named dev server (a test daemon's fixtures). */
+  probeAny?: boolean
   /** How long a poll waits for a fresh look before it takes the last good one (tests shorten it). */
   freshWaitMs?: number
 }
@@ -953,7 +1028,7 @@ function sidList(v: unknown): string[] | undefined {
  * asking, when it runs here).
  */
 export function createDaemonPorts(deps: DaemonPortsDeps) {
-  const scanner = createPortScanner(deps.io)
+  const scanner = createPortScanner(deps.io, { probeAny: deps.probeAny === true })
   // One look at the host at a time, shared by every session's poll: its sockets, processes and
   // environments are the same whichever session asks, so a poll that arrives while one runs,
   // or shortly after, takes it and probes only its own sessions' servers. Keyed only by

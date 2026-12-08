@@ -29,6 +29,7 @@ import {
   parseSsListeners,
   pageTitle,
   mayBeOneShot,
+  isDevServerCommand,
   probePort,
   sessionFromEnviron,
   shellQuote,
@@ -171,6 +172,9 @@ function baseProcs(): FakeProc[] {
   ];
 }
 
+/** These tests dial any listener a stop reaches (as a test daemon does); which ones production dials has its own tests. */
+const DIAL_AT_ONCE = { probeAny: true }
+
 function fakeHost(opts: { procs?: FakeProc[]; listeners?: Array<{ pid: number; port: number; address?: string }>; platform?: string; kinds?: Record<number, ServerKind> } = {}) {
   let procs = opts.procs ?? baseProcs();
   let listeners = opts.listeners ?? [
@@ -262,7 +266,7 @@ describe('scan', () => {
   for (const platform of ['linux', 'darwin']) {
     it(`lists each session's servers and nothing of the daemon, agents or terminal shells (${platform})`, async () => {
       const host = fakeHost({ platform });
-      const res = await createPortScanner(host.io).scan(ctx());
+      const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx());
       expect(res.source).toBe(platform === 'linux' ? 'ss' : 'lsof');
       const brief = res.servers.map((s) => ({ sid: s.sid, port: s.port, pid: s.pid, via: s.via, stopScope: s.stopScope }));
       expect(brief).toEqual([
@@ -286,19 +290,151 @@ describe('scan', () => {
       // both carry WALNUT_TERMINAL_SESSION_ID, so only the dtach rule keeps the shell guarded.
       const procs = baseProcs().map((p) => (p.pid === 400 ? { ...p, comm, tenv: 'S1' } : p))
       const host = fakeHost({ procs, listeners: [{ pid: 401, port: 7000 }, { pid: 402, port: 8000 }] })
-      const scanner = createPortScanner(host.io)
+      const scanner = createPortScanner(host.io, DIAL_AT_ONCE)
       expect((await scanner.scan(ctx())).servers.map((s) => s.pid)).toEqual([402])
       expect(await scanner.stop(ctx(), { sids: ['S1'], pid: 401, port: 7000 })).toMatchObject({ stopped: false, code: 'not_found' })
       expect(host.killed).toEqual([])
     })
   }
 
+  // 2026-12-08: a Go component test opened a fresh fake HTTP server per test on a random
+  // port, in a test process minutes old; the scan dialled it with a GET and the test counted
+  // it as a call. Production dials only what names itself a dev server.
+  //
+  // Every shape a build's or a test's server takes (as Linux reports it: `comm` is cut to 15
+  // characters); a new one goes here. None is ever dialled, however long it stays up.
+  const NEVER_DIALLED: Array<{ name: string; chain: Array<{ comm: string; cmd: string }> }> = [
+    { name: 'a Go test binary with a long package name', chain: [{ comm: 'go', cmd: 'go test ./...' }, { comm: 'orderhistory.te', cmd: '/tmp/go-build1/b001/orderhistory.test -test.paniconexit0 -test.timeout=10m0s' }] },
+    { name: 'a Go test under a build tool', chain: [{ comm: 'make', cmd: 'make release' }, { comm: 'make', cmd: 'make test' }, { comm: 'component.test', cmd: '/w/build/component.test -test.v' }] },
+    { name: 'a python fixture under pytest', chain: [{ comm: 'python3', cmd: 'python3 -m pytest tests' }, { comm: 'python3', cmd: 'python3 tests/fixtures/fake_api.py' }] },
+    { name: 'a node fixture under a jest worker', chain: [{ comm: 'node', cmd: 'node /w/node_modules/.bin/jest' }, { comm: 'node', cmd: 'node /w/node_modules/jest-worker/build/workers/processChild.js' }] },
+    { name: 'a vitest worker', chain: [{ comm: 'node', cmd: 'node /w/node_modules/vitest/vitest.mjs run' }, { comm: 'node', cmd: 'node /w/node_modules/vitest/dist/workers/forks.js' }] },
+    { name: 'a Rust test binary', chain: [{ comm: 'cargo', cmd: 'cargo test' }, { comm: 'mycrate-3f2a9c', cmd: '/w/target/debug/deps/mycrate-3f2a9c1b' }] },
+    { name: 'a Gradle test worker', chain: [{ comm: 'java', cmd: 'java -cp gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain test' }, { comm: 'java', cmd: 'java -cp /w/.gradle/worker.jar worker.org.gradle.process.internal.worker.GradleWorkerMain' }] },
+    { name: 'a Maven surefire fork', chain: [{ comm: 'java', cmd: 'java -jar /w/target/surefire/surefirebooter.jar' }] },
+    { name: 'a fake on a fixed port in a test harness', chain: [{ comm: 'harness', cmd: './harness --fake-api 8081' }] },
+    { name: 'a database a test started', chain: [{ comm: 'postgres', cmd: 'postgres -D /tmp/pgdata -p 5433' }] },
+    { name: 'a bare node server script', chain: [{ comm: 'node', cmd: 'node test/support/server.js' }] },
+  ]
+  for (const run of NEVER_DIALLED) {
+    it(`a build's or a test's server is never dialled: ${run.name}`, async () => {
+      // The chain hangs off the session's shell, old; its last process holds the port.
+      const chain = run.chain.map((p, i) => ({ pid: 330 + i, ppid: i === 0 ? 300 : 330 + i - 1, pgid: 330, comm: p.comm, env: 'S1', cmd: p.cmd, age: 900 }))
+      const top = chain[chain.length - 1]!
+      const host = fakeHost({ procs: [...baseProcs(), ...chain], listeners: [{ pid: top.pid, port: 4010 }, { pid: top.pid, port: 33125 }] })
+      const probed: number[] = []
+      host.io.probe = async (_a, port) => { probed.push(port); return 'http' }
+      const scanner = createPortScanner(host.io)
+      await scanner.scan(ctx())
+      await host.io.sleep(3_600_000)
+      const res = await scanner.scan(ctx())
+      // Listed, stoppable and openable all the same.
+      expect(res.servers.filter((s) => s.pid === top.pid).map((s) => [s.port, s.kind, s.stopScope])).toEqual([[4010, 'unknown', 'group'], [33125, 'unknown', 'group']])
+      expect(probed).toEqual([])
+    })
+  }
+
+  // A dev server a browser opens; each one is dialled for its kind and title.
+  const DIALLED = [
+    'node /w/node_modules/.bin/vite --port 5173',
+    'node /w/node_modules/vite/bin/vite.js',
+    'next-server (v15.1.0)',
+    'node /w/node_modules/next/dist/server/lib/start-server.js',
+    'node /w/node_modules/.bin/next dev',
+    'node /w/node_modules/@angular/cli/bin/ng serve',
+    'node /w/node_modules/.bin/webpack serve --mode development',
+    'node /w/node_modules/.bin/webpack-dev-server',
+    'node /w/node_modules/react-scripts/scripts/start.js',
+    'node /w/node_modules/.bin/react-scripts start',
+    'node /w/node_modules/.bin/astro dev',
+    'node /w/node_modules/.bin/storybook dev -p 6006',
+    'python3 -m http.server 8000',
+    'python3 -m flask run --port 5000',
+    '/w/.venv/bin/python /w/.venv/bin/flask --app app run',
+    '/w/.venv/bin/python /w/.venv/bin/uvicorn main:app --reload',
+    '/w/.venv/bin/python /w/.venv/bin/gunicorn app:app',
+    'python3 manage.py runserver 8000',
+    '/w/.venv/bin/python -m streamlit run app.py',
+    'ruby bin/rails server',
+    'puma 6.4.0 (tcp://0.0.0.0:3000) [app]',
+    'hugo server -D',
+    'php -S localhost:8080',
+    'php8.2 -S 0.0.0.0:8000 -t public',
+    'node /w/node_modules/.bin/nuxt dev',
+    'node /w/node_modules/nuxi/bin/nuxi.mjs dev',
+    '/w/.venv/bin/python /w/.venv/bin/fastapi dev main.py',
+    'node /w/node_modules/.bin/serve -s build',
+    'node /w/node_modules/@vue/cli-service/bin/vue-cli-service.js serve',
+    'node /w/node_modules/.bin/vitepress dev docs',
+    'gunicorn: master [app:app]',
+    'python3 -m jupyterlab',
+    '/w/.venv/bin/python /w/.venv/bin/django-admin runserver',
+    'node -r dotenv/config node_modules/.bin/vite',
+    'node --import tsx node_modules/vite/bin/vite.js',
+    'python3 -X dev -m flask run',
+    'python3 -W ignore -m uvicorn app:app',
+    'node /p/node_modules/.pnpm/next@14.2.3_react@18/node_modules/next/dist/server/lib/start-server.js',
+  ]
+  // A word on the line that is not the program: a repository, a venv or a package named like
+  // a dev server, or a shell line that mentions one.
+  const NOT_THE_PROGRAM = [
+    '/home/u/uvicorn/.venv/bin/python -m pytest tests',
+    'node /home/u/vite/node_modules/.bin/vitest run',
+    '/home/u/src/next/test/fixtures/fake-server',
+    'python3 /home/u/projects/streamlit/tests/fake_api.py',
+    'node /repo/examples/storybook/test/mock.js',
+    'bash -c pip install flask && npm run build',
+    'node /w/node_modules/.bin/jest --config jest.flask.config.js run',
+  ]
+  it('names every dev server a browser opens, and no test run', () => {
+    for (const cmd of DIALLED) expect(isDevServerCommand(cmd), cmd).toBe(true)
+    for (const run of NEVER_DIALLED) for (const p of run.chain) expect(isDevServerCommand(p.cmd), p.cmd).toBe(false)
+    for (const cmd of NOT_THE_PROGRAM) expect(isDevServerCommand(cmd), cmd).toBe(false)
+  })
+
+  it('a listener closed and opened again on an OS-assigned port waits again before a dial', async () => {
+    const procs = [...baseProcs(), { pid: 320, ppid: 300, pgid: 320, comm: 'node', env: 'S1', cmd: 'node /w/node_modules/.bin/vite --port 41234', age: 900 }]
+    const host = fakeHost({ procs, listeners: [{ pid: 320, port: 41234 }] })
+    const probed: number[] = []
+    host.io.probe = async (_a, port) => { probed.push(port); return 'http' }
+    const scanner = createPortScanner(host.io)
+    await scanner.scan(ctx())
+    await host.io.sleep(60_000)
+    host.setListeners([])
+    await scanner.scan(ctx())
+    host.setListeners([{ pid: 320, port: 41234 }])
+    await scanner.scan(ctx())
+    await host.io.sleep(70_000)
+    // Up 70 s since it came back, though first seen 130 s ago.
+    await scanner.scan(ctx())
+    expect(probed).toEqual([])
+    await host.io.sleep(60_000)
+    await scanner.scan(ctx())
+    expect(probed).toEqual([41234])
+  })
+
+  it('a dev server is dialled at once, and on an OS-assigned port once it has stayed up', async () => {
+    const procs = [...baseProcs(), { pid: 320, ppid: 300, pgid: 320, comm: 'node', env: 'S1', cmd: 'node /w/node_modules/.bin/vite --port 41234', age: 900 }]
+    const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173 }, { pid: 320, port: 41234 }] })
+    const probed: number[] = []
+    host.io.probe = async (_a, port) => { probed.push(port); return 'http' }
+    const scanner = createPortScanner(host.io)
+    const first = await scanner.scan(ctx())
+    expect(first.servers.find((s) => s.port === 5173)?.kind).toBe('http')
+    // The port is the OS's and the listener new to this daemon, however old its process:
+    // it may be a login's one-shot callback.
+    expect(probed).toEqual([5173])
+    await host.io.sleep(120_000)
+    await scanner.scan(ctx())
+    expect(probed.sort((a, b) => a - b)).toEqual([5173, 41234])
+  })
+
   it('does not probe a young listener on an OS-assigned port (it may serve one login callback), and does once it is older', async () => {
     const procs = [...baseProcs(), { pid: 310, ppid: 300, pgid: 300, comm: 'python3', env: 'S1', age: 5 }, { pid: 311, ppid: 300, pgid: 300, comm: 'node', env: 'S1', age: 5 }]
     const host = fakeHost({ procs, listeners: [{ pid: 310, port: 41234 }, { pid: 311, port: 3000 }] })
     const probed: number[] = []
     host.io.probe = async (_a, port) => { probed.push(port); return 'http' }
-    const res = await createPortScanner(host.io).scan(ctx())
+    const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx())
     expect(res.servers.map((s) => [s.port, s.kind])).toEqual([[3000, 'http'], [41234, 'unknown']])
     expect(probed).toEqual([3000])
     expect(mayBeOneShot(41234, 5)).toBe(true)
@@ -316,7 +452,7 @@ describe('scan', () => {
     const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173 }, { pid: 260, port: 3001 }] })
     let asked = 0
     host.io.probe = async () => { asked++; return 'http' }
-    const scanner = createPortScanner(host.io)
+    const scanner = createPortScanner(host.io, DIAL_AT_ONCE)
     for (let i = 0; i < 3; i++) {
       await scanner.scan(ctx(), { sids: ['S1'] })
       await scanner.scan(ctx(), { sids: ['S2'] })
@@ -327,14 +463,14 @@ describe('scan', () => {
   it('never lists a pid the caller guards (the Walnut server), nor its ancestors', async () => {
     const procs = [...baseProcs(), { pid: 700, ppid: 1, pgid: 700, comm: 'walnut', env: 'S1' }, { pid: 701, ppid: 700, pgid: 700, comm: 'node', env: 'S1' }];
     const host = fakeHost({ procs, listeners: [{ pid: 700, port: 3456 }, { pid: 701, port: 3457 }] });
-    const res = await createPortScanner(host.io).scan(ctx({ guardPids: [701] }));
+    const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx({ guardPids: [701] }));
     expect(res.servers).toEqual([]);
   });
 
   it('attributes nothing it cannot name, and reports the probe kind', async () => {
     const procs = [...baseProcs(), { pid: 800, ppid: 1, pgid: 800, comm: 'postgres' }, { pid: 801, ppid: 300, pgid: 801, comm: 'redis', env: 'S1' }];
     const host = fakeHost({ procs, listeners: [{ pid: 800, port: 5432 }, { pid: 801, port: 6379 }], kinds: { 6379: 'other' } });
-    const res = await createPortScanner(host.io).scan(ctx());
+    const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx());
     expect(res.servers.map((s) => [s.port, s.kind])).toEqual([[6379, 'other']]);
   });
 
@@ -342,14 +478,14 @@ describe('scan', () => {
     // An agent that runs its tools in its own group (an ACP adapter does).
     const procs = [...baseProcs(), { pid: 255, ppid: 250, pgid: 250, comm: 'bash', env: 'S2' }, { pid: 260, ppid: 255, pgid: 250, comm: 'node', env: 'S2' }];
     const host = fakeHost({ procs, listeners: [{ pid: 260, port: 3001 }] });
-    const res = await createPortScanner(host.io).scan(ctx());
+    const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx());
     expect(res.servers.map((s) => [s.port, s.stopScope])).toEqual([[3001, 'none']]);
   });
 
   it('a group holding a process of no known session stops only the listener', async () => {
     const procs = [...baseProcs(), { pid: 302, ppid: 1, pgid: 300, comm: 'node' }];
     const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173 }] });
-    const res = await createPortScanner(host.io).scan(ctx());
+    const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx());
     expect(res.servers[0]!.stopScope).toBe('process');
   });
 });
@@ -382,7 +518,7 @@ describe('guard', () => {
       { pid: 212, ppid: 211, pgid: 210, comm: 'node', env: 'S1', cmd: 'node vite.js --port 5173', age: 300 },
     ];
     const host = fakeHost({ procs, listeners: [{ pid: 212, port: 5173 }, { pid: 210, port: 7000 }] });
-    const scanner = createPortScanner(host.io);
+    const scanner = createPortScanner(host.io, DIAL_AT_ONCE);
     const res = await scanner.scan(ctx());
     expect(res.servers.map((s) => s.port)).toEqual([5173]);
     expect(res.servers[0]!.stopScope).toBe('process');
@@ -407,7 +543,7 @@ describe('guard', () => {
     const guarded = guardedPids(table(procs), ctx({ guardPids: [90] }));
     for (const pid of guarded) {
       const host = fakeHost({ listeners: [{ pid, port: 1234 }] });
-      const scanner = createPortScanner(host.io);
+      const scanner = createPortScanner(host.io, DIAL_AT_ONCE);
       const c = ctx({ guardPids: [90] });
       expect((await scanner.scan(c)).servers, `pid ${pid} listed`).toEqual([]);
       for (const sid of ['S1', 'S2', 'OLD1']) {
@@ -430,7 +566,7 @@ describe('guard', () => {
 describe('stop', () => {
   it('SIGTERMs the job\'s process group and leaves the agent and shell running', async () => {
     const host = fakeHost();
-    const r = await createPortScanner(host.io).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 });
+    const r = await createPortScanner(host.io, DIAL_AT_ONCE).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 });
     expect(r).toEqual({ stopped: true, scope: 'group', signal: 'SIGTERM', confirmed: true });
     expect(host.killed).toEqual([[-300, 'SIGTERM']]);
     const alive = host.procs().map((p) => p.pid);
@@ -441,7 +577,7 @@ describe('stop', () => {
 
   it('a terminal job: only its own group, never the terminal shell', async () => {
     const host = fakeHost();
-    const r = await createPortScanner(host.io).stop(ctx(), { sids: ['S1'], pid: 402, port: 8000 });
+    const r = await createPortScanner(host.io, DIAL_AT_ONCE).stop(ctx(), { sids: ['S1'], pid: 402, port: 8000 });
     expect(r.stopped).toBe(true);
     expect(host.killed).toEqual([[-402, 'SIGTERM']]);
     expect(host.procs().some((p) => p.pid === 401)).toBe(true);
@@ -455,14 +591,14 @@ describe('stop', () => {
       const gone = new Set(host.procs().filter((p) => p.pgid === -target).map((p) => p.pid));
       host.procs().splice(0, host.procs().length, ...host.procs().filter((p) => !gone.has(p.pid)));
     });
-    const r = await createPortScanner(host.io).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 });
+    const r = await createPortScanner(host.io, DIAL_AT_ONCE).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 });
     expect(r).toEqual({ stopped: true, scope: 'group', signal: 'SIGKILL', confirmed: true });
     expect(host.killed).toEqual([[-300, 'SIGTERM'], [-300, 'SIGKILL']]);
   });
 
   it('refuses a pid another session owns, one that stopped listening, and a forged port', async () => {
     const host = fakeHost();
-    const scanner = createPortScanner(host.io);
+    const scanner = createPortScanner(host.io, DIAL_AT_ONCE);
     expect(await scanner.stop(ctx(), { sids: ['S2'], pid: 301, port: 5173 })).toMatchObject({ stopped: false, code: 'not_found' });
     expect(await scanner.stop(ctx(), { sids: ['S1'], pid: 301, port: 5174 })).toMatchObject({ stopped: false, code: 'not_found' });
     expect(await scanner.stop(ctx(), { sids: ['S1'], pid: 1, port: 5173 })).toMatchObject({ stopped: false, code: 'not_found' });
@@ -472,7 +608,7 @@ describe('stop', () => {
 
   it('a renamed session stops its server started under the old id', async () => {
     const host = fakeHost();
-    const r = await createPortScanner(host.io).stop(ctx(), { sids: ['S1'], pid: 500, port: 4000 });
+    const r = await createPortScanner(host.io, DIAL_AT_ONCE).stop(ctx(), { sids: ['S1'], pid: 500, port: 4000 });
     expect(r.stopped).toBe(true);
     expect(host.killed).toEqual([[-500, 'SIGTERM']]);
   });
@@ -480,7 +616,7 @@ describe('stop', () => {
   it('a mixed group signals the listener alone; the agent\'s group is refused', async () => {
     const procs = [...baseProcs(), { pid: 302, ppid: 1, pgid: 300, comm: 'node' }, { pid: 255, ppid: 250, pgid: 250, comm: 'bash', env: 'S2' }, { pid: 260, ppid: 255, pgid: 250, comm: 'node', env: 'S2' }];
     const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173 }, { pid: 260, port: 3001 }] });
-    const scanner = createPortScanner(host.io);
+    const scanner = createPortScanner(host.io, DIAL_AT_ONCE);
     expect(await scanner.stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 })).toEqual({ stopped: true, scope: 'process', signal: 'SIGTERM', confirmed: true });
     expect(host.killed).toEqual([[301, 'SIGTERM']]);
     expect(await scanner.stop(ctx(), { sids: ['S2'], pid: 260, port: 3001 })).toMatchObject({ stopped: false, code: 'not_stoppable' });
@@ -494,7 +630,7 @@ describe('createDaemonPorts', () => {
     let scans = 0;
     const run = host.io.run;
     host.io.run = async (cmd, args, t) => { if (cmd === 'ss') scans++; return run(cmd, args, t); };
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => (r === 'OLD1' ? 'S1' : r), daemonPid: 100 });
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => (r === 'OLD1' ? 'S1' : r), daemonPid: 100 });
     await Promise.all([ports.list({}), ports.list({})]);
     expect(scans).toBe(1);
     await ports.stop({ sids: ['S1'], pid: 301, port: 5173 });
@@ -505,7 +641,7 @@ describe('createDaemonPorts', () => {
 
   it('drops guard pids that are not real pids and refuses a stop with no session', async () => {
     const host = fakeHost();
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map(), resolveSid: (r) => r, daemonPid: 100 });
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map(), resolveSid: (r) => r, daemonPid: 100 });
     expect(await ports.stop({ sids: [], pid: 301, port: 5173 })).toMatchObject({ stopped: false });
     await ports.list({ guardPids: [1, 0, -1, 'x', 301] });
     expect(host.killed).toEqual([]);
@@ -601,7 +737,7 @@ describe('review round 1', () => {
 
   it('the agent of a daemon this one does not know is guarded by where its variable was injected', async () => {
     const host = fakeHost({ procs: foreignAgent(), listeners: [{ pid: 900, port: 7100 }, { pid: 901, port: 7101 }, { pid: 911, port: 7102 }] })
-    const scanner = createPortScanner(host.io)
+    const scanner = createPortScanner(host.io, DIAL_AT_ONCE)
     const res = await scanner.scan(ctx())
     // The agent itself is never listed; its MCP server in its own group is listed but not stoppable;
     // its Bash job is an ordinary server.
@@ -633,7 +769,7 @@ describe('review round 1', () => {
   it('one server per port: the workers of a pre-fork server merge into the topmost', async () => {
     const procs = [...baseProcs(), { pid: 302, ppid: 301, pgid: 300, comm: 'node', env: 'S1' }, { pid: 303, ppid: 301, pgid: 300, comm: 'node', env: 'S1' }]
     const host = fakeHost({ procs, listeners: [{ pid: 303, port: 5173 }, { pid: 301, port: 5173 }, { pid: 302, port: 5173, address: '::' }] })
-    const res = await createPortScanner(host.io).scan(ctx())
+    const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx())
     expect(res.servers.map((s) => [s.port, s.pid, s.addresses.sort()])).toEqual([[5173, 301, ['127.0.0.1', '::']]])
   })
 
@@ -641,7 +777,7 @@ describe('review round 1', () => {
     const host = fakeHost({ procs: baseProcs(), listeners: [{ pid: 301, port: 5173 }] })
     let asked = 0
     host.io.probe = async () => { asked++; return { kind: 'http', title: 'Acme storefront' } }
-    const scanner = createPortScanner(host.io)
+    const scanner = createPortScanner(host.io, DIAL_AT_ONCE)
     expect((await scanner.scan(ctx())).servers.map((s) => [s.port, s.kind, s.title])).toEqual([[5173, 'http', 'Acme storefront']])
     expect((await scanner.scan(ctx())).servers[0]!.title).toBe('Acme storefront')
     expect(asked).toBe(1)
@@ -653,7 +789,7 @@ describe('review round 1', () => {
     const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173 }, { pid: 261, port: 3001 }] })
     const probe = host.io.probe
     host.io.probe = async (a, port, t) => { probed.push(port); return probe(a, port, t) }
-    const res = await createPortScanner(host.io).scan(ctx(), { sids: ['S2'] })
+    const res = await createPortScanner(host.io, DIAL_AT_ONCE).scan(ctx(), { sids: ['S2'] })
     expect(res.servers.map((s) => s.port)).toEqual([3001])
     expect(probed).toEqual([3001])
   })
@@ -661,7 +797,7 @@ describe('review round 1', () => {
   it('a ps that fails after SIGTERM is no proof of exit, and no license to SIGKILL', async () => {
     const host = fakeHost()
     host.setOnKill(() => { host.failPs(true) })
-    const r = await createPortScanner(host.io).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 })
+    const r = await createPortScanner(host.io, DIAL_AT_ONCE).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 })
     expect(r).toEqual({ stopped: true, scope: 'group', signal: 'SIGTERM', confirmed: false })
     expect(host.killed).toEqual([[-300, 'SIGTERM']])
   })
@@ -674,7 +810,7 @@ describe('review round 1', () => {
       // 301 exits and a new process takes its pid in the same group, freshly started.
       host.setProcs(host.procs().map((p) => (p.pid === 301 ? { ...p, age: 1, comm: 'other' } : p)))
     })
-    const r = await createPortScanner(host.io).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 })
+    const r = await createPortScanner(host.io, DIAL_AT_ONCE).stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 })
     expect(r).toMatchObject({ stopped: true, scope: 'process', signal: 'SIGTERM' })
     expect(host.killed).toEqual([[301, 'SIGTERM']])
   })
@@ -686,7 +822,7 @@ describe('review round 1', () => {
     const gate = new Promise<void>((r) => { release = r })
     const run = host.io.run
     host.io.run = async (cmd, args, t) => { if (cmd === 'ss') { scans++; await gate } return run(cmd, args, t) }
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
     const a = ports.list({ sids: ['S1'] })
     const b = ports.list({ sids: ['S1'] })
     release()
@@ -725,7 +861,7 @@ describe('review round 1', () => {
       return run(cmd, args, t)
     }
     const agents = new Map<number, string>([[200, 'S1'], [250, 'S2'], ...sids.slice(2).map((sid, i) => [700 + i, sid] as [number, string])])
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => agents, resolveSid: (r) => r, daemonPid: 100 })
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => agents, resolveSid: (r) => r, daemonPid: 100 })
     const answers = sids.map((sid) => ports.list({ sids: [sid], guardPids: [4242] }))
     release()
     const res = await Promise.all(answers)
@@ -746,7 +882,7 @@ describe('review round 1', () => {
     const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }, { pid: 251, port: 3000, address: '127.0.0.1' }] })
     const probed: number[] = []
     host.io.probe = async (_a, port) => { probed.push(port); return 'http' }
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => r, daemonPid: 100 })
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => r, daemonPid: 100 })
     let scans = 0
     const run = host.io.run
     host.io.run = async (cmd, args, t) => { if (cmd === 'ss') scans++; return run(cmd, args, t) }
@@ -767,7 +903,7 @@ describe('review round 1', () => {
     let answer!: () => void
     const held = new Promise<void>((r) => { answer = r })
     host.io.probe = async () => { dials++; await held; return 'http' }
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
     const a = ports.list({ sids: ['S1'] })
     const b = ports.list({ sids: ['S1'] })
     // Both polls are in before the probe answers: the first one's probe is on its way.
@@ -790,7 +926,7 @@ describe('review round 1', () => {
       ...Array.from({ length: many }, (_, i) => ({ pid: 301, port: 3000 + i, address: '127.0.0.1' })),
       { pid: 251, port: 9000, address: '127.0.0.1' },
     ] })
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => r, daemonPid: 100 })
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => r, daemonPid: 100 })
     const s2 = await ports.list({ sids: ['S2'] })
     expect(s2.servers.map((s) => s.port)).toEqual([9000])
     expect(s2.truncated).toBe(false)
@@ -806,7 +942,7 @@ describe('review round 1', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
-      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
+      const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
       const first = await ports.list({ sids: ['S1'] })
       expect(first.servers.map((s) => s.port)).toEqual([5173])
       expect(first.stale).toBeUndefined()
@@ -831,7 +967,7 @@ describe('review round 1', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
-      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+      const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
       const first = await ports.list({ sids: ['S1'] })
       host.failPs(true)
       vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
@@ -845,7 +981,7 @@ describe('review round 1', () => {
       // With no good look to fall back on, the incomplete one is what there is.
       const cold = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
       cold.failPs(true)
-      const fresh = createDaemonPorts({ io: cold.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+      const fresh = createDaemonPorts({ ...DIAL_AT_ONCE, io: cold.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
       expect((await fresh.list({ sids: ['S1'] })).stale).toBeUndefined()
     } finally {
       vi.useRealTimers()
@@ -856,7 +992,7 @@ describe('review round 1', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const host = fakeHost({ platform: 'darwin', listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
-      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+      const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
       const first = await ports.list({ sids: ['S1'] })
       expect(first.servers.map((s) => s.port)).toEqual([5173])
       const run = host.io.run
@@ -881,7 +1017,7 @@ describe('review round 1', () => {
       if (cmd === 'ps' && args[0] === '-E' && !slowed) { slowed = true; await host.io.sleep(5004) }
       return out
     }
-    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+    const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
     const first = await ports.list({ sids: ['S1'] })
     expect(first.slowest).toBe('ps -E 5004ms')
     expect(first.slowLook).toMatch(/^ps -E 5004ms; look \d+ms$/)
@@ -907,7 +1043,7 @@ describe('review round 1', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
-      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
+      const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
       expect((await ports.list({ sids: ['S1'] })).servers.map((s) => s.port)).toEqual([5173])
       vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
       const hold = holdNextPs(host)
@@ -926,7 +1062,7 @@ describe('review round 1', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
-      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
+      const ports = createDaemonPorts({ ...DIAL_AT_ONCE, io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
       await ports.list({ sids: ['S1'] })
       vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
       // A look starts, held; the poll that started it takes the good look and returns.
@@ -954,7 +1090,7 @@ describe('review round 1', () => {
 it('a process naming another session under this session\'s job is a nested agent: its group is never signalled', async () => {
   const procs = [...baseProcs(), { pid: 302, ppid: 300, pgid: 300, comm: 'claude', env: 'S2' }]
   const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173 }, { pid: 302, port: 7200 }] })
-  const scanner = createPortScanner(host.io)
+  const scanner = createPortScanner(host.io, DIAL_AT_ONCE)
   const res = await scanner.scan(ctx())
   expect(res.servers.map((s) => [s.port, s.stopScope])).toEqual([[5173, 'none']])
   expect(await scanner.stop(ctx(), { sids: ['S1'], pid: 301, port: 5173 })).toMatchObject({ stopped: false, code: 'not_stoppable' })

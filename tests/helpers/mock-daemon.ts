@@ -158,6 +158,8 @@ export class MockDaemon {
     },
     resolveSid: (raw) => raw,
     daemonPid: process.pid,
+    // Its specs' fixture servers are plain python scripts no dev server names: dial them all.
+    probeAny: true,
   })
   private tmpDir: string
   private _port = 0
