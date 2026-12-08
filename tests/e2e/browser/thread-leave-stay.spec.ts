@@ -50,7 +50,7 @@ const VARIANTS: Array<[string, View]> = [['1440-light', W1440], ['1440-dark', { 
 const th = (n: number) => `th-${String(5100 + n).padStart(12, '0')}`
 const tm = (n: number) => `tm-${String(7100 + n).padStart(12, '0')}`
 /** The cards, by what they are for: the incident, the one above it, each walk's, and each still's. */
-const C = { above: th(1), incident: th(2), follow: th(3), small: th(4), smallFail: th(5), reload: th(6), refused: th(7), top: th(8), moved: th(9), oneBox: th(10) } as const
+const C = { above: th(1), incident: th(2), follow: th(3), small: th(4), smallFail: th(5), reload: th(6), refused: th(7), top: th(8), moved: th(9), oneBox: th(10), late: th(11) } as const
 const STILL = (v: string, k: 'boxes' | 'move' | 'follow' | 'refused') => th(20 + VARIANTS.findIndex(([n]) => n === v) * 4 + ['boxes', 'move', 'follow', 'refused'].indexOf(k))
 const TOPICS = ['compost bins', 'leaf mould', 'worm bin', 'bean trench', 'nettle tea', 'comfrey patch', 'hot heap', 'bokashi bucket', 'mulch pile', 'wood chips']
 const desc = (n: number, again = false) => `The ${TOPICS[n % TOPICS.length]} are turned${again ? '; the left one also needs a lid before the rain' : ' and the brown layer is topped up'}.`
@@ -84,7 +84,7 @@ test.beforeAll(async ({ request }) => {
   })
   // The incident's card the oldest of To review, the card above it next: many cards above them, Needs you out of view.
   const threads = [
-    twoBox(C.incident, 2, 300), twoBox(C.above, 1, 290), twoBox(C.follow, 3, 40), twoBox(C.small, 4, 41), twoBox(C.smallFail, 5, 42), twoBox(C.reload, 6, 43), twoBox(C.refused, 7, 44), twoBox(C.moved, 9, 45),
+    twoBox(C.incident, 2, 300), twoBox(C.above, 1, 290), twoBox(C.follow, 3, 40), twoBox(C.small, 4, 41), twoBox(C.smallFail, 5, 42), twoBox(C.reload, 6, 43), twoBox(C.refused, 7, 44), twoBox(C.moved, 9, 45), twoBox(C.late, 11, 46),
     // One box: his question's answer read (47 min ago), only the node's later update unread (40 min ago; review R1).
     (({ messages, ...t }) => ({ ...t, replyAt: at(40), updatedAt: at(40), messages: messages.map(({ readsNothing: _r, ...m }) => ({ ...m, readAt: at(47) })) }))(twoBox(C.oneBox, 10, 46)),
     ...VARIANTS.flatMap(([v], i) => (['boxes', 'move', 'follow', 'refused'] as const).map((k, j) => twoBox(STILL(v, k), 20 + i * 4 + j, 50 + i * 4 + j))),
@@ -213,7 +213,7 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
 /** Walk 5: the stays run out: what is greyed fades and goes, nothing striped. */
 async function stayEnds(page: Page): Promise<void> {
   expect((await untils(page)).length).toBeGreaterThan(0)
-  // Each stay at its own end, the earliest first: one moved past by more than a second goes unfaded
+  // Each stay at its own end, the earliest first: one moved past by more than ten seconds goes unfaded
   // (stay-clock.ts LATE_MS). An end a later Acknowledge in its list moved on ends nothing.
   const fades: Array<{ minOpacity: number }> = []
   for (let i = 0, last = -1; i < 4; i++) {
@@ -468,6 +468,26 @@ test('walk 9: a card with one box, its update rewritten behind the page: his pre
   await expect(card).not.toHaveAttribute('data-ack-stay', '')
   await expect(page.getByTestId('org-thread-write-failed')).toHaveCount(0)
   expect((await stored(request, C.oneBox)).state, 'the card is still his to read').toBe('answered')
+})
+
+// 2026-12-08 review M2: a page whose main thread held past the stay's end (a loaded machine: two
+// seconds) dropped the greyed card with no fade (stay-clock.ts LATE_MS was one second).
+test('walk 10: the stay\'s end seen two seconds late on a busy page: the copy the node moved still fades, never a jump to gone', async ({ page, request }) => {
+  await preparePage(page, W1440)
+  await openLead(page, PROJECT, C.late)
+  await openCard(page, C.late)
+  await toNeeds(request, C.late)
+  const copy = copyOf(page, C.late)
+  await copy.waitFor({ state: 'attached', timeout: 15_000 })
+  await expect(copy.getByTestId('thread-stay-went')).toBeVisible()
+  const fading = sampleFade(page, 3_000)
+  expect(await endTimer(page, 'last', 2_000)).toBeGreaterThan(0)
+  const f = await fading
+  console.log('leavestay late end fade', JSON.stringify(f))
+  expect(f.opacityAnimations, 'it fades').toBeGreaterThan(0)
+  expect(f.mid, 'drawn part faded, not whole then gone').toBeGreaterThan(1)
+  expect(f.minOpacity).toBeLessThan(0.2)
+  await expect(page.locator('[data-ack-stay], [data-ack-stay-box], [data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('walk 8: a reload during a stay: nothing greyed, no error, the box read on the server', async ({ page, request }) => {

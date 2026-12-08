@@ -3,8 +3,12 @@
  * leave-motion-stay.ts): one timeout to its end, read again when the page is shown again.
  */
 
-/** Past the end by more than this when it is seen (a sleep, a hidden tab): it goes at once, no motion. */
-export const LATE_MS = 1_000;
+/**
+ * Past the end by more than this when it is seen (a sleep): it goes at once, no motion. Long, so a page
+ * whose main thread held a few seconds still plays the leave he can see (2026-12-08 review M2: at 1 s a
+ * loaded page dropped a greyed card with no fade); a hidden page is late whatever the gap.
+ */
+export const LATE_MS = 10_000;
 
 /**
  * Calls `fire` once at `deadline` (Date.now() ms): one timeout, no work in between. The time is read

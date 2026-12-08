@@ -147,19 +147,19 @@ export async function untils(page: Page): Promise<number[]> {
  * then visibilitychange (thread-ack-stays.spec.ts endTimer). A stay whose end is then more than a
  * second past (stay-clock.ts LATE_MS) reads as seen late and goes at once, unfaded.
  */
-export async function endTimer(page: Page, which: 'last' | 'first' = 'last'): Promise<number> {
-  return page.evaluate((which) => {
+export async function endTimer(page: Page, which: 'last' | 'first' = 'last', past = 50): Promise<number> {
+  return page.evaluate(([which, past]) => {
     const ends = [...new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-ack-until]')).map((e) => Number(e.dataset.ackUntil)))]
     if (!ends.length) return 0
     const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
     if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
-    w.__ackShift! += Math.max(0, (which === 'first' ? Math.min(...ends) : Math.max(...ends)) + 50 - Date.now())
+    w.__ackShift! += Math.max(0, (which === 'first' ? Math.min(...ends) : Math.max(...ends)) + past - Date.now())
     document.dispatchEvent(new Event('visibilitychange'))
     return ends.length
-  }, which)
+  }, [which, past] as const)
 }
 
-export interface Fade { most: number; minOpacity: number; opacityAnimations: number; goneAt: number; frames: number; greyedLeft: number }
+export interface Fade { most: number; minOpacity: number; opacityAnimations: number; goneAt: number; frames: number; greyedLeft: number; mid: number; drawn: string[] }
 /**
  * Every frame for up to `ms`: the copies that leave (a card's, a box's), their lowest opacity, how
  * many opacity animations ran on them, the frame they were all gone, and the greyed parts left.
@@ -167,13 +167,17 @@ export interface Fade { most: number; minOpacity: number; opacityAnimations: num
 export function sampleFade(page: Page, ms = 8_000): Promise<Fade> {
   return page.evaluate((ms) => new Promise<Fade>((done) => {
     const sel = '[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"]'
-    const r = { most: 0, minOpacity: 1, opacityAnimations: 0, goneAt: -1, frames: 0, greyedLeft: 0 }
+    // `mid`: frames that drew a copy part faded (a fade seen, not a jump from whole to gone).
+    const r = { most: 0, minOpacity: 1, opacityAnimations: 0, goneAt: -1, frames: 0, greyedLeft: 0, mid: 0, drawn: [] as string[] }
     const anims = new Set<Animation>()
     const end = performance.now() + ms
     const tick = () => {
       r.frames++
       const els = Array.from(document.querySelectorAll<HTMLElement>(sel))
       r.most = Math.max(r.most, els.length)
+      if (els.some((e) => { const o = Number(getComputedStyle(e).opacity); return o > 0.05 && o < 0.95 })) r.mid++
+      // Each frame's copies as drawn (ms since the sample began, opacity), for a failure's message.
+      if (els.length && r.drawn.length < 60) r.drawn.push(`${Math.round(performance.now() - end + ms)}:${els.map((e) => Number(getComputedStyle(e).opacity).toFixed(2)).join('/')}`)
       for (const e of els) {
         r.minOpacity = Math.min(r.minOpacity, Number(getComputedStyle(e).opacity))
         for (const a of e.getAnimations({ subtree: true })) {

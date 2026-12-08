@@ -51,10 +51,10 @@ export const ACK_STAY_MS = 300_000;
  * on an update the node rewrote meanwhile must grey that update, never the card, never the new one).
  * `pending`: his press on the card's last box is out (stayLastBox): no news ends it until the server
  * answers (boxPressAnswered), which says whether the card is read (it greys whole) or not; meanwhile
- * the card is drawn as it stood at that press (`pending` is that row: the list's own row already reads
- * his press as taken, and `row` is the card at his first press on it).
+ * the card is drawn as it stood at that press (`pending.row`: the list's own row already reads his press
+ * as taken, and `row` is the card at his first press on it; `pending.kept`: kept before this press).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: OrgThread }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean } }
 
 /**
  * The greyed cards and boxes of one list, by thread id, and when they leave (Date.now() ms; null:
@@ -119,7 +119,7 @@ export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[]
 export function stayLastBox(m: AckStays, row: OrgThread, ackId: string, now: number, at?: Readonly<Record<string, string>>): AckStays {
   const next = stayBoxes(m, row, [ackId], now, false, at);
   const s = next.stays.get(row.id)!;
-  return { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true, pending: row }) };
+  return { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true, pending: { row, kept: !!m.stays.get(row.id)?.kept } }) };
 }
 
 /**
@@ -131,9 +131,15 @@ export function stayLastBox(m: AckStays, row: OrgThread, ackId: string, now: num
 export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: number): AckStays {
   const s = m.stays.get(id);
   if (!s?.pending) return m;
-  const { kept: _k, pending: _p, ...rest } = s;
+  const rest = unpend(s);
   if (!read) return { ...m, stays: new Map(m.stays).set(id, rest) };
-  return stayAcked({ ...m, stays: new Map(m.stays).set(id, rest) }, s.pending, now);
+  return stayAcked({ ...m, stays: new Map(m.stays).set(id, rest) }, s.pending.row, now);
+}
+
+/** The stay as it was before his press on the last box (stayLastBox): its `kept` only if it had it. Pure. */
+function unpend(s: Stay): Stay {
+  const { kept: _k, pending, ...rest } = s;
+  return pending?.kept ? { ...rest, kept: true } : rest;
 }
 
 /**
@@ -168,13 +174,17 @@ export function boxGreyed(m: AckStays, id: string, ackId: string | undefined, at
 }
 
 /**
- * His press on `ackIds` of `id` (none: the card's own) was refused: those boxes are live again (a card
- * press: the card is, with the boxes greyed before it), and the time that press added is taken back.
+ * His press on `ackIds` of `id` (none: the card's own) was refused or timed out: those boxes are live
+ * again (a card press: the card is, with the boxes greyed before it), the hold of a press on its last
+ * box goes (stayLastBox), and the time that press added is taken back.
  * The card leaves the set with nothing greyed left on it. Pure.
  */
 export function refusePress(m: AckStays, id: string, ackIds?: readonly string[]): AckStays {
-  const s = m.stays.get(id);
-  if (!s) return m;
+  const at = m.stays.get(id);
+  if (!at) return m;
+  // His press on the last box failed: nothing of it stays, its hold of the card's look included
+  // (2026-12-08 review M1: the card was drawn at that press for five minutes, the node's news hidden).
+  const s = at.pending ? unpend(at) : at;
   const stays = new Map(m.stays);
   const next: Stay = ackIds ? { ...s, boxes: new Set([...s.boxes].filter((b) => !ackIds.includes(b))) } : { ...s, whole: false };
   if (next.whole || next.boxes.size) stays.set(id, next); else stays.delete(id);
@@ -260,7 +270,7 @@ export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  return rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+  return rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending.row : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
 }
 
 /** What his words from a box change of where a card is drawn (threads-model.ts fileMessage: the node's turn, a snooze ended). */

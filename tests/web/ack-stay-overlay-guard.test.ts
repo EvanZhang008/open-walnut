@@ -14,7 +14,11 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const STYLES = 'web/src/styles'
+/** Every CSS file the web builds: the styles folder, the popout, the apps, a component's own (review M4). */
+const ROOT = 'web/src'
+function cssFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? cssFiles(path.join(dir, d.name)) : d.name.endsWith('.css') ? [path.join(dir, d.name)] : []))
+}
 const STAY = /\[data-ack-stay(?:-box)?\]/
 /** Its own label (and what is in it) and the group head's count are laid out by their own rules: out of the flow, or in the head. */
 const OWN_PARTS = /\.thread-ack-stay-label|\.thread-ack-stay-head|\.thread-ack-stay-ring/
@@ -24,8 +28,8 @@ const LOOK = /^(--[\w-]+|color|background(-color)?|border-color|box-shadow|opaci
 type Rule = { file: string; selector: string; props: Array<[string, string]> }
 function rules(): Rule[] {
   const out: Rule[] = []
-  for (const f of fs.readdirSync(STYLES).filter((x) => x.endsWith('.css'))) {
-    const css = fs.readFileSync(path.join(STYLES, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const f of cssFiles(ROOT)) {
+    const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const props = m[2]!.split(';').map((d) => d.split(':')).filter((d) => d.length >= 2).map(([k, ...v]) => [k!.trim(), v.join(':').trim()] as [string, string])
       out.push({ file: f, selector: m[1]!.trim(), props })
@@ -38,8 +42,10 @@ describe('the greyed stay is only a look over what he pressed', () => {
   const all = rules()
   const stay = all.filter((r) => STAY.test(r.selector))
 
-  it('finds the stay\'s rules', () => {
+  it('finds the stay\'s rules, reading every folder the web keeps CSS in', () => {
     expect(stay.length).toBeGreaterThan(5)
+    const dirs = new Set(all.map((r) => path.dirname(r.file)))
+    for (const d of ['web/src/styles', 'web/src/popout', 'web/src/apps/mail']) expect(dirs.has(d), d).toBe(true)
   })
 
   it('no rule on a greyed card or box lays out a box: its height and every row below stay as they were', () => {

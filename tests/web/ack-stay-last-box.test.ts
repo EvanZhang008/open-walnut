@@ -16,7 +16,7 @@ import fs from 'node:fs'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, drawStays, settleStays, stayBoxes, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, drawStays, refusePress, settleStays, stayBoxes, stayFollowed, stayLastBox } from '../../web/src/components/org/ack-stay'
 import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { blankComments } from '../helpers/source-literals'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -79,6 +79,31 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
     expect(drawStays([{ ...asked, closed: true } as unknown as OrgThread], m)![0], 'drawn as at this press').toBe(asked)
     m = boxPressAnswered(m, asked.id, true, T0 + 300)
     expect(m.stays.get(asked.id)!.row, 'greyed whole as at this press').toBe(asked)
+  })
+
+  // 2026-12-08 review M1: a refused (or timed-out: the store answers both as not ok) press of the last box
+  // left its hold behind, so the card was drawn at that press for five minutes, the node's news hidden.
+  for (const how of ['refused', 'timed out'] as const) {
+    it(`box A greyed, his press on B (the last box) ${how}: the new content drawn, A still greyed, B live`, () => {
+      let m = stayBoxes(NO_STAYS, before, ['tm-0000ce0011'], T0, false, { 'tm-0000ce0011': at(4) })
+      m = stayLastBox(m, before, 'description', T0 + 100, seen)
+      m = refusePress(m, before.id, ['description'])
+      const s = m.stays.get(before.id)!
+      expect(s.pending, 'no hold of the card\'s look left').toBeUndefined()
+      expect(s.kept, 'nor its place').toBeUndefined()
+      expect(drawStays([after], m)![0]!.reply, 'the node\'s new words drawn').toBe(after.reply)
+      expect(boxGreyed(m, before.id, 'tm-0000ce0011', at(4)), 'A still greyed').toBe(true)
+      expect(boxGreyed(m, before.id, 'description', at(10)), 'B live').toBe(false)
+      expect(settleStays(m, [after], listed([after])).stays.has(before.id), 'news reaches it again').toBe(true)
+    })
+  }
+
+  it('a card kept in place by his Follow up keeps that, after a failed press on its last box', () => {
+    let m = stayFollowed(NO_STAYS, before, 'tm-0000ce0011', T0, true)
+    expect(m.stays.get(before.id)!.kept).toBe(true)
+    m = refusePress(stayLastBox(m, before, 'description', T0 + 100, seen), before.id, ['description'])
+    expect(m.stays.get(before.id)!.kept).toBe(true)
+    expect(m.stays.get(before.id)!.pending).toBeUndefined()
   })
 
   it('the hook greys the card whole on its own Acknowledge only; a box\'s own press waits for the server', () => {
