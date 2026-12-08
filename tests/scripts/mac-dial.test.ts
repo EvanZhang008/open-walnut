@@ -249,6 +249,12 @@ describe('the fake Mac refuses what the real agent refuses (the first real run d
     await t.unforward(P)
     const refused = await new Promise<boolean>((res) => { const c = net.connect(x, '127.0.0.1'); c.on('connect', () => { c.destroy(); res(false) }); c.on('error', () => res(true)) })
     expect(refused).toBe(true)
+    // red: a forward asked while the unforward runs is a new one, opened after the teardown, never the relay being closed.
+    const first = await t.forward(P)
+    const [, again] = await Promise.all([t.unforward(P), t.forward(P)])
+    expect(again).not.toBe(first)
+    const back = await new Promise<string>((res, rej) => { const c = net.connect(again, '127.0.0.1'); let z = ''; c.on('data', (d) => { z += d }); c.on('end', () => res(z)); c.on('error', rej) })
+    expect(back).toBe('from B')
   })
   it('red: a reverse outside the plan\'s fixed ports is refused, fake and real alike: the master\'s -L binds this computer\'s number on the Mac, and only a number below both ephemeral ranges is one no process there is handed', async () => {
     const t = fakeOf()

@@ -489,6 +489,23 @@ describe('the ssh transport: only the master\'s socket, the same port on both ma
     await t.close()
     m.stop()
   })
+  it('red: a forward(P) asked while unforward(P) runs is a new forward, opened after the teardown, never the old port being closed', async () => {
+    const { socket } = tunnelSetup()
+    const remote = net.createServer((c) => { c.on('error', () => {}); c.end('hi') })
+    await new Promise<void>((r) => remote.listen(0, '127.0.0.1', r))
+    const m = fakeMaster((remote.address() as net.AddressInfo).port)
+    const t = new SshTransport({ host: 'olddev', socket, spawnSsh: m.spawnSsh })
+    const P = await freePort()
+    const first = await t.forward(P)
+    const [, again] = await Promise.all([t.unforward(P), t.forward(P)])
+    expect(again).not.toBe(first)
+    const got = await new Promise<string>((res) => { let d = ''; const c = net.connect(again, '127.0.0.1'); c.on('data', (x) => { d += x }); c.on('error', () => res('error')); c.on('close', () => res(d)) })
+    expect(got).toBe('hi')
+    expect(m.calls.filter((c) => c.includes('-O') && c.includes('forward')).length).toBe(2)
+    await t.close()
+    m.stop()
+    await new Promise<void>((r) => remote.close(() => r()))
+  })
   it('OncePerKey: calls at once join one, a done value is kept, a failure is dropped (the next call tries again), forget waits for the call', async () => {
     const o = new OncePerKey<number, number>()
     let starts = 0

@@ -79,6 +79,8 @@ export class OncePerKey<K, V> {
     p.catch(() => { if (this.m.get(k) === p) this.m.delete(k) })
     return p
   }
+  /** Drops `k` now (a call in flight goes on; the next run of `k` starts anew). */
+  drop(k: K): void { this.m.delete(k) }
   /** Drops `k` once its call settled; false when there was none. */
   async forget(k: K): Promise<boolean> {
     const p = this.m.get(k)
@@ -87,6 +89,31 @@ export class OncePerKey<K, V> {
     if (this.m.get(k) === p) this.m.delete(k)
     return true
   }
+}
+
+/**
+ * One call at a time per key, in the order asked: a forward of P and its unforward never overlap, so an unforward's teardown cannot
+ * close the relay of a forward asked during it (that one runs after).
+ */
+export class KeyLock<K> {
+  private readonly tail = new Map<K, Promise<unknown>>()
+  run<T>(k: K, fn: () => Promise<T>): Promise<T> {
+    const p = (this.tail.get(k) ?? Promise.resolve()).catch(() => {}).then(fn)
+    this.tail.set(k, p)
+    void p.catch(() => {}).finally(() => { if (this.tail.get(k) === p) this.tail.delete(k) })
+    return p
+  }
+}
+
+/**
+ * Forwards by port: calls at once join one (OncePerKey), and a forward and an unforward of one port run one after the other (KeyLock).
+ * An unforward drops the kept port at once, so a forward asked during its teardown opens anew after it, never the port being closed.
+ */
+export class PortForwards {
+  private readonly opened = new OncePerKey<number, number>()
+  private readonly lock = new KeyLock<number>()
+  forward(port: number, open: () => Promise<number>): Promise<number> { return this.opened.run(port, () => this.lock.run(port, open)) }
+  unforward(port: number, teardown: () => Promise<void>): Promise<void> { this.opened.drop(port); return this.lock.run(port, teardown) }
 }
 
 /** Single quotes for /bin/sh (and zsh, bash): the argument as one word. */
@@ -276,8 +303,8 @@ export class SshTransport implements Transport {
 
   private forwardSpec(port: number): string[] { return ['-L', `${this.sockPath('f', port)}:127.0.0.1:${port}`] }
 
-  private readonly opened = new OncePerKey<number, number>()
-  forward(port: number, o: { here?: number } = {}): Promise<number> { return this.opened.run(port, () => this.openForward(port, o)) }
+  private readonly forwardsByPort = new PortForwards()
+  forward(port: number, o: { here?: number } = {}): Promise<number> { return this.forwardsByPort.forward(port, () => this.openForward(port, o)) }
   private async openForward(port: number, o: { here?: number }): Promise<number> {
     this.checkDir()
     const spec = this.forwardSpec(port)
@@ -292,8 +319,8 @@ export class SshTransport implements Transport {
     return relay.port
   }
 
-  async unforward(port: number): Promise<void> {
-    await this.opened.forget(port)
+  unforward(port: number): Promise<void> { return this.forwardsByPort.unforward(port, () => this.closeForward(port)) }
+  private async closeForward(port: number): Promise<void> {
     const spec = this.forwardSpec(port)
     const i = this.forwards.findIndex((f) => f.join(' ') === spec.join(' '))
     if (i >= 0) { this.forwards.splice(i, 1); await this.control('cancel', spec) }

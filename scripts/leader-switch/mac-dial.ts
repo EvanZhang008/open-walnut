@@ -26,7 +26,7 @@ import { PassThrough, Readable, Writable } from 'node:stream'
 import { timingSafeEqual } from 'node:crypto'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { daemonLockPort } from '../../src/providers/daemon-instance-lock.js'
-import { MAX_SOCKET_PATH, OncePerKey, startEndpointRelay, startForwardRelay, type ShResult, type Transport } from './transport.js'
+import { MAX_SOCKET_PATH, PortForwards, startEndpointRelay, startForwardRelay, type ShResult, type Transport } from './transport.js'
 import type { MachineIO } from './machine-io.js'
 import { bMachineDir, daemonSockets, machineDaemonDir } from './socket-room.js'
 import { portAllowed, portProblem, reverseProblem } from './mac-ports.js'
@@ -322,8 +322,8 @@ export class DialTransport implements Transport {
    * its relay is as real: it listens here at its own pick and dials B's P directly, so a forward that bound B's number here
    * would find it held by B itself (EADDRINUSE at every S0, where the real Mac met it only when clouddev happened to hold it).
    */
-  private readonly opened = new OncePerKey<number, number>()
-  forward(port: number, o: { here?: number } = {}): Promise<number> { return this.opened.run(port, () => this.openForward(port, o)) }
+  private readonly forwardsByPort = new PortForwards()
+  forward(port: number, o: { here?: number } = {}): Promise<number> { return this.forwardsByPort.forward(port, () => this.openForward(port, o)) }
   private async openForward(port: number, o: { here?: number }): Promise<number> {
     const p = this.o.plan
     const sock = forwardSocket(p, port)
@@ -342,8 +342,8 @@ export class DialTransport implements Transport {
     return relay.port
   }
 
-  async unforward(port: number): Promise<void> {
-    await this.opened.forget(port)
+  unforward(port: number): Promise<void> { return this.forwardsByPort.unforward(port, () => this.closeForward(port)) }
+  private async closeForward(port: number): Promise<void> {
     const sock = forwardSocket(this.o.plan, port)
     if (this.inner) { tunnelCommand(this.o.plan, 'cancel', ['-R', `${sock}:127.0.0.1:${port}`]); await this.relays.get(`f${port}`)?.close(); this.relays.delete(`f${port}`); return }
     if (this.activeR.delete(port)) await this.tunnel('cancel', ['-R', `${sock}:127.0.0.1:${port}`])

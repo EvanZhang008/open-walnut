@@ -579,7 +579,10 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const tunnel = (line: string) => fs.appendFileSync(path.join(opts.evidence, 'tunnels.txt'), `${new Date().toISOString()} ${line}\n`)
     // One forward per port however often it is asked for at once (the follower asks every second while the first one waits): each
     // transport joins the calls (OncePerKey) and keeps the port it opened, so here only a port not yet recorded is logged.
+    // Each unforward of a port starts a new generation: a forward asked before it records nothing when it settles after it.
+    const generation = new Map<number, number>()
     const forward = async (port: number, o: { here?: number } = {}): Promise<number> => {
+      const gen = generation.get(port) ?? 0
       forwarded.add(port)
       if (!tunnelLog.forward.includes(port)) tunnelLog.forward.push(port)
       let here: number
@@ -593,7 +596,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         if (!failedPorts.has(port)) { failedPorts.add(port); tunnelFailures.push(why); tunnel(`FAILED ${why}`) }
         throw err
       }
-      if (localOf.get(port) === here) return here
+      if ((generation.get(port) ?? 0) !== gen || localOf.get(port) === here) return here
       localOf.set(port, here)
       tunnelLog.local.push({ port, here })
       tunnel(`forward ${port}: this computer's 127.0.0.1:${here} (${here === port ? 'the same number: a port below both ephemeral ranges' : 'its own pick'}) to ${t.label}'s 127.0.0.1:${port}`)
@@ -658,8 +661,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
           return result
         },
       },
-      // The transport's unforward waits for a forward of p still in flight (its OncePerKey), so p is forgotten here only after it.
-      unforward: async (p) => { if (!forwarded.has(p)) return; await t.unforward(p); forwarded.delete(p); localOf.delete(p); tunnel(`closed forward ${p}`) },
+      // Forgotten here at once (a forward asked during the teardown is a new one: the transport opens it after, transport.ts PortForwards).
+      unforward: async (p) => { if (!forwarded.delete(p)) return; generation.set(p, (generation.get(p) ?? 0) + 1); localOf.delete(p); await t.unforward(p); tunnel(`closed forward ${p}`) },
       daemonPort: (d: MachineDaemon) => {
         followed.set(d.dir, d.port)
         if (!tunnelLog.daemonPorts.includes(d.port)) tunnelLog.daemonPorts.push(d.port)
