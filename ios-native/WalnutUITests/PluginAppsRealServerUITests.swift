@@ -51,6 +51,14 @@ final class PluginAppsRealServerUITests: XCTestCase {
         return done()
     }
 
+    /// Whether `element` is drawn on screen, by its frame: isHittable fails the test outright on an
+    /// element that exists off screen ("Activation point invalid", run 47953187066).
+    private func onScreen(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let f = element.frame, w = app.windows.firstMatch.frame
+        return !f.isEmpty && w.intersects(f) && f.midY > w.minY && f.midY < w.maxY
+    }
+
     /// Text inside the web view, by its words.
     private func webText(_ web: XCUIElement, _ words: String) -> XCUIElement {
         web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch
@@ -70,7 +78,15 @@ final class PluginAppsRealServerUITests: XCTestCase {
         // scrolls the way a person does until the row is on screen, clear of the tab bar.
         let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
         let tabBar = app.tabBars.firstMatch
-        let clear = { row.exists && row.isHittable && (!tabBar.exists || row.frame.maxY < tabBar.frame.minY - 4) }
+        // By its frame, never isHittable: on a row still off screen that fails the test ("Activation
+        // point invalid", run 47953187066) instead of answering false.
+        let window = app.windows.firstMatch
+        let clear = {
+            guard row.exists else { return false }
+            let f = row.frame, w = window.frame
+            let bottom = tabBar.exists ? tabBar.frame.minY - 4 : w.maxY
+            return !f.isEmpty && f.minY > w.minY + 100 && f.maxY < bottom
+        }
         // First a few seconds at the top for the reads to land, then short slow drags of a third of
         // the screen with no fling (a swipe flung straight past the row on run 47922615269), one
         // look after each: a drag moves less than the band between the bar and the tab bar, so
@@ -94,13 +110,13 @@ final class PluginAppsRealServerUITests: XCTestCase {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20), "the Apps page opened no web view")
         let drawingRow = webText(web, "Drawing")
-        XCTAssertTrue(film("launcher", seconds: 60, until: { drawingRow.exists && drawingRow.isHittable }), "the launcher never listed Drawing")
+        XCTAssertTrue(film("launcher", seconds: 60, until: { self.onScreen(app, drawingRow) }), "the launcher never listed Drawing")
         shot("launcher-listed")
         drawingRow.tap()
 
         // No drawing yet on this server: start one, as a person does.
         let newDrawing = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "New drawing")).firstMatch
-        XCTAssertTrue(film("drawing-app", seconds: 60, until: { newDrawing.exists && newDrawing.isHittable }), "Drawing never opened")
+        XCTAssertTrue(film("drawing-app", seconds: 60, until: { self.onScreen(app, newDrawing) }), "Drawing never opened")
         newDrawing.tap()
 
         // The editor's status line says where a first stroke goes.
@@ -125,6 +141,6 @@ final class PluginAppsRealServerUITests: XCTestCase {
         element(app, "pluginApps.back").tap()
         XCTAssertTrue(film("back-to-list", seconds: 20, until: { webText(web, "Drawing").exists && !element(app, "pluginApps.back").exists }))
         element(app, "pluginApps.done").tap()
-        XCTAssertTrue(film("closed", seconds: 10, until: { row.exists && row.isHittable }))
+        XCTAssertTrue(film("closed", seconds: 10, until: { self.onScreen(app, row) }))
     }
 }
