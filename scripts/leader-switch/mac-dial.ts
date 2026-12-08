@@ -7,8 +7,12 @@
  *            unix socket the driver listens on here; the agent says `HELLO <token>`, and from then on the socket is the
  *            agent's stdin and stdout (machine-agent.ts `--dial`). The driver never calls Walnut: it waits for the dial.
  *   B dials  reverse(P): the Mac's 127.0.0.1:P (the master's `-L`) to a unix socket in the shared folder, then a relay here
- *            from that socket to 127.0.0.1:P (the code SshTransport has: transport.ts startEndpointRelay)
- *   A dials  forward(P): the master's `-R` makes a unix socket in the shared folder, a relay here makes 127.0.0.1:P reach it
+ *            from that socket to 127.0.0.1:P (the code SshTransport has: transport.ts startEndpointRelay). P is always one of the
+ *            plan's fixed ports (below both computers' ephemeral ranges): the Mac binds this computer's number, and a number
+ *            no OS hands out there is the only kind no process of the Mac takes on its own (reverse refuses any other)
+ *   A dials  forward(P): the master's `-R` makes a unix socket in the shared folder, a relay here makes 127.0.0.1:L reach it,
+ *            L this computer's own pick, never P (run c509f8: B's daemon took 53092 on the Mac by its listen(0), and a
+ *            relay here at 53092 found that number held by another process of clouddev: EADDRINUSE)
  *
  * The ports a run may tunnel are in a plan made before anything starts (make-mac-stage.ts), staged on the Mac, and the agent's
  * `tunnel` operation refuses any other (validateTunnelSpec). Pure functions here are tested on Linux; the ssh calls are
@@ -23,7 +27,7 @@ import { timingSafeEqual } from 'node:crypto'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { freePort } from '../lib/free-port.mjs'
 import { daemonLockPort } from '../../src/providers/daemon-instance-lock.js'
-import { MAX_SOCKET_PATH, startEndpointRelay, type ShResult, type Transport } from './transport.js'
+import { MAX_SOCKET_PATH, startEndpointRelay, startForwardRelay, type ShResult, type Transport } from './transport.js'
 import type { MachineIO } from './machine-io.js'
 import { bMachineDir, daemonSockets, machineDaemonDir } from './socket-room.js'
 
@@ -144,6 +148,29 @@ export async function pickServerPorts(p: DialPlan, avoid: ReadonlySet<number> = 
     if (port >= fixed[0] && port <= fixed[1] && portAllowed(p, port) && port !== p.decoy && !avoid.has(port) && !got.includes(port)) got.push(port)
   }
   return { portA: got[0]!, portB: got[1]! }
+}
+
+/**
+ * Why `port` may not be reversed (the master's `-L` binds it on the Mac), or null: it must be one of the plan's fixed ports, the part
+ * of the range below both computers' ephemeral ranges, as A's and B's servers and the decoy are. A port this computer's OS picked
+ * (listen(0): its ephemeral range, which reaches into the Mac's from 49152) could be held on the Mac by then, or handed by the
+ * Mac's OS to one of its own processes. A plan from before `fixed`: refused.
+ */
+export function reverseProblem(p: DialPlan, port: number): string | null {
+  if (!p.fixed) return 'the plan has no fixed ports (below both computers\' ephemeral ranges): make the stage again'
+  if (port < p.fixed[0] || port > p.fixed[1]) return `port ${port} is not one of the plan's fixed ports ${p.fixed.join(' to ')} (below both computers' ephemeral ranges): the Mac would bind a number its own OS may hand out`
+  return null
+}
+
+/** A free port of this computer in the plan's fixed ports (below both ephemeral ranges), allowed by the plan, and none of `avoid`. */
+export async function pickFixedPort(p: DialPlan, avoid: ReadonlySet<number>, pick: (range: [number, number]) => Promise<number> = (range) => freePort({ range })): Promise<number> {
+  const fixed = p.fixed
+  if (!fixed) throw new Error(`the plan has no fixed-port range (below both computers' ephemeral ranges): make the stage again`)
+  for (let tries = 0; tries < 200; tries++) {
+    const port = await pick(fixed)
+    if (port >= fixed[0] && port <= fixed[1] && portAllowed(p, port) && port !== p.decoy && !avoid.has(port)) return port
+  }
+  throw new Error(`no free port in the plan's fixed ports ${fixed.join(' to ')} that the Mac does not hold`)
 }
 
 /** Why a plan is not usable (a socket path too long, a port outside the range, a never port), or null. */
@@ -279,7 +306,7 @@ export class DialTransport implements Transport {
   private readonly proc = new SocketProc()
   private server: net.Server | null = null
   private io: MachineIO | null = null
-  private readonly relays = new Map<string, { close: () => Promise<void> }>()
+  private readonly relays = new Map<string, { close: () => Promise<void>; port: number }>()
   /** Reverse ports whose `-L` the master holds now (it starts with none). */
   private readonly activeL = new Set<number>()
   private readonly activeR = new Set<number>()
@@ -373,31 +400,52 @@ export class DialTransport implements Transport {
     if (!r.ok) throw new Error(`ssh -O ${op} ${spec.join(' ')}: ${r.why}`)
   }
 
-  /** A runs a relay to B: this computer's 127.0.0.1:P reaches B's 127.0.0.1:P (the master's `-R` and a relay here). */
-  async forward(port: number): Promise<void> {
+  /**
+   * A runs a relay to B: this computer's 127.0.0.1:L reaches B's 127.0.0.1:P (the master's `-R` and a relay here); resolves to L,
+   * this computer's own pick and never P (transport.ts startForwardRelay). The fake Mac is one loopback and opens no tunnel, but
+   * its relay is as real: it listens here at its own pick and dials B's P directly, so a forward that bound B's number here
+   * would find it held by B itself (EADDRINUSE at every S0, where the real Mac met it only when clouddev happened to hold it).
+   */
+  async forward(port: number, o: { here?: number } = {}): Promise<number> {
     const p = this.o.plan
     const sock = forwardSocket(p, port)
-    // The fake Mac is one loopback and opens no tunnel, but it refuses what the real agent refuses (the same function).
-    if (this.inner) { tunnelCommand(p, 'forward', ['-R', `${sock}:127.0.0.1:${port}`]); return }
+    const have = this.relays.get(`f${port}`)
+    if (have) return have.port
+    if (this.inner) {
+      // It refuses what the real agent refuses (the same function).
+      tunnelCommand(p, 'forward', ['-R', `${sock}:127.0.0.1:${port}`])
+      const relay = o.here !== undefined ? await startEndpointRelay({ host: '127.0.0.1', port: o.here }, { host: '127.0.0.1', port }) : await startForwardRelay({ host: '127.0.0.1', port }, port)
+      this.relays.set(`f${port}`, relay)
+      return relay.port
+    }
     fs.rmSync(sock, { force: true })
     await this.tunnel('forward', ['-R', `${sock}:127.0.0.1:${port}`])
     this.activeR.add(port)
-    this.relays.set(`f${port}`, await startEndpointRelay({ host: '127.0.0.1', port }, { path: sock }))
+    const relay = o.here !== undefined ? await startEndpointRelay({ host: '127.0.0.1', port: o.here }, { path: sock }) : await startForwardRelay({ path: sock }, port)
+    this.relays.set(`f${port}`, relay)
+    return relay.port
   }
 
   async unforward(port: number): Promise<void> {
     const sock = forwardSocket(this.o.plan, port)
-    if (this.inner) { tunnelCommand(this.o.plan, 'cancel', ['-R', `${sock}:127.0.0.1:${port}`]); return }
+    if (this.inner) { tunnelCommand(this.o.plan, 'cancel', ['-R', `${sock}:127.0.0.1:${port}`]); await this.relays.get(`f${port}`)?.close(); this.relays.delete(`f${port}`); return }
     if (this.activeR.delete(port)) await this.tunnel('cancel', ['-R', `${sock}:127.0.0.1:${port}`])
     await this.relays.get(`f${port}`)?.close(); this.relays.delete(`f${port}`)
     fs.rmSync(sock, { force: true })
   }
 
-  /** B reaches this computer's 127.0.0.1:P: a relay here from the shared socket, and the master's `-L` added with the tunnel operation. */
+  /**
+   * B reaches this computer's 127.0.0.1:P: a relay here from the shared socket, and the master's `-L` added with the tunnel
+   * operation. The `-L` binds P on the Mac, a number this computer chose: P must be one of the plan's fixed ports (below both
+   * ephemeral ranges, reverseProblem), so no process of the Mac is handed it by the OS. Real and fake alike.
+   */
   async reverse(port: number): Promise<void> {
     const p = this.o.plan
     const sock = reverseSocket(p, port)
-    if (this.inner) { tunnelCommand(p, 'forward', ['-L', `127.0.0.1:${port}:${sock}`]); return }
+    const bad = () => { const why = reverseProblem(p, port); if (why) throw new Error(`reverse ${port}: ${why}`) }
+    // The fake refuses what the real agent refuses first (the same function), then what this computer refuses for both.
+    if (this.inner) { tunnelCommand(p, 'forward', ['-L', `127.0.0.1:${port}:${sock}`]); bad(); return }
+    bad()
     if (!this.relays.has(`r${port}`)) this.relays.set(`r${port}`, await startEndpointRelay({ path: sock }, { host: '127.0.0.1', port }))
     if (!this.activeL.has(port)) { await this.tunnel('forward', ['-L', `127.0.0.1:${port}:${sock}`]); this.activeL.add(port) }
   }

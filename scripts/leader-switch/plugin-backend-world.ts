@@ -50,10 +50,10 @@ export interface StandIns {
   close(): Promise<void>
 }
 
-function listen(server: http.Server, host: string): Promise<number> {
+function listen(server: http.Server, host: string, port = 0): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once('error', reject)
-    server.listen(0, host, () => resolve((server.address() as net.AddressInfo).port))
+    server.listen(port, host, () => resolve((server.address() as net.AddressInfo).port))
   })
 }
 
@@ -71,8 +71,10 @@ const json = (res: http.ServerResponse, status: number, value: unknown) => {
 /**
  * `loopback`: listen on 127.0.0.1 only (a stand-in that another computer reaches through a tunnel of the same port,
  * rehearsal (b): nothing of a run listens on a non-loopback address); else on this computer's own address when it has one.
+ * `relayPort`: the relay's port (one the tunnel may bind under the same number on the other computer: below both ephemeral
+ * ranges, RemoteWorld.reversePort); else the OS's pick.
  */
-export async function startStandIns(o: { loopback?: boolean } = {}): Promise<StandIns> {
+export async function startStandIns(o: { loopback?: boolean; relayPort?: number } = {}): Promise<StandIns> {
   const { host, loopback } = o.loopback ? { host: '127.0.0.1', loopback: true } : standInAddress()
   const log: Array<{ id: string; auth: string; at: number }> = []
   const relay = http.createServer(async (req, res) => {
@@ -113,7 +115,7 @@ export async function startStandIns(o: { loopback?: boolean } = {}): Promise<Sta
     if (m && (req.method === 'PUT' || req.method === 'POST')) { res.writeHead(204); res.end(); return }
     json(res, 404, { errorMessages: ['no such route in the stand-in'] })
   })
-  const relayPort = await listen(relay, host)
+  const relayPort = await listen(relay, host, o.relayPort ?? 0)
   const jiraPort = await listen(jira, host)
   return {
     relayUrl: `http://${host}:${relayPort}`,

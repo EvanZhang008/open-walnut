@@ -13,7 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { AgentIO } from '../../scripts/leader-switch/machine-io.js'
 import { daemonLockPort, DAEMON_LOCK_PORT_BASE, DAEMON_LOCK_PORT_SPAN } from '../../src/providers/daemon-instance-lock.js'
 import { FakeTransport } from '../../scripts/leader-switch/transport.js'
-import { agentEnvFor, agentSocket, DialTransport, dialDriver, fixedRange, forwardSocket, judgePlan, judgePlanPorts, PLAN_FLOOR, masterArgs, pickServerPorts, planRange, portAllowed, portsOutsidePlan, rangeUncovered, runLockPort, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
+import { agentEnvFor, agentSocket, DialTransport, dialDriver, fixedRange, forwardSocket, judgePlan, judgePlanPorts, PLAN_FLOOR, masterArgs, pickFixedPort, pickServerPorts, reverseProblem, planRange, portAllowed, portsOutsidePlan, rangeUncovered, runLockPort, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const cleanups: Array<() => Promise<void> | void> = []
@@ -140,16 +140,19 @@ describe('the dial-in transport with a real agent over a real unix socket', () =
     expect(await t.sh('echo hi')).toMatchObject({ code: 2 })
 
     // A reverse tunnel: the master gets `-O forward -L 127.0.0.1:P:<socket>`; a refused spec never reaches ssh.
-    await t.reverse(41001)
-    await t.forward(41002)
+    await t.reverse(31001)
+    const here = await t.forward(41002)
+    // This computer's end of the forward is a port of its own pick, never B's 41002 (run c509f8).
+    expect(here).not.toBe(41002)
+    expect(here).toBeGreaterThan(0)
     await expect(io.op('tunnel', 'forward', ['-L', `127.0.0.1:3456:${reverseSocket(w.pl, 3456)}`])).rejects.toThrow(/tunnel refused/)
-    await t.unreverse(41001)
+    await t.unreverse(31001)
     await t.unforward(41002)
     const calls = fs.readFileSync(w.log, 'utf8').trim().split('\n')
     expect(calls).toEqual([
-      `-F /dev/null -S ${masterSocket(w.pl)} -O forward -L 127.0.0.1:41001:${reverseSocket(w.pl, 41001)} clouddev`,
+      `-F /dev/null -S ${masterSocket(w.pl)} -O forward -L 127.0.0.1:31001:${reverseSocket(w.pl, 31001)} clouddev`,
       `-F /dev/null -S ${masterSocket(w.pl)} -O forward -R ${forwardSocket(w.pl, 41002)}:127.0.0.1:41002 clouddev`,
-      `-F /dev/null -S ${masterSocket(w.pl)} -O cancel -L 127.0.0.1:41001:${reverseSocket(w.pl, 41001)} clouddev`,
+      `-F /dev/null -S ${masterSocket(w.pl)} -O cancel -L 127.0.0.1:31001:${reverseSocket(w.pl, 31001)} clouddev`,
       `-F /dev/null -S ${masterSocket(w.pl)} -O cancel -R ${forwardSocket(w.pl, 41002)}:127.0.0.1:41002 clouddev`,
     ])
     await io.close(5_000)
@@ -216,9 +219,47 @@ describe('the fake Mac refuses what the real agent refuses (the first real run d
     await expect(t.reverse(port)).rejects.toThrow(/tunnel refused: -L 127\.0\.0\.1:\d+:.*outside the plan's range 30000 to 65535 or is the production's/)
     await expect(t.forward(port)).rejects.toThrow(/tunnel refused: -R .*outside the plan's range/)
   })
-  it('a port in the range goes through, and so do the closes of it', async () => {
+  it('a port in the range goes through (a reverse in the plan\'s fixed ports), and so do the closes of it', async () => {
     const t = fakeOf()
-    await t.reverse(40001); await t.forward(40002); await t.unreverse(40001); await t.unforward(40002)
+    const b = net.createServer((s) => s.end('b'))
+    await new Promise<void>((r) => b.listen(0, '127.0.0.1', () => r()))
+    cleanups.push(() => new Promise<void>((r) => b.close(() => r())))
+    const P = (b.address() as net.AddressInfo).port
+    await t.reverse(30001); await t.forward(P); await t.unreverse(30001); await t.unforward(P)
+    await t.close()
+  })
+  it('red: the fake\'s forward listens here for real at a port of its own pick that reaches B\'s port, never at B\'s number, which B itself holds on the one loopback (run c509f8\'s EADDRINUSE would be every S0\'s)', async () => {
+    const t = fakeOf()
+    cleanups.push(() => t.close())
+    // B's daemon on the fake Mac: a listener of this computer at the port its listen(0) took.
+    const b = net.createServer((s) => s.end('from B'))
+    await new Promise<void>((r) => b.listen(0, '127.0.0.1', () => r()))
+    cleanups.push(() => new Promise<void>((r) => b.close(() => r())))
+    const P = (b.address() as net.AddressInfo).port
+    const here = await t.forward(P)
+    expect(typeof here).toBe('number')
+    expect(here).not.toBe(P)
+    const got = await new Promise<string>((res, rej) => { const c = net.connect(here, '127.0.0.1'); let x = ''; c.on('data', (d) => { x += d }); c.on('end', () => res(x)); c.on('error', rej) })
+    expect(got).toBe('from B')
+    // Asked again (the follower of a moving daemon port): the same relay.
+    expect(await t.forward(P)).toBe(here)
+    await t.unforward(P)
+    const refused = await new Promise<boolean>((res) => { const c = net.connect(here, '127.0.0.1'); c.on('connect', () => { c.destroy(); res(false) }); c.on('error', () => res(true)) })
+    expect(refused).toBe(true)
+  })
+  it('red: a reverse outside the plan\'s fixed ports is refused, fake and real alike: the master\'s -L binds this computer\'s number on the Mac, and only a number below both ephemeral ranges is one no process there is handed', async () => {
+    const t = fakeOf()
+    await expect(t.reverse(50123)).rejects.toThrow(/reverse 50123: port 50123 is not one of the plan's fixed ports 30000 to 32767 \(below both computers' ephemeral ranges\)/)
+    const real = new DialTransport({ plan: plan(), token: 't' })
+    await expect(real.reverse(50123)).rejects.toThrow(/is not one of the plan's fixed ports/)
+    expect(reverseProblem(plan({ fixed: undefined }), 30001)).toMatch(/no fixed ports/)
+    expect(reverseProblem(plan(), 32767)).toBeNull()
+  })
+  it('pickFixedPort takes a port of the plan\'s fixed ports that is not held, not the decoy and not one already taken', async () => {
+    const tries = [40000, 30005, 30006, 30007]
+    const pick = async () => tries.shift()!
+    expect(await pickFixedPort(plan({ decoy: 30006 }), new Set([30005]), pick)).toBe(30007)
+    await expect(pickFixedPort(plan({ fixed: undefined }), new Set())).rejects.toThrow(/no fixed-port range/)
   })
   it('the same refusal as the agent\'s own: the fake and validateTunnelSpec say one thing', async () => {
     const t = fakeOf()

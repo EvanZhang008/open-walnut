@@ -13,7 +13,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { FakeTransport, MAX_SOCKET_PATH, SshTransport, shq, startRelay } from '../../scripts/leader-switch/transport.js'
+import { FakeTransport, MAX_SOCKET_PATH, SshTransport, shq, startForwardRelay, startRelay } from '../../scripts/leader-switch/transport.js'
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
 import { judgeFacts, parseFacts, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
 import { placesOutside } from '../../scripts/leader-switch/machine-ops.js'
@@ -374,16 +374,17 @@ describe('the ssh transport: only the master\'s socket, the same port on both ma
   }
   const freePort = async () => { const p = net.createServer(); await new Promise<void>((res) => p.listen(0, '127.0.0.1', () => res())); const n = (p.address() as net.AddressInfo).port; await new Promise<void>((res) => p.close(() => res())); return n }
 
-  it('forward(P) asks the master for a unix-socket -L to the other machine\'s 127.0.0.1:P and relays the container\'s 127.0.0.1:P to that socket; reverse(P) a relay on a unix socket and the master\'s -R to it; close cancels both exact specs, ends the master and removes the sockets', async () => {
+  it('forward(P) asks the master for a unix-socket -L to the other machine\'s 127.0.0.1:P and relays a port of the container\'s own pick (never P: run c509f8) to that socket; reverse(P) a relay on a unix socket and the master\'s -R to it; close cancels both exact specs, ends the master and removes the sockets', async () => {
     const { dir, socket } = tunnelSetup()
     const echo = net.createServer((s) => s.pipe(s))
     await new Promise<void>((res) => echo.listen(0, '127.0.0.1', () => res()))
     const m = fakeMaster((echo.address() as net.AddressInfo).port)
     const t = new SshTransport({ host: 'olddev', socket, spawnSsh: m.spawnSsh })
     const P = await freePort()
-    await t.forward(P)
+    const here = await t.forward(P)
+    expect(here).not.toBe(P)
     expect(m.calls.at(-1)).toEqual([...t.clientArgs(), '-O', 'forward', '-L', `${dir}/f-${P}.sock:127.0.0.1:${P}`, 'olddev'])
-    const got = await new Promise<string>((res, rej) => { const c = net.connect(P, '127.0.0.1', () => c.end('ping')); let b = ''; c.on('data', (d) => { b += d }); c.on('end', () => res(b)); c.on('error', rej) })
+    const got = await new Promise<string>((res, rej) => { const c = net.connect(here, '127.0.0.1', () => c.end('ping')); let b = ''; c.on('data', (d) => { b += d }); c.on('end', () => res(b)); c.on('error', rej) })
     expect(got).toBe('ping')
     // reverse: a relay on the unix socket to the container's loopback, where the service listens; the master's -R names that socket.
     const svc = net.createServer((s) => s.end('pong'))
@@ -406,10 +407,10 @@ describe('the ssh transport: only the master\'s socket, the same port on both ma
     const m = fakeMaster(1)
     const t = new SshTransport({ host: 'olddev', socket, spawnSsh: m.spawnSsh })
     const P = await freePort()
-    await t.forward(P)
+    const here = await t.forward(P)
     await t.unforward(P)
     expect(m.calls.at(-1)).toEqual([...t.clientArgs(), '-O', 'cancel', '-L', `${dir}/f-${P}.sock:127.0.0.1:${P}`, 'olddev'])
-    const refused = await new Promise<boolean>((res) => { const c = net.connect(P, '127.0.0.1'); c.on('connect', () => { c.destroy(); res(false) }); c.on('error', () => res(true)) })
+    const refused = await new Promise<boolean>((res) => { const c = net.connect(here, '127.0.0.1'); c.on('connect', () => { c.destroy(); res(false) }); c.on('error', () => res(true)) })
     expect(refused).toBe(true)
     expect(fs.readdirSync(dir)).toEqual([])
     // Closed once: close() has no forward left to cancel.
@@ -454,6 +455,31 @@ describe('the ssh transport: only the master\'s socket, the same port on both ma
     for (const h of tcp) expect(h).toBe('127.0.0.1')
     for (const p of paths) expect(p.startsWith(`${dir}/`)).toBe(true)
     m.stop()
+  })
+  it('red: a forward never listens here under the other machine\'s number, even when this computer holds it (run c509f8: EADDRINUSE at 53092)', async () => {
+    const { socket } = tunnelSetup()
+    const m = fakeMaster(1)
+    const t = new SshTransport({ host: 'olddev', socket, spawnSsh: m.spawnSsh })
+    // Another process of this computer holds the number the other machine's daemon took.
+    const holder = net.createServer()
+    await new Promise<void>((res) => holder.listen(0, '127.0.0.1', () => res()))
+    const P = (holder.address() as net.AddressInfo).port
+    const here = await t.forward(P)
+    expect(here).not.toBe(P)
+    expect(here).toBeGreaterThan(0)
+    // `here`: exactly that port, for a port the run chose below both ephemeral ranges.
+    const fixed = await freePort()
+    expect(await t.forward(fixed + 0, { here: fixed })).toBe(fixed)
+    await t.close()
+    m.stop()
+    await new Promise<void>((res) => holder.close(() => res()))
+  })
+  it('startForwardRelay picks a port of its own, never the one it is told is the other machine\'s', async () => {
+    const r = await startForwardRelay({ host: '127.0.0.1', port: 9 }, 0)
+    expect(r.port).toBeGreaterThan(0)
+    const again = await startForwardRelay({ host: '127.0.0.1', port: 9 }, r.port)
+    expect(again.port).not.toBe(r.port)
+    await r.close(); await again.close()
   })
   it('startRelay refuses to listen on any TCP address but 127.0.0.1', async () => {
     for (const host of ['0.0.0.0', '::', '172.17.0.1', '127.0.0.2', 'localhost']) await expect(startRelay(host, await freePort(), '127.0.0.1', 9)).rejects.toThrow(/only 127\.0\.0\.1/)

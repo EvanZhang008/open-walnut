@@ -36,8 +36,11 @@ export interface TlsFront {
   close(): Promise<void>
 }
 
-/** A TLS front on a loopback port, each connection piped to `target()` (a port that may change across restarts). */
-export async function startTlsFront(c: LoopbackCert, target: () => number): Promise<TlsFront> {
+/**
+ * A TLS front on a loopback port, each connection piped to `target()` (a port that may change across restarts). `listenPort`: that
+ * port (rehearsal (b): a front another machine dials through a tunnel binding the same number there); else the OS's pick.
+ */
+export async function startTlsFront(c: LoopbackCert, target: () => number, listenPort = 0): Promise<TlsFront> {
   let down = false
   const sockets = new Set<net.Socket>()
   const server = tls.createServer({ key: c.key, cert: c.cert }, (sock) => {
@@ -49,7 +52,7 @@ export async function startTlsFront(c: LoopbackCert, target: () => number): Prom
     sock.pipe(up); up.pipe(sock)
   })
   server.on('tlsClientError', () => {})
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(listenPort, '127.0.0.1', () => resolve()) })
   return {
     port: (server.address() as net.AddressInfo).port,
     setUp(up) { down = !up; if (down) for (const s of sockets) s.destroy() },

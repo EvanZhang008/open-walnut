@@ -17,7 +17,9 @@
  *   5. the agent      `cd <root>/code && exec env -i <machine env> <root>/bin/bun scripts/leader-switch/machine-agent.ts`:
  *                     every place of its env inside the root. It starts B's daemon and host service and runs the
  *                     operations the scenarios ask for.
- *   6. tunnels        through the master's control socket, each at the same port on both machines (transport.ts).
+ *   6. tunnels        through the master's control socket (transport.ts). No port one machine chose is bound under its number on
+ *                     the other: a forward listens here at its own pick (B's port is mapped to it), and a reverse binds on B a
+ *                     port this computer picked below both ephemeral ranges (isolation.ts judgeSameNumber; run c509f8).
  *   7. cleanup.sh     at every end (also after a failure, a signal, or a changed production process): every process
  *                     of the rehearsal there by pid (its cwd or program under the root, started after the root was
  *                     made), then the root; then the snapshot again, compared with the first.
@@ -38,9 +40,9 @@ import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
-import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
+import { agentEnvFor, DialTransport, fixedRange, pickFixedPort, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
-import { ephemeralRange } from '../lib/free-port.mjs'
+import { ephemeralRange, freePort } from '../lib/free-port.mjs'
 import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -225,6 +227,11 @@ export const UPDATE_RECOVERY = { maxMs: 600_000, steadyMs: 120_000, everyMs: 20_
 export async function makeRealWorld(root: string, given: RealOptions): Promise<RealWorld> {
   let opts = given
   let lockPortOfRun = 0
+  // The ports a reverse tunnel binds on B's machine under this computer's number (B's links, the fronts it dials): picked here
+  // below both computers' ephemeral ranges, so no OS hands that number to a process there. Set below once the ranges are known.
+  let reversePort: ((what: string) => Promise<number>) | undefined
+  // The lowest port either computer's OS hands out (min of the two ephemeral ranges' starts), or null when one is unknown.
+  let belowEphemeral: number | null = null
   const t = opts.transport
   const dialT = t instanceof DialTransport ? t : null
   // A Mac whose operator does the work around the agent (no inner transport): the driver runs none of the scripts.
@@ -281,8 +288,37 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     dialT.macListens(fixed.portB, 'B\'s server')
     dialT.macListens(fixed.portA, 'A\'s door for hosts')
     opts = { ...opts, ...fixed }
+    belowEphemeral = Math.min(here[0], (gate?.ephemeral ?? here)[0])
+    // The listeners B dials through the master's -L (bound on the Mac under the same number): the plan's fixed ports too, free here,
+    // none the Mac's gate saw held, nor A's, B's or the decoy's (DialTransport.reverse refuses any other).
+    const taken = new Set<number>([...held, fixed.portA, fixed.portB, ...(plan.decoy !== undefined ? [plan.decoy] : [])])
+    const picked: string[] = []
+    reversePort = async (what) => {
+      const port = await pickFixedPort(plan, taken)
+      taken.add(port)
+      picked.push(`${port} ${what} (a fixed port: the master's -L binds it on the Mac)`)
+      evidence('ports-reversed.txt', `${picked.join('\n')}\n`)
+      return port
+    }
     log(`ports of this run, from the plan's range ${plan.range.join(' to ')}: A's server ${fixed.portA}, B's server ${fixed.portB}`)
     evidence('ports.txt', `plan range ${plan.range.join(' to ')} (this computer ${here.join(' to ')}, the Mac ${(gate?.ephemeral ?? here).join(' to ')})\nfixed ports ${plan.fixed!.join(' to ')} (below both ephemeral ranges)\nA's server and its door for hosts ${fixed.portA}\nB's server ${fixed.portB}\nthe daemon instance lock of B's folder (a product port, not the plan's) ${lockPort}\ncontrol port ${plan.control}\n`)
+  }
+
+  // 1c. Another machine over ssh (the one-ssh shape): its -R binds this computer's numbers there, so they come from below both
+  // ephemeral ranges as well (that machine's read over the link, read only); its own picks are never bound here (forward).
+  if (!dialT && !t.sharedLoopback) {
+    const here = ephemeralRange() as [number, number]
+    const r = await t.sh('cat /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || sysctl -n net.inet.ip.portrange.first net.inet.ip.portrange.last 2>/dev/null', { timeoutMs: 30_000 })
+    const [lo, hi] = r.out.trim().split(/\s+/).map(Number)
+    if (!(Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo!)) throw new RealRefused(`${t.label}: its ephemeral port range could not be read (${(r.err || r.out).trim().slice(0, 120) || `exit ${r.code}`}); nothing was made there`)
+    belowEphemeral = Math.min(here[0], lo!)
+    const range = fixedRange([PLAN_FLOOR, 65535], here, [lo!, hi!])
+    if (!range) throw new RealRefused(`${t.label}: no port below both ephemeral ranges (this computer from ${here[0]}, it from ${lo}) above ${PLAN_FLOOR}; nothing was made there`)
+    const taken = new Set<number>([opts.portA, opts.portB])
+    reversePort = async () => {
+      for (let i = 0; i < 200; i++) { const port = await freePort({ range }); if (!taken.has(port)) { taken.add(port); return port } }
+      throw new Error(`no free port in ${range.join(' to ')} for a reverse tunnel`)
+    }
   }
 
   // 2. Its production processes before.
@@ -539,16 +575,19 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const failedPorts = new Set<number>()
     const forwarded = new Set<number>()
     // Every tunnel asked for, as asked (the Mac shape's proof that nothing but B's daemon is tunnelled to B), and the probes made on B's machine.
-    const tunnelLog: TunnelLog = { forward: [], reverse: [], daemonPorts: [] }
+    const tunnelLog: TunnelLog = { forward: [], reverse: [], daemonPorts: [], local: [], belowEphemeral }
+    // B's port of each forward, to the port of this computer that reaches it (the forward's own pick).
+    const localOf = new Map<number, number>()
     const probes: ProbeRecord[] = []
     // Each tunnel, as it is opened (the evidence names every port the run opened there).
     const tunnel = (line: string) => fs.appendFileSync(path.join(opts.evidence, 'tunnels.txt'), `${new Date().toISOString()} ${line}\n`)
-    const forward = async (port: number) => {
-      if (forwarded.has(port)) return
+    const forward = async (port: number, o: { here?: number } = {}): Promise<number> => {
+      if (forwarded.has(port) && localOf.has(port)) return localOf.get(port)!
       forwarded.add(port)
       if (!tunnelLog.forward.includes(port)) tunnelLog.forward.push(port)
+      let here: number
       try {
-        await t.forward(port)
+        here = await t.forward(port, o)
       } catch (err) {
         // Not open: asked again next time, and named (real: every tunnel the run asked for opened).
         forwarded.delete(port)
@@ -557,7 +596,10 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
         if (!failedPorts.has(port)) { failedPorts.add(port); tunnelFailures.push(why); tunnel(`FAILED ${why}`) }
         throw err
       }
-      tunnel(`forward ${port}: this computer's 127.0.0.1:${port} to ${t.label}'s 127.0.0.1:${port} (nothing listens there for it)`)
+      localOf.set(port, here)
+      tunnelLog.local.push({ port, here })
+      tunnel(`forward ${port}: this computer's 127.0.0.1:${here} (${here === port ? 'the same number: a port below both ephemeral ranges' : 'its own pick'}) to ${t.label}'s 127.0.0.1:${port}`)
+      return here
     }
     const place: BPlacement = {
       kind: 'two-machines', label: t.label, wayC: false, b, io,
@@ -575,7 +617,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       walnut: ['walnut-rehearsal'],
       // Rehearsal (b) on a Mac that dials in: a port is the plan's before a tunnel or a listener is asked for it.
       ...(dialT ? { checkPort: (port: number, what: string) => dialT.macListens(port, what) } : {}),
-      forward, reverse: async (p) => {
+      forward, ...(reversePort ? { reversePort } : {}), reverse: async (p) => {
         if (!tunnelLog.reverse.includes(p)) tunnelLog.reverse.push(p)
         try { await t.reverse(p) } catch (err) { const why = `reverse ${p}: ${err instanceof Error ? err.message : String(err)}`; tunnelFailures.push(why); tunnel(`FAILED ${why}`); throw err }
         tunnel(`reverse ${p}: ${t.label}'s 127.0.0.1:${p} (a listener there) to this computer's 127.0.0.1:${p}`)
@@ -583,7 +625,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
       // A tunnel only a real transport has: the fake one's machines share one loopback, so there is nothing to cancel.
       ...(t.sharedLoopback ? {} : { unreverse: async (p: number) => { await t.unreverse(p); tunnel(`closed reverse ${p}`) } }),
       isolation: {
-        tunnels: () => ({ forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts] }),
+        tunnels: () => ({ ...tunnelLog, forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts], local: [...tunnelLog.local] }),
         // Before B starts: which of these ports an unrelated listener of that machine already holds (none: the run made them up on this computer, and B would dial them there).
         portsTaken: async (ports) => (t.sharedLoopback ? [] : (await io.op('probeIsolation', { listening: [], loopbackPorts: ports, timeoutMs: 3_000 })).opened),
         reaches: async (port) => (await io.op('connects', port, 3_000)) === 'open',
@@ -629,13 +671,14 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
             }
           }, 1_000)
         }
-        return () => followed.get(d.dir) ?? d.port
+        // A link here dials the forward's own port of B's daemon port now (never B's number: it is not bound here).
+        return () => { const p = followed.get(d.dir) ?? d.port; return localOf.get(p) ?? p }
       },
       times,
       stop: stopThere,
     }
     const w = await buildRemoteWorld(root, opts, place)
-    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, sandboxChecks: () => [...sandboxChecks], productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? judgeWritten(written, updateResult).unknown : ['(written-since did not run)']), updateBegan: () => (written ? judgeWritten(written, updateResult).updateBegan : []), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures], tunnelLog: () => ({ forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts] }), probes: () => [...probes] })
+    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, sandboxChecks: () => [...sandboxChecks], productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? judgeWritten(written, updateResult).unknown : ['(written-since did not run)']), updateBegan: () => (written ? judgeWritten(written, updateResult).updateBegan : []), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures], tunnelLog: () => ({ ...tunnelLog, forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts], local: [...tunnelLog.local] }), probes: () => [...probes] })
   } catch (err) {
     await stopThere()
     throw err

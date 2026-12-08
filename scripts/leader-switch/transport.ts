@@ -43,7 +43,13 @@ export interface Transport {
   sh(script: string, o?: { input?: Readable | Buffer | string; timeoutMs?: number; args?: string[] }): Promise<ShResult>
   /** A /bin/sh script there that keeps running, its stdin and stdout piped to here (the agent). */
   spawn(script: string): ChildProcessWithoutNullStreams
-  forward(port: number): Promise<void>
+  /**
+   * This computer reaches the other machine's 127.0.0.1:`port`: resolves to the port of this computer that does (a relay of its
+   * own pick, listen(0), never `port` itself, so a number the other machine's OS chose is never bound here under that number:
+   * run c509f8, B's daemon took 53092 on the Mac and the relay for it found 53092 held on clouddev). One loopback: `port`.
+   * `here`: listen at that port instead, only for a port the run chose below both computers' ephemeral ranges.
+   */
+  forward(port: number, o?: { here?: number }): Promise<number>
   /** A forward(port) closed again: the master's forward cancelled and its relay closed. */
   unforward(port: number): Promise<void>
   reverse(port: number): Promise<void>
@@ -84,7 +90,7 @@ export const MAX_SOCKET_PATH = 103
  * otherwise: nothing of rehearsal (b) may listen on an address the docker bridge or the network can reach); a unix
  * listener's file is removed when it closes.
  */
-export async function startEndpointRelay(listen: Endpoint, to: Endpoint): Promise<{ close: () => Promise<void> }> {
+export async function startEndpointRelay(listen: Endpoint, to: Endpoint): Promise<{ close: () => Promise<void>; port: number }> {
   if ('host' in listen && listen.host !== '127.0.0.1') throw new Error(`relay: refusing to listen on ${listen.host}:${listen.port}: only 127.0.0.1 (or a unix socket) is allowed`)
   for (const e of [listen, to]) if ('path' in e && Buffer.byteLength(e.path) > MAX_SOCKET_PATH) throw new Error(`relay: the socket path ${e.path} is ${Buffer.byteLength(e.path)} bytes: use a folder with a shorter path (at most ${MAX_SOCKET_PATH})`)
   if ('path' in listen) fs.rmSync(listen.path, { force: true })
@@ -104,11 +110,28 @@ export async function startEndpointRelay(listen: Endpoint, to: Endpoint): Promis
     if ('path' in listen) server.listen({ path: listen.path }, () => resolve())
     else server.listen(listen.port, listen.host, () => resolve())
   })
+  const addr = server.address()
   return {
+    // The TCP port it listens on (its own pick when `listen.port` is 0); 0 for a unix socket.
+    port: addr && typeof addr === 'object' ? addr.port : 0,
     close: () => new Promise<void>((r) => {
       for (const s of socks) s.destroy()
       server.close(() => { if ('path' in listen) fs.rmSync(listen.path, { force: true }); r() })
     }),
+  }
+}
+
+/**
+ * The relay of a forward: on 127.0.0.1 at a port this computer's OS picks (listen(0)), to `to`. Never at `notPort`, the number
+ * the other machine chose for its end: a pick equal to it by chance is closed and another taken, so a forward never binds the
+ * other machine's number here (run c509f8).
+ */
+export async function startForwardRelay(to: Endpoint, notPort: number): Promise<{ close: () => Promise<void>; port: number }> {
+  for (let i = 0; ; i++) {
+    const r = await startEndpointRelay({ host: '127.0.0.1', port: 0 }, to)
+    if (r.port !== notPort) return r
+    await r.close()
+    if (i >= 20) throw new Error(`relay: this computer kept handing out port ${notPort}, the other machine's own number`)
   }
 }
 
@@ -127,7 +150,7 @@ export class FakeTransport implements Transport {
   }
   sh(script: string, o: { input?: Readable | Buffer | string; timeoutMs?: number; args?: string[] } = {}): Promise<ShResult> { return collect(this.run(script, o.args), o) }
   spawn(script: string): ChildProcessWithoutNullStreams { return this.run(script) }
-  async forward(): Promise<void> {}
+  async forward(port: number): Promise<number> { return port }
   async unforward(): Promise<void> {}
   async reverse(): Promise<void> {}
   async unreverse(): Promise<void> {}
@@ -145,7 +168,8 @@ export interface SshOptions {
 export class SshTransport implements Transport {
   readonly sharedLoopback = false
   readonly label: string
-  private readonly relays: Array<{ kind: 'L' | 'R'; port: number; close: () => Promise<void> }> = []
+  /** `port`: the other machine's port of the link; a forward's relay listens here on `local`, its own pick. */
+  private readonly relays: Array<{ kind: 'L' | 'R'; port: number; local?: number; close: () => Promise<void> }> = []
   private readonly forwards: string[][] = []
   /** Where the link sockets live: the folder of the master's control socket. */
   private readonly dir: string
@@ -205,7 +229,7 @@ export class SshTransport implements Transport {
 
   private forwardSpec(port: number): string[] { return ['-L', `${this.sockPath('f', port)}:127.0.0.1:${port}`] }
 
-  async forward(port: number): Promise<void> {
+  async forward(port: number, o: { here?: number } = {}): Promise<number> {
     this.checkDir()
     const spec = this.forwardSpec(port)
     const sock = this.sockPath('f', port)
@@ -214,7 +238,9 @@ export class SshTransport implements Transport {
     this.sockFiles.push(sock)
     await this.control('forward', spec)
     this.forwards.push(spec)
-    this.relays.push({ kind: 'L', port, ...(await startEndpointRelay({ host: '127.0.0.1', port }, { path: sock })) })
+    const relay = o.here !== undefined ? await startEndpointRelay({ host: '127.0.0.1', port: o.here }, { path: sock }) : await startForwardRelay({ path: sock }, port)
+    this.relays.push({ kind: 'L', port, local: relay.port, close: relay.close })
+    return relay.port
   }
 
   async unforward(port: number): Promise<void> {
@@ -230,7 +256,8 @@ export class SshTransport implements Transport {
     this.checkDir()
     const sock = this.sockPath('r', port)
     this.sockFiles.push(sock)
-    this.relays.push({ kind: 'R', port, ...(await startEndpointRelay({ path: sock }, { host: '127.0.0.1', port })) })
+    const relay = await startEndpointRelay({ path: sock }, { host: '127.0.0.1', port })
+    this.relays.push({ kind: 'R', port, close: relay.close })
     const spec = ['-R', `127.0.0.1:${port}:${sock}`]
     await this.control('forward', spec)
     this.forwards.push(spec)

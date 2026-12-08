@@ -93,6 +93,31 @@ export interface TunnelLog {
   reverse: number[]
   /** The ports B's daemon published, first and each move (the only thing that may be forwarded). */
   daemonPorts: number[]
+  /** Each forward: B's port, and the port of this computer that reaches it (`here`: the forward's own pick, never `port`). */
+  local?: Array<{ port: number; here: number }>
+  /** The lowest port either computer's OS hands out (the lower of the two ephemeral ranges' starts), or null when unknown. */
+  belowEphemeral?: number | null
+}
+
+/**
+ * Every port one computer chose that a tunnel binds under the same number on the other (run c509f8: B's daemon took 53092 on the
+ * Mac by its listen(0), and the relay for it at 53092 on clouddev found that number held there). A forward must listen here at its
+ * own pick, or at the same number only below both ephemeral ranges (a port the run chose, B's server of the one-ssh shape); a
+ * reverse binds this computer's number on B, so it must be below both ephemeral ranges (the Mac: the plan's fixed ports). Empty
+ * when none is.
+ */
+export function judgeSameNumber(log: TunnelLog): string[] {
+  const problems: string[] = []
+  const low = log.belowEphemeral ?? null
+  const local = log.local ?? []
+  const safe = (p: number) => low !== null && p < low
+  for (const p of new Set(log.forward)) {
+    const e = local.filter((x) => x.port === p)
+    if (!e.length) problems.push(`forward ${p}: no port of this computer is recorded for it (the forward may listen here under B's own number)`)
+    for (const x of e) if (x.here === p && !safe(p)) problems.push(`forward ${p}: listens here under B's own number ${p}, inside an ephemeral range (from ${low ?? 'unknown'})`)
+  }
+  for (const p of new Set(log.reverse)) if (!safe(p)) problems.push(`reverse ${p}: B binds this computer's number ${p}, which is not below both ephemeral ranges (from ${low ?? 'unknown'})`)
+  return problems
 }
 
 /** What the shape allows (remote-world.ts builds it from the ports of the world). */
@@ -187,5 +212,12 @@ export function isolationVerdicts(o: { label: string; real: boolean; tunnels: Tu
       detail: bad.length ? `answered (${bad.map((p) => p.label).join(', ')})` : `${dials.length} of ${o.probes.length} probes made the dial: ${dials.map((p) => `${p.label} ${p.dialHere}`).join('; ')}`,
     })
   }
+  // Last, so the checks above keep their places: no port one computer chose is bound under its number on the other (run c509f8).
+  const same = judgeSameNumber(o.tunnels)
+  out.push({
+    name: `real: no port one computer chose is bound under its number on the other (each forward listens here at its own pick; each reverse is below both ephemeral ranges) (tunnels.txt)`,
+    ok: same.length === 0,
+    detail: same.length ? same.slice(0, 4).join(' | ') : `${(o.tunnels.local ?? []).map((x) => `forward ${x.port} here ${x.here}`).join(', ') || 'no forward'}; reverse ${[...new Set(o.tunnels.reverse)].join(',') || 'none'}, all below ${o.tunnels.belowEphemeral}`,
+  })
   return out
 }

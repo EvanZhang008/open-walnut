@@ -83,6 +83,8 @@ interface Pair { client: net.Socket; upstream: net.Socket | null; severed: boole
 export interface SilentLinkOptions {
   /** A connection whose first chunk this accepts passes in every mode (see the top of the file). */
   exempt?: (head: Buffer) => boolean
+  /** The port to listen on (rehearsal (b): a link another machine dials through a tunnel binding the same number there); else the OS's pick. */
+  listenPort?: number
 }
 
 const silent = (mode: LinkMode) => mode === 'blackhole' || mode === 'drop-hold' || mode === 'severed'
@@ -224,7 +226,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
     // The first chunk decides; the rest is read by start's own listener, added in the same turn.
     client.once('data', (head: Buffer) => { pair.exempt = exempt(head); start(pair, head) })
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(opts.listenPort ?? 0, '127.0.0.1', () => resolve()) })
 
   const dropAll = () => { for (const p of pairs) { if (p.exempt) continue; p.client.destroy(); p.upstream?.destroy() } }
   const closeOrphans = () => { for (const s of orphaned) s.destroy(); orphaned.clear() }

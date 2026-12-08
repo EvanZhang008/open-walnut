@@ -49,7 +49,9 @@
  *
  * Where B is, is its placement (BPlacement): on this computer (makeRemoteWorld, rehearsal (a)), or on another one
  * (real-world.ts, rehearsal (b)): B's processes run there through an agent, every link from B to this computer is a
- * tunnel ending at the same port there, and every read of B's files runs there. A, H and the companion are always
+ * tunnel ending at the same port there (a port of this computer picked below both ephemeral ranges: BPlacement.reversePort),
+ * every link from this computer to B is a forward at a port of this computer's own pick (never B's number: run c509f8), and
+ * every read of B's files runs there. A, H and the companion are always
  * here. The scenarios (remote-rehearsal.ts) reach every machine only through this interface, so (a) and (b) run the
  * same checks.
  *
@@ -164,6 +166,8 @@ export interface RemoteWorld {
   noFiller?: string | null
   /** B's 127.0.0.1:`port` reaches this computer's (a service of this computer that a process on B dials: rehearsal (b)'s tunnel; nothing to do on one computer). */
   reverse(port: number): Promise<void>
+  /** A port of this computer for a listener B dials through `reverse` (BPlacement.reversePort); absent: any port does (one loopback). */
+  reversePort?(what: string): Promise<number>
   /** Every daemon link one machine's server dials (to the other machines' daemons, and A's to B's host service), cut or back. A door is one proxy for every machine: witnessDown. */
   cutMachine(m: 'a' | 'b', mode: 'drop-hold' | 'severed' | 'pass'): void
   /**
@@ -252,8 +256,17 @@ export interface BPlacement {
   routeHomeOfB: string
   /** The walnut program each machine's daemon runs for the standby and the target job (`standby.walnut`). */
   walnut: string[]
-  /** This computer's 127.0.0.1:P reaches B's 127.0.0.1:P (the same port), and B's reaches this computer's. */
-  forward(port: number): Promise<void>
+  /**
+   * This computer reaches B's 127.0.0.1:P: resolves to the port here that does, this computer's own pick (never P: a number B's
+   * machine chose is not bound here under it, run c509f8). `here`: listen at exactly that port instead, only for a port the run
+   * chose below both computers' ephemeral ranges (B's server in the one-ssh shape), which no OS hands out on either.
+   */
+  forward(port: number, o?: { here?: number }): Promise<number>
+  /**
+   * A port of this computer for a listener that B dials through a reverse tunnel, which binds the same number on B: one no OS
+   * hands out on either machine (below both ephemeral ranges), free here. Absent: the OS's pick (one computer, one loopback).
+   */
+  reversePort?(what: string): Promise<number>
   /** A forward closed again (the setup-only link once w-b is set up). */
   unforward(port: number): Promise<void>
   reverse(port: number): Promise<void>
@@ -364,7 +377,7 @@ export async function makeRemoteWorld(root: string, opts: WorldOptions): Promise
     routeHomeOnB: (id) => path.join(root, MACHINES_DIR, id.replace(/^machine-/, '')),
     routeHomeOfB: b.dir,
     walnut: [process.execPath, path.join(REPO, 'src', 'cli.ts')],
-    forward: async () => {}, unforward: async () => {}, reverse: async () => {},
+    forward: async (port) => port, unforward: async () => {}, reverse: async () => {},
     daemonPort: localDaemonPort,
     times: {},
     stop: async () => {},
@@ -449,6 +462,9 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     }
     const portOf = (k: 'a' | 'b' | 'h') => (k === 'b' ? place.daemonPort(daemons.b) : localDaemonPort(daemons[k]))
     const proxy = (port: () => number) => startSilentLinkProxy(port)
+    // A link B dials through a reverse tunnel: its port is bound on B under the same number, so it is one no OS hands out there.
+    const reversed = async (port: () => number, what: string) => startSilentLinkProxy(port, '127.0.0.1', place.reversePort ? { listenPort: await place.reversePort(what) } : {})
+    const reversedFront = async (target: () => number, what: string) => startTlsFront(cert, target, place.reversePort ? await place.reversePort(what) : 0)
     let replicaPortB = 0
     const wmB: WitnessMachine | null = place.wayC && !mac && !fromNothing ? await startWitnessMachine({ host: 'machine-b', root: path.join(b.dir, 'leader-witness'), walnutId: null }) : null
     if (wmB) undo.push(() => wmB.close())
@@ -463,23 +479,29 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       setupB = await place.io.op('startSetupWitness', { host: 'machine-b', root: path.join(b.dir, 'leader-witness') }) as { handle: string; port: number }
       const h = setupB.handle
       undo.push(async () => { await place.io.op('stopKept', h).catch(() => {}) })
-      await place.forward(setupB.port)
-      setupTarget = setupB.port
+      // The link dials the forward's own port here, not w-b's number on B.
+      setupTarget = await place.forward(setupB.port)
     }
     // A link to a machine's daemon dials the port that daemon publishes now, as a leader's tunnel does
     // (it reads daemon.port on the host at each connect): with the daemon in a server's process the port
     // moves each time a process takes the runtime (the server's boot, the standby after a switch).
     const links: RemoteWorld['links'] = {
       copy: await proxy(portOf('b')), aToH: await proxy(portOf('h')),
-      bToA: await proxy(portOf('a')), bToH: await proxy(portOf('h')),
-      doorA: await proxy(() => a.port), doorB: await proxy(() => replicaPortB), doorK: await proxy(() => companion.port),
+      bToA: await reversed(portOf('a'), 'the link to A\'s daemon'), bToH: await reversed(portOf('h'), 'the link to H\'s daemon'),
+      doorA: await proxy(() => a.port), doorB: await proxy(() => replicaPortB), doorK: await reversed(() => companion.port, 'the companion\'s plain door'),
       aToBService: wmB ? await proxy(() => wmB.port) : setupB ? await proxy(() => setupTarget) : null,
       // Before any setup: A's own host row reaches A's own daemon, as a computer listed in its own Remote Hosts.
       aToA: fromNothing ? await proxy(portOf('a')) : null,
       doorH: mac ? await proxy(() => doorPortH) : null, aToHService: wmH ? await proxy(() => wmH.port) : null,
     }
     undo.push(() => Promise.all(Object.values(links).map((p) => p?.close())))
-    const fronts = { a: await startTlsFront(cert, () => links.doorA.port), b: await startTlsFront(cert, () => links.doorB.port), k: await startTlsFront(cert, () => links.doorK.port), h: links.doorH ? await startTlsFront(cert, () => links.doorH!.port) : null }
+    // B dials w-k's front in every shape, and w-a's and w-b's in the one-ssh shape (the Mac dials neither).
+    const fronts = {
+      a: remoteMac ? await startTlsFront(cert, () => links.doorA.port) : await reversedFront(() => links.doorA.port, 'w-a\'s TLS front'),
+      b: remoteMac ? await startTlsFront(cert, () => links.doorB.port) : await reversedFront(() => links.doorB.port, 'w-b\'s TLS front'),
+      k: await reversedFront(() => links.doorK.port, 'w-k\'s TLS front'),
+      h: links.doorH ? await startTlsFront(cert, () => links.doorH!.port) : null,
+    }
     undo.push(() => Promise.all(Object.values(fronts).map((f) => f?.close())))
     // What B dials on this computer, at the same port on B: its links to A's and H's daemons, every door (B is a
     // client of all three witnesses), the companion's git, and A's door for hosts. What this computer dials on B:
@@ -506,7 +528,8 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       if (taken.length) throw new Error(`a port the run uses answers on B's machine already (${taken.join(', ')}): another service holds it; nothing was started that depends on it, run again`)
     }
     for (const p of macPlan ? macPlan.reverse.map((r) => r.port) : [links.bToA.port, links.bToH.port, links.doorK.port, fronts.a.port, fronts.b.port, fronts.k.port, a.port]) await place.reverse(p)
-    if (!remoteMac) await place.forward(b.port)
+    // B's server in the one-ssh shape: a port the run chose below both ephemeral ranges (--port-base), so the same number here is safe.
+    if (!remoteMac) await place.forward(b.port, { here: b.port })
     const door = (f: TlsFront) => `https://127.0.0.1:${f.port}${WITNESS_DOOR_PATH}`
     const keyOf = (m: Machine): 'a' | 'b' | 'h' => (m === a ? 'a' : m === b ? 'b' : 'h')
     // A route's probe (the host server manager's free ports) runs where the server runs, with a stand-in HOME there.
@@ -684,6 +707,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         return { ok: false, log: r.log, logText, stop }
       },
       reverse: (port) => place.reverse(port),
+      ...(place.reversePort ? { reversePort: (what: string) => place.reversePort!(what) } : {}),
       cutMachine(k, mode) { for (const p of ofMachine[k]()) p.setMode(mode) },
       wayCExperiment(on) {
         if (!wmB) return false
@@ -750,9 +774,10 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         if (wmB) wmB.walnutId = walnutId
         if (setupB) await place.io.op('setSetupWitnessWalnut', setupB.handle, walnutId)
         const r = await place.io.op('startService', { base: path.join(b.dir, 'service'), machineDir: b.dir, machineId: b.id, walnutId, witness: 'w-b' })
-        await place.forward(r.port)
+        // w-b's door is reached here at the forward's own port, not the replica's number on B.
+        const here = await place.forward(r.port)
         serviceB.handle = r.handle
-        replicaPortB = r.port
+        replicaPortB = here
       },
       async endSetupLink() {
         if (mac) {

@@ -52,7 +52,8 @@ export async function pluginBackendRemote(x: Kit): Promise<void> {
   // A machine that led before reads its handed-over home for the plugin (plugin-backend-rehearsal.ts runs that one-box): not this scenario.
   const former = await ioAt(L.home).op('formerLeaderHosts', L.home)
   if (former.includes(O.id)) { c.add(`${LABEL}: not run here: ${O.id} led before, so a plugin placed there reads its handed-over home (the one-box console rehearsal, plugin-backend-rehearsal.ts, covers that); this one places it on a machine that never led`, true, `former leaders of ${L.id}'s home: ${former.join(', ')}`); return }
-  const stand = await startStandIns({ loopback: true })
+  // The relay stand-in is reversed to the other computer under its number there: a port no OS hands out on either (two machines).
+  const stand = await startStandIns({ loopback: true, ...(w.kind === 'two-machines' && w.reversePort ? { relayPort: await w.reversePort('the plugin relay stand-in') } : {}) })
   const hold: { restore?: () => Promise<void> } = {}
   const mends: Array<() => void> = []
   let scene = null as Scene | null
