@@ -242,7 +242,9 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     expect(card).toMatch(/onEdit\(cardAck\.edit\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(quiet \? \.secondary : \.primary, size: \.small/);
     // A card in progress or on its way has Follow up alone (OrgThreadTriage.showsAcknowledge, 2026-12-01).
     // Boxed (threads_card_boxes, 2026-12-05): a box with its own Acknowledge takes the card's away.
-    expect(card).toMatch(/else if !known && !waitsOnHim && OrgThreadTriage\.showsAcknowledge\(t\)(?: && boxes\?\.hasAck != true)?,\s*let cardAck = OrgThreadEntries\.cardAck\(entries(?:, owes: owesHim)?\) \{/);
+    // Boxed and listed For your information (group "read", the one rule of 2026-12-08: whatever he
+    // must act on has a button): with no box Acknowledge the card keeps its own, whatever its state.
+    expect(card).toMatch(/else if !known && !waitsOnHim && boxes\?\.hasAck != true,\s*(?:\/\/[^\n]*\n\s*)*OrgThreadTriage\.showsAcknowledge\(t\) \|\| \(boxes != nil && t\.group == "read"\),\s*let cardAck = OrgThreadEntries\.cardAck\(entries, owes: owesHim\) \{/);
     expect(card).toMatch(/if waitsOnHim, canFollowUp, !choices\.isEmpty \{/);
     // The tools on the last line are the family's quiet tool.
     // A Menu drawn small grows its own frame to a finger (walnutMenuTouch, WalnutTouchTarget.swift).

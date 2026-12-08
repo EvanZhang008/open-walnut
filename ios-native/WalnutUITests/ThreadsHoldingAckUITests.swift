@@ -17,6 +17,8 @@ final class ThreadsHoldingAckUITests: XCTestCase {
     private static let taskID = ChatPlaceFixtureServer.askTaskID
     private static let sessionID = ChatPlaceFixtureServer.askSessionID
     private static let held = "th-7e0000f1"
+    /// A hand-off of a few words (the one rule: words are words, whatever their length).
+    private static let handed = "th-7e0000f2"
     private static let words = "Checked the three seed trays: two were only dry at the edges, the third needs the new heat mat, which the garden shop delivers on Thursday morning."
 
     private static func iso(_ minutesAgo: Double) -> String {
@@ -43,9 +45,13 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         let read = !state.all().isEmpty
         // After his Acknowledge, as the server files it: the words read, the question still owed, the card with its work.
         if read { m["readAt"] = Self.answered }
+        let h: [String: Any] = ["id": "tm-f20202", "at": Self.asked, "text": "Is the pump fixed?", "via": "chat",
+                                "answer": ["text": "Handed to the pump task.", "at": Self.answered, "interim": true, "handedTo": ["task-pump"]]]
         return [["id": Self.held, "title": "Seedlings wilting", "state": "working", "messages": [m],
                  "createdAt": Self.asked, "updatedAt": Self.answered,
-                 "shown": !read, "counted": !read, "group": read ? "working" : "read"]]
+                 "shown": !read, "counted": !read, "group": read ? "working" : "read"],
+                ["id": Self.handed, "title": "Garden pump", "state": "pending", "messages": [h],
+                 "createdAt": Self.asked, "updatedAt": Self.asked, "shown": true, "counted": true, "group": "read"]]
     }
 
     private static func taskRow() -> [String: Any] {
@@ -90,7 +96,7 @@ final class ThreadsHoldingAckUITests: XCTestCase {
                 return (200, ["task": Self.taskRow()])
             case ("GET", "\(task)/threads"):
                 let read = !state.all().isEmpty
-                return (200, ["threads": self?.threads() ?? [], "closed_count": 0, "shown_count": read ? 0 : 1])
+                return (200, ["threads": self?.threads() ?? [], "closed_count": 0, "shown_count": read ? 1 : 2])
             case ("PATCH", _) where path.hasPrefix("\(task)/threads/"):
                 var json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
                 json["thread"] = String(path.dropFirst("\(task)/threads/".count))
@@ -162,6 +168,14 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         // Words of the node he has not read: their own Acknowledge, "Still working", never "No answer yet".
         XCTAssertTrue(poll { (try? self.moment()).map { $0.keys == 1 && !$0.noAnswer } == true },
                       "the box with words for him has no Acknowledge, or says No answer yet: \((try? self.moment())?.feet ?? [])")
+        // A hand-off of four words: its own Acknowledge too, never "No answer yet".
+        let other = element(app, "org.thread.\(Self.handed)")
+        XCTAssertTrue(other.waitForExistence(timeout: 15), "no card for the pump")
+        XCTAssertTrue(poll {
+            guard let c = (try? self.moment())?.root.first(id: "org.thread.\(Self.handed)") else { return false }
+            return c.allNodes.filter { $0.identifier == "org.thread.box.ack" }.count == 1
+                && !c.allNodes.contains { $0.identifier == "org.thread.box.noAnswer" }
+        }, "the short hand-off has no Acknowledge, or says No answer yet")
         let rest = try moment()
         XCTAssertTrue(rest.feet.contains { $0.hasPrefix("Still working") }, "the box's last line is not Still working: \(rest.feet)")
         XCTAssertNotNil(rest.root.first(id: "org.threads.group.read"), "the card is not under For your information")
@@ -181,10 +195,12 @@ final class ThreadsHoldingAckUITests: XCTestCase {
 
         // The question still owed: no Acknowledge left, and the card goes back with its work.
         XCTAssertTrue(poll { (try? self.moment()).map { $0.keys <= 0 } == true }, "the read box still draws its Acknowledge")
+        // Working starts folded: the card leaves For your information for its head, the pump card stays.
         XCTAssertTrue(poll {
             guard let m = try? self.moment() else { return false }
-            return m.card == nil || m.root.first(id: "org.threads.group.read") == nil
-        }, "the read card stayed in For your information")
+            return m.card == nil && m.root.first(id: "org.threads.fold.working") != nil
+                && m.root.first(id: "org.thread.\(Self.handed)") != nil
+        }, "the read card stayed in For your information, or the pump card left with it")
         shot(app, "2-read-back-with-its-work")
     }
 }

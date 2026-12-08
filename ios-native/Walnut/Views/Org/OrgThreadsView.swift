@@ -1854,7 +1854,10 @@ struct OrgThreadCard: View {
                     .disabled(busy)
                     .accessibilityIdentifier("org.thread.reopen")
             }
-        } else if !known && !waitsOnHim && OrgThreadTriage.showsAcknowledge(t) && boxes?.hasAck != true,
+        } else if !known && !waitsOnHim && boxes?.hasAck != true,
+                  // A boxed card the server lists For your information always has a button (the one
+                  // rule, 2026-12-08): with no box Acknowledge, the card's own, whatever its state.
+                  OrgThreadTriage.showsAcknowledge(t) || (boxes != nil && t.group == "read"),
                   let cardAck = OrgThreadEntries.cardAck(entries, owes: owesHim) {
             // Acknowledged already: the AI places it (server thread-known.ts), no second button; a card on
             // its way has Follow up alone. Several answers read at once ("Acknowledge all · N"), a held

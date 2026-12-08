@@ -166,17 +166,18 @@ enum OrgThreadBoxes {
     }
 
     /// A box's time line (web boxFootOf), the ONE place it is decided for every kind: a box of his
-    /// still waiting says so with when he asked, except holding words his Acknowledge reads
-    /// (answerForHim with threads_holding_ack in force: a reply's part only, so an older reply keeps
-    /// "No answer yet"): there what the node said, "Still working" or "Still waiting" (the card
-    /// waits, `state` pending, or the row handed it on to no known task) with their time, and the
-    /// time alone under a hand-off's "Waiting for the result from" line (`handedTo`). Every other
+    /// still waiting says so with when he asked, except, with threads_holding_ack in force, a box with
+    /// any words of the node or a hand-off: there "Still working" or "Still waiting" (the card waits,
+    /// `state` pending, or the row handed it on to no known task) with their time, and the time alone
+    /// under a hand-off's "Waiting for the result from" line (`handedTo`). Every other
     /// box: its time, else "before" the summary it sits under. Pure but for the switch.
     static let noAnswerWords = "No answer yet"
 
     static func foot(_ b: Box, earlier: Bool, state: String?, clock: (String) -> String) -> String {
         let waits = !earlier && (b.kind == .waiting || b.kind == .holding)
-        if waits, b.kind == .holding, let held = b.answer, OrgHoldingAck.inForce, OrgThreadEntries.answerForHim(held) {
+        // In force: "No answer yet" only where no words of the node are (web boxFootOf hasNodeWords).
+        if waits, b.kind == .holding, let held = b.answer, OrgHoldingAck.inForce,
+           OrgThreadEntries.hasNodeWords(held.text) || !(b.handedTo ?? []).isEmpty {
             if !(b.handedTo ?? []).isEmpty { return clock(b.at) }
             return "\(state == "pending" || held.handedTo != nil ? "Still waiting" : "Still working") \u{00B7} \(clock(b.at))"
         }

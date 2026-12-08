@@ -7,6 +7,7 @@
  *
  * Fails when:
  *  - the phone's experiment id is not the server's, or the switches it needs drift from the web's reader;
+ *  - the server's or the phone's one rule (any words of the node, a part or holding words) changes on one side only;
  *  - the phone's BARE_HOLD_MAX differs from the server's;
  *  - the phone no longer reads `experimental_on` (the server's recorded moment) for the switch;
  *  - the foot's words ("Still working", "Still waiting", "No answer yet") drift from the web's boxFootOf.
@@ -36,8 +37,21 @@ describe('the phone reads threads_holding_ack as the server does', () => {
     expect(read('ios-native/Walnut/API/ModelsWave2.swift')).toContain('case experimentalOn = "experimental_on"')
   })
 
+  it('the one rule: any words of the node are words, on both sides', () => {
+    const server = read('src/core/org/thread-answer-facts.ts')
+    expect(server).toMatch(/holdingAckRead\(\) && hasNodeWords\(a\.text\)/)
+    expect(server).toMatch(/if \(holdingAckRead\(\)\) return \(a\.part === true \|\| a\.interim === true\) && readableWords\(a\)/)
+    expect(ENTRIES).toContain('a.interim != true || (OrgHoldingAck.inForce && hasNodeWords(a.text))')
+    expect(ENTRIES).toContain('if OrgHoldingAck.inForce { return (a.part == true || a.interim == true) && readableWords(a) }')
+  })
+
   it('the same cut for bare holding words', () => {
     expect(Number(/static let bareHoldMax = (\d+)/.exec(ENTRIES)?.[1])).toBe(BARE_HOLD_MAX)
+  })
+
+  it('the foot reads "No answer yet" only where no words of the node are, on both sides', () => {
+    expect(WEB_BOXES).toContain('holdingAckRead() && (hasNodeWords(held.text) || !!b.handedTo?.length)')
+    expect(BOXES).toContain('OrgThreadEntries.hasNodeWords(held.text) || !(b.handedTo ?? []).isEmpty')
   })
 
   it('the foot says what the web\'s boxFootOf says', () => {

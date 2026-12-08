@@ -67,21 +67,28 @@ enum OrgThreadEntries {
         (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count < bareHoldMax
     }
 
-    /// Words he can read (threads_holding_ack in force, `OrgHoldingAck`): a result, or holding words
-    /// that say more than that someone is on it, a hand-off's row with words of its own too. Off: a
-    /// result only (server readableWords). Pure but for the switch.
-    static func readableWords(_ a: OrgThreadMessage.Answer?) -> Bool {
-        guard let a else { return false }
-        return a.interim != true || (OrgHoldingAck.inForce && !bareHold(a.text))
+    /// Words of the node at all: anything but blank (server hasNodeWords). "On it." counts. Pure.
+    static func hasNodeWords(_ text: String?) -> Bool {
+        !(text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The answer has words for him to read: a reply's part; holding words only when they say more
-    /// than that someone is on it; a row that says it was handed on only with threads_holding_ack in
-    /// force (server answerForHim). Pure but for the switch.
+    /// Words he can read (threads_holding_ack in force, `OrgHoldingAck`): a result, or holding words
+    /// with any words of the node, a hand-off's row with words of its own too (2026-12-08, the one
+    /// rule: a box with a reply of any kind has its Acknowledge). Off: a result only (server
+    /// readableWords). Pure but for the switch.
+    static func readableWords(_ a: OrgThreadMessage.Answer?) -> Bool {
+        guard let a else { return false }
+        return a.interim != true || (OrgHoldingAck.inForce && hasNodeWords(a.text))
+    }
+
+    /// The answer has words for him to read (server answerForHim). In force: a reply's part, or
+    /// holding words of any writer, with words (readableWords). Off: a reply's part only, never a row
+    /// that says it was handed on, holding words only when they say more than that someone is on it.
+    /// Pure but for the switch.
     static func answerForHim(_ a: OrgThreadMessage.Answer?) -> Bool {
-        guard let a, a.part == true else { return false }
-        if OrgHoldingAck.inForce { return readableWords(a) }
-        guard a.handedTo == nil else { return false }
+        guard let a else { return false }
+        if OrgHoldingAck.inForce { return (a.part == true || a.interim == true) && readableWords(a) }
+        guard a.part == true, a.handedTo == nil else { return false }
         return a.interim != true || !bareHold(a.text)
     }
 

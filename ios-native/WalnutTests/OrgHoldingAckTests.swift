@@ -112,16 +112,24 @@ final class OrgHoldingAckTests: XCTestCase {
         XCTAssertEqual(foot(try XCTUnwrap(boxes(none).open.first), state: "working"), "Still waiting \u{00B7} T(2026-12-08T07:05:00Z)")
     }
 
-    /// What it never reads: bare holding words, a reply from before parts, and words filed before the moment.
-    func testBareWordsOldRepliesAndWordsFromBeforeTheMomentKeepNoAnswerYet() throws {
+    /// The one rule (2026-12-08): words are words. "On it." and holding words with no part have their
+    /// Acknowledge; only a box with no words of the node says "No answer yet" (a hand-off with no
+    /// words: its line and the time); words filed before the moment read as read.
+    func testAnyWordsOfTheNodeHaveTheirAcknowledgeAndOnlyNoWordsSayNoAnswerYet() throws {
         let bare = try thread(messages: "[" + msg("tm-a10004", "2026-12-08T07:00:00Z", words: Self.bare, answerAt: "2026-12-08T07:05:00Z") + "]")
         let b = try XCTUnwrap(boxes(bare).open.first)
-        XCTAssertNil(b.ack, "bare holding words are no answer to acknowledge")
-        XCTAssertEqual(foot(b, state: "working"), "No answer yet \u{00B7} T(2026-12-08T07:00:00Z)")
+        XCTAssertNotNil(b.ack, "short holding words have no Acknowledge")
+        XCTAssertEqual(foot(b, state: "working"), "Still working \u{00B7} T(2026-12-08T07:05:00Z)")
         let noPart = try thread(messages: "[" + msg("tm-a10005", "2026-12-08T07:00:00Z", words: Self.held, answerAt: "2026-12-08T07:05:00Z", part: false) + "]")
-        let p = try XCTUnwrap(boxes(noPart).open.first)
-        XCTAssertNil(p.ack, "a reply from before parts is never his to acknowledge")
-        XCTAssertTrue(foot(p, state: "working").hasPrefix("No answer yet"))
+        XCTAssertNotNil(try XCTUnwrap(boxes(noPart).open.first).ack, "holding words with no part have no Acknowledge")
+        let blank = try thread(messages: "[" + msg("tm-a10010", "2026-12-08T07:00:00Z", words: "  ", answerAt: "2026-12-08T07:05:00Z") + "]")
+        let e = try XCTUnwrap(boxes(blank).open.first)
+        XCTAssertNil(e.ack, "a box with no words of the node has an Acknowledge")
+        XCTAssertEqual(foot(e, state: "working"), "No answer yet \u{00B7} T(2026-12-08T07:00:00Z)")
+        let handed = try thread(state: "pending", messages: "[" + msg("tm-a10011", "2026-12-08T07:00:00Z", words: "", answerAt: "2026-12-08T07:05:00Z", handedTo: ["task-pump"]) + "]")
+        let h = try XCTUnwrap(boxes(handed).open.first)
+        XCTAssertNil(h.ack, "a hand-off with no words has an Acknowledge")
+        XCTAssertEqual(foot(h, state: "pending"), "T(2026-12-08T07:05:00Z)", "under a hand-off's line: the time alone")
         let old = try thread(messages: "[" + msg("tm-a10006", "2026-12-08T05:00:00Z", words: Self.held, answerAt: "2026-12-08T05:30:00Z") + "]")
         XCTAssertTrue(OrgThreadEntries.exchanges(old).first?.known == true, "words filed before the switch came on read as read")
         XCTAssertNil(try XCTUnwrap(boxes(old).open.first, "the old question is not drawn").ack, "an old box brings back an Acknowledge")
