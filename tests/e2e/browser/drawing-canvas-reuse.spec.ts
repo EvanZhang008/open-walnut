@@ -159,3 +159,66 @@ test('pen strokes and zoom make no canvas per move, and the canvas a stroke drop
   expect(inkAfter, 'the scene drew after the zoom').toBeGreaterThan(inkBefore * 0.3)
   await page.screenshot({ path: test.info().outputPath('scene-after-zoom.png') })
 })
+
+// The editor sizes its two canvases to its whole box, and each size change gives them a new
+// backing store. While its box keeps changing size (a divider dragged, a window resized), it keeps
+// its last size and follows once the changes stop (web/src/components/drawing/settled-size.ts).
+// 2026-12-07 dragging the chat divider beside a drawing made 163 such changes a minute.
+test.describe('at a Retina scale', () => {
+  test.use({ deviceScaleFactor: 2 })
+  test('a box that keeps changing size resizes the editor canvases once it settles, not at every step', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __bigResizes: number }
+      w.__bigResizes = 0
+      const proto = HTMLCanvasElement.prototype
+      const count = (c: HTMLCanvasElement, before: number, after: number) => {
+        if (after !== before && c.width * c.height >= 1e6) w.__bigResizes++ // the editor's canvases, not a shape's
+      }
+      for (const key of ['width', 'height'] as const) {
+        const d = Object.getOwnPropertyDescriptor(proto, key)!
+        Object.defineProperty(proto, key, { ...d, set(this: HTMLCanvasElement, v: number) { const b = d.get!.call(this); d.set!.call(this, v); count(this, b, d.get!.call(this)) } })
+      }
+      const setAttribute = proto.setAttribute
+      proto.setAttribute = function (this: HTMLCanvasElement, name: string, value: string) {
+        const key = name.toLowerCase()
+        if (key !== 'width' && key !== 'height') return setAttribute.call(this, name, value)
+        const b = this[key]; setAttribute.call(this, name, value); count(this, b, this[key])
+      }
+    })
+    await loadHome(page)
+    if (await page.locator('.sidebar.collapsed').count()) await page.locator('.sidebar-collapse-btn').click()
+    await page.getByTestId('sidebar-core-app-apps').click()
+    await page.getByTestId('apps-search').fill('Drawing')
+    await page.getByTestId('plugin-card-open-walnut-drawing').click()
+    await expect(workspace(page)).toBeVisible({ timeout: 60_000 })
+    await workspace(page).getByRole('button', { name: 'New drawing' }).last().click()
+    const canvas = workspace(page).locator('canvas.excalidraw__canvas.static')
+    await expect(canvas).toBeVisible({ timeout: 60_000 })
+    await page.waitForTimeout(800)
+    const resizes = () => page.evaluate(() => (window as unknown as { __bigResizes: number }).__bigResizes)
+
+    // Twenty steps of a window being dragged wider, a frame apart.
+    const before = await resizes()
+    const startWidth = await workspace(page).locator('.drawing-canvas-host').evaluate((el) => el.clientWidth)
+    for (let i = 1; i <= 20; i++) {
+      await page.setViewportSize({ width: 1400 + i * 8, height: 900 })
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+    }
+    await page.waitForTimeout(800)
+    const during = (await resizes()) - before
+    const endWidth = await workspace(page).locator('.drawing-canvas-host').evaluate((el) => el.clientWidth)
+    expect(endWidth - startWidth, 'the editor box grew with the window').toBeGreaterThan(100)
+    expect(during, 'the editor followed the box at least once').toBeGreaterThan(0)
+    // The first step at once, the last once it settled: each sizes the two canvases (and a canvas
+    // may be sized by its width and its height). Before, every step sized both.
+    expect(during, `big canvas size changes over 20 resize steps: ${during}`).toBeLessThanOrEqual(8)
+
+    // Once settled the editor fills its box again.
+    const fit = await page.evaluate(() => {
+      const host = document.querySelector<HTMLElement>('.drawing-workspace .drawing-canvas-host')!
+      const c = document.querySelector<HTMLCanvasElement>('.drawing-workspace canvas.excalidraw__canvas.static')!
+      return { host: host.clientWidth, canvas: Math.round(c.getBoundingClientRect().width), resizing: host.dataset.resizing ?? null }
+    })
+    expect(fit).toEqual({ host: fit.host, canvas: fit.host, resizing: null })
+  })
+})

@@ -31,6 +31,7 @@ import '@excalidraw/excalidraw/index.css';
 import { randomId } from '@/utils/random-id';
 import { editorFingerprint, sceneFromEditor, type DrawingScene } from './drawing-scene';
 import { useReleaseDroppedCanvases } from './canvas-release';
+import { useSettledEditorSize } from './settled-size';
 import { libraryFingerprint, parseLibraryItems, tabLibrary, takeAddLibrary, type LibraryItem, type LibraryStore } from './drawing-library';
 import { applyDiagram, boundsOf, diagramSource, type Bounds, type DiagramEditor } from './drawing-diagram';
 import { ActivityTracker, type Activity, type ActivityElement } from './drawing-activity';
@@ -191,6 +192,9 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
   const host = useRef<HTMLDivElement>(null);
   // A canvas the editor drops (each stroke's full-size one) frees its pixels now (canvas-release.ts).
   useReleaseDroppedCanvases(host);
+  // The editor follows its box once the box stops changing size (settled-size.ts).
+  const frame = useRef<HTMLDivElement>(null);
+  useSettledEditorSize(host, frame);
   const shownKey = useRef(sceneKey);
   const lastFp = useRef<string | null>(null);
   const latest = useRef({ scene, sceneKey, onScene, onReady, onLibrarySource, onTextEditEnd, onActivity, onView });
@@ -407,6 +411,7 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
         e.stopPropagation();
         onBrowseLibraries();
       }}>
+    <div ref={frame} className="drawing-canvas-frame">
     <Excalidraw
       initialData={initialData}
       excalidrawAPI={(editor) => {
@@ -476,6 +481,7 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
         <WelcomeScreen.Hints.HelpHint />
       </WelcomeScreen>
     </Excalidraw>
+    </div>
       {stylesWanted && !phoneLayout && <StylePanelToggle shown={stylesShown} onToggle={() => setStylesShown((v) => !v)} />}
       {menu && pill && !diagramBusy && (
         <button type="button" className="btn btn-sm drawing-diagram-pill" data-below={pill.below ? 'true' : undefined}

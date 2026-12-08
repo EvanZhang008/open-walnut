@@ -103,8 +103,27 @@ describe('canvas census', () => {
     Object.assign(off, { width: 2000, height: 1000 })
     document.createElement('div')
     const v = readCanvasCensus()
-    expect(v).toEqual({ canvasesMade: 2, offCanvases: 1, offCanvasMpx: 2 })
+    expect(v).toMatchObject({ canvasesMade: 2, offCanvases: 1, offCanvasMpx: 2 })
     expect(off.width).toBe(2000)
+  })
+
+  // The attribute path (React sets a canvas's size as attributes) is covered in a real engine by
+  // tests/e2e/browser/drawing-canvas-reuse.spec.ts: this DOM does not reflect attributes into size.
+  it('counts every size change of a canvas and the pixels it allocates, never a set to the same size', async () => {
+    const { installCanvasCensus, readCanvasCensus } = await import('../../web/src/utils/canvas-census')
+    const { document } = page('<div id="host"></div>')
+    installCanvasCensus(document)
+    const start = readCanvasCensus()
+    const c = document.createElement('canvas') as HTMLCanvasElement
+    c.width = 2000 // 2000 x 150
+    c.height = 1000 // 2000 x 1000
+    c.width = 2000 // no change
+    c.width = 3000 // 3000 x 1000
+    c.setAttribute('id', 'x')
+    const v = readCanvasCensus()
+    expect(v.canvasResizes - start.canvasResizes).toBe(3)
+    expect(Math.round((v.canvasResizeMpx - start.canvasResizeMpx) * 10) / 10).toBe(5.3)
+    expect([c.width, c.height, c.id]).toEqual([3000, 1000, 'x'])
   })
 })
 
