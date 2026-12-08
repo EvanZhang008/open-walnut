@@ -77,10 +77,7 @@ echo "prepare: stubbed $(tr '\n' ' ' < "$K/stubbed")"
 
 # The root's own ps, as the Mac's prepare.sh makes it: the ps broker's client script (mac-ps-broker.ts), never a copy of a system
 # program. The broker (real/mac/ps-broker.ts) runs outside the stand-in, started by the driver before this step as the Mac's S4b.
-mkdir -p "$R/psbin" && cat > "$R/psbin/ps" <<PSCLIENT && chmod 755 "$R/psbin/ps" && ln -sf ../psbin/ps "$R/bin/ps" || { echo "prepare: FAIL the root's ps (the broker's client script) could not be written"; fail=1; }
-#!/bin/sh
-exec /usr/bin/env BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 '$R/bin/bun' '$R/code/scripts/leader-switch/real/mac/ps-client.ts' '$R/run/ps.sock' "\$@"
-PSCLIENT
+BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$R/bin/bun" "$R/code/scripts/leader-switch/real/mac/ps-client.ts" --install "$R" || { echo "prepare: FAIL the root's ps (the broker's client script) could not be written"; fail=1; }
 if [ ! -S "$R/run/ps.sock" ]; then echo "prepare: FAIL the ps broker is not up (no socket $R/run/ps.sock): it starts before this step"; fail=1
 elif [ "$("$R/psbin/ps" -p $$ -o pid= 2>/dev/null | tr -d ' ')" = "$$" ]; then echo "prepare: the root's ps answers outside the sandbox (through the broker)"
 else echo "prepare: FAIL the root's ps does not answer outside the sandbox (through the broker)"; fail=1; fi

@@ -6,14 +6,14 @@
  * the broker passes every argv shape our callers send and refuses the rest without running it, and a round trip on Linux with
  * a stand-in ps. Whether the sandboxed side reaches the socket on macOS only the Mac's self test shows (prepare.sh).
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 import net from 'node:net'
-import { answerPsRequest, BROKER_IDLE_MS, BROKER_MAX_RUNNING, judgePsArgv, psBrokerCommand, psClientScript, psEnvOf, psSocketOf, runPsClient, startPsBroker } from '../../scripts/leader-switch/mac-ps-broker.js'
+import { answerPsRequest, BROKER_IDLE_MS, BROKER_MAX_QUEUED, BROKER_MAX_RUNNING, installPsClient, judgePsArgv, psBrokerCommand, psBrokerPidFile, psClientScript, psEnvOf, psSocketOf, runPsClient, startPsBroker } from '../../scripts/leader-switch/mac-ps-broker.js'
 import { fakeMacPsBroker } from '../../scripts/leader-switch/fake-mac-sandbox.js'
 import { renderSheet, buildPlan, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
 import { EventEmitter } from 'node:events'
@@ -35,6 +35,10 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true })
 })
 const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'psb-'))); dirs.push(d); return d }
+/** Waits until `f()` holds, looking every 20 ms, with no bound of its own (the test's timeout is the only one). */
+const until = async (f: () => boolean) => { while (!f()) await new Promise((r) => setTimeout(r, 20)) }
+const linesOf = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) : [])
+const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 describe('ratchet: prepare.sh never copies a system program into the root', () => {
   const SYSTEM = /(?:^|[\s;&|(])(?:\/[\w/]*\/)?(?:cp|ditto|install|ln)\b[^\n;&|]*?(?:^|[\s'"=])(\/bin|\/sbin|\/usr\/bin|\/usr\/sbin|\/usr\/libexec|\/System)\//m
@@ -45,14 +49,11 @@ describe('ratchet: prepare.sh never copies a system program into the root', () =
     for (const bad of ['/bin/cp /bin/ps "$PS"', 'cp /bin/ps "$R/psbin/ps"', 'ditto /usr/bin/top x', 'install -m 755 /usr/sbin/lsof x', 'ln -s /usr/libexec/x y', 'mkdir a && cp -p /System/x y']) expect(SYSTEM.test(bad), bad).toBe(true)
     for (const ok of ['ln -sf ../psbin/ps "$R/bin/ps"', 'cp bun /x/bin/bun', '/bin/chmod 755 "$PS"']) expect(SYSTEM.test(ok), ok).toBe(false)
   })
-  it.each(PREPARES)('%s: <root>/psbin/ps is the client script (the same text as psClientScript), linked as <root>/bin/ps', (f) => {
-    const t = fs.readFileSync(path.join(REPO, f), 'utf8')
+  it.each(PREPARES)('red: %s writes <root>/psbin/ps from the one source of its text (ps-client.ts --install, which runs installPsClient), never its own copy of the text', (f) => {
+    const t = code(f)
     const v = f.includes('fake-mac') ? '$R' : '$ROOT'
-    const m = /cat > "\$(?:ROOT|R)\/psbin\/ps" <<PSCLIENT[^\n]*\n([\s\S]*?)\nPSCLIENT\n/.exec(t)
-    expect(m, 'a heredoc PSCLIENT writing psbin/ps').not.toBeNull()
-    // The heredoc expands the root and keeps "$@" (written \$@): as sh writes it for the root /r.
-    expect(`${m![1]!.split(v).join('/r').replace('\\$@', '$@')}\n`).toBe(psClientScript('/r'))
-    expect(t).toContain(`ln -sf ../psbin/ps "${v}/bin/ps"`)
+    expect(t).toContain(`/code/scripts/leader-switch/real/mac/ps-client.ts" --install "${v}"`)
+    expect(t).not.toMatch(/PSCLIENT|ps-client\.ts' '|> "\$(?:ROOT|R)\/psbin\/ps"/)
   })
 })
 
@@ -114,7 +115,28 @@ describe('judgePsArgv: the argv the broker runs ps with', () => {
     ['-E with -e', ['-Eww', '-e', '-p', '1'], /never passed with -e/],
     ['-E with -d', ['-E', '-d', '-p', '1'], /never passed with -d/],
     ['-E with -x', ['-E', '-x', '-p', '1'], /never passed with -x/],
+    ['-E with -u and -p', ['-E', '-u', '501', '-p', '1'], /never passed with -u/],
+    ['-E with -U and -p', ['-E', '-U', '501', '-p', '1'], /never passed with -U/],
+    ['-E with -G and -p', ['-E', '-G', '20', '-p', '1'], /never passed with -G/],
+    ['-E with -t and -p', ['-E', '-t', 'ttys001', '-p', '1'], /never passed with -t/],
+    ['-E with -T and -p', ['-E', '-T', '-p', '1'], /never passed with -T/],
+    ['-E with -X and -p', ['-EX', '-p', '1'], /never passed with -X/],
+    ['-E with -g and -p (-g is not passed at all)', ['-E', '-g', '1', '-p', '1'], /not one of ps's listing flags/],
+    ['-E with an attached -u value', ['-Eu501', '-p', '1'], /never passed with -u/],
+    ['-p with a letter', ['-p', '1,a'], /of -p is not pids and commas/],
+    ['-p with a space', ['-p', '1 2'], /of -p is not pids and commas/],
+    ['-p longer than 64 KiB', ['-p', '1,'.repeat(32 * 1024 + 1)], /of -p is longer than 65536/],
+    ['a value of another flag longer than 512', ['-o', 'p'.repeat(513)], /longer than 512/],
   ])('refuses %s', (_, argv, why) => { expect(judgePsArgv(argv)).toMatch(why) })
+  it('red: passes a long pid list (digits and commas, up to 64 KiB), attached or not: port-scan-core, daemon-core and home-processes join many', () => {
+    const list = Array.from({ length: 9000 }, (_, i) => String(10000 + i)).join(',')
+    expect(list.length).toBeGreaterThan(512)
+    expect(list.length).toBeLessThanOrEqual(64 * 1024)
+    expect(judgePsArgv(['-ww', '-o', 'pid=', '-p', list])).toBeNull()
+    expect(judgePsArgv(['-o', 'pid=', `-p${list}`])).toBeNull()
+    expect(judgePsArgv(['-E', '-o', 'args=', '-p', list])).toBeNull()
+    expect(judgePsArgv(['-p', '1'.repeat(64 * 1024)])).toBeNull()
+  })
   it('passes -E with -p, as src/providers/cli-owner-core.ts and port-scan-core.ts send it', () => {
     expect(judgePsArgv(['-Eww', '-o', 'args=', '-p', '4242'])).toBeNull()
     expect(judgePsArgv(['-E', '-ww', '-o', 'pid=', '-o', 'command=', '-p', '1,2'])).toBeNull()
@@ -140,11 +162,12 @@ function fakePs(dir: string): { ps: string; ran: string } {
   fs.writeFileSync(ps, `#!/bin/sh\necho run >> '${ran}'\nfor a; do echo "arg $a"; done\necho "env LC_ALL=\${LC_ALL-unset} TZ=\${TZ-unset} HOME=\${HOME-unset} PATH=$PATH"\necho to-stderr >&2\n[ "$*" = "-p 7" ] && exit 1\nexit 0\n`, { mode: 0o755 })
   return { ps, ran }
 }
-async function broker(o: { idleMs?: number; ps?: string } = {}) {
+async function broker(o: { idleMs?: number; ps?: string; maxRunning?: number; maxQueued?: number; log?: (s: string) => void } = {}) {
   const root = path.join(tmp(), 'b2b-real')
   fs.mkdirSync(path.join(root, 'run'), { recursive: true })
   const f = fakePs(path.dirname(root))
-  const b = await startPsBroker({ root, socket: psSocketOf(root), ps: o.ps ?? f.ps, everyMs: 50, ...(o.idleMs ? { idleMs: o.idleMs } : {}) })
+  const { ps: _ps, ...rest } = o
+  const b = await startPsBroker({ root, socket: psSocketOf(root), ps: o.ps ?? f.ps, everyMs: 50, ...rest })
   stops.push(b.close)
   return { root, ...f, b }
 }
@@ -223,6 +246,14 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     c.on('error', () => {})
     await new Promise((r) => c.once('close', r))
   })
+  it('red: an error of the listening server after its start is logged and ends the broker (its socket removed), never an uncaught throw', async () => {
+    const logs: string[] = []
+    const { root, b } = await broker({ log: (l) => logs.push(l) })
+    b.server.emit('error', new Error('EMFILE: too many open files'))
+    await b.closed
+    expect(logs).toContain('ps-broker: the server failed: EMFILE: too many open files: ending')
+    expect(fs.existsSync(psSocketOf(root))).toBe(false)
+  })
   it('red: close destroys every open connection (server.close alone waits on them) and removes the socket', async () => {
     const { root, b } = await broker()
     const c = net.createConnection(psSocketOf(root))
@@ -233,21 +264,88 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     await gone
     expect(fs.existsSync(psSocketOf(root))).toBe(false)
   })
-  it('red: at most four requests run at once; a fifth is refused with exit 2 and a reason, and the four still answer', async () => {
+  /**
+   * A stand-in ps that waits: `-p 1` records its pid in `started` and waits for `release` (all of them) or `release.<its pid>`
+   * (that one); any other argv prints `fast` at once.
+   */
+  const slowPs = () => {
     const d = tmp()
-    const release = path.join(d, 'release')
-    const started = path.join(d, 'started')
-    const slow = path.join(d, 'slow-ps')
-    fs.writeFileSync(slow, `#!/bin/sh\necho x >> '${started}'\nwhile [ ! -e '${release}' ]; do sleep 0.05; done\necho done\n`, { mode: 0o755 })
+    const f = { release: path.join(d, 'release'), started: path.join(d, 'started'), ps: path.join(d, 'slow-ps') }
+    fs.writeFileSync(f.ps, `#!/bin/sh\nif [ "$2" = 1 ]; then echo $$ >> '${f.started}'; while [ ! -e '${f.release}' ] && [ ! -e '${f.release}.'$$ ]; do sleep 0.05; done; echo done; exit 0; fi\necho fast\n`, { mode: 0o755 })
+    return f
+  }
+  it('red: at most four requests run at once; a fifth waits in the queue (not refused) and runs once one of the four ends', async () => {
     expect(BROKER_MAX_RUNNING).toBe(4)
-    const { root } = await broker({ ps: slow })
+    const slow = slowPs()
+    const { root } = await broker({ ps: slow.ps })
     const four = [1, 2, 3, 4].map(() => runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, collect().s))
-    await vi.waitFor(() => expect(fs.existsSync(started) ? fs.readFileSync(started, 'utf8').split('\n').filter(Boolean).length : 0).toBe(4))
-    const err = collect()
-    expect(await runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, err.s)).toBe(2)
-    expect(err.text()).toMatch(/^ps-broker: refused, not run: 4 requests already run \(at most 4 at once\)/)
-    fs.writeFileSync(release, '')
-    expect(await Promise.all(four)).toEqual([0, 0, 0, 0])
+    await until(() => linesOf(slow.started).length === 4)
+    const fifthErr = collect()
+    let fifthDone = false
+    const fifth = runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, fifthErr.s).finally(() => { fifthDone = true })
+    // One of the four ends: the fifth, waiting until then, starts in its slot (the other three still run).
+    fs.writeFileSync(`${slow.release}.${linesOf(slow.started)[0]}`, '')
+    await until(() => linesOf(slow.started).length === 5)
+    expect(fifthDone).toBe(false)
+    fs.writeFileSync(slow.release, '')
+    expect(await Promise.all([...four, fifth])).toEqual([0, 0, 0, 0, 0])
+    expect(fifthErr.text()).toBe('')
+  })
+  it('red: the queue is bounded: past the requests that wait (64 by default) another one is refused with exit 2 and a reason, the rest still answer', async () => {
+    expect(BROKER_MAX_QUEUED).toBe(64)
+    const slow = slowPs()
+    const { root } = await broker({ ps: slow.ps, maxRunning: 1, maxQueued: 1 })
+    const first = runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, collect().s)
+    await until(() => linesOf(slow.started).length === 1)
+    const errs = [collect(), collect()]
+    const more = errs.map((e) => runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, e.s))
+    // One of the two waits and one is refused (which one is the order they reach the broker): the refused one answers at once.
+    await Promise.race(more)
+    fs.writeFileSync(slow.release, '')
+    const codes = await Promise.all([first, ...more])
+    expect([...codes].sort()).toEqual([0, 0, 2])
+    const refused = errs[codes.indexOf(2) - 1]!.text()
+    expect(refused).toMatch(/^ps-broker: refused, not run: 1 requests run and 1 wait \(at most 1 wait\)/)
+  })
+  it('red: a client that goes away before its answer has its ps killed at once and frees its slot (the next request runs)', async () => {
+    const slow = slowPs()
+    const { root } = await broker({ ps: slow.ps, maxRunning: 1 })
+    const c = net.createConnection(psSocketOf(root), () => { c.write(`${JSON.stringify({ argv: ['-p', '1'], env: {} })}\n`) })
+    c.on('error', () => {})
+    await until(() => linesOf(slow.started).length === 1)
+    const pid = Number(linesOf(slow.started)[0])
+    expect(alive(pid)).toBe(true)
+    c.destroy()
+    await until(() => !alive(pid))
+    // The slot is free: with at most one running, this one runs now (the release file is never written).
+    const out = collect()
+    expect(await runPsClient(psSocketOf(root), ['-p', '2'], {}, out.s, collect().s)).toBe(0)
+    expect(out.text()).toBe('fast\n')
+    expect(fs.existsSync(slow.release)).toBe(false)
+  })
+  it('a client that goes away while its request waits leaves the queue: it never runs', async () => {
+    const slow = slowPs()
+    const { root } = await broker({ ps: slow.ps, maxRunning: 1 })
+    const first = runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, collect().s)
+    await until(() => linesOf(slow.started).length === 1)
+    const c = net.createConnection(psSocketOf(root), () => { c.write(`${JSON.stringify({ argv: ['-p', '1'], env: {} })}\n`) })
+    c.on('error', () => {})
+    await new Promise((r) => c.once('connect', r))
+    await new Promise<void>((r) => { c.write('', () => r()) })
+    // Closed while it waits behind the first: its request leaves the queue, so the release runs only the first and the third.
+    c.destroy()
+    const third = runPsClient(psSocketOf(root), ['-p', '2'], {}, collect().s, collect().s)
+    fs.writeFileSync(slow.release, '')
+    expect(await first).toBe(0)
+    expect(await third).toBe(0)
+    expect(linesOf(slow.started)).toHaveLength(1)
+  })
+  it('a long pid list (64 KiB) goes through the client and the broker', async () => {
+    const { root } = await broker()
+    const list = Array.from({ length: 9000 }, (_, i) => String(10000 + i)).join(',')
+    const out = collect()
+    expect(await runPsClient(psSocketOf(root), ['-o', 'pid=', '-p', list], {}, out.s, collect().s)).toBe(0)
+    expect(out.text()).toContain(`arg ${list}\n`)
   })
   it('red: the broker program ends at SIGTERM with a client still connected, and a second signal ends it at once; its socket is gone', async () => {
     const root = path.join(tmp(), 'b2b-real')
@@ -255,6 +353,9 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     const run = async (signals: NodeJS.Signals[]) => {
       const p = spawn(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/ps-broker.ts'), root], { cwd: path.join(root, 'run'), stdio: ['ignore', 'pipe', 'pipe'] })
       await new Promise<void>((r) => p.stdout.on('data', (x: Buffer) => { if (/listening on/.test(x.toString())) r() }))
+      // Its pid, for run-pids.sh to leave it out of the run's processes (it is not sandboxed).
+      expect(fs.readFileSync(psBrokerPidFile(root), 'utf8')).toBe(`${p.pid}\n`)
+      expect(fs.statSync(psBrokerPidFile(root)).mode & 0o777).toBe(0o600)
       const c = net.createConnection(psSocketOf(root))
       c.on('error', () => {})
       await new Promise((r) => c.once('connect', r))
@@ -262,19 +363,34 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
       for (const sig of signals) p.kill(sig)
       const code = await exited
       expect(fs.existsSync(psSocketOf(root))).toBe(false)
+      expect(fs.existsSync(psBrokerPidFile(root))).toBe(false)
       c.destroy()
       return code
     }
     expect(await run(['SIGTERM'])).toBe(0)
     expect([0, 1]).toContain(await run(['SIGTERM', 'SIGTERM']))
   })
-  it('the client script prepare.sh writes runs the real client with bun, end to end', async () => {
+  it('installPsClient (ps-client.ts --install) writes psClientScript to <root>/psbin/ps (0755) and links <root>/bin/ps to it, again over an old one', () => {
+    const root = path.join(tmp(), 'b2b-real')
+    fs.mkdirSync(path.join(root, 'bin'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'bin', 'ps'), 'old')
+    for (let i = 0; i < 2; i++) {
+      expect(installPsClient(root)).toBe(`${root}/psbin/ps`)
+      expect(fs.readFileSync(path.join(root, 'psbin', 'ps'), 'utf8')).toBe(psClientScript(root))
+      expect(fs.statSync(path.join(root, 'psbin', 'ps')).mode & 0o777).toBe(0o755)
+      expect(fs.readlinkSync(path.join(root, 'bin', 'ps'))).toBe('../psbin/ps')
+    }
+    expect(psClientScript('/r')).toBe(`#!/bin/sh\nexec /usr/bin/env BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 '/r/bin/bun' '/r/code/scripts/leader-switch/real/mac/ps-client.ts' '/r/run/ps.sock' "$@"\n`)
+    for (const bad of ['rel', "/tmp/a'b", '/tmp/../x']) expect(() => installPsClient(bad)).toThrow(/plain absolute path/)
+  })
+  it('the client script prepare.sh writes (ps-client.ts --install) runs the real client with bun, end to end', async () => {
     const { root } = await broker()
     fs.mkdirSync(path.join(root, 'bin'))
     fs.symlinkSync(process.execPath, path.join(root, 'bin', 'bun'))
     fs.symlinkSync(REPO, path.join(root, 'code'))
-    fs.mkdirSync(path.join(root, 'psbin'))
-    fs.writeFileSync(path.join(root, 'psbin', 'ps'), psClientScript(root), { mode: 0o755 })
+    const inst = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/ps-client.ts'), '--install', root], { encoding: 'utf8' })
+    expect(inst.stdout).toBe(`ps-client: wrote ${root}/psbin/ps\n`)
+    expect(inst.status).toBe(0)
     const r = await new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
       const c = spawn(path.join(root, 'psbin', 'ps'), ['-o', 'lstart=', '-p', '4242'], { env: { PATH: guardedPath([], '/bin:/usr/bin'), LC_ALL: 'C' } })
       let out = ''; let err = ''
@@ -282,6 +398,32 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
       c.on('close', (code) => resolve({ code, out, err }))
     })
     expect(r).toEqual({ code: 0, out: 'arg -o\narg lstart=\narg -p\narg 4242\nenv LC_ALL=C TZ=unset HOME=unset PATH=/usr/bin:/bin\n', err: 'to-stderr\n' })
+  })
+})
+
+describe('the root\'s bun is checked before the broker first runs it, and never re-signed under it', () => {
+  it('red: prepare.sh (S5, with the broker already running on bun) re-signs no bun: only the daemon, when its signature is invalid', () => {
+    const t = code('scripts/leader-switch/real/mac/prepare.sh')
+    const resign = t.split('\n').filter((l) => /codesign\s+--force/.test(l))
+    expect(resign.length).toBeGreaterThan(0)
+    for (const l of resign) expect(l).not.toMatch(/\$BUN|bin\/bun|\$f\b/)
+    expect(t).not.toMatch(/for f in "\$BUN"/)
+    expect(t).toMatch(/codesign -v "\$BUN"/)
+  })
+  it('red: check-bun.sh (S4a) re-signs only <root>/bin/bun, refuses any root but /private/tmp/wrb-*, and says ready only last', () => {
+    const t = code('scripts/leader-switch/real/mac/check-bun.sh')
+    for (const l of t.split('\n').filter((x) => /codesign\s+--force/.test(x))) expect(l).toMatch(/codesign --force -s - "\$BUN"/)
+    expect(t).toContain('BUN="$ROOT/bin/bun"')
+    const run = (root: string) => spawnSync('sh', [path.join(REPO, 'scripts/leader-switch/real/mac/check-bun.sh'), root], { encoding: 'utf8' })
+    for (const bad of ['/tmp/wrb-ab', '', '/private/tmp/x']) {
+      const r = run(bad)
+      expect(r.status).toBe(2)
+      expect(r.stdout).toMatch(/^check-bun: refusing root/)
+    }
+    // On this host there is no such root: no bun, exit 2, never "ready".
+    const r = run('/private/tmp/wrb-0000ab')
+    expect(r.status).toBe(2)
+    expect(r.stdout).not.toContain('check-bun: ready')
   })
 })
 

@@ -17,15 +17,17 @@ BUN="$ROOT/bin/bun"
 fail=0
 bad() { echo "prepare: FAIL $1"; fail=1; }
 
-# 1. The pinned bun and the daemon: right version, valid signature (ad hoc re-sign only when the signature is invalid).
+# 1. The pinned bun and the daemon: right version, valid signature. bun was checked (and re-signed ad hoc if it had to be) by S4a,
+# real/mac/check-bun.sh, before S4b started the ps broker on it: here it is only checked again, never re-signed under the running
+# broker. The daemon (not started yet) is re-signed ad hoc only when its signature is invalid.
 want=$(cat "$ROOT/run/bun.version" 2>/dev/null)
 got=$("$BUN" --version 2>/dev/null)
 [ -n "$want" ] && [ "$got" = "$want" ] && echo "prepare: bun $got" || bad "bun is '$got', wanted '$want'"
-for f in "$BUN" "$ROOT/code/dist/daemon-binaries/daemon-darwin-arm64"; do
-  if /usr/bin/codesign -v "$f" 2>/dev/null; then echo "prepare: signature ok $(basename "$f")"
-  elif /usr/bin/codesign --force -s - "$f" 2>/dev/null && /usr/bin/codesign -v "$f" 2>/dev/null; then echo "prepare: re-signed ad hoc $(basename "$f")"
-  else bad "no valid signature for $f"; fi
-done
+if /usr/bin/codesign -v "$BUN" 2>/dev/null; then echo "prepare: signature ok bun"; else bad "bun's signature is not valid (S4a checks it before the broker starts): not re-signed here"; fi
+D="$ROOT/code/dist/daemon-binaries/daemon-darwin-arm64"
+if /usr/bin/codesign -v "$D" 2>/dev/null; then echo "prepare: signature ok $(basename "$D")"
+elif /usr/bin/codesign --force -s - "$D" 2>/dev/null && /usr/bin/codesign -v "$D" 2>/dev/null; then echo "prepare: re-signed ad hoc $(basename "$D")"
+else bad "no valid signature for $D"; fi
 
 # 2. Stand-ins first on the rehearsal's PATH: a program the run must never run says so and fails.
 for n in crontab launchctl ssh claude security osascript say afplay pmset open sudo defaults networksetup caffeinate; do
@@ -45,10 +47,7 @@ echo "prepare: stand-ins written"
 # programs this Mac has setuid or setgid are listed for the evidence (read only).
 echo "prepare: setuid or setgid here: $(/usr/bin/find /bin /sbin /usr/bin /usr/sbin /usr/libexec -maxdepth 1 -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | /usr/bin/tr '\n' ' ')"
 PS="$ROOT/psbin/ps"
-mkdir -p "$ROOT/psbin" && cat > "$ROOT/psbin/ps" <<PSCLIENT && /bin/chmod 755 "$PS" && ln -sf ../psbin/ps "$ROOT/bin/ps" || bad "the root's ps (the broker's client script) could not be written"
-#!/bin/sh
-exec /usr/bin/env BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 '$ROOT/bin/bun' '$ROOT/code/scripts/leader-switch/real/mac/ps-client.ts' '$ROOT/run/ps.sock' "\$@"
-PSCLIENT
+BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$BUN" "$ROOT/code/scripts/leader-switch/real/mac/ps-client.ts" --install "$ROOT" || bad "the root's ps (the broker's client script) could not be written"
 if [ ! -S "$ROOT/run/ps.sock" ]; then bad "the ps broker is not up (no socket $ROOT/run/ps.sock): start step S4b first; stopped here"
 else
   PSOUT=$("$PS" -p $$ -o pid= 2>&1); PSRC=$?
