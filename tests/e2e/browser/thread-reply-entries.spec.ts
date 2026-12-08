@@ -55,7 +55,8 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
 import { fadedOverFirstLine, topFades } from './top-word-fade'
-import { afterRest, freezeMidFade, untilClock } from './thread-close-motion-helpers'
+import { afterRest, freezeMidFade } from './thread-close-motion-helpers'
+import { COVER_OPACITY } from '../../../web/src/components/org/close-motion'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -711,8 +712,12 @@ test('a Follow up typed on the card reads the answer the card showed: that answe
 })
 
 const MOTION = [...ON, 'threads_close_motion', 'threads_leave_at_once']
-interface EntryFrame { at: number; ghost: { top: number; bottom: number; opacity: number; fill: number | null } | null; below: number | null; cards: number }
-/** Every frame from his press: the answer's grey copy, the answer below it (`below`, its data-entry), how many card copies. */
+interface EntryFrame { at: number; ghost: { top: number; bottom: number; opacity: number; drawn: number; over: boolean } | null; below: number | null; cards: number }
+/**
+ * Every frame from his press: the answer's copy on its way out (its opacity, and as drawn: times every
+ * box around it; `over`: anything of the retired grey box drawn in it), the answer below it (`below`,
+ * its data-entry), how many card copies.
+ */
 async function watchEntry(page: Page, below: string): Promise<void> {
   await page.evaluate((below) => {
     const rec = { t0: 0, frames: [] as EntryFrame[], stop: false }
@@ -722,10 +727,11 @@ async function watchEntry(page: Page, below: string): Promise<void> {
       if (rec.stop) return
       const g = document.querySelector<HTMLElement>('[data-testid="thread-entry-leaving"]')
       const r = g?.getBoundingClientRect()
-      const fill = g?.querySelector(':scope > .thread-leaving-fill') ?? null
+      let drawn = 1
+      for (let n: Element | null = g ?? null; n; n = n.parentElement) drawn *= Number(getComputedStyle(n).opacity)
       const b = Array.from(document.querySelectorAll(`[data-entry="${below}"]`)).find((e) => !e.closest('[data-leaving]'))
       rec.frames.push({
-        at: ts, ghost: g && r ? { top: r.top, bottom: r.bottom, opacity: Number(getComputedStyle(g).opacity), fill: fill ? Number(getComputedStyle(fill).opacity) : null } : null,
+        at: ts, ghost: g && r ? { top: r.top, bottom: r.bottom, opacity: Number(getComputedStyle(g).opacity), drawn, over: !!g.querySelector('.thread-leaving-fill') } : null,
         below: b ? b.getBoundingClientRect().top : null, cards: document.querySelectorAll('[data-testid="thread-leaving"]').length,
       })
       requestAnimationFrame(tick)
@@ -733,11 +739,11 @@ async function watchEntry(page: Page, below: string): Promise<void> {
     requestAnimationFrame(tick)
   }, below)
 }
-interface InCardFrame { clock: number | null; layers: number; entry: number | null; other: number | null }
+interface InCardFrame { over: number; entry: number | null; card: number | null }
 /**
- * Every frame of the card's copy (thread-leaving): its own clock (its box's fade), how many grey layers
- * are drawn in it (opacity over 0.02, as drawn), and how opaque the answer's words are drawn (the
- * answer that was on its way out) and a word of the card's own, each its opacity times every box's around it.
+ * Every frame of the card's copy (thread-leaving): how much of the retired grey box is drawn in it,
+ * how opaque the answer's words are drawn (the answer that was on its way out) and the card's copy
+ * itself, each its opacity times every box's around it.
  */
 async function watchInCard(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -748,12 +754,8 @@ async function watchInCard(page: Page): Promise<void> {
       if (rec.stop) return
       const copy = document.querySelector('[data-testid="thread-leaving"]')
       if (copy) {
-        const box = copy.getAnimations().find((a) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0)
-        const layers = Array.from(copy.querySelectorAll('.thread-leaving-fill')).filter((l) => (drawn(l) ?? 0) > 0.02).length
         const held = copy.querySelector('[data-leaving]')
-        const entry = held ? Array.from(held.children).find((c) => !c.classList.contains('thread-leaving-fill')) ?? null : null
-        const other = copy.querySelector('.ask-card-title')
-        rec.frames.push({ clock: box && box.currentTime !== null ? Number(box.currentTime) : null, layers, entry: drawn(entry), other: drawn(other) })
+        rec.frames.push({ over: copy.querySelectorAll('.thread-leaving-fill').length, entry: drawn(held?.firstElementChild ?? null), card: drawn(copy) })
       }
       requestAnimationFrame(tick)
     }
@@ -763,7 +765,10 @@ async function watchInCard(page: Page): Promise<void> {
 const stopEntry = (page: Page) => page.evaluate(() => { const x = (window as unknown as { __en: { stop: boolean; t0: number; frames: EntryFrame[] } }).__en; x.stop = true; return x })
 const STILLS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/ackhold/stills`
 
-test('with the close motion: the answer he acknowledged alone holds as a grey box, then fades and the card closes up', async ({ page }) => {
+// The leave rule since 2026-12-07 (leave-motion.ts, close-motion.ts): no grey box and no hold. These two
+// judged an answer held whole as a striped grey box for about 3 s until 2026-12-08; they judge the one
+// fade where it stands now, and what they protected stays: its place, the answer below, the card kept.
+test('with the close motion: the answer he acknowledged alone fades where it stands with nothing drawn over it, then the answer below takes its place; the card stays', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   const rows: Array<Record<string, unknown>> = []
@@ -783,19 +788,9 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
   await watchEntry(page, 'tm-00000000e813')
   await ack.click()
   await page.mouse.move(4, 450)
+  // Never held for a still: a fade held still lets the close's own clocks run on, so the answer below
+  // would glide up under a copy held half faint (freezeMidFade); the motion is judged as it plays.
   const copy = page.getByTestId('thread-entry-leaving')
-  // Armed now: the mid-fade still is taken at its time, however long the stills before it take.
-  const midFade = freezeMidFade(copy)
-  midFade.catch(() => {})
-  await untilClock(copy, 1_000)
-  await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s.png` })
-  // The same moment in the dark theme (the grey box is a mix of the theme's own colours).
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s-dark.png` })
-  await page.emulateMedia({ colorScheme: 'light' })
-  const frozen = await midFade
-  await card.screenshot({ path: `${STILLS}/entry-2-mid-fade.png` })
-  await frozen.play()
   await expect(copy).toHaveCount(0, { timeout: 10_000 })
   await afterRest(page, 27)
   const r = await stopEntry(page)
@@ -804,21 +799,23 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
   await card.screenshot({ path: `${STILLS}/entry-3-after-dark.png` })
   await page.emulateMedia({ colorScheme: 'light' })
   const since = (f: EntryFrame) => f.at - r.t0
-  // A grey box at once, in the answer's place and size.
-  const first = r.frames.find((f) => since(f) > 0 && (f.ghost?.fill ?? 0) >= 0.95)
-  expect(first, 'the answer turns grey').toBeTruthy()
+  const out = r.frames.filter((f) => since(f) > 0 && f.ghost)
+  // Its copy at once, in the answer's place and size.
+  const first = out[0]
+  expect(first, 'the answer\'s copy').toBeTruthy()
   expect(since(first!), 'within about 100 ms of his press').toBeLessThan(200)
   expect(Math.abs(first!.ghost!.top - was.y)).toBeLessThanOrEqual(1)
   expect(Math.abs(first!.ghost!.bottom - first!.ghost!.top - was.height)).toBeLessThanOrEqual(1)
-  // Whole and still through the hold (the paused frames for the still picture come after it).
-  for (const f of r.frames.filter((x) => since(x) > 300 && since(x) < 2_500)) {
-    expect(f.ghost, `at ${Math.round(since(f))} ms`).not.toBeNull()
-    expect(Math.abs(f.ghost!.top - first!.ghost!.top)).toBeLessThanOrEqual(1)
-    expect(f.ghost!.opacity).toBeGreaterThanOrEqual(0.99)
-  }
-  // The answer below stays under the grey box until the box is faint (a redraw of the card's head may
+  // Nothing drawn over it, and one fade where it stands: as drawn it only grows fainter until it is gone.
+  expect(out.filter((f) => f.ghost!.over), 'nothing drawn over the copy (the grey box is retired)').toEqual([])
+  let low = 1, rise = 0
+  for (const f of out) { rise = Math.max(rise, f.ghost!.drawn - low); low = Math.min(low, f.ghost!.drawn) }
+  expect(rise, 'it only grows fainter').toBeLessThanOrEqual(0.02)
+  expect(low, 'it fades out').toBeLessThan(0.5)
+  for (const f of out.filter((x) => x.ghost!.opacity > COVER_OPACITY)) expect(Math.abs(f.ghost!.top - first!.ghost!.top), `in its place at ${Math.round(since(f))} ms`).toBeLessThanOrEqual(1)
+  // The answer below stays under the copy until the copy is faint (a redraw of the card's head may
   // move both), then takes its place; the card stays, with two answers.
-  const under = r.frames.filter((x) => x.ghost && x.ghost.opacity > 0.15 && x.below !== null)
+  const under = r.frames.filter((x) => x.ghost && x.ghost.opacity > COVER_OPACITY && x.below !== null)
   expect(under.length).toBeGreaterThan(0)
   const gap0 = under[0]!.below! - under[0]!.ghost!.top
   for (const f of under) expect(Math.abs(f.below! - f.ghost!.top - gap0), `the answer below at ${Math.round(since(f))} ms`).toBeLessThanOrEqual(2)
@@ -830,11 +827,11 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
   await expect(entriesOf(card)).toHaveCount(2)
   await expect(card).toHaveAttribute('data-state', 'answered')
   await expect.poll(() => rows.find((x) => x.part === 'entry'), { timeout: 10_000 }).toMatchObject({ played: true, kind: 'his', part: 'entry', threadId: T.motion, ended: 'done' })
-  console.log('close motion, one answer', JSON.stringify({ greyAtMs: Math.round(since(first!)), row: rows.find((x) => x.part === 'entry') }))
+  console.log('close motion, one answer', JSON.stringify({ copyAtMs: Math.round(since(first!)), faintest: +low.toFixed(2), row: rows.find((x) => x.part === 'entry') }))
   expect(errors).toEqual([])
 })
 
-test('with the close motion: when the card leaves inside its answer\'s hold, only the card\'s close plays', async ({ page }) => {
+test('with the close motion: when the card leaves while its answer still fades, only the card\'s close plays', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   const rail = await openLead(page, MOTION)
@@ -843,29 +840,32 @@ test('with the close motion: when the card leaves inside its answer\'s hold, onl
   await card.scrollIntoViewIfNeeded()
   await watchEntry(page, 'tm-00000000e822')
   await entriesOf(card).nth(0).getByTestId('org-thread-entry-ack').click()
-  await expect(page.getByTestId('thread-entry-leaving')).toHaveCount(1)
-  await untilClock(page.getByTestId('thread-entry-leaving'), 500)
+  const answer = page.getByTestId('thread-entry-leaving')
+  await expect(answer).toHaveCount(1)
+  // Held mid fade (its fade is a quarter second), so his Acknowledge of the card lands while it fades.
+  const frozen = await freezeMidFade(answer)
   await watchInCard(page)
-  // His Acknowledge of the card (its last answer left) inside the answer's hold.
+  // His Acknowledge of the card (its last answer left) while the answer still fades.
   await card.getByTestId('org-thread-ack').click()
   await expect(page.getByTestId('thread-leaving')).toHaveCount(1)
-  // One copy: the card's, the answer's grey box inside it as it stood; none of its own beside it.
+  // One copy: the card's, the answer's copy inside it as it stood; none of its own beside it.
   expect(await page.getByTestId('thread-leaving').evaluate((el) => !!el.querySelector('[data-leaving]'))).toBe(true)
   await expect(page.locator('[data-leaving]:not([data-testid="thread-leaving"]):not([data-testid="thread-leaving"] *)')).toHaveCount(0)
+  await frozen.play()
   await expect(page.getByTestId('thread-leaving')).toHaveCount(0, { timeout: 10_000 })
   const r = await stopEntry(page)
   expect(Math.max(...r.frames.map((f) => f.cards)), 'one card copy at most').toBe(1)
-  // While the card holds: one grey layer (the card's), and the answer's words as faint as the card's
-  // other words, never fading on the answer's own older clock.
-  const inCard = (await page.evaluate(() => { const x = (window as unknown as { __ic: { stop: boolean; frames: InCardFrame[] } }).__ic; x.stop = true; return x.frames }))
-    .filter((f) => f.clock !== null && f.clock >= 150 && f.clock <= 2_500)
-  expect(inCard.length, 'frames of the card\'s hold').toBeGreaterThan(10)
-  for (const f of inCard) expect(f.layers, `grey layers at ${Math.round(f.clock!)} ms`).toBe(1)
-  const words = inCard.map((f) => f.entry!).filter((o) => o !== null)
-  expect(words.length).toBe(inCard.length)
-  expect(Math.max(...words) - Math.min(...words), 'the answer\'s words hold still').toBeLessThanOrEqual(0.02)
-  const others = inCard.map((f) => f.other).filter((o): o is number => o !== null)
-  if (others.length) expect(Math.abs(words[0]! - others[0]!), 'as faint as the card\'s other words').toBeLessThanOrEqual(0.05)
+  // While the card fades: nothing drawn over it in any frame; one close, timed from his first click
+  // (leave-motion-run.ts takeClock), so the card only grows fainter and the answer's words, inside it,
+  // are never drawn brighter than the card around them.
+  const allInCard = await page.evaluate(() => { const x = (window as unknown as { __ic: { stop: boolean; frames: InCardFrame[] } }).__ic; x.stop = true; return x.frames })
+  console.log('card copy frames', JSON.stringify(allInCard.map((f) => [f.entry === null ? null : +f.entry.toFixed(2), f.card === null ? null : +f.card.toFixed(2), f.over])))
+  expect(allInCard.length, 'frames of the card\'s copy').toBeGreaterThan(0)
+  expect(allInCard.filter((f) => f.over > 0), 'nothing drawn over the card\'s copy (the grey box is retired)').toEqual([])
+  let low = 1, rise = 0
+  for (const f of allInCard) { if (f.card === null) continue; rise = Math.max(rise, f.card - low); low = Math.min(low, f.card) }
+  expect(rise, 'the card only grows fainter').toBeLessThanOrEqual(0.02)
+  for (const f of allInCard) if (f.entry !== null && f.card !== null) expect(f.entry, 'the answer\'s words never brighter than their card').toBeLessThanOrEqual(f.card + 0.02)
   await expect(cardIn(rail, T.motionAll)).toHaveCount(0)
   expect(errors).toEqual([])
 })

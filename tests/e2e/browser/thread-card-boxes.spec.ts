@@ -506,7 +506,10 @@ test('the earlier update is behind Earlier, marked new; opening Earlier reads no
   await expect(cardIn(view, T.b)).toHaveCount(0, { timeout: 15_000 })
 })
 
-test('with the close motion, the summary\'s one box turns grey, holds and leaves while the card stays; the Earlier row\'s "new" goes with it; his answer box does not move', async ({ page, request }) => {
+// The leave rule since 2026-12-07 (leave-motion.ts, close-motion.ts): no grey box and no hold; the box
+// fades where it stands at his press, nothing drawn over it, then the rows below close up. This test
+// judged the striped grey box held about 3 s until 2026-12-08; it judges that one fade now.
+test('with the close motion, the summary\'s one box fades where it stands and leaves while the card stays; the Earlier row\'s "new" goes with it once; his answer box does not move', async ({ page, request }) => {
   // The motion plays under automation only when the page asks for it (web/src/utils/motion.ts).
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   const view = await openThreadsOnly(page, request, 1440, [...ON, 'threads_close_motion'])
@@ -515,20 +518,25 @@ test('with the close motion, the summary\'s one box turns grey, holds and leaves
   const live = (key: string) => s.locator(`[data-testid="org-thread-entry"][data-entry="${key}"]:not([data-leaving])`)
   await expect.poll(() => boxesOf(s).evaluateAll((els) => els.map((el) => el.getAttribute('data-entry')))).toEqual(['tm-00000000b1c1', 'description'])
   await expectEarlier(s, 1, 1)
-  // Every frame from the press on: the summary's box live ('S'), its grey copy ('L'; 'l' with no grey box) or gone ('-'), the Earlier row's words, and the answer box's top.
+  // Every frame from the press on: the summary's box live ('S'), its copy on its way out ('L', with its
+  // opacity as drawn and whether anything is drawn over it) or gone ('-'), the Earlier row's words, and
+  // the answer box's top.
   await page.evaluate((id) => {
-    const w = window as unknown as { __f: Array<{ box: string; row: string; top: number | null; t: number }> }
+    const w = window as unknown as { __f: Array<{ box: string; o: number | null; over: boolean; row: string; top: number | null; t: number }> }
     w.__f = []
     const t0 = performance.now()
     const sample = () => {
       const card = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
       const e = card?.querySelector<HTMLElement>('li[data-entry="description"]')
-      const box = !e ? '-' : !e.closest('[data-leaving]') ? 'S' : e.querySelector(':scope > .thread-leaving-fill') ? 'L' : 'l'
+      const copy = e?.closest<HTMLElement>('[data-leaving]') ?? null
+      const box = !e ? '-' : !copy ? 'S' : 'L'
+      let o: number | null = null
+      if (copy) { o = 1; for (let n: Element | null = e!; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity) }
       const rowEl = card?.querySelector<HTMLElement>('.org-thread-boxes-earlier-row')
       // Its dot drawn (a kept row holds it; a row waiting unseen draws nothing).
       const dot = Array.from(rowEl?.querySelectorAll<HTMLElement>('.org-thread-earlier-unread') ?? []).some((d) => d.getClientRects().length > 0)
       const a = card?.querySelector<HTMLElement>('[data-testid="org-thread-entry"][data-entry="tm-00000000b1c1"]')
-      w.__f.push({ box, row: `${(rowEl?.innerText ?? '').replace(/\s+/g, ' ').trim()}${dot ? ' +dot' : ''}`, top: a ? Math.round(a.getBoundingClientRect().top) : null, t: Math.round(performance.now() - t0) })
+      w.__f.push({ box, o, over: !!copy?.querySelector('.thread-leaving-fill'), row: `${(rowEl?.innerText ?? '').replace(/\s+/g, ' ').trim()}${dot ? ' +dot' : ''}`, top: a ? Math.round(a.getBoundingClientRect().top) : null, t: Math.round(performance.now() - t0) })
       if (performance.now() - t0 < 6000) requestAnimationFrame(sample)
     }
     requestAnimationFrame(sample)
@@ -538,22 +546,24 @@ test('with the close motion, the summary\'s one box turns grey, holds and leaves
   expect(((await sent).postDataJSON() as { ack_answers: Array<{ id: string }> }).ack_answers.map((x) => x.id)).toEqual(['description'])
   await expect(live('tm-00000000b1c1')).toHaveCount(1)
   await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __f: Array<{ t: number }> }).__f; return f[f.length - 1]?.t ?? 0 }), { timeout: 10_000 }).toBeGreaterThan(5900)
-  const frames = await page.evaluate(() => (window as unknown as { __f: Array<{ box: string; row: string; top: number | null; t: number }> }).__f)
+  const frames = await page.evaluate(() => (window as unknown as { __f: Array<{ box: string; o: number | null; over: boolean; row: string; top: number | null; t: number }> }).__f)
   fs.mkdirSync(STILLS, { recursive: true })
   fs.writeFileSync(`${STILLS}/stays-frames.json`, JSON.stringify(frames))
-  expect(frames.filter((f) => f.box === 'l'), 'a copy with no grey box').toEqual([])
-  // The grey hold: held grey for a while (about 3 s), then gone.
-  const grey = frames.filter((f) => f.box === 'L')
-  expect(grey.length, 'no grey hold frame').toBeGreaterThan(10)
-  expect(grey[grey.length - 1]!.t - grey[0]!.t).toBeGreaterThan(1500)
-  expect(frames.at(-1)!.box, 'gone once the hold is over').toBe('-')
-  // The row changes once, whole, as the grey copy leaves the flow (leave-own-rows.ts): never while it holds.
+  const out = frames.filter((f) => f.box === 'L')
+  expect(out.length, 'its copy is drawn on its way out').toBeGreaterThan(2)
+  expect(out.filter((f) => f.over), 'nothing drawn over the copy (the grey box is retired)').toEqual([])
+  // One fade where it stands: its opacity only goes down, and it gets faint before it goes.
+  const rose = Math.max(0, ...out.map((f, i) => (i ? f.o! - Math.min(...out.slice(0, i).map((x) => x.o!)) : 0)))
+  expect(rose, 'its opacity only goes down').toBeLessThanOrEqual(0.02)
+  expect(Math.min(...out.map((f) => f.o!)), 'it fades out').toBeLessThan(0.5)
+  expect(frames.at(-1)!.box, 'gone once it faded').toBe('-')
+  // The row changes once, whole, never before its copy began to leave (leave-own-rows.ts).
   const rows = frames.map((f) => f.row).filter((r, i, all) => i === 0 || r !== all[i - 1])
   expect(rows, 'the Earlier row, as it changed').toEqual(['Earlier · 1 +dot', 'Earlier · 2'])
   const changed = frames.find((f) => f.row === 'Earlier · 2')!.t
-  expect(changed - grey[0]!.t, 'the row changed before the grey box had held').toBeGreaterThan(1500)
-  // His answer box above stays where it was while it holds.
-  expect(new Set(frames.filter((f) => f.box !== '-').map((f) => f.top)).size, 'the answer box moved while the box held').toBe(1)
+  expect(changed, 'the row changed before the box began to leave').toBeGreaterThanOrEqual(out[0]!.t)
+  // His answer box above stays where it was until the box is gone.
+  expect(new Set(frames.filter((f) => f.box !== '-').map((f) => f.top)).size, 'the answer box moved while the box left').toBe(1)
 })
 
 test('the compact card above the chat draws the newest box alone; the count is of the others; its press reads the earlier update too', async ({ page, request }) => {
