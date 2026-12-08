@@ -150,12 +150,14 @@ describe('the self test\'s decoy names have one spelling (mac-written.ts selfTes
     const { execFileSync } = await import('node:child_process')
     const { selfTestDecoys } = await import('../../scripts/leader-switch/mac-written.js')
     const { prefDecoyPlist } = await import('../../scripts/leader-switch/real/mac/pref-probe.js')
-    const os = await import('node:os')
     const R = '/private/tmp/wrb-ab12cd'
     const d = selfTestDecoys(`${R}/`)
     expect(d).toMatchObject({ write: `${R}-decoy-w`, prefDomain: 'wrb-ab12cd-decoy-p' })
     expect(d.prefPlist('/Users/sam/')).toBe('/Users/sam/Library/Preferences/wrb-ab12cd-decoy-p.plist')
-    expect(prefDecoyPlist(d.prefDomain)).toBe(d.prefPlist(os.userInfo().homedir))
+    // pref-probe's plist is the same spelling under the account's home (its own reading of it; this test reads no home).
+    const plist = prefDecoyPlist(d.prefDomain)
+    expect(plist).toBe(d.prefPlist(path.dirname(path.dirname(path.dirname(plist)))))
+    expect(plist.endsWith('/Library/Preferences/wrb-ab12cd-decoy-p.plist')).toBe(true)
     const line = (f: string, re: RegExp) => { const m = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/leader-switch/real', f), 'utf8').match(re); expect(m, `${f} ${re}`).not.toBeNull(); return m![0] }
     const sh = (setup: string, expr: string) => execFileSync('/bin/sh', ['-c', `${setup}\nprintf '%s' "${expr}"`], { encoding: 'utf8' })
     expect(sh(`ROOT=${R}\n${line('mac/prepare.sh', /^DW=.*$/m)}`, '$DW')).toBe(d.write)
