@@ -171,7 +171,11 @@ export function sameAnswerFarther(rows: readonly SessionRequest[], request: Sess
  * answering it directly), the nearest of their askers that read these words itself (`nearer`);
  * going to an asker with none, its handed-on request these words already went past (`farther`).
  */
-export async function chainAnswerMarks(request: SessionRequest, passed: readonly SessionRequest[], opts: Omit<MarkInput, 'askerOf'>): Promise<{ nearer?: SessionRequest; farther?: SessionRequest }> {
+export async function chainAnswerMarks(request: SessionRequest, passed: readonly SessionRequest[], opts: Omit<MarkInput, 'askerOf'>): Promise<{
+  nearer?: SessionRequest; farther?: SessionRequest;
+  /** The asks in `passed` the nearer asker made (by task, whichever session made them): it decides on each. */
+  nearerAsks?: string[];
+}> {
   const { listAllSessionRequests } = await import('../session-requests.js');
   const rows = (await listAllSessionRequests()).filter((r) => r.answerDigest === opts.digest);
   if (!rows.length) return {};
@@ -181,9 +185,11 @@ export async function chainAnswerMarks(request: SessionRequest, passed: readonly
     if (sid) tasks.set(sid, (await getSessionByClaudeId(sid).catch(() => undefined))?.taskId ?? sid);
   }
   const input: MarkInput = { ...opts, askerOf: (sid) => tasks.get(sid) ?? sid };
-  return passed.length
-    ? { nearer: sameAnswerNearer(rows, passed, input) }
-    : { farther: sameAnswerFarther(rows, request, input) };
+  if (!passed.length) return { farther: sameAnswerFarther(rows, request, input) };
+  const nearer = sameAnswerNearer(rows, passed, input);
+  if (!nearer) return {};
+  const who = input.askerOf(nearer.fromSessionId);
+  return { nearer, nearerAsks: passed.filter((r) => input.askerOf(r.fromSessionId) === who).map((r) => r.id) };
 }
 
 /** In the farther asker's copy: the nearer asker has this answer too and handles it. */

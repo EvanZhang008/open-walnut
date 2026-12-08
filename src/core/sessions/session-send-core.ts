@@ -1362,11 +1362,13 @@ async function performReplies(
   const sid = caller.record.claudeSessionId;
   const { onwardAnswer } = await import('./reply-handoff.js');
   const byDestination = new Map<string, { id: string; known: string; onward: boolean }[]>();
+  const { directCarriers } = await import('./reply-handoff.js');
+  const rows = await listAllSessionRequests().catch(() => [] as SessionRequest[]);
   for (const r of requests) {
     const onward = await onwardAnswer(r, sid).catch(() => null);
     const dest = onward?.destination.session.claudeSessionId ?? (await replyDestinationOf(r, sid).catch(() => undefined))?.claudeSessionId ?? r.fromSessionId;
-    // Up a chain: past asks in between, onward or past the asks that handed it to this task.
-    const up = !!onward || !!r.carriedBy?.some((c) => c.taskId === caller.record.taskId);
+    // Up a chain: past asks in between, onward or past the open asks that handed it to this task.
+    const up = !!onward || directCarriers(r, caller.record.taskId, rows).length > 0;
     byDestination.set(dest, [...(byDestination.get(dest) ?? []), { id: r.id, known: onward?.final.id ?? r.id, onward: up }]);
   }
   // In a group, an answer up a chain leads: its delivery is the one that carries the chain's mark.
@@ -1375,7 +1377,11 @@ async function performReplies(
   // asker in between that reads this answer itself is then the one who decides, and the outer
   // asker's copy says so (reply-handoff.ts sameAnswerNearer).
   const groups = [...byDestination.values()].sort((a, b) => Number(a.some((r) => r.onward)) - Number(b.some((r) => r.onward)));
+  // The group of the request named first is the call's own: its delivery takes the call's message
+  // id and its result is the answer, whichever order the groups go out in.
+  const primary = groups.find((g) => g.some((r) => r.id === ids[0])) ?? groups[0];
   let first: DeliveredSendResult | undefined;
+  let primarySent: DeliveredSendResult | undefined;
   let firstError: unknown;
   const answered: string[] = [];
   const notAnswered: string[] = [];
@@ -1384,7 +1390,7 @@ async function performReplies(
     const [lead, ...rest] = group;
     let sent: DeliveredSendResult;
     try {
-      sent = await performReply({ ...input, inReplyTo: lead.id, alsoAnswers: undefined, ...(first ? { messageId: undefined } : {}) }, caller, text, fields, { covers: [...new Set(rest.map((r) => r.known))], together: ids });
+      sent = await performReply({ ...input, inReplyTo: lead.id, alsoAnswers: undefined, ...(group === primary ? {} : { messageId: undefined }) }, caller, text, fields, { covers: [...new Set(rest.map((r) => r.known))], together: ids });
     } catch (err) {
       firstError ??= err;
       failure ||= err instanceof Error ? err.message : String(err);
@@ -1392,6 +1398,7 @@ async function performReplies(
       continue;
     }
     first ??= sent;
+    if (group === primary) primarySent = sent;
     answered.push(lead.id);
     for (const r of rest) {
       try {
@@ -1407,7 +1414,7 @@ async function performReplies(
   log.session.info('one reply settled several requests', {
     requestIds: ids, destinations: byDestination.size, answered, notAnswered, fromSessionId: sid,
   });
-  return { ...first, answered, ...(notAnswered.length ? { notAnswered, notAnsweredWhy: failure.slice(0, 300) } : {}) };
+  return { ...(primarySent ?? first), answered, ...(notAnswered.length ? { notAnswered, notAnsweredWhy: failure.slice(0, 300) } : {}) };
 }
 
 /**
@@ -1523,9 +1530,13 @@ async function replyOnce(
   const passed = onward
     ? [request, ...onward.chain.slice(0, -1)]
     : handoff.directCarriers(request, caller.record.taskId, await listAllSessionRequests().catch(() => []));
-  const { nearer, farther } = many.quietRepeat ? {} : await handoff.chainAnswerMarks(request, passed, {
+  // A quiet member of a group still tells its asker in between who decides (the same as its lead
+  // did); only the after-the-fact line to an outer asker is for a delivered answer alone.
+  const marks = await handoff.chainAnswerMarks(request, passed, {
     digest: stamp.digest, by: stamp.by, now: Date.now(), windowMs: SAME_ANSWER_WINDOW_MS, together: many.together,
   }).catch(() => ({} as Awaited<ReturnType<typeof handoff.chainAnswerMarks>>));
+  const nearer = marks.nearer;
+  const farther = many.quietRepeat ? undefined : marks.farther;
   const whoOf = async (sid: string): Promise<{ title: string | null; taskId: string | null; sid: string }> => {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const rec = await getSessionByClaudeId(sid).catch(() => undefined);
@@ -1685,7 +1696,7 @@ async function replyOnce(
         finalAsker: { title: (await senderTitleOf(origin)) || null, taskId: origin.taskId ?? null },
       };
       // The asker that read this answer itself decides: never "nothing to relay" to it.
-      await tellOrRide(at.session.claudeSessionId, `onward-${r.id}`, nearer && r.fromSessionId === nearer.fromSessionId
+      await tellOrRide(at.session.claudeSessionId, `onward-${r.id}`, marks.nearerAsks?.includes(r.id)
         ? handoff.youDecideLine({ ...opts, final: answeredFor.id })
         : wentPastLine(opts));
     }
