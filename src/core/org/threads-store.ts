@@ -31,6 +31,9 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
+import { withRequests, type NumberMarks, type RequestActs } from './thread-requests-write.js';
+import { keepNumberMarks, readNumberMarks } from './thread-numbers.js';
+import { threadsRequestsNow } from './thread-requests-switch.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
@@ -219,10 +222,15 @@ export async function listThreadNodes(): Promise<string[]> {
  * tests/core/org/thread-needs-push-guard.test.ts), and makes the joins that waited on a decision
  * this write ended, in the same write (joinsDue; tests/core/org/thread-join-later-guard.test.ts).
  */
-async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }): Promise<R> {
+async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, acts?: RequestActs | null): Promise<R> {
   leaderOnly();
   // A write lands after the filings a send left pending on this node (thread-filings.ts).
   await filingsSettled(taskId);
+  // threads_requests: every write numbers what is new and files the replies and his acts it made
+  // (thread-requests-write.ts), on the file as the write left it; the marks it gave are kept after.
+  // The switch as last read (set at boot and on every config change, like threads_feed_stable).
+  const reqMarks = threadsRequestsNow() ? await readNumberMarks(taskId) : null;
+  let reqLeft: NumberMarks | null = null;
   // Its threads are about to change: no pointer of another node reads the copy kept of them.
   pointerThreads.delete(taskId);
   let out: R | undefined;
@@ -251,6 +259,13 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const titleLang = await letterLang();
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
   const step = (read: ThreadsFile): ThreadsFile => {
+    const out = stepCore(read);
+    if (!reqMarks) return out;
+    const r = withRequests(read, out, { node: taskId, marks: reqMarks, at: new Date().toISOString(), acts: acts ?? null });
+    reqLeft = r.marks;
+    return r.file;
+  };
+  const stepCore = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.
     const { view, back } = askThreadsWriteView(read);
@@ -278,6 +293,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       // The shared read goes now, not at the next stamp check.
       forgetKeptJson(file);
     }
+  }
+  if (reqMarks && reqLeft && ((reqLeft as NumberMarks).req > reqMarks.req || (reqLeft as NumberMarks).thread > reqMarks.thread)) {
+    // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.
+    await keepNumberMarks(taskId, reqLeft).catch((err) => log.task.warn('thread numbers not kept', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   if (entered.length) {
     const threads = entered;
@@ -849,7 +868,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  });
+  }, by === 'human' ? pressActs(id, rest) : null);
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -858,6 +877,18 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   if (elsewhere.length) await (await import('./thread-supersede.js')).applyElsewhere(elsewhere, thread, by);
   if (ack && held.reading) await ack.rideToNode(taskId, id, ack.ackLine(thread, held.reading));
   return thread;
+}
+
+/**
+ * His press on a card as threads_requests keeps it (thread-requests-write.ts): the answers he
+ * acknowledged, or the whole card he acknowledged or closed. The write marks them only where it
+ * changed what a press changes.
+ */
+function pressActs(id: string, rest: ThreadPatch): RequestActs | null {
+  const seen = ackSeenOf(rest);
+  if (seen?.length) return { thread: id, seen };
+  if (rest.close === 'acked' || rest.close === 'dropped') return { thread: id, seen: 'all' };
+  return null;
 }
 
 /** A merge whose `when` found the file changed since its caller read it: nothing was written. */

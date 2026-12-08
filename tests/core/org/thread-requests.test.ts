@@ -1,0 +1,267 @@
+/**
+ * Requests and replies (experiment threads_requests; src/core/org/thread-requests.ts and
+ * thread-requests-write.ts), the pure layer: numbers per node that never change, a burst of his lines
+ * before any reply is one request, every reply of the node a named card under one request (A1, A2;
+ * the next round B1), one reply per turn written in several writes, a decision asked again stored
+ * once, his acts (a box reply, a choice, an Acknowledge, a close) on the replies they name, threads
+ * written before numbered oldest first with their answers as replies, a thread from another node
+ * keeping its numbers, and the ONE status rule. Invented garden data.
+ */
+import { describe, expect, it } from 'vitest'
+import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { FIRST_MARKS, withRequests, type NumberMarks, type RequestActs } from '../../../src/core/org/thread-requests-write.js'
+
+const NODE = 'node-garden'
+const T0 = Date.parse('2026-12-08T08:00:00.000Z')
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads })
+const msg = (id: string, min: number, text: string, extra: Partial<ThreadMessage> = {}): ThreadMessage => ({ id, at: at(min), text, via: 'chat', ...extra })
+const thread = (id: string, min: number, messages: ThreadMessage[], extra: Partial<OrgThread> = {}): OrgThread => ({
+  id, title: `Bed ${id}`, state: 'working', messages, createdAt: at(min), updatedAt: at(min), ...extra,
+} as OrgThread)
+
+/** One write: `change` turns the file before into the file after; the layer runs on the pair. */
+function write(before: ThreadsFile, change: (f: ThreadsFile) => ThreadsFile, marks: NumberMarks = FIRST_MARKS, min = 100, acts: RequestActs | null = null) {
+  return withRequests(before, change(before), { node: NODE, marks, at: at(min), acts })
+}
+const put = (f: ThreadsFile, t: OrgThread): ThreadsFile => ({ ...f, threads: f.threads.some((x) => x.id === t.id) ? f.threads.map((x) => (x.id === t.id ? t : x)) : [...f.threads, t] })
+const get = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
+const names = (rs: ReadonlyArray<{ name: string }>) => rs.map((r) => r.name)
+const withAnswer = (t: OrgThread, ids: string[], text: string, min: number, extra: Partial<NonNullable<ThreadMessage['answer']>> = {}): OrgThread =>
+  ({ ...t, messages: t.messages.map((m) => (ids.includes(m.id) ? { ...m, answer: { text, at: at(min), ...extra } } : m)) })
+
+describe('numbers', () => {
+  it('a new thread is T1 and his first message request #1, round A; the marks move on', () => {
+    const r = write(file([]), (f) => put(f, thread('th-aaaaaa000001', 1, [msg('tm-a00001', 1, 'How deep do the tulip bulbs go?')])))
+    const t = get(r.file, 'th-aaaaaa000001')
+    expect(t.tno).toBe(1)
+    expect(t.messages[0]!.req).toBe(1)
+    expect(t.messages[0]!.round).toBe('A')
+    expect(r.marks).toEqual({ req: 2, thread: 2 })
+  })
+
+  it('two lines of his before any reply are one request; a line after the reply is the next round', () => {
+    let f = write(file([]), (x) => put(x, thread('th-aaaaaa000002', 1, [msg('tm-b00001', 1, 'Which compost for the roses?')]))).file
+    f = write(f, (x) => put(x, { ...get(x, 'th-aaaaaa000002'), messages: [...get(x, 'th-aaaaaa000002').messages, msg('tm-b00002', 2, 'And how much per bush?')] }), { req: 2, thread: 2 }).file
+    expect(get(f, 'th-aaaaaa000002').messages.map((m) => m.req)).toEqual([1, 1])
+    f = write(f, (x) => put(x, withAnswer(get(x, 'th-aaaaaa000002'), ['tm-b00001', 'tm-b00002'], 'Leaf mould, two spades a bush.', 5)), { req: 2, thread: 2 }).file
+    const r = write(f, (x) => put(x, { ...get(x, 'th-aaaaaa000002'), messages: [...get(x, 'th-aaaaaa000002').messages, msg('tm-b00003', 9, 'Before or after the frost?')] }), { req: 2, thread: 2 })
+    const t = get(r.file, 'th-aaaaaa000002')
+    expect(t.messages.map((m) => m.req)).toEqual([1, 1, 2])
+    expect(t.messages[2]!.round).toBe('B')
+    const reqs = requestsOf(t)
+    expect(reqs.map((q) => [q.no, q.round, q.messageIds.length])).toEqual([[1, 'A', 2], [2, 'B', 1]])
+    expect(names(reqs[0]!.replies)).toEqual(['A1'])
+  })
+
+  it('a number is never given twice: the marks kept win over a file whose highest request was swept', () => {
+    const r = write(file([]), (f) => put(f, thread('th-aaaaaa000003', 1, [msg('tm-c00001', 1, 'Prune the apple now?')])), { req: 58, thread: 13 })
+    expect(get(r.file, 'th-aaaaaa000003').messages[0]!.req).toBe(58)
+    expect(get(r.file, 'th-aaaaaa000003').tno).toBe(13)
+    // A lost marks file starts above what the threads hold.
+    const again = write(r.file, (f) => put(f, thread('th-aaaaaa000004', 2, [msg('tm-c00002', 2, 'And the pear?')])))
+    expect(get(again.file, 'th-aaaaaa000004').messages[0]!.req).toBe(59)
+    expect(again.marks).toEqual({ req: 60, thread: 15 })
+  })
+
+  it('a thread written before the switch is numbered whole, oldest first, its answers its first replies, read as it was', () => {
+    const old1 = thread('th-bbbbbb000001', 10, [
+      msg('tm-d00001', 10, 'Is the soil too wet?', { answer: { text: 'Yes, add grit.', at: at(11) }, readAt: at(12) }),
+      msg('tm-d00002', 20, 'How much grit?'),
+    ])
+    const old0 = thread('th-bbbbbb000000', 1, [msg('tm-d00003', 1, 'When to sow peas?', { answer: { text: 'March.', at: at(2) } })])
+    const r = withRequests(file([old1, old0]), file([old1, old0]), { node: NODE, marks: FIRST_MARKS, at: at(100) })
+    expect(get(r.file, 'th-bbbbbb000000').messages[0]!.req).toBe(1)
+    expect(get(r.file, 'th-bbbbbb000000').tno).toBe(1)
+    const t1 = get(r.file, 'th-bbbbbb000001')
+    expect(t1.messages.map((m) => [m.req, m.round])).toEqual([[2, 'A'], [3, 'B']])
+    const reqs = requestsOf(t1)
+    // The read answer stays read; his newer question waits.
+    expect(reqs.map((q) => q.status)).toEqual(['done', 'working'])
+    expect(reqs[0]!.replies[0]).toMatchObject({ name: 'A1', text: 'Yes, add grit.', kind: 'answer', acted: { how: 'legacy' } })
+    // The same thread read before numbering gives the same requests.
+    expect(requestsOf(old1).map((q) => [q.round, q.status, q.messageIds])).toEqual(reqs.map((q) => [q.round, q.status, q.messageIds]))
+  })
+
+  it('a first post (a trigger opened it) is a request of its own, its words the first reply for him', () => {
+    const t = thread('th-cccccc000001', 1, [], { opener: { text: 'The frost alarm fired at 03:00.', at: at(1), from: 'trigger', by: 'node-garden' } as OrgThread['opener'] })
+    const r = write(file([]), (f) => put(f, t))
+    const reqs = requestsOf(get(r.file, 'th-cccccc000001'))
+    expect(reqs).toHaveLength(1)
+    expect(reqs[0]).toMatchObject({ no: 1, round: 'A', from: 'trigger', status: 'fyi' })
+    expect(reqs[0]!.replies[0]).toMatchObject({ name: 'A1', from: 'opener', kind: 'update' })
+  })
+
+  it('a thread from another node keeps its numbers, marked as that node\'s, and takes a thread number here', () => {
+    const moved = thread('th-dddddd000001', 1, [msg('tm-e00001', 1, 'Fence the beans?', { req: 7, round: 'A' })], { tno: 3, movedFrom: { task: 'node-other', title: 'Other', at: at(2), by: 'human' } })
+    const r = withRequests(file([]), file([moved]), { node: NODE, marks: { req: 2, thread: 5 }, at: at(3) })
+    const t = get(r.file, 'th-dddddd000001')
+    expect(t.messages[0]).toMatchObject({ req: 7, reqNode: 'node-other' })
+    expect(t.tno).toBe(5)
+    // Its numbers are not this node's: the next request here is still #2.
+    expect(r.marks.req).toBe(2)
+    expect(requestsOf(t)[0]).toMatchObject({ no: 7, node: 'node-other' })
+  })
+
+  it('round letters go on past Z', () => {
+    expect([0, 1, 25, 26, 27, 51, 52].map(roundLetter)).toEqual(['A', 'B', 'Z', 'AA', 'AB', 'AZ', 'BA'])
+  })
+})
+
+describe('replies', () => {
+  const asked = () => write(file([]), (f) => put(f, thread('th-eeeeee000001', 1, [msg('tm-f00001', 1, 'Why are the leaves yellow?')]))).file
+  const M = { req: 2, thread: 2 }
+
+  it('each turn\'s answer is its own named card under the request; the first is kept', () => {
+    let f = write(asked(), (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'Too much water.', 5)), M, 5).file
+    f = write(f, (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'Also short of iron: add chelate.', 30)), M, 30).file
+    const r = requestsOf(get(f, 'th-eeeeee000001'))[0]!
+    expect(r.replies.map((x) => [x.name, x.text])).toEqual([['A1', 'Too much water.'], ['A2', 'Also short of iron: add chelate.']])
+    expect(r.status).toBe('fyi')
+  })
+
+  it('one turn writing its part and its summary in two writes is one reply', () => {
+    let f = write(asked(), (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'Too much water: let the pots dry out between waterings.', 5, { part: true })), M, 5).file
+    f = write(f, (x) => put(x, { ...get(x, 'th-eeeeee000001'), state: 'answered', reply: 'Too much water: let the pots dry out between waterings.', replyAt: at(5) }), M, 6).file
+    const r = requestsOf(get(f, 'th-eeeeee000001'))[0]!
+    expect(names(r.replies)).toEqual(['A1'])
+    expect(r.replies[0]!.kind).toBe('answer')
+  })
+
+  it('the same words filed again add nothing', () => {
+    let f = write(asked(), (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'Too much water.', 5)), M, 5).file
+    f = write(f, (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'Too much water.', 40)), M, 40).file
+    expect(names(requestsOf(get(f, 'th-eeeeee000001'))[0]!.replies)).toEqual(['A1'])
+  })
+
+  it('"OK, understood" holding words are a working reply: no card for him, the request stays In progress', () => {
+    const f = write(asked(), (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'OK, looking into it.', 5, { part: true, interim: true })), M, 5).file
+    const r = requestsOf(get(f, 'th-eeeeee000001'))[0]!
+    expect(r.replies[0]!.kind).toBe('working')
+    expect(r.status).toBe('working')
+  })
+
+  it('a decision asked again while he has not answered it is the same reply, updated', () => {
+    const needs = (x: ThreadsFile, ask: string, id: string) => put(x, { ...get(x, 'th-eeeeee000001'), state: 'needs', ask, askId: id, options: [{ label: 'Iron chelate' }, { label: 'Repot' }], needsAt: at(10) } as OrgThread)
+    let f = write(asked(), (x) => needs(x, 'Feed or repot?', 'ak-0000000001'), M, 10).file
+    f = write(f, (x) => needs(x, 'Feed or repot first?', 'ak-0000000001'), M, 50).file
+    const r = requestsOf(get(f, 'th-eeeeee000001'))[0]!
+    expect(r.replies.map((x) => [x.name, x.kind, x.ask])).toEqual([['A1', 'ask', 'Feed or repot first?']])
+    expect(r.status).toBe('needs')
+    expect(requestCounts(get(f, 'th-eeeeee000001'))).toEqual({ needs: 1, fyi: 0, working: 0, done: 0 })
+  })
+
+  it('a decision with unread news on the same request: the request is Needs you', () => {
+    let f = write(asked(), (x) => put(x, withAnswer(get(x, 'th-eeeeee000001'), ['tm-f00001'], 'Too much water.', 5)), M, 5).file
+    f = write(f, (x) => put(x, { ...get(x, 'th-eeeeee000001'), state: 'needs', ask: 'Repot now?', askId: 'ak-0000000002', options: [{ label: 'Yes' }, { label: 'Wait' }] } as OrgThread), M, 40).file
+    expect(requestsOf(get(f, 'th-eeeeee000001'))[0]!.status).toBe('needs')
+  })
+})
+
+describe('acts: the one way a reply is read', () => {
+  const M = { req: 2, thread: 2 }
+  const answered = () => {
+    let f = write(file([]), (x) => put(x, thread('th-ffffff000001', 1, [msg('tm-g00001', 1, 'Can I move the peony?')]))).file
+    f = write(f, (x) => put(x, withAnswer(get(x, 'th-ffffff000001'), ['tm-g00001'], 'Yes, in autumn.', 5)), M, 5).file
+    return f
+  }
+
+  it('his Acknowledge of the box reads its replies: the request is Done', () => {
+    const f = answered()
+    const r = write(f, (x) => put(x, { ...get(x, 'th-ffffff000001'), messages: get(x, 'th-ffffff000001').messages.map((m) => ({ ...m, readAt: at(20) })) }), M, 20, { thread: 'th-ffffff000001', seen: [{ id: 'tm-g00001', at: at(5) }] })
+    const q = requestsOf(get(r.file, 'th-ffffff000001'))[0]!
+    expect(q.replies[0]!.acted).toEqual({ at: at(20), how: 'ack' })
+    expect(q.status).toBe('done')
+  })
+
+  it('a press the write refused (nothing a press changes was written) marks nothing', () => {
+    const f = answered()
+    const r = write(f, (x) => x, M, 20, { thread: 'th-ffffff000001', seen: [{ id: 'tm-g00001', at: at(5) }] })
+    expect(requestsOf(get(r.file, 'th-ffffff000001'))[0]!.status).toBe('fyi')
+  })
+
+  it('a reply he typed in the box reads that box and opens the next round', () => {
+    const f = answered()
+    const r = write(f, (x) => put(x, { ...get(x, 'th-ffffff000001'), messages: [...get(x, 'th-ffffff000001').messages, msg('tm-g00002', 30, 'Which side of the bed?', { re: 'tm-g00001' } as Partial<ThreadMessage>)] }), M, 30)
+    const reqs = requestsOf(get(r.file, 'th-ffffff000001'))
+    expect(reqs.map((q) => [q.round, q.status])).toEqual([['A', 'done'], ['B', 'working']])
+    expect(reqs[0]!.replies[0]!.acted?.how).toBe('reply')
+  })
+
+  it('his choice reads the decision; the request goes In progress until the node answers', () => {
+    let f = write(file([]), (x) => put(x, thread('th-ffffff000002', 1, [msg('tm-h00001', 1, 'Net the cabbages?')]))).file
+    f = write(f, (x) => put(x, { ...get(x, 'th-ffffff000002'), state: 'needs', ask: 'Fine net or fleece?', askId: 'ak-0000000003', options: [{ label: 'Fine net' }, { label: 'Fleece' }] } as OrgThread), M, 5).file
+    f = write(f, (x) => put(x, { ...get(x, 'th-ffffff000002'), state: 'working', messages: [...get(x, 'th-ffffff000002').messages, msg('tm-h00002', 8, 'Fine net', { answers: { ask_id: 'ak-0000000003' } })] }), M, 8).file
+    const reqs = requestsOf(get(f, 'th-ffffff000002'))
+    expect(reqs[0]!.replies[0]!.acted?.how).toBe('choice')
+    expect(reqs[0]!.status).toBe('working')
+  })
+
+  it('a close by him is Done for every request on the thread', () => {
+    const f = answered()
+    const r = write(f, (x) => put(x, { ...get(x, 'th-ffffff000001'), closed: { how: 'acked', at: at(40), by: 'human' } } as OrgThread), M, 40, { thread: 'th-ffffff000001', seen: 'all' })
+    const q = requestsOf(get(r.file, 'th-ffffff000001'))[0]!
+    expect(q.status).toBe('done')
+    expect(q.replies[0]!.acted?.how).toBe('close')
+  })
+})
+
+describe('his reaction and a shared reply', () => {
+  const M = { req: 2, thread: 2 }
+  const answered = () => {
+    let f = write(file([]), (x) => put(x, thread('th-gggggg000001', 1, [msg('tm-i00001', 1, 'Is it time to plant garlic?')]))).file
+    return write(f, (x) => put(x, withAnswer(get(x, 'th-gggggg000001'), ['tm-i00001'], 'Yes, plant before the ground freezes.', 5)), M, 5).file
+  }
+
+  it('"ok, thanks" opens no round: it reads the reply it reacts to', () => {
+    const r = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00002', 9, 'ok, thanks')] }), M, 9)
+    const t = get(r.file, 'th-gggggg000001')
+    expect(t.messages[1]!.req).toBeUndefined()
+    expect(t.messages[1]!.reactsTo).toEqual({ req: 1 })
+    const reqs = requestsOf(t)
+    expect(reqs).toHaveLength(1)
+    expect(reqs[0]!.replies[0]!.acted).toEqual({ at: at(9), how: 'reaction' })
+    expect(reqs[0]!.status).toBe('done')
+    expect(r.marks.req).toBe(2)
+  })
+
+  it('"ok" with a picture, or before any reply, is a request', () => {
+    const f = write(file([]), (x) => put(x, thread('th-gggggg000002', 1, [msg('tm-i00003', 1, 'ok')]))).file
+    expect(get(f, 'th-gggggg000002').messages[0]!.req).toBe(1)
+    const g = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00004', 9, 'ok', { images: ['/pics/bed.png'] })] }), M, 9).file
+    expect(get(g, 'th-gggggg000001').messages[1]!.req).toBe(2)
+  })
+
+  it('one answer filed on two requests is one reply, under the newest, read by both', () => {
+    let f = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00005', 20, 'How deep, and how far apart?')] }), M, 20).file
+    f = write(f, (x) => put(x, withAnswer(get(x, 'th-gggggg000001'), ['tm-i00001', 'tm-i00005'], 'Five cm deep, fifteen apart, before the frost.', 25)), { req: 3, thread: 2 }, 25).file
+    const reqs = requestsOf(get(f, 'th-gggggg000001'))
+    expect(reqs.map((q) => [q.no, q.replies.map((x) => x.name)])).toEqual([[1, ['A1']], [2, ['B1']]])
+    expect(reqs[1]!.replies[0]!.for).toEqual([1])
+    expect(reqs[0]!.shared).toEqual([{ no: 2, name: 'B1' }])
+    expect(reqs.map((q) => q.status)).toEqual(['fyi', 'fyi'])
+    // His Acknowledge of the older box reads the shared reply too.
+    const g = write(f, (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: get(x, 'th-gggggg000001').messages.map((m) => ({ ...m, readAt: at(30) })) }), { req: 3, thread: 2 }, 30, { thread: 'th-gggggg000001', seen: [{ id: 'tm-i00001', at: at(25) }] }).file
+    expect(requestsOf(get(g, 'th-gggggg000001')).map((q) => q.status)).toEqual(['done', 'done'])
+  })
+})
+
+describe('requestStatus, the one rule', () => {
+  const r = (kind: ThreadReply['kind'], acted = false, extra: Partial<ThreadReply> = {}): ThreadReply => ({ name: 'A1', at: at(1), filedAt: at(1), kind, text: 'x', from: 'answer', ...(acted ? { acted: { at: at(2), how: 'ack' } } : {}), ...extra })
+  const open = { state: 'working' as const }
+  it.each([
+    ['no reply yet', [], open, 'working'],
+    ['holding words only', [r('working')], open, 'working'],
+    ['news unread', [r('update')], open, 'fyi'],
+    ['news read, result to come', [r('update', true)], open, 'working'],
+    ['answer unread', [r('answer')], open, 'fyi'],
+    ['answer read', [r('answer', true)], open, 'done'],
+    ['a decision that still stands', [r('ask', false, { askId: 'ak-1' })], { state: 'needs', askId: 'ak-1' }, 'needs'],
+    ['a decision the node took back', [r('ask', false, { askId: 'ak-1' })], { state: 'working' }, 'working'],
+    ['a decision replaced by another', [r('ask', false, { askId: 'ak-1' })], { state: 'needs', askId: 'ak-2' }, 'working'],
+    ['a closed thread', [r('answer')], { state: 'answered', closed: { by: 'human' } }, 'done'],
+  ] as const)('%s', (_, replies, t, want) => {
+    expect(requestStatus(replies as ThreadReply[], t as Parameters<typeof requestStatus>[1])).toBe(want)
+  })
+})

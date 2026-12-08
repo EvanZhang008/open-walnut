@@ -1820,6 +1820,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-at-work-switch.js')).setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'));
   // Threads lists that keep still (org/thread-entered.ts): read by the store's stamp on every write.
   (await import('./org/thread-feed-switch.js')).setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'));
+  // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
+  (await import('./org/thread-requests-switch.js')).setThreadsRequests(experimentalEnabled(flags, 'threads_requests'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.
   const asThreads = experimentalEnabled(flags, 'letters_as_threads');
   const lettersMoved = lettersAsThreadsSeen !== undefined && lettersAsThreadsSeen !== asThreads;

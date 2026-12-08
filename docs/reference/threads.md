@@ -164,6 +164,41 @@ between, the same end heard again across a restart, a late result's phase and no
 his between an end and its hearing) and `tests/e2e/reply-card-late-order.test.ts` (an older end's
 read finishing last, late then late and late then live).
 
+## Requests and replies: the new model's storage (`threads_requests`, 2026-12-08)
+
+The first step of the new Threads model (a thread starts with a request; every reply of the node
+hangs under one request and is its own card; a request has one status). Nothing on screen reads it
+yet. "Every experiment on" turns it on.
+
+- **Where**: on the records that already move with every merge, split and move, so no door needs to
+  know. `OrgThread.tno` (T12). Every message of a request carries `req` (#57, per node, never
+  given twice); its first message (the head) carries `round` (A, B, ...) and `replies[]`; a request
+  the node opened is its `opener` with the same fields. A message of his that is no request (a plain
+  "ok, thanks" after a reply, a choice on a decision) carries `reactsTo: {req}` instead. A thread
+  moved in from another node keeps its numbers with `reqNode` (that node's) and gets a thread number
+  here. The high-water marks are `WALNUT_HOME/org/thread-numbers.json` (each node's next request and
+  thread number); a write also reads the highest number its threads hold, so a lost file only starts higher.
+- **Who writes**: one pure layer, `src/core/org/thread-requests-write.ts` `withRequests`, inside the
+  one threads write (`threads-store.ts` `mutateThreads`; guard
+  `tests/core/org/thread-requests-funnel-guard.test.ts`). It reads what the write changed: a message
+  or first post with no number joins the request before it (his lines in a row before any reply) or
+  starts one; an answer filed on a message, the node's summary and a decision put to him become one
+  reply under one request (the words of one turn written by several writes are one reply, the same
+  words twice are one, a decision asked again while unanswered is that same reply); one answer filed on
+  several requests is one reply under the newest, `for: [older numbers]`. His acts mark replies
+  `acted`: a box reply (`re`), a choice, a reaction, and the Acknowledge or close the store's
+  `patchThread` names (only where the write changed what a press changes).
+- **Old threads**: a thread with no numbers reads as requests derived from its exchanges
+  (`thread-requests.ts` `requestsOf`); its node's first write with the switch on numbers it whole,
+  oldest first, its answers becoming its first replies with their read state. Replay on a copy of his
+  threads (2026-12-08 17:00, 179 nodes, 1,232 threads): 1,799 requests, at most 10 ms a node, the
+  files 17% bigger, a second pass changes nothing, and every request reads the status the derived
+  view gave except 8 old "ok" messages, which are reactions now.
+- **The one status rule**: `requestStatus` (Needs you, For your information, In progress, Done) in
+  `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
+- **Off**: nothing new is written; what was written is kept (an older build spreads the fields
+  through its rewrite) and read by nobody.
+
 ## Experiments that change Threads
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,
@@ -802,7 +837,7 @@ is never the listing one, so it never backs it. The lookup is a parameter, never
 read inside the rule: a caller that gives none (an older client, the counts) gets today's groups, and
 the switch is read the way `thread-done-kind.ts` reads its own (`setWorkingByTaskRead`: the server's
 config cache in `thread-at-work-switch.ts`, the web's experiment flag in `at-work-switch.ts`). The
-counts (`threadsForHim`, `threadCounts`) never take it: a task being at work moves a thread only
+counts (`threadsForHim`, `requestCounts`) never take it: a task being at work moves a thread only
 between Working and Waiting, and neither counts for him. The callers that pass it: the
 `GET /api/v1/thread-states` route (a Board card's chip), `groupThreads` in the Threads list, the card
 badge (`thread-badge.ts`, through `useAtWork`), and the chat top's "N working" (`workingThreads`). The

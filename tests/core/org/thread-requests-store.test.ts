@@ -1,0 +1,94 @@
+/**
+ * Requests and replies through the store (experiment threads_requests; src/core/org/threads-store.ts
+ * mutateThreads, thread-requests-write.ts, thread-numbers.ts), on both backends (the JSON files and
+ * the Threads database): his message filed is a numbered request, the node's answer its reply, his
+ * Acknowledge reads it (Done), his follow-up the next round, a split keeps the numbers; the marks are
+ * kept beside the store and never go back; with the switch off nothing is written and what was written
+ * is kept. A temp home; invented garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-requests-store'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
+import { requestsOf } from '../../../src/core/org/thread-requests.js'
+
+let NODE = 'node-requests'
+let n = 0
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
+
+afterAll(async () => {
+  setThreadsRequests(false)
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  beforeEach(async () => {
+    NODE = `node-requests-${++n}`
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    _setThreadsExportEveryForTesting(undefined)
+    _resetThreadsBackendForTesting(db)
+    setThreadsRequests(true)
+  })
+
+  it('his question, the answer, his Acknowledge, his follow-up: #1 A1 Done, then #2 round B', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'When do I lift the dahlias?', via: 'chat', at: ago(30) })
+    let t = await read(q1.thread.id)
+    expect(t.tno).toBe(1)
+    expect(t.messages[0]).toMatchObject({ req: 1, round: 'A' })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'After the first frost blackens the leaves.', at: ago(29) }]]))
+    t = await read(q1.thread.id)
+    expect(requestsOf(t).map((r) => [r.no, r.status, r.replies.map((x) => x.name)])).toEqual([[1, 'fyi', ['A1']]])
+    await store.patchThread(NODE, t.id, { ack_answer: q1.message.id, ack_answer_at: t.messages[0]!.answer!.at }, 'human')
+    t = await read(q1.thread.id)
+    expect(requestsOf(t)[0]!.status).toBe('done')
+    expect(requestsOf(t)[0]!.replies[0]!.acted?.how).toBe('ack')
+    await store.fileThreadMessage(NODE, { text: 'And where do I store the tubers?', via: 'chat', at: ago(1), threadId: t.id })
+    t = await read(q1.thread.id)
+    expect(requestsOf(t).map((r) => [r.no, r.round, r.status])).toEqual([[1, 'A', 'done'], [2, 'B', 'working']])
+    expect(await readNumberMarks(NODE)).toEqual({ req: 3, thread: 2 })
+  })
+
+  it('a split keeps the request\'s number and its reply', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Is the hedge too tall?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'A little: take a foot off.', at: ago(29) }]]))
+    await store.patchThread(NODE, q1.thread.id, { ack_answer: q1.message.id, ack_answer_at: ago(29) }, 'human').catch(() => null)
+    const q2 = await store.fileThreadMessage(NODE, { text: 'Who sells a long-reach trimmer?', via: 'chat', at: ago(5), threadId: q1.thread.id })
+    await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'The garden centre on the ring road.', at: ago(4) }]]))
+    const split = await store.splitThread(NODE, q1.thread.id, q2.message.id, 'human')
+    const moved = await read(split.thread.id)
+    const r = requestsOf(moved)
+    expect(r.map((x) => [x.no, x.round, x.replies.map((y) => [y.name, y.text])])).toEqual([[2, 'B', [['B1', 'The garden centre on the ring road.']]]])
+    expect(moved.tno).toBe(2)
+  })
+
+  it('off: nothing is written; on again, what was written is kept and the new is numbered after it', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Mulch the strawberries?', via: 'chat', at: ago(30) })
+    setThreadsRequests(false)
+    const q2 = await store.fileThreadMessage(NODE, { text: 'Which straw?', via: 'chat', at: ago(20) })
+    let t2 = await read(q2.thread.id)
+    expect(t2.tno).toBeUndefined()
+    expect(t2.messages[0]!.req).toBeUndefined()
+    // Read before numbers: a derived request, its status by the same rule.
+    expect(requestsOf(t2)).toMatchObject([{ derived: true, round: 'A', status: 'working' }])
+    expect((await read(q1.thread.id)).messages[0]!.req).toBe(1)
+    setThreadsRequests(true)
+    await store.fileThreadMessage(NODE, { text: 'Barley straw is fine?', via: 'chat', at: ago(1) })
+    t2 = await read(q2.thread.id)
+    expect(t2.messages[0]!.req).toBe(2)
+    expect(await fsp.readFile(threadNumbersPath(), 'utf8')).toContain(NODE)
+  })
+})

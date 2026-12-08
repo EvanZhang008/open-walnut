@@ -1,0 +1,300 @@
+/**
+ * Requests and replies (experiment threads_requests): the stored shape of a thread as he asked for
+ * it. A thread starts with a REQUEST (his message, or the node's first post for an agent, a cron job,
+ * a trigger or a mail), and every reply of the node hangs under one request. Each request has a
+ * number on its node that never changes (#57), each reply a name that never changes (A1, A2; the
+ * second round of the same thread B1, B2).
+ *
+ * Stored on the records that already move with every merge, split and move: a request's messages
+ * carry its number (`req`), its first message (the head) its round and its replies; a request the
+ * node opened is its opener. A thread holds a number of its own (`tno`) and NO status: each request
+ * has one, derived by the one rule here (requestStatus) from what is stored, and a thread shows the
+ * counts of its requests (requestCounts). Server, web and phone read the same answer (the phone reads
+ * the server's).
+ *
+ * A thread written before the switch (no numbers yet) reads as requests derived from its exchanges
+ * (thread-view.ts exchangesOf), each with its one answer as its reply: it reads as it did. The write
+ * layer (thread-requests-write.ts) numbers it at its node's next write.
+ *
+ * Browser-safe and pure. Additive fields only: an older build spreads them through untouched.
+ */
+import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
+import { descriptionOf } from './thread-reply-view.js';
+
+/** What a reply is: holding words, news while the work goes on, the result, or a decision for him. */
+export const REPLY_KINDS = ['working', 'update', 'answer', 'ask'] as const;
+export type ReplyKind = typeof REPLY_KINDS[number];
+
+/** How he acted on a reply: the only thing that reads it (one rule for read). `legacy`: read by the rules before the switch. */
+export const REPLY_ACTS = ['ack', 'reply', 'choice', 'reaction', 'close', 'legacy'] as const;
+export type ReplyAct = typeof REPLY_ACTS[number];
+
+/** Where a reply's words came from in the store: the slot the node's turn wrote. */
+export const REPLY_SOURCES = ['answer', 'summary', 'ask', 'opener'] as const;
+export type ReplySource = typeof REPLY_SOURCES[number];
+
+export interface ThreadReply {
+  /** Round letter and place: A1, A2, B1. Given once, never changed or reused. */
+  name: string;
+  /** When the node said it (the answer's chat time, the summary's or the decision's time). */
+  at: string;
+  /** When this server stored it. */
+  filedAt: string;
+  kind: ReplyKind;
+  /** The node's words, whole (capped like an answer). */
+  text: string;
+  from: ReplySource;
+  /** A decision: what he decides, his choices, the decision's id (OrgThread.askId). */
+  ask?: string;
+  options?: string[];
+  askId?: string;
+  /** The session and host whose words these are, when known; the chat message id of a whole reply. */
+  sid?: string;
+  host?: string;
+  msgId?: string;
+  /** He acted on this reply's card (Acknowledge, a reply in its box, a choice, his "ok, thanks", a close). */
+  acted?: { at: string; how: ReplyAct };
+  /**
+   * One reply that answers several requests of his (lines he sent in a row the node answered at once, in
+   * two requests): stored once, under the newest, naming the others (numbers of the same node). Each of
+   * them reads it as its own reply too.
+   */
+  for?: number[];
+}
+
+/** Added to ThreadMessage and ThreadOpener. */
+export interface RequestFields {
+  /** The number of the request this message belongs to (every message of it carries it). */
+  req?: number;
+  /** The node that gave the number, when the thread came from another node (thread_move): numbers are per node. */
+  reqNode?: string;
+  /** On the request's head only: its round letter in its thread (A, B, ...). */
+  round?: string;
+  /** On the request's head only: the node's replies to it, oldest first. */
+  replies?: ThreadReply[];
+  /**
+   * A message of his that is no request: his "ok, thanks" to a reply, or his choice on a decision. It
+   * names the request it acted on (its number, and the numbering node when another); it opens no round.
+   */
+  reactsTo?: { req: number; reqNode?: string };
+}
+
+/** Added to OrgThread: its number on its node (T12). */
+export interface RequestThreadFields { tno?: number }
+
+/** One request's status. The ONE rule: requestStatus. */
+export const REQUEST_STATUSES = ['needs', 'fyi', 'working', 'done'] as const;
+export type RequestStatus = typeof REQUEST_STATUSES[number];
+
+/** At most this many replies are kept under one request (the oldest read ones go first). */
+export const REQUEST_REPLIES_MAX = 40;
+
+type ReqMessage = ViewMessage & RequestFields & { answers?: { ask_id: string }; re?: string; images?: string[] };
+type ReqOpener = NonNullable<ViewThread['opener']> & RequestFields;
+/** A thread as this module reads it. */
+export type RequestThread = ViewThread<ReqMessage> & RequestThreadFields & {
+  id?: string;
+  opener?: ReqOpener;
+  askId?: string;
+  options?: ReadonlyArray<{ label: string }>;
+  needsAt?: string;
+  closed?: { by: string; how?: string; at?: string };
+  movedTo?: unknown;
+  mergedInto?: unknown;
+};
+
+export interface ThreadRequestView {
+  /** Its number; absent on a request of a thread not numbered yet (written before the switch). */
+  no?: number;
+  /** The node that numbered it, when another node did. */
+  node?: string;
+  round: string;
+  /** Who asked: his message (`person`), or the source of the node's first post (mail, task, letter, trigger, node). */
+  from: string;
+  /** His messages that make it, in order (none for a first post). */
+  messageIds: string[];
+  at: string;
+  replies: ThreadReply[];
+  status: RequestStatus;
+  /** Read from the thread as it was before numbers: derived on every read. */
+  derived?: true;
+  /** Replies stored under another request that answer this one too (ThreadReply.for): that request's number and the reply's name. */
+  shared?: Array<{ no: number; name: string }>;
+}
+
+/** A, B, ..., Z, AA, AB, ...: the round letter of the `i`-th request of a thread (0-based). */
+export function roundLetter(i: number): string {
+  let n = Math.max(0, Math.floor(i));
+  let out = '';
+  do { out = String.fromCharCode(65 + (n % 26)) + out; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return out;
+}
+
+/** The round of a thread's first request. */
+export const FIRST_ROUND = roundLetter(0);
+
+/** The place of a reply name (A2 -> 2), or 0. */
+export function replyPlace(name: string): number {
+  const m = /(\d+)$/.exec(name);
+  return m ? Number(m[1]) : 0;
+}
+
+const KIND_RANK: Record<ReplyKind, number> = { working: 0, update: 1, answer: 2, ask: 3 };
+export const higherKind = (a: ReplyKind, b: ReplyKind): ReplyKind => (KIND_RANK[b] > KIND_RANK[a] ? b : a);
+
+/**
+ * The thread still asks him this decision: it waits on him (needs, open) and, where both carry one,
+ * for the same decision id. A decision the node took back or replaced asks nothing any more.
+ */
+function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): boolean {
+  if (t.closed || t.state !== 'needs') return false;
+  return !r.askId || !t.askId || r.askId === t.askId;
+}
+
+/**
+ * The ONE rule for a request's status, from what is stored:
+ * - done: its thread is closed, or the last result (answer) is acted on and nothing else is open;
+ * - needs: a decision on it waits on him (an ask reply he has not acted on that the thread still asks);
+ * - fyi: words for him he has not acted on (an update or an answer);
+ * - working: otherwise (no reply yet, holding words only, or he read the news and the result is still to come).
+ * Holding words ("OK, understood") are never for him: they leave a request In progress. Pure.
+ */
+export function requestStatus(replies: readonly ThreadReply[], t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): RequestStatus {
+  if (t.closed) return 'done';
+  const open = replies.filter((r) => !r.acted);
+  const last = (k: ReplyKind) => { for (let i = replies.length - 1; i >= 0; i--) if (replies[i]!.kind === k) return i; return -1; };
+  const lastAsk = last('ask');
+  const lastAnswer = last('answer');
+  // An ask a later result settled is history; only the newest ask can wait on him.
+  if (lastAsk >= 0 && lastAsk > lastAnswer && !replies[lastAsk]!.acted && askStands(replies[lastAsk]!, t)) return 'needs';
+  if (open.some((r) => r.kind === 'update' || r.kind === 'answer')) return 'fyi';
+  if (lastAnswer >= 0 && replies[lastAnswer]!.acted && lastAnswer >= lastAsk) return 'done';
+  return 'working';
+}
+
+/** A thread record that holds no conversation (a merged or moved thread's pointer). */
+const isPointer = (t: RequestThread) => !t.messages.length && !t.opener;
+
+/** The requests of a thread, in order (a first post first). Pure. */
+export function requestsOf(t: RequestThread): ThreadRequestView[] {
+  if (isPointer(t)) return [];
+  const out: ThreadRequestView[] = [];
+  const byNo = new Map<string, ThreadRequestView>();
+  const keyOf = (no: number, node?: string) => `${node ?? ''}#${no}`;
+  const legacy = derivedOf(t);
+  if (t.opener) {
+    const o = t.opener;
+    if (o.req !== undefined) {
+      const v: ThreadRequestView = { no: o.req, ...(o.reqNode ? { node: o.reqNode } : {}), round: o.round ?? FIRST_ROUND, from: o.from, messageIds: [], at: o.at, replies: o.replies ? [...o.replies] : [], status: 'working' };
+      byNo.set(keyOf(o.req, o.reqNode), v);
+      out.push(v);
+    } else {
+      const d = legacy.opener;
+      if (d) out.push(d);
+    }
+  }
+  let run: ThreadRequestView | null = null;
+  for (const m of t.messages) {
+    // His reaction or choice: an act on a request, not one of its own.
+    if (m.reactsTo) { run = null; continue; }
+    if (m.req === undefined) {
+      // A message filed while the switch was off: its exchange, as before.
+      const d = legacy.byMessage.get(m.id);
+      if (d && d !== run) { out.push(d); run = d; }
+      continue;
+    }
+    run = null;
+    const key = keyOf(m.req, m.reqNode);
+    let v = byNo.get(key);
+    if (!v) {
+      v = { no: m.req, ...(m.reqNode ? { node: m.reqNode } : {}), round: m.round ?? FIRST_ROUND, from: 'person', messageIds: [], at: m.at, replies: [], status: 'working' };
+      byNo.set(key, v);
+      out.push(v);
+    }
+    v.messageIds.push(m.id);
+    if (m.round && v.round !== m.round && !v.replies.length) v.round = m.round;
+    if (m.replies?.length) v.replies.push(...m.replies);
+  }
+  const sharedIn = new Map<ThreadRequestView, ThreadReply[]>();
+  for (const v of out) {
+    if (v.derived) continue;
+    v.replies.sort((a, b) => replyPlace(a.name) - replyPlace(b.name) || a.filedAt.localeCompare(b.filedAt));
+    for (const r of v.replies) for (const no of r.for ?? []) {
+      const other = byNo.get(keyOf(no, v.node));
+      if (!other || other === v) continue;
+      (other.shared ??= []).push({ no: v.no!, name: r.name });
+      (sharedIn.get(other) ?? sharedIn.set(other, []).get(other)!).push(r);
+    }
+  }
+  for (const v of out) {
+    const extra = sharedIn.get(v);
+    v.status = requestStatus(extra ? [...v.replies, ...extra].sort((a, b) => a.at.localeCompare(b.at)) : v.replies, t);
+  }
+  return out;
+}
+
+/** The requests of a thread with no numbers yet, from its exchanges: each exchange one request, its answer its reply. */
+function derivedOf(t: RequestThread): { opener?: ThreadRequestView; byMessage: Map<string, ThreadRequestView> } {
+  const byMessage = new Map<string, ThreadRequestView>();
+  const needsLegacy = (t.opener && t.opener.req === undefined) || t.messages.some((m) => m.req === undefined);
+  if (!needsLegacy) return { byMessage };
+  let opener: ThreadRequestView | undefined;
+  let i = 0;
+  const views: ThreadRequestView[] = [];
+  for (const x of exchangesOf(t)) {
+    const round = roundLetter(i++);
+    if (x.opener) {
+      opener = { round, from: x.opener.from, messageIds: [], at: x.opener.at, replies: [openerReply(x.opener, round, x.known)], status: 'working', derived: true };
+      views.push(opener);
+      continue;
+    }
+    const replies = x.answer ? [answerReply(x.answer, round, x.known, x.messages.find((m) => m.readAt)?.readAt)] : [];
+    const v: ThreadRequestView = { round, from: 'person', messageIds: x.messages.map((m) => m.id), at: x.messages[0]!.at, replies, status: 'working', derived: true };
+    for (const m of x.messages) byMessage.set(m.id, v);
+    views.push(v);
+  }
+  // A decision the thread waits on, written before the switch: it hangs under the newest request.
+  if (t.state === 'needs' && !t.closed && (t.ask || t.options?.length)) {
+    const last = views[views.length - 1];
+    if (last) last.replies.push({ name: `${last.round}${last.replies.length + 1}`, at: t.needsAt ?? t.replyAt ?? last.at, filedAt: t.needsAt ?? last.at, kind: 'ask', text: descriptionOf(t) ?? t.ask ?? '', from: 'ask', ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}), ...(t.askId ? { askId: t.askId } : {}) });
+  }
+  return { opener, byMessage };
+}
+
+/** The kind of an answer slot's words: holding words, or the result. */
+export function answerKind(a: { interim?: boolean; text: string }): ReplyKind {
+  if (!a.interim) return 'answer';
+  return a.text.trim().length > BARE_HOLDING_MAX ? 'update' : 'working';
+}
+
+/**
+ * Holding words up to this length only say the node is on it ("OK, understood"): no card for him.
+ * Longer ones carry news. Stage 1 reads it from the length; the agent's own word on its reply's kind
+ * replaces it (stage 3).
+ */
+export const BARE_HOLDING_MAX = 120;
+
+/** A reply made from an answer slot, as a request numbered now or read from before numbers holds it. */
+export function answerReply(a: { text: string; at: string; interim?: boolean; filedAt?: string; sid?: string; host?: string; msgId?: string }, round: string, read: boolean, readAt?: string, place = 1): ThreadReply {
+  return {
+    name: `${round}${place}`, at: a.at, filedAt: a.filedAt ?? a.at, kind: answerKind(a), text: a.text, from: 'answer',
+    ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}),
+    ...(read ? { acted: { at: readAt ?? a.at, how: 'legacy' as const } } : {}),
+  };
+}
+
+/** The node's first post as the first reply of the request it opens: words for him until he acts on them. */
+export function openerReply(o: { text: string; at: string; sid?: string; host?: string }, round: string, read: boolean): ThreadReply {
+  return {
+    name: `${round}1`, at: o.at, filedAt: o.at, kind: 'update', text: o.text, from: 'opener',
+    ...(o.sid ? { sid: o.sid } : {}), ...(o.host ? { host: o.host } : {}),
+    ...(read ? { acted: { at: o.at, how: 'legacy' as const } } : {}),
+  };
+}
+
+/** How many of a thread's requests stand in each status: a thread's own "status" is only this. Pure. */
+export function requestCounts(t: RequestThread): Record<RequestStatus, number> {
+  const out: Record<RequestStatus, number> = { needs: 0, fyi: 0, working: 0, done: 0 };
+  for (const r of requestsOf(t)) out[r.status]++;
+  return out;
+}

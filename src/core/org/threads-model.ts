@@ -92,6 +92,7 @@ import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedStat
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
+import type { RequestFields, RequestThreadFields } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
@@ -141,7 +142,7 @@ export const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
 export const THREAD_ID_RE = /^th-[a-f0-9]{6,32}$/;
 export const THREAD_MESSAGE_ID_RE = /^tm-[a-f0-9]{6,32}$/;
 
-export interface ThreadMessage extends ReplyCardMessageFields {
+export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   id: string;
   at: string;
   /** The user's words as he sent them (attachment headers taken off), capped. */
@@ -284,7 +285,7 @@ export const THREAD_SOURCES = ['mail', 'task', 'letter', 'trigger', 'node'] as c
 export type ThreadSource = typeof THREAD_SOURCES[number];
 
 /** The first post of a thread the node opened itself: what reached it, in its words. */
-export interface ThreadOpener {
+export interface ThreadOpener extends RequestFields {
   text: string;
   at: string;
   from: ThreadSource;
@@ -407,7 +408,7 @@ export interface ThreadWatched {
 /** Why a thread his message opened is another subject than the threads it could have joined. */
 export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
 
-export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields {
+export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields {
   id: string;
   /** A few words. Walnut's first line of the first message until the node writes one. */
   title: string;

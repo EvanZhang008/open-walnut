@@ -56,6 +56,10 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'src/core/org/thread-requests.ts > derivedOf': 'threads_requests: a thread from before numbers read as requests; an answer slot, holding words too, is a reply of the node (its kind says which), as the stored shape keeps it',
+  'src/core/org/thread-requests-write.ts > numberRequests': 'threads_requests: an answer slot already there becomes the request\'s first reply (its kind says holding words), and the same answer joins messages into one request: the stored shape',
+  'src/core/org/thread-requests-write.ts > fileReplies': 'threads_requests: any words the node filed under a message are a reply (holding words are kept as kind working); nothing here is owed or read',
+  'src/core/org/thread-requests-write.ts > reactionOf': 'threads_requests: a message the node answered with anything was taken as a request, so it is no reaction',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
   'src/core/org/reply-queued.ts > fenceTurn': 'a reply turn names his messages still queued with no answer; one with any answer was read by the node, as sawMessage reads it',
   'src/core/org/reply-queued.ts > answerCount': 'counts the answers of a thread so a pass works it out again once one is filed; it decides nothing itself',

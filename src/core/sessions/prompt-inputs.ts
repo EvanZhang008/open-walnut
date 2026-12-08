@@ -25,6 +25,7 @@ import { setAskThreadsSwitch } from '../org/ask-threads.js'
 import { setSettle, settleNow } from '../org/thread-settle.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
+import { setThreadsRequests } from '../org/thread-requests-switch.js'
 import { setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
@@ -52,6 +53,8 @@ async function readSwitches(): Promise<void> {
     setSettle(experimentalEnabled(flags, 'threads_close_settled'))
     setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'))
     setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'))
+    // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
+    setThreadsRequests(experimentalEnabled(flags, 'threads_requests'))
     // Threads under a parent: its one sentence (thread-rules.ts THREADS_BRANCH_RULE).
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
