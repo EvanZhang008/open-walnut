@@ -8,7 +8,9 @@
  *
  *   answer    an unread entry of his messages and its answer: its own Acknowledge (the entry's)
  *   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet";
- *             words for him there are marked seen once the box was on his screen (`seen`)
+ *             words for him there are marked seen once the box was on his screen (`seen`). With
+ *             threads_holding_ack in force, words he can read there (readableWords) he has not
+ *             read get their own Acknowledge instead, and the time line says the work goes on (boxFootOf)
  *   waiting   his messages with no answer yet: "No answer yet", no Acknowledge
  *   update    the node's own news that answers no question of his (a summary it wrote), with its own
  *             Acknowledge
@@ -29,7 +31,7 @@
  * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
-import { cardMessages, carriedNoteText, exchangesOf, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
+import { cardMessages, carriedNoteText, exchangesOf, holdingAckRead, isInterim, readableWords, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
 import { cut } from '../../../../src/core/org/thread-box-follow-up';
 
@@ -124,7 +126,8 @@ const byTime = <T extends { at: string }>(xs: T[]): T[] =>
 /**
  * An exchange of his messages as a box. `open`: drawn among the open boxes of an open card: a real
  * answer he has not read gets its Acknowledge, and holding words with words for him he has not read
- * (unreadReplyOf) are marked seen once on his screen; else (Earlier, a closed card) neither.
+ * (unreadReplyOf) are marked seen once on his screen, or with threads_holding_ack in force get their
+ * own Acknowledge, as an answer does; else (Earlier, a closed card) neither.
  */
 function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean, open = false): CardBox<M> {
   const asked = x.messages[0]?.at ?? '';
@@ -132,10 +135,12 @@ function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean, 
   const ans = x.answer;
   const kind: BoxKind = !ans ? 'waiting' : isInterim(x) ? 'holding' : 'answer';
   const id = lastId(x);
+  const heldForHim = open && kind === 'holding' && !!ans && unreadReplyOf(x);
+  const heldAck = heldForHim && holdingAckRead();
   return {
     key: keyOf(x), ackId: id ?? keyOf(x), kind, messages: x.messages, at: ans?.at ?? asked, asked, exchange: x,
-    ack: open && kind === 'answer' && ans && id ? { id, at: ans.at } : null,
-    ...(open && kind === 'holding' && ans && unreadReplyOf(x) ? { seen: { id: id ?? keyOf(x), at: ans.at, text: ans.text } } : {}),
+    ack: open && (kind === 'answer' || heldAck) && ans && id ? { id, at: ans.at } : null,
+    ...(heldForHim && !heldAck ? { seen: { id: id ?? keyOf(x), at: ans!.at, text: ans!.text } } : {}),
     ...(ans ? { text: ans.text.trim() } : {}),
     ...(ans?.handedTo?.length ? { handedTo: ans.handedTo } : {}),
     ...(shared ? { shared: true } : {}),
@@ -245,6 +250,26 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     else opened = h.at ? byTime([...opened, b]) : [b, ...opened];
   }
   return { decision, open: opened, earlier: [...byTime(earlier), ...folded.map((h) => box(h, null))] };
+}
+
+/**
+ * A box's time line, the ONE place it is decided for every kind (thread-card-boxes.tsx): none while
+ * the words are being written; a box of his still waiting says so with when he asked, except holding
+ * words he can read (readableWords, threads_holding_ack): there what the node said, "Still working"
+ * or "Still waiting" (the card waits, `state` pending, or the row handed it on to no known task) with
+ * their time, and the time alone under a hand-off's "Waiting for the result from" line (its tasks,
+ * `handedTo`). Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
+ */
+export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'at' | 'asked' | 'before' | 'handedTo' | 'exchange'>, opts: { earlier: boolean; live: boolean; state?: string }, clock: (at: string) => string): string | null {
+  if (opts.live) return null;
+  const waits = !opts.earlier && (b.kind === 'waiting' || b.kind === 'holding');
+  const held = b.kind === 'holding' ? b.exchange?.answer : undefined;
+  if (waits && held && readableWords(held)) {
+    if (b.handedTo?.length) return clock(b.at);
+    return `${opts.state === 'pending' || held.handedTo !== undefined ? 'Still waiting' : 'Still working'} · ${clock(b.at)}`;
+  }
+  if (waits) return `No answer yet · ${clock(b.asked ?? b.at)}`; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
+  return b.at ? clock(b.at) : b.before ? `before ${clock(b.before)}` : '';
 }
 
 /** A box's Split out: his messages in it, each named by its first words when there are several. Pure. */

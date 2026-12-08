@@ -93,7 +93,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-settle.ts > answerUnseen': 'answers he has not reacted to, for a shared answer or a proof unseen: waitsOnHim asks the held fact first',
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule reads the exchanges after waitsOnHim, which keeps every card with a held question',
   'src/core/org/thread-summary-stop.ts > nodeWordAt': 'the time of the node\'s newest word, for a summary gone stale',
-  'src/core/org/thread-view.ts > exchangesOfNow': 'groups his messages by the answer under them; whether one is owed is cardView\'s, which asks the held fact',
   'src/core/org/thread-view.ts > newsAt': 'the time of the newest thing on the card',
   'src/core/org/thread-view.ts > sharedAnswers': 'a part (holding or not) is never shared: the check skips it by its part mark',
   'src/core/org/thread-view.ts > summaryOwed': 'an answer newer than the summary, for a summary gone stale',

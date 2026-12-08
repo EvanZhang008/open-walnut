@@ -6,5 +6,7 @@
  */
 import { replyIsCardWith, setReadsNothingRead } from '@open-walnut/thread-view';
 import { experimentalOn } from '@/hooks/useExperimental';
+// Holding words he can read (threads_holding_ack) are read by the same files: their reader comes with this one.
+import './holding-ack-switch';
 
 setReadsNothingRead(() => replyIsCardWith((id) => experimentalOn(id)));

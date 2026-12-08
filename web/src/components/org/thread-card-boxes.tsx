@@ -25,7 +25,8 @@
  * `data-ack-id`, the id its Acknowledge sends), so a box he acknowledges leaves as a card does.
  * Holding words for him are marked seen once the box was in front of him long enough to read them,
  * when it is no longer (thread-seen-write.ts): the same write as their Acknowledge, which they no
- * longer have; never under automation, and a failed write shows him nothing.
+ * longer have; never under automation, and a failed write shows him nothing. With threads_holding_ack
+ * in force they carry their own Acknowledge instead, and the time line says the work goes on (boxFootOf).
  * The words being written (threads_card_stream, `live`: card-stream.ts) go in the answer slot of the
  * box of the message they answer (card-stream-model.ts answeredByLive), else in a box of their own at
  * the end, with that message of his when no box draws it; his later messages still waiting in the
@@ -54,7 +55,7 @@ import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
 import { useBoxStay, useCardGreyed } from './useAckStay';
-import { BOX_INPUT, boxQuestionName, boxRefOf, boxesOfCard, compactLineOf, earlierName, earlierNew, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesOfCard, compactLineOf, earlierName, earlierNew, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { carryCardDraft } from './thread-box-draft';
 import { useBoxesInSight } from './thread-card-boxes-sight';
@@ -170,9 +171,8 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
     ? splitItemsOf(b).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
     : [];
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
-  const noAnswer = !earlier && (b.kind === 'waiting' || b.kind === 'holding');
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
-  const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : b.before ? `before ${clock(b.before, now)}` : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
+  const foot = boxFootOf(b, { earlier, live: !!live, state: t.state }, (at) => clock(at, now));
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       {label && (

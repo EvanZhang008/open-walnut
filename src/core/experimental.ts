@@ -769,6 +769,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_holding_ack',
+    name: 'A reply that is still working gets its own Acknowledge',
+    summary: 'A long reply that ends with still working is yours to read: its box gets an Acknowledge and its time line.',
+    description: 'On a card drawn as boxes (threads_card_boxes, with the reply as the card), a reply that answers you at length but ends saying the work goes on is shown like an answer: its box has an Acknowledge and its own Follow up field, the card is with the results to look at, and its time line says "Still working" (or "Still waiting"; a reply that handed your question to a task keeps its "Waiting for the result from" line). Your Acknowledge, or a follow-up you send after it, reads those words; the card then goes to Working or Waiting until the final answer, which comes back to you as a new answer. A short "on it" line changes nothing. Replies of this kind from before this switch, or that you already went past on the card, count as read. "Every experiment on" does not turn this on: it changes what a card asks you to read, so it keeps its own switch. Off: such a reply reads "No answer yet" with no Acknowledge, as before.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'phone_plugin_apps',
     name: 'Plugin apps on the phone',
     summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',

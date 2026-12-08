@@ -6,7 +6,9 @@
  * counted, or has an Acknowledge asks it.
  *
  * Read from the source, never from a list of today's callers alone:
- *  1. Every function in the thread code that reads the holding fact (isInterim, heldOpen) is found
+ *  1. Every function in the thread code that reads the holding fact (isInterim, heldOpen, the answer's
+ *     own `.interim`, hasOwnAnswer; threads_holding_ack, 2026-12-08: words he can read under a
+ *     holding line are readableWords, the predicate answerForHim reads) is found
  *     by the function it is in. Each either asks the predicate in that function, or is listed below
  *     with why its decision is not "is this in his sight" (the node still owes the answer, the
  *     writer, a snooze's end, the drawing of a held row whose key asks it). A new one fails here
@@ -43,8 +45,9 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))
   .replace(/^\s*\/\/.*$/gm, '')
 
-const HOLD = /\b(?:isInterim|heldOpen)\b/
-const UNREAD = /\b(?:unreadReplyOf|answerForHim|hasUnreadReply|unreadReplyAbove)\b/
+/** The holding fact, however it is asked: its helpers, the answer's own field, or "a real answer of its own" (threads_holding_ack, 2026-12-08). */
+const HOLD = /\b(?:isInterim|heldOpen|hasOwnAnswer)\b|\.interim\b/
+const UNREAD = /\b(?:unreadReplyOf|answerForHim|hasUnreadReply|unreadReplyAbove|readableWords)\b/
 const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*[:=])/
 const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*[:=]|interface\b|type\b)/
 
@@ -70,6 +73,9 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/card-face.ts > hisRowsOnCard': 'the card read: the rows of his the card draws (held rows too) are given to the check, which decides nothing of his sight',
   'src/core/org/reply-part-answers.ts > partAnswers': 'the writer: which messages a turn\'s part is filed under',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
+  'src/core/org/thread-answer-write.ts > earlierTurnAnswer': 'the writer: whether an answer an earlier turn filed gives way to a part',
+  'src/core/org/thread-answer-write.ts > replacesAnswer': 'the writer: whether a new answer takes a stored one\'s place (holding words give way to a result)',
+  'src/core/org/thread-view.ts > exchangesOfNow': 'each exchange\'s read state: holding words he can read that he went past are read (holdPassed, threads_holding_ack); unreadReplyOf reads that `known`',
   'src/core/org/thread-answered-check.ts > answerOne': 'the answered check: which messages a found answer goes under',
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
   'src/core/org/thread-done-kind.ts > doneKind': 'a card that owes an answer never reads finished',
@@ -135,6 +141,16 @@ describe('a reply for him he has not read: one predicate, every reader', () => {
       expect(ALL.has(key), `${key} not found`).toBe(true)
       expect(UNREAD.test(ALL.get(key)!), `${key} decides his sight without the predicate`).toBe(true)
     }
+  })
+
+  it('words he can read are one predicate (readableWords): answerForHim and every box\'s time line ask it, and the box row draws no time line of its own', () => {
+    const facts = code(FACTS)
+    expect(/export function answerForHim[\s\S]*?\n\}/.exec(facts)?.[0]).toMatch(/\breadableWords\(/)
+    const model = 'web/src/components/org/thread-card-boxes-model.ts'
+    expect(ALL.get(`${model} > boxFootOf`), 'the one helper of a box\'s time line').toMatch(/\breadableWords\(/)
+    const row = ALL.get('web/src/components/org/thread-card-boxes.tsx > CardBoxRow')!
+    expect(row).toMatch(/\bboxFootOf\(/)
+    expect(row).not.toMatch(/No answer yet|Still working|Still waiting/)
   })
 
   it('the predicate is read in one place: no other file reads `part` with `interim` to decide it', () => {
