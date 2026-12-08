@@ -202,8 +202,14 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(listed(out)).toEqual([parent.pid])
   })
   /** A job wrapper (host_exec's sh) in the root's run folder, running a shell that prints its pid and has a sleep below it. */
-  const job = async (root: string) => {
-    const w = spawn('sh', ['-c', 'sh -c \'sleep 60 & echo $$; wait\' & wait'], { cwd: path.join(root, 'run'), stdio: ['ignore', 'pipe', 'ignore'] })
+  /**
+   * A job wrapper (host_exec's sh) in the root's run folder, running a shell script named `name` with `args` (its command as ps shows
+   * it: `sh <dir>/<name> <args>`) that prints its pid and has a sleep below it.
+   */
+  const job = async (root: string, name = 'job', args = '') => {
+    const script = path.join(tmp('j'), name)
+    fs.writeFileSync(script, 'sleep 60 & echo $$; wait\n')
+    const w = spawn('sh', ['-c', `sh ${script} ${args} & wait`], { cwd: path.join(root, 'run'), stdio: ['ignore', 'pipe', 'ignore'] })
     kids.push(w.pid!)
     const pid = await new Promise<number>((res) => w.stdout!.once('data', (d) => res(Number(String(d).trim()))))
     kids.push(pid)
@@ -211,8 +217,9 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
   }
   it('red: the ssh master (--spare) and the ps broker (run/ps-broker.pid) live in the root\'s run folder but are not sandboxed: they, their job wrappers and their children are left out, so they never make the list non-empty', async () => {
     const { root, other, out } = await world()
-    const master = await job(root)
-    const broker = await job(root)
+    fs.writeFileSync(path.join(root, 'run', 'started'), String(Math.floor(Date.now() / 1000) - 2))
+    const master = await job(root, 'ssh', `-M -N -S ${root}/run/c -o BatchMode=yes clouddev`)
+    const broker = await job(root, 'ps-broker.ts', root)
     fs.writeFileSync(path.join(root, 'run', 'ps-broker.pid'), `${broker.pid}\n`)
     const own = await inRun(root)
     write(root, [])
@@ -240,6 +247,38 @@ describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
     expect(listed(out)).toEqual([])
     expect(run(root, out, '--spare=12x').status).toBe(2)
     expect(run(root, out, '--other').status).toBe(2)
+  })
+  it('red: a pid file or --spare that names another process (the pid file is writable from the sandbox and outlives a killed broker) leaves nothing out: that process is counted as usual, and a line says so', async () => {
+    const { root, out } = await world()
+    fs.writeFileSync(path.join(root, 'run', 'started'), String(Math.floor(Date.now() / 1000) - 2))
+    const notBroker = await job(root, 'agent.ts', root)
+    const notMaster = await job(root, 'ssh', `-N -S ${root}/run/c clouddev`)
+    fs.writeFileSync(path.join(root, 'run', 'ps-broker.pid'), `${notBroker.pid}\n`)
+    write(root, [])
+    const r = run(root, out, `--spare=${notMaster.pid}`)
+    expect(r.status).toBe(0)
+    const pids = listed(out)
+    for (const p of [notBroker.pid, notMaster.pid, ...childrenOf(notBroker.pid), ...childrenOf(notMaster.pid)]) expect(pids).toContain(p)
+    expect(r.stdout).toContain(`run-pids: pid ${notBroker.pid} is not the ps broker (its command: sh `)
+    expect(r.stdout).toContain(`run-pids: pid ${notMaster.pid} is not the ssh master (its command: sh `)
+    expect(r.stdout).toContain('left out, not sandboxed: the ssh master not named, the ps broker none and their 0 process(es)')
+  })
+  it('red: a broker-shaped or master-shaped process that started before the root (run/started) is not this run\'s: counted as usual, and a line says so', async () => {
+    const { root, out } = await world()
+    const broker = await job(root, 'ps-broker.ts', root)
+    const master = await job(root, 'ssh', `-M -N -S ${root}/run/c clouddev`)
+    fs.writeFileSync(path.join(root, 'run', 'ps-broker.pid'), `${broker.pid}\n`)
+    // The root as if made an hour after both started.
+    fs.writeFileSync(path.join(root, 'run', 'started'), String(Math.floor(Date.now() / 1000) + 3600))
+    write(root, [])
+    const r = run(root, out, `--spare=${master.pid}`)
+    expect(r.status).toBe(0)
+    expect(listed(out)).toEqual(expect.arrayContaining([broker.pid, master.pid]))
+    expect(r.stdout).toMatch(new RegExp(`^run-pids: pid ${broker.pid} started before the root \\(\\d+, run/started \\d+\\): not the ps broker of this run`, 'm'))
+    expect(r.stdout).toMatch(new RegExp(`^run-pids: pid ${master.pid} started before the root .*: not the ssh master of this run`, 'm'))
+    // No run/started at all: nothing is left out either.
+    fs.rmSync(path.join(root, 'run', 'started'))
+    expect(run(root, out, `--spare=${master.pid}`).stdout).toContain('run/started missing): not the ssh master of this run')
   })
 })
 

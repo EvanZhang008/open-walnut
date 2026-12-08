@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 import net from 'node:net'
-import { answerPsRequest, BROKER_IDLE_MS, BROKER_MAX_QUEUED, BROKER_MAX_RUNNING, installPsClient, judgePsArgv, psBrokerCommand, psBrokerPidFile, psClientScript, psEnvOf, psSocketOf, runPsClient, startPsBroker } from '../../scripts/leader-switch/mac-ps-broker.js'
+import { answerPsRequest, BROKER_IDLE_MS, BROKER_MAX_QUEUED, BROKER_MAX_RUNNING, installPsClient, judgePsArgv, psClientErrorLine, psBrokerCommand, psBrokerPidFile, psClientScript, psEnvOf, psSocketOf, runPsClient, startPsBroker } from '../../scripts/leader-switch/mac-ps-broker.js'
 import { fakeMacPsBroker } from '../../scripts/leader-switch/fake-mac-sandbox.js'
 import { renderSheet, buildPlan, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
 import { EventEmitter } from 'node:events'
@@ -78,7 +78,7 @@ const CALLERS: Array<[string, string[]]> = [
   ['src/providers/service-launcher-script.ts start', ['-ww', '-o', 'lstart=', '-p', '4242']],
   ['src/web/terminal/dtach-lifecycle.ts', ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'comm=']],
   ['scripts/leader-switch/mac-proc.ts list', ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'uid=', '-o', 'tty=', '-o', 'command=']],
-  ['scripts/leader-switch/real/mac/run-pids.sh', ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=']],
+  ['scripts/leader-switch/real/mac/run-pids.sh', ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'command=']],
   ['scripts/real/snapshot-host.sh', ['-u', '501', '-o', 'pid=', '-o', 'lstart=', '-o', 'args=']],
   ['scripts/pw-cleanup.sh', ['-eo', 'pid=', '-o', 'ppid=', '-o', 'rss=', '-o', 'etime=', '-o', 'command=']],
   ['scripts/pw-cleanup.sh count', ['-e']],
@@ -136,6 +136,15 @@ describe('judgePsArgv: the argv the broker runs ps with', () => {
     expect(judgePsArgv(['-o', 'pid=', `-p${list}`])).toBeNull()
     expect(judgePsArgv(['-E', '-o', 'args=', '-p', list])).toBeNull()
     expect(judgePsArgv(['-p', '1'.repeat(64 * 1024)])).toBeNull()
+  })
+  it('red: the -p rule holds wherever its value sits (-Ep<pids>, -wwp<pids>, -p <pids>), and 512 holds for every other value', () => {
+    const list = Array.from({ length: 9000 }, (_, i) => String(10000 + i)).join(',')
+    for (const argv of [['-o', 'args=', `-Ep${list}`], [`-wwp${list}`], ['-ww', '-p', list], [`-p${list}`]]) expect(judgePsArgv(argv), argv[argv.length - 1]!.slice(0, 6)).toBeNull()
+    expect(judgePsArgv([`-Ep${list}x`])).toMatch(/of -p is not pids and commas/)
+    expect(judgePsArgv([`-wwp${'1,'.repeat(32 * 1024 + 1)}`])).toMatch(/of -p is longer than 65536/)
+    expect(judgePsArgv([`-wwo${'p'.repeat(513)}`])).toMatch(/of -o is longer than 512/)
+    expect(judgePsArgv([`-u${'a'.repeat(513)}`])).toMatch(/of -u is longer than 512/)
+    expect(judgePsArgv([`-${'w'.repeat(600)}`])).toMatch(/more than 512 flag letters/)
   })
   it('passes -E with -p, as src/providers/cli-owner-core.ts and port-scan-core.ts send it', () => {
     expect(judgePsArgv(['-Eww', '-o', 'args=', '-p', '4242'])).toBeNull()
@@ -199,7 +208,14 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     const out = collect(); const err = collect()
     expect(await runPsClient(path.join(d, 'run', 'ps.sock'), ['-ax'], {}, out.s, err.s)).toBe(1)
     expect(out.text()).toBe('')
-    expect(err.text()).toMatch(/no ps broker answers at .*ps\.sock.*\/bin\/ps is never run here/)
+    expect(err.text()).toMatch(/no ps broker answers at .*ps\.sock \(ENOENT\).*\/bin\/ps is never run here: start the broker step first/)
+  })
+  it('red: an error other than no socket (ENOENT) or nobody listening (ECONNREFUSED) says no answer, never to start the broker step', async () => {
+    // Bun reports a path through a file as ENOENT or ECONNREFUSED, so the wording is held on the errors themselves.
+    const e = (code?: string, message = 'x') => Object.assign(new Error(message), code ? { code } : {}) as NodeJS.ErrnoException
+    for (const code of ['ECONNRESET', 'EPIPE', 'EACCES', 'ENOTDIR']) expect(psClientErrorLine('/r/run/ps.sock', e(code))).toBe(`ps (the rehearsal's ps client): no answer from the ps broker at /r/run/ps.sock (${code}); /bin/ps is never run here\n`)
+    expect(psClientErrorLine('/r/run/ps.sock', e(undefined, 'socket hang up'))).toContain('no answer from the ps broker at /r/run/ps.sock (socket hang up)')
+    for (const code of ['ENOENT', 'ECONNREFUSED']) expect(psClientErrorLine('/r/run/ps.sock', e(code))).toMatch(/no ps broker answers at .*start the broker step first\n$/)
   })
   it('ends once its root is gone, and removes its socket', async () => {
     const { root, b } = await broker()
@@ -323,22 +339,39 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     expect(out.text()).toBe('fast\n')
     expect(fs.existsSync(slow.release)).toBe(false)
   })
-  it('a client that goes away while its request waits leaves the queue: it never runs', async () => {
+  it('red: a client that goes away while its request waits leaves the queue: it never runs', async () => {
     const slow = slowPs()
-    const { root } = await broker({ ps: slow.ps, maxRunning: 1 })
+    const logs: string[] = []
+    const { root } = await broker({ ps: slow.ps, maxRunning: 1, log: (l) => logs.push(l) })
     const first = runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, collect().s)
     await until(() => linesOf(slow.started).length === 1)
     const c = net.createConnection(psSocketOf(root), () => { c.write(`${JSON.stringify({ argv: ['-p', '1'], env: {} })}\n`) })
     c.on('error', () => {})
-    await new Promise((r) => c.once('connect', r))
-    await new Promise<void>((r) => { c.write('', () => r()) })
-    // Closed while it waits behind the first: its request leaves the queue, so the release runs only the first and the third.
+    // The broker has it in its queue (its log says so) before the client goes.
+    await until(() => logs.includes('ps-broker: a request waits (1 waiting, 1 running, at most 1)'))
     c.destroy()
+    await until(() => logs.includes('ps-broker: a waiting request\'s client went away: it left the queue (0 waiting)'))
     const third = runPsClient(psSocketOf(root), ['-p', '2'], {}, collect().s, collect().s)
     fs.writeFileSync(slow.release, '')
     expect(await first).toBe(0)
     expect(await third).toBe(0)
     expect(linesOf(slow.started)).toHaveLength(1)
+  })
+  it('red: a request waiting in the queue longer than the idle time is not cut: the idle timer ends once the request is read', async () => {
+    const slow = slowPs()
+    const { root } = await broker({ ps: slow.ps, maxRunning: 1, idleMs: 50 })
+    const first = runPsClient(psSocketOf(root), ['-p', '1'], {}, collect().s, collect().s)
+    await until(() => linesOf(slow.started).length === 1)
+    const waitingOut = collect()
+    const waiting = runPsClient(psSocketOf(root), ['-p', '2'], {}, waitingOut.s, collect().s)
+    // A connection made after it that says nothing is cut at the idle time: by then the waiting one has waited longer than that.
+    const silent = net.createConnection(psSocketOf(root))
+    silent.on('error', () => {})
+    await new Promise((r) => silent.once('close', r))
+    fs.writeFileSync(slow.release, '')
+    expect(await first).toBe(0)
+    expect(await waiting).toBe(0)
+    expect(waitingOut.text()).toBe('fast\n')
   })
   it('a long pid list (64 KiB) goes through the client and the broker', async () => {
     const { root } = await broker()
@@ -398,6 +431,17 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
       c.on('close', (code) => resolve({ code, out, err }))
     })
     expect(r).toEqual({ code: 0, out: 'arg -o\narg lstart=\narg -p\narg 4242\nenv LC_ALL=C TZ=unset HOME=unset PATH=/usr/bin:/bin\n', err: 'to-stderr\n' })
+  })
+})
+
+describe('prepare.sh\'s check of the root\'s ps', () => {
+  it.each(PREPARES)('red: %s compares the stdout of the root\'s ps alone with its pid, and shows stderr apart when the check fails', (f) => {
+    const t = code(f)
+    const line = t.split('\n').find((l) => /PSOUT=\$\("\$(?:PS|R\/psbin\/ps)" -p \$\$ -o pid=/.test(l))
+    expect(line, 'the ps check line').toBeDefined()
+    expect(line).toMatch(/ 2>"\$(?:ROOT|R)\/run\/ps-check\.err"\); PSRC=\$\?/)
+    expect(line).not.toMatch(/2>&1|2>\/dev\/null/)
+    expect(t).toMatch(/stderr '\$PSERR'/)
   })
 })
 

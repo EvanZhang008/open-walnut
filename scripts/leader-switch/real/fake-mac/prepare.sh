@@ -79,8 +79,13 @@ echo "prepare: stubbed $(tr '\n' ' ' < "$K/stubbed")"
 # program. The broker (real/mac/ps-broker.ts) runs outside the stand-in, started by the driver before this step as the Mac's S4b.
 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$R/bin/bun" "$R/code/scripts/leader-switch/real/mac/ps-client.ts" --install "$R" || { echo "prepare: FAIL the root's ps (the broker's client script) could not be written"; fail=1; }
 if [ ! -S "$R/run/ps.sock" ]; then echo "prepare: FAIL the ps broker is not up (no socket $R/run/ps.sock): it starts before this step"; fail=1
-elif [ "$("$R/psbin/ps" -p $$ -o pid= 2>/dev/null | tr -d ' ')" = "$$" ]; then echo "prepare: the root's ps answers outside the sandbox (through the broker)"
-else echo "prepare: FAIL the root's ps does not answer outside the sandbox (through the broker)"; fail=1; fi
+else
+  # As the Mac's: stdout alone is compared with this shell's pid; stderr is kept apart and shown when the check fails.
+  PSOUT=$("$R/psbin/ps" -p $$ -o pid= 2>"$R/run/ps-check.err"); PSRC=$?
+  PSERR=$(head -c 200 "$R/run/ps-check.err" 2>/dev/null); rm -f "$R/run/ps-check.err"
+  if [ "$PSRC" -eq 0 ] && [ "$(printf %s "$PSOUT" | tr -d ' ')" = "$$" ]; then echo "prepare: the root's ps answers outside the sandbox (through the broker)"
+  else echo "prepare: FAIL the root's ps does not answer outside the sandbox (exit $PSRC, stdout '$(printf %s "$PSOUT" | head -c 200)', stderr '$PSERR')"; fail=1; fi
+fi
 
 SBX() { sh "$DIR/sandbox.sh" "$K" "$@"; }
 sugid() { grep -c 'forbidden-exec-sugid' "$K/kernel.log"; }

@@ -50,9 +50,11 @@ PS="$ROOT/psbin/ps"
 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$BUN" "$ROOT/code/scripts/leader-switch/real/mac/ps-client.ts" --install "$ROOT" || bad "the root's ps (the broker's client script) could not be written"
 if [ ! -S "$ROOT/run/ps.sock" ]; then bad "the ps broker is not up (no socket $ROOT/run/ps.sock): start step S4b first; stopped here"
 else
-  PSOUT=$("$PS" -p $$ -o pid= 2>&1); PSRC=$?
+  # stdout alone is compared with this shell's pid; stderr is kept apart and shown when the check fails.
+  PSOUT=$("$PS" -p $$ -o pid= 2>"$ROOT/run/ps-check.err"); PSRC=$?
+  PSERR=$(head -c 200 "$ROOT/run/ps-check.err" 2>/dev/null); rm -f "$ROOT/run/ps-check.err"
   if [ "$PSRC" -eq 0 ] && [ "$(printf %s "$PSOUT" | tr -d ' ')" = "$$" ]; then echo "prepare: the root's ps answers outside the sandbox (through the broker)"
-  else bad "the root's ps does not answer outside the sandbox (exit $PSRC: $(printf %s "$PSOUT" | head -c 200)): stopped here"; fi
+  else bad "the root's ps does not answer outside the sandbox (exit $PSRC, stdout '$(printf %s "$PSOUT" | head -c 200)', stderr '$PSERR'): stopped here"; fi
 fi
 
 # 3. Decoys, and the self test under the sandbox (a decoy listener runs outside it).

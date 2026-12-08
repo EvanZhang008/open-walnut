@@ -59,10 +59,11 @@ export function judgePsArgv(argv: readonly unknown[]): string | null {
     const a = argv[i]
     if (typeof a !== 'string') return `argument ${i + 1} is not a string`
     if (a.includes('/')) return `argument ${JSON.stringify(a)} holds a '/' (no path is ever passed to ps)`
-    if (a.length > 512 && !/^-p[0-9,]+$/.test(a)) return `argument ${i + 1} is longer than 512 letters`
     if (!a.startsWith('-') || a === '-') return `argument ${JSON.stringify(a)} is not a flag (only flags and their values are passed)`
     if (a.startsWith('--')) return `argument ${JSON.stringify(a)} is a long option (only ps's one-letter listing flags are passed)`
     for (let c = 1; c < a.length; c++) {
+      // The flag letters of one word (a value attached to its flag is checked by its own rule below: -p 64 KiB, others 512).
+      if (c > 512) return `argument ${i + 1} has more than 512 flag letters`
       const ch = a[c]!
       if (REFUSED_FLAGS[ch]) return `-${ch} is refused: ${REFUSED_FLAGS[ch]}`
       seen.add(ch)
@@ -200,7 +201,7 @@ export async function startPsBroker(o: BrokerOptions): Promise<{ close: () => Pr
     }
   }
   const gone = (job: Job) => {
-    if (job.state === 'queued') { const i = queue.indexOf(job); if (i >= 0) queue.splice(i, 1) }
+    if (job.state === 'queued') { const i = queue.indexOf(job); if (i >= 0) queue.splice(i, 1); o.log?.(`ps-broker: a waiting request's client went away: it left the queue (${queue.length} waiting)`) }
     else if (job.state === 'running') { running--; job.ac.abort(); pump() }
     job.state = 'done'
   }
@@ -214,6 +215,8 @@ export async function startPsBroker(o: BrokerOptions): Promise<{ close: () => Pr
     conn.setEncoding('utf8')
     const answer = (text: string) => {
       if (job) return
+      // The request is read: the idle timer is done (a request may wait in the queue longer); ps's own 60 s bounds its run.
+      conn.setTimeout(0)
       if (queue.length >= maxQueued) {
         job = { text, conn, ac: new AbortController(), state: 'done' }
         send(conn, { code: 2, stdout: Buffer.alloc(0), stderr: Buffer.from(`ps-broker: refused, not run: ${max} requests run and ${maxQueued} wait (at most ${maxQueued} wait)\n`) })
@@ -222,6 +225,7 @@ export async function startPsBroker(o: BrokerOptions): Promise<{ close: () => Pr
       job = { text, conn, ac: new AbortController(), state: 'queued' }
       queue.push(job)
       pump()
+      if (job.state === 'queued') o.log?.(`ps-broker: a request waits (${queue.length} waiting, ${running} running, at most ${max})`)
     }
     // Whether the request ended at its newline (ps-client.ts sends one and keeps its side open until the answer).
     let byNewline = false
@@ -266,6 +270,16 @@ export function removeSocket(socket: string): void {
   try { if (fs.existsSync(socket)) fs.unlinkSync(socket) } catch { /* the root went with it */ }
 }
 
+/**
+ * The client's line for a socket error. Nothing listens there (no socket file, ENOENT, or one nobody listens on, ECONNREFUSED): the
+ * broker step did not run. Any other error (a reset after the connect, a permission) is no answer from the broker, never a reason
+ * to start it.
+ */
+export function psClientErrorLine(socket: string, e: NodeJS.ErrnoException): string {
+  if (e.code === 'ENOENT' || e.code === 'ECONNREFUSED') return `ps (the rehearsal's ps client): no ps broker answers at ${socket} (${e.code}); /bin/ps is never run here: start the broker step first\n`
+  return `ps (the rehearsal's ps client): no answer from the ps broker at ${socket} (${e.code ?? e.message}); /bin/ps is never run here\n`
+}
+
 /** The client's side: one request, the answer written to `out` and `err`. Resolves to ps's exit code; 1 when there is no broker. */
 export function runPsClient(socket: string, argv: string[], env: NodeJS.ProcessEnv, out: NodeJS.WritableStream, err: NodeJS.WritableStream): Promise<number> {
   return new Promise((resolve) => {
@@ -276,10 +290,7 @@ export function runPsClient(socket: string, argv: string[], env: NodeJS.ProcessE
     conn.setEncoding('utf8')
     conn.on('connect', () => { conn.write(`${JSON.stringify({ argv, env: psEnvOf(env) })}\n`) })
     conn.on('data', (d: string) => { buf += d })
-    conn.on('error', (e: NodeJS.ErrnoException) => {
-      err.write(`ps (the rehearsal's ps client): no ps broker answers at ${socket} (${e.code ?? e.message}); /bin/ps is never run here: start the broker step first\n`)
-      finish(1)
-    })
+    conn.on('error', (e: NodeJS.ErrnoException) => { err.write(psClientErrorLine(socket, e)); finish(1) })
     conn.on('close', () => {
       if (settled) return
       const line = buf.split('\n')[0] ?? ''
