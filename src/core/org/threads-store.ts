@@ -269,8 +269,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     if (!requests) return made;
     const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null });
     advanceNumberMarks(taskId, r.marks);
-    // The write's answer is the thread as stored, its numbers and replies on it.
-    out = freshOut(out, r.file);
+    // The write's answer is the thread as stored, its numbers and replies on it. Not on a move: its
+    // door reads the thread as it was before the move (moveThreadNow's `left`: the messages he filed
+    // in between, his replies on their way), never the pointer or closed copy left behind (review
+    // round 2, N1).
+    if (!opts.move) out = freshOut(out, r.file);
     return r.file;
   };
   const stepCore = (read: ThreadsFile): ThreadsFile => {

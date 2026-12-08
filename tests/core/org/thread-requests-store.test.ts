@@ -12,6 +12,14 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-requests-store'))
 
+/** The thread a move handed on as it left its node (`left`): what his replies on their way follow. */
+const followed: Array<{ messages: number; closed: boolean; movedTo: boolean }> = []
+vi.mock('../../../src/core/org/thread-reply-follow.js', () => ({
+  repliesFollowMove: async (_from: string, _to: string, _id: string, left: { messages: unknown[]; closed?: unknown; movedTo?: unknown }) => {
+    followed.push({ messages: left.messages.length, closed: !!left.closed, movedTo: !!left.movedTo })
+  },
+}))
+
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -20,6 +28,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks, readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 
 let NODE = 'node-requests'
 let n = 0
@@ -93,6 +102,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const t = await read(q1.thread.id)
     const reqs = requestsOf(t)
     expect(reqs.map((r) => [r.no, r.replies.map((x) => [x.name, x.acted?.how ?? null])])).toEqual([[1, [['A1', null]]], [2, []]])
+  })
+
+  it.each([[false], [true]])('a move hands on the thread as it left, never the copy or pointer it leaves (round 2, N1; pop up %s)', async (popUp) => {
+    setThreadsPopUp(popUp)
+    try {
+      followed.length = 0
+      const q = await store.fileThreadMessage(NODE, { text: 'Who waters the greenhouse in May?', via: 'chat', at: ago(10) })
+      await store.moveThread({ from: { task: NODE, title: 'Garden' }, to: { task: `${NODE}-b`, title: 'Greenhouse' }, threadId: q.thread.id, by: 'human' })
+      expect(followed).toEqual([{ messages: 1, closed: false, movedTo: false }])
+      const there = (await store.readThreads(`${NODE}-b`)).threads.find((t) => t.id === q.thread.id)!
+      expect(there.messages[0]).toMatchObject({ req: 1, reqNode: NODE })
+    } finally { setThreadsPopUp(false) }
   })
 
   it('off: nothing is written; on again, what was written is kept and the new is numbered after it', async () => {

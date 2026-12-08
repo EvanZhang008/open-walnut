@@ -191,7 +191,12 @@ yet. "Every experiment on" turns it on.
   answers a decision: an Acknowledge, a reaction or a box reply leaves it Needs you. A write that only
   moves things (a move between nodes, a merge, a split; the store passes `move`) files no reply and
   marks nothing; an answer no reply holds yet (written while the switch was off, or by an older
-  release) is filed at the next write that is no move. The replies are filed by
+  release) is filed at the next write that is no move. An answer slot made a reply carries
+  `answerFiled` (its `answer.at`), so a split, a merge or the cap of 40 replies never files it
+  again; a correction has a new time and is filed. A merge or split inside any write (messages that
+  changed threads) files no summary, and a thread whose `movedFrom` is new here is a move whatever
+  door wrote it: it takes back its own thread number when it had one here, and a number this node
+  gave is its own again. The replies are filed by
   `thread-requests-replies.ts`; the editable copy with its index of request heads is
   `thread-requests-edit.ts`, so a write stays linear however long the thread. The marks are cached
   per node in the process and advanced inside the write's step (under the node lock), so two writes

@@ -2,12 +2,15 @@
  * Replies of the requests write layer (thread-requests-write.ts): the node's words a write put in a
  * thread become ONE reply under ONE request.
  *
- * - An answer slot on a message (or on his reaction, for the request it reacts to) whose words no
- *   reply of that request holds is a new reply, on any write that is no move: so an answer written
- *   while the switch was off, or by an older release, is filed at the next write (review 2026-12-08,
- *   finding 3). One answer on several requests is one reply under the newest, naming the others.
- * - The node's summary, when this write changed it, under the thread's newest request; a summary that
- *   holds a reply's words already there is that reply, never a rewrite of it (a merge's carried note).
+ * - An answer slot on a message (or on his reaction, for the request it reacts to) not marked filed
+ *   (RequestFields.answerFiled) and whose words no reply of that request holds is a new reply, on any
+ *   write that is no move: so an answer written while the switch was off, or by an older release, is
+ *   filed at the next write (review 2026-12-08, finding 3). The mark, never the words, says it was
+ *   filed, so a split, a merge or the cap on replies never files it again (round 2, N3, N6, N7). One
+ *   answer on several requests is one reply under the newest, naming the others.
+ * - The node's summary, when this write changed it and moved no messages in or out (a merge's carried
+ *   note is no new words), under the thread's newest request; a longer summary over a reply he acted
+ *   on is a new reply (review round 2, N2).
  * - A decision put to him (entered, changed, or kept by no reply yet) as an ask reply; asked again
  *   while he has not answered it, that same reply; a new decision after he answered one is a new reply,
  *   whatever its words (finding 1).
@@ -50,24 +53,34 @@ function repliesByRequest(e: Edit): Map<string, ThreadReply[]> {
   return out;
 }
 
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string): void {
+/**
+ * `reshaped`: this write moved messages into or out of the thread (a merge or split inside another
+ * write): its summary is no new words of the node then, so none is filed.
+ */
+export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, reshaped = false): void {
   const t = e.t;
   const events = new Map<string, ReplyEvent[]>();
   const push = (key: string | null, ev: ReplyEvent) => { if (key) (events.get(key) ?? events.set(key, []).get(key)!).push(ev); };
-  // Answer slots no reply holds yet, grouped by the answer: one answer on several requests is one reply.
-  const byAnswer = new Map<string, { keys: string[]; ev: ReplyEvent }>();
+  // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
+  const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: ReplyEvent }>();
   const known = repliesByRequest(e);
-  for (const m of e.msgs) {
+  e.msgs.forEach((m, i) => {
     const key = m.req !== undefined ? requestKey(m.req, m.reqNode) : m.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
     const a = m.answer;
-    if (!key || !a?.text?.trim()) continue;
+    if (!key || !a?.text?.trim() || m.answerFiled === a.at) return;
     const have = known.get(key) ?? [];
-    // Held: its words, or (the same moment: one turn) words of it inside a reply the turn's summary made longer.
-    if (have.some((r) => holds(r.text, a.text) || (r.at === a.at && (norm(r.text).includes(norm(a.text)) || norm(a.text).includes(norm(r.text)))))) continue;
+    // Held (a slot from before the mark): its words, or (the same moment: one turn) words of it inside a
+    // reply the turn's summary made longer. Marked now, so a split, a merge or the cap never files it again.
+    if (have.some((r) => holds(r.text, a.text) || (r.at === a.at && (norm(r.text).includes(norm(a.text)) || norm(a.text).includes(norm(r.text)))))) {
+      e.setMessage(i, { answerFiled: a.at });
+      return;
+    }
     const sig = `${a.at}\u0001${a.text}`;
-    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], ev: { at: a.at, text: a.text, kind: answerKind(a), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}) } }).get(sig)!;
+    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ev: { at: a.at, text: a.text, kind: answerKind(a), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}) } }).get(sig)!;
     if (!one.keys.includes(key)) one.keys.push(key);
-  }
+    one.at.push(i);
+  });
+  for (const { at: idx, ev } of byAnswer.values()) for (const i of idx) e.setMessage(i, { answerFiled: ev.at });
   for (const { keys, ev } of byAnswer.values()) {
     const last = keys[keys.length - 1]!;
     const node = splitRequestKey(last).node;
@@ -78,7 +91,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   const latest = e.latest();
   if (base && latest) {
     const words = descriptionOf(t);
-    if (words?.trim() && (t.reply !== base.reply || words !== descriptionOf(base))) {
+    if (!reshaped && words?.trim() && (t.reply !== base.reply || words !== descriptionOf(base))) {
       const kind: ReplyKind = t.state === 'needs' ? 'ask' : t.state === 'answered' ? 'answer' : answerKind({ interim: true, text: words });
       push(latest, { at: t.replyAt ?? at, text: words, kind, from: 'summary', ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) });
     }
@@ -151,9 +164,6 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string): v
       const r = replies[same]!;
       if (r.acted || r.kind === 'ask' || higherKind(r.kind, ev.kind) === r.kind) return;
       merge(same, true);
-    } else if (ev.from === 'summary' && replies.some((r) => holds(r.text, ev.text) && norm(ev.text).length > norm(r.text).length) && !(lr && !lr.acted && lr.kind !== 'ask' && holds(lr.text, ev.text) && sameSession(lr, ev))) {
-      // A summary that holds a reply's words already here (a merge's carried note): that reply's, not a new one.
-      return;
     } else if (lr && !lr.acted && lr.kind !== 'ask' && (lr.at === ev.at || holds(lr.text, ev.text) || (sameSession(lr, ev) && Date.parse(at) - Date.parse(lr.filedAt) <= SAME_REPLY_MS))) {
       merge(replies.length - 1);
     } else append();

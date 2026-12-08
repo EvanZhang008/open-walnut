@@ -77,6 +77,13 @@ export interface RequestFields {
    * names the request it acted on (its number, and the numbering node when another); it opens no round.
    */
   reactsTo?: { req: number; reqNode?: string };
+  /**
+   * The time (`answer.at`) of the answer slot on this message that is a reply already: it is never
+   * filed again, wherever the message or its reply goes (a split, a merge, the cap on replies). An
+   * answer written after it (a correction, an older release's write) has another time and is filed
+   * (review round 2: identity by a mark, never by words).
+   */
+  answerFiled?: string;
 }
 
 /** Added to OrgThread: its number on its node (T12). */
@@ -184,11 +191,12 @@ const validNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as nu
  * no malformed field ever stops a write (review 2026-12-08, finding 7). In place on a fresh copy. Pure.
  */
 export function normalizeRequestFields<T extends RequestFields>(x: T): T {
-  if (x.req === undefined && x.reqNode === undefined && x.round === undefined && x.replies === undefined && x.reactsTo === undefined) return x;
+  if (x.req === undefined && x.reqNode === undefined && x.round === undefined && x.replies === undefined && x.reactsTo === undefined && x.answerFiled === undefined) return x;
   const drop: Array<keyof RequestFields> = [];
   if (x.req !== undefined && !validNo(x.req)) drop.push('req');
   if (x.reqNode !== undefined && !(isStr(x.reqNode) && x.reqNode.length > 0 && x.reqNode.length <= 128)) drop.push('reqNode');
   if (x.round !== undefined && !(isStr(x.round) && /^[A-Z]{1,4}$/.test(x.round))) drop.push('round');
+  if (x.answerFiled !== undefined && !(isStr(x.answerFiled) && x.answerFiled.length <= 64)) drop.push('answerFiled');
   if (x.reactsTo !== undefined && !(x.reactsTo && typeof x.reactsTo === 'object' && validNo(x.reactsTo.req) && (x.reactsTo.reqNode === undefined || isStr(x.reactsTo.reqNode)))) drop.push('reactsTo');
   const replies = x.replies === undefined ? undefined : validReplies(x.replies);
   const repliesBad = x.replies !== undefined && !(Array.isArray(x.replies) && replies!.length === x.replies.length);

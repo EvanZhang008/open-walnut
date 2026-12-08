@@ -18,7 +18,7 @@
  * keeps its number, marked as that node's (`reqNode`), and its thread gets a number here.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
-import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { exchangesOf } from './thread-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { answerReply, answersAsk, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
@@ -47,23 +47,53 @@ export interface WithRequestsOpts {
 /** `next` with its numbers, replies and acts (see the header), and the marks it leaves. Pure. */
 export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks } {
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
-  const curMsgs = new Set<string>();
-  for (const t of cur.threads) for (const m of t.messages) curMsgs.add(m.id);
+  // Where each message was before the write, and where it is after: a message that changed threads
+  // was moved by this write (a merge or split inside any write, not only the doors that say `move`).
+  const curThreadOf = new Map<string, string>();
+  for (const t of cur.threads) for (const m of t.messages) curThreadOf.set(m.id, t.id);
+  const curMsgs = new Set(curThreadOf.keys());
+  const nextThreadOf = new Map<string, string>();
+  for (const t of next.threads) if (!isPointerThread(t)) for (const m of t.messages) nextThreadOf.set(m.id, t.id);
   const edits = next.threads.map((t) => new Edit(t));
   const live = edits.filter((e) => !isPointerThread(e.t));
-  const from = o.move?.from && o.move.from !== o.node ? o.move.from : null;
+  const fromOf = (e: Edit): string | null => {
+    if (o.move?.from && o.move.from !== o.node) return o.move.from;
+    // A thread that came in from another node by a door that did not say so: its move record is new here.
+    const mf = e.t.movedFrom;
+    const was = curThreads.get(e.t.id);
+    if (!mf?.task || mf.task === o.node) return null;
+    return !was || isPointerThread(was) || movedAway(was) || was.movedFrom?.at !== mf.at ? mf.task : null;
+  };
+  const movedIn = new Set<Edit>();
+  const reshaped = new Set<Edit>();
 
   for (const e of live) {
     // A malformed field (a hand edit, a bad sync) is taken off, never thrown on.
     e.msgs.forEach((m, i) => { const n = normalizeRequestFields(m); if (n !== m) e.replaceMessage(i, n); });
     if (e.opener) { const n = normalizeRequestFields(e.opener); if (n !== e.opener) e.replaceOpener(n); }
     if (e.t.tno !== undefined && !validTno(e.t.tno)) e.setThread({ tno: undefined });
-    if (!from) continue;
-    // From another node: its numbers stay that node's; the thread is numbered here (it may come back over its own pointer).
     const was = curThreads.get(e.t.id);
-    e.msgs.forEach((m, i) => { if (!curMsgs.has(m.id) && m.req !== undefined && !m.reqNode) e.setMessage(i, { reqNode: from }); });
-    if ((!was || isPointerThread(was)) && e.opener?.req !== undefined && !e.opener.reqNode) e.setOpener({ reqNode: from });
-    if ((!was || isPointerThread(was)) && e.t.tno !== undefined) e.setThread({ tno: undefined });
+    if (e.msgs.some((m) => { const c = curThreadOf.get(m.id); return c !== undefined && c !== e.t.id; })
+      || (was && !isPointerThread(was) && was.messages.some((m) => { const n = nextThreadOf.get(m.id); return n !== undefined && n !== e.t.id; }))) reshaped.add(e);
+    const from = fromOf(e);
+    if (from) {
+      movedIn.add(e);
+      // From another node: its numbers stay that node's; the thread takes back its number here when it
+      // had one (it comes back over its own pointer or closed copy), else gets a new one.
+      e.msgs.forEach((m, i) => { if (!curMsgs.has(m.id) && m.req !== undefined && !m.reqNode) e.setMessage(i, { reqNode: from }); });
+      const back = !was || isPointerThread(was) || movedAway(was);
+      if (back && e.opener?.req !== undefined && !e.opener.reqNode) e.setOpener({ reqNode: from });
+      if (back) {
+        const own = was && validTno(was.tno) ? was.tno : undefined;
+        if (e.t.tno !== own) e.setThread({ tno: own });
+      }
+    }
+    // Back home: a number this node gave is its own again, never a foreign one of the same node (round 2, N8).
+    e.msgs.forEach((m, i) => {
+      if (m.reqNode === o.node) e.setMessage(i, { reqNode: undefined });
+      if (m.reactsTo?.reqNode === o.node) e.setMessage(i, { reactsTo: { req: m.reactsTo.req } });
+    });
+    if (e.opener?.reqNode === o.node) e.setOpener({ reqNode: undefined });
   }
 
   const marks = { ...o.marks };
@@ -74,14 +104,17 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   for (const e of [...live].filter((x) => x.t.tno === undefined).sort((a, b) => a.t.createdAt.localeCompare(b.t.createdAt))) e.setThread({ tno: marks.thread++ });
 
   const reactions = numberRequests(live, marks);
-  placeReactions(reactions, curMsgs, !o.move);
+  // A write that only moves things files no reply and no act: neither does a thread moved in by any door.
+  const acting = (e: Edit) => !o.move && !movedIn.has(e);
+  placeReactions(reactions, curMsgs, acting);
   if (!o.move) {
     for (const e of live) {
+      if (!acting(e)) continue;
       const before = curThreads.get(e.t.id);
       const madeHere = !before && !e.t.movedFrom && e.t.messages.every((m) => !curMsgs.has(m.id));
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at);
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.has(e));
     }
-    for (const e of live) boxReplies(e, curMsgs);
+    for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
@@ -157,11 +190,11 @@ function numberRequests(live: Edit[], marks: NumberMarks): Reaction[] {
     }
     g.msgs.forEach((i, k) => {
       const m = g.e.msgs[i]!;
-      if (k > 0) { g.e.setMessage(i, { req: no }); return; }
+      if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: m.answer.at } : {}) }); return; }
       // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it.
       const x = xs.byMsg.get(m.id);
       const replies = m.answer ? [answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt)] : [];
-      g.e.setMessage(i, { req: no, round, ...(replies.length ? { replies } : {}) });
+      g.e.setMessage(i, { req: no, round, ...(replies.length ? { replies, answerFiled: m.answer!.at } : {}) });
     });
   }
   return reactions;
@@ -209,7 +242,7 @@ function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
  * that holds a reply. A new one (`acting`) acts on that request's replies; one read from before the
  * switch, or brought by a move, only names it.
  */
-function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<string>, acting: boolean): void {
+function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<string>, acting: (e: Edit) => boolean): void {
   const byEdit = new Map<Edit, Reaction[]>();
   for (const r of reactions) (byEdit.get(r.e) ?? byEdit.set(r.e, []).get(r.e)!).push(r);
   for (const [e, list] of byEdit) {
@@ -236,7 +269,7 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       const at = key.lastIndexOf('#');
       const node = key.slice(0, at);
       e.setMessage(i, { reactsTo: { req: Number(key.slice(at + 1)), ...(node ? { reqNode: node } : {}) } });
-      if (!acting || curMsgs.has(m.id)) return;
+      if (!acting(e) || curMsgs.has(m.id)) return;
       if (r.how === 'choice') actOnAsk(e, m.answers!.ask_id, m.at);
       else stampRequest(e, key, m.at, m.at, 'reaction');
     });
