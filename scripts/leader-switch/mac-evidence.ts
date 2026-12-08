@@ -198,7 +198,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const rest = split.rest.split('\n').filter((l) => {
     const m = /^f (.+)$/.exec(l.trimEnd())
     if (m && MAC_USER_TEMP.test(m[1]!)) { inTemp.push(m[1]!); return false }
-    const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps) : null
+    const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps, Number.isFinite(after.nowMs) ? Math.floor(after.nowMs / 1000) : undefined) : null
     if (op === 'step') { byOperator.push(m![1]!); return false }
     if (op === 'no-step') notNearStep.add(m![1]!)
     return true
@@ -211,7 +211,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const cut = /\[Walnut cut/.test(f['written-since.txt']!)
   // Each file of unknown source with its mtime, so a person can match it with other work at that time.
   const when = (file: string) => { const t = mtimes.get(file); return t === undefined ? 'mtime unknown' : `mtime ${new Date(t * 1000).toISOString().replace(/\.000Z$/, 'Z')}` }
-  const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${notNearStep.has(file) ? `; an operator step's file, but no such step in operator-steps.txt within ${OPERATOR_STEP_WINDOW_S} s of it` : ''})` })
+  const unknownFiles = w.unknown.map((e) => { const file = e.replace(/ \(type \w\)$/, ''); return `${e} (${when(file)}${notNearStep.has(file) ? `; an operator step's file, but no such step in operator-steps.txt within ${OPERATOR_STEP_WINDOW_S} s of it (a quiet window's file: not between quiet-on and quiet-off, ${OPERATOR_STEP_WINDOW_S} s either side)` : ''})` })
   const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...unknownFiles, ...w.notes, ...split.unbacked]
   out.push({ name: 'mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', ok: unknown.length === 0,
     detail: unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}${unknownFiles.length > 4 ? ' (every one with its mtime: unknown-written.txt)' : ''}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`,

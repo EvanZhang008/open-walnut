@@ -280,8 +280,9 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
   describe('written-since: the operator\'s own steps are their own note, only near the step\'s time; every file of unknown source shows its mtime', () => {
     // Every time here is the fixture's own: a step at T, files written at T plus or minus a part of the window.
     const T = 1796677800
-    const STEPS = `operator-step quiet-on ${T}\noperator-step freeze-start ${T + 30}\n`
-    const wrote = (text: string, steps: string | null = STEPS) => judgeMacEvidence(files({ 'written-since.txt': text, ...(steps === null ? {} : { 'operator-steps.txt': steps }) }))
+    const OFF = T + 1200
+    const STEPS = `operator-step quiet-on ${T}\noperator-step freeze-start ${T + 30}\noperator-step quiet-off ${OFF}\n`
+    const wrote = (text: string, steps: string | null = STEPS, post?: string) => judgeMacEvidence(files({ 'written-since.txt': text, ...(steps === null ? {} : { 'operator-steps.txt': steps }), ...(post ? { 'post.txt': post } : {}) }))
     const OP = [`${H}/.cache/walnut-cloud/quiet/window.deploy`, `${H}/.cache/walnut-cloud/quiet/window`, `${H}/.config/walnut/hold`]
     const FREEZE = [`${H}/.local/state/open-walnut/deploy-queue/freeze`, `${H}/.local/state/open-walnut/deploy-queue/freeze.tmp.4242`]
     it('the quiet window\'s and the deploy freeze\'s files written near their step (operator-steps.txt) are a NOTE, each named with its mtime', () => {
@@ -294,7 +295,8 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     })
     it.each<[string, string, string | null]>([
       ['the quiet window\'s file with no operator-steps.txt', `f ${T + 2} ${OP[0]}`, null],
-      ['the quiet window\'s file long after its step', `f ${T + OPERATOR_STEP_WINDOW_S + 1} ${OP[1]}`, STEPS],
+      ['the quiet window\'s file after the window closed (quiet-off plus the margin)', `f ${OFF + OPERATOR_STEP_WINDOW_S + 1} ${OP[1]}`, STEPS],
+      ['the quiet window\'s file with a quiet-off but no quiet-on', `f ${T + 2} ${OP[0]}`, `quiet-off ${OFF}\n`],
       ['the quiet window\'s file long before its step', `f ${T - OPERATOR_STEP_WINDOW_S - 1} ${OP[2]}`, STEPS],
       ['the hold file near a freeze step only (not its own step)', `f ${T + 30} ${OP[2]}`, `freeze-start ${T + 30}\n`],
       ['the freeze file near a quiet step only', `f ${T} ${FREEZE[0]}`, `quiet-on ${T}\n`],
@@ -303,6 +305,22 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const c = get(wrote(line, steps), /wrote nothing/)
       expect(c.ok).toBe(false)
       expect(c.detail).toContain(`no such step in operator-steps.txt within ${OPERATOR_STEP_WINDOW_S} s of it`)
+    })
+    it('red: the quiet window\'s files written while the window is open (window.deploy holding a deploy mid-window, run 31b55c 21:12) are a NOTE', () => {
+      const mid = Math.floor((T + OFF) / 2)
+      const c = wrote([`f ${mid} ${OP[0]}`, `f ${OFF + OPERATOR_STEP_WINDOW_S} ${OP[1]}`, `f ${T - OPERATOR_STEP_WINDOW_S} ${OP[2]}`].join('\n'))
+      expect(get(c, /wrote nothing/).ok).toBe(true)
+      expect(c.find((x) => x.note && /operator's own steps/.test(x.name))!.files).toHaveLength(3)
+    })
+    it('red: with no quiet-off line the window runs to the post gate\'s now_ms', () => {
+      const late = T + 3000
+      const post = gateText({ self: 4242, nowMs: (late + 10) * 1000 })
+      expect(get(wrote(`f ${late} ${OP[0]}`, `quiet-on ${T}\n`, post), /wrote nothing/).ok).toBe(true)
+      expect(get(wrote(`f ${late + 10 + OPERATOR_STEP_WINDOW_S + 1} ${OP[0]}`, `quiet-on ${T}\n`, post), /wrote nothing/).ok).toBe(false)
+    })
+    it('the freeze files keep the margin around each of their own steps, never a span', () => {
+      expect(get(wrote(`f ${T + 30 + OPERATOR_STEP_WINDOW_S + 1} ${FREEZE[0]}`, `freeze-start ${T + 30}\nfreeze-end ${T + 3000}\n`), /wrote nothing/).ok).toBe(false)
+      expect(get(wrote(`f ${T + 3000 - 5} ${FREEZE[0]}`, `freeze-start ${T + 30}\nfreeze-end ${T + 3000}\n`), /wrote nothing/).ok).toBe(true)
     })
     it.each([
       ['another file of the quiet folder', `f ${T} ${H}/.cache/walnut-cloud/quiet/other`],

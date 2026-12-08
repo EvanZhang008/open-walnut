@@ -154,7 +154,8 @@ F2  last, after C2 (and after any VOID or ABORT): end the hold (inline), save as
 Operator steps: every line \`operator-step <step> <epoch>\` the Mac printed (F1 and each F1 restart: freeze-start, F2: freeze-end; the quiet
     window's own commands, \`walnut-cloud quiet on|off\`, end with \`; echo "operator-step quiet-on|quiet-off $(date +%s)"\`), one a line, in order,
     goes to ${i.evidence}/operator-steps.txt before C2's judge: a file of those steps (~/.config/walnut/hold, ~/.cache/walnut-cloud/quiet/window,
-    window.deploy, the freeze file) is the operator's only when written within ${OPERATOR_STEP_WINDOW_S} s of such a step (mac-written.ts); else it is of unknown source.
+    window.deploy, the freeze file) is the operator's only when written in its step's time (mac-written.ts: a quiet window's file from quiet-on to
+    quiet-off, or to the post gate when there is no quiet-off line, a freeze file near its step; ${OPERATOR_STEP_WINDOW_S} s either side); else it is of unknown source.
 After a VOID (a deploy of the Mac's production during the run) or an ABORT: C0, C1, C2 and F2 first, then stop and report to the lead. The run is made
     once (Evan's word): no rerun, no ledger, no waiting for the production to settle and starting again.
 `

@@ -68,8 +68,9 @@ export function splitPipelineCounts(text: string, home: string): { counted: stri
 
 /**
  * The files the operator's own steps write, exactly, each with the steps that write it. Such a file is a NOTE of its own only when its
- * mtime is within OPERATOR_STEP_WINDOW_S of one of those steps' times in operator-steps.txt (operatorStepTimes); else it stays a file of
- * unknown source (a path alone says nothing about who wrote it then):
+ * mtime fits those steps' times in operator-steps.txt (operatorStepTimes, byOperatorStep: a quiet window's file within the window, a
+ * freeze file within OPERATOR_STEP_WINDOW_S of a freeze step); else it stays a file of unknown source (a path alone says nothing about
+ * who wrote it then):
  *   ~/.config/walnut/hold, ~/.cache/walnut-cloud/quiet/window and quiet/window.deploy   `walnut-cloud quiet on|off` (the quiet window
  *                       the run takes, design/mac-step-commands.md Q1, Q2) and the deploy it holds. walnut-cloud's source is not in this
  *                       repo: these names are the ones run 31b55c's written-since.txt and quiet-end.txt showed.
@@ -83,14 +84,19 @@ export const OPERATOR_STEPS: readonly OperatorStep[] = ['quiet-on', 'quiet-off',
 /** How far from an operator step's time (seconds, either way) a file of that step may have been written. */
 export const OPERATOR_STEP_WINDOW_S = 120
 
-export function macOperatorPatterns(home: string): Array<{ re: RegExp; steps: readonly OperatorStep[] }> {
+/**
+ * Each pattern's steps, and how its files are timed: `span` (the quiet window's files: walnut-cloud writes them while the window is
+ * open, window.deploy whenever it holds a deploy, as at 21:12 in run 31b55c) is from a quiet-on step minus the margin to the next
+ * quiet-off plus the margin (no quiet-off: to the post gate's now); `near` (the freeze's) is the margin around each of its steps.
+ */
+export function macOperatorPatterns(home: string): Array<{ re: RegExp; steps: readonly OperatorStep[]; timed: 'span' | 'near' }> {
   const h = escRe(home.replace(/\/+$/, ''))
   const quiet: OperatorStep[] = ['quiet-on', 'quiet-off']
   const freeze: OperatorStep[] = ['freeze-start', 'freeze-end']
   return [
-    { re: new RegExp(`^${h}/\\.config/walnut/hold$`), steps: quiet },
-    { re: new RegExp(`^${h}/\\.cache/walnut-cloud/quiet/window(?:\\.deploy)?$`), steps: quiet },
-    { re: new RegExp(`^${h}/\\.local/state/open-walnut/deploy-queue/freeze(?:\\.tmp\\.\\d+)?$`), steps: freeze },
+    { re: new RegExp(`^${h}/\\.config/walnut/hold$`), steps: quiet, timed: 'span' },
+    { re: new RegExp(`^${h}/\\.cache/walnut-cloud/quiet/window(?:\\.deploy)?$`), steps: quiet, timed: 'span' },
+    { re: new RegExp(`^${h}/\\.local/state/open-walnut/deploy-queue/freeze(?:\\.tmp\\.\\d+)?$`), steps: freeze, timed: 'near' },
   ]
 }
 
@@ -107,12 +113,23 @@ export function operatorStepTimes(text: string | undefined): Array<{ step: Opera
   return out
 }
 
-/** Whether `file` (its mtime) is an operator step's own: its path is one of the steps' files and one of those steps ran near that time. */
-export function byOperatorStep(file: string, mtime: number | undefined, home: string, steps: ReadonlyArray<{ step: OperatorStep; at: number }>): 'step' | 'no-step' | null {
+/**
+ * Whether `file` (its mtime) is an operator step's own: its path is one of the steps' files, written in its timing (macOperatorPatterns):
+ * within a quiet window's span, or near one of the freeze's steps. `postNowS` is the post gate's now (epoch seconds), the end of a quiet
+ * window with no quiet-off line.
+ */
+export function byOperatorStep(file: string, mtime: number | undefined, home: string, steps: ReadonlyArray<{ step: OperatorStep; at: number }>, postNowS?: number): 'step' | 'no-step' | null {
   const p = macOperatorPatterns(home).find((x) => x.re.test(file))
   if (!p) return null
   if (mtime === undefined) return 'no-step'
-  return steps.some((s) => p.steps.includes(s.step) && Math.abs(mtime - s.at) <= OPERATOR_STEP_WINDOW_S) ? 'step' : 'no-step'
+  const W = OPERATOR_STEP_WINDOW_S
+  if (p.timed === 'near') return steps.some((s) => p.steps.includes(s.step) && Math.abs(mtime - s.at) <= W) ? 'step' : 'no-step'
+  const offs = steps.filter((s) => s.step === 'quiet-off').map((s) => s.at).sort((a, b) => a - b)
+  const open = steps.filter((s) => s.step === 'quiet-on').map((s) => s.at).some((on) => {
+    const off = offs.find((t) => t >= on) ?? postNowS ?? on
+    return mtime >= on - W && mtime <= off + W
+  })
+  return open ? 'step' : 'no-step'
 }
 
 /**
