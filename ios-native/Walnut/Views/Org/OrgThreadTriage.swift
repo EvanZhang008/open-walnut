@@ -19,7 +19,7 @@ enum OrgThreadTriage {
 
     /// The word a card's tag reads: Pending triage while it is drawn there (still the agent's move,
     /// Working, for every count), else its group's own word (`OrgThreadModel.stateLabel`).
-    /// `doneKinds`: the finished kind's switches (`OrgThreadDoneKind`): with its own group, Done reads "To review".
+    /// `doneKinds`: the finished kind's switches (`OrgThreadDoneKind`): with its own group, Done reads "For your information".
     static func tagLabel(_ t: OrgThread, inView: Bool, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> String {
         let g = OrgThreadModel.group(t, inView: inView, now: now, doneKinds: doneKinds)
         // Drawn for him for a reply he has not read: it still reads where the work stands, never Done
@@ -29,7 +29,7 @@ enum OrgThreadTriage {
         if g == .working, awaits(t, now: now) { return label }
         // A card that still owes him an answer never reads finished: with an answer for him to read it
         // is the to-review kind, whatever Done's word is now (web thread-badge.ts owesAnswer).
-        if g == .read, OrgThreadDoneKind.owesAnswer(t) { return OrgThreadDoneKind.toReviewLabel }
+        if g == .read, OrgThreadDoneKind.owesAnswer(t) { return OrgThreadDoneKind.forInfoLabel }
         return OrgThreadModel.stateLabel(t, inView: inView, now: now, doneKinds: doneKinds)
     }
     /// A `forNow` mark older than this is one no turn end cleared (web FOR_NOW_MAX_MS).

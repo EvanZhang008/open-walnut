@@ -180,8 +180,8 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         // 1. Done reads "To review" beside the finished kind's own Done: its head and its card's tag.
         let head = element(app, "org.threads.group.read")
         XCTAssertTrue(head.exists, "no head over the results for him")
-        XCTAssertTrue(head.label.hasPrefix("To review"), "the head reads \(head.label)")
-        let tag = review.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "To review")).firstMatch
+        XCTAssertTrue(head.label.hasPrefix(OrgWord.forInfo), "the head reads \(head.label)")
+        let tag = review.descendants(matching: .any).matching(NSPredicate(format: "label == %@", OrgWord.forInfo)).firstMatch
         XCTAssertTrue(tag.exists, "the result's card does not read To review")
         shot(app, "1-to-review")
 
@@ -243,7 +243,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         XCTAssertTrue(review.waitForNonExistence(timeout: 5), "To review did not fold")
         XCTAssertFalse(element(app, "org.thread.\(Self.pairID)").exists, "a card of the folded group is still drawn")
         XCTAssertEqual(head.value as? String, "Hidden")
-        XCTAssertTrue(head.label.hasPrefix("To review, 2"), "the folded head lost its name or count: \(head.label)")
+        XCTAssertTrue(head.label.hasPrefix("\(OrgWord.forInfo), 2"), "the folded head lost its name or count: \(head.label)")
         XCTAssertTrue(head.label.hasSuffix(", unread"), "the folded head does not carry the unread dot: \(head.label)")
         shot(app, "g2-folded-with-dot")
 
@@ -262,4 +262,9 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         XCTAssertEqual(again.value as? String, "Shown")
         shot(app, "g3-open-again")
     }
+}
+
+/// The words the list reads for its groups (OrgThreadDoneKind.forInfoLabel, which a UI test cannot import).
+enum OrgWord {
+    static let forInfo = "For your information"
 }

@@ -8,7 +8,7 @@
  * Fails when:
  *  - a group of src/core/org/thread-groups.ts (THREAD_GROUPS, THREAD_GROUP_LABELS) is missing on
  *    the phone, in another order, or reads another word there;
- *  - FOR_INFO_LABEL, the two experiment ids of the finished kind, the Done fold's kept-choice key
+ *  - FOR_INFO_LABEL (on the phone and in its UI test), the two experiment ids of the finished kind, the Done fold's kept-choice key
  *    or the "Acknowledge all · N" words drift between the web and the phone;
  *  - an experiment id the phone reads is no longer in src/core/experimental.ts.
  */
@@ -16,9 +16,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { THREAD_GROUPS, THREAD_GROUP_LABELS, FOR_INFO_LABEL } from '../../src/core/org/thread-groups.js'
-
-/** What the phone's string read before the group was renamed (remove with the phone's change). */
-const PHONE_FORMER_WORD = 'To review'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
@@ -43,9 +40,10 @@ describe('the phone reads the web\'s Threads groups and words', () => {
   })
 
   it('Done reads For your information beside the finished kind\'s own Done, by the same switches', () => {
-    // The phone's own string is changed in its own Swift change; until then it may still read the
-    // word the group had before (PHONE_FORMER_WORD), and nothing else: a third word fails here.
-    expect([FOR_INFO_LABEL, PHONE_FORMER_WORD]).toContain(swiftString(DONE_KIND, 'toReviewLabel'))
+    expect(swiftString(DONE_KIND, 'forInfoLabel')).toBe(FOR_INFO_LABEL)
+    // The UI test's copy of the word (it cannot import the app) reads the same.
+    const ui = /enum OrgWord \{\s*static let forInfo = "([^"]*)"/.exec(read('ios-native/WalnutUITests/ThreadsDoneGroupUITests.swift'))
+    expect(ui?.[1], 'ThreadsDoneGroupUITests OrgWord.forInfo').toBe(FOR_INFO_LABEL)
     // The web's reader of the two switches (done-kind-switch.ts) and the phone's read the same ids.
     const web = read('web/src/components/org/done-kind-switch.ts')
     const ids = { closeSettledID: 'threads_close_settled', doneGroupID: 'threads_done_group' }
@@ -55,7 +53,7 @@ describe('the phone reads the web\'s Threads groups and words', () => {
       expect(read('src/core/experimental.ts')).toContain(`id: '${id}'`)
     }
     // groupLabel: only Done changes its word, and only with both switches on (doneGroupShown).
-    expect(MODEL).toMatch(/self == \.read && doneKinds\.groupShown \? OrgThreadDoneKind\.toReviewLabel : label/)
+    expect(MODEL).toMatch(/self == \.read && doneKinds\.groupShown \? OrgThreadDoneKind\.forInfoLabel : label/)
     expect(DONE_KIND).toMatch(/var groupShown: Bool \{ counts && group \}/)
   })
 

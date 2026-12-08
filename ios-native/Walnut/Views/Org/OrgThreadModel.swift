@@ -356,10 +356,10 @@ enum OrgThreadModel {
             }
         }
 
-        /// The word its head and its cards' tag read now (server groupLabel): Done reads "To review"
+        /// The word its head and its cards' tag read now (server groupLabel): Done reads "For your information"
         /// beside the finished kind's own folded Done.
         func label(_ doneKinds: OrgThreadDoneKind.Switches) -> String {
-            self == .read && doneKinds.groupShown ? OrgThreadDoneKind.toReviewLabel : label
+            self == .read && doneKinds.groupShown ? OrgThreadDoneKind.forInfoLabel : label
         }
     }
 
