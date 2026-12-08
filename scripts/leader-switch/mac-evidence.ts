@@ -273,6 +273,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     }
     const proof = mayProve && !notInWindow.has(file) ? otherWorkProof(file, before, after, mtimes.get(file)) : null
     if (proof) { byOther.push({ entry: e, file, proof }); return false }
+    // A name that carries a run's name (wrb-<run>, but the self test's own write decoy) may be a file of the run however it came there.
+    if (writesRefused && /wrb-[0-9a-f]+/.test(file) && !SELFTEST_WRITE_DECOY.test(file)) { reasonOf.set(file, '; a file whose name carries a run\'s name (wrb-<run>), never taken as written outside the sandbox'); return true }
     if (writesRefused && file.startsWith('/') && !MAC_RUN_WRITABLE_OUTSIDE_ROOT.test(file) && !service.test(file)) { byUnsandboxed.push({ entry: e, file, decoy: SELFTEST_WRITE_DECOY.test(file) }); return false }
     return true
   }) }
