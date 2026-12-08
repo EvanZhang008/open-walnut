@@ -20,7 +20,7 @@ import { leftByHimAt } from './leave-motion-parts';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
-import { failureOfPatch, failureWords } from './thread-write-failure';
+import { CHANGED_WORDS, failureOfPatch, failureWords } from './thread-write-failure';
 import type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
 
 export type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
@@ -375,11 +375,10 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     if (!opts?.quiet && node.failures.delete(threadId)) notifyLeft();
     const predicted = leaveAtOnce ? patchLeaves(patch, node.read?.find((t) => t.id === threadId), node.read ?? undefined) : null;
     // His Acknowledge or Snooze: its card goes in this frame, the list's redraw and the write a frame later.
-    // A box's own press takes the card only once the server says it read it (the page's row may be
-    // stale: the node rewrote that box since he saw it; 2026-12-08 review R1).
-    const boxPress = opts?.box !== undefined;
+    // A press a stay draws (`held`: its box greys) takes the card only once the server says it read it:
+    // the page's row may be stale, the node having rewritten that box since he saw it (2026-12-08 review R1).
     const view = (t: OrgThread) => optimistic(t, patch, node.read ?? [t]);
-    let mark = predicted && !boxPress ? markLeft(taskId, threadId, predicted, view, card) : undefined;
+    let mark = predicted && !opts?.held ? markLeft(taskId, threadId, predicted, view, card) : undefined;
     if (mark) await afterPaint();
     node.pending.set(threadId, patch);
     const drawn = redraw(taskId);
@@ -400,13 +399,15 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // His box's own press: an entry filed anew since he saw it is named back (`skipped`), never refused.
       const sent = opts?.box !== undefined && patch.ack_answers?.length === 1 ? { ...patch, ack_skip_stale: true } : patch;
       const { thread: saved, skipped } = await patchOrgThread(taskId, threadId, sent);
-      // Saved: the change is part of the list now, so nothing draws back while the read is out. An
-      // Acknowledge the server kept open (its work still runs: pending, experiment ack_means_known), or
-      // one it read nothing of (an entry filed anew since he saw it: `skipped`), is drawn as it answered.
+      // Saved: part of the list now, nothing draws back while the read is out. An Acknowledge the server kept
+      // open (its work still runs: ack_means_known), or read nothing of (`skipped`), is drawn as it answered.
       const kept = (patch.close || patch.ack_answers) && saved && !saved.closed && saved.id === threadId ? saved : null;
       if (skipped) opts?.skipped?.(skipped);
-      const readAll = !skipped?.length || skipped.length < (patch.ack_answers?.length ?? 0);
-      if (boxPress && predicted && readAll && !kept) mark = markLeft(taskId, threadId, predicted, view, card);
+      // Nothing it named was read (filed anew since he saw it): the card is his again, the reason on its box.
+      const readNone = !!skipped?.length && skipped.length >= (patch.ack_answers?.length ?? 1);
+      if (opts?.held && predicted && !readNone && !kept) mark = markLeft(taskId, threadId, predicted, view, card);
+      if (mark && readNone) dropLeft(node, threadId, mark);
+      if (mark && readNone && !opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, CHANGED_WORDS, opts?.box)); notifyLeft(); }
       if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!)) : t));
       done();
       redraw(taskId);

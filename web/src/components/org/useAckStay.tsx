@@ -96,7 +96,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
       setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : last ? stayLastBox(h.m, row!, boxes![0]!, Date.now(), at) : stayBoxes(h.m, row!, boxes!, Date.now(), false, at) }));
     }
     let none = false;
-    const told: WriteOpts | undefined = last ? { ...opts, skipped: (s) => { none = s.length >= seen.length; opts?.skipped?.(s); } } : opts;
+    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: (s) => { none = s.length >= seen.length; opts?.skipped?.(s); } } : opts;
     const ok = await given.update(threadId, patch, whole || boxes ? undefined : card, told);
     if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
     else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));

@@ -16,7 +16,7 @@ import fs from 'node:fs'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, drawStays, settleStays, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, drawStays, settleStays, stayBoxes, stayLastBox } from '../../web/src/components/org/ack-stay'
 import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { blankComments } from '../helpers/source-literals'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -71,10 +71,30 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
     expect(m.deadline).toBeGreaterThan(T0)
   })
 
+  it('a card with a box greyed before: drawn and greyed whole as it stood at this press, never at the first one', () => {
+    // His Follow up from the first box greyed it; the card now holds his new question too (taller).
+    let m = stayBoxes(NO_STAYS, before, ['tm-0000ce0011'], T0, true)
+    const asked = { ...before, messages: [...before.messages, { id: 'tm-0000ce0012', at: at(12), text: 'And the lids?', via: 'chat' }] } as unknown as OrgThread
+    m = stayLastBox(m, asked, 'description', T0 + 100, seen)
+    expect(drawStays([{ ...asked, closed: true } as unknown as OrgThread], m)![0], 'drawn as at this press').toBe(asked)
+    m = boxPressAnswered(m, asked.id, true, T0 + 300)
+    expect(m.stays.get(asked.id)!.row, 'greyed whole as at this press').toBe(asked)
+  })
+
   it('the hook greys the card whole on its own Acknowledge only; a box\'s own press waits for the server', () => {
     const src = blankComments(fs.readFileSync('web/src/components/org/useAckStay.tsx', 'utf8'))
     expect(src).toMatch(/const whole = how === 'ack' && box === undefined;/)
     expect(src).toMatch(/last \? stayLastBox\(/)
     expect(src).toMatch(/else if \(last\) setHeld\(\(h\) => \(\{ key: h\.key, m: boxPressAnswered\(h\.m, threadId, !none, Date\.now\(\)\) \}\)\);/)
+    // That press is held by its stay (`held`): the store takes the card only once the server read it.
+    expect(src).toMatch(/last \? \{ \.\.\.opts, held: true, skipped:/)
+  })
+
+  it('the store: a press a stay draws leaves only on the server\'s word; any other leaves at once and comes back with the reason when nothing was read', () => {
+    const src = blankComments(fs.readFileSync('web/src/components/org/useOrgThreads.ts', 'utf8'))
+    expect(src).toMatch(/let mark = predicted && !opts\?\.held \? markLeft\(/)
+    expect(src).toMatch(/if \(opts\?\.held && predicted && !readNone && !kept\) mark = markLeft\(/)
+    expect(src).toMatch(/if \(mark && readNone\) dropLeft\(node, threadId, mark\);/)
+    expect(src).toMatch(/node\.failures\.set\(threadId, failureOfPatch\(patch, CHANGED_WORDS, opts\?\.box\)\)/)
   })
 })

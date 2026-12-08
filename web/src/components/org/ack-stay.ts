@@ -51,9 +51,10 @@ export const ACK_STAY_MS = 300_000;
  * on an update the node rewrote meanwhile must grey that update, never the card, never the new one).
  * `pending`: his press on the card's last box is out (stayLastBox): no news ends it until the server
  * answers (boxPressAnswered), which says whether the card is read (it greys whole) or not; meanwhile
- * the card is drawn as it stood at his press (the list's own row already reads his press as taken).
+ * the card is drawn as it stood at that press (`pending` is that row: the list's own row already reads
+ * his press as taken, and `row` is the card at his first press on it).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: OrgThread }
 
 /**
  * The greyed cards and boxes of one list, by thread id, and when they leave (Date.now() ms; null:
@@ -118,7 +119,7 @@ export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[]
 export function stayLastBox(m: AckStays, row: OrgThread, ackId: string, now: number, at?: Readonly<Record<string, string>>): AckStays {
   const next = stayBoxes(m, row, [ackId], now, false, at);
   const s = next.stays.get(row.id)!;
-  return { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true, pending: true }) };
+  return { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true, pending: row }) };
 }
 
 /**
@@ -132,7 +133,7 @@ export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: nu
   if (!s?.pending) return m;
   const { kept: _k, pending: _p, ...rest } = s;
   if (!read) return { ...m, stays: new Map(m.stays).set(id, rest) };
-  return stayAcked({ ...m, stays: new Map(m.stays).set(id, rest) }, s.row, now);
+  return stayAcked({ ...m, stays: new Map(m.stays).set(id, rest) }, s.pending, now);
 }
 
 /**
@@ -259,7 +260,7 @@ export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  return rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole || s.pending ? s.row : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+  return rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
 }
 
 /** What his words from a box change of where a card is drawn (threads-model.ts fileMessage: the node's turn, a snooze ended). */
