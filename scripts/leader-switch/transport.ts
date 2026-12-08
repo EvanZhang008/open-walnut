@@ -59,6 +59,31 @@ export interface Transport {
   close(o?: { master?: boolean }): Promise<void>
 }
 
+/**
+ * Calls by key that join while one is in flight and keep its value once it is done; a failed call is dropped, so the next one tries
+ * again. A forward is opened once however often it is asked for at the same time (the 1 s follower of B's daemon port asks while the
+ * first forward of that port still waits for the master: a second -R, the live socket removed, a relay leaked).
+ */
+export class OncePerKey<K, V> {
+  private readonly m = new Map<K, Promise<V>>()
+  run(k: K, start: () => Promise<V>): Promise<V> {
+    const have = this.m.get(k)
+    if (have) return have
+    const p = start()
+    this.m.set(k, p)
+    p.catch(() => { if (this.m.get(k) === p) this.m.delete(k) })
+    return p
+  }
+  /** Drops `k` once its call settled; false when there was none. */
+  async forget(k: K): Promise<boolean> {
+    const p = this.m.get(k)
+    if (!p) return false
+    await p.catch(() => {})
+    if (this.m.get(k) === p) this.m.delete(k)
+    return true
+  }
+}
+
 /** Single quotes for /bin/sh (and zsh, bash): the argument as one word. */
 export const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
@@ -229,7 +254,9 @@ export class SshTransport implements Transport {
 
   private forwardSpec(port: number): string[] { return ['-L', `${this.sockPath('f', port)}:127.0.0.1:${port}`] }
 
-  async forward(port: number, o: { here?: number } = {}): Promise<number> {
+  private readonly opened = new OncePerKey<number, number>()
+  forward(port: number, o: { here?: number } = {}): Promise<number> { return this.opened.run(port, () => this.openForward(port, o)) }
+  private async openForward(port: number, o: { here?: number }): Promise<number> {
     this.checkDir()
     const spec = this.forwardSpec(port)
     const sock = this.sockPath('f', port)
@@ -244,6 +271,7 @@ export class SshTransport implements Transport {
   }
 
   async unforward(port: number): Promise<void> {
+    await this.opened.forget(port)
     const spec = this.forwardSpec(port)
     const i = this.forwards.findIndex((f) => f.join(' ') === spec.join(' '))
     if (i >= 0) { this.forwards.splice(i, 1); await this.control('cancel', spec) }

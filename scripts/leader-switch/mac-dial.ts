@@ -25,11 +25,13 @@ import { EventEmitter } from 'node:events'
 import { PassThrough, Readable, Writable } from 'node:stream'
 import { timingSafeEqual } from 'node:crypto'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { freePort } from '../lib/free-port.mjs'
 import { daemonLockPort } from '../../src/providers/daemon-instance-lock.js'
-import { MAX_SOCKET_PATH, startEndpointRelay, startForwardRelay, type ShResult, type Transport } from './transport.js'
+import { MAX_SOCKET_PATH, OncePerKey, startEndpointRelay, startForwardRelay, type ShResult, type Transport } from './transport.js'
 import type { MachineIO } from './machine-io.js'
 import { bMachineDir, daemonSockets, machineDaemonDir } from './socket-room.js'
+import { portAllowed, portProblem, reverseProblem } from './mac-ports.js'
+
+export * from './mac-ports.js'
 
 export interface DialPlan {
   run: string
@@ -69,12 +71,6 @@ export const forwardSocket = (p: DialPlan, port: number) => path.join(p.sd, `f-$
 export const masterSocket = (p: DialPlan) => path.join(p.root, 'run', 'c')
 
 /**
- * Whether a run may use `port` on the Mac at all: inside the plan's range, not the production's, not the control port. The one rule
- * of the agent's `tunnel` operation (validateTunnelSpec) and of every port the driver makes the Mac listen on (DialTransport.macListens).
- */
-export const portAllowed = (p: DialPlan, port: number): boolean => Number.isInteger(port) && port >= p.range[0] && port <= p.range[1] && !p.never.includes(port) && port !== p.control
-
-/**
  * The one port a daemon of the run listens on that is not the plan's: its instance lock, a port the product derives from the user id
  * and the daemon's folder (src/providers/daemon-instance-lock.ts: 17000 to 28999, nothing a run can choose). B's daemon, and the
  * runtime a server of B's takes over from it, keep `<root>/machine/daemon` (remote-world.ts), so it is known before anything starts.
@@ -89,88 +85,6 @@ export function runLockPort(uid: number, root: string, local = false): number {
     dir = path.join(fs.realpathSync(at), ...rest)
   }
   return daemonLockPort(uid, dir)
-}
-
-/**
- * Of the ports the run's processes listen on at a probe, those that are not the plan's: outside the range, or the production's. The
- * control port (the ssh master's own `-L` of the control tunnel) and `allowed` (the daemon's instance lock, runLockPort) are the
- * listeners of the run that are outside the range by design.
- */
-export const portsOutsidePlan = (p: DialPlan, listening: readonly number[], allowed: readonly number[] = []): number[] => listening.filter((n) => n !== p.control && !allowed.includes(n) && !portAllowed(p, n))
-
-/** Why `port` is not one a run may use on the Mac (the words of the agent's refusal), or null. */
-export const portProblem = (p: DialPlan, port: number): string | null => (portAllowed(p, port) ? null : `port ${port} is outside the plan's range ${p.range.join(' to ')} or is the production's`)
-
-/**
- * The lowest port of a plan: below every OS's ephemeral range a run meets (Linux 32768, macOS 49152), above the control port
- * (20000 to 29999) and the daemon's instance-lock port (17000 to 28999), so neither is ever inside the range.
- */
-export const PLAN_FLOOR = 30000
-
-/**
- * The range a plan holds: from PLAN_FLOOR (or lower, when an OS picks from lower) to the top of either computer's ephemeral
- * range. The world makes up ports on this computer (proxies, TLS fronts: listen(0)) and the Mac's daemon opens one of its own,
- * so the range holds both ephemeral ranges (2026-12-05: a fixed port 4822 below the range; and a Mac's daemon port above a
- * range that stopped at this computer's 60999 would have been the next). The part below both is fixedRange's.
- */
-export const planRange = (here: readonly [number, number], mac: readonly [number, number]): [number, number] => [Math.min(PLAN_FLOOR, here[0], mac[0]), Math.max(here[1], mac[1])]
-
-/**
- * The part of `range` below both computers' ephemeral ranges, or null when there is none: the fixed ports of a run come
- * from here (free-port.mjs's rule: a port picked inside an ephemeral range and bound later can be taken in between by any
- * outbound connection or listen(0) of that machine, and the server that binds it then dies with EADDRINUSE).
- */
-export function fixedRange(range: readonly [number, number], here: readonly [number, number], mac: readonly [number, number]): [number, number] | null {
-  const top = Math.min(here[0], mac[0], range[1] + 1) - 1
-  return top >= range[0] ? [range[0], top] : null
-}
-
-/** The computers whose ephemeral range the plan's range does not hold, or whose range reaches into the plan's fixed part (each named), or none. */
-export function rangeUncovered(range: readonly [number, number], eph: Record<string, readonly [number, number] | null>, fixed?: readonly [number, number]): string[] {
-  return Object.entries(eph).flatMap(([who, r]) => (r === null ? [`${who}: its ephemeral port range is unknown`]
-    : r[0] < range[0] || r[1] > range[1] ? [`${who}: its OS picks ports from ${r[0]} to ${r[1]}, outside the plan's range ${range.join(' to ')}`]
-      : fixed && r[0] <= fixed[1] ? [`${who}: its OS picks ports from ${r[0]}, inside the plan's fixed ports ${fixed.join(' to ')}`] : []))
-}
-
-/**
- * The two fixed ports of a run: A's server (A's door for hosts, tunnelled to the Mac) and B's server (a listener on the Mac),
- * both picked free on this computer in the plan's fixed part (below both ephemeral ranges), and not a port the Mac's gate saw
- * listening (`avoid`) nor the self test's decoy. The driver never picks a port from anywhere else in a Mac run (the 4800 base
- * the other modes use is below every plan range).
- */
-export async function pickServerPorts(p: DialPlan, avoid: ReadonlySet<number> = new Set(), pick: (range: [number, number]) => Promise<number> = (range) => freePort({ range })): Promise<{ portA: number; portB: number }> {
-  const fixed = p.fixed
-  if (!fixed) throw new Error(`the plan has no fixed-port range (below both computers' ephemeral ranges): make the stage again`)
-  const got: number[] = []
-  for (let tries = 0; got.length < 2; tries++) {
-    if (tries > 200) throw new Error(`no free port for A and B in the plan's fixed ports ${fixed.join(' to ')} that the Mac does not hold`)
-    const port = await pick(fixed)
-    if (port >= fixed[0] && port <= fixed[1] && portAllowed(p, port) && port !== p.decoy && !avoid.has(port) && !got.includes(port)) got.push(port)
-  }
-  return { portA: got[0]!, portB: got[1]! }
-}
-
-/**
- * Why `port` may not be reversed (the master's `-L` binds it on the Mac), or null: it must be one of the plan's fixed ports, the part
- * of the range below both computers' ephemeral ranges, as A's and B's servers and the decoy are. A port this computer's OS picked
- * (listen(0): its ephemeral range, which reaches into the Mac's from 49152) could be held on the Mac by then, or handed by the
- * Mac's OS to one of its own processes. A plan from before `fixed`: refused.
- */
-export function reverseProblem(p: DialPlan, port: number): string | null {
-  if (!p.fixed) return 'the plan has no fixed ports (below both computers\' ephemeral ranges): make the stage again'
-  if (port < p.fixed[0] || port > p.fixed[1]) return `port ${port} is not one of the plan's fixed ports ${p.fixed.join(' to ')} (below both computers' ephemeral ranges): the Mac would bind a number its own OS may hand out`
-  return null
-}
-
-/** A free port of this computer in the plan's fixed ports (below both ephemeral ranges), allowed by the plan, and none of `avoid`. */
-export async function pickFixedPort(p: DialPlan, avoid: ReadonlySet<number>, pick: (range: [number, number]) => Promise<number> = (range) => freePort({ range })): Promise<number> {
-  const fixed = p.fixed
-  if (!fixed) throw new Error(`the plan has no fixed-port range (below both computers' ephemeral ranges): make the stage again`)
-  for (let tries = 0; tries < 200; tries++) {
-    const port = await pick(fixed)
-    if (port >= fixed[0] && port <= fixed[1] && portAllowed(p, port) && port !== p.decoy && !avoid.has(port)) return port
-  }
-  throw new Error(`no free port in the plan's fixed ports ${fixed.join(' to ')} that the Mac does not hold`)
 }
 
 /** Why a plan is not usable (a socket path too long, a port outside the range, a never port), or null. */
@@ -406,11 +320,11 @@ export class DialTransport implements Transport {
    * its relay is as real: it listens here at its own pick and dials B's P directly, so a forward that bound B's number here
    * would find it held by B itself (EADDRINUSE at every S0, where the real Mac met it only when clouddev happened to hold it).
    */
-  async forward(port: number, o: { here?: number } = {}): Promise<number> {
+  private readonly opened = new OncePerKey<number, number>()
+  forward(port: number, o: { here?: number } = {}): Promise<number> { return this.opened.run(port, () => this.openForward(port, o)) }
+  private async openForward(port: number, o: { here?: number }): Promise<number> {
     const p = this.o.plan
     const sock = forwardSocket(p, port)
-    const have = this.relays.get(`f${port}`)
-    if (have) return have.port
     if (this.inner) {
       // It refuses what the real agent refuses (the same function).
       tunnelCommand(p, 'forward', ['-R', `${sock}:127.0.0.1:${port}`])
@@ -427,6 +341,7 @@ export class DialTransport implements Transport {
   }
 
   async unforward(port: number): Promise<void> {
+    await this.opened.forget(port)
     const sock = forwardSocket(this.o.plan, port)
     if (this.inner) { tunnelCommand(this.o.plan, 'cancel', ['-R', `${sock}:127.0.0.1:${port}`]); await this.relays.get(`f${port}`)?.close(); this.relays.delete(`f${port}`); return }
     if (this.activeR.delete(port)) await this.tunnel('cancel', ['-R', `${sock}:127.0.0.1:${port}`])

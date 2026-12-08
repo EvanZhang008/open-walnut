@@ -13,7 +13,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { FakeTransport, MAX_SOCKET_PATH, SshTransport, shq, startForwardRelay, startRelay } from '../../scripts/leader-switch/transport.js'
+import { FakeTransport, MAX_SOCKET_PATH, OncePerKey, SshTransport, shq, startForwardRelay, startRelay } from '../../scripts/leader-switch/transport.js'
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
 import { judgeFacts, parseFacts, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
 import { placesOutside } from '../../scripts/leader-switch/machine-ops.js'
@@ -473,6 +473,38 @@ describe('the ssh transport: only the master\'s socket, the same port on both ma
     await t.close()
     m.stop()
     await new Promise<void>((res) => holder.close(() => res()))
+  })
+  it('red: two forward(P) at once (the 1 s follower while the first waits for the master) ask the master once and share one relay', async () => {
+    const { socket } = tunnelSetup()
+    const m = fakeMaster(1)
+    const t = new SshTransport({ host: 'olddev', socket, spawnSsh: m.spawnSsh })
+    const P = await freePort()
+    const [a, b] = await Promise.all([t.forward(P), t.forward(P)])
+    expect(a).toBe(b)
+    expect(m.calls.filter((c) => c.includes('-O') && c.includes('forward')).length).toBe(1)
+    await t.unforward(P)
+    // Opened again after an unforward: a new forward.
+    await t.forward(P)
+    expect(m.calls.filter((c) => c.includes('-O') && c.includes('forward')).length).toBe(2)
+    await t.close()
+    m.stop()
+  })
+  it('OncePerKey: calls at once join one, a done value is kept, a failure is dropped (the next call tries again), forget waits for the call', async () => {
+    const o = new OncePerKey<number, number>()
+    let starts = 0
+    let release!: (n: number) => void
+    const slow = () => { starts++; return new Promise<number>((r) => { release = r }) }
+    const both = Promise.all([o.run(1, slow), o.run(1, slow)])
+    release(7)
+    expect(await both).toEqual([7, 7])
+    expect(await o.run(1, slow)).toBe(7)
+    expect(starts).toBe(1)
+    await expect(o.run(2, async () => { starts++; throw new Error('no') })).rejects.toThrow('no')
+    await new Promise((r) => setImmediate(r))
+    expect(await o.run(2, async () => { starts++; return 9 })).toBe(9)
+    expect(starts).toBe(3)
+    expect(await o.forget(2)).toBe(true)
+    expect(await o.forget(2)).toBe(false)
   })
   it('startForwardRelay picks a port of its own, never the one it is told is the other machine\'s', async () => {
     const r = await startForwardRelay({ host: '127.0.0.1', port: 9 }, 0)

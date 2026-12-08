@@ -212,12 +212,15 @@ export function isolationVerdicts(o: { label: string; real: boolean; tunnels: Tu
       detail: bad.length ? `answered (${bad.map((p) => p.label).join(', ')})` : `${dials.length} of ${o.probes.length} probes made the dial: ${dials.map((p) => `${p.label} ${p.dialHere}`).join('; ')}`,
     })
   }
-  // Last, so the checks above keep their places: no port one computer chose is bound under its number on the other (run c509f8).
-  const same = judgeSameNumber(o.tunnels)
-  out.push({
-    name: `real: no port one computer chose is bound under its number on the other (each forward listens here at its own pick; each reverse is below both ephemeral ranges) (tunnels.txt)`,
-    ok: same.length === 0,
-    detail: same.length ? same.slice(0, 4).join(' | ') : `${(o.tunnels.local ?? []).map((x) => `forward ${x.port} here ${x.here}`).join(', ') || 'no forward'}; reverse ${[...new Set(o.tunnels.reverse)].join(',') || 'none'}, all below ${o.tunnels.belowEphemeral}`,
-  })
   return out
+}
+
+/** judgeSameNumber as a check of its own, for every shape with two machines (the Mac's and the one-ssh shape alike). */
+export function sameNumberVerdict(tunnels: TunnelLog): IsolationVerdict {
+  const same = judgeSameNumber(tunnels)
+  return {
+    name: 'real: no port one computer chose is bound under its number on the other (each forward listens here at its own pick; each reverse is below both ephemeral ranges) (tunnels.txt)',
+    ok: same.length === 0,
+    detail: same.length ? same.slice(0, 4).join(' | ') : `${(tunnels.local ?? []).map((x) => `forward ${x.port} here ${x.here}`).join(', ') || 'no forward'}; reverse ${[...new Set(tunnels.reverse)].join(',') || 'none'}, all below ${tunnels.belowEphemeral}`,
+  }
 }

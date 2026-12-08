@@ -35,14 +35,14 @@ import { buildRemoteWorld, type BPlacement, type MachineDaemon, type RemoteWorld
 import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
 import { linkBound, noteClockAtStart } from './clocks.js'
-import { shq, type ShResult, type Transport } from './transport.js'
+import { OncePerKey, shq, type ShResult, type Transport } from './transport.js'
 import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 import { fakeMacDenials, fakeMacPrepare, fakeMacPsBroker, fakeMacRunPids, fakeSandboxed } from './fake-mac-sandbox.js'
-import { agentEnvFor, DialTransport, fixedRange, pickFixedPort, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
+import { agentEnvFor, DialTransport, fixedRange, pickFixedPort, pickFreeIn, pickServerPorts, PLAN_FLOOR, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { bMachineDir } from './socket-room.js'
-import { ephemeralRange, freePort } from '../lib/free-port.mjs'
+import { ephemeralRange } from '../lib/free-port.mjs'
 import { dialogShaped, gateJobPids, heldByRunFreeze, judgeMacGate, newDialogs, parseGate, portsHeld, productionPids, productionVerdict, runnerDeploying, runOfRoot, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -315,9 +315,11 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const range = fixedRange([PLAN_FLOOR, 65535], here, [lo!, hi!])
     if (!range) throw new RealRefused(`${t.label}: no port below both ephemeral ranges (this computer from ${here[0]}, it from ${lo}) above ${PLAN_FLOOR}; nothing was made there`)
     const taken = new Set<number>([opts.portA, opts.portB])
-    reversePort = async () => {
-      for (let i = 0; i < 200; i++) { const port = await freePort({ range }); if (!taken.has(port)) { taken.add(port); return port } }
-      throw new Error(`no free port in ${range.join(' to ')} for a reverse tunnel`)
+    // Free here, and asked once of the other machine (its loopback: nothing listens there on it) before its -R binds it there.
+    reversePort = async (what) => {
+      const port = await pickFreeIn(range, async (p) => !taken.has(p) && (await agent!.op('probeIsolation', { listening: [], loopbackPorts: [p], timeoutMs: 3_000 })).opened.length === 0, `${what} (a reverse tunnel's port)`)
+      taken.add(port)
+      return port
     }
   }
 
@@ -583,8 +585,10 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     const probes: ProbeRecord[] = []
     // Each tunnel, as it is opened (the evidence names every port the run opened there).
     const tunnel = (line: string) => fs.appendFileSync(path.join(opts.evidence, 'tunnels.txt'), `${new Date().toISOString()} ${line}\n`)
-    const forward = async (port: number, o: { here?: number } = {}): Promise<number> => {
-      if (forwarded.has(port) && localOf.has(port)) return localOf.get(port)!
+    // One forward per port however often it is asked for at once (the follower asks every second while the first one waits).
+    const opening = new OncePerKey<number, number>()
+    const forward = (port: number, o: { here?: number } = {}): Promise<number> => opening.run(port, () => openForward(port, o))
+    const openForward = async (port: number, o: { here?: number }): Promise<number> => {
       forwarded.add(port)
       if (!tunnelLog.forward.includes(port)) tunnelLog.forward.push(port)
       let here: number
@@ -662,7 +666,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
           return result
         },
       },
-      unforward: async (p) => { if (!forwarded.delete(p)) return; await t.unforward(p); tunnel(`closed forward ${p}`) },
+      unforward: async (p) => { await opening.forget(p); if (!forwarded.delete(p)) return; localOf.delete(p); await t.unforward(p); tunnel(`closed forward ${p}`) },
       daemonPort: (d: MachineDaemon) => {
         followed.set(d.dir, d.port)
         if (!tunnelLog.daemonPorts.includes(d.port)) tunnelLog.daemonPorts.push(d.port)

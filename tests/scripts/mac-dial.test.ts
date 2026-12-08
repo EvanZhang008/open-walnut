@@ -241,10 +241,13 @@ describe('the fake Mac refuses what the real agent refuses (the first real run d
     expect(here).not.toBe(P)
     const got = await new Promise<string>((res, rej) => { const c = net.connect(here, '127.0.0.1'); let x = ''; c.on('data', (d) => { x += d }); c.on('end', () => res(x)); c.on('error', rej) })
     expect(got).toBe('from B')
-    // Asked again (the follower of a moving daemon port): the same relay.
+    // Asked again (the follower of a moving daemon port): the same relay; and twice at once, still one.
     expect(await t.forward(P)).toBe(here)
     await t.unforward(P)
-    const refused = await new Promise<boolean>((res) => { const c = net.connect(here, '127.0.0.1'); c.on('connect', () => { c.destroy(); res(false) }); c.on('error', () => res(true)) })
+    const [x, y] = await Promise.all([t.forward(P), t.forward(P)])
+    expect(x).toBe(y)
+    await t.unforward(P)
+    const refused = await new Promise<boolean>((res) => { const c = net.connect(x, '127.0.0.1'); c.on('connect', () => { c.destroy(); res(false) }); c.on('error', () => res(true)) })
     expect(refused).toBe(true)
   })
   it('red: a reverse outside the plan\'s fixed ports is refused, fake and real alike: the master\'s -L binds this computer\'s number on the Mac, and only a number below both ephemeral ranges is one no process there is handed', async () => {
@@ -368,6 +371,6 @@ describe('every port of a Mac run comes from the plan\'s range (the 4800 base of
     expect(portsOutsidePlan(p, [other], [lock])).toEqual([other])
   })
   it('gives up with a reason when the range has nothing it may use', async () => {
-    await expect(pickServerPorts(plan(), new Set(), async () => 4822)).rejects.toThrow(/no free port for A and B in the plan's fixed ports 30000 to 32767/)
+    await expect(pickServerPorts(plan(), new Set(), async () => 4822)).rejects.toThrow(/no free port for A in the plan's fixed ports \(that the Mac does not hold\) in 30000 to 32767/)
   })
 })
