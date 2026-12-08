@@ -384,26 +384,65 @@ relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integ
 
 **A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps
 it in the host's journal as an `op` record under the call's own id (`held-<call id>`; a retry meets the
-first) and the caller hears `held: true` with nothing to redo (`offline-host-core.ts` holdWrite,
-`HELD_OPS`): a message (`task_send`, `session_send`) and an `agent_memory_write` (Mac drains `held-op`),
-and the set-up calls (Mac drains `held-setup`; 2026-12-08: a `usage_watch exempt` and a kept-local
-`trigger_create` came back needs_leader while the Mac slept and had to be run again by hand): a
-`usage_watch` write (set, exempt, drop, ship; a read never) and a `trigger_create` this host's own server
-refused as `task_kept_local` (not armed on the host meanwhile; any other trigger_create is armed here as
-before; a held one keeps no park: `wait` is dropped and the answer says so; its `session` stays as the
-caller gave it, so the Mac's route reads the caller's host and directory from its session record, as
-online: a task id there would name no host and be refused by the check-host policy). It is held where the daemon's own away answer ends in `hub_unreachable`,
-and where this host's server refuses a session's call finally for want of a leader and the companion,
-leading, does not take it. Where nobody leads elsewhere, or the call is about a kept-local task (never
-asked of the companion), only a set-up call is held (`holdOptionsOf`); a message or a memory write gets
-the refusal as before. The Mac replays each once when it drains the journal, through the op, as the
-session, under that call id (`offline-handover.ts` `HELD_OPS`, the daemon's twin); a refusal (bad
-arguments, a designed refusal) tells that session and is no letter, a 5xx or timeout is tried again, and
-one still failing after its retries is given up into the user's letter like any other record. An older
-Mac never gets one: the caller hears the old refusal. Ratchet:
-`tests/replica/away-hold-ratchet.test.ts` (a write op whose away row answers `leader` is `held` or says
-why it cannot be, `cannotHold`; a `held` row is in both `HELD_OPS`; a kept-local task's own-task writes
-are held or listed as still refused). E2E: `tests/providers/daemon-gateway-held-setup-twins-e2e.test.ts`.
+first), marked `held`, and the caller hears `held: true` with nothing to redo (`offline-host-core.ts`
+holdWrite and its `HELD_WHEN` table, which says per op when it is held and the drains kind the Mac must
+take). Three kinds of hold:
+
+- where nothing took it (the daemon's own away answer ends in `hub_unreachable`, or the companion,
+  leading, does not take a call this host's server refused finally for want of a leader): a message
+  (`task_send`, `session_send`) and an `agent_memory_write` (Mac drains `held-op`);
+- the set-up calls (Mac drains `held-setup`; 2026-12-08: a `usage_watch exempt` and a kept-local
+  `trigger_create` came back needs_leader while the Mac slept and had to be run again by hand): a
+  `usage_watch` write (set, exempt, drop, ship; a read never) wherever it is refused, and a
+  `trigger_create` this host's own server refused as `task_kept_local` (not armed on the host meanwhile;
+  any other trigger_create is armed here as before; a held one keeps no park: `wait` is dropped and the
+  answer says so);
+- a session's writes of its own work (Mac drains `held-own-task`; 2026-12-08, the lead's lead: a
+  kept-local task's session was told to redo them): held wherever they are refused, since their routes
+  have no away row for any task: `agent_skill_write`, `brief_write`, `board_post_delete`,
+  `board_remind`, `board_lanes_set`, `board_card_set`, `thread_create`, `thread_update`,
+  `thread_split`, `thread_file`, `thread_move`, `thread_parent`, `org_report`, `task_watch` (their
+  away rows are `held`); held only as a kept-local refusal, since the host answers them for any other
+  task: `board_set`, `board_edit`, `board_post`, `board_project_set`, and an `agent_memory_write`
+  append or `file` note (their rows stay `host`). A held Board write is no overlay on the host's Board
+  copy, and a new thread's id is known once the Mac is back (thread_list).
+
+Never held, and refused as before: `task_create` and `folder_create` (the caller needs the new id now:
+`cannotHold: 'answer_needed'` on their rows), a MEMORY.md replace refused as kept local (run hours later
+it would replace a file the session could not read meanwhile), a message where nobody leads or the call
+is about a kept-local task, and a memory write where nobody leads. A read is never held, nor a call
+that writes nothing (`HELD_CALL_WRITES`, beside `HELD_WHEN`: an `org_report` that only builds the
+report, a `usage_watch` read, a `thread_update` with only its id, a `task_watch` with neither `every`
+nor `off`): its answer is its point, so it is refused as before. The caller's arguments are kept as
+given (only a trigger's `id` and park are left out): the Mac resolves "my own task", host and directory
+from the caller's session record at replay, as online (a pinned task id as a trigger's `session` named
+no host and was refused by the check-host policy). The one change: a time the op takes from "now" is
+the call's (`atCallTime`, on the leader's clock as the host measured it): `thread_file`'s `at`, a
+`thread_update` snooze for a while, an `org_report` `at` or `since` for a while (an `org_report` at a
+clock time, "08:00", reads the leader's local clock and is not held). Such a time already past when
+the Mac replays does not sink the call: a snooze is left out (it would have ended), a report scheduled
+for then is sent now. Times that stay the replay's, since the op takes no time to move: the post time
+of `thread_create`, `thread_split` and `board_post`, `usage_watch`'s `check_after`, the `every` of
+`task_watch` and `trigger_create`, and the date of an `agent_memory_write` entry. A whole-text replace
+(`agent_skill_write` with `content` or `delete`, `brief_write` with `content`, `board_set`) whose target
+changed on the Mac after the call is not applied: the newer change wins and the session is told
+(`offline-merge/held-replace.ts`; the target's own change time, the skill's and the Brief's `at`, the
+Board's `updated_at`, judged on the arguments as the op reads them: `task_id`, `text`). Any held write
+the Mac applies to such a target (an edit form too, which keeps its own check) counts as made at its
+call's time, so a session's own edit replayed first never makes its later rewrite look stale. That
+memory is in the Mac's process: after a restart a later write is judged against the replay's stamp and
+told, never applied over newer words. The host's write test reads the other names an op takes
+(`HELD_ARG_ALIASES`: `text` for `content`, `task_id` for `task`, `threadId` for a thread's id). The Mac replays each once when it drains the journal, through the op,
+as the session, under that call id (`offline-handover.ts` `HELD_OPS`, the daemon's twin); a refusal (bad
+arguments, a designed refusal) tells that session and is no letter (a held Board write too, never a
+Board conflict), a 5xx or timeout is tried again, and one still failing after its retries is given up
+into the user's letter like any other record. An older Mac never gets one: the caller hears the old
+refusal. `walnut_status` on a host lists held ops apart (`heldForLeader`; their reads still need the
+Mac), never in `answersHere`. Ratchet: `tests/replica/away-hold-ratchet.test.ts` (a write op whose
+away row answers `leader` is `held` or says why it cannot be, `cannotHold`; a `held` row is in both held
+lists and held by the real holdWrite however asked; every own-task write of a kept-local task's session
+is held or has `cannotHold`). E2E: `tests/providers/daemon-gateway-held-setup-twins-e2e.test.ts` (a real
+daemon) and `tests/e2e/held-own-replay-e2e.test.ts` (each own-task write replayed by the real server).
 
 **A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create
 reached the companion, the task was made, its start answered "start it with task_start once your Mac

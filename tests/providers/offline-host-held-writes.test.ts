@@ -18,6 +18,7 @@ import path from 'node:path'
 import {
   JHOME, SID_A, TASK_A, TASK_B, journalTmpDir, cleanupJournalDirs, journalHost, jslice,
 } from '../helpers/offline-journal-harness.js'
+import { daemonHeldOps } from '../helpers/held-samples.js'
 import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 
@@ -112,13 +113,16 @@ describe('the held write path stays wired end to end', () => {
   }
 
   it('the host holds what the Mac replays, and the Mac says it drains it', () => {
-    const host = listIn(read('src/providers/offline-host-core.ts'), /const HELD_OPS = \[([^\]]*)\]/)
+    // The host's table (HELD_WHEN) and the Mac's replay list; which op is held when: the hold ratchet.
+    const host = daemonHeldOps().sort()
     const mac = listIn(read('src/core/offline-handover.ts'), /const HELD_OPS[^=]*= new Set\(\[([^\]]*)\]\)/)
     expect(host).toEqual(mac)
-    expect(host).toEqual(['agent_memory_write', 'session_send', 'task_send', 'trigger_create', 'usage_watch'])
+    for (const name of ['agent_memory_write', 'session_send', 'task_send', 'trigger_create', 'usage_watch']) expect(host).toContain(name)
     expect(MAC_DRAINS).toContain('held-op')
-    // The set-up calls among them (a usage_watch write, a kept-local trigger_create) need a leader that says so.
+    // The set-up calls (a usage_watch write, a kept-local trigger_create) and a session's own-task
+    // writes need a leader that says so.
     expect(MAC_DRAINS).toContain('held-setup')
+    expect(MAC_DRAINS).toContain('held-own-task')
   })
 
   it('the daemon holds a write where its offline answer ends in hub_unreachable', () => {

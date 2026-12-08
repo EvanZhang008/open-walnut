@@ -28,6 +28,8 @@ const FROM_SLICE = [
   'open_items', 'walnut_status', 'trigger_list', 'op_result', 'transfer_get', 'task_dir',
   // A write whose first read is the caller (`/me`): that read answers, the write journals.
   'agent_memory_write',
+  // The same first read, then the write is held whole for the leader (away-op-decisions.ts `held`).
+  'agent_skill_write', 'brief_write',
 ]
 /** No copy of their rows here: the leader keeps them. `search` is the one the leader may still turn into a slice read. */
 const NO_COPY: Record<string, string> = {

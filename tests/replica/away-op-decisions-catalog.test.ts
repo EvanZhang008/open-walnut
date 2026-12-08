@@ -14,7 +14,7 @@ import { handleGatewayCapability } from '../../src/core/peers/capability-router.
 import { PeerThrottle } from '../../src/core/peers/peer-throttle.js'
 import { EXTERNAL_CALLER_SID } from '../../src/providers/gateway-core.js'
 import { _resetLeaderPresenceForTesting, _resetServerRoleForTesting, setLeaderPresence } from '../../src/core/server-role.js'
-import { AWAY_OP_DECISIONS, opsAnsweredHere } from '../../src/replica/away-op-decisions.js'
+import { AWAY_OP_DECISIONS, opsAnsweredHere, opsHeldForLeader } from '../../src/replica/away-op-decisions.js'
 import { awayReads } from '../../src/replica/away-reads.js'
 import type { Overlay } from '../../src/replica/overlay.js'
 
@@ -81,6 +81,10 @@ describe('walnut_status from this host\'s own call', () => {
     const b = await status({ 'x-walnut-caller-sid': 'aaaaaaaa-1111-4111-8111-000000000001' })
     expect(b).toMatchObject({ mode: 'REPLICA', away: { leader: 'away', host: 'devbox', queuedForLeader: 2 } })
     expect((b.away as { answersHere: string[] }).answersHere).toEqual(opsAnsweredHere())
+    // A held op is listed apart, with the words that its reads still need the Mac (never as answered here).
+    expect((b.away as { heldForLeader: string[] }).heldForLeader).toEqual(opsHeldForLeader())
+    expect((b.away as { answersHere: string[] }).answersHere).not.toContain('usage_watch')
+    expect(String((b.away as { note: string }).note)).toContain('its reads still need the Mac')
     // A phone's or a browser's read keeps the status as it was.
     expect(await status({})).toEqual({ mode: 'REPLICA', cloud: false })
   })

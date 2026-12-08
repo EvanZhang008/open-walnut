@@ -11,7 +11,8 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-handover-held'))
 const executeOp = vi.hoisted(() => vi.fn())
 const getTask = vi.hoisted(() => vi.fn(async () => { throw new Error('a held write never reads a task') }))
-vi.mock('../../src/ops/index.js', () => ({ executeOp }))
+// The executor is stubbed; with no op registry a held write's arguments are judged as given (offline-merge/held-replace.ts).
+vi.mock('../../src/ops/index.js', () => ({ executeOp, getOp: () => undefined }))
 vi.mock('../../src/core/task-manager.js', () => ({ getTask }))
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
@@ -76,6 +77,10 @@ describe('offline handover: writes a host held for the server', () => {
     executeOp.mockClear()
     await replay([{ ...held(7, 'board_edit', { task: 'mtaskaaa-0001' }), callId: 'oc-abcdef12_3456' } as OfflineRecord])
     expect(executeOp.mock.calls[0][2].callId).not.toBe('oc-abcdef12_3456')
+    // A Board write the host held (kept local: marked `held`) is the caller's call: under its id.
+    executeOp.mockClear()
+    await replay([{ ...held(8, 'board_edit', { edits: [{ old: 'a', new: 'b' }] }), callId: 'oc-bedit123_3456', held: true } as OfflineRecord])
+    expect(executeOp.mock.calls[0][2].callId).toBe('oc-bedit123_3456')
   })
 
   const throttled = (words: string) => ({ ok: false as const, retry: true as const, status: 429, code: 'throttled', retryAfterMs: 299_000,

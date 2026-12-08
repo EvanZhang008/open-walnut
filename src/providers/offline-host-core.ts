@@ -241,8 +241,10 @@ export type OfflineRecord =
    * runs it, so a resume here can arm it again (the server's set no longer carries a paused
    * trigger) and a trigger created here runs before the server has it. `armed`: for a
    * `trigger_update` (its args only the fields it changed), whether the trigger ran when it was changed.
+   * `held`: a call held whole for the server (holdWrite), never a write this host applied to a copy
+   * (a held Board write is no overlay: the host keeps no copy of that Board, or did not take it).
    */
-  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean }
+  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true }
   /**
    * A model, effort or permission mode the cloud companion applied to a live
    * session here while it led (leader.settings, leader.control): the server
@@ -315,6 +317,11 @@ const QUEUEABLE_TASK_FIELDS = [
 export { QUEUEABLE_TASK_FIELDS }
 
 type GatewayResult = { ok: true; result: Record<string, unknown> } | { ok: false; error: { code: string; message: string; retryAfterMs?: number; detail?: unknown } }
+/**
+ * When a write is offered to the hold (holdWrite): `nothing_took`, this daemon's own away answer or
+ * the companion took nothing; `nobody_leads` and `kept_local`, as follower-gateway-core.ts HoldAbout.
+ */
+export type HoldWhen = 'nothing_took' | 'nobody_leads' | 'kept_local'
 
 // noticeLeftOut: the line went without its instruction notice, which the server's path just gave (daemon-core.ts createNoticeOnce).
 export type DeliverResult = { ok: true; noticeLeftOut?: true } | { ok: false; reason: string }
@@ -566,12 +573,157 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const DRAIN_BATCH = 200
   const QUEUED_OPS = ['task_update', 'task_complete']
   /**
-   * Held while nothing can take them (holdWrite); the Mac's twin list: offline-handover.ts HELD_OPS.
-   * The set-up calls among them (usage_watch, trigger_create) only for a Mac that drains `held-setup`.
+   * The ops held while nothing can take them (holdWrite), by when the hold is asked (HoldWhen) and the
+   * drains kind the Mac must take beside `held-op`; the Mac's twin list: offline-handover.ts HELD_OPS.
+   *   a message, a memory write   only where nothing took it (held-op)
+   *   the set-up calls            a usage_watch write anywhere, a kept-local trigger_create (held-setup)
+   *   own-task writes             (held-own-task) anywhere, where their route has no away row for any
+   *                               task; as a kept-local refusal only, where this host answers the rest
+   * Never held: task_create and folder_create (their caller needs the new id now), a MEMORY.md replace
+   * refused as kept local (away-op-decisions.ts says why, the hold ratchet checks it).
    */
-  const HELD_OPS = ['task_send', 'session_send', 'agent_memory_write', 'usage_watch', 'trigger_create']
+  const OWN = 'held-own-task'
+  const HELD_WHEN: Readonly<Record<string, Partial<Record<HoldWhen, string>>>> = {
+    task_send: { nothing_took: 'held-op' },
+    session_send: { nothing_took: 'held-op' },
+    agent_memory_write: { nothing_took: 'held-op', kept_local: OWN },
+    usage_watch: { nothing_took: 'held-setup', nobody_leads: 'held-setup', kept_local: 'held-setup' },
+    trigger_create: { kept_local: 'held-setup' },
+    agent_skill_write: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    brief_write: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    board_post_delete: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    board_remind: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    board_lanes_set: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    board_card_set: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    thread_create: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    thread_update: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    thread_split: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    thread_file: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    thread_move: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    thread_parent: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    org_report: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    task_watch: { nothing_took: OWN, nobody_leads: OWN, kept_local: OWN },
+    board_set: { kept_local: OWN },
+    board_edit: { kept_local: OWN },
+    board_post: { kept_local: OWN },
+    board_project_set: { kept_local: OWN },
+  }
+  const HELD_OPS = Object.keys(HELD_WHEN)
   /** The usage_watch actions that write, the only ones held (a read is answered as before). */
   const USAGE_WATCH_WRITES = ['set', 'exempt', 'drop', 'ship']
+  const given = (v: unknown): boolean => v !== undefined
+  const text = (v: unknown): boolean => typeof v === 'string' && v.trim() !== ''
+  /**
+   * Which calls of each held op write: only those are held (holdWrite). A read, or a call with nothing
+   * to write, whose answer is its whole point, is never held: it is refused as before, and the caller
+   * knows it got nothing (round 1 review of the own-task writes: `org_report {}` builds a report and
+   * was held as "nothing to redo"). `true`: the op has no read form. An op held with no entry here is
+   * never held (tests/replica/away-hold-ratchet.test.ts reads each op's read samples against it).
+   */
+  const HELD_CALL_WRITES: Readonly<Record<string, true | ((a: Record<string, unknown>) => boolean)>> = {
+    task_send: true,
+    session_send: true,
+    agent_memory_write: true,
+    usage_watch: (a) => typeof a.action === 'string' && USAGE_WATCH_WRITES.indexOf(a.action) !== -1,
+    trigger_create: true,
+    agent_skill_write: (a) => a.delete === true || given(a.description) || given(a.content) || given(a.edits),
+    brief_write: (a) => typeof a.content === 'string' || (Array.isArray(a.edits) && a.edits.length > 0),
+    board_post_delete: true,
+    board_remind: true,
+    board_lanes_set: true,
+    board_card_set: (a) => given(a.lane) || given(a.summary) || given(a.waiting_on),
+    thread_create: true,
+    // Its id alone (and the node it is on) changes nothing: the receipt would be all it does.
+    thread_update: (a) => Object.keys(a).some((k) => k !== 'id' && k !== 'thread_id' && k !== 'task'),
+    thread_split: true,
+    thread_file: true,
+    thread_move: true,
+    thread_parent: true,
+    // Alone (or with `of`, `since`) it only builds the report: sent or scheduled, it writes.
+    org_report: (a) => a.send === true || text(a.at),
+    // Neither `every` nor `off`: the op refuses it, nothing to keep.
+    task_watch: (a) => a.off === true || text(a.every),
+    board_set: true,
+    board_edit: true,
+    board_post: true,
+    board_project_set: (a) => ['title', 'status', 'tasks', 'summary', 'latest', 'next', 'waiting', 'meta'].some((k) => given(a[k])) || a.delete === true,
+  }
+  /**
+   * How a held op's executor reads a key (src/ops/arg-hints.ts), as this host has no op registry: a
+   * key's spelling, case, `_` and `-` aside, is the key (`waitingOn` is `waiting_on`, `TaskId` is
+   * `task`), and an op's other names below (its renamedInput, by spelling too), each only into a key
+   * the call did not set. The write test reads a call so (round 2 review: `agent_skill_write {name,
+   * text}` is a whole write, `thread_update {threadId}` alone writes nothing; round 3: by spelling).
+   */
+  const spelling = (k: string): string => k.toLowerCase().replace(/[_-]/g, '')
+  /** The keys this host reads in a held call: those of HELD_CALL_WRITES, atCallTime and holdWrite. */
+  const HELD_READ_KEYS = [
+    'task', 'id', 'action', 'description', 'content', 'edits', 'delete', 'lane', 'summary', 'waiting_on', 'send', 'at', 'since',
+    'off', 'every', 'title', 'status', 'tasks', 'latest', 'next', 'waiting', 'meta', 'snooze', 'mode', 'file', 'wait', 'wait_until',
+  ]
+  const HELD_ARG_ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    agent_memory_write: { text: 'content' },
+    agent_skill_write: { text: 'content' },
+    thread_create: { summary: 'reply' },
+    // A thread op's own `id` is its thread (arg-hints SUBJECT_NAMES).
+    thread_update: { thread: 'id', threadid: 'id', summary: 'reply' },
+    thread_split: { into: 'merge_into' },
+  }
+  function readAs(name: string, key: string): string {
+    const s = spelling(key)
+    return HELD_ARG_ALIASES[name]?.[s] ?? (s === 'taskid' ? 'task' : HELD_READ_KEYS.find((k) => spelling(k) === s) ?? key)
+  }
+  /** The keys this host itself sets or drops in a held call (atCallTime, holdWrite), each one its op declares. */
+  const HELD_SET_KEYS = ['at', 'since', 'snooze', 'mode', 'file', 'id', 'wait', 'wait_until']
+  /**
+   * The call as its op reads it; `setOnly`: only a spelling of a key of HELD_SET_KEYS, put under that
+   * key in the record (the executor reads it so), every other key kept as given.
+   */
+  function asOpReads(name: string, a: Record<string, unknown>, setOnly = false): Record<string, unknown> {
+    const out: Record<string, unknown> = {}
+    const to = (k: string): string => {
+      const r = readAs(name, k)
+      return !setOnly || (spelling(r) === spelling(k) && HELD_SET_KEYS.includes(r)) ? r : k
+    }
+    // A key set under its own name wins: the executor renames only into a key the call did not set.
+    for (const [k, v] of Object.entries(a)) if (to(k) === k) out[k] = v
+    // Else the other name is dropped from the reading (its value is the same, or the op refuses the call); the record keeps it.
+    for (const [k, v] of Object.entries(a)) {
+      const t = to(k)
+      if (t === k) continue
+      if (!Object.hasOwn(out, t)) out[t] = v
+      else if (setOnly) out[k] = v
+    }
+    return out
+  }
+  const DURATION_RE = /^(\d+(?:\.\d+)?)\s*(m|h|d)$/i
+  const durationMs = (v: unknown): number | null => {
+    const d = typeof v === 'string' ? DURATION_RE.exec(v.trim()) : null
+    return d ? Number(d[1]) * ({ m: 60_000, h: 3_600_000, d: 86_400_000 } as Record<string, number>)[d[2]!.toLowerCase()]! : null
+  }
+  /**
+   * A time the op would take from "now" is the call's, not the replay's (round 1 review): set or
+   * converted to the absolute form the op takes, on the leader's clock as this host last measured it.
+   * The one change made to a caller's arguments besides what must not replay. False: the call names a
+   * time this host cannot turn into the leader's (an `org_report` at "08:00" reads the leader's local
+   * clock): not held.
+   */
+  function atCallTime(home: string, name: string, args: Record<string, unknown>): boolean {
+    const now = deps.now() + (leaderOffsets.get(home) ?? 0)
+    const iso = (ms: number) => new Date(ms).toISOString()
+    // When the user said it (thread_file's `at`, default now).
+    if (name === 'thread_file' && !text(args.at)) args.at = iso(now)
+    // A snooze for a while: from the call (parseSnoozeUntil takes an ISO time too).
+    if (name === 'thread_update' && durationMs(args.snooze) !== null) args.snooze = iso(now + durationMs(args.snooze)!)
+    if (name === 'org_report') {
+      if (text(args.at) && /^\d{1,2}:\d{2}$/.test(String(args.at).trim())) return false
+      if (durationMs(args.at) !== null) args.at = iso(now + durationMs(args.at)!)
+      if (durationMs(args.since) !== null) args.since = iso(now - durationMs(args.since)!)
+      // Unset, `since` is the time he asked (scheduled) or 12 hours before it (sent now).
+      if (!text(args.since)) args.since = iso(text(args.at) ? now : now - 12 * 3_600_000)
+    }
+    return true
+  }
   /** A held op that is a message (a message id, the delivery words); the rest are writes. */
   const isMessageOp = (name: string): boolean => name === 'task_send' || name === 'session_send'
   /**
@@ -2814,7 +2966,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         board = kit.apply(board, r.op, r.args, by, new Date(r.at).toISOString(), boardId, () => postId ?? `bm-offline-${r.seq}`)
         continue
       }
-      if (r.kind !== 'op' || kit.WRITE_OPS.indexOf(r.op) === -1 || r.args.task !== boardId) continue
+      // A held Board write (holdWrite) is the server's to run: this host never applied it.
+      if (r.kind !== 'op' || r.held === true || kit.WRITE_OPS.indexOf(r.op) === -1 || r.args.task !== boardId) continue
       const opTask = callerIdentity(home, r.callerSid).taskId
       const by = opTask ? `task:${opTask}` : 'agent'
       board = kit.apply(board, r.op, r.args, by, new Date(r.at).toISOString(), boardId, () => `bm-offline-${r.seq}`)
@@ -2936,46 +3089,46 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    */
   /**
    * `opIdWithoutCall`: the record's op id when the call has no call id (a follower's own op id: its
-   * retry is held once). `keptLocal`: this host's own server refused it as a call about a task the
-   * Mac keeps local (follower-gateway-core.ts settle), the only trigger_create held. `setUpOnly`: the
-   * gateway asks beside the companion's "took nothing" (holdOptionsOf): only a set-up call is held.
+   * retry is held once). `when`: why the hold is asked (HoldWhen, from follower-gateway-core.ts
+   * holdOptionsOf; none: nothing took it), which with HELD_WHEN decides what is held, and
+   * HELD_CALL_WRITES which calls write (a read is never held). The caller's arguments are kept as
+   * given: the Mac resolves "my own task" from the caller's session at replay, as online (round 2
+   * review: a pinned trigger `session` named no host and was refused there). Only what must not
+   * replay is left out (a trigger's id and park), and a time taken from "now" made the call's (atCallTime).
    */
-  function holdWrite(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>, opIdWithoutCall?: string, opts: { keptLocal?: boolean; setUpOnly?: boolean } = {}): GatewayResult | null {
+  function holdWrite(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>, opIdWithoutCall?: string, opts: { when?: HoldWhen } = {}): GatewayResult | null {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
-      if (capability !== 'tools.call' || HELD_OPS.indexOf(name) === -1 || typeof payload.argsFile === 'string') return null
-      const setUp = name === 'usage_watch' || name === 'trigger_create'
-      if (opts.setUpOnly === true && !setUp) return null
-      if (!hasHome(home) || !drainsKind(home, 'held-op')) return null
+      const when = opts.when ?? 'nothing_took'
+      const kind = Object.hasOwn(HELD_WHEN, name) ? HELD_WHEN[name]![when] : undefined
+      if (capability !== 'tools.call' || !kind || typeof payload.argsFile === 'string') return null
+      if (!hasHome(home) || !drainsKind(home, 'held-op') || !drainsKind(home, kind)) return null
       const callerSid = callerSidOf(home, rawCallerSid)
       if (!callerSid || !sessionOf(home, callerSid)) return null
       const raw = (payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args) ? payload.args : {}) as Record<string, unknown>
-      const args: Record<string, unknown> = { ...raw }
-      const me = callerIdentity(home, callerSid)
+      // A time atCallTime sets or a park it drops, spelled otherwise, is put under its own key (the executor reads it so).
+      const args: Record<string, unknown> = asOpReads(name, raw, true)
       let note = ''
-      if (setUp) {
-        if (!drainsKind(home, 'held-setup')) return null
-        if (name === 'trigger_create' && opts.keptLocal !== true) return null
-        if (name === 'usage_watch') {
-          if (typeof args.action !== 'string' || USAGE_WATCH_WRITES.indexOf(args.action) === -1) return null
-          // A watch, an exemption or a ship is for the caller's own task by default: pinned now (a drop names its watch).
-          if (args.action !== 'drop' && (typeof args.task !== 'string' || !args.task.trim()) && me.taskId) args.task = me.taskId
-        }
-        if (name === 'trigger_create') {
-          // The Mac names the trigger: an id of the caller's would read as one this host gave (opTriggerCreate refuses one too).
-          delete args.id
-          // A park applied when the Mac is back, maybe hours later, would park a task that is working by then.
-          if (args.wait !== undefined || args.wait_until !== undefined) note = ' The wait was not applied: the task is not parked.'
-          delete args.wait
-          delete args.wait_until
-          // `session` stays as the caller gave it ("this", or none): the leader resolves the caller's task,
-          // host and cwd from its session record, as online. A task id there names no host, and the
-          // route's check-host policy refuses a host's session a check on the Mac (round 2 review).
-        }
+      // A read, or a call with nothing to write (HELD_CALL_WRITES), is never held.
+      const writes = HELD_CALL_WRITES[name]
+      if (writes === undefined || (writes !== true && !writes(asOpReads(name, args)))) return null
+      if (!atCallTime(home, name, args)) return null
+      // A MEMORY.md replace refused as kept local stands: run hours later it would replace a file this
+      // session could not read meanwhile. An append and a named note (written whole) are held.
+      if (name === 'agent_memory_write' && when === 'kept_local' && args.mode === 'replace' && (typeof args.file !== 'string' || !args.file.trim())) return null
+      if (name === 'trigger_create') {
+        // The Mac names the trigger: an id of the caller's would read as one this host gave (opTriggerCreate refuses one too).
+        delete args.id
+        // A park applied when the Mac is back, maybe hours later, would park a task that is working by then.
+        if (args.wait !== undefined || args.wait_until !== undefined) note = ' The wait was not applied: the task is not parked.'
+        delete args.wait
+        delete args.wait_until
       }
-      if (name === 'agent_memory_write') {
-        // Its own task by default (GET /me online): pinned now, so the replay writes the same one.
+      if (name === 'agent_memory_write' && when === 'nothing_took') {
+        // Held this way before own-task writes were (2026-11-13), and unchanged: its own task by
+        // default (GET /me online), pinned now, so the replay writes the same one.
         if (typeof args.task !== 'string' || !args.task.trim()) {
+          const me = callerIdentity(home, callerSid)
           if (!me.taskId) return null
           args.task = me.taskId
         }
@@ -3006,7 +3159,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (size > MAX_ARGS_BYTES) return fail('bad_request', `arguments are too large to hold on this host (${size} bytes, limit ${MAX_ARGS_BYTES})`)
     // The caller's own call id rides along, verbatim: the Mac replays under it, so the caller's
     // retry of the same call after the server is back meets the replay instead of running again.
-    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}) }, false, {
+    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}), held: true }, false, {
       ...(stable ? { opId: `held-${stable}` } : opIdWithoutCall ? { opId: opIdWithoutCall } : {}), limit: true, admit: () => admitWrite(callerSid) ?? roomFor(home),
     })
     const no = refusal(saved)
@@ -3038,6 +3191,16 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         ...head,
         outcome: `Held on this host: the task this trigger is for is kept local on your Mac, so the trigger is not armed on this host meanwhile. Nothing to redo: your Mac creates and arms it when it is back, once, as this session, and tells this session if it refuses it.${note} ${offlineNote(home)} Do NOT resend.`,
         next: 'Nothing else is required: do not create it again. trigger_list names it once your Mac is back.',
+      }
+    }
+    // A write of the caller's own work (HELD_WHEN `held-own-task`): the same, once, as this session.
+    if (!message && name !== 'agent_memory_write') {
+      // The id of a thread it makes is the server's to give.
+      const newThread = name === 'thread_create' || name === 'thread_split' ? ' The new thread\'s id is known once it is back (thread_list).' : ''
+      return {
+        ...head,
+        outcome: `Held on this host: the Walnut server is away. Nothing to redo: when it is back it runs it once (${name}), as this session, and tells this session if it refuses it.${newThread} ${offlineNote(home)} Do NOT resend.`,
+        next: 'Nothing else is required.',
       }
     }
     if (quiet) {

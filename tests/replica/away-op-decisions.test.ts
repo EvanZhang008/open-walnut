@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { listOps } from '../../src/ops/index.js'
-import { AWAY_OP_DECISIONS, opsAnsweredHere } from '../../src/replica/away-op-decisions.js'
+import { AWAY_OP_DECISIONS, opsAnsweredHere, opsHeldForLeader } from '../../src/replica/away-op-decisions.js'
 import { ANSWERED, awayOf, buildsPaths, routesOf } from './away-op-routes.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -57,9 +57,16 @@ describe('every op has a decision while the leader is away', () => {
     expect(wrong).toEqual([])
   })
 
-  it('what answers here is the host and held rows: what tools.list and walnut_status name', () => {
+  it('what answers here is the host rows, and what is held for the leader the held rows: what tools.list and walnut_status name', () => {
     const here = new Set(opsAnsweredHere())
-    for (const [name, d] of Object.entries(AWAY_OP_DECISIONS)) expect(here.has(name), name).toBe(d.answer !== 'leader')
+    const held = new Set(opsHeldForLeader())
+    for (const [name, d] of Object.entries(AWAY_OP_DECISIONS)) {
+      expect(here.has(name), name).toBe(d.answer === 'host')
+      expect(held.has(name), name).toBe(d.answer === 'held')
+    }
+    // 2026-12-08: usage_watch was listed as answered here, though its reads need the leader.
+    expect(here.has('usage_watch')).toBe(false)
+    expect(held.has('usage_watch')).toBe(true)
     // The reads a session leans on while away are among them.
     for (const n of ['task_get', 'task_list', 'session_list', 'request_get', 'open_items', 'search', 'walnut_status']) expect(here.has(n), n).toBe(true)
   })

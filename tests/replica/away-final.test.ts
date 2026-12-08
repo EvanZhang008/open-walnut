@@ -26,6 +26,21 @@ const FALLS_BACK = ['needs_leader', 'unsupported_replica', 'unsupported_version'
 /** Arguments the probe cannot make up from an op's schema: its write form, where the bare one only lists. */
 const ARGS: Record<string, Record<string, unknown>> = {
   org_duty_set: { task_id: 'probe-task', duty: 'reflection', on: true },
+  // A session's own-task writes (held rows) read the caller's task first (`/me`), which this probe's
+  // made-up session has none of: named, so the write's own route answers.
+  agent_skill_write: { name: 'probe-skill', description: 'd', content: 'c', task: 'probe-task' },
+  brief_write: { content: 'c', task: 'probe-task' },
+  board_post_delete: { thread: 'general', id: 'bm-abcdef', task: 'probe-task' },
+  board_remind: { target: 'general', at: '2030-01-01T00:00:00Z', task: 'probe-task' },
+  board_lanes_set: { lanes: [{ name: 'Now', kind: 'active' }], task: 'probe-task' },
+  board_card_set: { card: 'probe-card', summary: 's', task: 'probe-task' },
+  thread_update: { id: 'th-abcdef', state: 'working', task: 'probe-task' },
+  thread_create: { title: 't', text: 'x', from: 'task', task: 'probe-task' },
+  thread_split: { id: 'th-abcdef', message: 'tm-abcdef', task: 'probe-task' },
+  thread_file: { text: 'x', task: 'probe-task' },
+  thread_move: { id: 'th-abcdef', to: 'probe-other', task: 'probe-task' },
+  thread_parent: { name: 'p', threads: ['th-abcdef'], task: 'probe-task' },
+  task_watch: { id: 'probe-task', every: '1h' },
 }
 /** Ids of Walnut's own shapes, for a string field with a pattern: the first one it matches. */
 const PATTERNED = ['qm-probe', 'rq-abcdef', 'th-abcdef', 'tm-abcdef', 'tp-abcdef123456', 'sa-abcdef', 'xg-probe', 'a'.repeat(64)]

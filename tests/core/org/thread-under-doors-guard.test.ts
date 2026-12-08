@@ -93,6 +93,7 @@ const WORDS: Record<string, string> = {
   'src/ops/org-threads.ts notAppliedWords': 'what an older server did with a split\'s merge_into: finish the move asked',
   'src/ops/org-threads.ts withCorrectedCall': 'the refusal of a split of a thread\'s last message, naming the call that moves it whole',
   'src/web/routes/org-threads-v1.ts projected': 'the route\'s refusals of a merge_into it cannot read',
+  'src/providers/offline-host-core.ts createOfflineHostCore': 'the host\'s table of a held split\'s argument alias (into for merge_into), as the op\'s own renamedInput: it only reads which key a call set, no matter is read',
 }
 
 /** Doors the source scan cannot see by their words (they name no merge call), proved to know the layers. */

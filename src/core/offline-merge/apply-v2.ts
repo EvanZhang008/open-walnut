@@ -59,12 +59,14 @@ export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'boa
  * replayed once through the op: offline-handover.ts HELD_OPS), plus `held-setup` (a `usage_watch` write,
  * or a `trigger_create` a host's own server refused as kept local, held the same way and replayed the
  * same way; a host holds one only for a Mac that says so, an older one hears the refusal as before),
- * plus `plugin-job-actor` (a record a
+ * plus `held-own-task` (a session's write of its own work, a thread, a Brief, a Board card or post, a
+ * skill, a watch, held and replayed the same way: offline-host-core.ts HELD_WHEN; an older Mac hears
+ * the refusal as before), plus `plugin-job-actor` (a record a
  * plugin's job made on its host, its actor's rules in journal-actor.ts) and `task-start` (a `session`
  * record with `run: 'task'` is adopted as a plain session of a task the host's journal created:
  * apply-session.ts; a host starts one only for a Mac that says so).
  */
-export const MAC_DRAINS = [...APPLIED_V2_KINDS, 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'plugin-job-actor', 'task-start'];
+export const MAC_DRAINS = [...APPLIED_V2_KINDS, 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'plugin-job-actor', 'task-start'];
 
 export type { JournalActorLike };
 

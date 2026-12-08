@@ -63,15 +63,15 @@ export const FOLLOWER_GATEWAY_CAPABILITY = 'follower-gateway-v1'
 /**
  * Why a call is offered to the hold beside the companion's "took nothing": `kept_local`, the follower
  * refused it as about a task the Mac keeps local; `nobody_leads`, its final needs_leader with nobody
- * leading elsewhere. Either way only a set-up call is held (a usage_watch write, a kept-local
- * trigger_create): a message or a memory write is held only where the companion took nothing, as
- * before (round 1 review: a MEMORY.md replace refused on purpose was held, a passing refusal waited).
+ * leading elsewhere. What each holds is the daemon's table (offline-host-core.ts HELD_WHEN): a
+ * set-up call and an own-task write, never a message, nor a memory write but a kept-local append or
+ * note (round 1 review: a MEMORY.md replace refused on purpose was held, a passing refusal waited).
  */
 export type HoldAbout = 'kept_local' | 'nobody_leads'
 
-/** The options of offlineHost.holdWrite for a hold asked `about` (both daemon twins pass these). */
-export function holdOptionsOf(about?: HoldAbout): { keptLocal: boolean; setUpOnly: boolean } {
-  return { keptLocal: about === 'kept_local', setUpOnly: about !== undefined }
+/** The options of offlineHost.holdWrite for a hold asked `about` (both daemon twins pass these); none: nothing took it. */
+export function holdOptionsOf(about?: HoldAbout): { when: HoldAbout | 'nothing_took' } {
+  return { when: about ?? 'nothing_took' }
 }
 
 export interface FollowerGatewayResponse {
@@ -111,9 +111,9 @@ export interface FollowerGatewayDeps<S> {
   relayElsewhere?(call: HandOff, answer: (r: FollowerGatewayResponse) => void, timeoutMs: number): boolean
   /**
    * What this host keeps for the Mac of a call no leader took (the twins' offlineHost.holdWrite: a
-   * message, a memory write or a set-up call, held as the follower's own hold is, which the daemon
-   * refuses while the companion leads), or null. `about`: why it is asked beside the companion's
-   * "took nothing" (HoldAbout, holdOptionsOf: then only a set-up call is held). A failed answer (a
+   * message, a memory write, a set-up call or an own-task write, held as the follower's own hold is,
+   * which the daemon refuses while the companion leads), or null. `about`: why it is asked beside the
+   * companion's "took nothing" (HoldAbout, holdOptionsOf). A failed answer (a
    * full journal, a brake) is the caller's answer, and nothing was held.
    */
   holdForLeader?(call: HandOff, about?: HoldAbout): FollowerGatewayResponse | null
@@ -375,8 +375,8 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
       askElsewhere(relayId, e, resp)
       return 'ok'
     }
-    // Nobody leads elsewhere, or a call about a kept-local task (never the companion's): a set-up call
-    // is held for the Mac (holdOptionsOf), anything else's refusal stands as before. Never a
+    // Nobody leads elsewhere, or a call about a kept-local task (never the companion's): what the
+    // daemon's table holds is held for the Mac (holdOptionsOf), anything else's refusal stands. Never a
     // `leader_answers` (the Mac answers: the caller asks it again).
     if (final && code === 'needs_leader' && why !== 'leader_answers' && e.call.fallback && holdFor(relayId, e, keptLocal ? 'kept_local' : 'nobody_leads')) return 'ok'
     if (e.call.fallback && !e.call.noOwnAnswer && FALLS_BACK.indexOf(code) !== -1 && !final) {

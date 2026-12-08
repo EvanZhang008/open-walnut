@@ -1,86 +1,64 @@
 /**
  * Ratchet for the class "a write op whose away answer is `leader` although nothing about it needs
  * an answer now" (2026-12-08: a session's `usage_watch exempt` and its kept-local `trigger_create`
- * came back needs_leader while the Mac slept, and the task had to remember to redo both).
+ * came back needs_leader while the Mac slept, and the task had to remember to redo both; then the
+ * lead's lead: the other writes of a kept-local task's own work are the same gap).
  *
  * Every write op in the registry (not tagged readonly) whose row in src/replica/away-op-decisions.ts
  * answers `leader` must say why it cannot be held for the leader (`cannotHold`), or be one of the
  * rows written before this ratchet (NOT_YET_JUDGED). A new write op with a bare `macWrite(...)` row
  * fails here until its author makes it `held` or names why it cannot be. A `held` row must have a
- * hold behind it: in both HELD_OPS lists, the daemon's (offline-host-core.ts) and the leader's
- * (offline-handover.ts). And a kept-local task's own session's writes (kept-local-calls.ts
- * OWN_TASK_OPS) are held by the daemon or still refused, by name (KEPT_LOCAL_REFUSED).
+ * hold behind it: in both held lists, the daemon's (offline-host-core.ts HELD_WHEN) and the leader's
+ * (offline-handover.ts HELD_OPS), and the real holdWrite holds its sample however the hold is asked.
+ * And every write of a kept-local task's own session (kept-local-calls.ts OWN_TASK_OPS) is held by
+ * the daemon as a kept-local refusal, or its row says why it cannot be (`cannotHold`).
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { getOp, listOps } from '../../src/ops/index.js'
+import { getOp, listOps, parseOpArgs } from '../../src/ops/index.js'
 import { AWAY_CANNOT_HOLD, AWAY_OP_DECISIONS } from '../../src/replica/away-op-decisions.js'
 import { OWN_TASK_OPS } from '../../src/replica/kept-local-calls.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
-import { holdOptionsOf } from '../../src/providers/follower-gateway-core.js'
+import { holdOptionsOf, type HoldAbout } from '../../src/providers/follower-gateway-core.js'
+import { ALIAS_WRITE_SAMPLES, ANY_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD, READ_SAMPLES, daemonHeldOps, leaderHeldOps } from '../helpers/held-samples.js'
 import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
-const ROOT = path.resolve(__dirname, '../..')
-const listIn = (rel: string, re: RegExp): string[] => {
-  const m = fs.readFileSync(path.join(ROOT, rel), 'utf8').match(re)
-  expect(m, `${rel}: ${String(re)}`).not.toBeNull()
-  return [...m![1]!.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]!)
-}
-
-/** The most names each frozen list may hold: lower it as names leave; a new name fails here. */
-const NOT_YET_JUDGED_MAX = 100
-const KEPT_LOCAL_REFUSED_MAX = 21
-
-/**
- * The writes of a kept-local task's own session (OWN_TASK_OPS) that this host's server still refuses
- * while the leader is away ("run it again once your Mac is back"), as they stood on 2026-12-08: the
- * task must remember to redo each. This list only shrinks: one held by the daemon leaves it, and an
- * op added to OWN_TASK_OPS that is a write fails until it is held or its row says why it cannot be.
- */
-const KEPT_LOCAL_REFUSED: readonly string[] = [
-  'task_create', 'folder_create', 'agent_memory_write', 'agent_skill_write', 'brief_write', 'board_set', 'board_edit', 'board_post',
-  'board_post_delete', 'board_project_set', 'board_remind', 'board_lanes_set', 'board_card_set', 'thread_update', 'thread_create',
-  'thread_split', 'thread_file', 'thread_move', 'thread_parent', 'org_report', 'task_watch',
-]
+/** The most names the frozen list may hold: lower it as names leave; a new name fails here. */
+const NOT_YET_JUDGED_MAX = 85
 
 afterEach(() => cleanupJournalDirs())
-
-/**
- * A call each `held` row's op is held with (its writes), and why the gateway asks the hold
- * (follower-gateway-core.ts HoldAbout). A `held` row with no sample here fails.
- */
-const HELD_SAMPLES: Readonly<Record<string, { args: Record<string, unknown>; about: 'nobody_leads' | 'kept_local' }>> = {
-  usage_watch: { args: { action: 'exempt', kind: 'docs', reason: 'a docs-only change, nothing to watch' }, about: 'nobody_leads' },
-}
-/** The kept-local set-up call (trigger_create's row is `host`: armed here, held only when kept local). */
-const KEPT_LOCAL_SAMPLE = { name: 'trigger_create', args: { run: 'true', prompt: 'p', description: 'd', every: '5m' } }
 
 function hostWith(drains: string[]) {
   const h = journalHost(journalTmpDir(), { now: Date.parse('2026-12-08T02:22:51Z') }, { drains })
   h.host.configure(jslice())
   return h
 }
+let calls = 0
+const holds = (h: ReturnType<typeof hostWith>, name: string, args: Record<string, unknown>, about?: HoldAbout): boolean => {
+  const payload = { name, args: JSON.parse(JSON.stringify(args)), callId: `oc-heldrow${String(++calls).padStart(3, '0')}_0001` }
+  const r = h.host.holdWrite(JHOME, SID_A, 'tools.call', payload, undefined, holdOptionsOf(about))
+  if (r === null) return false
+  expect(r, `${name}: offered to the hold, but not held`).toMatchObject({ ok: true, result: { held: true, op: name } })
+  return true
+}
+const SAMPLES = { ...ANY_SAMPLES, ...KEPT_LOCAL_ONLY_SAMPLES }
 
 /**
  * The leader write rows as they stood when this ratchet came (2026-12-08), not judged yet. This
  * list only shrinks: a row judged (held, or a `cannotHold` reason) leaves it, and nothing joins it.
  */
 const NOT_YET_JUDGED: readonly string[] = [
-  'agent_skill_write', 'approval_cancel', 'approval_consume', 'approval_request', 'approval_wait', 'board_card_set',
-  'board_lanes_set', 'board_post_delete', 'board_remind', 'brief_write', 'browser', 'folder_add_tasks', 'folder_create',
+  'approval_cancel', 'approval_consume', 'approval_request', 'approval_wait', 'browser', 'folder_add_tasks',
   'folder_move', 'health_alarm_set', 'health_monitor_settings', 'hint_reset', 'hint_set', 'host_bridge_token_rotate',
   'host_copy', 'host_daemon_update', 'host_exec', 'host_exec_pinned', 'host_exec_stop', 'host_http', 'host_mcp_call',
   'human_inbox_answer', 'human_inbox_mark', 'human_inbox_reply', 'locked_note_ask', 'locked_note_cancel', 'locked_note_save',
   'locked_note_wait', 'mcp_call', 'memory_write', 'message_send_now', 'note_attach', 'org_avatar_set', 'org_duty_set',
-  'org_node_create', 'org_node_edit', 'org_pin', 'org_report', 'org_send', 'org_vp_set', 'password_bitwarden_ask',
+  'org_node_create', 'org_node_edit', 'org_pin', 'org_send', 'org_vp_set', 'password_bitwarden_ask',
   'password_cancel', 'password_save', 'password_sync_bitwarden', 'password_trash', 'password_use', 'password_wait',
   'places_label_set', 'plugin_settings_set', 'project_create', 'project_delete', 'project_make_local',
   'project_metadata_update', 'router_create', 'router_list_self', 'router_route', 'router_update', 'subagent_run',
   'subagent_send', 'subagent_stop', 'tag_display_set', 'task_ask_answer_withdraw', 'task_delete', 'task_make_local',
   'task_merge', 'task_move', 'task_not_done_settle', 'task_report_set', 'task_restart', 'task_session_set', 'task_stop',
-  'task_switch_engine', 'task_sync_to_project', 'task_transfer', 'task_watch', 'team_resume', 'team_stop', 'thread_audit',
-  'thread_create', 'thread_file', 'thread_move', 'thread_parent', 'thread_split', 'thread_update',
+  'task_switch_engine', 'task_sync_to_project', 'task_transfer', 'team_resume', 'team_stop', 'thread_audit',
   'time_meeting_attendance_set', 'time_meetings_ignore_set', 'time_work_hours_set', 'topic_close', 'topic_create',
   'topic_mail', 'topic_members', 'topic_post', 'triage_route', 'triage_rule_delete', 'triage_rule_set',
 ]
@@ -88,6 +66,7 @@ const NOT_YET_JUDGED: readonly string[] = [
 describe('a write the leader answers while away is held, or says why it cannot be', () => {
   const ops = listOps({ includeDeprecated: true })
   const writes = new Set(ops.filter((o) => o.tags?.readonly !== true).map((o) => o.name))
+  const heldRows = Object.entries(AWAY_OP_DECISIONS).filter(([, d]) => d.answer === 'held').map(([n]) => n)
 
   it('every leader write row is judged (held, or a cannotHold reason) or among the rows written before the ratchet', () => {
     const unjudged: string[] = []
@@ -107,8 +86,6 @@ describe('a write the leader answers while away is held, or says why it cannot b
     expect(stale, 'judged or gone: take these out of NOT_YET_JUDGED').toEqual([])
     expect(new Set(NOT_YET_JUDGED).size).toBe(NOT_YET_JUDGED.length)
     expect(NOT_YET_JUDGED.length, 'NOT_YET_JUDGED only shrinks: hold the new write, or give its row cannotHold').toBeLessThanOrEqual(NOT_YET_JUDGED_MAX)
-    expect(new Set(KEPT_LOCAL_REFUSED).size).toBe(KEPT_LOCAL_REFUSED.length)
-    expect(KEPT_LOCAL_REFUSED.length, 'KEPT_LOCAL_REFUSED only shrinks: hold the new write, or give its row cannotHold').toBeLessThanOrEqual(KEPT_LOCAL_REFUSED_MAX)
   })
 
   it('a cannotHold reason sits only on a leader row or a kept-local own-task write, and names one of the known reasons', () => {
@@ -119,50 +96,88 @@ describe('a write the leader answers while away is held, or says why it cannot b
     }
   })
 
-  it('usage_watch is held for its writes, and trigger_create says its kept-local case is held', () => {
+  it('usage_watch is held for its writes, and each kept-local-only row says its kept-local case is held', () => {
     expect(AWAY_OP_DECISIONS.usage_watch).toMatchObject({ answer: 'held' })
     expect(AWAY_OP_DECISIONS.usage_watch!.why).toMatch(/write/)
     expect(AWAY_OP_DECISIONS.usage_watch!.why).toMatch(/read/)
-    expect(AWAY_OP_DECISIONS.trigger_create!.why).toMatch(/kept local[^.]*held/)
+    for (const name of Object.keys(KEPT_LOCAL_ONLY_SAMPLES)) {
+      expect(AWAY_OP_DECISIONS[name], name).toMatchObject({ answer: 'host' })
+      expect(AWAY_OP_DECISIONS[name]!.why, name).toMatch(/kept local[^.]*held/)
+    }
+    // A MEMORY.md replace is the one memory write that is not held, and its row says so.
+    expect(AWAY_OP_DECISIONS.agent_memory_write!.why).toMatch(/replace is not/)
   })
 
-  it('every held row has a hold behind it: in the daemon\'s HELD_OPS and the leader\'s', () => {
-    const daemon = listIn('src/providers/offline-host-core.ts', /const HELD_OPS = \[([^\]]*)\]/)
-    const leader = listIn('src/core/offline-handover.ts', /const HELD_OPS[^=]*= new Set\(\[([^\]]*)\]\)/)
-    const heldRows = Object.entries(AWAY_OP_DECISIONS).filter(([, d]) => d.answer === 'held').map(([n]) => n)
+  it('every held row has a hold behind it: in the daemon\'s table and the leader\'s HELD_OPS, the same ops in both', () => {
+    const daemon = daemonHeldOps()
+    const leader = leaderHeldOps()
     expect(heldRows.length).toBeGreaterThan(0)
     for (const name of heldRows) {
       expect(daemon, `${name}: held, but the daemon never holds it`).toContain(name)
       expect(leader, `${name}: held, but the leader never replays it`).toContain(name)
     }
+    expect([...daemon].sort(), 'what the daemon holds, the leader replays (and nothing else)').toEqual([...leader].sort())
   })
 
-  it('every held row is really held by the daemon\'s holdWrite, and a set-up call never for a leader that does not drain held-setup', () => {
-    const heldRows = Object.entries(AWAY_OP_DECISIONS).filter(([, d]) => d.answer === 'held').map(([n]) => n)
-    const h = hostWith([...MAC_DRAINS])
-    const older = hostWith(MAC_DRAINS.filter((k) => k !== 'held-setup'))
-    const calls = heldRows.map((name) => {
-      const sample = HELD_SAMPLES[name]
-      expect(sample, `${name}: held, with no sample call in HELD_SAMPLES`).toBeTruthy()
-      return { name, args: sample!.args, about: sample!.about }
-    }).concat([{ ...KEPT_LOCAL_SAMPLE, about: 'kept_local' as const }])
-    for (const [i, c] of calls.entries()) {
-      const payload = { name: c.name, args: { ...c.args }, callId: `oc-heldrow${String(i).padStart(2, '0')}_0001` }
-      expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', payload, undefined, holdOptionsOf(c.about)), `${c.name}: its sample is not held`).toMatchObject({ ok: true, result: { held: true, op: c.name } })
-      expect(older.host.holdWrite(JHOME, SID_A, 'tools.call', payload, undefined, holdOptionsOf(c.about)), `${c.name}: held for a leader that does not drain held-setup`).toBeNull()
+  it('every held row is held by the real holdWrite however the hold is asked; a kept-local-only op only as a kept-local refusal', () => {
+    // A host per op: one caller's write budget (30 a minute) never stands in for an op's answer.
+    for (const name of heldRows) {
+      const h = hostWith([...MAC_DRAINS])
+      const sample = ANY_SAMPLES[name]
+      expect(sample, `${name}: held, with no sample call in ANY_SAMPLES`).toBeTruthy()
+      for (const about of [undefined, 'nobody_leads', 'kept_local'] as const) expect(holds(h, name, sample!, about), `${name} ${about ?? 'nothing_took'}`).toBe(true)
+    }
+    for (const [name, sample] of Object.entries(KEPT_LOCAL_ONLY_SAMPLES)) {
+      const h = hostWith([...MAC_DRAINS])
+      expect(holds(h, name, sample, 'kept_local'), `${name} kept_local`).toBe(true)
+      expect(holds(h, name, sample, 'nobody_leads'), `${name} nobody_leads: the host answers it for any other task`).toBe(false)
     }
   })
 
-  it('a kept-local task\'s own session\'s writes are held by the daemon or listed as still refused', () => {
-    const writes = Object.keys(OWN_TASK_OPS).filter((n) => getOp(n) && getOp(n)!.tags?.readonly !== true)
-    const h = journalHost(journalTmpDir(), { now: Date.parse('2026-12-08T02:22:46Z') }, { drains: [...MAC_DRAINS] })
-    h.host.configure(jslice())
-    // As the gateway asks after a kept-local refusal (follower-gateway-core.ts settle).
-    const heldHere = writes.filter((name, i) => h.host.holdWrite(JHOME, SID_A, 'tools.call', { name, args: {}, callId: `oc-keptown${String(i).padStart(2, '0')}_0001` }, undefined, holdOptionsOf('kept_local')) !== null)
-    expect(heldHere).toEqual(['trigger_create'])
-    const unjudged = writes.filter((n) => !heldHere.includes(n) && !KEPT_LOCAL_REFUSED.includes(n) && !AWAY_OP_DECISIONS[n]?.cannotHold)
-    expect(unjudged, 'an own-task write a kept-local task\'s session is refused: hold it for the leader, or give its row cannotHold').toEqual([])
-    const stale = KEPT_LOCAL_REFUSED.filter((n) => !writes.includes(n) || heldHere.includes(n))
-    expect(stale, 'held now, or no longer an own-task write: take these out of KEPT_LOCAL_REFUSED').toEqual([])
+  it('a read is never held: each read form of every op the daemon holds is refused as before, and no held row is a readonly op', () => {
+    // Round 1 review of the own-task writes: `org_report {}` only builds the report, and was held as "nothing to redo".
+    const daemon = daemonHeldOps()
+    expect(Object.keys(READ_SAMPLES).sort(), 'every op the daemon holds states its read forms ([] for none) in tests/helpers/held-samples.ts').toEqual([...daemon].sort())
+    for (const [name, reads] of Object.entries(READ_SAMPLES)) {
+      for (const args of reads) {
+        for (const about of [undefined, 'nobody_leads', 'kept_local'] as const) {
+          expect(holds(hostWith([...MAC_DRAINS]), name, args, about), `${name} ${JSON.stringify(args)} ${about ?? 'nothing_took'}: a read, held`).toBe(false)
+        }
+      }
+    }
+    for (const name of [...heldRows, ...daemon]) expect(getOp(name)?.tags?.readonly, `${name}: held, but the registry marks it readonly`).not.toBe(true)
+  })
+
+  it('a write under another name its op reads is held as the declared form is; each such name is one the op really reads', () => {
+    for (const { name, args } of ALIAS_WRITE_SAMPLES) {
+      expect(holds(hostWith([...MAC_DRAINS]), name, args, 'kept_local'), `${name} ${JSON.stringify(args)}: a write, not held`).toBe(true)
+      // The executor reads it as a valid call of the op (the name is no guess of this test's).
+      const op = getOp(name)!
+      expect(parseOpArgs(op, args), `${name} ${JSON.stringify(args)}`).toMatchObject({ ok: true })
+    }
+  })
+
+  it('a leader that does not drain held-own-task is sent no own-task write; one that does not drain held-setup no set-up call', () => {
+    const noOwn = hostWith(MAC_DRAINS.filter((k) => k !== 'held-own-task'))
+    for (const name of OWN_TASK_HELD) for (const about of [undefined, 'nobody_leads', 'kept_local'] as const) expect(holds(noOwn, name, SAMPLES[name]!, about), `${name} ${about ?? 'nothing_took'}`).toBe(false)
+    expect(holds(noOwn, 'agent_memory_write', SAMPLES.agent_memory_write!, 'kept_local'), 'a kept-local memory append').toBe(false)
+    const noSetUp = hostWith(MAC_DRAINS.filter((k) => k !== 'held-setup'))
+    for (const name of ['usage_watch', 'trigger_create']) for (const about of [undefined, 'nobody_leads', 'kept_local'] as const) expect(holds(noSetUp, name, SAMPLES[name]!, about), `${name} ${about ?? 'nothing_took'}`).toBe(false)
+  })
+
+  it('every write of a kept-local task\'s own session is held as its kept-local refusal, or its row says why it cannot be', () => {
+    const own = Object.keys(OWN_TASK_OPS).filter((n) => getOp(n) && getOp(n)!.tags?.readonly !== true)
+    const h = hostWith([...MAC_DRAINS])
+    const refused = own.filter((name) => {
+      const sample = SAMPLES[name]
+      if (AWAY_OP_DECISIONS[name]?.cannotHold) {
+        // Judged as never held: so it must not be.
+        expect(holds(h, name, sample ?? {}, 'kept_local'), `${name}: its row says it cannot be held, yet it is`).toBe(false)
+        return false
+      }
+      return !sample || !holds(h, name, sample, 'kept_local')
+    })
+    expect(refused, 'an own-task write a kept-local task\'s session is refused: hold it for the leader (with a sample in tests/helpers/held-samples.ts), or give its row cannotHold').toEqual([])
+    expect(own.filter((n) => AWAY_OP_DECISIONS[n]?.cannotHold).sort()).toEqual(['folder_create', 'task_create'])
   })
 })

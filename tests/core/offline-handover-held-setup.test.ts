@@ -116,6 +116,26 @@ describe('offline handover: set-up calls a host held for the leader', () => {
     _setHandoverBackoffForTesting(null)
   })
 
+  it('a held own-task write names a task only by an explicit task: a thread\'s or a watched task\'s id is none', async () => {
+    // 2026-12-08 (held-own-task): `id` of thread_update is a thread, `id` of task_watch the task it watches.
+    executeOp.mockResolvedValue({ ok: false, status: 409, message: 'Walnut API error (not_org_node): Only Main, the leads and a task the user turned Threads on for keep Threads.' })
+    const records = [
+      held(41, 'thread_update', { id: 'th-abc123', state: 'working' }, 'oc-thrupd1_0001'),
+      held(42, 'task_watch', { id: 'mtaskbbb-0002', every: '1h' }, 'oc-twatch1_0001'),
+    ]
+    const { result, acks } = await replay(records)
+    expect(result).toMatchObject({ failed: 2 })
+    expect(acks).toEqual([42])
+    // Each refusal is told to its session, naming the op; neither id is read as the task written.
+    expect(deliverToSession).toHaveBeenCalled()
+    const told = deliverToSession.mock.calls.map((c) => (c as unknown as [unknown, { enqueueText: string }])[1].enqueueText).join('\n')
+    expect(told).toContain('thread_update')
+    expect(told).toContain('task_watch')
+    expect(told).not.toContain('th-abc123')
+    expect(told).not.toContain('mtaskbbb-0002')
+    expect(sendLetter).not.toHaveBeenCalled()
+  })
+
   it('a replay the leader cannot take now (a 5xx, a timeout) is kept for a retry, never taken as a refusal', async () => {
     for (const answer of [
       { ok: false, status: 503, retry: true, message: 'Walnut API error (503): busy' },

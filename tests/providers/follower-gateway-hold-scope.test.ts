@@ -1,5 +1,5 @@
 /**
- * The new ways into the hold hold only the set-up calls. The real follower gateway
+ * The new ways into the hold hold only the set-up calls and a session's own-task writes. The real follower gateway
  * (follower-gateway-core.ts) wired to the real offline host's holdWrite as daemon-standalone.ts wires
  * them (holdOptionsOf), on temp dirs.
  *
@@ -8,8 +8,10 @@
  * (an append is saved here) was held and would have replaced MEMORY.md on the Mac hours later, and
  * a send refused for a passing reason (this host could not read its sessions) waited for the Mac.
  *
- *   nobody leads / kept local    only a usage_watch write or a kept-local trigger_create is held;
- *                                a message and a memory write get the refusal, as before
+ *   nobody leads / kept local    a usage_watch write, a kept-local trigger_create and own-task
+ *                                writes (offline-host-core.ts HELD_WHEN) are held; a message and a
+ *                                memory write get the refusal, as before, but a kept-local memory
+ *                                append or note (2026-12-08); a MEMORY.md replace never
  *   the companion took nothing   as before this change: a message and a memory write are held
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -60,12 +62,22 @@ describe('follower gateway and holdWrite: what the new ways into the hold take',
     expect(r.ops()).toEqual(['usage_watch'])
   })
 
-  it('a kept-local refusal holds only a trigger_create: a send or a memory write naming the kept task stands', () => {
+  it('a kept-local refusal holds a trigger_create and a memory append naming the kept task; a send and a MEMORY.md replace stand', () => {
     const r = rig(false)
     const kept = 'that task is kept local on your Mac. Nothing was done or saved; run it again once your Mac is back.'
-    expect(r.refused('agent_memory_write', { content: 'x', task: 'mkeptaa-0001' }, kept, 'task_kept_local')).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
+    expect(r.refused('agent_memory_write', { content: 'x', task: 'mkeptaa-0001' }, kept, 'task_kept_local')).toMatchObject({ ok: true, result: { held: true, op: 'agent_memory_write' } })
+    expect(r.refused('agent_memory_write', { content: '# all', mode: 'replace', task: 'mkeptaa-0001' }, kept, 'task_kept_local')).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
+    expect(r.refused('task_send', { to: 'mkeptaa-0001', text: 'hi' }, kept, 'task_kept_local')).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
     expect(r.refused('trigger_create', { run: 'true', prompt: 'p', description: 'd', every: '5m' }, kept, 'task_kept_local')).toMatchObject({ ok: true, result: { held: true, op: 'trigger_create' } })
-    expect(r.ops()).toEqual(['trigger_create'])
+    expect(r.refused('board_edit', { edits: [{ old: 'a', new: 'b' }], task: 'mkeptaa-0001' }, kept, 'task_kept_local')).toMatchObject({ ok: true, result: { held: true, op: 'board_edit' } })
+    expect(r.ops()).toEqual(['agent_memory_write', 'trigger_create', 'board_edit'])
+  })
+
+  it('nobody leading elsewhere: an own-task write whose route has no away row is held, a kept-local-only one is not', () => {
+    const r = rig(false)
+    expect(r.refused('thread_update', { id: 'th-abcdef', state: 'working' }, 'A thread is the leader\'s to write')).toMatchObject({ ok: true, result: { held: true, op: 'thread_update' } })
+    expect(r.refused('board_edit', { edits: [{ old: 'a', new: 'b' }] }, 'The Board of that task is not kept on this host')).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
+    expect(r.ops()).toEqual(['thread_update'])
   })
 
   it('the companion leading and taking nothing: a message and a memory write are held, as before this change', () => {

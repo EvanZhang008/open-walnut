@@ -435,10 +435,16 @@ interface Batch {
 }
 
 /**
- * The ops a host holds while nothing can take them (offline-host-core.ts holdWrite, MAC_DRAINS `held-op`;
- * the set-up calls, a usage_watch write and a kept-local trigger_create, for a Mac that drains `held-setup`).
+ * The ops a host holds while nothing can take them (offline-host-core.ts holdWrite and its HELD_WHEN,
+ * MAC_DRAINS `held-op`; the set-up calls, a usage_watch write and a kept-local trigger_create, for a
+ * Mac that drains `held-setup`; a session's writes of its own work, for one that drains `held-own-task`).
  */
-const HELD_OPS: ReadonlySet<string> = new Set(['task_send', 'session_send', 'agent_memory_write', 'usage_watch', 'trigger_create']);
+const HELD_OPS: ReadonlySet<string> = new Set([
+  'task_send', 'session_send', 'agent_memory_write', 'usage_watch', 'trigger_create',
+  'agent_skill_write', 'brief_write', 'board_post_delete', 'board_remind', 'board_lanes_set', 'board_card_set',
+  'thread_create', 'thread_update', 'thread_split', 'thread_file', 'thread_move', 'thread_parent', 'org_report',
+  'task_watch', 'board_set', 'board_edit', 'board_post', 'board_project_set',
+]);
 /** v1 kinds keep their meaning; v2 kinds the Mac applies are APPLIED_V2_KINDS. */
 const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']);
 /** Retries of a record that threw, on the same connection, before it is given up (section 5). */
@@ -514,8 +520,9 @@ function scheduleRetry(conn: HandoverConnection, ms: number): void {
  */
 function recordCall(host: string, record: OfflineRecord): { callId?: string } {
   // A write a host held for the server (holdWrite) carries the call id its caller sent: replayed
-  // under it, a retry of that call meets the replay's writes, and op_result finds it.
-  const own = record.kind === 'op' && HELD_OPS.has(record.op) ? record.callId : undefined;
+  // under it, a retry of that call meets the replay's writes, and op_result finds it. A Board write
+  // the host made itself (unmarked: Board ops were never held before the `held` mark) keeps its own.
+  const own = record.kind === 'op' && (record.held === true || (HELD_OPS.has(record.op) && !record.op.startsWith('board_'))) ? record.callId : undefined;
   if (isCallId(own)) return { callId: own };
   const opId = recordOpId(record);
   return opId ? { callId: journalCallId(host, opId, Number((record as { rev?: unknown }).rev) || 1) } : {};
@@ -524,10 +531,12 @@ function recordCall(host: string, record: OfflineRecord): { callId?: string } {
 /**
  * The task an op record writes. A trigger's id is a routine's, a held message's `id` is the task it
  * was sent to, and a held usage_watch's `id` is a watch: none names a task it writes (a usage_watch
- * given up must never give up that task's later records).
+ * given up must never give up that task's later records). Any other held op names one only by an
+ * explicit `task` (its `id` is a thread's, or the task a watch watches).
  */
 function opTask(record: Extract<OfflineRecord, { kind: 'op' }>): string | undefined {
   if (record.op.startsWith('trigger_') || record.op === 'task_send' || record.op === 'session_send' || record.op === 'usage_watch') return undefined;
+  if (HELD_OPS.has(record.op)) return typeof record.args?.task === 'string' && record.args.task ? record.args.task : undefined;
   return String(record.args?.id ?? record.args?.task ?? '') || undefined;
 }
 
@@ -936,7 +945,10 @@ async function applyTaken(
     return 'ack';
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    if (err instanceof RefusedWrite && await letter((record.kind as string) === 'board' || (record.kind === 'op' && record.op.startsWith('board_')) ? 'board' : 'refused', reason)) {
+    // A Board write made on the host is a Board conflict (its text kept in the letter); a held one
+    // (holdWrite: the host never applied it) is a session's own call refused, told to that session.
+    const hostBoard = (record.kind as string) === 'board' || (record.kind === 'op' && record.op.startsWith('board_') && record.held !== true);
+    if (err instanceof RefusedWrite && await letter(hostBoard ? 'board' : 'refused', reason)) {
       // The server's own answer to the write, the one the same call made online gets:
       // lettered (on disk first) and acked at once, and the session that made it is told.
       batch.result.failed++;
@@ -1146,14 +1158,28 @@ async function applyRecord(
       // stored once however often it is replayed). There is no updated_at race to
       // judge here: nobody writes a board's html, or switches a host's trigger, on
       // this side while that host's sessions are away.
-      // A message, a memory write or a set-up call (a usage_watch write, a kept-local trigger_create) a
-      // host held while neither this Mac nor the companion could take it (offline-host-core.ts holdWrite)
+      // A message, a memory write, a set-up call (a usage_watch write, a kept-local trigger_create) or a
+      // session's write of its own work (a thread, a Brief, a Board card) a host held while neither this
+      // Mac nor the companion could take it (offline-host-core.ts holdWrite, its records marked `held`)
       // goes the same way: once, under the record's own call id. A refusal tells the session that made
       // it (a session's own refused write is no letter: letter-rules.ts refusedBySession).
       if (record.op.startsWith('board_') || record.op.startsWith('trigger_') || HELD_OPS.has(record.op)) {
+        // A held whole-text replace (a skill, a Brief, a Board) whose target changed here after it was
+        // made: the newer change wins, as for a queued task write below; an edit form only leaves its
+        // stamp (offline-merge/held-replace.ts).
+        const heldReplay = record.held === true ? await import('./offline-merge/held-replace.js') : null;
+        const replace = heldReplay ? await heldReplay.judgeHeldReplace(record, record.at + offset) : null;
+        if (replace && 'overridden' in replace) {
+          result.skipped++;
+          log.session.warn('offline handover: held write skipped, its target changed after it was held', { host, op: record.op, callerSid: record.callerSid, seq: record.seq, heldAt: new Date(record.at + offset).toISOString() });
+          unapplied.push({ callerSid: record.callerSid, op: record.op, taskId: typeof record.args.task === 'string' ? record.args.task : '', reason: replace.overridden });
+          return;
+        }
         const { executeOp } = await import('../ops/index.js');
         const { hostOrigin } = await import('../lib/caller-origin.js');
-        const r = await executeOp(record.op, record.args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...recordCall(host, record) });
+        // A held call's time made the call's, already past now, does not sink it (heldArgsAtReplay).
+        const args = heldReplay ? heldReplay.heldArgsAtReplay(record) : record.args;
+        const r = await executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...recordCall(host, record) });
         // A held send the server refuses as the very message it took moments ago (the same caller, target,
         // words and message id: its earlier copy in this journal, held twice while the leader was away).
         // That copy was admitted, so this one is taken as done: never tried again or lettered
@@ -1174,8 +1200,9 @@ async function applyRecord(
         // retried with the host's later records waiting, then lettered to the user).
         const armedHere = record.op === 'trigger_create' && (record as { trigger?: unknown }).trigger !== undefined;
         if (!r.ok) throw armedHere && !isRefusal(r.message) ? new Error(r.message) : replayFailure(r);
+        if (replace && 'done' in replace) await replace.done();
         result.replayed++;
-        if (record.op.startsWith('board_')) {
+        if (record.op.startsWith('board_') && record.held !== true) {
           log.session.info('offline handover: board write applied', { host, op: record.op, boardTaskId: String(record.args.task ?? ''), callerSid: record.callerSid });
         } else if (record.op.startsWith('trigger_')) {
           log.session.info('offline handover: trigger change applied', { host, op: record.op, triggerId: String(record.args.id ?? ''), callerSid: record.callerSid });

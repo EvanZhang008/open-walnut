@@ -42,6 +42,12 @@ const read = (why = 'a read on this replica\'s copies (the route table\'s read d
 const host = (why: string, by?: string): AwayOpDecision => ({ answer: 'host', why, ...(by ? { by } : {}) })
 const leader = (why: string, by?: string): AwayOpDecision => ({ answer: 'leader', why, ...(by ? { by } : {}) })
 const held = (why: string, by: string): AwayOpDecision => ({ answer: 'held', why, by })
+/** The why of a session's write of its own work a route has no away row for (offline-host-core.ts HELD_WHEN, held-own-task). */
+const OWN_HELD = 'its route has no away row for any task (needs_leader): held whole by the daemon and run by the leader once it is back, as the session that made it; its reads still need the leader'
+/** What a `host` row adds when its kept-local refusal is held (HELD_WHEN `kept_local`). */
+const KEPT_LOCAL_HELD = '; one by a task kept local on the Mac is refused here and held whole by the daemon, run by the leader once it is back'
+/** What a held whole-text replace adds (offline-merge/held-replace.ts). */
+const NEWER_WINS = '; a whole-text replace whose target changed on the leader after the call is not applied: the newer change wins and the session is told'
 /** A write route with no away row: route-table.ts answers needs_leader. */
 const macWrite = (what: string): AwayOpDecision => leader(`${what} is the leader's to write; its route has no away row (needs_leader)`)
 
@@ -61,7 +67,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_list: read('the task copy with this host\'s journal folded over it, tasks made here included (away-reads.ts)'),
   task_get: read('the task copy folded with this host\'s journal; a task made here answers from the overlay with its session (away-reads.ts)'),
   task_get_bulk: read('each projected row folded with this host\'s journal; a task made here is projected, not "not found" (away-reads.ts)'),
-  task_create: host('journaled as task-create (and started here when it asks to); a `need` placement asks the fleet, which needs the leader', WRITES),
+  task_create: { ...host('journaled as task-create (and started here when it asks to); a `need` placement asks the fleet, which needs the leader; one under a task kept local on the Mac is refused here and not held', WRITES), cannotHold: 'answer_needed' },
   task_update: host('queueable fields journaled as task-fields, checked by the leader\'s field rules; a `report` line or another field needs the leader', WRITES),
   task_update_bulk: host('each row as task_update: journaled as task-fields', WRITES),
   task_complete: host('journaled as task-fields (phase COMPLETE)', WRITES),
@@ -83,7 +89,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_session_set: macWrite('Changing a running session\'s model or effort'),
   task_transfer: macWrite('A transfer to another Walnut'),
   transfer_get: read('this server\'s own transfer jobs; a transfer starts only on the leader (task_transfer), so one it runs reads transfer_not_found here until it is back'),
-  task_watch: macWrite('A watch on a task'),
+  task_watch: held(`A watch on a task: ${OWN_HELD}`, HELD),
   task_make_local: macWrite('Making a synced task local'),
   task_sync_to_project: macWrite('Syncing a task to its project\'s provider'),
   task_history: read('the task\'s conversation: a session on this host is read here (self-host.ts, host-history.ts), one elsewhere needs the leader'),
@@ -115,11 +121,11 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   memory_read: read(),
   memory_write: macWrite('The user\'s memory'),
   agent_memory_read: read(),
-  agent_memory_write: host('an append to MEMORY.md is journaled as agent-memory, a named file is held for the leader; a replace needs the leader', CALLS),
+  agent_memory_write: host('an append to MEMORY.md is journaled as agent-memory, a named file is held for the leader; a replace needs the leader. For a task kept local on the Mac an append and a named file are held whole by the daemon, run by the leader once it is back; a replace is not (run hours later it would replace a file the session could not read meanwhile): refused here', CALLS),
   agent_skill_read: read(),
-  agent_skill_write: macWrite('A skill file'),
+  agent_skill_write: held(`A skill file: ${OWN_HELD}${NEWER_WINS}; a call that writes nothing (its name alone) is not held`, HELD),
   brief_read: read(),
-  brief_write: macWrite('A Brief'),
+  brief_write: held(`A Brief: ${OWN_HELD}${NEWER_WINS}`, HELD),
   note_read: read('the notes this host keeps (notes-source.ts)'),
   note_write: host('journaled as a note record (note-write rows)', NOTES),
   note_edit: host('journaled as a note record (note-write rows)', NOTES),
@@ -137,20 +143,20 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   project_tracking_ensure: host('a project whose tracking note is recorded: its note is read here, or written as a note record (note-write) when missing; one with no recorded note needs the leader to record it (project metadata: project_writes_need_mac)'),
   project_make_local: macWrite('Making a project local'),
   folder_list: read(),
-  folder_create: leader('a new folder needs the leader: task_writes_need_mac'),
+  folder_create: { ...leader('a new folder needs the leader: task_writes_need_mac'), cannotHold: 'answer_needed' },
   folder_move: leader('moving a folder needs the leader: task_writes_need_mac'),
   folder_add_tasks: leader('filing tasks into a folder needs the leader: task_writes_need_mac'),
 
   // ── boards ──
   board_get: read('the Board copy with this host\'s journaled Board writes applied (away-reads.ts overlayBoard)'),
-  board_set: host('journaled as a board record, checked against the Board shown here', WRITES),
-  board_edit: host('journaled as a board record, checked against the Board shown here', WRITES),
-  board_post: host('journaled as a board record under a post id minted here', WRITES),
-  board_project_set: host('journaled as a board record', WRITES),
-  board_post_delete: macWrite('Deleting a Board post'),
-  board_remind: macWrite('A Board reminder'),
-  board_lanes_set: macWrite('A Board\'s lanes'),
-  board_card_set: macWrite('A Board card'),
+  board_set: host(`journaled as a board record, checked against the Board shown here${KEPT_LOCAL_HELD}${NEWER_WINS}`, WRITES),
+  board_edit: host(`journaled as a board record, checked against the Board shown here${KEPT_LOCAL_HELD}`, WRITES),
+  board_post: host(`journaled as a board record under a post id minted here${KEPT_LOCAL_HELD}`, WRITES),
+  board_project_set: host(`journaled as a board record${KEPT_LOCAL_HELD}`, WRITES),
+  board_post_delete: held(`Deleting a Board post: ${OWN_HELD}`, HELD),
+  board_remind: held(`A Board reminder: ${OWN_HELD}`, HELD),
+  board_lanes_set: held(`A Board's lanes: ${OWN_HELD}`, HELD),
+  board_card_set: held(`A Board card: ${OWN_HELD}`, HELD),
 
   // ── org and threads ──
   org_get: read(),
@@ -160,16 +166,16 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   org_node_edit: macWrite('An org node'),
   org_avatar_set: macWrite('An avatar'),
   org_duty_set: macWrite('A node\'s duty'),
-  org_report: macWrite('An org report'),
+  org_report: held(`An org report sent or scheduled: ${OWN_HELD}; a report built only to read, or scheduled at a clock time of the leader's ("08:00"), is not held and needs the leader; a relative time is made the call's`, HELD),
   org_pin: macWrite('An org pin'),
   thread_list: read(),
   thread_get: read(),
-  thread_create: macWrite('A new thread'),
-  thread_update: macWrite('A thread'),
-  thread_split: macWrite('Splitting a thread'),
-  thread_file: macWrite('Filing a thread'),
-  thread_move: macWrite('Moving a thread'),
-  thread_parent: macWrite('Naming a parent over threads'),
+  thread_create: held(`A new thread: ${OWN_HELD}; its id is the leader's to give`, HELD),
+  thread_update: held(`A thread: ${OWN_HELD}`, HELD),
+  thread_split: held(`Splitting a thread: ${OWN_HELD}; the new thread's id is the leader's to give`, HELD),
+  thread_file: held(`Filing a thread: ${OWN_HELD}; the words keep the call's time (\`at\`)`, HELD),
+  thread_move: held(`Moving a thread: ${OWN_HELD}`, HELD),
+  thread_parent: held(`Naming a parent over threads: ${OWN_HELD}`, HELD),
   thread_audit: leader('the thread check\'s counts and runs live with the threads, on the leader only (needs_leader)'),
   topic_list: read(),
   topic_read: read(),
@@ -296,7 +302,16 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   op_card_record: macWrite('An op card record (deprecated)'),
 }
 
-/** The ops a host's follower answers itself while the leader is away (`host` and `held` rows). */
+/** The ops a host's follower answers itself while the leader is away (`host` rows). */
 export function opsAnsweredHere(): string[] {
-  return Object.entries(AWAY_OP_DECISIONS).filter(([, d]) => d.answer !== 'leader').map(([name]) => name)
+  return Object.entries(AWAY_OP_DECISIONS).filter(([, d]) => d.answer === 'host').map(([name]) => name)
+}
+
+/**
+ * The ops held whole for the leader while it is away (`held` rows): their writes are kept and run
+ * once it is back, their reads still need it, so none is answered here (2026-12-08: walnut_status
+ * listed usage_watch as answered here, though its reads answered needs_leader).
+ */
+export function opsHeldForLeader(): string[] {
+  return Object.entries(AWAY_OP_DECISIONS).filter(([, d]) => d.answer === 'held').map(([name]) => name)
 }

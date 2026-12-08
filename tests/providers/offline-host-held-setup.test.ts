@@ -12,7 +12,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { z } from 'zod'
-import { JHOME, SID_A, TASK_A, journalTmpDir, cleanupJournalDirs, journalHost, jslice } from '../helpers/offline-journal-harness.js'
+import { JHOME, SID_A, journalTmpDir, cleanupJournalDirs, journalHost, jslice } from '../helpers/offline-journal-harness.js'
 import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { getOp } from '../../src/ops/index.js'
@@ -59,9 +59,9 @@ describe('offline host: set-up calls held for the leader', () => {
     expect(ops(h).map((r) => [r.op, (r.args as Record<string, unknown>).action, r.callerSid, r.callId])).toEqual(
       WRITES.map((a, i) => ['usage_watch', a, SID_A, `oc-watch${i}aaa_000${i}`]),
     )
-    // The caller's own task, pinned now, for a write about a task (a drop names its watch).
+    // The caller's arguments as given: the leader resolves its own task from the session at replay.
     const exempt = ops(h).find((r) => (r.args as Record<string, unknown>).action === 'exempt')!
-    expect((exempt.args as Record<string, unknown>).task).toBe(TASK_A)
+    expect((exempt.args as Record<string, unknown>).task).toBeUndefined()
     const drop = ops(h).find((r) => (r.args as Record<string, unknown>).action === 'drop')!
     expect((drop.args as Record<string, unknown>).task).toBeUndefined()
   })
@@ -69,7 +69,7 @@ describe('offline host: set-up calls held for the leader', () => {
   it('a trigger_create is held only as a kept-local refusal, and is not armed here meanwhile', () => {
     const h = host()
     expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trigger1_0001'))).toBeNull()
-    const r = h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trigger1_0001'), undefined, { keptLocal: true })
+    const r = h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trigger1_0001'), undefined, { when: 'kept_local' })
     expect(r).toMatchObject({ ok: true, result: { queued: true, held: true, op: 'trigger_create' } })
     const res = (r as { result: Record<string, unknown> }).result
     expect(String(res.outcome)).toMatch(/not armed on this host/)
@@ -84,7 +84,7 @@ describe('offline host: set-up calls held for the leader', () => {
     const h = host()
     const r = h.host.holdWrite(JHOME, SID_A, 'tools.call', {
       name: 'trigger_create', args: { ...trigger().args, id: 'caller-given-id', session: 'this', wait: true, wait_until: '2h' }, callId: 'oc-trigpark_0001',
-    }, undefined, { keptLocal: true })
+    }, undefined, { when: 'kept_local' })
     const res = (r as { ok: true; result: Record<string, unknown> }).result
     expect(r).toMatchObject({ ok: true, result: { held: true, op: 'trigger_create' } })
     const args = ops(h)[0]!.args as Record<string, unknown>
@@ -99,18 +99,18 @@ describe('offline host: set-up calls held for the leader', () => {
     expect(String(res.outcome)).toContain('the task this trigger is for is kept local on your Mac')
     expect(String(res.outcome)).not.toContain('this session\'s task')
     // A session named by the call is kept as named, and one named by none stays unnamed; with no park asked, nothing is said of one.
-    const named = h.host.holdWrite(JHOME, SID_A, 'tools.call', { name: 'trigger_create', args: { ...trigger().args, session: 'mkeptaa-0001' }, callId: 'oc-trignamd_0001' }, undefined, { keptLocal: true })
+    const named = h.host.holdWrite(JHOME, SID_A, 'tools.call', { name: 'trigger_create', args: { ...trigger().args, session: 'mkeptaa-0001' }, callId: 'oc-trignamd_0001' }, undefined, { when: 'kept_local' })
     expect((ops(h)[1]!.args as Record<string, unknown>).session).toBe('mkeptaa-0001')
     expect(String((named as { result: Record<string, unknown> }).result.outcome)).not.toContain('wait was not applied')
-    h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trignone_0001'), undefined, { keptLocal: true })
+    h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trignone_0001'), undefined, { when: 'kept_local' })
     expect((ops(h)[2]!.args as Record<string, unknown>).session).toBeUndefined()
   })
 
-  it('a call held only as a set-up call (setUpOnly: nobody leads, or kept local) is never a message or a memory write', () => {
+  it('a call held as nobody leads or kept local is never a message, nor a MEMORY.md replace', () => {
     const h = host()
-    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: 'mtaskbbb-0002', text: 'hi' } }, undefined, { setUpOnly: true })).toBeNull()
-    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', { name: 'agent_memory_write', args: { mode: 'replace', content: '# x' } }, undefined, { setUpOnly: true, keptLocal: true })).toBeNull()
-    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', watch('exempt', 'oc-setuponl_0001'), undefined, { setUpOnly: true })).toMatchObject({ ok: true })
+    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: 'mtaskbbb-0002', text: 'hi' } }, undefined, { when: 'nobody_leads' })).toBeNull()
+    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', { name: 'agent_memory_write', args: { mode: 'replace', content: '# x' } }, undefined, { when: 'kept_local' })).toBeNull()
+    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', watch('exempt', 'oc-setuponl_0001'), undefined, { when: 'nobody_leads' })).toMatchObject({ ok: true })
     expect(ops(h).map((r) => r.op)).toEqual(['usage_watch'])
   })
 
@@ -120,8 +120,8 @@ describe('offline host: set-up calls held for the leader', () => {
     const again = h.host.holdWrite(JHOME, SID_A, 'tools.call', watch('exempt', 'oc-sameid12_3456', { kind: 'docs', reason: 'a docs-only change, nothing to watch' }))
     expect(first).toMatchObject({ ok: true, result: { held: true } })
     expect(again).toMatchObject({ ok: true, result: { held: true, duplicate: true, seq: (first as { result: { seq: number } }).result.seq } })
-    const t1 = h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trigsame_0001'), undefined, { keptLocal: true })
-    const t2 = h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trigsame_0001'), undefined, { keptLocal: true })
+    const t1 = h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trigsame_0001'), undefined, { when: 'kept_local' })
+    const t2 = h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-trigsame_0001'), undefined, { when: 'kept_local' })
     expect(t2).toMatchObject({ ok: true, result: { duplicate: true, seq: (t1 as { result: { seq: number } }).result.seq } })
     expect(ops(h)).toHaveLength(2)
   })
@@ -129,7 +129,7 @@ describe('offline host: set-up calls held for the leader', () => {
   it('a leader that does not drain held-setup gets none: today\'s refusal stands, a message is still held', () => {
     const h = host(OLDER)
     expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', watch('exempt', 'oc-olderm12_0001'))).toBeNull()
-    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-olderm12_0002'), undefined, { keptLocal: true })).toBeNull()
+    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', trigger('oc-olderm12_0002'), undefined, { when: 'kept_local' })).toBeNull()
     expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: 'mtaskbbb-0002', text: 'hi' } })).toMatchObject({ ok: true })
     expect(ops(h).map((r) => r.op)).toEqual(['task_send'])
   })

@@ -10,11 +10,14 @@
  *   with this host's own Walnut server (the test as the follower, refusing as the real one does:
  *   a `leader` row's final needs_leader, a kept-local call's `task_kept_local`)
  *     the Mac away  -> usage_watch exempt answers held (its retry: the same record), a usage_watch
- *                      read answers the refusal, the kept-local trigger_create answers held
- *     the Mac back  -> its drain takes both records and replays each once, as the session, under
+ *                      read answers the refusal, the kept-local trigger_create answers held; an
+ *                      ordinary session's thread_update (a `leader` row) and a kept-local session's
+ *                      board_edit (held-own-task, 2026-12-08) answer held, each retry the same record
+ *     the Mac back  -> its drain takes every record and replays each once, as the session, under
  *                      the call's own id; a second drain finds nothing
  *   with the daemon alone (no follower)
- *     the Mac away  -> usage_watch exempt answers held; trigger_create is armed here at once, as before
+ *     the Mac away  -> usage_watch exempt and thread_update answer held; trigger_create is armed
+ *                      here at once, as before
  *     the Mac back  -> replayed once
  *
  * Hygiene: every dir is under a temp `base`; each daemon is stopped by the pid it wrote into its own
@@ -30,7 +33,8 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-held-setup-e2e'))
 const executeOp = vi.hoisted(() => vi.fn())
-vi.mock('../../src/ops/index.js', () => ({ executeOp }))
+// The executor is stubbed; with no op registry a held write's arguments are judged as given (offline-merge/held-replace.ts).
+vi.mock('../../src/ops/index.js', () => ({ executeOp, getOp: () => undefined }))
 vi.mock('../../src/core/task-manager.js', () => ({ getTask: async () => null }))
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
@@ -109,6 +113,8 @@ async function macDrains(d: Daemon, alias: string): Promise<{ mac: WebSocket; re
 
 const exemptArgs = { action: 'exempt', kind: 'docs', reason: 'a docs-only change, nothing in real use shows it' }
 const triggerArgs = { run: 'test -f /tmp/marina-ready', prompt: 'marina is ready', description: 'wait for marina', every: '5m' }
+const threadArgs = { id: 'th-abc123', state: 'working', reply: 'Checking the name.' }
+const editArgs = { edits: [{ old: 'Board', new: 'Plan' }] }
 
 beforeAll(() => {
   base = fs.mkdtempSync(path.join(os.tmpdir(), 'hse-'))
@@ -136,7 +142,8 @@ describe.skipIf(!BUN)('standalone daemon with this host\'s own Walnut server: se
       if (m.ev !== 'gateway-request') return
       const op = String(m.payload?.name ?? '')
       asked.push(op)
-      const kept = op === 'trigger_create'
+      // trigger_create and board_edit come from a kept-local task's session; the rest from an ordinary one.
+      const kept = op === 'trigger_create' || op === 'board_edit'
       follower.send(JSON.stringify({
         id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, errorCode: 'needs_leader',
         error: kept ? 'this session\'s task is kept local on your Mac, so this host\'s copies leave it out and your Mac answers this call. Nothing was done or saved; run it again once your Mac is back.'
@@ -164,7 +171,15 @@ describe.skipIf(!BUN)('standalone daemon with this host\'s own Walnut server: se
     const trig = await call(host.d, 'trigger_create', triggerArgs, 'oc-hsftrigg_0001')
     expect(trig, JSON.stringify(trig)).toMatchObject({ ok: true, result: { held: true, op: 'trigger_create' } })
     expect(String(trig.result.outcome)).toMatch(/not armed on this host/)
-    expect(asked).toEqual(['usage_watch', 'usage_watch', 'usage_watch', 'trigger_create'])
+    // A session's own-task writes: one whose route has no away row for any task, one held only as kept local.
+    const upd = await call(host.d, 'thread_update', threadArgs, 'oc-hsfthrea_0001')
+    expect(upd, JSON.stringify(upd)).toMatchObject({ ok: true, result: { held: true, op: 'thread_update' } })
+    expect(String(upd.result.outcome)).toMatch(/Nothing to redo/)
+    expect(await call(host.d, 'thread_update', threadArgs, 'oc-hsfthrea_0001')).toMatchObject({ ok: true, result: { duplicate: true, seq: upd.result.seq } })
+    const edit = await call(host.d, 'board_edit', editArgs, 'oc-hsfbedit_0001')
+    expect(edit, JSON.stringify(edit)).toMatchObject({ ok: true, result: { held: true, op: 'board_edit' } })
+    expect(await call(host.d, 'board_edit', editArgs, 'oc-hsfbedit_0001')).toMatchObject({ ok: true, result: { duplicate: true, seq: edit.result.seq } })
+    expect(asked).toEqual(['usage_watch', 'usage_watch', 'usage_watch', 'trigger_create', 'thread_update', 'thread_update', 'board_edit', 'board_edit'])
   }, 90_000)
 
   it('the Mac back: its drain replays each once, as the session, under the call\'s own id; a second drain finds nothing', async () => {
@@ -175,13 +190,18 @@ describe.skipIf(!BUN)('standalone daemon with this host\'s own Walnut server: se
       expect(executeOp.mock.calls.map(([name, args, ctx]) => [name, (args as Record<string, unknown>).action ?? null, ctx.callerSid, ctx.callId])).toEqual([
         ['usage_watch', 'exempt', A, 'oc-hsfexempt_0001'],
         ['trigger_create', null, A, 'oc-hsftrigg_0001'],
+        ['thread_update', null, A, 'oc-hsfthrea_0001'],
+        ['board_edit', null, A, 'oc-hsfbedit_0001'],
       ])
+      // Replayed with the arguments as the caller gave them.
+      expect(executeOp.mock.calls.find(([name]) => name === 'thread_update')![1]).toEqual(threadArgs)
+      expect(executeOp.mock.calls.find(([name]) => name === 'board_edit')![1]).toEqual(editArgs)
       expect((await back.records()).filter((r) => r.kind === 'op')).toEqual([])
     } finally { back.mac.close() }
   }, 90_000)
 })
 
-describe.skipIf(!BUN)('standalone daemon alone (no follower): a usage_watch write is held while the Mac is away', () => {
+describe.skipIf(!BUN)('standalone daemon alone (no follower): a usage_watch write and an own-task write are held while the Mac is away', () => {
   let host: Awaited<ReturnType<typeof hostWithMac>>
 
   beforeAll(async () => {
@@ -203,6 +223,8 @@ describe.skipIf(!BUN)('standalone daemon alone (no follower): a usage_watch writ
     }, { timeout: 30_000, interval: 200 })
     const exempt = await call(host.d, 'usage_watch', exemptArgs, 'oc-hsaexempt_0001', 0)
     expect(exempt, JSON.stringify(exempt)).toMatchObject({ ok: true, result: { held: true, op: 'usage_watch' } })
+    const upd = await call(host.d, 'thread_update', threadArgs, 'oc-hsathrea_0001', 0)
+    expect(upd, JSON.stringify(upd)).toMatchObject({ ok: true, result: { held: true, op: 'thread_update' } })
     const trig = await call(host.d, 'trigger_create', triggerArgs, 'oc-hsatrigg_0001', 0)
     expect(trig, JSON.stringify(trig)).toMatchObject({ ok: true })
     expect(trig.result.held).toBeUndefined()
@@ -214,6 +236,7 @@ describe.skipIf(!BUN)('standalone daemon alone (no follower): a usage_watch writ
       const calls = executeOp.mock.calls.map(([name, , ctx]) => [name, ctx.callerSid, ctx.callId ?? null])
       expect(calls.filter(([name]) => name === 'usage_watch')).toEqual([['usage_watch', A, 'oc-hsaexempt_0001']])
       expect(calls.filter(([name]) => name === 'trigger_create')).toHaveLength(1)
+      expect(calls.filter(([name]) => name === 'thread_update')).toEqual([['thread_update', A, 'oc-hsathrea_0001']])
       expect((await back.records()).filter((r) => r.kind === 'op')).toEqual([])
     } finally { back.mac.close() }
   }, 120_000)

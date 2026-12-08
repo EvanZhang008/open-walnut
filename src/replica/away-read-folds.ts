@@ -7,17 +7,20 @@
  *                  and the title of a task made here
  *   search         the tasks made here that match the words asked, first (the search copy holds
  *                  only what the Mac indexed)
- *   walnut_status  the leader is away, what waits for it in this host's journal, and the ops
- *                  answered here (away-op-decisions.ts)
+ *   walnut_status  the leader is away, what waits for it in this host's journal, the ops
+ *                  answered here and the ops held for it (away-op-decisions.ts)
  */
 import type { Overlay } from './overlay.js'
-import { opsAnsweredHere } from './away-op-decisions.js'
+import { opsAnsweredHere, opsHeldForLeader } from './away-op-decisions.js'
 import { hostSessionStatus, type HostSessionsNow } from './ask-launch.js'
 import { projectTask } from '../core/task-projection.js'
 import type { Task } from '../core/types.js'
 
 type Row = Record<string, unknown> & { id: string }
 type LiveSessions = HostSessionsNow
+
+/** What a held op gets here (heldForLeader): none of it is answered here. */
+const HELD_NOTE = 'A write of an op in heldForLeader is kept whole and run by the Mac once it is back, as the session that made it; its reads still need the Mac.'
 
 /** What walnut_status adds for this host's own call while the leader is away. */
 export function awayStatus(deps: { overlay: Pick<Overlay, 'entries'>; hostKey?: string | null; noCopy?: boolean }): Record<string, unknown> {
@@ -27,11 +30,12 @@ export function awayStatus(deps: { overlay: Pick<Overlay, 'entries'>; hostKey?: 
     ...(deps.hostKey ? { host: deps.hostKey } : {}),
     queuedForLeader: queued,
     answersHere: opsAnsweredHere(),
+    heldForLeader: opsHeldForLeader(),
     // A service that keeps no copy (kinds/gate.ts keepsNoCopy): reads answer only for this host's sessions' rows.
     ...(deps.noCopy ? { copy: 'none' } : {}),
     note: deps.noCopy
-      ? 'Your Mac is away and this host keeps no copy of your data: it answers the ops in answersHere for the tasks, Boards and requests of its own sessions (writes are kept and reach the Mac when it is back); a read of anything else answers needs_leader (no_copy).'
-      : 'Your Mac is away: this host\'s Walnut answers the ops in answersHere (writes are kept and reach the Mac when it is back); any other op answers needs_leader.',
+      ? `Your Mac is away and this host keeps no copy of your data: it answers the ops in answersHere for the tasks, Boards and requests of its own sessions (writes are kept and reach the Mac when it is back); a read of anything else answers needs_leader (no_copy). ${HELD_NOTE}`
+      : `Your Mac is away: this host's Walnut answers the ops in answersHere (writes are kept and reach the Mac when it is back). ${HELD_NOTE} Any other op answers needs_leader.`,
   }
 }
 
