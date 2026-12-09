@@ -2,13 +2,14 @@ import { bunRuntime } from '../../helpers/bun-runtime.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { openPluginDetail } from './apps-store-helpers'
+import { backToApps, openPluginDetail } from './apps-store-helpers'
 import { reservePort } from './fixture-port'
 
 /**
  * A plugin's account link, end to end: the sync loop finds a dead credential,
- * the bell gets ONE card with a Sign in button, the button lands on the Apps page
- * (/apps), where the plugin's card says Sign in needed and its page holds the account
+ * the bell gets ONE card with a Sign in button, the button lands on the plugin's own page
+ * in Apps (/apps?plugin=<id>, 452c5f4b92), the plugin's card on the Apps page says Sign in
+ * needed, and its page holds the account
  * panel; Sign in there shows a device code, and when the flow completes the page turns
  * "signed in", sync succeeds, and the card retires.
  *
@@ -146,9 +147,12 @@ test('dead credential → one Sign in card → the plugin\'s Apps page → devic
   await expect(signInButton).toHaveText(/Sign in/)
   await panel.screenshot({ path: `${SCREENSHOT_DIR}/1-sign-in-card.png` })
 
-  // ── 2. The button lands on the Apps page; the plugin's card says what is wrong ──
+  // ── 2. The button lands on the plugin's page in Apps; its card on the Apps page says what is wrong ──
   await signInButton.click()
   await expect(page.getByTestId('apps-page')).toBeVisible({ timeout: 60_000 })
+  await expect(page).toHaveURL(new RegExp(`/apps\\?plugin=${pluginId}$`))
+  await expect(page.getByTestId('plugin-detail')).toHaveAttribute('data-plugin-id', pluginId, { timeout: 30_000 })
+  await backToApps(page)
   await expect(page).toHaveURL(/\/apps$/)
   await expect(page.getByTestId(`plugin-card-${pluginId}-status`)).toHaveText('Sign in needed', { timeout: 30_000 })
   await expect(page.getByTestId(`plugin-card-${pluginId}`)).toHaveAttribute('data-card-tone', 'warn')

@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 210,
+  "count": 209,
   "failures": [
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
@@ -116,7 +116,6 @@
     "plan-mode.spec.ts :: incomplete plan session shows Plan mode but does NOT show Execute button",
     "plan-mode.spec.ts :: normal session does NOT show Plan chip or Execute button",
     "plugin-apps.spec.ts :: with no plugins installed the sidebar carries no app entries",
-    "plugin-connection.spec.ts :: dead credential → one Sign in card → the plugin's Apps page → device code → signed in, card retires",
     "plugin-update-round3.spec.ts :: (N3-1)(N3-6)(N3-10)(N3-11) a failed Update is said once on the plugin page, Details stays put, the Sources card keeps one line",
     "project-collapse-menu.spec.ts :: cross-tier project drop › a card dragged from another tier into a project run changes tier, never project",
     "quick-start-flat-paths.spec.ts :: history paths render as flat single-line rows with only remote host metadata",
@@ -328,7 +327,6 @@
     "plan-mode.spec.ts :: incomplete plan session shows Plan mode but does NOT show Execute button": "Error: expect(locator).toBeVisible() failed",
     "plan-mode.spec.ts :: normal session does NOT show Plan chip or Execute button": "Error: expect(locator).toBeVisible() failed",
     "plugin-apps.spec.ts :: with no plugins installed the sidebar carries no app entries": "Error: expect(received).toEqual(expected) // deep equality",
-    "plugin-connection.spec.ts :: dead credential → one Sign in card → the plugin's Apps page → device code → signed in, card retires": "Error: expect(locator).toBeVisible() failed",
     "plugin-update-round3.spec.ts :: (N3-1)(N3-6)(N3-10)(N3-11) a failed Update is said once on the plugin page, Details stays put, the Sources card keeps one line": "Error: toggle y",
     "project-collapse-menu.spec.ts :: cross-tier project drop › a card dragged from another tier into a project run changes tier, never project": "Error: expect(locator).toHaveCount(expected) failed",
     "quick-start-flat-paths.spec.ts :: history paths render as flat single-line rows with only remote host metadata": "Test timeout of 30000ms exceeded.",
