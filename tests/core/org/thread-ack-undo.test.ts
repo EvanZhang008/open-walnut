@@ -308,7 +308,9 @@ describe('the record is taken after every wrapper of the write', () => {
     expect(pressed.state).toBe('pending')
     expect(pressed.latest).toBeUndefined()
     const back = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) } }, 'human')
-    expect(face(back)).toEqual(face(before))
+    // The summary's time the press's write stamped (it had none: stampLegacyReplyAt) is the write's own cleaning, kept.
+    expect(back.replyAt).toBe(pressed.replyAt)
+    expect(face(back)).toEqual({ ...face(before), replyAt: pressed.replyAt })
     // The buzz rides the write after it lands: give it its turn.
     await new Promise((r) => setTimeout(r, 200))
     expect(buzzed.ids).toEqual([])

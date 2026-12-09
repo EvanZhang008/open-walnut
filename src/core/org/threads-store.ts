@@ -301,7 +301,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
     // The answer may hold a dropped record: no reader is sent one out of reach (shownOut).
     if (!opts.last) return made;
-    const final = opts.last(read, made);
+    // Against the read as the write's own cleaning leaves it (a legacy reply time, a title with no code),
+    // and its result cleaned the same: a press records, and an Undo puts back, only what the press changed.
+    const final = credentialFreeTitles(opts.last(credentialFreeTitles(stampLegacyReplyAt(read), titleLang), made), titleLang);
     out = freshOut(out, final);
     return final;
   };

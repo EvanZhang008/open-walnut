@@ -113,6 +113,27 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('on 
 
 })
 
+describe('a title stored with a code before the rule that hides it (a database row of an older build)', () => {
+  it('a press his Undo puts back never writes the code back into the title, nor keeps it in its record', async () => {
+    _resetThreadsBackendForTesting(true)
+    const CODE = '739204'
+    await seed([asked()])
+    await one(A)
+    // The row as an older build left it: the code as the title, never read through today's cleaning.
+    const row = threadsDb().prepare('SELECT body FROM threads WHERE node = ? AND id = ?').get(NODE, A) as { body: string }
+    threadsDb().prepare('UPDATE threads SET body = ? WHERE node = ? AND id = ?').run(JSON.stringify({ ...JSON.parse(row.body), title: CODE }), NODE, A)
+    _forgetThreadsSyncForTesting()
+    expect((await stored(A)).title).toBe(CODE)
+    const pressed = await store.patchThread(NODE, A, { ack_answers: [{ id: M1, at: ago(35) }], ack_skip_stale: true }, 'human')
+    expect(pressed.title).not.toContain(CODE)
+    expect(JSON.stringify((await stored(A)).ackUndo)).not.toContain(CODE)
+    const back = await store.patchThread(NODE, A, { unack: { at: pressed.ackUndo!.at(-1)!.at, boxes: [M1] } }, 'human')
+    expect(back.messages[0]!.readAt).toBeUndefined()
+    expect(back.title).not.toContain(CODE)
+    expect((await stored(A)).title).not.toContain(CODE)
+  })
+})
+
 describe('only his Acknowledge is a press to record', () => {
   it('a close of another kind (a drop) records nothing', async () => {
     await seed([asked()])
