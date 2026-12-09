@@ -389,9 +389,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_card_reasons',
-    name: 'A card that asks you to decide gives reasons you can weigh',
-    description: 'While "Every card you read says what each thing it names is" is on, a card that asks you to decide gets one more read of its own, of the reasons behind the choice it names or recommends: a fact from outside its agent\'s own work with nothing saying how it is known, a number with no base (what it counts, over which period), a recommendation with no word on what you get from it, or an option that does not say what happens when you pick it. Such a card is sent back to its agent once or twice with every such gap and what fixes it, then goes as written. The model can be wrong, and this read is not yet measured on real cards. "Every experiment on" does not turn this on: it holds back cards meant for you, so it keeps its own switch. Off: cards are read as before.',
-    summary: 'A card that asks you to decide is sent back when the reasons for its pick lack a source, a base or an effect.',
+    name: 'A card that asks you to decide says how it knows what its pick rests on',
+    description: 'While "Every card you read says what each thing it names is" is on, a card that asks you to decide gets one more read of its own: does the choice it names or recommends rest on a statement about another team, person, task or outside service, given as plain fact with nothing saying how its agent knows it? Such a card is sent back to its agent once or twice, naming each such statement, to add where it was checked and when, or whose word it is; then it goes as written. The model can be wrong: on a small set of real cards it sent back about half of the cards that had such a statement and about one in six of the others. "Every experiment on" does not turn this on: it holds back cards meant for you, so it keeps its own switch. Off: cards are read as before.',
+    summary: 'A card that asks you to decide is sent back when its pick rests on an unchecked claim about someone else\'s work.',
     default: false,
     ownSwitchOnly: true,
   },
