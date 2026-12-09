@@ -16,6 +16,8 @@
   text-align: right;
 }
 .msg-reply-thread.is-answer { margin-top: 6px; text-align: left; }
+/* Each thread a reply's turn wrote has its own line (SessionMessage `wrote`): one block, line under line. */
+.msg-reply-thread.is-answer + .msg-reply-thread.is-answer { margin-top: 1px; }
 .msg-reply-thread-link,
 .msg-reply-thread-task {
   display: inline;

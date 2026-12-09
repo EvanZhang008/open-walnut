@@ -1455,9 +1455,12 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const replyHost = useContext(ReplyThreadContext);
   const lineOn = useReplyThreadLineOn() && !!replyHost;
   const lineThread = lineOn ? (role === 'assistant' ? message.thread ?? replyThread : role === 'user' ? message.thread : undefined) : undefined;
+  // The threads the answer's turn wrote besides that one (src/core/org/turn-wrote.ts): one line each.
+  const wroteLines = lineOn && role === 'assistant' ? message.wrote : undefined;
+  const lined = !!lineThread || !!wroteLines?.length;
   const lineTasks = useMemo(
-    () => (lineThread && role === 'assistant' ? answerTasks(rowAbout(message.about, rawText), replyHost?.chat) : undefined),
-    [lineThread, role, message.about, rawText, replyHost?.chat],
+    () => (lined && role === 'assistant' ? answerTasks(rowAbout(message.about, rawText), replyHost?.chat) : undefined),
+    [lined, role, message.about, rawText, replyHost?.chat],
   );
   const tools = suppressTools || answerOnly ? undefined : rawTools;
   const time = formatTime(timestamp);
@@ -1768,8 +1771,13 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
         ))}
         {hiddenAfter && <HiddenMarks text={hiddenAfter} />}
         {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} />}
-        {bodyText && (lineThread && !isUser
-          ? <ReplyThreadLine thread={lineThread} side="answer" {...(lineTasks?.length ? { tasks: lineTasks } : {})} />
+        {bodyText && (lined && !isUser
+          ? (
+            <>
+              {lineThread && <ReplyThreadLine thread={lineThread} side="answer" {...(lineTasks?.length ? { tasks: lineTasks } : {})} />}
+              {wroteLines?.map((t, i) => <ReplyThreadLine key={t.id} thread={t} side="answer" {...(!lineThread && i === 0 && lineTasks?.length ? { tasks: lineTasks } : {})} />)}
+            </>
+          )
           : aboutIds.length > 0 && <AboutLine ids={aboutIds} />)}
         {tools && tools.length > 0 && (() => {
           // CLI content order is prose first, tool_use blocks after — render
