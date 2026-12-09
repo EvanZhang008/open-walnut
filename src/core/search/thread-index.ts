@@ -67,6 +67,25 @@ export const THREAD_SYNC_YIELD_EVERY = 50;
 
 const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+/**
+ * One sync of a node at a time, whoever asks (a queued sync after a write, a sweep): each pauses
+ * inside the node, so two at once could interleave, and a sweep that read the threads before a write
+ * would then rewrite the old documents over the new ones and record the old threads as synced. The
+ * second waits its turn and reads the threads only then, so the last to run writes what is on disk.
+ */
+const nodeTurns = new Map<string, Promise<unknown>>();
+
+async function onNodeTurn<T>(node: string, run: () => Promise<T>): Promise<T> {
+  const turn = (nodeTurns.get(node) ?? Promise.resolve()).catch(() => undefined).then(run);
+  const tail = turn.catch(() => undefined);
+  nodeTurns.set(node, tail);
+  try {
+    return await turn;
+  } finally {
+    if (nodeTurns.get(node) === tail) nodeTurns.delete(node);
+  }
+}
+
 /** Write the documents of `nodes` as their threads read now (none with the switch off). */
 export async function syncThreadNodes(
   index: SearchIndex,
@@ -83,11 +102,11 @@ export async function syncThreadNodes(
     sinceYield = 0;
     await yieldToLoop();
   };
-  for (const node of nodes) {
+  const syncNode = async (node: string) => {
     const keep = new Set<string>();
     if (on) {
       const file = await readThreads(node);
-      if (opts.skipUnchanged && lastSynced.get(node) === file) continue;
+      if (opts.skipUnchanged && lastSynced.get(node) === file) return;
       for (const t of file.threads) {
         for (const doc of threadToDocs(t, { taskId: node, title: titles.get(node) })) {
           write(doc);
@@ -106,7 +125,8 @@ export async function syncThreadNodes(
       counts.removed++;
       await step();
     }
-  }
+  };
+  for (const node of nodes) await onNodeTurn(node, () => syncNode(node));
   return counts;
 }
 
