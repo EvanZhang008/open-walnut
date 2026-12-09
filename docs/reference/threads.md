@@ -387,11 +387,19 @@ its press added. The card above a chat and a task row's card keep the close abov
 card greyed by his Acknowledge stays (one box, "Acknowledge n replies", the card's own), it shows one
 grey Undo key beside "Acknowledged" (2026-12-09), the only control in it that works: the server takes
 back that one press (`unack: { at, boxes }`, `src/core/org/thread-ack-undo.ts`), restoring every field
-and read mark the press changed, from the record each press of his leaves on the thread (`ackUndo`, 15
-minutes, at most 8), only where it still stands as the press left it, so the node's writes since stay,
-an earlier press stays read, and a second Undo changes nothing; a press that closed the thread or sent
-it to Acknowledged opens it again as it was, and a node told of it hears that he took it back. The grey
-ends once the server answered. His choice on a decision and his words from a box get no Undo.
+and read mark the press changed, from the record each Acknowledge of his alone leaves on the thread
+while greyed cards stay (`ackUndo`, 15 minutes, at most 8, dropped on every read and write after; a
+reader gets only each record's time and boxes), only where it still stands as the press left it, so the
+node's writes since stay, an earlier or a newer press stays as it is, and a second Undo, an Undo out of
+reach or one with nothing left to take back is refused (`409 undo_gone`, the page says "Too late to
+undo."). The record is taken after every wrapper of the write and the Undo put back after them, so the
+latest line, the replies marked acted on and the decision id come back, and a needs card put back
+buzzes nothing and keeps its decision. A press that closed the thread or sent it to Acknowledged opens
+it again as it was, the close the node or Walnut placed on that Acknowledge included, and a node told
+of it hears that he took it back. No caller is refused for being a session: the press it names is his
+(only his Acknowledge is recorded), so a session acting for him, the node's own included, takes back
+his act exactly as his click would, named in the log by `by`; no write of a node can be undone this way.
+The grey ends once the server answered. His choice on a decision and his words from a box get no Undo.
 A box of a card he acknowledges while the card stays for him (two unread answers, one pressed; the
 card without boxes: an entry or a holding row) stays the same way: the card is drawn live, with what
 he read since his first press on it undone, so that box stays greyed in it ("Acknowledged" in its
