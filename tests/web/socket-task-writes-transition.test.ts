@@ -23,7 +23,7 @@ function handler(name: string): string {
 
 describe('socket task writes render as a transition', () => {
   it('setTasksFromServer wraps setTasks in startTransition', () => {
-    expect(src).toMatch(/const setTasksFromServer = [\s\S]{0,300}?startTransition\(\(\) => \{ setTasks\(update\); \}\)/)
+    expect(src).toMatch(/const setTasksFromServer = [\s\S]{0,300}?startTransition\(\(\) => \{\s*setTasks\(/)
   })
 
   // Every socket event of the task list that writes rows (a new one joins this list).

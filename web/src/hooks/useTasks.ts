@@ -554,9 +554,19 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // main-thread blocks of 250 to 500 ms in two days. This page's own writes stay immediate.
   // A transition another update keeps interrupting may wait (React draws it whole after about 5 s):
   // a write drawn a second or more after it came says so, with how late (real use reads it).
+  // Only a write that changes the list counts: most status writes change nothing (the list stays
+  // the same array, nothing is drawn), and the first version of this line counted their wait until
+  // the next real change as lateness (2026-12-08: 114 "late" lines, p50 1.7 s).
   const setTasksFromServer = (update: (prev: Task[]) => Task[]): void => {
-    if (serverWriteAt.current === null) serverWriteAt.current = performance.now();
-    startTransition(() => { setTasks(update); });
+    // A hidden page draws nothing until shown: its wait is the hiding, not lateness.
+    const at = typeof document !== 'undefined' && document.visibilityState === 'hidden' ? Infinity : performance.now();
+    startTransition(() => {
+      setTasks((prev) => {
+        const next = update(prev);
+        if (next !== prev && at !== Infinity && (serverWriteAt.current === null || at < serverWriteAt.current)) serverWriteAt.current = at;
+        return next;
+      });
+    });
   };
   const noteEventRow = (rows: Task[], row: Task): Task[] => {
     eventRowOf.current.set(row.id, row);
@@ -581,7 +591,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     if (at === null) return;
     serverWriteAt.current = null;
     const lateMs = Math.round(performance.now() - at);
-    if (lateMs >= 1000) log.warn('tasks', 'socket task write drawn late', { lateMs });
+    if (lateMs >= 1000 && document.visibilityState === 'visible') log.warn('tasks', 'socket task write drawn late', { lateMs });
   }, [allTasks]);
   const noteLocalEdits = (patches: Record<string, Partial<Task>>, pending = false) => {
     noteEdits(localEdits.current, patches, pending, performance.now());
