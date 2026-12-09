@@ -49,6 +49,7 @@ test.beforeAll(async () => {
 async function openHome(page: Page): Promise<void> {
   await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // Cold Vite transform of the whole SPA on a loaded machine takes well over the
   // default 5s expect budget (runs died here at load ~20 with nothing wrong).
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 90_000 })

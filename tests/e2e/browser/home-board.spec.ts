@@ -19,6 +19,7 @@ async function open(page: Page) {
   await isolateUiPrefs(page);
   await page.setContent(`<a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Open task board', exact: true }).click();
   await expect(page.getByTestId('home-board')).toBeVisible();

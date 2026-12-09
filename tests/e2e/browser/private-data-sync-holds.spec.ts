@@ -6,6 +6,7 @@ test('private data sync stays protected and no longer offers credential-hold con
   await page.route('**/api/notifications', (route) => route.fulfill({ json: { feed: [], unreadCount: 0 } }));
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Notifications', exact: true }).click();
   const panel = page.locator('.notification-panel');

@@ -57,6 +57,7 @@ async function openHome(page: Page): Promise<void> {
   const preferences = page.waitForResponse((response) => response.url().endsWith('/api/ui-prefs'))
   await page.setContent(`<a href="${test.info().project.use.baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await preferences
   // ui-prefs is read early in boot, before the shell's dynamic imports: under the fixture's Vite
   // dev server a fresh browser still fetches ~1,600 modules after it (about 5 to 6 s on a Linux

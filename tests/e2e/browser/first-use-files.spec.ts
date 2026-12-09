@@ -13,6 +13,7 @@ async function openHomePanel(page: Page, baseURL: string | undefined): Promise<L
   await page.addInitScript(() => localStorage.setItem('open-walnut-file-explorer-tree-collapsed', '0'));
   await page.setContent(`<a href="${baseURL}/?s1=${SESSION}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION}"]`);
   await expect(panel).toBeVisible({ timeout: 60_000 });
   await expect(panel.locator('[data-header-id="fork"] button')).toBeAttached();
@@ -446,6 +447,7 @@ test('Files starts at the host home and preserves a chosen file across reopening
   });
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
   await page.locator('.todo-search-input').fill(SESSION);
   const task = page.locator(`.todo-panel-item[data-task-id="${TASK}"]`);
@@ -505,6 +507,7 @@ test('Files reopens HOME and its expanded folders from cache during a host outag
   });
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
   await page.locator('.todo-search-input').fill(SESSION);
   const task = page.locator(`.todo-panel-item[data-task-id="${TASK}"]`);
@@ -587,6 +590,7 @@ test('phone Back stays on the tree when a delayed HOME restore finishes', async 
   // A real session deep link, then the phone menu's ordinary Files action.
   await page.setContent(`<a href="${baseURL}/?s1=${SESSION}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const panel = page.locator(`.main-page-session-column.is-mobile-active .session-panel[data-session-id="${SESSION}"]`);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   const bar = page.locator('.phone-topbar');

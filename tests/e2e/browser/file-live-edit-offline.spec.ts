@@ -146,6 +146,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   })
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // A cold fixture server's first page load can take longer than 15 s.
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 45_000 })
 })

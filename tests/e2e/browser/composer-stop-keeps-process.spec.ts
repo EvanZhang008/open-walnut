@@ -44,6 +44,7 @@ test.afterEach(async ({ page }) => {
 async function openHome(page: Page): Promise<void> {
   await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // WebKit's first load of the dev-mode SPA compiles on demand; give it room under load.
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
 }

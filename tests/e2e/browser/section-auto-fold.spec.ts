@@ -97,6 +97,7 @@ test.describe('status folds: one rule', () => {
     const project = `Foldland${stamp}`
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     const needs = await seed(page, project, `fold needs ${stamp}`, { phase: 'NEED_ACTION' })
     const working = await seed(page, project, `fold working ${stamp}`, { phase: 'IN_PROGRESS' })
@@ -203,6 +204,7 @@ test.describe('status folds: one rule', () => {
     await defineScrollerOf(page)
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     for (let i = 0; i < 10; i++) await seed(page, project, `end needs ${i} ${stamp}`, { phase: 'NEED_ACTION' })
     for (let i = 0; i < 2; i++) {
@@ -238,6 +240,7 @@ test.describe('status folds: one rule', () => {
     await defineScrollerOf(page)
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     for (let i = 0; i < 3; i++) await seed(page, project, `above parked ${i} ${stamp}`, { phase: 'WAITING' })
     const done: string[] = []
@@ -275,6 +278,7 @@ test.describe('status folds: one rule', () => {
     const project = `Jumpland${stamp}`
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     const needs = await seed(page, project, `jump needs ${stamp}`, { phase: 'NEED_ACTION' })
     const parked = await seed(page, project, `jump parked ${stamp}`, { phase: 'WAITING' })
@@ -308,6 +312,7 @@ test.describe('status folds: one rule', () => {
     const project = `Pairland${stamp}`
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     await seed(page, project, `pair parked ${stamp}`, { phase: 'WAITING' })
     await seed(page, project, `pair done ${stamp}`, { phase: 'COMPLETE' })
@@ -334,6 +339,7 @@ test.describe('status folds: one rule', () => {
     const stamp = Date.now()
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     const needs = await seed(page, `Stickyland${stamp}`, `sticky needs ${stamp}`, { phase: 'NEED_ACTION' })
     await reloadWithPausedClock(page)
@@ -370,6 +376,7 @@ test.describe('status folds: one rule', () => {
     const project = `Projfold${stamp}`
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     await seed(page, project, `pf open ${stamp}`, {}, false)
     const parked = await seed(page, project, `pf parked ${stamp}`, { phase: 'WAITING' }, false)

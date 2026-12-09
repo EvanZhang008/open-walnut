@@ -112,6 +112,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   })
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 45_000 })
 })
 
@@ -620,6 +621,7 @@ test('a draft replayed on open reaches disk on its own', async ({ page, context,
   await page.close()
   await next.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await next.getByRole('link', { name: 'Open Walnut' }).click()
+  await next.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(next.locator('.todo-search-input')).toBeVisible({ timeout: 45_000 })
   const again = await filesPanelAgain(next)
   if (!(await next.locator('.fv-source-editor').isVisible().catch(() => false))) await nodeByName(again, name).click()

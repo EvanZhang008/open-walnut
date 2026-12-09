@@ -327,6 +327,7 @@ test('an unconfirmed permission answer becomes retryable and settles only after 
   })
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const panel = await openSessionColumn(page)
   await injectEvent(page, 'session:permission-request', permissionRequest(requestId))
   const card = timelineCardFor(panel, requestId)

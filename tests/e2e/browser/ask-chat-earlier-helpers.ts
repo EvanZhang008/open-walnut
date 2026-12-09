@@ -62,6 +62,7 @@ export async function openAsk(page: Page, title: string, sessionId: string, appB
   const root = new URL('/', appBase ?? (page.url() === 'about:blank' ? `http://localhost:${process.env.PW_TEST_PORT ?? 3457}` : page.url())).href
   await page.setContent(`<a href="${root}">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
   const drawer = await openAskWalnutDrawer(page).catch((err: unknown) => {
     throw new Error(`no Ask Walnut slot; page errors: ${JSON.stringify(errors.slice(0, 8))}; ${String(err)}`)

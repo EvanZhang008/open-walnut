@@ -326,6 +326,7 @@ test.describe('one memory document, two write paths', () => {
   test('an outside write reaches the open memory editor, and is not written back over', async ({ page }) => {
     await page.setContent(`<a href="${API}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     // Settings → Memory is the real route in (the page has no sidebar entry).
     await page.getByTestId('sidebar-core-app-settings').click()
     await expect(page.locator('.settings-nav')).toBeVisible({ timeout: 30_000 })

@@ -42,6 +42,7 @@ const panelOf = (page: Page) => page.locator(`.main-page-session-column [data-se
 async function openHome(page: Page, baseURL: string): Promise<void> {
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
 }
 

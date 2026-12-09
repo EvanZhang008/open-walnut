@@ -73,6 +73,7 @@ test('PDF auxiliary assets remain reachable in the compiled and development serv
 test('PDF fills the available pane without dead space underneath', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const explorer = await openPdf(page);
   const view = explorer.locator('.file-content-view');
   const preview = explorer.locator('.fv-pdf-preview, .fv-doc-preview');
@@ -99,6 +100,7 @@ test('PDF fills the available pane without dead space underneath', async ({ page
 test('trackpad pinch zooms only the PDF and normal scrolling still works', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({ contentType: 'application/pdf', body: densePdf() }));
   const explorer = await openPdf(page);
   await expect(explorer.locator('.fv-pdf-page')).toHaveCount(3, { timeout: 20_000 });
@@ -148,6 +150,7 @@ test('trackpad pinch zooms only the PDF and normal scrolling still works', async
 test('PDF survives narrow and fullscreen layouts, file changes and failure retry', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   let fail = true;
   await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => fail
     ? route.fulfill({ status: 503, body: 'Unavailable' })
@@ -181,6 +184,7 @@ for (const rotation of [0, 90, 180, 270]) {
   test(`PDF text geometry matches the canvas at rotation ${rotation} and custom page units`, async ({ page, baseURL }) => {
     await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
     await page.getByRole('link', { name: 'Open Walnut' }).click();
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({
       contentType: 'application/pdf', body: densePdf({ pages: 1, rotation, userUnit: 2 }),
     }));
@@ -205,6 +209,7 @@ for (const width of [40, 10_000]) {
   test(`PDF zoom controls stay monotonic for page width ${width}`, async ({ page, baseURL }) => {
     await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
     await page.getByRole('link', { name: 'Open Walnut' }).click();
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({
       contentType: 'application/pdf', body: densePdf({ pages: 1, width }),
     }));
@@ -239,6 +244,7 @@ for (const width of [40, 10_000]) {
 test('password-protected PDFs accept a corrected password without reopening', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const body = await readFile(new URL('./fixtures/password.pdf', import.meta.url));
   await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({ contentType: 'application/pdf', body }));
   const explorer = await openPdf(page);
@@ -266,6 +272,7 @@ test('a long PDF shows its first page without loading every page', async ({ page
   });
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({
     contentType: 'application/pdf', body: densePdf({ pages: 150 }),
   }));
@@ -285,6 +292,7 @@ test('a long PDF shows its first page without loading every page', async ({ page
 test('a malformed later page does not prevent the first page from rendering', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const body = densePdf({ pages: 3 }).replace('/Kids[3 0 R 5 0 R 7 0 R]', '/Kids[3 0 R 5 0 R 0 0 R]');
   await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({ contentType: 'application/pdf', body }));
   const explorer = await openPdf(page);
@@ -298,6 +306,7 @@ test('a malformed later page does not prevent the first page from rendering', as
 test('PDF Find searches unrendered pages and cancels old queries', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({
     contentType: 'application/pdf', body: densePdf({ pages: 150 }),
   }));
@@ -320,6 +329,7 @@ test('PDF Find searches unrendered pages and cancels old queries', async ({ page
 test('PDF Find matches a word split across fonts', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await page.route(/api\/file-raw\/.*contract\.pdf/, (route) => route.fulfill({
     contentType: 'application/pdf', body: densePdf({ pages: 1, splitWord: true }),
   }));
@@ -333,6 +343,7 @@ test('PDF Find matches a word split across fonts', async ({ page, baseURL }) => 
 test('PDF links remain clickable and unsafe URLs are excluded', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const body = densePdf().replace('/Contents 4 0 R>>',
     '/Annots[<</Type/Annot/Subtype/Link/Rect[40 720 400 740]/A<</S/URI/URI(https://example.com/)>>>> '
     + '<</Type/Annot/Subtype/Link/Rect[40 680 400 700]/Dest[5 0 R /XYZ 0 300 null]>> '
@@ -363,6 +374,7 @@ test('PDF links remain clickable and unsafe URLs are excluded', async ({ page, b
 test('a stalled PDF load reaches Retry and the next attempt renders', async ({ page, baseURL }) => {
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   let stalled = true;
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });

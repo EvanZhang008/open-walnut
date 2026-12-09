@@ -98,6 +98,7 @@ async function screenshot(page: Page, name: string) {
 async function enter(page: Page, pathname = '/') {
   await page.setContent(`<a href="http://127.0.0.1:${fixture.port}${pathname}">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
 }
 async function openApp(page: Page) {
   const menu = page.locator('.phone-topbar').getByRole('button', { name: 'Menu', exact: true })

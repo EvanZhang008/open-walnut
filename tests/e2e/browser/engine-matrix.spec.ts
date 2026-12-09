@@ -74,6 +74,7 @@ async function openDraftWithEngine(page: Page, cwd: string, id: string): Promise
   await page.setContent('<a href="/">Open Walnut</a>')
   await page.getByRole('link', { name: 'Open Walnut' }).evaluate((link, url) => { (link as HTMLAnchorElement).href = url }, `http://localhost:${TEST_PORT}/`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
   const panel = await openDraft(page)
   await draftCwdPill(panel).click()
@@ -506,6 +507,7 @@ test('an engine the server cannot run renders disabled with its reason', async (
   await page.setContent('<a href="/">Open Walnut</a>')
   await page.getByRole('link', { name: 'Open Walnut' }).evaluate((link, url) => { (link as HTMLAnchorElement).href = url }, `http://localhost:${TEST_PORT}/`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
   const panel = await openDraft(page)
 

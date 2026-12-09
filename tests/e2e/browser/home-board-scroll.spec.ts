@@ -10,6 +10,7 @@ async function openHome(page: Page) {
   try {
     await page.setContent(`<a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/">Open Walnut</a>`);
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click();
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 });
   } finally {
     page.off('pageerror', onError);

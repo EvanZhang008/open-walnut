@@ -88,6 +88,7 @@ test('native reorder, drag cancellation, folded tiers, failure recovery and expl
   };
   await page.setContent(`<a href="${baseURL}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const root = page.locator('#home-task-navigation');
   const heading = (id: string) => root.locator(`[data-navigation-id="${id}"]`);
   await expect(heading('focus')).toBeVisible({ timeout: 45_000 });

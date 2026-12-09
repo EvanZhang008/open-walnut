@@ -104,6 +104,7 @@ async function serve(page: Page, baseURL: string, opts: { pending?: string[]; st
   // Open the console with a real click (no page.goto into the SPA).
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect.poll(() => !!socket, { timeout: 60_000 }).toBe(true)
   return fake
 }

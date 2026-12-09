@@ -65,6 +65,7 @@ for (const shape of ['regular', 'dense'] as const) {
     })
     await page.setContent(`<a href="http://localhost:${port}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
     const draft = await openDraft(page)
     await draftCwdPill(draft).click()

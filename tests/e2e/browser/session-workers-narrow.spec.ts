@@ -80,6 +80,7 @@ async function openLead(page: Page, phone = false, title = LEAD_TITLE, sid = lea
   await presetPanelView(page, { section: 'all', project: PROJECT })
   await page.setContent(`<a href="${api.base}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // Found by search, as the user finds one task among many in a narrow window; a phone lists this
   // project's tasks on its first screen (its search opens a page of its own).
   if (!phone) {

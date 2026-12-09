@@ -11,6 +11,7 @@ test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 async function openSession(page: Page, baseURL: string): Promise<Locator> {
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await page.locator('.todo-search-input').fill(SESSION);
   const task = page.locator(`.todo-panel-item[data-task-id="${TASK}"]`);
   await expect(task).toBeVisible();

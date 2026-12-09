@@ -24,6 +24,7 @@ async function enterHome(page: Page): Promise<Locator> {
   // Enter through a real link, then use the SPA's own controls for every action.
   await page.setContent(` <a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // The page has loaded, as a person waits for it to: on the dev server the load is held
   // until the console's modules are in (boot-shell.ts, holdLoadForApp). A click waits only
   // for the navigation to start, so without this the composer's 20 s below also paid for

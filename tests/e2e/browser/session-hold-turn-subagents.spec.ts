@@ -110,6 +110,7 @@ test.afterAll(async ({ request }) => {
 async function openHome(page: Page): Promise<void> {
   await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 45_000 })
   if (process.env.PW_BUILT_SPA === '1') {
     await expect(page.locator('script[src^="/assets/"]')).toHaveCount(1)

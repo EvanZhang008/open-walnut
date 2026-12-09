@@ -56,6 +56,7 @@ async function openBoard(page: Page, beforeBoard?: () => Promise<void>): Promise
   await leaveFullscreen(page)
   await page.setContent(`<a href="${API}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
   const row = page.locator(`.todo-panel-item[data-task-id="${team.leader}"]`)
   await expect(row).toBeVisible({ timeout: 90_000 })

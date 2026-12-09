@@ -344,6 +344,7 @@ test.describe('on a phone', () => {
     await isolateUiPrefs(page)
     await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
     const title = DATA ? 'Interview' : `Interview ${STAMP}`
     await page.getByRole('region', { name: /Needs you/ }).getByRole('button', { name: new RegExp(`^${title}`) }).first().click()

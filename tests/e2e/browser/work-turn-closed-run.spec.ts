@@ -91,6 +91,7 @@ async function openHome(page: Page, sessionId?: string): Promise<void> {
   }
   await page.setContent(`<a href="${test.info().project.use.baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 20_000 })
 }
 

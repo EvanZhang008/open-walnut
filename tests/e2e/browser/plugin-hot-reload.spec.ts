@@ -21,6 +21,7 @@ test('reloads real plugin generations and recovers without a page reload', async
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.setContent(`<a href="http://127.0.0.1:${fixture.port}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await openPlugins(page)
   await ensureSourceInstalled(page, fixture.home)
   await expandSidebar(page)

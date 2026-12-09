@@ -525,6 +525,7 @@ test.describe('ModelPicker requested before the session loads', () => {
       const home = new URL('/', test.info().project.use.baseURL).href
       await page.setContent(`<a href="${home}">Open Walnut</a>`)
       await page.getByRole('link', { name: 'Open Walnut' }).click()
+      await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
       const taskItem = page.locator('.todo-panel-item', { hasText: TASK_TITLE }).first()
       await expect(taskItem).toBeVisible({ timeout: 15_000 })
       await taskItem.click()
@@ -579,6 +580,7 @@ test.describe('ModelPicker requested before the session loads', () => {
       const home = new URL('/', test.info().project.use.baseURL).href
       await page.setContent(`<a href="${home}">Open Walnut</a>`)
       await page.getByRole('link', { name: 'Open Walnut' }).click()
+      await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
       const body = await (await recent).json()
       expect(body.sessions.some((s: { claudeSessionId: string }) => s.claudeSessionId === SESSION_ID)).toBe(true)
       const taskItem = page.locator('.todo-panel-item', { hasText: TASK_TITLE }).first()

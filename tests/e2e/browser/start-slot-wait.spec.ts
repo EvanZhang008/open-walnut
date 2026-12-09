@@ -28,6 +28,7 @@ for (const kind of ['task', 'routine'] as const) test(`${kind} slot wait is expl
     await page.setViewportSize({ width: 1200, height: 800 })
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     await selectSection(page, 'All')
     await page.locator('.todo-search-input').fill(title)

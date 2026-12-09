@@ -23,6 +23,7 @@ async function open(page: Page, search: string, tiers: string[] = ['unpinned']) 
   await isolateUiPrefs(page);
   await page.setContent(`<a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // The first open of a run waits on Vite's cold transform of the whole app.
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 });
   await page.getByRole('button', { name: 'Open task board', exact: true }).click();
@@ -328,6 +329,7 @@ test('the deck opens on Focus and follows the tier, project, folder and no-actio
   await isolateUiPrefs(page);
   await page.setContent(`<a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 });
   await page.getByRole('button', { name: 'Open task board', exact: true }).click();
   await page.getByTestId('home-board').getByRole('radio', { name: 'Sort', exact: true }).click();

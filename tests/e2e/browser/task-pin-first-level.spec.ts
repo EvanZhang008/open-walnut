@@ -40,6 +40,7 @@ test('first-level pin choices switch tiers, unpin, undo and keep custom names in
   try {
     await page.setContent(`<a href="${API}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await page.locator('.todo-search-input').fill(title)
     let menu = await openMenu(page, task.id)
     await expect(menu.getByTestId('kebab-unpin')).toHaveCount(0)

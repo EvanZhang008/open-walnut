@@ -98,6 +98,7 @@ export async function voiceOff(page: Page): Promise<void> {
 export async function openApp(page: Page, barOn = true): Promise<void> {
   await page.setContent(`<a href="${test.info().project.use.baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // A busy dev host takes a while to boot the app (the other specs give it 45 to 90 s).
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 90_000 })
   if (barOn) await expect(page.locator('.qb-layer')).toBeAttached({ timeout: 15_000 })

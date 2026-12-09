@@ -90,6 +90,7 @@ async function openHome(page: Page, baseURL: string | undefined, tierModes: Reco
   await page.setViewportSize({ width: 1200, height: 900 })
   await page.setContent(`<a href="${new URL('/', baseURL).href}">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
 }
 
 test('a press that slips off a small control onto its clickable row acts once', async ({ page, baseURL }) => {

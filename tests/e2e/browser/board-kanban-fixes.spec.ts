@@ -50,6 +50,7 @@ async function openBoard(page: Page): Promise<Locator> {
   await page.route('https://tickets.example.test/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>ticket</p>' }))
   await page.setContent(`<a href="${API}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const row = page.locator(`.todo-panel-item[data-task-id="${team.leader}"]`)
   await expect(row).toBeVisible({ timeout: 90_000 })
   await row.locator('.todo-item-title').click()

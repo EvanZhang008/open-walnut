@@ -58,6 +58,7 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
 async function openHome(page: Page): Promise<void> {
   await page.setContent(`<a href="${API}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 90_000 })
 }
 

@@ -59,6 +59,7 @@ async function openHome(page: Page) {
   await presetPanelView(page)
   await page.setContent(`<a href="${test.info().project.use.baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // A full app boot: 5 s was too short on a busy runner, a different test each run.
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 20_000 })
 }

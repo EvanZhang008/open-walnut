@@ -73,6 +73,7 @@ export async function openControlsSession(
   await page.setViewportSize({ width: opts.width ?? (opts.narrow ? NARROW_WIDTH : 1280), height: 800 });
   await page.setContent(`<a href="${(await page.request.get('/')).url()}">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${CTRL_SESSION}"]`);
   await expect(panel).toBeVisible({ timeout: 20_000 });
   await expect(panel.locator('.session-history')).toContainText('Answer 5.', { timeout: 20_000 });

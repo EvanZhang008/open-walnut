@@ -34,6 +34,7 @@ test('pin shortcuts default to two, can be chosen and kept without growing the m
   try {
     await page.setContent(`<a href="${API}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+    await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await page.locator('.todo-search-input').fill(title)
     let menu = await openMenu(page, task.id)
     const strip = () => menu.locator('.task-kebab-tier-options')

@@ -58,6 +58,7 @@ async function openFresh(page: Page, baseURL: string) {
   });
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   // A cold Vite load previously missed 30s and passed only on retry.
   await expect(page.getByTestId('ask-walnut-slot')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('button', { name: 'New task', exact: true })).toBeVisible({ timeout: 60_000 });

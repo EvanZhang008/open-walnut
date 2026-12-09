@@ -95,6 +95,7 @@ export async function openColumns(page: Page, ids: string[], width = 1100, wait 
   const base = test.info().project.use.baseURL ?? `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`;
   await page.setContent(`<a href="${base}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids[0]}"]`);
   // The first spec of a run meets a cold dev server that is still compiling the app.
   await expect(panel).toBeVisible({ timeout: 90_000 });
