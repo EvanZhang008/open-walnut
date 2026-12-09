@@ -26,13 +26,23 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
 
 /** The greyed cards of the list a card or a group head is drawn in (none outside a list). */
 export const AckStayContext = createContext<AckStays>(NO_STAYS);
+
+/** A box's own Acknowledge as a card draws it: the id it sends and the time it shows. */
+export interface DrawnAck { id: string; at: string }
+
+/**
+ * Where a card drawn as boxes tells its list which boxes it draws with their own Acknowledge
+ * (thread-card-boxes.tsx; null when it is no longer drawn), so his choice on its decision greys the
+ * card whole only when nothing else on it waits for him (ack-stay.ts othersWait). None outside a list.
+ */
+export const AckStayDrawnContext = createContext<((threadId: string, acks: readonly DrawnAck[] | null, was?: readonly DrawnAck[]) => void) | null>(null);
 
 export { LATE_MS, armDeadline } from './stay-clock';
 
@@ -61,6 +71,13 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
   useLayoutEffect(() => { latest.current = m; });
   // What each box press named, by card: read only for the boxes still greyed there.
   const boxSeen = useRef(new Map<string, readonly AckSeen[]>());
+  // The boxes each card draws with their own Acknowledge, as it last drew them (AckStayDrawnContext).
+  const drawnAcks = useRef(new Map<string, readonly DrawnAck[]>());
+  // `was`: what a card no longer drawn had told; another copy of it that told since keeps its own.
+  const noteDrawn = useMemo(() => (threadId: string, acks: readonly DrawnAck[] | null, was?: readonly DrawnAck[]) => {
+    if (acks) drawnAcks.current.set(threadId, acks);
+    else if (drawnAcks.current.get(threadId) === was) drawnAcks.current.delete(threadId);
+  }, []);
   useEffect(() => {
     if (m.deadline === null) return;
     const deadline = m.deadline;
@@ -141,7 +158,8 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     if (!holdsChoice(how)) return undefined;
     const row = (drawStays(given.threads, latest.current) ?? []).find((t) => t.id === threadId);
     if (!row) return undefined;
-    const owed = unreadAnswerLeft(row);
+    // Another box on the card as drawn still waits for him: only the decision box greys (its row's own answers when it draws no boxes).
+    const owed = othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row);
     focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS);
     if (!owed) boxSeen.current.delete(threadId);
     setHeld((h) => ({ key: h.key, m: stayChose(h.m, row, Date.now(), choiceWord(row, how, words), owed) }));
@@ -157,7 +175,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
   }, [given.leave, hold]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave]);
-  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}>{tree}</AckStayContext.Provider> : tree);
+  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}>{tree}</AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }
 

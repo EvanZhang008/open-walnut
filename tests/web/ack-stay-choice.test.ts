@@ -10,12 +10,12 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createElement, act, useContext, useLayoutEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
 
-const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { AckStayDrawnContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ACK_STAY_MS, DECISION_BOX, boxGreyed, cardGreyed, choseWordOf } = await import('../../web/src/components/org/ack-stay')
 const { REPLIED_WORD, choseWord } = await import('../../web/src/components/org/stay-words')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
@@ -48,14 +48,27 @@ let out: { state: State; greyed: AckStays } | null = null
 const settle = vi.fn()
 const leave = vi.fn(() => settle)
 
-function Harness({ given }: { given: State }) {
+/** A card drawn as boxes: it tells its list the boxes it draws with their own Acknowledge (thread-card-boxes.tsx). */
+type Acks = Record<string, Array<{ id: string; at: string }>>
+function Boxes({ acks }: { acks: Acks }) {
+  const note = useContext(AckStayDrawnContext)
+  useLayoutEffect(() => { for (const [id, a] of Object.entries(acks)) note?.(id, a) }, [note, acks])
+  return null
+}
+function Harness({ given, acks }: { given: State; acks: Acks }) {
   const list = useAckStay(given, 'node-garden')
   out = list
-  return list.provide(createElement('div', null)) as never
+  return list.provide(createElement('div', null, createElement(Boxes, { acks }))) as never
 }
-async function draw(threads: Thread[], withLeave = true): Promise<void> {
+async function draw(threads: Thread[], withLeave = true, acks: Acks = {}): Promise<void> {
   const given = { threads, error: null, update: async () => true, split: async () => true, heard: vi.fn(), ...(withLeave ? { leave } : {}) } as unknown as State
-  await act(async () => { root!.render(createElement(Harness, { given })) })
+  await act(async () => { root!.render(createElement(Harness, { given, acks })) })
+}
+/** `t` as the server files his choice: his words added, the answers before them read, the thread at work, its options gone. */
+const filedRead = (t: Thread, words: string, min = 1): Thread => {
+  const f = filed(t, words, min)
+  const { options: _o, ...rest } = f as Thread & { options?: unknown }
+  return { ...rest, messages: f.messages.map((m) => (m.answer && !m.readAt ? { ...m, readAt: iso(min) } : m)) } as unknown as Thread
 }
 const drawn = (id: string) => out!.state.threads!.find((t) => t.id === id)
 async function advance(ms: number) { await act(async () => { vi.advanceTimersByTime(ms) }) }
@@ -161,6 +174,61 @@ describe('his choice on a decision', () => {
     expect(drawn(t.id)?.state).toBe('needs')
     await advance(ACK_STAY_MS)
     expect(drawn(t.id)).toBeUndefined()
+  })
+
+  it('a card of a task below with an answer still unread stays drawn as at his press, its decision box greyed, when its row leaves the lead\'s list', async () => {
+    const t = decision('th-basil0000008', true, 'task-below-1')
+    await draw([t])
+    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
+    // His words filed on the task below: the lead's list holds the thread no more.
+    await draw([])
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX), 'the decision box still greyed').toBe(true)
+    expect(drawn(t.id), 'its card still drawn as at his press').toEqual(t)
+    await advance(ACK_STAY_MS)
+    expect(drawn(t.id)).toBeUndefined()
+  })
+
+  it('a card kept by his choice draws nothing new and keeps every box: his words, the answers his words read, its state and options as at his press', async () => {
+    for (const owner of [undefined, 'task-below-1']) {
+      const t = decision(owner ? 'th-basil0000009' : 'th-basil0000010', true, owner)
+      await draw([t])
+      await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+      await draw([filedRead(t, NOW)])
+      expect(boxGreyed(out!.greyed, t.id, DECISION_BOX), `${owner ?? 'own'}: the decision box greyed`).toBe(true)
+      expect(drawn(t.id), `${owner ?? 'own'}: drawn as at his press`).toEqual(t)
+      // His row with another id, and the old one gone (a thread of a task below filed anew): the old card stays as at his press.
+      await draw([{ ...filedRead(t, NOW), id: `${t.id.slice(0, 12)}new` } as Thread])
+      expect(drawn(t.id), `${owner ?? 'own'}: still drawn when its id changed`).toEqual(t)
+      await advance(ACK_STAY_MS)
+    }
+  })
+
+  it('greys only the decision box when the card draws another box with its own Acknowledge, and the whole card when it draws none', async () => {
+    // Its answers all read on the row, but a node update box on the card still carries its Acknowledge.
+    const t = decision('th-basil0000011')
+    await draw([t], true, { [t.id]: [{ id: 'description', at: iso(-11) }] })
+    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    expect(cardGreyed(out!.greyed, t.id), 'never the whole card').toBe(false)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
+    expect(boxGreyed(out!.greyed, t.id, 'description'), 'the other box still waits for him').toBe(false)
+    await advance(ACK_STAY_MS)
+    // An answer the row reads as unread, read on the card as drawn (its known mark): no box carries an Acknowledge, so the card greys whole.
+    const u = decision('th-basil0000012', true)
+    await draw([u], true, { [u.id]: [] })
+    await act(async () => { out!.state.leave!(u.id, 'choice', NOW, 'card-1') })
+    expect(cardGreyed(out!.greyed, u.id)).toBe(true)
+    expect(choseWordOf(out!.greyed, u.id)).toBe(choseWord(NOW))
+  })
+
+  it('a box he greyed before his choice counts as no box waiting for him', async () => {
+    const t = decision('th-basil0000013', true)
+    const box = { id: t.messages[1]!.id, at: iso(-12) }
+    await draw([t], true, { [t.id]: [box] })
+    await act(async () => { await out!.state.update(t.id, { ack_answers: [box] }, 'card-1', { box: box.id }) })
+    expect(boxGreyed(out!.greyed, t.id, box.id)).toBe(true)
+    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    expect(cardGreyed(out!.greyed, t.id)).toBe(true)
   })
 
   it('a Follow up or a Snooze through leave is no choice: the card is passed on as before', async () => {

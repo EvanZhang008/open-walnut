@@ -36,9 +36,13 @@
  *
  * His choice on a decision (an option clicked, words typed in the decision's own field, an answer to
  * the ask the card holds) ends the same way (stayChose): the card greys whole where it stands, saying
- * what he chose where the choices were (`word`), or, with an answer still unread on it, only the
- * decision box greys and the card keeps its place (`kept`). His own words filed since are no news on
- * it (`said`): only something newer for him ends the stay early.
+ * what he chose where the choices were (`word`), or, with another box on it still waiting for him
+ * (othersWait: a box drawn with its Acknowledge), only the decision box greys and the card keeps its
+ * place (`kept`). Either way the card is drawn as it stood at his press for the whole stay, a card of
+ * the node's own or of a task below alike, whatever the server files meanwhile (his words as a new
+ * message, the answers before them read, its state, its group, its row gone from the lead's list):
+ * nothing leaves it and nothing new is drawn on it. His own words filed since are no news on it
+ * (`said`): only something newer for him ends the stay early.
  *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
@@ -112,9 +116,10 @@ const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } =
 
 /**
  * His choice on the decision of `row` (as the list drew it): `word` says what he chose. The card
- * greys whole in its place; with an answer still unread on it (`owed`, unreadAnswerLeft of the row
- * at his click) only its decision box greys and the card keeps its place (`kept`) until the timer.
- * The timer starts again at `now`; its press key is the card's, or the decision box's. Pure.
+ * greys whole in its place; with another box on it still waiting for him (`owed`: othersWait, else
+ * unreadAnswerLeft of the row at his click) only its decision box greys and the card keeps its place
+ * (`kept`). Either way it is drawn as `row` until the timer (pictureOf). The timer starts again at
+ * `now`; its press key is the card's, or the decision box's. Pure.
  */
 export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean): AckStays {
   const deadline = now + ACK_STAY_MS;
@@ -127,6 +132,16 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
   const base: Stay = was ?? held(row, false, NO_BOXES);
   stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true });
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
+}
+
+/**
+ * Something on the card `id`, besides its decision, still waits for him: a box drawn with its own
+ * Acknowledge (`acks`, as the card draws them: thread-card-boxes.tsx notes them) that he has not
+ * greyed. Undefined when the card draws no boxes (the caller reads its row then). Pure.
+ */
+export function othersWait(m: AckStays, id: string, acks: readonly { id: string; at: string }[] | undefined): boolean | undefined {
+  if (!acks) return undefined;
+  return acks.some((a) => !boxGreyed(m, id, a.id, a.at));
 }
 
 /**
@@ -304,15 +319,15 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // His press on its last box is out: the server's answer decides it (boxPressAnswered).
     if (s.pending) continue;
     const row = live.find((t) => t.id === id);
-    // Its row gone (a closed thread of a task below, off a lead's list): a card greyed whole stays drawn as at his press.
-    if (!row) { if (!s.whole) edit().delete(id); continue; }
+    // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press stays so.
+    if (!row) { if (!pictureOf(s)) edit().delete(id); continue; }
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
     // One kept in its place by his words is his again only with something new for him on it: listed
     // before the server filed his words (a send held while a host is away) is no news.
     // His choice greyed it: his own words filed since are no news, only something newer for him (stayChose).
     const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base;
     const back = s.kept ? listed.has(id) && changed : s.filed && listed.has(id);
-    const news = (s.whole && changed) || back || (s.done && !ackedNow(row));
+    const news = ((s.whole || !!s.said) && changed) || back || (s.done && !ackedNow(row));
     if (news) { edit().delete(id); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));
@@ -360,17 +375,25 @@ export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
 }
 
 /**
- * The rows the list draws: a card greyed whole as it stood at his click, one with greyed boxes as
- * asAtPress, a kept one so too in the place it had (inPlace); `rows` itself with none. A card greyed
- * whole (or its last box pressed) whose row the list no longer holds (a closed thread of a task
- * below, settleStays) is drawn all the same, from the row held at his press: the groups order it
- * where it stood. Pure.
+ * The card as it stood at his press, when the stay draws it so: greyed whole, its last box pressed
+ * (`pending`), or his choice on its decision (`said`, the decision box alone greyed included). Null
+ * for a card drawn live with greyed boxes. Pure.
+ */
+function pictureOf(s: Stay): OrgThread | null {
+  return s.whole ? s.row : s.pending ? s.pending.row : s.said ? s.row : null;
+}
+
+/**
+ * The rows the list draws: a card drawn as at his press (pictureOf) so, one with greyed boxes as
+ * asAtPress, a kept one so too in the place it had (inPlace); `rows` itself with none. A card drawn
+ * as at his press whose row the list no longer holds (a closed or answered thread of a task below,
+ * settleStays) is drawn all the same: the groups order it where it stood. Pure.
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending.row : s.kept ? inPlace(asAtPress(t, s.row), s.row, s.said ? CHOSE_FIELDS : PLACE_FIELDS) : asAtPress(t, s.row); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
   const have = new Set(rows.map((t) => t.id));
-  for (const [id, s] of m.stays) if (!have.has(id) && (s.whole || s.pending)) drawn.push(s.whole ? s.row : s.pending!.row);
+  for (const [id, s] of m.stays) { const p = have.has(id) ? null : pictureOf(s); if (p) drawn.push(p); }
   return drawn;
 }
 
@@ -381,12 +404,6 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
  * placement `ackPlaced` no longer since it, so a card in Waiting would read Known: boxPressMoved).
  */
 export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced'] as const satisfies readonly (keyof OrgThread)[];
-
-/**
- * A card kept by his choice on its decision (stayChose with an answer still unread): its place, and
- * the decision as he saw it, so its box keeps its words, its choices and its height until the timer.
- */
-export const CHOSE_FIELDS = [...PLACE_FIELDS, 'ask', 'options', 'needsAt'] as const satisfies readonly (keyof OrgThread)[];
 
 /** `drawn` in the group and list `was` (the row at his press) had: its `fields` as they were then. Pure. */
 export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly (keyof OrgThread)[] = PLACE_FIELDS): OrgThread {

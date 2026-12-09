@@ -34,7 +34,7 @@
  * redraws it alone; once the stored card takes their place (storedTookOver) the same box draws the
  * stored answer in the same commit.
  */
-import { useContext, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -54,7 +54,7 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
-import { AckStayContext, DecisionStayLabel, useBoxStay, useCardGreyed } from './useAckStay';
+import { AckStayContext, AckStayDrawnContext, DecisionStayLabel, useBoxStay, useCardGreyed } from './useAckStay';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -293,6 +293,14 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   const decided = !!boxes.decision;
   const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
   const open = newestOnly ? pictured.slice(-1) : pictured;
+  // Its boxes with their own Acknowledge, compact or not, told to its list: his choice on its decision greys the card whole only with none (useAckStay.tsx hold).
+  const noteDrawn = useContext(AckStayDrawnContext);
+  const acks = useMemo(() => pictured.flatMap((b) => (b.ack ? [b.ack] : [])), [pictured]);
+  useLayoutEffect(() => {
+    if (!noteDrawn) return undefined;
+    noteDrawn(t.id, acks);
+    return () => noteDrawn(t.id, null, acks);
+  }, [noteDrawn, t.id, acks]);
   // Counted as before the read holding boxes went behind Earlier (compactCountsOf): the same line for the same card.
   const counts = compactCountsOf({ open: pictured, earlier: boxes.earlier }, open.length);
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).

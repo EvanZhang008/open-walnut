@@ -406,9 +406,15 @@ decision's own field, or an answer to the ask the card holds. Before, the list's
 card away in the frame of his click (`threads_leave_at_once`) and the close motion played it out.
 Now the list's `leave` (and `hold` with that switch off, from `useLeaveCard.ts`) greys the card
 whole in place for the stay, "Chose <option>" (or "Replied" for typed words) where the choices
-were; with an answer still unread on the card only its decision box greys and the card keeps its
-place and its decision as he saw it (`stayChose`, `CHOSE_FIELDS`). His own words the server files
-meanwhile are no news on it; only something newer for him ends the stay early.
+were. With another box on the card still waiting for him (a box drawn with its own Acknowledge,
+as the card draws it: `othersWait`, which the boxes tell the list through `AckStayDrawnContext`)
+only its decision box greys; the other boxes keep their Acknowledge and follow the box rules. Either
+way the card is drawn as it stood at his press for the whole stay (`pictureOf`), a card of the
+node's own or of a task below alike: the server filing his words, reading the answers before them,
+moving the card to another group or out of the lead's list changes nothing on it, its top or its
+height, and a task below's card draws no "Sent" line meanwhile (2026-12-09: four cards of a task
+below moved, folded or lost unread boxes at his press). His own words the server files meanwhile are
+no news on it; only something newer for him ends the stay early, and the card is drawn live then.
 The label takes the hidden button's place in its row by layout (right-aligned in a box's foot, at the
 start of a card's control row), never by measured pixels. After a box press the keyboard goes to the
 card's next box Acknowledge, else to the next card. The head's "N acknowledged" counts cards greyed
