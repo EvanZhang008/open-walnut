@@ -30,12 +30,16 @@ async function workingNow(): Promise<{ rows: readonly import('../types.js').Task
   return { rows, working };
 }
 
-/** Reads the switch and the tasks once; null with the switch off. `node`: the task whose Threads are read (a lead never backs its own threads: backingNode). */
-export async function threadGroupFields(node: { id: string; org_role?: string }, now: number): Promise<((t: GroupedThread, listed: boolean) => ThreadGroupFields) | null> {
+/**
+ * Reads the switch and the tasks once; null with the switch off. `node`: the task whose Threads are read
+ * (a lead never backs its own threads: backingNode). `shared`: the answers shared among the node's own
+ * threads, as its listing reads them (thread-view.ts nodeShared).
+ */
+export async function threadGroupFields(node: { id: string; org_role?: string }, now: number): Promise<((t: GroupedThread, listed: boolean, shared?: ReadonlySet<string>) => ThreadGroupFields) | null> {
   if (!(await atWorkSwitchOn())) return null;
   const { working } = await workingNow();
-  return (t, listed) => {
-    const why = threadGroupWhy(t, listed, now, working, backingNode(node));
+  return (t, listed, shared) => {
+    const why = threadGroupWhy(t, listed, now, working, backingNode(node), shared);
     return { group: why.group, ...(why.stands ? { stands: why.stands } : {}), ...(atWork(t, working) ? { atWork: true as const } : {}), ...threadWhy(why, t, now) };
   };
 }

@@ -14,7 +14,7 @@
  *
  * Pure: the store holds the marks and its own timers.
  */
-import { changedForHimAt, listedForHim, sharedAnswers } from '@open-walnut/thread-view';
+import { changedForHimAt, listedForHim, nodeShared, sharedAnswers } from '@open-walnut/thread-view';
 import { doneGroupShown, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { ackAnswersOn, ackClosesCard, ackOwedState } from '../../../../src/core/org/thread-answer-ack';
@@ -80,7 +80,7 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
 /** The group `t` is drawn in among `rows` (Done holds the finished kind unless its own group is shown: drawnGroups). Pure but for the switches. */
 function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): ThreadGroup {
   const listed = listedForHim(rows, now).some((x) => x.id === t.id);
-  const g = threadGroupOf(t, listed, now);
+  const g = threadGroupOf(t, listed, now, undefined, undefined, nodeShared(rows));
   return g === 'finished' && !doneGroupShown() ? 'read' : g;
 }
 

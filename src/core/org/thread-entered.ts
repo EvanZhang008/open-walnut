@@ -21,7 +21,7 @@
  * Clients order by what a read served (inEntryOrder), never working it out again. Pure.
  */
 import { ARCHIVE_AFTER_MS, awaitsPlacing, legacyEnteredAt, threadGroupWhy, TRIAGE_MAX_MS, type GroupedThread, type GroupWhy, type ThreadGroup } from './thread-groups.js';
-import { changedForHimAt, listedForHim } from './thread-view.js';
+import { changedForHimAt, listedForHim, nodeShared } from './thread-view.js';
 import type { WorkingTasks } from './thread-at-work.js';
 
 /** The group a thread was in when its entry was last stamped, and since when. */
@@ -46,7 +46,8 @@ export type Stamped = GroupedThread & Parameters<typeof changedForHimAt>[0] & {
 /** Each thread's group as a read with `inputs` draws it, judged over `threads` (a node's own stored threads). Pure. */
 export function entryWhyIn<T extends GroupedThread & { id: string }>(threads: readonly T[], now: number, inputs: EntryInputs = {}): (t: T) => GroupWhy {
   const listed = new Set<unknown>(listedForHim(threads, now));
-  return (t) => threadGroupWhy(t, listed.has(t), now, inputs.working, inputs.backing);
+  const shared = nodeShared(threads);
+  return (t) => threadGroupWhy(t, listed.has(t), now, inputs.working, inputs.backing, shared);
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();

@@ -381,7 +381,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const belowRead = poppedRead ? { rows: below, listed: (t: unknown) => listedSet!.has(t), owners: [...poppedRead.owners, ...(handedRead?.holders ?? [])] } : undefined
   const entries = feed ? await readEntries(task.id, now, { below: belowRead }) : null
   const fieldsOf = (t: OrgThread, isBelow = false) => {
-    const fields = groupOf ? groupOf(t, listedSet!.has(t)) : {}
+    const fields = groupOf ? groupOf(t, listedSet!.has(t), shared) : {}
     // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
     const kept = 'enteredOn' in t ? { enteredOn: undefined } : {}
     if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }
@@ -597,7 +597,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   const now = Date.now()
   const groupOf = await threadGroupFields(task, now)
   const listedOne = () => listedForHim(all, now).includes(thread)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne()) : {}), ...(await enteredOne(task.id, thread, listedOne, now)) } })
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {

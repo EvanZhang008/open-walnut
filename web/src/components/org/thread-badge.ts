@@ -27,9 +27,9 @@ export const GROUP_DOT: Record<ThreadGroup, string> = {
 /** `stands`: drawn for him for an unread reply, its word where the work stands (threadGroupWhy): nothing on it is a result to close. */
 export interface ThreadBadge { group: ThreadGroup; label: string; dot: string; stands?: StandsGroup }
 
-/** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it; `working`: the tasks he reads as Working now (useAtWork) and `node`: the task whose Threads these are, as its list reads them. Pure. */
-export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number, working?: WorkingTasks, node?: string): ThreadBadge {
-  const why = threadGroupWhy(t, listed, now, working, node);
+/** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it; `working`: the tasks he reads as Working now (useAtWork) and `node`: the task whose Threads these are, as its list reads them; `shared`: the answers shared among the node's own threads, as its list reads them (nodeShared). Pure. */
+export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number, working?: WorkingTasks, node?: string, shared?: ReadonlySet<string>): ThreadBadge {
+  const why = threadGroupWhy(t, listed, now, working, node, shared);
   const { group } = why;
   // Drawn for him for a reply he has not read (threads_reply_is_card): its card still reads where the
   // work stands (Working, Waiting), with that group's word and dot, never Done while the work goes on.

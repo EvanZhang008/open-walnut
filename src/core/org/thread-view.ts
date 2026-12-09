@@ -24,6 +24,7 @@ import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
+import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, answerForHim, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
@@ -188,6 +189,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   lineReplyAt?: string;
   /** The node's status line said done on it: finished, nothing for him to review (thread-done-kind.ts). */
   doneAt?: string;
+  /** When each thread merged into it joined (threads-model.ts OrgThread.wasBy): choice-card-at.ts reads it. */
+  wasBy?: Readonly<Record<string, { at: string }>>;
 }
 
 /** Where a thread he acknowledged went, who placed it there (the node's AI or Walnut's rule) and why (thread-known.ts). */
@@ -333,14 +336,22 @@ export function cardMessages<M extends ViewMessage>(t: Pick<ViewThread<M>, 'mess
  * out once. Only for a read whose threads do not change while it runs (one parse of a node per
  * version, never written in place: frozen-read.ts); outside it nothing is kept.
  */
-export interface ViewMemo { ex: WeakMap<object, ThreadExchange<ViewMessage>[]>; unread: WeakMap<object, boolean>; host: WeakMap<object, ThreadExchange<ViewMessage> | null> }
+export interface ViewMemo {
+  ex: WeakMap<object, ThreadExchange<ViewMessage>[]>; unread: WeakMap<object, boolean>; host: WeakMap<object, ThreadExchange<ViewMessage> | null>;
+  /** choiceLeftUnread, by the shared set it was asked with (at most the two a read passes: none, the node's). */
+  chose: WeakMap<object, Map<ReadonlySet<string>, boolean>>;
+}
 let memo: ViewMemo | null = null;
-export const newViewMemo = (): ViewMemo => ({ ex: new WeakMap(), unread: new WeakMap(), host: new WeakMap() });
+export const newViewMemo = (): ViewMemo => ({ ex: new WeakMap(), unread: new WeakMap(), host: new WeakMap(), chose: new WeakMap() });
 /** `fn` with `m` as the memo of the view work it does (synchronous: the memo ends with it). */
 export function inViewMemo<T>(m: ViewMemo, fn: () => T): T {
   const prev = memo;
   memo = m;
   try { return fn(); } finally { memo = prev; }
+}
+/** `fn` inside one read's memo: the one in force, else a fresh one for this call (a pure, synchronous read of threads it does not change). */
+export function inOneRead<T>(fn: () => T): T {
+  return memo ? fn() : inViewMemo(newViewMemo(), fn);
 }
 /** The memo in force, for a reader that keeps its own per-thread result in it (the route's summary host). */
 export const viewMemo = (): ViewMemo | null => memo;
@@ -738,22 +749,27 @@ export function unreadReplies<M extends ViewMessage>(t: ViewThread<M> & { closed
  * His choice on a decision read the decision's own box alone (threads_choice_reads_box, choice-reads.ts),
  * and a box his card drew for him then is still unread: the card stays in his sight, whatever its
  * state, until he acknowledges that box (2026-12-09, the user's model, paraphrased: words for him he
- * has not acknowledged stay for his information until he acts on them). Known from what is stored:
- * a `chose` message is filed only on a thread in needs, whose card was drawn for him, so every unread
- * entry of the card written before his newest choice (an answer by when this leader filed it, seenFrom)
- * was on his card then. An entry written after it is not his choice's to keep (an answer to his choice
- * is hasUnreadReply's); a thread with no `chose` message, or the switch or the reply as the card off,
- * reads as before. Pure but for the switches.
+ * has not acknowledged stay for his information until he acts on them). Known from what is stored
+ * (choice-card-at.ts onCardAtChoice): an unread entry written before his newest choice, of the card he
+ * chose on (a merge since brings nothing onto it). An entry written after it is not his choice's to
+ * keep (an answer to his choice is hasUnreadReply's); a thread with no `chose` message, or the switch
+ * or the reply as the card off, reads as before. `shared`: the answers shared with another thread, as
+ * shownToHim reads them. The stored marks say no first when they can (olderUnreadPossible); else the
+ * card is drawn once per thread object and shared set in a read (inViewMemo). Pure but for the switches.
  */
 export function choiceLeftUnread<M extends ViewMessage>(t: ViewThread<M> & { closed?: unknown }, shared: ReadonlySet<string> = NONE): boolean {
   if (t.closed || !choiceReadsRead() || !replyCardRead()) return false;
-  let chose = '';
-  for (const m of t.messages) if (m.chose && m.at > chose) chose = m.at;
-  if (!chose) return false;
-  return (cardView(t, shared, { reply: true }).entries ?? []).some((e) => {
-    const written = e.exchange?.answer ? seenFrom(e.exchange.answer) : e.at;
-    return !!written && written < chose;
-  });
+  const c = newestChoice(t);
+  if (!c || !olderUnreadPossible(t, c, summaryAt(t), seenFrom)) return false;
+  const kept = memo?.chose.get(t)?.get(shared);
+  if (kept !== undefined) return kept;
+  const out = (cardView(t, shared, { reply: true }).entries ?? []).some((e) => onCardAtChoice(t, c, e, e.exchange?.answer ? seenFrom(e.exchange.answer) : e.at));
+  if (memo) {
+    let bySet = memo.chose.get(t);
+    if (!bySet) memo.chose.set(t, (bySet = new Map()));
+    bySet.set(shared, out);
+  }
+  return out;
 }
 
 /** The reaction receipt survives splitting out the follow-up; older files infer it from his messages. */
@@ -1059,14 +1075,14 @@ export function carriedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: 
  * and three cards out of his sight), or a box his choice on its card left unread (choiceLeftUnread). Pure
  * but for the switches.
  */
-export function unreadReplyAbove<M extends ViewMessage>(t: ViewThread<M>, now: number = Date.now()): boolean {
-  return !snoozedNow(t, now) && (hasUnreadReply(t, { onCard: true }, now) || choiceLeftUnread(t));
+export function unreadReplyAbove<M extends ViewMessage>(t: ViewThread<M>, now: number = Date.now(), shared: ReadonlySet<string> = NONE): boolean {
+  return !snoozedNow(t, now) && (hasUnreadReply(t, { onCard: true }, now) || choiceLeftUnread(t, shared));
 }
 
 /** A thread of a task below is listed above it (thread-popup.ts): his, a result for his thread here (carriedAbove), a reply to his Follow up he has not read (unreadReplyAbove), or his reply on it on its way (aboveForHim). */
 export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now()): boolean {
   if (t.closed) return false;
-  return aboveForHim(t, shared, now) || carriedAbove(t, shared, now) || replyOnItsWay(t) || unreadReplyAbove(t, now);
+  return aboveForHim(t, shared, now) || carriedAbove(t, shared, now) || replyOnItsWay(t) || unreadReplyAbove(t, now, shared);
 }
 
 /**
@@ -1076,7 +1092,12 @@ export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: s
  * task's Threads: "why this is working but still show in the up there"). Pure.
  */
 export function forHimInList<T extends ViewThread & { state: string }>(listed: readonly T[], now: number = Date.now()): T[] {
-  return listed.filter((t) => !t.owner || aboveForHim(t, NONE, now) || carriedAbove(t, NONE, now) || unreadReplyAbove(t, now));
+  return listed.filter((t) => !t.owner || aboveForHim(t, NONE, now) || carriedAbove(t, NONE, now) || unreadReplyAbove(t, now, NONE));
+}
+
+/** The answers shared among a node's own threads (sharedAnswers), the set its listing reads them by; the threads of tasks below read none (listedAbove). Pure. */
+export function nodeShared(threads: ReadonlyArray<ViewThread & { id: string }>): Set<string> {
+  return sharedAnswers(threads.filter((t) => !t.owner));
 }
 
 /**
@@ -1087,7 +1108,7 @@ export function forHimInList<T extends ViewThread & { state: string }>(listed: r
  * thread, or one below whose reply is on its way, is listed and never counted. Pure.
  */
 export function listedForHim<T extends ViewThread & { id: string; state: string }>(threads: readonly T[], now: number = Date.now()): T[] {
-  const shared = sharedAnswers(threads.filter((t) => !t.owner));
+  const shared = nodeShared(threads);
   return threads.filter((t) => (t.owner ? listedAbove(t, NONE, now) : shownToHim(t, shared, now)));
 }
 

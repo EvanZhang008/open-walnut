@@ -9,7 +9,7 @@
  * on the card for him). A thread's task being at work moves it between Working and Waiting only, so
  * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
-import { changedForHimAt, choiceLeftUnread, hasUnreadReply, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
+import { changedForHimAt, choiceLeftUnread, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { FOR_INFO_LABEL } from './thread-group-label.js';
@@ -147,9 +147,11 @@ const only = (group: Exclude<ThreadGroup, 'waiting' | 'working' | 'read'>): Grou
  * on and `working` given, a thread is Working while a task it is with works (pending, a result of a
  * task below, an acknowledged one the node did not place in Waiting), and a thread with tasks that
  * says new or working is Working only while one of them, or its node, works. Left out, or the switch
- * off, every thread reads as before. Pure but for the switch.
+ * off, every thread reads as before. `shared`: the answers shared among the node's own threads, the set
+ * its listing read (thread-view.ts nodeShared, listedForHim); a thread of a task below reads none, as
+ * listedAbove does. Pure but for the switch.
  */
-export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string): GroupWhy {
+export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string, shared?: ReadonlySet<string>): GroupWhy {
   const by = stateGroupWhy(t, listed, now, working, node);
   // A reply to his own words he has not read is his to read, whatever the state (thread-view.ts
   // hasUnreadReply): in his view (listed) and not put aside (snoozed) nor asked elsewhere, it is
@@ -157,7 +159,7 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
   // box his choice left unread (thread-view.ts choiceLeftUnread): the node works on his choice beside it.
   const asideOrAsked = by.why === 'snoozed' || by.why === 'asked_in_task';
   if (!listed || asideOrAsked || !(by.group === 'working' || by.group === 'waiting' || by.group === 'known')) return by;
-  const forHim = hasUnreadReply(t, {}, now) ? reads('unread_reply') : choiceLeftUnread(t) ? reads('chose_unread') : null;
+  const forHim = hasUnreadReply(t, {}, now) ? reads('unread_reply') : choiceLeftUnread(t, t.owner ? undefined : shared) ? reads('chose_unread') : null;
   if (!forHim) return by;
   // His Acknowledge covered what was on the card then: a reply after it is unread, and the card reads
   // its state's word (working, waiting), never Acknowledged (review S1).
@@ -207,8 +209,8 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
 }
 
 /** The group a thread is drawn in (threadGroupWhy). */
-export const threadGroupOf = (t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string): ThreadGroup =>
-  threadGroupWhy(t, listed, now, working, node).group;
+export const threadGroupOf = (t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string, shared?: ReadonlySet<string>): ThreadGroup =>
+  threadGroupWhy(t, listed, now, working, node, shared).group;
 
 /**
  * Every thread in its group, each group in his Threads' order: newest change first, or with
@@ -216,11 +218,15 @@ export const threadGroupOf = (t: GroupedThread, listed: boolean, now: number = D
  * thread is in its group as well as in Watching (thread-view.ts watchingOf). Pure.
  */
 export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string, entry = false): Record<ThreadGroup, T[]> {
-  const listed = new Set(listedForHim(threads, now));
-  const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] };
-  for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now, working, node)].push(t);
-  if (entry) for (const g of THREAD_GROUPS) out[g] = inEntryOrder(out[g], [g]);
-  return out;
+  // One read: the listing and the groups share each thread's view work (thread-view.ts inOneRead).
+  return inOneRead(() => {
+    const listed = new Set(listedForHim(threads, now));
+    const shared = nodeShared(threads);
+    const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] };
+    for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now, working, node, shared)].push(t);
+    if (entry) for (const g of THREAD_GROUPS) out[g] = inEntryOrder(out[g], [g]);
+    return out;
+  });
 }
 
 /**
@@ -298,13 +304,14 @@ export interface TaskThreadState { state: 'needs' | 'read' | 'working' | 'waitin
  * thread left behind is the other node's, never this one's. Pure.
  */
 export function threadStateOf<T extends GroupedThread & { id: string; updatedAt: string; title: string; movedTo?: unknown }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string): TaskThreadState | null {
-  const groups = groupThreads(threads.filter((t) => !t.movedTo && !t.owner), now, working, node);
+  const own = threads.filter((t) => !t.movedTo && !t.owner);
+  const groups = groupThreads(own, now, working, node);
   // Only open threads say where the task stands: a closed one is history, never its status now.
   for (const g of ['needs', 'read', 'working', 'waiting', 'known'] as const) {
     const t = groups[g][0];
     if (!t) continue;
     // Drawn for him for an unread reply: the word its card reads (the same question as the rail's badge).
-    const stands = g === 'read' ? threadGroupWhy(t, true, now, working, node).stands : undefined;
+    const stands = g === 'read' ? threadGroupWhy(t, true, now, working, node, nodeShared(own)).stands : undefined;
     return { state: g === 'known' ? 'waiting' : g, id: t.id, title: t.title, ...(stands ? { stands } : {}) };
   }
   return null;
@@ -337,8 +344,11 @@ const THREAD_ASK_MAX = 300;
  * his list but never counted: nothing lights up for a card that is not his to answer or read. Pure.
  */
 export function threadsForHim<T extends Counted>(threads: readonly T[], now: number = Date.now()): T[] {
-  const listed = new Set(listedForHim(threads, now));
-  return threads.filter((t) => FOR_HIM_GROUPS.includes(threadGroupOf(t, listed.has(t), now)));
+  return inOneRead(() => {
+    const listed = new Set(listedForHim(threads, now));
+    const shared = nodeShared(threads);
+    return threads.filter((t) => FOR_HIM_GROUPS.includes(threadGroupOf(t, listed.has(t), now, undefined, undefined, shared)));
+  });
 }
 
 /**
