@@ -158,7 +158,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             webContentWatchdog = WebContentWatchdog(
                 policyProvider: { WebContentPolicy.fromDefaults(UserDefaults.standard) },
                 portProvider: { [weak self] in self?.serverPort },
-                recycle: { [weak self] reason, _ in self?.recycleWebContent(reason: reason.rawValue) })
+                recycle: { [weak self] reason, _ in self?.recycleWebContent(reason: reason.rawValue) ?? false })
         } else {
             DesktopLogger.shared.log("webcontent_watchdog_disabled")
         }
@@ -1787,10 +1787,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// the user is on. `reload()` would keep the same process, and the whole
     /// point is a fresh compositor. The old page is unloaded and its process ended
     /// (`WebContentWatchdog.retireReplacedPage`): it did not always exit on its own.
-    func recycleWebContent(reason: String) {
-        guard let old = webView, let port = serverPort else { return }
+    /// False when no swap started: no page or server, one already emptying the page, or a sheet
+    /// on the window (a file or print panel, a close being confirmed), which no swap goes under.
+    @discardableResult
+    func recycleWebContent(reason: String) -> Bool {
+        guard let old = webView, let port = serverPort else { return false }
         let key = ObjectIdentifier(old)
-        guard !emptyingPage.contains(key) else { return }
+        guard !emptyingPage.contains(key), window.attachedSheet == nil else { return false }
         let current = WebContentProcess.pageURL(old) ?? URL(string: "http://localhost:\(port)")!
         DesktopLogger.shared.log("webcontent_recycle_started", fields: [
             "reason": reason,
@@ -1805,6 +1808,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             guard let old, self.webView === old else { return }
             self.loadWebUI(url: current, newProcess: true)
         }
+        return true
     }
 
     /// View → Restart Page Process: the manual path for the same swap the
@@ -2570,8 +2574,8 @@ extension AppDelegate: WKNavigationDelegate {
                 policyProvider: { WebContentPolicy.fromDefaults(UserDefaults.standard) },
                 portProvider: { [weak self] in self?.serverPort },
                 recycle: { [weak self, weak target] _, _ in
-                    guard let child = target?.contentView as? WKWebView else { return }
-                    self?.recyclePopout(child)
+                    guard let child = target?.contentView as? WKWebView else { return false }
+                    return self?.recyclePopout(child) ?? false
                 })
             popoutWatchdogs[key] = watchdog
             watchdog.attach(webView: child, window: target)
@@ -2601,13 +2605,15 @@ extension AppDelegate: WKNavigationDelegate {
         #endif
     }
 
-    func recyclePopout(_ old: WKWebView) {
+    /// False when no swap started (WebContentWatchdog.swapProcess).
+    @discardableResult
+    func recyclePopout(_ old: WKWebView) -> Bool {
         let key = ObjectIdentifier(old)
         guard !emptyingPage.contains(key), let target = popoutWindows[key],
-              let url = WebContentProcess.pageURL(old) ?? popoutURLs[key] else { return }
+              let url = WebContentProcess.pageURL(old) ?? popoutURLs[key] else { return false }
         if target.attachedSheet != nil || pendingWindowCloses.contains(key) {
             popoutWatchdogs[key]?.attach(webView: old, window: target)
-            return
+            return false
         }
         emptyingPage.insert(key)
         WebContentProcess.emptyInPlace(old, background: target.backgroundColor) { [weak self, weak old, weak target] in
@@ -2623,6 +2629,7 @@ extension AppDelegate: WKNavigationDelegate {
             }
             self.replacePopout(old, in: target, at: url)
         }
+        return true
     }
 
     /// The popout's new page, in a new process, at the page its old one showed (recyclePopout).

@@ -118,9 +118,9 @@ describe('a web view the Mac app lets go of is closed first', () => {
 describe('a page process is ended only by a deliberate swap', () => {
   // 2026-11-21: every page process the app ended while it ran left the graphics it held charged to
   // kernel_task until the app quit, even closed and released first; a page loaded again in its own
-  // process was measured flat. So the app swaps processes only where a new process is the point,
-  // and everything else (a deploy, memory before a reload was seen not to help, a server found
-  // again after a restart) loads the page again in the process it has.
+  // process was measured flat. So the app swaps processes only where a new process is the point
+  // (memory, since a reload stopped freeing it: 2026-12-03, 12-09), and everything else (a deploy,
+  // a server found again after a restart) loads the page again in the process it has.
   const stripped = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
   /** Functions that end a live page process, each with why a new process is the point. */
   const SWAPS: Record<string, string> = {

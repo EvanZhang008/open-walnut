@@ -203,7 +203,7 @@ private final class UpdateTestDelegate: AppDelegate {
     }
 
     @MainActor static func watchdog(_ view: WKWebView, _ window: NSWindow) -> WebContentWatchdog {
-        let watchdog = WebContentWatchdog(policyProvider: { WebContentPolicy.fromDefaults(UserDefaults.standard) }, portProvider: { nil }, recycle: { _, _ in })
+        let watchdog = WebContentWatchdog(policyProvider: { WebContentPolicy.fromDefaults(UserDefaults.standard) }, portProvider: { nil }, recycle: { _, _ in false })
         watchdog.attach(webView: view, window: window)
         return watchdog
     }

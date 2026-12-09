@@ -8,10 +8,10 @@ import WebKit
 // the curve next to everything else), and asks WebContentPolicy whether to
 // replace the process. The replacement itself is the app delegate's job
 // (`recycle`): it tears the WKWebView down and builds a new one at the same
-// URL, which is the only way to get a NEW WebContent process. A deploy, and the
-// first memory recycle of a process, reload the page in its own process instead
-// (WebContentPolicy.replacesProcess); a second memory recycle swaps the process,
-// since a reload stopped freeing the page's graphics (2026-12-03).
+// URL, which is the only way to get a NEW WebContent process. A memory recycle
+// always swaps the process, since a reload stopped freeing the page's memory
+// (2026-12-03, 12-09); a deploy reloads the page in its own process instead
+// (WebContentPolicy.replacesProcess).
 
 final class WebContentWatchdog {
     /// Re-read every sample so `defaults write` tunes a running app: no relaunch
@@ -49,11 +49,13 @@ final class WebContentWatchdog {
 
     private static var e2eNoticesShown = 0
     private let portProvider: () -> Int?
-    private let recycle: (RecycleReason, WebContentSample) -> Void
+    /// The app's swap to a new page process: false when it did not start one (a sheet on the
+    /// window, no server, a swap already emptying the page), so the next sample can try again.
+    private let recycle: (RecycleReason, WebContentSample) -> Bool
 
     init(policyProvider: @escaping () -> WebContentPolicy,
          portProvider: @escaping () -> Int?,
-         recycle: @escaping (RecycleReason, WebContentSample) -> Void) {
+         recycle: @escaping (RecycleReason, WebContentSample) -> Bool) {
         self.policyProvider = policyProvider
         self.portProvider = portProvider
         self.recycle = recycle
@@ -80,15 +82,15 @@ final class WebContentWatchdog {
     }
 
     /// The app loaded the page again in the process it has (a server found again after a
-    /// restart): the same process, so what was learnt about it stays (its age, whether it had its
-    /// memory reload); only what belongs to the page goes, and the page boots like after a reload.
+    /// restart): the same process, so what was learnt about it stays (its age, the swap budget);
+    /// only what belongs to the page goes, and the page boots like after a reload.
     func pageReloaded(webView: WKWebView, window: NSWindow) {
         guard self.webView === webView else { return attach(webView: webView, window: window) }
         self.window = window
         loadedBundle = nil
         recycleInFlight = false
         generation += 1
-        state.recordReload(.staleBundle, at: Date())
+        state.recordReload(at: Date())
         stopPauseCheck()
         lastSample = nil
         notice.pageLoadedAgain()
@@ -208,7 +210,7 @@ final class WebContentWatchdog {
 
         lastSample = sample
         lastFields = fields
-        state.noteSample(at: now, wakeGap: policy.wakeGap, over: bytes >= policy.recycleBytes)
+        state.noteSample(at: now, wakeGap: policy.wakeGap)
         if breakdowns.due(level: level, now: now) { logBreakdown(pid: pid, level: level, fields: fields) }
         decide(sample: sample, level: level, fields: fields, policy: policy, now: now)
     }
@@ -283,27 +285,50 @@ final class WebContentWatchdog {
             }
             // Past UnsavedHold.unansweredBound a page that never answers is swapped anyway: say so.
             if answer != .clean && !ignoreUnsaved { fields["pageAnswer"] = answer.rawValue }
-            let newProcess = policy.replacesProcess(reason, state: self.state)
-            // A reload in place is cheap: only a process swap spends the hourly budget.
-            if origin == "watchdog" && newProcess { self.state.recordRecycle(at: now) }
+            // The window was off screen at the sample; the page's answer took up to
+            // pageAnswerDeadline. Back on screen now, the swap waits again (WebContentPolicy.verdict).
+            if origin == "watchdog" && reason == .footprint, let window = self.window, Self.windowVisible(window) {
+                self.recycleInFlight = false
+                let back = WatchdogVerdict.suppressed(reason, why: "swap_waits_hidden")
+                if self.state.shouldReportSuppression(back) {
+                    fields["reason"] = reason.rawValue
+                    fields["why"] = "swap_waits_hidden"
+                    fields["visible"] = "true"
+                    DesktopLogger.shared.log("webcontent_recycle_suppressed", fields: fields)
+                }
+                return
+            }
+            let newProcess = policy.replacesProcess(reason)
             fields["reason"] = reason.rawValue
             fields["origin"] = origin
             fields["how"] = newProcess ? "new_process" : "reload"
             DesktopLogger.shared.log("webcontent_recycled", fields: fields)
             self.postToServer(level: "warn", message: "page process recycled (\(reason.rawValue), \(megabytes(sample.footprintBytes))MB)", fields: fields)
-            if newProcess { self.recycle(reason, sample) } else { self.reloadInPlace(reason, sample, webView) }
+            // A deploy's reload in place is cheap: only a watchdog's process swap spends the hourly budget.
+            if newProcess { self.swapProcess(reason, sample, spendsBudget: origin == "watchdog") } else { self.reloadInPlace(reason, sample, webView) }
         }
     }
 
-    /// Same process (WebContentPolicy.replacesProcess): the page loads again from the
-    /// server, its pagehide writing drafts on the way out as on any reload.
+    /// The app swaps the page process. One it did not start (a sheet on the window, no server, a
+    /// swap already emptying the page) spends no budget and leaves the next sample free to try.
+    private func swapProcess(_ reason: RecycleReason, _ sample: WebContentSample, spendsBudget: Bool) {
+        if recycle(reason, sample) {
+            if spendsBudget { state.recordRecycle(at: Date()) }
+            return
+        }
+        recycleInFlight = false
+        DesktopLogger.shared.log("webcontent_recycle_not_started", fields: ["reason": reason.rawValue])
+    }
+
+    /// A deploy: the same process (WebContentPolicy.replacesProcess), the page loads again from
+    /// the server, its pagehide writing drafts on the way out as on any reload.
     /// The loaded bundle is kept: the finished load records the new one, and a reload that fails
     /// leaves the page stale, so the next tick tries again.
     private func reloadInPlace(_ reason: RecycleReason, _ sample: WebContentSample, _ webView: WKWebView) {
         recycleInFlight = false
         // A sheet on the window (a file or print panel, a close being confirmed): not under it.
         guard let window = webView.window, window.attachedSheet == nil else { return }
-        state.recordReload(reason, at: Date())
+        state.recordReload(at: Date())
         // What the old page answered does not hold the page loading now (an unanswered run included).
         unsavedHold = UnsavedHold()
         stopPauseCheck()
@@ -312,20 +337,19 @@ final class WebContentWatchdog {
         notice.pageLoadedAgain()
         removeNotice()
         webView.reloadFromOrigin()
-        // A process this bloated can hang on the reload, and no sample runs while the page
-        // loads: a load still going after the deadline gets the new process after all.
+        // A process can hang on the reload (a deploy can come to a page at critical memory), and
+        // no sample runs while the page loads: a load still going after the deadline gets a new process.
         let deadline = policyProvider().reloadDeadline
         let gen = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self, weak webView] in
             guard let self, self.generation == gen, let webView, self.webView === webView,
                   webView.isLoading, !self.recycleInFlight else { return }
             self.recycleInFlight = true
-            self.state.recordRecycle(at: Date())
             DesktopLogger.shared.log("webcontent_recycled", fields: [
                 "reason": reason.rawValue, "origin": "reload_timeout", "how": "new_process",
                 "reloadDeadlineSec": String(Int(deadline)),
             ])
-            self.recycle(reason, sample)
+            self.swapProcess(reason, sample, spendsBudget: true)
         }
     }
 
@@ -346,7 +370,8 @@ final class WebContentWatchdog {
     }
 
     /// The last sample's footprint with the user's input and the window as they
-    /// are now: the moment the user pauses (or covers the window), the swap goes.
+    /// are now: the moment the user pauses (a forced swap) or the window goes off
+    /// screen (any memory swap), the swap goes, not at the next minute's sample.
     private func pauseCheck() {
         guard let webView, let window, var sample = lastSample, !recycleInFlight, !webView.isLoading else { return }
         let now = Date()
@@ -439,7 +464,7 @@ final class WebContentWatchdog {
         let policy = policyProvider()
         let level = policy.level(for: sample.footprintBytes)
         DesktopLogger.shared.log("webcontent_notice_reload", fields: lastFields)
-        // A page that freezes is swapped, as the watchdog itself would (replacesProcess).
+        // A new process, as every memory recycle (replacesProcess); the reason says how large it is.
         let reason: RecycleReason = sample.footprintBytes >= policy.forceBytes ? .footprintForced : .footprint
         checkUnsavedWork(reload: true) { [weak self, weak webView] answer in
             guard let self, let webView = webView, self.webView === webView else { return }
@@ -541,8 +566,8 @@ final class WebContentWatchdog {
     /// older bundle. A thrown error answers "unsaved"; no answer in time is
     /// `.unknown`, which every page that goes away treats as unsaved
     /// (`letsPageGo`) and a memory swap holds for a bound (UnsavedHold).
-    /// `reload`: the page loads again in place (a recycle), so a draft it keeps in storage comes
-    /// back; otherwise the page goes away (a restart, a closing window). `late` hears a reply that
+    /// `reload`: the page comes back at the same URL (a recycle: a swap, or a deploy's reload), so a
+    /// draft it keeps in storage comes back; otherwise the page goes away (a restart, a closing window). `late` hears a reply that
     /// came after the deadline.
     func checkUnsavedWork(reload: Bool = false, late: ((UnsavedAnswer) -> Void)? = nil,
                           _ completion: @escaping (UnsavedAnswer) -> Void) {

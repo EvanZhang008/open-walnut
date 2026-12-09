@@ -61,7 +61,7 @@ struct PopoutWindowTests {
         delegate.webContentWatchdog = WebContentWatchdog(
             policyProvider: { WebContentPolicy.fromDefaults(UserDefaults.standard) },
             portProvider: { delegate.serverPort },
-            recycle: { [weak delegate] _, _ in delegate?.recycleWebContent(reason: "test") })
+            recycle: { [weak delegate] _, _ in delegate?.recycleWebContent(reason: "test") ?? false })
         let port = Int(ProcessInfo.processInfo.environment["WALNUT_TEST_PORT"] ?? "0")!
         precondition(port > 0 && port != 3456)
         delegate.serverPort = port

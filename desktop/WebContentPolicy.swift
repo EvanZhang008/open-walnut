@@ -27,9 +27,9 @@ enum FootprintLevel: String {
 }
 
 enum RecycleReason: String {
-    /// Over the recycle threshold, and the user paused or the window is hidden.
+    /// Over the recycle threshold, and the window is off screen.
     case footprint
-    /// So far over the threshold that a short pause in input is enough.
+    /// So far over the threshold that a short pause in input is enough, on screen too.
     case footprintForced = "footprint_forced"
     /// The server serves a newer bundle than the one loaded in the page.
     case staleBundle = "stale_bundle"
@@ -67,23 +67,22 @@ struct WebContentPolicy {
     var sampleInterval: TimeInterval = 60
     /// Above this the sample is logged at warn level.
     var warnBytes: UInt64 = 1_500 * megabyte
-    /// Above this the page process is replaced at the user's next short pause.
+    /// Above this the page process is replaced once the window is off screen.
     var recycleBytes: UInt64 = 2_200 * megabyte
-    /// Above this an even shorter pause is enough: at this size the app is
-    /// already freezing for seconds at a time.
+    /// Above this the page process is replaced on screen too, at the user's next
+    /// short pause: at this size the app is already freezing for seconds at a time.
     var forceBytes: UInt64 = 3_500 * megabyte
-    /// Critical memory waits only for a short pause, never for the user to step
+    /// A freezing page waits only for a short pause, never for the user to step
     /// away. 2026-11-08: a page at 2.4 GB stopped painting (empty dark blocks where
-    /// the text was) while the user worked on; the old 90 s idle gate held the swap
-    /// back for minutes, and on 11-07 for a whole hour at 2.2 to 3.0 GB, because
-    /// someone working never goes 90 s without input. The swap keeps the URL and
-    /// every draft the page keeps in storage, and never runs over unsaved text
-    /// (the shell asks the page first).
-    var pauseForRecycle: TimeInterval = 8
+    /// the text was) while the user worked on; a 90 s idle gate held the swap back
+    /// for minutes, and on 11-07 for a whole hour, because someone working never goes
+    /// 90 s without input. The swap keeps the URL and every draft the page keeps in
+    /// storage, and never runs over unsaved text (the shell asks the page first).
     var pauseForForce: TimeInterval = 3
-    /// While critical memory waits for a pause, the pause is looked for this often
-    /// (the user's idle time only, no footprint read): a once-a-minute sample of
-    /// someone working almost never lands inside an 8 s pause.
+    /// While a forced swap waits for a pause, or a memory swap for the window to go off
+    /// screen, that moment is looked for this often (the user's idle time and the
+    /// window only, no footprint read): a once-a-minute sample of someone working
+    /// almost never lands inside a 3 s pause.
     var pauseCheckInterval: TimeInterval = 2
     /// How long the page has to say whether it holds unsaved text. A page process
     /// at critical memory can hang, and a question it never answers held every
@@ -101,14 +100,13 @@ struct WebContentPolicy {
     /// missed and its malloc spikes for about half a minute (2026-12-03 22:57Z: 1094 to 2564 MB
     /// on waking, a forced reload at 3617 MB, 1958 MB right after it). One sample later (60 s) it is.
     var settleAfterWake: TimeInterval = 45
-    /// A page on screen is reloaded for memory under recycleBytes..forceBytes only once its
-    /// footprint stayed over recycleBytes this long, two samples a minute apart: a short malloc
-    /// peak is no leak. 2026-12-04 18:47:55Z: the page reloaded at 2565 MB in front of the user,
-    /// who had just come back and was typing with three sessions streaming; it was back to 1379 MB
-    /// by itself three minutes later. A hidden window, and forceBytes, still act on one sample.
-    var sustainOver: TimeInterval { sampleInterval * 0.8 }
+    /// Process swaps the watchdog may start in an hour. Every memory recycle is a swap, and a fresh
+    /// process, once booted, took 80 minutes or more to grow past recycleBytes (2026-11-28 to
+    /// 12-09, every page process in the log), so three an hour is a margin a growing page does
+    /// not reach.
     var maxRecyclesPerHour = 3
-    /// A reload in place still loading after this long is given up on: the page gets a new process.
+    /// A deploy's reload in place still loading after this long is given up on: the page gets a
+    /// new process.
     var reloadDeadline: TimeInterval = 60
     /// Log every Nth quiet sample; level changes always log.
     var reportEverySamples = 5
@@ -185,7 +183,8 @@ struct WebContentPolicy {
             gateOpen = hidden || sample.userIdle >= pauseForForce
         } else if sample.footprintBytes >= recycleBytes {
             reason = .footprint
-            gateOpen = hidden || sample.userIdle >= pauseForRecycle
+            // Never a pause: on screen it waits for the window to go off screen (swap_waits_hidden below).
+            gateOpen = true
         } else if sample.bundleStale {
             reason = .staleBundle
             gateOpen = hidden || sample.userIdle >= idleForStaleBundle
@@ -196,22 +195,19 @@ struct WebContentPolicy {
         if let woke = state.wokeAt, now.timeIntervalSince(woke) < settleAfterWake { return .suppressed(reason, why: "just_woke") }
         // A page loaded again in its process spikes while it boots, like a new process.
         if state.pageAge(sample.processAge, now: now) < minProcessAge { return .suppressed(reason, why: "process_too_young") }
-        // A page that already had its memory reload gets a new process (replacesProcess), but under
-        // forceBytes only with the window off screen: a swap with the page on screen left its
-        // graphics on kernel_task until the app quits (2026-12-03 04:13Z: +2081 MB, still held ten
-        // minutes later; 11-23: +1.3 to 2.3 GB each). Meanwhile nothing reloads it again (a reload
-        // stopped freeing graphics) and no notice shows (MemoryNoticeState): its Reload Page would
-        // not help either. A newer bundle still loads in place at the stale bundle's own break.
-        if reason == .footprint && state.memoryReloaded && !hidden {
+        // A memory recycle is a new process (replacesProcess), and under forceBytes only with the
+        // window off screen: a swap with the page on screen left its graphics on kernel_task until
+        // the app quits (2026-12-03 04:13Z: +2081 MB, still held ten minutes later; 11-23: +1.3 to
+        // 2.3 GB each). Meanwhile nothing reloads it (a reload stopped freeing graphics) and no
+        // notice shows (MemoryNoticeState). A newer bundle still loads in place at the stale
+        // bundle's own break.
+        if reason == .footprint && !hidden {
             if sample.bundleStale && sample.userIdle >= idleForStaleBundle { return .recycle(.staleBundle) }
             return .suppressed(reason, why: "swap_waits_hidden")
         }
-        if reason == .footprint && !hidden && !state.overFor(sustainOver, at: now) {
-            return .suppressed(reason, why: "not_sustained")
-        }
         if !gateOpen { return .suppressed(reason, why: "user_active") }
-        // The hourly budget is for process swaps; a reload in place is cheap.
-        if replacesProcess(reason, state: state) && state.recyclesWithin(3600, of: now) >= maxRecyclesPerHour {
+        // The hourly budget is for process swaps; a deploy's reload in place is cheap.
+        if replacesProcess(reason) && state.recyclesWithin(3600, of: now) >= maxRecyclesPerHour {
             return .suppressed(reason, why: "rate_limited")
         }
         return .recycle(reason)
@@ -220,27 +216,31 @@ struct WebContentPolicy {
     /// Whether this recycle needs a new page process, or only the page loaded again.
     ///
     /// A deploy only reloads: the page loaded again in its own process is all a newer bundle needs.
-    /// Memory pressure reloads in place ONCE per page process (`memoryReloaded`), then swaps.
+    /// Memory pressure always swaps the process, the first time too.
     ///
     /// 2026-11-21: a reload in place gave the page's graphics back (1650 of 2517 MB), so memory
-    /// reloaded first. 2026-12-03 it no longer did: one page's graphics stayed or grew across each
-    /// reload (1414, 1466, 1522, 1669 MB), so the page passed 2200 MB again minutes later and was
-    /// reloaded in front of the user about every ten minutes (00:23, 00:32, 00:46, 00:57Z). Only a
-    /// new process freed it (a swap at 11:24Z gave back about 3.2 GB). The 11-23 finding that a swap
-    /// leaves the old graphics on kernel_task until the app quits is weighed the other way now
-    /// (a separate monitor measures kernel_task): one reload, then a new process, never a loop.
-    func replacesProcess(_ reason: RecycleReason, state: WebContentWatchdogState) -> Bool {
-        switch reason {
-        case .staleBundle: return false
-        case .footprint, .footprintForced: return state.memoryReloaded
-        }
+    /// reloaded first. 2026-12-03 it no longer did (graphics 1414, 1466, 1522, 1669 MB across four
+    /// reloads), so memory reloaded once per process, then swapped. 2026-12-09 that one reload did
+    /// not free the page either: at 17:14Z a page at 2379 MB read 2994 MB 30 s after its reload
+    /// (malloc 2034, graphics 863), and at 18:43Z one at 2616 MB kept its graphics (1670 to 1239 MB)
+    /// and read 1862 MB. A new process did free it each time (09:23Z: 2237 MB to 442 MB; 12-08
+    /// 19:35Z: 3719 MB to about 1.1 GB). Under forceBytes the swap waits for the window to go off
+    /// screen (verdict, swap_waits_hidden), since a swap on screen leaves graphics on kernel_task.
+    func replacesProcess(_ reason: RecycleReason) -> Bool {
+        reason != .staleBundle
     }
 
-    /// Whether the runtime should look for the user's next pause between samples:
-    /// only for a memory swap held back by input, the one hold a pause ends.
+    /// Whether the runtime should look between samples (every pauseCheckInterval) for the
+    /// moment a held memory swap may go: the user's next pause for a forced swap held by input,
+    /// or the window going off screen for one that waits for it. A once-a-minute sample would
+    /// leave a page swappable for up to a minute after the window was covered or hidden.
     func wantsPauseCheck(_ verdict: WatchdogVerdict) -> Bool {
-        guard case let .suppressed(reason, why) = verdict, why == "user_active" else { return false }
-        return reason == .footprint || reason == .footprintForced
+        guard case let .suppressed(reason, why) = verdict else { return false }
+        switch why {
+        case "user_active": return reason == .footprintForced
+        case "swap_waits_hidden": return true
+        default: return false
+        }
     }
 }
 
@@ -249,29 +249,17 @@ struct WebContentWatchdogState {
     var lastLevel: FootprintLevel?
     var samplesSinceReport = 0
     var lastSuppression: String?
-    /// When the page was last loaded again in its own process. A new process forgets it
-    /// and the flag below (`forgetReloads`).
+    /// When the page was last loaded again in its own process (a newer bundle, a server found
+    /// again). A new process forgets it (`forgetReloads`).
     private(set) var lastReloadAt: Date?
-    /// This page process already had its one memory reload in place: the next memory recycle
-    /// swaps the process (WebContentPolicy.replacesProcess). A deploy's reload does not count.
-    private(set) var memoryReloaded = false
     /// When a sample came after a gap of wakeGap or more (the Mac slept): see WebContentPolicy.settleAfterWake.
     private(set) var wokeAt: Date?
     private var lastSampleAt: Date?
-    /// The first of the samples in a row over recycleBytes, nil when the last was under.
-    private(set) var overSince: Date?
 
     /// One sample taken now: a gap of `wakeGap` or more since the last one marks a wake.
-    mutating func noteSample(at now: Date, wakeGap: TimeInterval, over: Bool = false) {
-        if let last = lastSampleAt, now.timeIntervalSince(last) >= wakeGap { wokeAt = now; overSince = nil }
+    mutating func noteSample(at now: Date, wakeGap: TimeInterval) {
+        if let last = lastSampleAt, now.timeIntervalSince(last) >= wakeGap { wokeAt = now }
         lastSampleAt = now
-        if !over { overSince = nil } else if overSince == nil { overSince = now }
-    }
-
-    /// Whether every sample since `seconds` ago was over recycleBytes (noteSample's `over`).
-    func overFor(_ seconds: TimeInterval, at now: Date) -> Bool {
-        guard let since = overSince else { return false }
-        return now.timeIntervalSince(since) >= seconds
     }
 
     /// How long the page now shown has been loading and growing: since its process started,
@@ -281,16 +269,12 @@ struct WebContentWatchdogState {
         return min(processAge, now.timeIntervalSince(at))
     }
 
-    mutating func recordReload(_ reason: RecycleReason, at now: Date) {
+    mutating func recordReload(at now: Date) {
         lastReloadAt = now
-        overSince = nil
-        if reason != .staleBundle { memoryReloaded = true }
     }
 
     mutating func forgetReloads() {
         lastReloadAt = nil
-        overSince = nil
-        memoryReloaded = false
     }
 
     func recyclesWithin(_ seconds: TimeInterval, of now: Date) -> Int {

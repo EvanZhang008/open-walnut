@@ -134,7 +134,7 @@ struct WebContentHoldsTests {
 
         // Guard for the whole class. Plays the runtime's own loop (WebContentWatchdog.decide and
         // startRecycle, held to these calls by the source checks below) over every level, idle,
-        // answer, spent notice, visibility and spent memory reload: a sample a minute, the pause check
+        // answer, spent notice, visibility and spent swap budget: a sample a minute, the pause check
         // every pauseCheckInterval while armed, the page's answer for every recycle that goes ahead.
         /// When the page was first swapped and when the notice first came up, in seconds from the start.
         struct Outcome: Equatable {
@@ -145,17 +145,13 @@ struct WebContentHoldsTests {
             static let nothing = Outcome()
         }
         func play(mbValue: UInt64, idle: TimeInterval, visible: Bool, answer: UnsavedAnswer,
-                  spentAtCritical: Bool, reloaded: Bool, seconds: TimeInterval) -> Outcome {
+                  spentAtCritical: Bool, budgetSpent: Bool, seconds: TimeInterval) -> Outcome {
             var state = WebContentWatchdogState()
-            if reloaded {
-                // The process's one memory reload used, and the hour's swaps spent: every memory
-                // recycle is a swap, and it is rate limited.
-                state.recordReload(.footprint, at: now.addingTimeInterval(-7_200))
+            if budgetSpent {
+                // The hour's swaps spent: every memory recycle is a swap, and it is rate limited.
                 for i in 0..<policy.maxRecyclesPerHour { state.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
             }
-            // Over the line since the sample before this play starts (the runtime's noteSample below):
-            // a single first peak is policy-tested on its own (webcontent-policy-tests, not_sustained).
-            state.noteSample(at: now.addingTimeInterval(-policy.sampleInterval), wakeGap: policy.wakeGap, over: true)
+            state.noteSample(at: now.addingTimeInterval(-policy.sampleInterval), wakeGap: policy.wakeGap)
             var notice = MemoryNoticeState()
             if spentAtCritical {
                 let before = now.addingTimeInterval(-3_600)
@@ -175,7 +171,7 @@ struct WebContentHoldsTests {
                 let isSample = t.truncatingRemainder(dividingBy: policy.sampleInterval) == 0
                 if isSample || armed {
                     let at = now.addingTimeInterval(t)
-                    if isSample { state.noteSample(at: at, wakeGap: policy.wakeGap, over: mbValue * mb >= policy.recycleBytes) }
+                    if isSample { state.noteSample(at: at, wakeGap: policy.wakeGap) }
                     let s = WebContentSample(footprintBytes: bytes, processAge: 7_200 + t, userIdle: idle, windowVisible: visible, bundleStale: false)
                     let verdict = hold.gate(policy.verdict(for: s, state: state, now: at), now: at)
                     armed = policy.wantsPauseCheck(verdict)
@@ -205,12 +201,13 @@ struct WebContentHoldsTests {
                 for answer in [UnsavedAnswer.unsaved, .clean, .unknown] {
                     for spent in [false, true] {
                         for visible in [true, false] {
-                            for reloaded in [false, true] {
+                            for budgetSpent in [false, true] {
                                 cases += 1
-                                let label = "\(mbValue)MB idle \(idle) answer \(answer) spent \(spent) visible \(visible) reloaded \(reloaded)"
+                                let label = "\(mbValue)MB idle \(idle) answer \(answer) spent \(spent) visible \(visible) budgetSpent \(budgetSpent)"
                                 let out = play(mbValue: mbValue, idle: idle, visible: visible, answer: answer,
-                                               spentAtCritical: spent, reloaded: reloaded, seconds: 4 * 3_600)
-                                let gateOpen = !visible || idle >= (forced ? policy.pauseForForce : policy.pauseForRecycle)
+                                               spentAtCritical: spent, budgetSpent: budgetSpent, seconds: 4 * 3_600)
+                                // Under forceBytes a page on screen waits for the window, never for a pause.
+                                let gateOpen = !visible || (forced && idle >= policy.pauseForForce)
                                 // The safety rules hold at every size: text the page says a reload would lose is
                                 // never swapped by the watchdog, nor a page under someone's hands.
                                 if answer == .unsaved || !gateOpen, out.recycledAt != nil {
@@ -221,30 +218,30 @@ struct WebContentHoldsTests {
                                         preconditionFailure("a forced page left growing with no swap and no notice: \(label)")
                                     }
                                     precondition(at <= bound, "a forced page waited \(Int(at)) s for a swap or the notice: \(label)")
-                                    if gateOpen && answer == .clean && !reloaded {
+                                    if gateOpen && answer == .clean && !budgetSpent {
                                         precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "a clean page at a pause goes now: \(label) -> \(out)")
                                     }
                                     // Unanswered for the bound, the forced page is swapped (if the hour's budget allows a swap).
-                                    if gateOpen && answer == .unknown && !reloaded {
+                                    if gateOpen && answer == .unknown && !budgetSpent {
                                         guard let at = out.recycledAt else {
                                             preconditionFailure("an unanswered forced page was never swapped: \(label)")
                                         }
                                         precondition(at <= UnsavedHold.unansweredBound + 2 * policy.sampleInterval, "unanswered for \(Int(at)) s: \(label)")
                                     }
                                 } else {
-                                    // Critical, under forceBytes: a clean page goes at a pause (its swap budget spent,
-                                    // it waits for the person); otherwise the notice, once per process (2026-11-29,
-                                    // "this keep showing": a notice already spent stays off). No page is kept as it
-                                    // is after its reload (2026-12-03), except on screen: it waits for the window to go
-                                    // off screen, with no notice (a swap on screen left +2081 MB on kernel_task, 04:13Z).
-                                    if reloaded && visible {
+                                    // Critical, under forceBytes: on screen the page waits for the window to go off
+                                    // screen, never reloaded and with no notice (a swap on screen left +2081 MB on
+                                    // kernel_task, 2026-12-03 04:13Z). Off screen a clean page goes at once (its swap
+                                    // budget spent, it waits for the person); otherwise the notice, once per process
+                                    // (2026-11-29, "this keep showing": a notice already spent stays off).
+                                    if visible {
                                         precondition(out == Outcome(recycledAt: nil, noticeAt: nil),
-                                                     "after its one reload a page on screen waits for the window, with no notice: \(label) -> \(out)")
+                                                     "a page on screen under forceBytes waits for the window, with no notice: \(label) -> \(out)")
                                     }
-                                    else if gateOpen && answer == .clean && !reloaded { precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "\(label) -> \(out)") }
-                                    // A spent budget's swap still goes, at a pause, once the hour frees it.
-                                    else if out.recycledAt != nil && !(reloaded && gateOpen && answer == .clean) {
-                                        preconditionFailure("swapped with neither a pause nor a clean page: \(label) -> \(out)")
+                                    else if answer == .clean && !budgetSpent { precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "\(label) -> \(out)") }
+                                    // A spent budget's swap still goes once the hour frees it.
+                                    else if out.recycledAt != nil && !(budgetSpent && answer == .clean) {
+                                        preconditionFailure("swapped with neither a hidden window nor a clean page: \(label) -> \(out)")
                                     }
                                     else if spent { precondition(out.noticeAt == nil, "a spent notice came back under forceBytes: \(label) -> \(out)") }
                                     else if let at = out.noticeAt, out.recycledAt.map({ $0 > at }) ?? true {

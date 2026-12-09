@@ -37,8 +37,9 @@ enum UnsavedAnswer: String {
 struct UnsavedHold {
     /// A page at forceBytes that has not answered for this long, across every ask, no longer holds
     /// its recycle back. A page that cannot run a line of JavaScript for ten minutes cannot be
-    /// taking typing either, and a reload in place writes the drafts it keeps on the way out (its
-    /// pagehide); a reply that comes late but says "unsaved" still counts (`lateAnswer`).
+    /// taking typing either, and the swap still unloads the page first, so its pagehide writes the
+    /// drafts it keeps if it runs at all; a reply that comes late but says "unsaved" still counts
+    /// (`lateAnswer`).
     static let unansweredBound: TimeInterval = 600
 
     private(set) var until: Date?
@@ -117,7 +118,7 @@ struct UnsavedHold {
 /// answer, the hourly budget spent) or has waited `quietWindow` for a pause that
 /// never came, and at most ONCE per tier (WebContentPolicy.noticeTier) in a page
 /// process: Later means not again until a new process, or until the page has grown
-/// past another forceBytes. A reload in place keeps that (`pageLoadedAgain`).
+/// past another forceBytes. A deploy's reload in place keeps that (`pageLoadedAgain`).
 struct MemoryNoticeState {
     /// How long a critical page may wait for the quiet swap before the notice shows.
     static let quietWindow: TimeInterval = 300
@@ -167,9 +168,10 @@ struct MemoryNoticeState {
         if case .suppressed(_, "process_too_young") = verdict { criticalSince = nil; return false }
         // Nor is a page read in the minute after the Mac woke: its size is the catch-up's spike.
         if case .suppressed(_, "just_woke") = verdict { criticalSince = nil; return false }
-        // Its Reload Page would not help: the page had its memory reload, and its new process waits
-        // for the window to go off screen (WebContentPolicy.verdict). The wait starts over, so a page
-        // that later passes forceBytes gets its full quiet window.
+        // Nor is a page on screen under forceBytes: its new process waits for the window to go off
+        // screen (WebContentPolicy.verdict), and Reload Page would ask for the swap on screen that
+        // wait avoids. The wait starts over, so a page that later passes forceBytes gets its full
+        // quiet window.
         if case .suppressed(_, "swap_waits_hidden") = verdict { criticalSince = nil; return false }
         if let spentTier, tier <= spentTier { return false }
         if criticalSince == nil { criticalSince = now }
@@ -194,7 +196,7 @@ struct MemoryNoticeState {
     /// A new page process: nothing it was told about the old one applies.
     mutating func reset() { self = MemoryNoticeState() }
 
-    /// The page loaded again in its own process (a newer bundle, a reload for memory). The
+    /// The page loaded again in its own process (a newer bundle, a server found again). The
     /// process and its memory are the same, so a notice already shown in it is not shown again
     /// at that tier (2026-11-29, the user: "this keep showing"): only a new process, or a page
     /// grown past another forceBytes, makes it news again.

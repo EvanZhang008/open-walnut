@@ -278,19 +278,25 @@ a test copy plays someone who works and then pauses, whatever the person at the
 Mac does. The watchdog's thresholds are UserDefaults, which a test passes as
 launch arguments (read, never stored): `-walnutWebContentWarnMB 400
 -walnutWebContentRecycleMB 600 -walnutWebContentSampleSec 5
--walnutWebContentMinAgeSec 20`. `WALNUT_DESKTOP_E2E_NOTICE_CLICK=1,3` (with the
+-walnutWebContentMinAgeSec 20`. Only the recycle threshold is tunable: a test copy
+that plays a window on screen (`visible`) is swapped for memory only past 3.5 GB, so a
+memory swap under that is played with the window off screen.
+`WALNUT_DESKTOP_E2E_NOTICE_CLICK=1,3` (with the
 background knob) presses Reload Page on the memory notices of the run with those
 numbers, three seconds after each shows.
 
 The page-process watchdog (`WebContentPolicy.swift`, `WebContentWatchdog.swift`)
 samples the window's WebKit page process once a minute. Past the recycle
-threshold (2.2 GB) it replaces the process at the user's next 8 s pause in
-input, looked for every 2 s, or at once when the window is hidden; a swap keeps
-the page's URL and the drafts the page stores, and never runs over text a reload
-would lose. A native notice over the page with **Reload Page** is the last
-resort: it shows only when the swap needs the person (unsaved text, a page that
-does not answer, three swaps already this hour) or a critical page waited five
-minutes for a pause that never came, and after **Later** it does not come back
+threshold (2.2 GB) it replaces the process with a new one once the window is off
+screen (a swap on screen leaves the page's graphics charged to kernel_task), and
+past 3.5 GB on screen too, at the user's next 3 s pause in input; both moments
+are looked for every 2 s. A memory recycle is always a new process, since reloading the page in
+its own process stopped freeing its memory, while a deploy only reloads it. A
+swap keeps the page's URL and the drafts the page stores, and never runs over
+text a reload would lose. A native notice over the page with **Reload Page** is
+the last resort: it shows only when the swap needs the person (unsaved text, a
+page that does not answer, three swaps already this hour) or a page past 3.5 GB
+waited five minutes for a pause that never came, and after **Later** it does not come back
 in that process until the page grows past another 3.5 GB (`noticeTier`), so a
 page that keeps growing is never left with no sign. A page past 3.5 GB that does
 not answer the unsaved-text question for ten minutes is reloaded anyway; text the
