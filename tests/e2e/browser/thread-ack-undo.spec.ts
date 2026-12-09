@@ -22,8 +22,10 @@ import { ACK_WORD, UNDO_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-// Eight switches, each on in production: boxed cards greyed in place.
-const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_leave_at_once', 'threads_close_motion', 'threads_card_boxes', 'threads_ack_stays']
+// Seven switches, each on in production: boxed cards greyed in place. Not threads_close_motion: it only
+// draws how a greyed card leaves when its stay runs out, which no Undo here waits for; so the case that
+// adds ack_means_known pins eight, the page limit.
+const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_leave_at_once', 'threads_card_boxes', 'threads_ack_stays']
 const SHOTS = 'test-results/ackundo-shots'
 const RAIL = '[data-testid="org-rail"]'
 const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
