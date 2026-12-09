@@ -132,6 +132,7 @@ import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
 import { answeredByLive } from './card-stream-model';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
+import { OrgRequestView } from './OrgRequestView';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -555,7 +556,16 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   );
 }
 
-export function OrgThreads({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {
+/**
+ * The node's Threads: with threads_request_view on, the new screen (requests by status, replies as
+ * named cards: OrgRequestView.tsx); off, the cards as before.
+ */
+export function OrgThreads(props: Props) {
+  const requestView = useExperimental('threads_request_view');
+  return requestView ? <OrgRequestView name={props.name} state={props.state} onFollowUp={props.onFollowUp} {...(props.owner ? { owner: props.owner } : {})} {...(props.now !== undefined ? { now: props.now } : {})} /> : <OrgThreadsCards {...props} />;
+}
+
+function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {
   countRender('OrgThreads');
   // In their state's groups or one plain list: the place's rule, never its caller's (thread-list-place.ts).
   const byState = useGroupsByState(place, owner);

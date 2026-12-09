@@ -30,8 +30,15 @@ import { fileReplies } from './thread-requests-replies.js';
 export interface NumberMarks { req: number; thread: number }
 export const FIRST_MARKS: NumberMarks = { req: 1, thread: 1 };
 
-/** His press on a card the door knows (an Acknowledge of some replies, or of the whole card). */
-export interface RequestActs { thread: string; seen: ReadonlyArray<{ id: string; at?: string }> | 'all' }
+/** One reply he acknowledged by its name on the new Threads screen (threads_request_view): its request's number, the node that gave it, the name. */
+export interface NamedReply { req: number; node?: string; name: string }
+
+/**
+ * His press on a card the door knows (an Acknowledge of some replies, or of the whole card). `replies`:
+ * the replies he acknowledged by name on the new Threads screen, each marked alone, whatever the old
+ * read marks say (his later message reads an answer there; a request keeps its own status).
+ */
+export interface RequestActs { thread: string; seen: ReadonlyArray<{ id: string; at?: string }> | 'all'; replies?: readonly NamedReply[] }
 
 export interface WithRequestsOpts {
   /** The node whose file this is. */
@@ -136,6 +143,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     if (o.acts) {
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
+      if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
       if (e && acting(e) && before && pressWritten(before, e.t)) actOn(e, o.acts.seen, o.at, e.t.closed ? 'close' : 'ack');
     }
   }
@@ -353,6 +361,28 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct): v
     const upTo = s.at || undefined;
     if (s.id === 'description') { for (const key of e.keys()) stampRequest(e, key, upTo, at, how, (r) => r.from === 'summary'); continue; }
     for (const key of exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how);
+  }
+}
+
+/**
+ * Mark the replies he named acted on (his Acknowledge on the new Threads screen): exactly those, by
+ * request and name. A decision is never read by an Acknowledge; a name no request holds, or one read
+ * already, changes nothing.
+ */
+function actOnNamed(e: Edit, named: readonly NamedReply[], at: string): void {
+  const byKey = new Map<string, Set<string>>();
+  for (const n of named) { const k = requestKey(n.req, n.node); (byKey.get(k) ?? byKey.set(k, new Set()).get(k)!).add(n.name); }
+  for (const [key, names] of byKey) {
+    const head = e.head(key);
+    const replies = head?.replies();
+    if (!head || !replies?.length) continue;
+    let changed = false;
+    const next = replies.map((r) => {
+      if (!names.has(r.name) || r.acted || r.kind === 'ask') return r;
+      changed = true;
+      return { ...r, acted: { at, how: 'ack' as const } };
+    });
+    if (changed) head.set({ replies: next });
   }
 }
 

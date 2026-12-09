@@ -1,0 +1,74 @@
+/**
+ * The one way a card leaves on the new Threads screen (experiment threads_request_view; the user,
+ * 2026-12-08: every action the same, it stays a few minutes, "no other way"; 2026-12-09: after a
+ * choice the card must not animate away, it greys out under an overlay where it is). Whatever he
+ * presses (Acknowledge, a choice, Reply) greys that card in place. The page holds ONE stay: ACK_STAY_MS
+ * from his last press, started again at every press, so the list never moves under his hand while he
+ * goes down it. While it runs, every request keeps the group it was drawn in at his first press and the
+ * cards he acted on stay drawn, greyed, saying what he did. When it ends, the list is drawn as the
+ * server has it, with no motion. A press the server refused takes its grey off again.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { RequestStatus } from '../../../../src/core/org/thread-requests';
+import { ACK_STAY_MS } from './ack-stay';
+import { armDeadline } from './stay-clock';
+import { REQUEST_GROUPS, type RequestGroups } from './request-view-model';
+
+interface StayState {
+  /** Each request's group as drawn at his first press. */
+  placed: Map<string, RequestStatus>;
+  /** Per request key: the reply names he acted on, with the words the grey says. */
+  kept: Map<string, Map<string, string>>;
+  deadline: number;
+  /** The clock the folds read while it stays (a card never folds under his hand). */
+  at: number;
+}
+
+export interface RequestStay {
+  placed: ReadonlyMap<string, RequestStatus> | undefined;
+  /** The reply names kept drawn for this request. */
+  kept: (key: string) => ReadonlySet<string>;
+  /** What a greyed card says, by one of its reply names; undefined when it is not greyed. */
+  word: (key: string, names: readonly string[]) => string | undefined;
+  /** When the stay ends (Date.now() ms), or null. */
+  until: number | null;
+  /** The clock the cards' folds read: held still while it stays. */
+  clock: (now: number) => number;
+  /** He acted on these replies of this request: greyed now; the returned undo takes it off (a write that failed). */
+  press: (groups: RequestGroups, key: string, names: readonly string[], word: string) => () => void;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+export function useRequestStay(): RequestStay {
+  const [s, setS] = useState<StayState | null>(null);
+  // One timeout to the stay's end, read again when the page is shown again (stay-clock.ts).
+  useEffect(() => (s ? armDeadline(s.deadline, () => setS(null)) : undefined), [s?.deadline]);
+  const press = useCallback((groups: RequestGroups, key: string, names: readonly string[], word: string) => {
+    const now = Date.now();
+    setS((cur) => {
+      const placed = cur?.placed ?? new Map(REQUEST_GROUPS.flatMap((g) => groups[g].flatMap((row) => row.requests.map((e) => [e.key, g] as const))));
+      const kept = new Map(cur?.kept ?? []);
+      const mine = new Map(kept.get(key) ?? []);
+      for (const n of names) mine.set(n, word);
+      kept.set(key, mine);
+      return { placed, kept, deadline: now + ACK_STAY_MS, at: cur?.at ?? now };
+    });
+    return () => setS((cur) => {
+      if (!cur) return cur;
+      const kept = new Map(cur.kept);
+      const mine = new Map(kept.get(key) ?? []);
+      for (const n of names) if (mine.get(n) === word) mine.delete(n);
+      if (mine.size) kept.set(key, mine); else kept.delete(key);
+      return { ...cur, kept };
+    });
+  }, []);
+  return useMemo<RequestStay>(() => ({
+    placed: s?.placed,
+    kept: (key) => { const m = s?.kept.get(key); return m ? new Set(m.keys()) : NONE; },
+    word: (key, names) => { const m = s?.kept.get(key); if (!m) return undefined; for (const n of names) { const w = m.get(n); if (w) return w; } return undefined; },
+    until: s?.deadline ?? null,
+    clock: (now) => s?.at ?? now,
+    press,
+  }), [s, press]);
+}

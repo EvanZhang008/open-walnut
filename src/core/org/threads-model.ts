@@ -1509,6 +1509,8 @@ export interface ThreadPatch {
   ack_answer_at?: string;
   /** Several answers he read, each { id, at } as his card drew it: exactly these leave his card ("Acknowledge all"). */
   ack_answers?: AckSeen[];
+  /** Replies he acknowledged by name on the new Threads screen (threads_request_view; thread-requests-write.ts actOnNamed): only these are read. */
+  ack_replies?: Array<{ req: number; node?: string; name: string }>;
   /**
    * With ack_answers naming one entry, from his own box's Acknowledge on a page that reads `skipped`:
    * an entry filed anew since he saw it is taken and reads nothing (said in `skipped`), never refused.

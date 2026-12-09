@@ -93,6 +93,7 @@ import { fileRefusal } from '../../core/org/thread-one-matter.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
 import { ACK_ANSWERS_MAX, ackAtValid, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
+import { ACK_REPLIES_MAX, parseAckReplies } from '../../core/org/thread-requests.js'
 import { withoutFullTold } from '../../core/org/card-full-told.js'
 import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
@@ -816,6 +817,12 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   // His Undo of one Acknowledge (core/org/thread-ack-undo.ts): checked by the store, which takes it alone.
   if (b.unack !== undefined) patch.unack = b.unack as ThreadPatch['unack']
+  // Replies he acknowledged by name on the new Threads screen (threads_request_view; core/org/thread-requests-write.ts actOnNamed).
+  if (b.ack_replies !== undefined) {
+    const named = parseAckReplies(b.ack_replies)
+    if (!named) throw new RouteError(400, 'bad_request', `ack_replies must be 1 to ${ACK_REPLIES_MAX} items, each { "req": <the request's number>, "name": "A1" } (and "node" when another node numbered it).`)
+    patch.ack_replies = named
+  }
   // What he saw goes with his ack of one answer (review round 3, S2); a node's own ack is held to his reaction instead.
   if (patch.ack_answer !== undefined && by === 'human' && !ackAtValid(patch.ack_answer_at)) throw new RouteError(400, 'bad_request', 'ack_answer needs ack_answer_at: the answer\'s time as his card drew it (ISO).')
   // `pin` is the watch's older name (2026-11-03 to 11-23): a page or a phone from then still sends it.
@@ -876,7 +883,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}) })
   }
   if (!thread && titleKeptNote) thread = (await readThreads(task.id)).threads.find((t) => t.id === id)
-  if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, ack_answers, close, reopen, snooze, watch, watch_at or merge_into.')
+  if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
   res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })

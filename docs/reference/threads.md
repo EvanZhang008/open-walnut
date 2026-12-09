@@ -287,6 +287,38 @@ words stay as typed: every agent reads them as typed, and nothing but a screen r
   never the title alone (a title keeps fewer of his conditions than the summary).
 - **Not done.** A restart drops what waited (his next line on it starts it again).
 
+## The new Threads screen (`threads_request_view`, 2026-12-09)
+
+Stage 2, slice A of the new model: the screen that reads the stored requests and replies. Its own
+switch, off by default and kept off by "Every experiment on"; needs `threads_requests`.
+
+- **The list** (`web/src/components/org/OrgRequestView.tsx`, model `request-view-model.ts`): each
+  request in the group of its one status (`requestStatus`: Needs you, For your information, In
+  progress, Done folded), under its thread's header (T number and title, "n requests in another
+  group"). A thread has no status: it stands in every group one of its requests is in. A thread of a
+  task below popped up here, a merged or moved copy and a snoozed thread are not drawn (yet).
+- **A request** (`request-view-cards.tsx`): who asked, its number and time, his words whole with their
+  pictures (no card: nothing to press), its readable version first when stored for these words
+  (`readable.of` is their `wordsMark`), his words one click away. Under it the node's replies, each a
+  card with its stored name (A1, A2, B1). Holding words make no card: one quiet line. A newer answer
+  is the card and the answers before it fold under its Earlier. Unread cards left two hours fold into
+  one card A(1,2,3), the originals one click away. A decision is one card: its choices, then its field.
+- **The thread page**: the thread's title opens it, every request in order with its status, the
+  replies he read folded behind one line.
+- **One way of leaving** (`useRequestStay.ts`): every press (Acknowledge, a choice, Reply) greys its
+  card in place with a label of what he did; one stay of `ACK_STAY_MS` for the page, started again at
+  each press, holds every request in the group it was drawn in. When it ends the list is drawn as the
+  server has it. Nothing animates away. A refused write takes its grey off.
+- **Acknowledge by name**: a card's Acknowledge sends `ack_replies: [{req, node?, name}]` (PATCH of a
+  thread, additive), and the requests layer marks exactly those replies acted
+  (`thread-requests-write.ts actOnNamed`; never a decision). The old read marks are not changed: by
+  the old rule his later message reads an answer, while a request keeps its own status (he may leave
+  A unread and read D), so the old card often holds no entry to name. A request not numbered yet names
+  the entry the old card holds for it (`ack_answers`), else shows no Acknowledge.
+- **Not done (slice B and later)**: the sub-thread tree and "Parent:" line, the search box, Branch
+  out, Undo and Mark unread, threads of tasks below and Pending triage on this screen, and the old read
+  marks (phone, counts, tab dots) following a named Acknowledge.
+
 ## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
 
 Agents kept opening a new thread for a matter already open (design note 28: a trigger's thread about

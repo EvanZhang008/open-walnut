@@ -858,7 +858,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // changes is recorded for its Undo (thread-ack-undo.ts), after every wrapper of the write (`last`).
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
-  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ...rest } = patch;
+  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: ackReplies, ...rest } = patch;
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   const at = new Date().toISOString();
@@ -990,7 +990,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, { ...(by === 'human' ? pressActs(id, rest) : {}), ...(recording ? { last: recordOn(id, at, recording) } : {}) });
+  }, { ...(by === 'human' ? pressActs(id, rest, ackReplies) : {}), ...(recording ? { last: recordOn(id, at, recording) } : {}) });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -1093,8 +1093,10 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
  * acknowledged, or the whole card he acknowledged or closed. The write marks them only where it
  * changed what a press changes.
  */
-function pressActs(id: string, rest: ThreadPatch): WriteOpts {
+function pressActs(id: string, rest: ThreadPatch, replies?: ThreadPatch['ack_replies']): WriteOpts {
   const seen = ackSeenOf(rest);
+  // Replies he acknowledged by name on the new Threads screen: those alone, beside anything else he read.
+  if (replies?.length) return { acts: { thread: id, seen: seen ?? [], replies } };
   if (seen?.length) return { acts: { thread: id, seen } };
   // A drop is no read of what it held; his Acknowledge of the card is.
   if (rest.close === 'acked') return { acts: { thread: id, seen: 'all' } };

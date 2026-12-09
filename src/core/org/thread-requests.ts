@@ -384,3 +384,25 @@ export function requestCounts(t: RequestThread): Record<RequestStatus, number> {
   for (const r of requestsOf(t)) out[r.status]++;
   return out;
 }
+
+/** At most this many replies one Acknowledge names by name (threads_request_view). */
+export const ACK_REPLIES_MAX = 50;
+const REPLY_NAME = /^[A-Z]{1,4}\d{1,4}$/;
+
+/**
+ * `ack_replies` as sent by the new Threads screen, or null when it is not one: 1 to ACK_REPLIES_MAX
+ * items, each `{ req, name }` (a request's number, a reply's name such as A1) and `node` when another
+ * node numbered it. Pure.
+ */
+export function parseAckReplies(v: unknown): Array<{ req: number; node?: string; name: string }> | null {
+  if (!Array.isArray(v) || !v.length || v.length > ACK_REPLIES_MAX) return null;
+  const out: Array<{ req: number; node?: string; name: string }> = [];
+  for (const x of v) {
+    if (!x || typeof x !== 'object') return null;
+    const { req, node, name } = x as { req?: unknown; node?: unknown; name?: unknown };
+    if (!validNo(req) || !isStr(name) || !REPLY_NAME.test(name)) return null;
+    if (node !== undefined && !(isStr(node) && node.length > 0 && node.length <= 128)) return null;
+    out.push({ req, ...(node !== undefined ? { node } : {}), name });
+  }
+  return out;
+}

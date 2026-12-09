@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest'
 import { slowerBy } from '../../helpers/wall-clock-cures.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { parseAckReplies, requestCounts, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { FIRST_MARKS, withRequests, type NumberMarks, type RequestActs } from '../../../src/core/org/thread-requests-write.js'
 
 const NODE = 'node-garden'
@@ -174,6 +174,30 @@ describe('acts: the one way a reply is read', () => {
     const q = requestsOf(get(r.file, 'th-ffffff000001'))[0]!
     expect(q.replies[0]!.acted).toEqual({ at: at(20), how: 'ack' })
     expect(q.status).toBe('done')
+  })
+
+  it('his Acknowledge by name (the new Threads screen) reads exactly the named reply, with no read mark written', () => {
+    let f = answered()
+    f = write(f, (x) => put(x, { ...get(x, 'th-ffffff000001'), reply: 'Moved it to the sunny corner.', replyAt: at(9) } as OrgThread), M, 9).file
+    expect(names(requestsOf(get(f, 'th-ffffff000001'))[0]!.replies)).toEqual(['A1', 'A2'])
+    const r = write(f, (x) => x, M, 20, { thread: 'th-ffffff000001', seen: [], replies: [{ req: 1, name: 'A2' }, { req: 1, name: 'Z9' }] })
+    const q = requestsOf(get(r.file, 'th-ffffff000001'))[0]!
+    expect(q.replies.map((x) => [x.name, x.acted?.how ?? null])).toEqual([['A1', null], ['A2', 'ack']])
+    // The answer A1 is still unread: For your information.
+    expect(q.status).toBe('fyi')
+  })
+
+  it('an Acknowledge by name never reads a decision', () => {
+    let f = write(file([]), (x) => put(x, thread('th-ffffff000003', 1, [msg('tm-k00001', 1, 'Stake the dahlias?')]))).file
+    f = write(f, (x) => put(x, { ...get(x, 'th-ffffff000003'), state: 'needs', ask: 'Bamboo or metal stakes?', askId: 'ak-0000000004', options: [{ label: 'Bamboo' }, { label: 'Metal' }] } as OrgThread), M, 5).file
+    expect(requestsOf(get(f, 'th-ffffff000003'))[0]!.replies.map((x) => [x.name, x.kind])).toEqual([['A1', 'ask']])
+    const r = write(f, (x) => x, M, 20, { thread: 'th-ffffff000003', seen: [], replies: [{ req: 1, name: 'A1' }] })
+    expect(requestsOf(get(r.file, 'th-ffffff000003'))[0]!.status).toBe('needs')
+  })
+
+  it('ack_replies as sent is checked: numbers, names like A1, at most 50', () => {
+    expect(parseAckReplies([{ req: 57, name: 'A1' }, { req: 3, node: 'task-x', name: 'AB12' }])).toEqual([{ req: 57, name: 'A1' }, { req: 3, node: 'task-x', name: 'AB12' }])
+    for (const bad of [[], [{ req: 0, name: 'A1' }], [{ req: 1, name: 'first' }], [{ req: 1, name: 'A1', node: '' }], 'A1', Array.from({ length: 51 }, () => ({ req: 1, name: 'A1' }))]) expect(parseAckReplies(bad)).toBeNull()
   })
 
   it('a press the write refused (nothing a press changes was written) marks nothing', () => {

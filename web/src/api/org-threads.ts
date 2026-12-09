@@ -185,6 +185,8 @@ export interface OrgThreadPatch {
   ack_skip_stale?: boolean;
   /** His Undo of one press of his: its time and the boxes it named (left out: the card's own); goes alone. */
   unack?: { at: string; boxes?: string[] };
+  /** Replies he acknowledged by name on the new Threads screen (threads_request_view): only these are read (core/org/thread-requests-write.ts actOnNamed). */
+  ack_replies?: Array<{ req: number; node?: string; name: string }>;
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;

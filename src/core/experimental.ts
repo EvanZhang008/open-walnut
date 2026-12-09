@@ -841,6 +841,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_request_view',
+    name: 'The new Threads screen: requests grouped by status, replies as named cards',
+    description: 'Threads lists each request (your message, or the first post of an agent, cron job or trigger) in its own status group: Needs you, For your information, In progress, Done, under its thread\'s title, so one thread can stand in several groups. Under each request come the agent\'s replies as cards named A1, A2 (B1 for the next round), each with its own Acknowledge and Reply, and your words shown whole with their pictures and their readable version. "OK, understood" makes no card. Whatever you press greys the card in place, and it leaves only when the stay ends; unread replies left for two hours fold into one card A(1,2,3), and a corrected answer shows the new one with the old one under Earlier. A thread\'s title opens the whole thread in order. Needs "Threads keep numbered requests and replies". "Every experiment on" does not turn this on: it changes the whole Threads screen, so it keeps its own switch. Off: Threads shows the cards as before.',
+    summary: 'Threads lists each request by its status, with its replies as named cards under it.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
   id: 'phone_plugin_apps',
   name: 'Plugin apps on the phone',
   summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',
