@@ -10306,9 +10306,18 @@ export class DaemonConnection {
       } = await import('../core/session-tracker.js')
       // A session its host runs and judges is that host's to recover (R2-M8): its row here is a copy.
       const { judgedHereRecords } = await import('../core/sessions/judge-of.js')
-      // Only this connection's rows are copied (the loop below skips every other one anyway).
+      // A stopped record worth a probe (the loop's reasoning below), and whether a record is one this
+      // pass never touches: a stop not worth a probe, or an error it cannot recover.
+      const rescuableStoppedOf = (s: Readonly<SessionRecord>): boolean => s.process_status === 'stopped'
+        && !isAcpEngine(s.engine)
+        && (only?.has(s.claudeSessionId) === true || isRescuableStoppedRecord(s as SessionRecord))
+      const skipsRecovery = (s: Readonly<SessionRecord>): boolean =>
+        (s.process_status === 'stopped' && !rescuableStoppedOf(s))
+        || (s.process_status === 'error' && !isRecoverableSessionError(s as SessionRecord))
+      // Only the rows the loop acts on are copied: this connection's, live or worth a probe (about
+      // 4.6k of the Mac's local rows were copied per reconnect when only the host was filtered).
       const sessions = judgedHereRecords(await listSessionsWhere((s) =>
-        cliHostOf(s) === this.hostKey && !s.archived && (!only || only.has(s.claudeSessionId))))
+        cliHostOf(s) === this.hostKey && !s.archived && (!only || only.has(s.claudeSessionId)) && !skipsRecovery(s)))
 
       // Bound the stopped-record rescue probes per pass: each is one `status`
       // RPC, and the 24h recency window in isRescuableStoppedRecord already
@@ -10367,13 +10376,9 @@ export class DaemonConnection {
         // ACP records stay skipped: their liveness probe is acpState on
         // acpRuntimeId, and the branch below would relabel a dead one 'idle'.
         const hostResumed = only?.has(s.claudeSessionId) === true
-        const rescuableStopped = s.process_status === 'stopped'
-          && !isAcpEngine(s.engine)
-          && (hostResumed || isRescuableStoppedRecord(s))
-        const isTerminal = s.process_status === 'stopped' && !rescuableStopped
-        const isNonRecoverableError = s.process_status === 'error'
-          && !isRecoverableSessionError(s)
-        if (isTerminal || isNonRecoverableError) continue
+        const rescuableStopped = rescuableStoppedOf(s)
+        // Already left out of `sessions`; kept as the loop's own guard.
+        if (skipsRecovery(s)) continue
 
         // pid to re-adopt onto a rescued record. A rescued-stopped record has
         // pid null (spawn "failed" before a pid arrived, or the terminal-clear
