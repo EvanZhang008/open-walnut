@@ -51,8 +51,8 @@ const STILLS = process.env.HOLDACK_STILLS ?? 'test-results/holdack-stills'
 /** Production's switches (all on), and this one. */
 const PROD = ['every_experiment', 'sessions_attach_read_on', 'threads_ack_stays', 'threads_ask_is_needs', 'threads_audit', 'threads_auto_merge', 'threads_box_input', 'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_close_motion', 'threads_close_settled', 'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_feed_stable', 'threads_fold_by_state', 'threads_hand_quoted', 'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_merge_lossless', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_reply_is_card', 'threads_reply_tag', 'threads_sqlite']
 const ON = [...PROD, 'threads_holding_ack']
-const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807', mixed: 'th-00000000c80a', pair: 'th-00000000c80b' }
-const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1', x1: 'tm-00000000c8j1', y1: 'tm-00000000c8d5', y2: 'tm-00000000c8d6' }
+const T = { shared: 'th-00000000c801', handed: 'th-00000000c802', follow: 'th-00000000c803', bare: 'th-00000000c804', run: 'th-00000000c806', overdue: 'th-00000000c807', mixed: 'th-00000000c80a', pair: 'th-00000000c80b', canes: 'th-00000000c80c' }
+const M = { s1: 'tm-00000000c8a1', s2: 'tm-00000000c8a2', h1: 'tm-00000000c8b1', f0: 'tm-00000000c8c0', f1: 'tm-00000000c8c1', b1: 'tm-00000000c8d1', o1: 'tm-00000000c8f1', x1: 'tm-00000000c8j1', y1: 'tm-00000000c8d5', y2: 'tm-00000000c8d6', c1: 'tm-00000000c8e1', c2: 'tm-00000000c8e2' }
 /** Four questions of his, each handed to the pump task with words of the node (two short, two long). */
 const RUN = [
   { id: 'tm-00000000c8g1', text: 'Is the pump filter clogged?', words: 'Handed to the pump task.' },
@@ -65,6 +65,7 @@ const HANDED = 'The pond pump question went to the pump task with your words: it
 const FOLLOW = 'The far bed is nine metres from the tap, so the twelve metre hose reaches it with room to spare; I am still checking whether the spray head fits that hose.'
 const BARE = 'On it, back with the paint shade shortly.'
 const PAIR = 'The new crowns go along the east fence, a metre apart, in the bed the potatoes left.'
+const CANES = 'The raspberry canes that fruited this summer come out at the base; the new green ones stay, tied to the wire. I am still checking whether the autumn kind wants cutting to the ground.'
 const RESULT = 'The farm shop has peat-free compost in 50 litre bags; two are set aside for you until Friday.'
 const made: string[] = []
 const lead = { task: '', sid: '' }
@@ -127,6 +128,12 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.pair, 'The rhubarb crowns', 'answered', at(3), PAIR), messages: [
       { id: M.y1, at: at(30), text: 'Can the rhubarb crowns be split now?', via: 'chat', readsNothing: true, answer: held(LONG, 29), readAt: at(29) },
       { id: M.y2, at: at(4), text: 'And where do the new crowns go?', via: 'chat', readsNothing: true, answer: { text: PAIR, at: at(3), part: true } },
+    ] },
+    // A reply that ended "still working" with real words, and a later message of his on the card, long
+    // after it: only his own act on that box reads the words (thread-answer-facts.ts heldForHisAct).
+    { ...base(T.canes, 'The raspberry canes', 'working', at(13), CANES), messages: [
+      { id: M.c1, at: at(14), text: 'Which raspberry canes do I cut?', via: 'chat', readsNothing: true, answer: held(CANES, 13) },
+      { id: M.c2, at: at(2), text: 'And when do the strawberries go in?', via: 'chat' },
     ] },
     // His message with no reply for two hours: overdue, nothing of the node's on it.
     { id: T.overdue, title: `The bulbs ${STAMP}`, titled: true, state: 'new', createdAt: at(110), updatedAt: at(110), messages: [
@@ -408,6 +415,31 @@ test('his Acknowledge of a short holding line greys it; after the stay the card 
   await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await expect(footOf(boxOf(working, M.b1))).toContainText('Still working')
   await still(working, 'short-after-ack-1440-light')
+})
+
+test('a reply that ended "still working" with real words keeps its Acknowledge past the reading time and his later message; his press greys it and it leaves', async ({ page, request }) => {
+  const rail = await openOrg(page, LOOKS[0]!)
+  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.canes))
+  const box = boxOf(card, M.c1)
+  await expect(box).toContainText('autumn kind')
+  await expect(box.getByTestId('org-thread-entry-ack')).toBeVisible()
+  await expect(footOf(box)).toContainText('Still working')
+  // His later message on the card came long after the words: it reads nothing of them.
+  expect((await stored(request, T.canes)).messages[0]!.readAt).toBeUndefined()
+  // In front of him for longer than reading them takes (thread-view.ts readMsFor): no seen write.
+  await expect(box).not.toHaveAttribute('data-seen-pending', '')
+  await page.waitForTimeout(Math.ceil((CANES.length / 25) * 1000) + 1000)
+  await expect(box.getByTestId('org-thread-entry-ack')).toBeVisible()
+  expect((await stored(request, T.canes)).messages[0]!.readAt).toBeUndefined()
+  const written = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.canes), { timeout: 30_000 })
+  await box.getByTestId('org-thread-entry-ack').click()
+  expect((await written).status()).toBe(200)
+  await expect(card.locator('[data-testid="thread-ack-stay-label"]').first()).toHaveText('Acknowledged')
+  const s = await stored(request, T.canes)
+  expect(s.messages[0]!.readAt).toBe(s.messages[0]!.answer?.at)
+  expect(s.closed).toBeFalsy()
+  await endStay(page)
+  await expect(cardIn(groupIn(rail, 'read'), T.canes).locator(`[data-entry="${M.c1}"] [data-testid="org-thread-entry-ack"]`)).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('his Acknowledge greys the box, then the card is in Working, not closed; the final answer brings it back with an Acknowledge', async ({ page, context, request }) => {
