@@ -309,16 +309,39 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
 - **The list** (`web/src/components/org/OrgRequestView.tsx`, model `request-view-model.ts`): each
   request in the group of its one status (`requestStatus`: Needs you, For your information, In
   progress, Done folded), under its thread's header (T number and title, "n requests in another
-  group"). A thread has no status: it stands in every group one of its requests is in. A thread of a
-  task below popped up here, a merged or moved copy and a snoozed thread are not drawn (yet).
+  group"). A thread has no status: it stands in every group one of its requests is in. The group
+  counts, the header and tab figures (`requestHeadCounts`) and the thread page's status all read the
+  server's live status by one rule, so a choice shows the same state everywhere. During a stay the
+  rows keep their order inside a group. Snoozed threads are one folded list at the end (Snoozed); a
+  merged or moved copy and a thread of a task below popped up here are not drawn. The node's
+  `pending` messages show in the Threads-only view. The side panel's padding is the old screen's.
 - **A request** (`request-view-cards.tsx`): who asked, its number and time, his words whole with their
   pictures (no card: nothing to press), its readable version first when stored for these words
-  (`readable.of` is their `wordsMark`), his words one click away. Under it the node's replies, each a
-  card with its stored name (A1, A2, B1). Holding words make no card: one quiet line. A newer answer
-  is the card and the answers before it fold under its Earlier. Unread cards left two hours fold into
-  one card A(1,2,3), the originals one click away. A decision is one card: its choices, then its field.
-- **The thread page**: the thread's title opens it, every request in order with its status, the
-  replies he read folded behind one line.
+  (`readable.of` is their `wordsMark`), his words one click away, and "Show in chat" where its chat
+  is on screen. Under it the node's replies, each a card with its stored name (A1, A2, B1), in the
+  same rounded frame read or greyed; one red dot only for unread or pending. Holding words make no
+  card: one quiet line. A newer answer is the card and the answers before it fold under its Earlier.
+  Unread cards left two hours fold into one card A(1,2,3) drawn with the newest's words and saying so
+  ("A3, newest of 3", never a summary), all its originals one click away, one Acknowledge for the
+  fold. Folds use the shared disclosure and keep their state per node (`usePageViewOf`). A decision
+  is one card: its choices, then its field, Snooze and Watch beside it.
+- **Reply** on a card sends his words to that card's request: the box is his last message of the
+  request (or `opener`) and the send names the card's replies (`threadReplies`, `BoxRef.replies`
+  in `core/org/box-ref.ts`, additive on every hop). The server keeps that box whatever
+  `threads_box_input` says, files his words as the next round with `re` naming the request (the thread
+  page says "Follow-up to #n"), and reads those replies alone (`thread-requests-write.ts boxReplies`;
+  a newer reply of the same request stays his to read) and their old entries
+  (`thread-requests-ack.ts replyBoxSeen`, the same lookup as Acknowledge by name). A decision is never
+  read by a Reply. His Reply field keeps its height through the stay.
+- **A greyed card** keeps its receipt where its keys were, with Undo (an Acknowledge, by main's
+  `unack`) or Change answer (a choice) beside it; the chosen option stays drawn and marked, and Reply
+  still takes a click. The focus goes on to the next key after a press (`focusOnward`), never onto a
+  card inside the one he pressed. Card keys survive a newer answer and the fold, so an open Reply box
+  and its draft survive too.
+- **The thread page**: the thread's title opens it, every request in order with its number, its
+  status as the list counts it, "Follow-up to #n" and "Follow-ups: #n", "Still working on the rest",
+  an answered decision's final choice ("Your answer: X"), the replies he read folded behind one line;
+  Snooze, Watch and Reopen on the page. Back gives the focus to the thread's title in the list.
 - **One way of leaving** (`useRequestStay.ts`): every press (Acknowledge, a choice, Reply) greys its
   card in place with a label of what he did; one stay of `ACK_STAY_MS` for the page, started again at
   each press, holds every request in the group it was drawn in. When it ends the list is drawn as the
@@ -341,8 +364,21 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   told `he_has_it`, the rest marked, as `ack_answers` does); naming nothing it may read is refused. A request not numbered yet names the entry the old card holds for it
   (`ack_answers`), else shows no Acknowledge. Each control writes through `useLeaveCard.ts`, the one way
   a card's control writes; a refused write is said under its thread's header.
-- **Not done (slice B and later)**: the sub-thread tree and "Parent:" line, the search box, Branch
-  out, Undo and Mark unread, threads of tasks below and Pending triage on this screen.
+- **Not done (slice B and later)**: what the approved design has that slice A does not:
+  - the sub-thread tree and the "Parent:" line;
+  - the search box;
+  - cross-agent number prefixes: a request another node numbered shows a bare "#3" (`requestNo`
+    ignores `r.node`), the design names the agent before it;
+  - Branch out, and Mark unread after the stay;
+  - threads of tasks below, and Pending triage as its own group;
+  - the Group by Status / Thread toggle;
+  - the #n index with readable titles, the "in chat" link on each reply and "# in chat" (only "Show
+    in chat" on his words is built);
+  - an AI summary of a fold (the fold shows the newest reply's words);
+  - the order of news before and after a decision;
+  - "Nothing here" in an empty group;
+  - the header count before the list loads (it reads `row.threads` by the old rule until then);
+  - the "Recommended" text contrast on a decision's choice (a shared style, changed for every card).
 
 ## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
 
