@@ -21,8 +21,28 @@ import { FOR_INFO_LABEL } from '../org/thread-group-label.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 
 export const THREAD_DOC_KIND = 'thread';
-/** Bump when the document shape changes: it salts every thread doc's content hash. */
-const THREAD_DOC_FORMAT = 'tv2';
+/**
+ * The prefix of a thread doc's machine record, the one meta token threadHitOf reads back. Letters
+ * only: change its last letter when the document shape changes (it salts every thread doc's content
+ * hash). Was the separate `tv2` word.
+ */
+const THREAD_DOC_FORMAT = 'wtc';
+
+/**
+ * The machine fields (status, closed, request number, time) as ONE token no query matches: the
+ * index's full text holds meta, and its tokenizer splits on punctuation and at letter and digit
+ * boundaries, so `wt:done:0:57:2026-12-08T...` matched every query with a year, a month or a small
+ * number. Digits are written as the letters a to j and fields are joined by z (no status word holds
+ * a z), so the token is one run of lowercase letters: the tokenizer splits it nowhere.
+ */
+const DIGIT_LETTERS = 'abcdefghij';
+const asLetters = (digits: string): string => digits.replace(/\d/g, (d) => DIGIT_LETTERS[Number(d)]!);
+const asDigits = (letters: string): string => letters.replace(/[a-j]/g, (c) => String(DIGIT_LETTERS.indexOf(c)));
+
+function machineRecord(status: string, closed: boolean, no: number | undefined, at: string): string {
+  const atMs = ms(at);
+  return [THREAD_DOC_FORMAT, status, closed ? 'b' : 'a', asLetters(no === undefined ? '' : String(no)), asLetters(atMs ? String(atMs) : '')].join('z');
+}
 
 export interface ThreadNode {
   /** The task whose Threads hold the thread (Main, a lead, a task with Threads). */
@@ -111,9 +131,8 @@ function requestDoc(t: OrgThread, node: ThreadNode, v: ThreadRequestView | null,
       v?.no !== undefined ? `Request #${v.no}` : undefined,
       status ? `Status: ${STATUS_WORDS[status]}` : undefined,
       t.closed ? 'Closed' : undefined,
-      // Read back by threadHitOf; words a person would not type, so no query finds every thread by them.
-      `wt:${status ?? 'none'}:${t.closed ? 1 : 0}:${v?.no ?? ''}:${at}`,
-      THREAD_DOC_FORMAT,
+      // Read back by threadHitOf; one token a person would not type, so no query finds every thread by it.
+      machineRecord(status ?? 'none', !!t.closed, v?.no, at),
     ]),
     updatedAt: ms(at) || ms(t.updatedAt),
     identifiers: [t.id, ...(v?.messageIds ?? [])],
@@ -127,17 +146,18 @@ export function threadHitOf(ref: string, meta: string | undefined): ThreadHit | 
   const parts = ref.split('/');
   if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
   const [node, threadId, head] = parts;
-  const m = /(?:^|\n)wt:([a-z]+):([01]):(\d*):(\S+)/.exec(meta ?? '');
+  const m = new RegExp(`(?:^|\\n)${THREAD_DOC_FORMAT}z([a-y]+)z([ab])z([a-j]*)z([a-j]*)(?:\\n|$)`).exec(meta ?? '');
   const status = m && STATUSES.has(m[1]) ? (m[1] as RequestStatus) : undefined;
-  const closed = m?.[2] === '1';
+  const closed = m?.[2] === 'b';
+  const atMs = m?.[4] ? Number(asDigits(m[4])) : NaN;
   return {
     node,
     threadId,
-    ...(m?.[3] ? { req: Number(m[3]) } : {}),
+    ...(m?.[3] ? { req: Number(asDigits(m[3])) } : {}),
     ...(head !== 'opener' && head !== 'thread' ? { messageId: head } : {}),
     ...(status ? { status } : {}),
     closed,
     done: closed || status === 'done',
-    at: m?.[4] ?? '',
+    at: Number.isFinite(atMs) ? new Date(atMs).toISOString() : '',
   };
 }

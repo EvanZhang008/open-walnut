@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import { threadHitOf, threadToDocs, THREAD_DOC_KIND } from '../../../src/core/search/thread-docs.js'
+import { tokenize } from '../../../src/lib/hybrid-search/index.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { drainBackfill, makeTempDir, openTextIndex, type TextIndexHandle } from '../../lib/text-embed-index.js'
 
@@ -80,6 +81,16 @@ describe('threadToDocs', () => {
     const hit = threadHitOf(doc.ref, doc.meta)!
     expect(hit).toMatchObject({ node: 'node-garden', threadId: 'th-garden00001', messageId: 'tm-g001', req: 57, closed: true, done: true })
     expect(hit.at).toBe('2026-12-08T08:05:00.000Z')
+  })
+
+  it('keeps its machine fields in one token no query matches: no year, month, day or number of them is searchable text', () => {
+    const [doc] = threadToDocs(numbered(), NODE)
+    const meta = tokenize(doc.meta)
+    const words = new Set([...meta.orig, ...meta.sub])
+    // The time 2026-12-08T08:05 and the closed flag give no token; the request number only its own words.
+    for (const t of ['2026', '12', '08', '05', '0', '1', 'wt', 'tv2']) expect(words.has(t), t).toBe(false)
+    expect(words.has('57')).toBe(true)
+    expect(threadHitOf(doc.ref, doc.meta)).toMatchObject({ req: 57, closed: false, at: '2026-12-08T08:05:00.000Z' })
   })
 
   it('titles each document with the thread title and names a request the node opened by its first post', () => {
