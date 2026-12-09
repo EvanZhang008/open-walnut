@@ -40,13 +40,18 @@ const GONE_TITLE = 'a task below';
 /** The server could read the task below: it came with its name, not its id for a title (core/org/thread-popup.ts poppedOne). */
 const ownerFound = (o: NonNullable<OrgThread['owner']>): boolean => { const own = o.title.trim(); return !!own && own !== o.task_id; };
 
+/** The words a card says for the task below a thread came from: its name, or "a task below" when it cannot be read (never its id). */
+export function ownerName(o: NonNullable<OrgThread['owner']>): { title: string; found: boolean } {
+  const found = ownerFound(o);
+  return { title: found ? o.title.trim() : GONE_TITLE, found };
+}
+
 /** Where `t` came from, as the Threads of `name` read it. */
 export function threadOrigin(t: Pick<OrgThread, 'owner' | 'opener'> & Partial<Pick<OrgThread, 'movedFrom'>>, name: string): ThreadOrigin {
   if (t.owner) {
     // A task the server could not read (removed, or not here) comes with its id for a title
     // (core/org/thread-popup.ts poppedOne): never an id on screen, and no link to open nothing.
-    const found = ownerFound(t.owner);
-    const title = found ? t.owner.title.trim() : GONE_TITLE;
+    const { title, found } = ownerName(t.owner);
     return { from: 'below', taskId: t.owner.task_id, title, words: `${FROM_BELOW} ${title}`, hover: found ? `${FROM_BELOW} ${title}, a task below ${name}` : `${FROM_BELOW} a task below ${name} that cannot be found now (removed, or not on this machine)`, found };
   }
   // Moved here with its work or handed on: he did not ask this task (review 2026-11-23).
