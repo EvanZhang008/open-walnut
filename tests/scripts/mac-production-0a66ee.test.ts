@@ -4,7 +4,7 @@
  * snapshot listed it; outside the port holders' trees and of no kind of other work, it fell to `service`, and its exit was taken for a
  * change of the production. The production itself (the holder of 3456, its chain, Walnut.app) was the same throughout.
  *
- * The rule: a read-only tool of macOS itself (production-watch.ts systemToolOf: a sealed system folder and a tool's name) outside the
+ * The rule: a tool of macOS that reads only (production-watch.ts systemToolOf: a sealed system folder and a tool's name) outside the
  * production's trees is other work, logged only; the process only, never what runs below it. Shells, runners and any other program
  * stay a change. The rows are the c7a0ba fixture (made up, personal paths replaced) plus the janitor's rows, with made-up pids.
  */
@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { productionVerdict } from '../../scripts/leader-switch/mac-judge.js'
 import { describeOtherWork } from '../../scripts/leader-switch/mac-other-work.js'
-import { classifyProcs, parseSnapshot, systemToolOf } from '../../scripts/leader-switch/production-watch.js'
+import { classifyProcs, parseSnapshot, SYSTEM_TOOL_NAMES, systemToolOf } from '../../scripts/leader-switch/production-watch.js'
 
 const DIR = path.resolve(import.meta.dirname, '../fixtures/mac-c7a0ba')
 const base = fs.readFileSync(path.join(DIR, 'procs-before.txt'), 'utf8').trimEnd()
@@ -69,13 +69,26 @@ describe('the production of run 0a66ee: a read-only macOS tool outside the produ
   })
   it('the NOTE names it as a read-only tool of macOS and what ran it', () => {
     const procs = parseSnapshot(withRows(FIND))
-    expect(describeOtherWork(procs.find((p) => p.pid === 86123)!, procs, TASK)).toBe('a read-only tool of macOS (find) run by pid 85111')
+    expect(describeOtherWork(procs.find((p) => p.pid === 86123)!, procs, TASK)).toBe('a macOS tool that reads only (find), its parent pid 85111')
   })
-  it('ratchet: no shell, interpreter or runner of other programs is ever a read-only tool, in any system folder', () => {
+  it('a find with an acting primary (-delete, -exec, -ok, -fprint, -fls) is still an ABORT; one that only prints passes', () => {
+    for (const act of ['-delete', '-exec rm {} ;', '-execdir rm {} +', '-ok rm {} ;', '-okdir rm {} ;', '-fprint /tmp/x', '-fprint0 /tmp/x', '-fprintf /tmp/x %p', '-fls /tmp/x']) {
+      const row = `90003 1796843302 85111 /usr/bin/find service find /Users/sam/.local/state/open-walnut -name *.lock ${act}`
+      const v = verdict(withRows(row), withRows())
+      expect(v.kind, act).toBe('abort')
+      expect(changedPids(v), act).toEqual(['-90003'])
+    }
+    expect(systemToolOf({ program: '/usr/bin/find', cmd: 'find /Users/sam/.local/state/open-walnut -name x-delete -print' })).toBe('find')
+  })
+  it('ratchet: the list of tools is exactly this one (a new name is a reviewed change of this test)', () => {
+    expect([...SYSTEM_TOOL_NAMES].sort()).toEqual(['cat', 'cmp', 'cut', 'df', 'du', 'egrep', 'fgrep', 'find', 'grep', 'head', 'ls', 'lsof', 'md5', 'mdfind', 'mdls', 'pgrep', 'ps', 'readlink', 'stat', 'tail', 'tr', 'wc'])
+  })
+  it('ratchet: no shell, interpreter, editor or runner of other programs is ever such a tool, in any system folder', () => {
     const runners = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'tcsh', 'csh', 'env', 'xargs', 'nohup', 'sudo', 'su', 'login', 'nice', 'time', 'caffeinate', 'script',
       'osascript', 'perl', 'python3', 'ruby', 'php', 'tclsh', 'expect', 'launchctl', 'open', 'arch', 'ssh', 'scp', 'sftp', 'rsync', 'curl', 'git', 'make', 'install',
-      'rm', 'mv', 'cp', 'ln', 'tee', 'touch', 'sed', 'tar', 'ditto', 'chmod', 'chown', 'kill', 'killall', 'pkill', 'defaults', 'plutil', 'sqlite3', 'codesign', 'security']
-    for (const folder of ['/bin', '/usr/bin', '/sbin', '/usr/sbin']) for (const r of runners) expect(systemToolOf({ program: `${folder}/${r}` }), `${folder}/${r}`).toBeNull()
-    expect(systemToolOf({ program: '/usr/bin/find' })).toBe('find')
+      'rm', 'mv', 'cp', 'ln', 'tee', 'touch', 'sed', 'tar', 'ditto', 'chmod', 'chown', 'kill', 'killall', 'pkill', 'defaults', 'plutil', 'sqlite3', 'codesign', 'security',
+      'awk', 'nawk', 'sort', 'uniq', 'diff', 'file', 'sandbox-exec', 'less', 'more', 'ed', 'dc', 'bc', 'vi', 'vim', 'screen', 'tmux', 'at', 'crontab', 'patch', 'say', 'afplay', 'shasum', 'sleep', 'date']
+    for (const folder of ['/bin', '/usr/bin', '/sbin', '/usr/sbin']) for (const r of runners) expect(systemToolOf({ program: `${folder}/${r}`, cmd: r }), `${folder}/${r}`).toBeNull()
+    expect(systemToolOf({ program: '/usr/bin/find', cmd: 'find /x -print' })).toBe('find')
   })
 })

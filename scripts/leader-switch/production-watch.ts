@@ -49,7 +49,7 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   helpers. A holder with another pid is a holder gone: an ABORT;
  *   other-work      outside the holders' trees, a Walnut-shaped process of a kind otherWorkKind recognises by its own command
  *                   line (another task's host_exec job, this run's own, an ssh control master, the pipeline tool's trunk-follow,
- *                   a Walnut CLI call, a Walnut terminal session), or below one, or a read-only tool of macOS itself (systemToolOf: run 0a66ee's
+ *                   a Walnut CLI call, a Walnut terminal session), or below one, or a tool of macOS that reads only (systemToolOf: run 0a66ee's
  *                   find of a LaunchAgent; the process only, not what runs below it), or a Claude Code process outside them (its own
  *                   program: run c7a0ba's ugrep whose arguments named open-walnut), or one below the person's own Claude session
  *                   (`sessions`). Logged only, and the Mac judge names each in a NOTE. Any other Walnut-shaped process stays
@@ -128,18 +128,24 @@ export function otherWorkKind(cmd: string, runTask?: string): string | null {
 }
 
 /**
- * A read-only tool of macOS itself, by its own program (a sealed system folder and one of these names): another program's step, never
- * the production, whose programs are none of these (PRODUCTION_SHAPES). The snapshot lists one when an argument names a Walnut path
- * (run 0a66ee: the person's own LaunchAgent ran /usr/bin/find over ~/.local/state/open-walnut/tasks, and its exit ABORTed the run).
- * Shells, interpreters and runners of other programs (env, xargs, nohup, sudo, caffeinate, ssh ...) are none: what they run is not
- * told by their name. Only the process itself is let through, never what runs below it.
+ * A tool of macOS itself that reads only, by its own program (a sealed system folder and one of these names): another program's
+ * step, never the production, whose programs are none of these (PRODUCTION_SHAPES). The snapshot lists one when an argument names a
+ * Walnut path (run 0a66ee: the person's own LaunchAgent ran /usr/bin/find over ~/.local/state/open-walnut/tasks, and its exit
+ * ABORTed the run). Only tools with no option that writes a file or runs a program are named (review r1: awk, sort -o, uniq's
+ * output, diff -l, file -C are not), and find only with none of its acting primaries (-delete, -exec, -ok, -fprint, -fls ...).
+ * Shells, interpreters and runners of other programs are none. Only the process itself is let through, never what runs below it.
+ * Its program is read from lsof; a process gone before lsof read it has its bare command word as program and stays a change.
  */
 const SYSTEM_TOOL_FOLDER = /^\/(?:usr\/bin|bin|usr\/sbin|sbin)\/([^/]+)$/
-const SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(['find', 'grep', 'egrep', 'fgrep', 'du', 'df', 'ls', 'stat', 'file', 'wc', 'head', 'tail', 'cat', 'sort', 'uniq', 'cut', 'tr', 'awk', 'mdfind', 'mdls', 'lsof', 'ps', 'pgrep', 'md5', 'shasum', 'diff', 'cmp', 'readlink', 'sleep', 'date'])
-/** The name of a read-only tool of macOS (SYSTEM_TOOL_NAMES) a process runs as its own program, else null. */
-export const systemToolOf = (p: { program: string }): string | null => {
+export const SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(['find', 'grep', 'egrep', 'fgrep', 'du', 'df', 'ls', 'stat', 'wc', 'head', 'tail', 'cat', 'cut', 'tr', 'mdfind', 'mdls', 'lsof', 'ps', 'pgrep', 'md5', 'cmp', 'readlink'])
+/** find's primaries that write, delete or run a program. */
+const FIND_ACTS = /(?:^|\s)-(?:delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)(?:\s|$)/
+/** The name of a tool of macOS that reads only (SYSTEM_TOOL_NAMES) a process runs as its own program, else null. */
+export const systemToolOf = (p: { program: string; cmd: string }): string | null => {
   const m = SYSTEM_TOOL_FOLDER.exec(p.program)
-  return m && SYSTEM_TOOL_NAMES.has(m[1]!) ? m[1]! : null
+  if (!m || !SYSTEM_TOOL_NAMES.has(m[1]!)) return null
+  if (m[1] === 'find' && FIND_ACTS.test(p.cmd)) return null
+  return m[1]!
 }
 
 const GIT_PROGRAM = /^(git|git-remote-[a-z]+)$/
@@ -183,8 +189,8 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
   const pipeline = new Set(roots.filter((r) => PIPELINE_VERBS.has(r.verb!)).map((r) => r.pid))
   const under = (p: SnapProc, set: ReadonlySet<number>) => set.has(p.pid) || p.chain.some((a) => set.has(a))
   // A Mac whose production is known: the production is the holders of its ports, their start chain (each holder's ancestors) and
-  // Walnut.app (a process of the production's own shape elsewhere stays `service`); below a holder is production-child; every
-  // other Walnut-shaped process is other work.
+  // Walnut.app (a process of the production's own shape elsewhere stays `service`); below a holder is production-child; another
+  // Walnut-shaped process is other work only when proved so (otherWork, systemToolOf), else it stays `service`.
   const holders = o.mac && o.production?.size ? procs.filter((p) => o.production!.has(p.pid)) : []
   const holderPids = new Set(holders.map((p) => p.pid))
   // The production itself: the holders, their start chain and the desktop program (any change of these ABORTs).
