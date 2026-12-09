@@ -2102,6 +2102,8 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
         if (bound && isServerClient(ws)) gatewayIdentity.noteRun(ws.data.serverRun, bound)
       }
       sendOk(ws, id as number, {
+      // The hash of the daemon's own files only (daemon-version-check.ts DAEMON_SOURCE_FILES): a host's
+      // one Walnut service runs the whole walnut file, whose server code this version does not cover.
       version: DAEMON_VERSION,
       capabilities: helloCapabilities(),
       // The Walnuts this daemon served lately (served-walnuts-core.ts).
