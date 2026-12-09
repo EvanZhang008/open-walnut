@@ -18,10 +18,11 @@ import type { Doc } from '../../lib/hybrid-search/index.js';
 import { isPointerThread, requestsOf, type RequestStatus, type ThreadRequestView } from '../org/thread-requests.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { FOR_INFO_LABEL } from '../org/thread-group-label.js';
+import { USER_STATE_LABELS } from '../user-status.js';
 
 export const THREAD_DOC_KIND = 'thread';
 /** Bump when the document shape changes: it salts every thread doc's content hash. */
-const THREAD_DOC_FORMAT = 'tv1';
+const THREAD_DOC_FORMAT = 'tv2';
 
 export interface ThreadNode {
   /** The task whose Threads hold the thread (Main, a lead, a task with Threads). */
@@ -63,7 +64,11 @@ export function threadDocRef(node: string, threadId: string, head: string): stri
 /** The node's own key prefix: every document of its threads starts with it. */
 export const threadNodePrefix = (node: string): string => `${node}/`;
 
-const STATUS_WORDS: Record<RequestStatus, string> = { needs: 'Needs you', fyi: FOR_INFO_LABEL, working: 'In progress', done: 'Done' };
+/** A request's status in words: the task state names where they mean the same (USER_STATE_LABELS);
+ *  a request that is done is Done (a task is Completed). */
+const STATUS_WORDS: Record<RequestStatus, string> = {
+  needs: USER_STATE_LABELS.needs, fyi: FOR_INFO_LABEL, working: USER_STATE_LABELS.working, done: 'Done',
+};
 
 /** A thread's documents, one per request. */
 export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {
