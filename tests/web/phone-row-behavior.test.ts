@@ -69,6 +69,21 @@ describe('phone search groups', () => {
     expect(isEmptyGroups(g)).toBe(false);
     expect(isEmptyGroups(groupSearchHits([], []))).toBe(true);
   });
+
+  it('groups thread rows one per thread (threads_search), marked Closed or Done', () => {
+    const g = groupSearchHits([
+      { type: 'thread', title: 'Strawberry bed', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-1', req: 57, messageId: 'tm-1' } },
+      { type: 'thread', title: 'Strawberry bed', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-1', req: 58, messageId: 'tm-3' } },
+      { type: 'thread', title: 'Tomato cages', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-2', closed: true, done: true } },
+      { type: 'thread', title: 'Fig pruning', taskId: 'lead2', thread: { node: 'lead2', threadId: 'th-3', done: true } },
+      { type: 'thread', title: 'No hit fields' },
+    ], []);
+    expect(g.threads.map((t) => [t.node, t.threadId, t.meta])).toEqual([
+      ['lead1', 'th-1', undefined], ['lead1', 'th-2', 'Closed'], ['lead2', 'th-3', 'Done'],
+    ]);
+    expect(g.tasks).toEqual([]);
+    expect(isEmptyGroups(g)).toBe(false);
+  });
 });
 
 describe('small phone words', () => {

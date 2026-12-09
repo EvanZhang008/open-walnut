@@ -1,0 +1,87 @@
+/**
+ * The phone search's Threads group (experiment threads_search): with the switch on, the layer asks
+ * the search for thread rows too and draws them under Threads, one row per thread, a closed one
+ * marked Closed; a tap leaves the search and opens the thread's task. With the switch off it asks for
+ * no thread rows and draws no Threads group (today's screen).
+ *
+ * The search answers come from a stub (the shared fixture holds no thread documents), and the switch
+ * from a stubbed config read, so the fixture server's own switches stay as they are.
+ */
+import { expect, test, type Page } from '@playwright/test'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { PHONE, menuButton } from './phone-helpers'
+
+const NODE_TASK_ID = 'mpwidref-7c2e'
+
+test.use({
+  viewport: PHONE.viewport,
+  screen: PHONE.screen,
+  deviceScaleFactor: PHONE.deviceScaleFactor,
+  isMobile: true,
+  hasTouch: true,
+  userAgent: PHONE.userAgent,
+})
+
+async function boot(page: Page, threadsSearch: boolean): Promise<{ errors: string[]; typesAsked: string[] }> {
+  await isolateUiPrefs(page)
+  await page.addInitScript(() => {
+    try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ }
+  })
+  await page.route((url) => url.pathname === '/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const res = await route.fetch()
+    const json = await res.json()
+    await route.fulfill({ response: res, json: { ...json, experimental: { ...(json.experimental ?? {}), threads_search: threadsSearch } } })
+  })
+  const typesAsked: string[] = []
+  await page.route('**/api/search?**', async (route) => {
+    const url = new URL(route.request().url())
+    const types = url.searchParams.get('types') ?? ''
+    typesAsked.push(types)
+    const results = /strawberr/i.test(url.searchParams.get('q') ?? '') && types.split(',').includes('thread') ? [
+      { type: 'thread', title: 'Strawberry bed', snippet: 'Should I mulch the strawberries with straw?', taskId: NODE_TASK_ID, score: 0.9, matchField: 'thread', thread: { node: NODE_TASK_ID, threadId: 'th-garden00001', req: 57, messageId: 'tm-g001', status: 'done', closed: false, done: true, at: '2026-12-08T08:05:00.000Z' } },
+      { type: 'thread', title: 'Strawberry bed', snippet: 'When do the runners get cut?', taskId: NODE_TASK_ID, score: 0.7, matchField: 'thread', thread: { node: NODE_TASK_ID, threadId: 'th-garden00001', req: 58, messageId: 'tm-g003', closed: false, done: false, at: '2026-12-08T09:30:00.000Z' } },
+      { type: 'thread', title: 'Strawberry netting', snippet: 'Nets keep the birds off the strawberries.', taskId: NODE_TASK_ID, score: 0.6, matchField: 'thread', thread: { node: NODE_TASK_ID, threadId: 'th-garden00002', closed: true, done: true, at: '2026-12-01T10:00:00.000Z' } },
+    ] : []
+    await route.fulfill({ json: { results } })
+  })
+  await page.route('**/api/notes-v2/search**', (route) => route.fulfill({ json: { results: [] } }))
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/')
+  await expect(menuButton(page)).toBeVisible({ timeout: 30_000 })
+  return { errors, typesAsked }
+}
+
+async function searchFor(page: Page, q: string): Promise<void> {
+  await page.locator('.todo-search-input').tap()
+  await expect(page.getByTestId('phone-search-layer')).toBeVisible()
+  await page.locator('.phone-search-input').fill(q)
+}
+
+test('with threads_search on, thread rows sit under Threads, one per thread, and a tap opens its task', async ({ page }) => {
+  const { errors, typesAsked } = await boot(page, true)
+  await searchFor(page, 'strawberries')
+  const layer = page.getByTestId('phone-search-layer')
+  const group = layer.getByRole('region', { name: 'Threads' })
+  await expect(group.getByRole('heading', { name: 'Threads' })).toBeVisible({ timeout: 10_000 })
+  await expect(group.locator('.phone-search-row')).toHaveCount(2)
+  await expect(group.locator('.phone-search-row-title')).toHaveText(['Strawberry bed', 'Strawberry netting'])
+  await expect(group.locator('.phone-search-row').nth(1).locator('.phone-search-row-meta')).toHaveText('Closed')
+  expect(typesAsked.at(-1)).toBe('task,session,thread')
+  await page.screenshot({ path: test.info().outputPath('threads-group.png') })
+  await group.locator('.phone-search-row').first().tap()
+  await expect(layer).toHaveCount(0, { timeout: 10_000 })
+  await expect(page.locator('.main-page-session-column.is-mobile-active')).toBeVisible({ timeout: 15_000 })
+  expect(errors).toEqual([])
+})
+
+test('with threads_search off, the search asks for no threads and shows no Threads group', async ({ page }) => {
+  const { errors, typesAsked } = await boot(page, false)
+  await searchFor(page, 'strawberries')
+  const layer = page.getByTestId('phone-search-layer')
+  await expect(layer.getByTestId('phone-search-empty')).toBeVisible({ timeout: 10_000 })
+  await expect(layer.getByRole('heading', { name: 'Threads' })).toHaveCount(0)
+  expect(typesAsked.every((t) => t === 'task,session')).toBe(true)
+  expect(errors).toEqual([])
+})
