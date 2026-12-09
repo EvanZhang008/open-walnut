@@ -662,7 +662,7 @@ export interface ThreadsFile {
   threads: OrgThread[];
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request';
 
 export class ThreadError extends Error {
   constructor(public code: ThreadErrorCode, public status: number, message: string) {
@@ -2470,6 +2470,11 @@ export interface SplitOptions {
   keepOpen?: boolean;
   /** splitMessageInto: the reply moving it, whose turn's words of his it answers (mergedState). */
   replyTurn?: ReplyTurn;
+  /**
+   * More messages of the same thread that go with it, in one write (a request branched out with its
+   * other messages and its follow-ups: thread-branch-out.ts). The first message names the new thread.
+   */
+  along?: readonly string[];
 }
 
 /**
@@ -2482,25 +2487,28 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   const cur = preserveReaction(found);
   const msg = cur.messages.find((m) => m.id === messageId);
   if (!msg) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
-  if (cur.messages.length < 2 && !cur.opener) throw new ThreadError('last_message', 409, 'A thread keeps at least one message; this one is already its own thread.');
-  const from: OrgThread = { ...cur, messages: cur.messages.filter((m) => m.id !== messageId), updatedAt: at, by };
-  // The mark stays on what is left: on the message before the one taken out, or gone with it.
-  if (from.known?.through === messageId) {
-    const i = cur.messages.findIndex((m) => m.id === messageId);
-    const prev = cur.messages.slice(0, i).reverse().find((m) => m.id !== messageId);
+  const going = new Set([messageId, ...(opts.along ?? []).filter((id) => cur.messages.some((m) => m.id === id))]);
+  if (cur.messages.length <= going.size && !cur.opener) throw new ThreadError('last_message', 409, 'A thread keeps at least one message; this one is already its own thread.');
+  const from: OrgThread = { ...cur, messages: cur.messages.filter((m) => !going.has(m.id)), updatedAt: at, by };
+  // The mark stays on what is left: on the message before the ones taken out, or gone with them.
+  if (from.known?.through && going.has(from.known.through)) {
+    const i = cur.messages.findIndex((m) => m.id === from.known!.through);
+    const prev = cur.messages.slice(0, i).reverse().find((m) => !going.has(m.id));
     if (prev) from.known = { ...from.known, through: prev.id }; else delete from.known;
   }
   // The first message names a thread Walnut titled: it follows the message that is now first.
   if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang);
   // Out on its own, the question whether it belongs there is answered, and where it came from is its own thread now.
   const { joined: _j, mergedFrom, ...moved } = msg;
-  const thread = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang), createdAt: msg.at, updatedAt: at, by }, { split: at });
+  const first = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang), createdAt: msg.at, updatedAt: at, by }, { split: at });
+  const rest = cur.messages.filter((m) => m.id !== messageId && going.has(m.id)).map(({ joined: _jr, ...m }) => m);
+  const thread: OrgThread = rest.length ? { ...first, messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : first;
   const settled = opts.keepOpen ? from : ackReaction(from, by, at);
   return {
     file: { ...file, threads: [...file.threads.map((t) => (t.id === threadId ? settled : t)), thread] },
     thread, from: settled, closedFrom: !cur.closed && !!settled.closed,
-    // A message a merge brought in, taken back out: the merge is undone (ThreadMessage.mergedFrom).
-    undo: !!mergedFrom,
+    // A message a merge brought in, taken back out alone: the merge is undone (ThreadMessage.mergedFrom).
+    undo: !!mergedFrom && going.size === 1,
   };
 }
 

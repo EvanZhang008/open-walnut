@@ -470,6 +470,8 @@ const SPLIT_INPUT = {
   message: z.string().regex(/^tm-[a-f0-9]{6,32}$/).describe('The message to take out (thread_get shows the ids)'),
   merge_into: THREAD_ID.optional().describe('Move it straight into this open thread instead of a new one'),
   keep_open: z.boolean().optional().describe('Keep the thread it leaves open even when nothing is left open on it (by default that one closes, as acked)'),
+  // Branch out on the new Threads screen (core/org/thread-branch-out.ts): his Branch out of a request, a session's too.
+  request: z.boolean().optional().describe('Its whole request with follow-ups, as a sub-thread'),
   // 2026-11-24: a node sent a title with its split and was refused bad_args, then needed a second call.
   title: THREAD_TITLE.optional().describe('The new thread\'s title (not with merge_into)'),
   task: TASK_ARG,
@@ -539,7 +541,6 @@ defineOp({
   name: 'thread_split',
   title: 'Split a Thread message out',
   description: 'Takes one message (tm-..., thread_get shows the ids) out of one of your Threads: into a new thread of its own (a merge that was wrong), or with merge_into straight into another open thread, in one call. '
-    + 'The thread it leaves closes (acked) when nothing is left open on it; keep_open: true keeps it open. '
     + '{"id":"th-...","message":"tm-...","title":"..."}, or {"id":"th-...","message":"tm-...","merge_into":"th-...","keep_open":true}. Answers a receipt of both threads.',
   // 2026-11-23: an agent sent `into` for the thread to move it into.
   renamedInput: [{ from: 'into', to: 'merge_into' }],
@@ -553,6 +554,7 @@ defineOp({
         message: args.message,
         ...(typeof args.merge_into === 'string' ? { merge_into: args.merge_into } : {}),
         ...(args.keep_open === true ? { keep_open: true } : {}),
+        ...(args.request === true ? { request: true } : {}),
       }) as SplitAnswer
     } catch (err) { withCorrectedCall('thread_split', given, keysOf(SPLIT_INPUT), err) }
     const title = await titleSplitThread(id, given, split, call)

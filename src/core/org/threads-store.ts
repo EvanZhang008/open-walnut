@@ -67,7 +67,8 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
-import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
+import { asksBranchOut } from './thread-branch-out.js';
+import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -625,7 +626,36 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   if (!res.duplicate) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
   // Joined only for its timing: its subject is checked now, and it leaves for a thread of its own unless it is that one (thread-join-check.ts).
   if (!res.duplicate && res.joined === 'recent' && !answeredAsk) void import('./thread-join-check.js').then((m) => m.checkJoinedMessage(taskId, res.thread.id, res.message.id));
-  return { ...res, node: taskId };
+  // His words from a card's Branch out (thread-branch-out.ts): filed as a Reply there, now their own sub-thread.
+  const branched = !res.duplicate && !res.created && input.threadId && asksBranchOut(input.reReplies) ? await branchOutFiled(taskId, res.thread.id, res.message.id, input) : null;
+  return { ...res, ...(branched ? { thread: branched } : {}), node: taskId };
+}
+
+/**
+ * The second write of a Branch out from one reply (thread-branch-out.ts): the request his words were
+ * just filed as goes into a sub-thread under its thread, with the id the node was told
+ * (`newThreadId`, unused by a filing onto a named thread) and where it started. With threads_layers
+ * off, or anything refused, his words stay a Reply in the thread (nothing is lost); null then.
+ */
+async function branchOutFiled(taskId: string, threadId: string, messageId: string, input: FileMessageInput): Promise<OrgThread | null> {
+  if (!threadsLayersNow()) return null;
+  const { branchFromOf, branchOutRequest, filedBranchOut } = await import('./thread-branch-out.js');
+  const at = new Date().toISOString();
+  const by = input.writer ?? 'human';
+  try {
+    const thread = await mutateThreads(taskId, (cur) => {
+      const f = filedBranchOut(cur, threadId, messageId);
+      if (!f) return { file: cur, out: null };
+      const from = branchFromOf(f.t, f.m);
+      const r = withLayerErrors(() => branchOutRequest(cur, threadId, messageId, by, at, { hang: true, ...(input.newThreadId ? { newId: input.newThreadId } : {}), ...(from ? { from } : {}), ...(input.lang ? { lang: input.lang } : {}) }));
+      return { file: r.file, out: r.thread };
+    }, { move: {} });
+    if (thread) emit({ taskId, kind: 'split', threadId: thread.id });
+    return thread;
+  } catch (err) {
+    log.task.warn('org thread branch out not made: his words stay a reply', { taskId, threadId, messageId, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
 }
 
 /**
@@ -1251,6 +1281,12 @@ export interface SplitThreadOptions {
   mergeInto?: string;
   /** The reply moving it (a node's op mid-turn): his words of its turn are answered by it (mergedState). */
   replyTurn?: ReplyTurn;
+  /**
+   * Branch out the whole request the message belongs to (thread-branch-out.ts): its messages, his
+   * reactions to it and its follow-ups, into a new thread under this one (threads_layers on); the
+   * source stays open. Never with mergeInto.
+   */
+  request?: boolean;
 }
 
 /**
@@ -1263,6 +1299,16 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
   const keep = { keepOpen: opts.keepOpen === true, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) };
   const into = opts.mergeInto;
   const { splitWhereItIs } = await import('./thread-join-check.js');
+  if (opts.request && !into) {
+    const { branchOutRequest } = await import('./thread-branch-out.js');
+    const hang = threadsLayersNow();
+    const out = await mutateThreads(taskId, (cur) => {
+      const r = withLayerErrors(() => branchOutRequest(cur, threadId, messageId, by, at, { hang, lang }));
+      return { file: r.file, out: { thread: r.thread, from: r.from, closedFrom: false } };
+    }, { move: {} });
+    emit({ taskId, kind: 'split', threadId: out.thread.id });
+    return out;
+  }
   const res = await mutateThreads(taskId, (cur) => {
     // The subject check at filing may have taken it out already (thread-join-check.ts).
     const moved = splitWhereItIs(cur, threadId, messageId, into, by, at, lang);

@@ -1,0 +1,116 @@
+/**
+ * Branch out through the store, on both backends (src/core/org/thread-branch-out.ts,
+ * threads-store.ts splitThread `request` and fileThreadMessage's second write, thread-capture.ts's
+ * plan): a request with its follow-ups becomes a sub-thread keeping its numbers; his words from one
+ * card's Branch out read that reply, open a sub-thread under the thread with where it started, and
+ * the node is told that sub-thread; with threads_layers off his words stay a Reply there. A temp
+ * home; invented garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-branch-out-store'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
+import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
+import { BRANCH_OUT, boxOfWire } from '../../../src/core/org/box-ref.js'
+import { ThreadError } from '../../../src/core/org/threads-model.js'
+
+let NODE = 'node-branch'
+let n = 0
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)
+const SOURCE = 'th-a1b2c3d4e5f6'
+
+/** #1 his question with its answer A1 unread, #2 a later question, #3 his follow-up typed under #2. */
+async function seed(): Promise<void> {
+  const a1 = { text: 'Morden Blush and William Baffin take clay.', at: ago(40) }
+  await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [...cur.threads, {
+    id: SOURCE, title: 'Rose bed', titled: true, state: 'answered', tno: 1, createdAt: ago(60), updatedAt: ago(20), by: 'agent',
+    messages: [
+      { id: 'tm-a1b2c301', at: ago(60), text: 'Which roses survive clay soil?', via: 'chat', readsNothing: true, req: 1, round: 'A', answer: a1, answerFiled: answerMark(a1),
+        replies: [{ name: 'A1', at: a1.at, filedAt: a1.at, kind: 'answer', text: a1.text, from: 'answer' }] },
+      { id: 'tm-a1b2c302', at: ago(30), text: 'How much compost for the bed?', via: 'chat', readsNothing: true, req: 2, round: 'B', replies: [] },
+      { id: 'tm-a1b2c303', at: ago(25), text: 'Bagged or loose?', via: 'chat', readsNothing: true, req: 3, round: 'C', re: 'tm-a1b2c302', replies: [] },
+    ],
+  } as never] }, out: null }))
+}
+
+afterAll(async () => {
+  setThreadsRequests(false)
+  setThreadsLayers(false)
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  beforeEach(async () => {
+    NODE = `node-branch-${++n}`
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    _setThreadsExportEveryForTesting(undefined)
+    _resetThreadsBackendForTesting(db)
+    _forgetNumberMarks()
+    setThreadsRequests(true)
+    setThreadsLayers(true)
+    await seed()
+  })
+
+  it('a request branched out takes its follow-up into one sub-thread under the source, numbers kept; the source stays open', async () => {
+    const out = await store.splitThread(NODE, SOURCE, 'tm-a1b2c302', 'human', { request: true })
+    const sub = (await read(out.thread.id))!
+    expect(requestsOf(sub).map((r) => [r.no, r.round])).toEqual([[2, 'B'], [3, 'C']])
+    expect(sub.branchOf).toMatchObject({ id: SOURCE, via: 'split', by: 'human' })
+    const src = (await read(SOURCE))!
+    expect(requestsOf(src).map((r) => r.no)).toEqual([1])
+    expect(src.closed).toBeUndefined()
+  })
+
+  it('the thread\'s first request does not branch out (409 first_request), and nothing is written', async () => {
+    const err = await store.splitThread(NODE, SOURCE, 'tm-a1b2c301', 'human', { request: true }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ThreadError)
+    expect((err as ThreadError).code).toBe('first_request')
+    expect((await read(SOURCE))!.messages).toHaveLength(3)
+  })
+
+  it('his words from A1\'s Branch out read A1, open a sub-thread under the thread starting at #1 A1, and the node is told that sub-thread', async () => {
+    const box = boxOfWire({ threadRe: 'tm-a1b2c301', threadReplies: `${BRANCH_OUT},A1` })
+    expect(box).toEqual({ re: 'tm-a1b2c301', replies: [BRANCH_OUT, 'A1'] })
+    const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Do climbing roses need the same soil?', inChat: true, threadId: SOURCE, box: box! })
+    expect(cap!.hint.threadId, 'the node is told the new sub-thread').not.toBe(SOURCE)
+    expect(cap!.hint.created).toBe(true)
+    await cap!.commit({ told: false })
+    const sub = (await read(cap!.hint.threadId))!
+    expect(sub, 'made under the id the node was told').toBeDefined()
+    expect(sub.messages.map((m) => m.text)).toEqual(['Do climbing roses need the same soil?'])
+    expect(sub.branchOf).toMatchObject({ id: SOURCE, via: 'split', from: { req: 1, name: 'A1' } })
+    expect(requestsOf(sub)).toHaveLength(1)
+    const src = (await read(SOURCE))!
+    expect(src.messages.map((m) => m.id)).toEqual(['tm-a1b2c301', 'tm-a1b2c302', 'tm-a1b2c303'])
+    expect(requestsOf(src).find((r) => r.no === 1)!.replies.map((x) => [x.name, x.acted?.how ?? null]), 'A1 read by his words, as a Reply reads it').toEqual([['A1', 'reply']])
+  })
+
+  it('with threads_layers off his words from a Branch out stay a Reply in the thread', async () => {
+    setThreadsLayers(false)
+    const box = boxOfWire({ threadRe: 'tm-a1b2c301', threadReplies: `${BRANCH_OUT},A1` })
+    const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Do climbing roses need the same soil?', inChat: true, threadId: SOURCE, box: box! })
+    expect(cap!.hint.threadId).toBe(SOURCE)
+    await cap!.commit({ told: false })
+    const src = (await read(SOURCE))!
+    expect(src.messages.map((m) => m.text)).toContain('Do climbing roses need the same soil?')
+    expect((await store.readThreads(NODE)).threads.filter((t) => t.branchOf)).toHaveLength(0)
+    // His words from a card are a request of their own, never the tail of #3 (unanswered, the one before them).
+    expect(requestsOf(src).map((r) => [r.no, r.messageIds.length])).toEqual([[1, 1], [2, 1], [3, 1], [4, 1]])
+  })
+})

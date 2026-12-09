@@ -30,6 +30,7 @@ import { cardAnswerThread } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { lookupsSettled, relatedForNewThread, relatedThreadsText, threadsRelatedOn, type RelatedThread } from './thread-related.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
+import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
 import { boxInputOn } from './box-input-switch.js';
@@ -126,6 +127,22 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
 }
 
 type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
+
+/**
+ * The filing planned for his words, with the store's second write of a Branch out from one card
+ * (threads-store.ts branchOutFiled, thread-branch-out.ts) when the box asks one: the node is told
+ * the sub-thread his words open, under the id the store will give it. Anything else is the plan as filed. Pure but for the switch.
+ */
+function branchOutPlan(plan: ReturnType<typeof fileMessage>, draft: FileMessageInput, at: string): ReturnType<typeof fileMessage> {
+  if (plan.duplicate || plan.created || !draft.threadId || !asksBranchOut(draft.reReplies) || !threadsLayersNow()) return plan;
+  try {
+    const from = branchFromOf(plan.thread, plan.message);
+    const r = branchOutRequest(plan.file, plan.thread.id, plan.message.id, 'human', at, { hang: true, ...(draft.newThreadId ? { newId: draft.newThreadId } : {}), ...(from ? { from } : {}), ...(draft.lang ? { lang: draft.lang } : {}) });
+    return { ...plan, file: r.file, thread: r.thread, created: true };
+  } catch {
+    return plan;
+  }
+}
 
 /**
  * The box a Follow up was typed in, as every filing of it takes it (threads-model.ts FileMessageInput
@@ -250,7 +267,9 @@ export async function prepareThreadCapture(input: {
   // threads_each_question as it is set now, not as last read (right after a restart or a Settings change).
   await eachQuestionOn();
   // The same pure step the store runs, on the copy read now: the node is told what will be.
-  const planned = fileMessage(cur, draft);
+  const filedPlan = fileMessage(cur, draft);
+  // His words from a card's Branch out: the store files them there, then makes them a sub-thread (thread-branch-out.ts).
+  const planned = branchOutPlan(filedPlan, draft, at);
   const nowMs = Date.parse(at);
   // A thread this message opened again is no close to tell.
   const closed = cur.threads.filter((t) => t.closed && !t.closed.told && t.id !== planned.thread.id && nowMs - Date.parse(t.closed.at) < CLOSE_NEWS_MS);

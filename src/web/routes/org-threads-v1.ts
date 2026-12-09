@@ -19,7 +19,10 @@
  *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart)
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 1 to 5;
  *                                                          a needs write whose words list A:/B: or 1./2. choices with none answers 409 needs_options)
- *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into? } -> that message becomes its own thread
+ *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into?, request? } -> that message becomes its own thread
+ *                                                          (request: true, its whole request with its follow-ups, a sub-thread under this
+ *                                                          one that stays open; 409 first_request for the request that opened it:
+ *                                                          core/org/thread-branch-out.ts)
  *                                                          (201), or with merge_into goes straight into that open thread (200,
  *                                                          `merged_into`); `from_closed` when the source closed with it (nothing
  *                                                          was left open on it), which keep_open: true prevents
@@ -898,9 +901,11 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
   if (mergeInto !== undefined && !THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `merge_into must be a thread id (th-...), not ${mergeInto}`)
   if (b.keep_open !== undefined && typeof b.keep_open !== 'boolean') throw new RouteError(400, 'bad_request', 'keep_open must be true or false.')
+  if (b.request !== undefined && typeof b.request !== 'boolean') throw new RouteError(400, 'bad_request', 'request must be true or false.')
+  if (b.request === true && mergeInto) throw new RouteError(400, 'bad_request', 'request branches the request out into a sub-thread of its own: leave merge_into out.')
   const by = await writerOf(req)
   const turn = mergeInto ? await callerTurn(req, task, by) : undefined
-  const out = await splitThread(task.id, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}), ...(turn ? { replyTurn: turn } : {}) })
+  const out = await splitThread(task.id, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}), ...(turn ? { replyTurn: turn } : {}), ...(b.request === true ? { request: true } : {}) })
   log.task.info('org thread split', { taskId: task.id, threadId: id, newThreadId: mergeInto ? undefined : out.thread.id, mergeInto, closedFrom: out.closedFrom, by })
   // Additive: `from_closed` when the source closed with it (nothing was left open on it), `merged_into`
   // when the message went straight into that thread (`thread` is then that thread, not a new one),

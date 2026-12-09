@@ -45,6 +45,12 @@ export const BOX_NODE_RE: ReadonlySet<string> = new Set(['opener', 'description'
 const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
 /** A reply's name in its request (thread-requests.ts): its round letter and its place, "A1". */
 export const REPLY_NAME = /^[A-Z]{1,4}\d{1,4}$/;
+/**
+ * The reply name a Branch out from one card of the new Threads screen adds to the box's replies
+ * (thread-branch-out.ts): Z0, which no reply holds (replies count from 1), beside the card's own name,
+ * so the box passes every hop as a Reply's box does, and a server that does not know it files a Reply.
+ */
+export const BRANCH_OUT = 'Z0';
 /** At most this many reply names one box send names (a fold holds a few; ACK_REPLIES_MAX bounds an Acknowledge). */
 const BOX_REPLIES_MAX = 50;
 

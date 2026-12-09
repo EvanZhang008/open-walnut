@@ -48,7 +48,16 @@ export interface ThreadBranchOf {
   by: string;
   at: string;
   via?: BranchVia;
+  /**
+   * The point of the parent it started from, when he branched out from one reply (the new Threads
+   * screen's Branch out on a card, thread-branch-out.ts): that request's number and the reply's name.
+   * Additive: an older build drops it and the thread still hangs under its parent.
+   */
+  from?: BranchFrom;
 }
+
+/** Where in its parent a sub-thread started: a request's number and, for a reply, its name (A1). */
+export interface BranchFrom { req: number; name?: string }
 
 /**
  * The threads as a list draws them, by the switch of Walnut's own placing (experiment

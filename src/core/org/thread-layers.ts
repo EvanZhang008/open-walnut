@@ -34,9 +34,10 @@
  */
 import crypto from 'node:crypto';
 import { ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { branchViaOf, isParentId, parentName, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchVia, type ThreadBranchOf } from './thread-layers-view.js';
+import { branchViaOf, isParentId, parentName, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchFrom, type BranchVia, type ThreadBranchOf } from './thread-layers-view.js';
+import { REPLY_NAME } from './box-ref.js';
 
-export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchVia, type ThreadBranchOf };
+export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchFrom, type BranchVia, type ThreadBranchOf };
 
 import { threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
 import { oneMatterOpenNow } from './thread-one-object-switch.js';
@@ -59,7 +60,16 @@ export function normalizeBranchOf(v: unknown, selfId: string): ThreadBranchOf | 
   const name = typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, PARENT_NAME_MAX) : undefined;
   if (PARENT_ID_RE.test(x.id) && !name) return undefined;
   const via = branchViaOf(x.via, x.by);
-  return { id: x.id, ...(name ? { name } : {}), by: x.by, at: x.at, ...(via ? { via } : {}) };
+  const from = branchFromOf(x.from);
+  return { id: x.id, ...(name ? { name } : {}), by: x.by, at: x.at, ...(via ? { via } : {}), ...(from ? { from } : {}) };
+}
+
+/** `branchOf.from` read from disk: a request's number and a reply's name, else nothing. Pure. */
+export function branchFromOf(v: unknown): BranchFrom | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const x = v as Partial<BranchFrom>;
+  if (typeof x.req !== 'number' || !Number.isSafeInteger(x.req) || x.req < 1) return undefined;
+  return { req: x.req, ...(typeof x.name === 'string' && REPLY_NAME.test(x.name) ? { name: x.name } : {}) };
 }
 
 /** His no to a thread's parent (rule 10), as stored on the thread: when, and the threads it is kept apart from. */
@@ -99,6 +109,8 @@ export interface BranchTarget {
   /** A named parent's name when no branch carries it any more (an Undo that puts back the last one). */
   name?: string;
   via: BranchVia;
+  /** Where in the parent it started (ThreadBranchOf.from): kept only when it hangs under the thread named itself. */
+  from?: BranchFrom;
 }
 
 /**
@@ -134,7 +146,9 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
   const same = target.via === 'said' && by !== 'human' && rootThread && child && oneMatterOpenNow() ? sharedObject(child, rootThread) : null;
   if (same) throw new LayerRefusal('bad_input', 409, `${threadId} and ${id} are about the same ${same.replace(/^[a-z]+:/, '')}: one matter is one thread. Write on ${id} (thread_update), or merge ${threadId} into it; a sub-thread is only for a separate question of his.`);
   const title = rootThread ? rootThread.title : root?.name ?? parent.title;
-  return { id, ...(title ? { name: title.slice(0, PARENT_NAME_MAX) } : {}), by, at, via: target.via };
+  // The point it started from is the named thread's: hung on that thread's root instead, it names no point there.
+  const from = target.from && id === want ? { from: target.from } : {};
+  return { id, ...(title ? { name: title.slice(0, PARENT_NAME_MAX) } : {}), by, at, via: target.via, ...from };
 }
 
 /**
@@ -164,7 +178,9 @@ export function oneLevel<T extends OrgThread>(threads: T[]): T[] {
     changed = true;
     const rootThread = byId.get(link.id);
     const name = rootThread ? rootThread.title : link.name;
-    return { ...t, branchOf: { ...t.branchOf, id: link.id, ...(name ? { name: name.slice(0, PARENT_NAME_MAX) } : {}) } };
+    // The point it started from was in the parent it left: hung on the root, it names none.
+    const { from: _was, ...kept } = t.branchOf;
+    return { ...t, branchOf: { ...kept, id: link.id, ...(name ? { name: name.slice(0, PARENT_NAME_MAX) } : {}) } };
   });
   // A root a cycle reached is in the cycle: once its own parent is gone, a second pass hangs the rest on it.
   return changed ? oneLevel(out) : threads;
