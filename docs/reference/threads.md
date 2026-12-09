@@ -689,7 +689,8 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
   1. `row`: card lines name the turn's last streamed message; a row not among those served places
      the mark nowhere, never by time.
   2. `call`: an op's mark keeps its call's id (`x-walnut-op-id` carries it, `src/lib/op-call-id.ts`);
-     the turn holding a tool row that shows that id (a re-run's `_call_id`, or output naming it).
+     the turn holding a tool row that shows that id (a re-run's `_call_id`, or output naming it), a
+     row no later than 5 s after the mark (a later turn's `op_result` or re-run shows it too).
   3. `op`: otherwise the one turn holding every tool call of that op (a `walnut tools call` Bash row
      or the MCP tool) from 10 s before the mark to 5 s after it, when no other turn's rows span the
      mark and no later turn opened by the mark (a script or a background command of that later turn
@@ -697,7 +698,7 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
      next turn's call of the same op.
   4. by time (the Stop check's decision line, which knows no row): the one whole turn within 5 s of
      the mark; two within it is none, so a host whose clock is off by a few seconds gets no line.
-  By op or by time, a mark earlier than 5 s after the first row served goes nowhere unless the rows
+  By call, op or time, a mark earlier than 5 s after the first row served goes nowhere unless the rows
   begin at the session's first (a full history: `fromStart`), since a turn before the page may hold it.
   One read works its rows out once whatever the number of marks (`rowIndex`): each row's turn and
   time, one pass over the Walnut and shell tool rows for the call ids they show, and the rows of each

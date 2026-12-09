@@ -28,6 +28,31 @@ describe('turnReplyRows, the op rule: a later turn opened before the write', () 
   })
 })
 
+describe('turnReplyRows, the call id rule: only a row by the mark, past the first row', () => {
+  const call = 'oc-0123456789abcdef'
+  const opResult = [{ name: 'Bash', input: { command: `walnut tools call op_result '{"call_id":"${call}"}'` }, result: `call ${call}: done` }]
+
+  it('a later turn\'s op_result showing an earlier turn\'s call id gets no line of that turn', () => {
+    // A is off the page; B opens it and reads A's lost call.
+    const page: TurnRow[] = [
+      { role: 'user', text: 'a peer note', timestamp: at(100) },
+      { role: 'assistant', text: '', timestamp: at(101), tools: opResult },
+      { role: 'assistant', text: 'That call went through.', timestamp: at(103) },
+    ]
+    expect(turnReplyRows(page, [{ atMs: ms(99), value: 'a', op: 'thread_update', call }]).size).toBe(0)
+    // A on the page, its own result cut: B's read 20 s later does not count; A's own call row places it.
+    const whole: TurnRow[] = [
+      { role: 'user', text: 'a peer note', timestamp: at(0) },
+      { role: 'assistant', text: '', timestamp: at(9), tools: mcpUpdate },
+      { role: 'assistant', text: 'The roses are answered.', timestamp: at(11) },
+      { role: 'user', text: 'another note', timestamp: at(20) },
+      { role: 'assistant', text: '', timestamp: at(30), tools: opResult },
+      { role: 'assistant', text: 'That call went through.', timestamp: at(32) },
+    ]
+    expect([...turnReplyRows(whole, [{ atMs: ms(10), value: 'a', op: 'thread_update', call }], { fromStart: true })]).toEqual([[2, ['a']]])
+  })
+})
+
 describe('turnReplyRows, the work of one read', () => {
   it('rows with large tool inputs and many marks: no input is stringified, the rows are read once whatever the marks', () => {
     const big = 'w'.repeat(4096)

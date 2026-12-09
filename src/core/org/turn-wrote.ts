@@ -266,13 +266,14 @@ function rowIndex(rows: readonly TurnRow[]): RowIndex {
 /**
  * The turn a mark belongs to, or none when it cannot be told (a wrong line is worse than none):
  *   1. `row`: the turn holding that chat message; a row not among them places it nowhere;
- *   2. `call`: the turn holding the tool row that shows the op call's own id;
+ *   2. `call`: the turn holding the tool row that shows the op call's own id, a row no later than
+ *      MARK_SLACK_MS after the mark;
  *   3. `op`: the one turn holding every call of that op from OP_ROW_SLACK_MS before the mark to
  *      MARK_SLACK_MS after it, when no other turn spans the mark and none opened after that turn
  *      by the mark (its script or background command may have written it); no such call (a
  *      subagent's, a script's, one that waited long): none;
  *   4. by time: the one whole turn within MARK_SLACK_MS of it (two within it: none).
- * By op or by time, a mark earlier than MARK_SLACK_MS after the first row goes nowhere unless the
+ * By call, op or time, a mark earlier than MARK_SLACK_MS after the first row goes nowhere unless the
  * rows start at the session's start: a turn before them may hold it.
  */
 function turnOfMark<T>(ix: RowIndex, m: PlacedMark<T>, place: PlaceRows): Turn | undefined {
@@ -286,13 +287,14 @@ function turnOfMark<T>(ix: RowIndex, m: PlacedMark<T>, place: PlaceRows): Turn |
     const i = ix.byRow().get(m.row);
     return i === undefined ? undefined : turnAt[i];
   }
-  if (m.call) {
-    const found = holdingAll(ix.byCall().get(m.call) ?? []);
-    if (found.size) return found.size === 1 ? [...found][0] : undefined;
-  }
   if (!Number.isFinite(m.atMs)) return undefined;
   const firstMs = msAt[0]!;
   if (!place.fromStart && !(Number.isFinite(firstMs) && m.atMs >= firstMs + MARK_SLACK_MS)) return undefined;
+  if (m.call) {
+    // Only a row by the mark: a later turn's op_result or re-run shows an earlier call's id too.
+    const found = holdingAll(ix.byCall().get(m.call) ?? [], (i) => msAt[i]! <= m.atMs + MARK_SLACK_MS);
+    if (found.size) return found.size === 1 ? [...found][0] : undefined;
+  }
   if (m.op) {
     const found = holdingAll(ix.byOp(m.op), (i) => msAt[i]! >= m.atMs - OP_ROW_SLACK_MS && msAt[i]! <= m.atMs + MARK_SLACK_MS);
     if (found.size !== 1) return undefined;
