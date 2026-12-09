@@ -34,7 +34,7 @@ import { parseManifestHubPorts } from './hosts/hub-port-manifest.js';
 import { bunGlobal } from '../lib/runtime.js';
 import { readPluginWebModule, retainPluginWebModule, type PluginWebModule } from './plugins/plugin-web-module.js';
 import { WALNUT_HOME, IS_EPHEMERAL, PLUGIN_STORES_DIR } from '../constants.js';
-import { remoteSyncIsolationReason } from './remote-sync-isolation.js';
+import { accountIsolationReason, remoteSyncIsolationReason } from './remote-sync-isolation.js';
 import { markPluginCallbacks, markPluginFn, notePluginCodeDir } from './plugins/copy-network-guard.js';
 import { accountDoorsClosedWhy, replicaSendPathInstalled } from './leader/switch/doors.js';
 import { getVersion, isVersionKnown } from './version.js';
@@ -2081,10 +2081,13 @@ async function loadPlugin(
   // (hasSync false → never polled, never claimed), while its routes/UI still load.
   // An ephemeral server gates EVERY plugin: its plugins/ dir is a copy of the
   // user's real one (installed sync plugins and their settings included), so
-  // "not shipped" no longer means "a test's own fixture".
+  // "not shipped" no longer means "a test's own fixture". Except on a home of its
+  // own (--_own-accounts and no data-copy marker: accountIsolationReason null): a
+  // fixture server, the Demo or the sandbox made that plugins/ dir itself.
   // A bundled plugin SHIPS in the build too, so it is gated like a builtin: a test server
   // that copied a config with `plugins.<id>.enabled: true` must not sync to a real account.
-  const isolationReason = builder.collected.sync && !isLocal && (isBuiltin || bundled || IS_EPHEMERAL)
+  const pluginsDirIsACopy = IS_EPHEMERAL && accountIsolationReason() !== null;
+  const isolationReason = builder.collected.sync && !isLocal && (isBuiltin || bundled || pluginsDirIsACopy)
     ? remoteSyncIsolationReason()
     : null;
   if (isolationReason) {
