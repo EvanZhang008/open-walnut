@@ -28,7 +28,6 @@ import {
   type DocChangeListener,
   type EmbedderConfig,
   type MissingVecCursor,
-  type ScoredHit,
   type SearchIndex,
 } from '../../lib/hybrid-search/index.js';
 import { GLOBAL_SKILLS_DIR, IS_EPHEMERAL, MEMORY_DIR, WALNUT_HOME } from '../../constants.js';
@@ -52,6 +51,8 @@ import { ensureComponent, resolveComponent } from '../components/index.js';
 import { iterateAllDocs, readSessionBody, refixPersonWords, taskDocForIndex } from './build.js';
 import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log.js';
 import { startThreadIndexing } from './thread-index.js';
+import { lendSharedSearchIndex } from './thread-search-index.js';
+import { searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 
 /**
  * Per-kind scoring weight and passage layout.
@@ -334,12 +335,7 @@ export function resetSearchV2IndexForTests(): void {
   vectorPass = createVectorPassPlanner();
 }
 
-export interface SearchV2Hit extends ScoredHit {
-  /** Raw doc text (title+summary+note) for snippet extraction by the caller. */
-  text: string;
-  /** The doc's meta (a thread hit reads its status and times from it, thread-docs.ts threadHitOf). */
-  meta?: string;
-}
+export type { SearchLaneOptions, SearchV2Hit } from './search-lane.js';
 
 /** Hybrid lane for walnut callers: keyword lanes + deadline-bounded semantic
  *  rescore (degrades to keyword order), plus raw doc text for snippets. */
@@ -350,29 +346,9 @@ export async function searchV2Lane(
   return searchLaneOn(getSearchV2Index(), query, options);
 }
 
-export interface SearchLaneOptions {
-  kinds?: string[];
-  limit?: number;
-  semanticDeadlineMs?: number;
-  onSemantic?: (state: string) => void;
-  onRecallPartial?: () => void;
-}
-
-/** The hybrid lane on one index: the shared one, or the thread index (thread-search-index.ts). */
-export async function searchLaneOn(index: SearchIndex, query: string, options: SearchLaneOptions = {}): Promise<SearchV2Hit[]> {
-  const hits = await index.searchSemantic(query, {
-    kinds: options.kinds,
-    limit: options.limit,
-    semanticDeadlineMs: options.semanticDeadlineMs,
-    onSemantic: options.onSemantic,
-    onRecallPartial: options.onRecallPartial,
-  });
-  return hits.map((hit) => {
-    const doc = index.getDoc(hit.kind, hit.ref);
-    const text = doc ? [doc.title, doc.summary, doc.note].filter(Boolean).join('\n') : hit.title;
-    return { ...hit, text, ...(doc?.meta ? { meta: doc.meta } : {}) };
-  });
-}
+// The thread index borrows this index's embedder and follows its on/off. It is handed these two
+// here rather than importing this module, which imports it (no static import cycle).
+lendSharedSearchIndex({ index: getSearchV2Index, enabled: isSearchV2Enabled });
 
 /**
  * Event-driven single-file upsert for the file kinds (memory/note/skill).

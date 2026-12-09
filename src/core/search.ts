@@ -1341,9 +1341,11 @@ async function searchInner(
   // asks the leader while it answers (web/routes/search.ts).
   if (types.includes('thread') && searchEnabled && !isFollower()) {
     try {
+      // wiring.js lends the thread index its shared index as it loads (thread-search-index.ts).
       const [{ threadsSearchOn }, { threadSearchLane }] = await Promise.all([
         import('./search/threads-search-switch.js'),
         import('./search/thread-search-index.js'),
+        import('./search/wiring.js'),
       ]);
       if (await threadsSearchOn()) {
         const lane = await threadSearchLane(normalizedQuery, {

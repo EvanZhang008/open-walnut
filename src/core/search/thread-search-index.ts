@@ -22,7 +22,7 @@ import { createSearchIndex, type SearchIndex } from '../../lib/hybrid-search/ind
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
-import { getSearchV2Index, isSearchV2Enabled, searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './wiring.js';
+import { searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 import { THREAD_DOC_KIND } from './thread-docs.js';
 
 /** The kinds this index holds: threads alone, weighed as they were in the shared index. */
@@ -30,6 +30,24 @@ const THREAD_INDEX_KINDS = { [THREAD_DOC_KIND]: { weight: 0.9 } } as const;
 
 export function threadSearchIndexPath(home = WALNUT_HOME): string {
   return path.join(home, 'cache', 'thread-search.sqlite');
+}
+
+/**
+ * The shared index (search.sqlite) as wiring.ts lends it: its handle, whose embedder this index
+ * borrows, and whether search is on. Lent rather than imported, because wiring.ts imports this
+ * module (through thread-index.ts) and a static cycle hands a module to its importers half-loaded.
+ */
+export interface SharedSearchIndex { index: () => SearchIndex; enabled: () => boolean }
+let lent: SharedSearchIndex | null = null;
+
+/** wiring.ts lends the shared index once, as it loads. */
+export function lendSharedSearchIndex(source: SharedSearchIndex): void {
+  lent = source;
+}
+
+function sharedIndex(): SharedSearchIndex {
+  if (!lent) throw new Error('thread search index: the shared search index is not loaded (search/wiring.ts lends it)');
+  return lent;
 }
 
 let handle: SearchIndex | null = null;
@@ -47,7 +65,7 @@ export function onThreadIndexEmptied(listener: () => void): () => void {
 function open(): SearchIndex {
   const dbPath = threadSearchIndexPath();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  const shared = getSearchV2Index();
+  const shared = sharedIndex().index();
   const opened = createSearchIndex({
     dbPath,
     kinds: THREAD_INDEX_KINDS,
@@ -66,7 +84,7 @@ function closeHandle(h: SearchIndex): void {
 
 /** The thread index, opened on first use (the shared index's handle is opened the same way). */
 export function getThreadSearchIndex(): SearchIndex {
-  if (handle && lender !== getSearchV2Index()) {
+  if (handle && lender !== sharedIndex().index()) {
     // The shared index was reopened: its old embedder is gone, so borrow the new one.
     closeHandle(handle);
     handle = null;
@@ -101,7 +119,7 @@ export async function threadSearchLane(
   query: string,
   options: Omit<SearchLaneOptions, 'kinds'> = {},
 ): Promise<SearchV2Hit[]> {
-  if (!isSearchV2Enabled()) return [];
+  if (!sharedIndex().enabled()) return [];
   return searchLaneOn(getThreadSearchIndex(), query, { ...options, kinds: [THREAD_DOC_KIND] });
 }
 
