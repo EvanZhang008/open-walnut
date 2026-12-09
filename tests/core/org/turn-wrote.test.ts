@@ -4,10 +4,11 @@
  * (lib/turn-end-marker.ts): a message that came while a turn worked is inside it.
  */
 import { describe, it, expect } from 'vitest'
-import { normalizeTurnWrites, turnReplyRows, withTurnWrites, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
+import { normalizeTurnWrites, opTurn, turnReplyRows, withTurnWrites, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
-const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 9, 0, s)).toISOString()
+// Seconds after 09:00, fractions kept (Date.UTC would drop them).
+const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 9, 0, 0) + s * 1000).toISOString()
 const ms = (s: number) => Date.parse(at(s))
 const bash = (op: string) => [{ name: 'Bash', input: { command: `walnut tools call ${op} '{"id":"th-1","reply":"Water at dawn."}'` } }]
 
@@ -22,7 +23,8 @@ describe('turnReplyRows', () => {
       { role: 'user', text: 'a Stop hook note', timestamp: at(7), injected: true },
       { role: 'assistant', text: 'Done.', timestamp: at(8) },
     ]
-    expect([...turnReplyRows(rows, [{ atMs: ms(3), value: 'a' }])]).toEqual([[6, ['a']]])
+    // The rows are the whole session: no turn before the first could hold the mark.
+    expect([...turnReplyRows(rows, [{ atMs: ms(3), value: 'a' }], { fromStart: true })]).toEqual([[6, ['a']]])
   })
 
   it('a host a few seconds ahead: the op 1 s into the turn is placed by its own row, never on the turn before', () => {
@@ -87,6 +89,92 @@ describe('turnReplyRows', () => {
   })
 })
 
+describe('turnReplyRows, a mark that cannot be told goes nowhere', () => {
+  const script = [{ name: 'Bash', input: { command: 'bash water-beds.sh' } }]
+
+  it('a page that opens on turn B: no mark of the turn A before it lands on B', () => {
+    // Turn A ended just before the page's first row; B opens the page and runs a while.
+    const rows: TurnRow[] = [
+      { role: 'user', text: 'a peer note: the seeds came', timestamp: at(100) },
+      { role: 'assistant', text: '', timestamp: at(102), tools: bash('thread_update') },
+      { role: 'assistant', text: 'The seeds are in the shed.', timestamp: at(130), msgId: 'msg-b' },
+    ]
+    // A's card mark names A's reply, which is not on the page: nowhere, even at a time inside B.
+    expect(turnReplyRows(rows, [{ atMs: ms(99), value: 'a-card', row: 'msg-a' }, { atMs: ms(110), value: 'a-late', row: 'msg-a' }]).size).toBe(0)
+    // A's Stop mark (no row, no op) and an op mark whose call row is off the page: too near the first row.
+    expect(turnReplyRows(rows, [{ atMs: ms(99.8), value: 'a-stop' }, { atMs: ms(99.7), value: 'a-op', op: 'thread_update' }]).size).toBe(0)
+    // B's own write, well inside the page, is still B's.
+    expect([...turnReplyRows(rows, [{ atMs: ms(110), value: 'b' }])]).toEqual([[2, ['b']]])
+  })
+
+  it('a host 3 s behind: a Stop mark at A\'s end is never put on B because B\'s rows span it', () => {
+    // Server clock: A ends 5.0, the Stop check marks 5.2, B opens 7.0. The transcript says 2.0 and 4.0.
+    const rows: TurnRow[] = [
+      { role: 'user', text: 'a notice', timestamp: at(-10) },
+      { role: 'assistant', text: 'The beds are weeded.', timestamp: at(2) },
+      { role: 'user', text: 'a peer note', timestamp: at(4) },
+      { role: 'assistant', text: '', timestamp: at(5), tools: [{ name: 'Read', input: {} }] },
+      { role: 'assistant', text: 'The hedge is trimmed.', timestamp: at(8) },
+    ]
+    expect(turnReplyRows(rows, [{ atMs: ms(5.2), value: 'a' }]).size).toBe(0)
+    // B far enough away: the one turn within the slack is A.
+    const later = rows.map((r, i) => (i >= 2 ? { ...r, timestamp: at(i + 12) } : r))
+    expect([...turnReplyRows(later, [{ atMs: ms(5.2), value: 'a' }])]).toEqual([[1, ['a']]])
+  })
+
+  it('an op mark whose own call is not read gets no line, never the next turn\'s call of the same op', () => {
+    // A runs a script that calls the op (no row names it); B calls the same op 5 s after the mark.
+    const rows: TurnRow[] = [
+      { role: 'user', text: 'a peer note: water the beds', timestamp: at(0) },
+      { role: 'assistant', text: '', timestamp: at(10), tools: script },
+      { role: 'assistant', text: 'The beds are watered.', timestamp: at(12) },
+      { role: 'user', text: 'another note', timestamp: at(14) },
+      { role: 'assistant', text: '', timestamp: at(16), tools: bash('thread_update') },
+      { role: 'assistant', text: 'The roses are answered.', timestamp: at(18) },
+    ]
+    expect(turnReplyRows(rows, [{ atMs: ms(11), value: 'a', op: 'thread_update' }]).size).toBe(0)
+    // A subagent's call: A's Task row, the call in its own transcript.
+    const sub = rows.map((r, i) => (i === 1 ? { ...r, tools: [{ name: 'Task', input: { prompt: 'water the beds' } }] } : r))
+    expect(turnReplyRows(sub, [{ atMs: ms(11), value: 'a', op: 'thread_update' }]).size).toBe(0)
+    // A call that waited long: its row is far before the mark, B's call just after it.
+    const waited: TurnRow[] = [
+      { role: 'user', text: 'a peer note', timestamp: at(0) },
+      { role: 'assistant', text: '', timestamp: at(1), tools: bash('thread_update') },
+      { role: 'assistant', text: 'The roses are answered.', timestamp: at(16) },
+      { role: 'user', text: 'another note', timestamp: at(17) },
+      { role: 'assistant', text: '', timestamp: at(19), tools: bash('thread_update') },
+      { role: 'assistant', text: 'The tulips are answered.', timestamp: at(21) },
+    ]
+    expect(turnReplyRows(waited, [{ atMs: ms(15), value: 'a', op: 'thread_update' }]).size).toBe(0)
+  })
+
+  it('an op mark with its call id is placed by the row that shows it, exactly', () => {
+    const call = 'oc-0123456789abcdef'
+    const rows: TurnRow[] = [
+      { role: 'user', text: 'a peer note', timestamp: at(0) },
+      { role: 'assistant', text: '', timestamp: at(1), tools: [{ name: 'Bash', input: { command: `walnut tools call thread_update '{"id":"th-1","_call_id":"${call}"}'` } }] },
+      { role: 'assistant', text: 'The roses are answered.', timestamp: at(16) },
+      { role: 'user', text: 'another note', timestamp: at(17) },
+      { role: 'assistant', text: '', timestamp: at(19), tools: bash('thread_update') },
+      { role: 'assistant', text: 'The tulips are answered.', timestamp: at(21) },
+    ]
+    expect([...turnReplyRows(rows, [{ atMs: ms(15), value: 'a', op: 'thread_update', call }])]).toEqual([[2, ['a']]])
+    // Shown in a tool's output too; a call id no row shows falls to the op rule (here: none).
+    const inResult = rows.map((r, i) => (i === 1 ? { ...r, tools: [{ name: 'Bash', input: { command: 'walnut tools call thread_update @a.json' }, result: `call ${call}` }] } : r))
+    expect([...turnReplyRows(inResult, [{ atMs: ms(15), value: 'a', op: 'thread_update', call }])]).toEqual([[2, ['a']]])
+    expect(turnReplyRows(rows, [{ atMs: ms(15), value: 'a', op: 'thread_update', call: 'oc-ffffffffffffffff' }]).size).toBe(0)
+  })
+})
+
+describe('the op door', () => {
+  it('reads the call id from the request\'s op id, and only a call id', () => {
+    expect(opTurn({ sid: 's1' }, 'thread_update', 'oc-0123456789abcdef-1a2b3c4d-0')).toEqual({ sid: 's1', op: 'thread_update', call: 'oc-0123456789abcdef' })
+    expect(opTurn({ sid: 's1' }, 'thread_update', 'web-click-42')).toEqual({ sid: 's1', op: 'thread_update' })
+    expect(opTurn({ sid: 's1' }, 'thread_update')).toEqual({ sid: 's1', op: 'thread_update' })
+    expect(opTurn({}, 'thread_update', 'oc-0123456789abcdef-1a2b3c4d-0')).toBeNull()
+  })
+})
+
 describe('withTurnWrites', () => {
   const thread = (id: string, over: Partial<OrgThread> = {}): OrgThread => ({ id, title: id, state: 'working', messages: [], createdAt: at(0), updatedAt: at(0), ...over })
   const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'node', threads })
@@ -104,7 +192,7 @@ describe('withTurnWrites', () => {
     expect(next[next.length - 1]).toEqual(turn)
   })
 
-  it('a stored mark reads back with its op and row, and drops what is not a mark', () => {
-    expect(normalizeTurnWrites([{ sid: 's', at: at(1), op: 'thread_update', row: 'msg-1', extra: 1 }, { sid: 's' }, null])).toEqual([{ sid: 's', at: at(1), op: 'thread_update', row: 'msg-1' }])
+  it('a stored mark reads back with its op, row and call, and drops what is not a mark', () => {
+    expect(normalizeTurnWrites([{ sid: 's', at: at(1), op: 'thread_update', row: 'msg-1', call: 'oc-0123456789abcdef', extra: 1 }, { sid: 's' }, null])).toEqual([{ sid: 's', at: at(1), op: 'thread_update', row: 'msg-1', call: 'oc-0123456789abcdef' }])
   })
 })

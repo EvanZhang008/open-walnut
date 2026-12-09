@@ -153,7 +153,7 @@ describe('every caller of a thread writer is seen by the link', () => {
     // The inbox update: every call of fileLetterAsThreadUpdate runs inside writtenByTurn on its line.
     const letterCalls = files.flatMap(({ rel, text }) => text.split('\n').filter((l) => /\bfileLetterAsThreadUpdate\(/.test(l) && !/function fileLetterAsThreadUpdate\(/.test(l)).map((l) => `${rel}: ${l.trim()}`))
     expect(letterCalls.length).toBeGreaterThanOrEqual(2)
-    for (const c of letterCalls) expect(c, c).toMatch(/writtenByTurn\(opTurn\(\{ sid[^}]*\}, 'human_inbox_send'\), \(\) => fileLetterAsThreadUpdate\(/)
+    for (const c of letterCalls) expect(c, c).toMatch(/writtenByTurn\(opTurn\(\{ sid[^}]*\}, 'human_inbox_send'(?:, req\.headers\['x-walnut-op-id'\])?\), \(\) => fileLetterAsThreadUpdate\(/)
   })
 
   it('an unwrapped call fails it, and a wrap elsewhere in the handler is no wrap', () => {

@@ -76,7 +76,7 @@ describe('every way a turn writes a thread is seen by the link', () => {
     expect(TURN_WRITE_DOORS['reply card lines']).toMatch(/^links/)
     expect(TURN_WRITE_DOORS['reply card lines at stop']).toMatch(/^links/)
     // The inbox update a session files as a thread (every other caller: turn-wrote-callers.test.ts).
-    expect(read('src/web/routes/human-inbox-v1.ts')).toMatch(/writtenByTurn\(opTurn\(\{ sid: callerSid\(req\) \}, 'human_inbox_send'\), \(\) => fileLetterAsThreadUpdate\(/)
+    expect(read('src/web/routes/human-inbox-v1.ts')).toMatch(/writtenByTurn\(opTurn\(\{ sid: callerSid\(req\) \}, 'human_inbox_send', req\.headers\['x-walnut-op-id'\]\), \(\) => fileLetterAsThreadUpdate\(/)
     expect(TURN_WRITE_DOORS['inbox update filed as a thread']).toMatch(/^links/)
   })
 

@@ -15,8 +15,9 @@
  * store writer that runs outside writtenByTurn without its reason).
  *
  * The read side (reply-thread-index.ts): a mark is placed on the chat row that is the last words of
- * the turn holding its time (`turnReplyRows`), so it holds after a reload, a restart, and a turn end
- * heard late, with nothing kept in memory. The row only learns which threads its turn wrote: nothing
+ * the turn it is known to belong to (`turnReplyRows`: its row, its op call's id, its op's call row,
+ * else one turn alone near its time; a guess is no line), so it holds after a reload, a restart, and
+ * a turn end heard late, with nothing kept in memory. The row only learns which threads its turn wrote: nothing
  * is filed, read or moved on any thread.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -24,6 +25,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 import { lastWordRow, spanEndsInAnswer, turnStartsOf, type MarkerTurnMessage } from '../../lib/turn-end-marker.js';
 import { commandRunsOp } from '../../lib/walnut-op-command.js';
+import { isCallId } from '../../lib/op-call-id.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { TURN_WRITES_MAX, type TurnWrite } from './turn-write-mark.js';
 
@@ -63,10 +65,22 @@ export const TURN_WRITE_OPS: Readonly<Record<string, string | null>> = {
 };
 
 /** What a door knows of the turn it writes for: the session, and where the write sits in its chat. */
-export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined }
-/** The door of a thread op a session called: the caller's session (none for a person) and the op. */
-export function opTurn(source: { sid?: string | undefined } | null | undefined, op: string): TurnDoor | null {
-  return source?.sid ? { sid: source.sid, op } : null;
+export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined; call?: string | undefined }
+
+/** The op call a write of it came from: its op id (`x-walnut-op-id`, lib/op-call-id.ts writeOpId) holds the call id. Pure. */
+export function callOfOpId(opId: unknown): string | undefined {
+  const m = typeof opId === 'string' ? /^(oc-[A-Za-z0-9_-]+)-[0-9a-f]{8}-\d+$/.exec(opId) : null;
+  return m && isCallId(m[1]) ? m[1] : undefined;
+}
+
+/**
+ * The door of a thread op a session called: the caller's session (none for a person), the op, and
+ * the call's own id when the request's op id carries one (`opId`: its `x-walnut-op-id` header).
+ */
+export function opTurn(source: { sid?: string | undefined } | null | undefined, op: string, opId?: unknown): TurnDoor | null {
+  if (!source?.sid) return null;
+  const call = callOfOpId(opId);
+  return { sid: source.sid, op, ...(call ? { call } : {}) };
 }
 
 interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; live: boolean }
@@ -74,13 +88,14 @@ const writing = new AsyncLocalStorage<Writing>();
 
 /**
  * Run a door's write as session `sid`'s turn: every thread it changes for him gets the mark. `op`: the
- * thread op the session called (its tool call row places the mark, turnReplyRows); `row`: the chat
- * message the write is of (the turn's reply, for card lines read at its end); `at`: when, else now.
+ * thread op the session called (its tool call row places the mark, turnReplyRows); `call`: that op
+ * call's own id; `row`: the chat message the write is of (the turn's reply, for card lines read at
+ * its end); `at`: when, else now.
  * No session: `fn` as it is. Work `fn` leaves running after it settles writes no mark.
  */
 export async function writtenByTurn<T>(turn: TurnDoor | null | undefined, fn: () => Promise<T>): Promise<T> {
   if (!turn?.sid) return fn();
-  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}) }, live: true };
+  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, live: true };
   try {
     return await writing.run(ctx, fn);
   } finally {
@@ -121,18 +136,21 @@ export function withTurnWrites(cur: ThreadsFile, made: ThreadsFile, turn: TurnWr
 /** A chat row as the placement reads it (history-parse.ts SessionHistoryMessage). */
 export interface TurnRow {
   role: string; text?: string; timestamp?: string; injected?: boolean; queued?: boolean; cliError?: boolean | true; opensTurn?: boolean | true;
-  msgId?: string; systemVariant?: 'compact' | 'error' | 'info'; tools?: ReadonlyArray<{ name: string; input?: unknown }>;
+  msgId?: string; systemVariant?: 'compact' | 'error' | 'info'; tools?: ReadonlyArray<{ name: string; input?: unknown; result?: string }>;
 }
 
-/** A mark as the placement reads it: its time on this server's clock, and the row or op it names. */
-export interface PlacedMark<T> { atMs: number; value: T; op?: string | undefined; row?: string | undefined }
+/** A mark as the placement reads it: its time on this server's clock, and the row, op or call it names. */
+export interface PlacedMark<T> { atMs: number; value: T; op?: string | undefined; row?: string | undefined; call?: string | undefined }
+
+/** What the placement knows of the rows besides them: `fromStart`, the first row is the session's first (no turn came before it). */
+export interface PlaceRows { fromStart?: boolean }
 
 /**
  * How far this server's clock and the transcript's (the host's) may differ for a mark placed by
  * its time: a mark within this of one turn only is that turn's; within it of two, it is no one's.
  */
 export const MARK_SLACK_MS = 5_000;
-/** How far from its mark the op's own tool call row may sit (the call, then the store's write). */
+/** How long before its mark the op's own tool call row may sit (the call runs, then the store writes). */
 export const OP_ROW_SLACK_MS = 10_000;
 
 /** One whole turn of the rows: (from, end) exclusive; `whole`: its opening row is among them. */
@@ -186,32 +204,52 @@ function callsOp(tool: { name: string; input?: unknown }, op: string): boolean {
   return tool.name === 'Bash' && typeof command === 'string' && command.includes(op) && commandRunsOp(command, op);
 }
 
+/** Does this tool call show the op call's id (a re-run's `_call_id` in its input, or its output naming it)? Pure. */
+function showsCall(tool: { input?: unknown; result?: string }, call: string): boolean {
+  if (tool.result?.includes(call)) return true;
+  try { return JSON.stringify(tool.input ?? null).includes(call); } catch { return false; }
+}
+
 /**
  * The turn a mark belongs to, or none when it cannot be told (a wrong line is worse than none):
- *   1. `row`: the turn holding that chat message (the turn's own reply, for card lines read at its end);
- *      a row not among them falls to the rules below;
- *   2. `op`: the turn holding the op's own tool call, when every such call near the mark is in one turn;
- *   3. by time: the whole turn whose rows span the mark, else the one whole turn within MARK_SLACK_MS
- *      of it (two within it: none). A turn whose opening is not among the rows is never found by time.
+ *   1. `row`: the turn holding that chat message; a row not among them places it nowhere;
+ *   2. `call`: the turn holding the tool row that shows the op call's own id;
+ *   3. `op`: the one turn holding every call of that op from OP_ROW_SLACK_MS before the mark to
+ *      MARK_SLACK_MS after it, when no other turn spans the mark; no such call (a subagent's, a
+ *      script's, one that waited long): none;
+ *   4. by time: the one whole turn within MARK_SLACK_MS of it (two within it: none).
+ * By op or by time, a mark earlier than MARK_SLACK_MS after the first row goes nowhere unless the
+ * rows start at the session's start: a turn before them may hold it.
  */
-function turnOfMark<T>(rows: readonly TurnRow[], turns: readonly Turn[], m: PlacedMark<T>): Turn | undefined {
+function turnOfMark<T>(rows: readonly TurnRow[], turns: readonly Turn[], m: PlacedMark<T>, place: PlaceRows): Turn | undefined {
   const holding = (i: number) => turns.find((t) => i > t.from && i < t.end);
+  const holdingAll = (hit: (r: TurnRow) => boolean): Set<Turn> => {
+    const found = new Set<Turn>();
+    rows.forEach((r, i) => { if (hit(r)) { const t = holding(i); if (t) found.add(t); } });
+    return found;
+  };
   if (m.row) {
-    // A row not among them (folded into another, or past the window) leaves the mark to the rules below.
     for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.msgId === m.row) return holding(i);
+    return undefined;
+  }
+  if (m.call) {
+    const found = holdingAll((r) => !!r.tools?.some((t) => showsCall(t, m.call!)));
+    if (found.size) return found.size === 1 ? [...found][0] : undefined;
   }
   if (!Number.isFinite(m.atMs)) return undefined;
+  const firstMs = msOf(rows[0]);
+  if (!place.fromStart && !(Number.isFinite(firstMs) && m.atMs >= firstMs + MARK_SLACK_MS)) return undefined;
   if (m.op) {
-    const found = new Set<Turn>();
-    rows.forEach((r, i) => {
-      if (r.tools?.some((t) => callsOp(t, m.op!)) && Math.abs(msOf(r) - m.atMs) <= OP_ROW_SLACK_MS) { const t = holding(i); if (t) found.add(t); }
+    const found = holdingAll((r) => {
+      const ts = msOf(r);
+      return ts >= m.atMs - OP_ROW_SLACK_MS && ts <= m.atMs + MARK_SLACK_MS && !!r.tools?.some((t) => callsOp(t, m.op!));
     });
-    if (found.size === 1) return [...found][0];
+    if (found.size !== 1) return undefined;
+    const only = [...found][0]!;
+    const spansOther = turns.some((t) => t !== only && Number.isFinite(t.startMs) && t.startMs <= m.atMs && m.atMs <= t.lastMs);
+    return spansOther ? undefined : only;
   }
-  const byTime = (t: Turn) => (Number.isFinite(t.startMs) && Number.isFinite(t.lastMs) ? t : undefined);
-  const spans = turns.filter((t) => byTime(t) && t.startMs <= m.atMs && m.atMs <= t.lastMs);
-  if (spans.length) return spans.length === 1 && spans[0]!.whole ? spans[0] : undefined;
-  const near = turns.filter((t) => byTime(t) && t.startMs - MARK_SLACK_MS < m.atMs && m.atMs < t.lastMs + MARK_SLACK_MS);
+  const near = turns.filter((t) => Number.isFinite(t.startMs) && Number.isFinite(t.lastMs) && t.startMs - MARK_SLACK_MS < m.atMs && m.atMs < t.lastMs + MARK_SLACK_MS);
   return near.length === 1 && near[0]!.whole ? near[0] : undefined;
 }
 
@@ -220,12 +258,12 @@ function turnOfMark<T>(rows: readonly TurnRow[], turns: readonly Turn[], m: Plac
  * cannot be told, or whose turn has no reply yet, goes nowhere. Row index → its marks' values, in
  * mark order, once each. Pure.
  */
-export function turnReplyRows<R extends TurnRow, T>(rows: readonly R[], marks: ReadonlyArray<PlacedMark<T>>): Map<number, T[]> {
+export function turnReplyRows<R extends TurnRow, T>(rows: readonly R[], marks: ReadonlyArray<PlacedMark<T>>, place: PlaceRows = {}): Map<number, T[]> {
   const out = new Map<number, T[]>();
   if (!rows.length || !marks.length) return out;
   const turns = wholeTurns(rows);
   for (const m of marks) {
-    const reply = turnOfMark(rows, turns, m)?.reply ?? -1;
+    const reply = turnOfMark(rows, turns, m, place)?.reply ?? -1;
     if (reply < 0) continue;
     const list = out.get(reply) ?? [];
     if (!list.includes(m.value)) list.push(m.value);

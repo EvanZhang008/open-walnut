@@ -268,7 +268,7 @@ humanInboxV1Router.post('/human-inbox', async (req: Request, res: Response, next
     const { fileLetterAsThreadUpdate, filedAnswer } = await import('../../core/human-inbox/letter-to-thread.js')
     // reply_turn_threads: an update filed as a thread is linked to the sending session's turn (core/org/turn-wrote.ts).
     const { opTurn, writtenByTurn } = await import('../../core/org/turn-wrote.js')
-    const filed = await writtenByTurn(opTurn({ sid: callerSid(req) }, 'human_inbox_send'), () => fileLetterAsThreadUpdate(b as unknown as Omit<NewLetter, 'sender'>, callerSid(req)))
+    const filed = await writtenByTurn(opTurn({ sid: callerSid(req) }, 'human_inbox_send', req.headers['x-walnut-op-id']), () => fileLetterAsThreadUpdate(b as unknown as Omit<NewLetter, 'sender'>, callerSid(req)))
     if (filed) {
       res.status(201).json(filedAnswer(filed))
       return

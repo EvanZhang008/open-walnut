@@ -6,9 +6,10 @@
 /**
  * One turn's write of a thread: the session that wrote it, when (this server's clock), and where it
  * sits in the chat when the door knew: `op`, the thread op whose tool call row is in the turn; `row`,
- * the chat message of the turn (its reply, for card lines read at its end).
+ * the chat message of the turn (its reply, for card lines read at its end); `call`, the op call's own
+ * id (lib/op-call-id.ts), which places it exactly where a tool row of the transcript shows that id.
  */
-export interface TurnWrite { sid: string; at: string; op?: string; row?: string }
+export interface TurnWrite { sid: string; at: string; op?: string; row?: string; call?: string }
 
 /** The marks a thread keeps, newest last: older replies past it lose their line, never the thread its words. */
 export const TURN_WRITES_MAX = 10;
@@ -19,9 +20,9 @@ export function normalizeTurnWrites(v: unknown): TurnWrite[] | undefined {
   const out: TurnWrite[] = [];
   for (const w of v) {
     if (!w || typeof w !== 'object') continue;
-    const { sid, at, op, row } = w as Record<string, unknown>;
+    const { sid, at, op, row, call } = w as Record<string, unknown>;
     if (typeof sid !== 'string' || typeof at !== 'string' || !Number.isFinite(Date.parse(at))) continue;
-    out.push({ sid, at, ...(typeof op === 'string' && op ? { op } : {}), ...(typeof row === 'string' && row ? { row } : {}) });
+    out.push({ sid, at, ...(typeof op === 'string' && op ? { op } : {}), ...(typeof row === 'string' && row ? { row } : {}), ...(typeof call === 'string' && call ? { call } : {}) });
   }
   return out.length ? out.slice(-TURN_WRITES_MAX) : undefined;
 }

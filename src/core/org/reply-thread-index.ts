@@ -40,7 +40,7 @@ export interface ReplyRow {
 
 /** A filed message of his, with its time read once. */
 interface Kept { m: ThreadMessage; atMs: number }
-interface Entry { id: string; title: string; closed: boolean; movedTo?: string; movedAtMs?: number; into?: string; messages: readonly Kept[]; writes?: ReadonlyArray<{ sid: string; atMs: number; op?: string; row?: string }> }
+interface Entry { id: string; title: string; closed: boolean; movedTo?: string; movedAtMs?: number; into?: string; messages: readonly Kept[]; writes?: ReadonlyArray<{ sid: string; atMs: number; op?: string; row?: string; call?: string }> }
 /** An answer a thread keeps, by the time of its row: two rows of one moment are told apart by their words. */
 interface KeptAnswer { thread: string; head: string; askedAt: number }
 interface NodeIndex {
@@ -88,7 +88,7 @@ async function readIndex(node: string): Promise<NodeIndex> {
   const timeline: NodeIndex['timeline'] = [];
   for (const t of file.threads) {
     const messages = t.messages.map((m) => ({ m, atMs: Date.parse(m.at) }));
-    const writes = t.turnWrites?.map((w) => ({ sid: w.sid, atMs: Date.parse(w.at), ...(w.op ? { op: w.op } : {}), ...(w.row ? { row: w.row } : {}) }));
+    const writes = t.turnWrites?.map((w) => ({ sid: w.sid, atMs: Date.parse(w.at), ...(w.op ? { op: w.op } : {}), ...(w.row ? { row: w.row } : {}), ...(w.call ? { call: w.call } : {}) }));
     const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task, movedAtMs: Date.parse(t.movedTo.at) } : {}), ...(t.closed && t.mergedInto && !t.movedTo ? { into: t.mergedInto.id } : {}), messages, ...(writes?.length ? { writes } : {}) };
     byId.set(t.id, entry);
     for (const k of messages) {
@@ -218,9 +218,11 @@ async function resolveReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: 
  * Each reply row with the threads its turn wrote (turn-wrote.ts): the marks of this session on the
  * chat's own threads, a moved or merged one followed to where it is now. Only this session's marks
  * are read, and a move is followed only when a mark needs it: the thread holds one of this session's,
- * or it moved after the first row served (a mark written there since may be this window's). In place.
+ * or it moved after the first row served (a mark written there since may be this window's). A thread
+ * that moved before the first row and was written at its new holder since has no line: finding it
+ * would read every node a thread ever moved to on each chat read (docs/reference/threads.md). In place.
  */
-async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string; sid: string }): Promise<void> {
+async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string; sid: string; fromStart?: true }): Promise<void> {
   const own = await indexOf(ctx.chat);
   const firstMs = Date.parse(out[0]?.timestamp ?? '');
   const marks: Array<PlacedMark<string>> = [];
@@ -237,9 +239,9 @@ async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string
     if (!writes.length) continue;
     const line = lineOf(at, ctx.chat);
     lines.set(line.id, line);
-    for (const w of writes) marks.push({ atMs: w.atMs, value: line.id, op: w.op, row: w.row });
+    for (const w of writes) marks.push({ atMs: w.atMs, value: line.id, op: w.op, row: w.row, call: w.call });
   }
-  for (const [i, ids] of turnReplyRows(out, marks)) {
+  for (const [i, ids] of turnReplyRows(out, marks, { fromStart: !!ctx.fromStart })) {
     const row = out[i]!;
     const wrote = ids.filter((id) => id !== row.thread?.id).map((id) => lines.get(id)!);
     if (wrote.length) out[i] = { ...row, wrote };
@@ -270,10 +272,11 @@ async function within<T>(work: Promise<T>, ms: number, fallback: () => T, what: 
 /**
  * The rows with their `thread` (copies of the rows that get one; the others as they are). `chat`:
  * the task whose chat this is; `sid`: its session; `turnThreads`: the reply rows also get `wrote`, the
- * threads their turn wrote (a read that serves it opts in). Never throws and never waits past
+ * threads their turn wrote (a read that serves it opts in); `fromStart`: the rows begin at the
+ * session's first (no turn before them could hold a mark). Never throws and never waits past
  * `withinMs`: a failure or a slow store serves the rows as they are.
  */
-export async function withReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: { chat: string; sid?: string; turnThreads?: true }, withinMs = DEADLINE_MS): Promise<R[]> {
+export async function withReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: { chat: string; sid?: string; turnThreads?: true; fromStart?: true }, withinMs = DEADLINE_MS): Promise<R[]> {
   const t0 = Date.now();
   const lined = await within(resolveReplyThreads(rows, ctx), withinMs, () => [...rows], 'threads', ctx);
   // reply_turn_threads, only where the rows are served with it (`turnThreads`): its own step, in the
@@ -283,7 +286,7 @@ export async function withReplyThreads<R extends ReplyRow>(rows: readonly R[], c
   const step = async (): Promise<R[]> => {
     if (!(await turnThreadsOn())) return lined;
     const out = [...lined];
-    await withTurnThreads(out, { chat: ctx.chat, sid });
+    await withTurnThreads(out, { chat: ctx.chat, sid, ...(ctx.fromStart ? { fromStart: true as const } : {}) });
     return out;
   };
   return within(step(), withinMs - (Date.now() - t0), () => lined, 'turn threads', ctx);
