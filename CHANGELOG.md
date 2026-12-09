@@ -6,6 +6,77 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.47] - 2026-12-09
+
+### Added
+
+- The group To review reads For your information, as the web does
+- Masked text keeps its original, and a new rule redoes every store's masked text
+- A task's pinned subtasks go where it goes on the pinned board
+- Hidden parts: a count of the engine's state lines opens to what each line holds
+- A run the Macs keep refusing goes to a GitHub macOS runner
+- Name who rebuilds the whole letter index, and split the turn end's git pull step
+
+### Fixed
+
+- Every server follows the holding-ack switch and its moment
+- Holding words are read by an answer's rules, from a recorded moment
+- Holding words he can read get their own Acknowledge
+- A row's exit is told once the queue's cache holds the write, before its caller goes on
+- Codes and passwords out of every preview the phone cuts from a message
+- A refused batch whose folder came back is not reported failed on any delivery path, and a failed park still is
+- A move into the task directory waits for the refused batch, so it goes at once with its notice
+- A reopened task whose own directory the sweep removed takes its messages again
+- A server start takes over a stopped process's plugin copy when its source is unchanged
+- A probe dials only a named dev server, never a build's or a test's server
+- A machine that just woke takes a host back from the companion only once it stayed awake
+- Settings presents the plugin Apps page itself, so a tap on Apps opens it
+- A status question to an unreachable host is no failed try, and a host-run ask waits its own budget
+- Review r3 of the ps broker and run-pids: check what is left out, no idle cut in the queue
+- Review r2 of the sheet: S4a checks bun, C0 spares the master, no freeze step lines
+- Review r2 of the Mac judge: the ssh master and the broker are not run processes, 0 recorded is empty
+- Review r2 of the ps broker: a bounded queue, -E with -p alone, long pid lists, bun checked first
+- The quiet window's own files are the operator's for the whole window, not only near its steps
+- Review r1 of the Mac judge: the mtime on the file's own line, operator files only near their step
+- Review r1 of the ps broker: idle timeout, close and signals, a stale socket, a cap, -E with -p only, one command
+- The sheet's ps broker runs with the root's home and temp folder, never the account's
+- Run-pids.sh finds lsof in /usr/sbin on a short PATH, and says when it has none
+- The operator's own steps' files are a NOTE, and a file of unknown source shows its mtime
+- The Mac judge's production FAIL names each process that came or went
+- Run-pids.sh lists only the run's processes, and other programs' sandbox denials are a note
+- The Mac judge skips the single.<arch> Spotlight workers too
+- The Mac rehearsal's ps asks a broker outside the sandbox, never a copy of /bin/ps
+- An agent's sweep of ids that do not exist logs a few warn lines per route, not one per id
+- A model pick shows in the pill at once, not after the next usage report
+- The masked-text regeneration opens its database once, not once per field
+- A line from the rule's memory is put back only on a write, and only when the store masks it again
+- Kept originals survive reads, reverts and upstream masks; notes keep their own words
+- Names, ids, counts and code near a password word are no longer masked
+- A watch takes a route real use records by its own path
+- A relayed call that reaches its server after its caller stopped waiting is not run
+- The group "To review" reads "For your information"
+- The fold's chevron on the blue card is the card's own white
+- A climb whose heap reading stands still asks for a collection on the rise
+- A stream frame on a closed link is the target out of reach, not a fault per round
+- The editor resizes its canvases once its box stops changing size, not at every step
+- A row opened at the chat's end stands in view, clear of the composer
+- Settings reads the server again once it answers, so Server Info and the Apps row show
+- A copy target whose disk is full is one standing state, not a warn per kind per round
+- A held send that is a second copy of one already sent is dropped, and a repeat is refused at once
+- A column drag measures the strip's content box; the 5-column test checks its room
+- A column divider drag stops at the width CSS holds a column at
+- The status pass's letter readers share one list per version of the index
+- The share UI test opts in its UI target in either .xctestrun format
+- A read of one letter makes only that letter, never the whole index afresh
+- The nothing-wakes note joins a trigger's reason through clause()
+- The nothing-wakes note names the armed triggers it did not count, and trigger_create warns of an armed copy
+- Review fixes for the quiet window gate: an unreadable gate clock refuses, a hold of more than one line is never a window, and a --task with no id is refused
+- The Mac gate takes the rehearsal's own quiet window as a note, not a refusal
+- A planned restart tells each host and waits for its answer before the stop may close a link
+- A stop that ends the process leaves the recursive watchers' close to the exit
+- A turn end's work never waits on a git fetch of the data repo
+- A fold's chevron keeps its room before the words
+
 ## [0.6.46] - 2026-12-08
 
 ### Added
