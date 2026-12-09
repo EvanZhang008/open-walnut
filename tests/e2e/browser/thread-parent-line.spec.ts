@@ -14,7 +14,7 @@
  * marked card after it.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -84,7 +84,15 @@ test.afterAll(async ({ request }) => {
 
 const lineOf = (page: Page, id: string) => page.locator(`${cardSel(id)} [data-testid="org-thread-parent-line"]`)
 const button = (page: Page, id: string) => lineOf(page, id).getByTestId('org-thread-parent-link')
-const focused = (page: Page) => page.locator('[data-testid="org-thread"][data-focused="true"]')
+/**
+ * The ids of the cards marked now, read in one pass: a mark lasts FOCUS_MARK_MS (thread-focus.ts), so a check
+ * made of several steps can outlast it on a loaded host. Polls until some card is marked.
+ */
+async function markedIds(scope: Page | Locator): Promise<string[]> {
+  let ids: string[] = []
+  await expect.poll(async () => (ids = await scope.locator('[data-testid="org-thread"][data-focused="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id') ?? ''))).length, { timeout: 15_000 }).toBeGreaterThan(0)
+  return ids
+}
 
 async function openAllGroups(page: Page): Promise<void> {
   for (const head of await page.locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]').all()) await head.click().catch(() => undefined)
@@ -119,21 +127,21 @@ async function parentWalk(context: BrowserContext): Promise<void> {
   await expect(lineOf(page, T.openKid)).toBeInViewport()
   await still(page, 'parent-line-before-click')
   await button(page, T.openKid).click()
-  await expect(page.locator(`${cardSel(T.open)}[data-focused="true"]`)).toBeVisible()
+  expect(await markedIds(page)).toEqual([T.open])
   await expect(page.locator(cardSel(T.open))).toBeInViewport()
   await still(page, 'parent-line-after-click')
   // A parent he acknowledged, in a folded group: the group opens, its card is in view and marked.
   await button(page, T.shutKid).click()
-  await expect(page.locator(`${cardSel(T.shut)}[data-focused="true"]`)).toBeVisible()
+  expect(await markedIds(page), 'one card marked: the parent').toEqual([T.shut])
   await expect(page.locator(cardSel(T.shut))).toBeInViewport()
-  await expect(focused(page)).toHaveCount(1)
   // A named parent: the first OTHER card under it, then the next one, round again.
   const seq: string[] = []
   for (let i = 0; i < 3; i++) {
     await expect(button(page, T.n1)).toBeEnabled()
     await button(page, T.n1).click()
-    await expect(focused(page)).toHaveCount(1)
-    const id = await focused(page).getAttribute('data-thread-id')
+    const ids = await markedIds(page)
+    expect(ids, 'one card marked').toHaveLength(1)
+    const id = ids[0]
     expect([T.n2, T.n3]).toContain(id)
     await expect(page.locator(cardSel(id!))).toBeInViewport()
     seq.push(id!)
@@ -192,10 +200,9 @@ async function paneWalk(page: Page, request: APIRequestContext): Promise<void> {
     await expect(paneButton(id)).toBeVisible()
   }
   await paneButton(P.kid).click()
-  await expect(pane.locator(`[data-testid="org-thread"][data-thread-id="${P.parent}"][data-focused="true"]`)).toBeVisible()
+  expect(await markedIds(pane)).toEqual([P.parent])
   await paneButton(P.n1).click()
-  await expect(pane.locator(`[data-testid="org-thread"][data-thread-id="${P.n2}"][data-focused="true"]`)).toBeVisible()
-  await expect(pane.locator('[data-testid="org-thread"][data-focused="true"]')).toHaveCount(1)
+  expect(await markedIds(pane), 'one card marked: the other card under the named parent').toEqual([P.n2])
   await expect(paneButton(P.lone)).toBeDisabled()
   await expect(paneButton(P.lone)).toHaveAttribute('title', NO_OTHER_UNDER_PARENT)
 }
