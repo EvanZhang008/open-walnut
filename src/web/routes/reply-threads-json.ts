@@ -7,7 +7,7 @@
 import type { Response } from 'express';
 import { withReplyThreads, type ReplyRow } from '../../core/org/reply-thread-index.js';
 
-export function replyThreadsOnJson(res: Response, ctx: { chat: string; sid?: string }): void {
+export function replyThreadsOnJson(res: Response, ctx: { chat: string; sid?: string; turnThreads?: true }): void {
   const json = res.json.bind(res);
   let pending = false;
   res.json = ((body: unknown) => {

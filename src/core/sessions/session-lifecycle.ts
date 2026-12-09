@@ -2053,7 +2053,8 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
   const replyChat = await replyThreadChat(record);
 
   return {
-    messages: replyChat ? await withReplyThreads(marked, replyChat) : marked,
+    // reply_turn_threads: the phone's history read serves `wrote` too (additive).
+    messages: replyChat ? await withReplyThreads(marked, { ...replyChat, turnThreads: true }) : marked,
     total,
     ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
     ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),

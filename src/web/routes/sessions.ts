@@ -1536,7 +1536,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     const record = await getSessionByClaudeId(sessionId)
     // The thread line under each message in a chat that keeps Threads (experiment reply_thread_line).
     const replyChat = await (await import('../../core/org/reply-thread-index.js')).replyThreadChat(record)
-    if (replyChat) (await import('./reply-threads-json.js')).replyThreadsOnJson(res, replyChat)
+    // reply_turn_threads: this history serves `wrote` too (the threads each reply's turn wrote).
+    if (replyChat) (await import('./reply-threads-json.js')).replyThreadsOnJson(res, { ...replyChat, turnThreads: true })
     // The turns a window counts are the main conversation's: an Ask here
     // question's turns fold under one row each (history-turn-window.ts).
     const questionIds = questionTurnIds(record?.threadAnchors)
