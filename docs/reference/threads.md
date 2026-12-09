@@ -195,7 +195,14 @@ yet. "Every experiment on" turns it on.
   several requests is one reply under the newest, `for: [older numbers]`. His acts mark replies
   `acted`: a box reply (`re`), a choice, a reaction, and the Acknowledge or close the store's
   `patchThread` names (only where the write changed what a press changes). Only a choice or a close
-  answers a decision: an Acknowledge, a reaction or a box reply leaves it Needs you. A write that only
+  answers a decision: an Acknowledge, a reaction or a box reply leaves it Needs you. A decision stands
+  by its request, not by the thread's state (`thread-requests.ts askStands`, the one rule the status and
+  the reading of his words as a choice share): until he answers it, the thread closes, the node asks
+  another decision (another `askId`), or the node's own write moves the thread to a state other than
+  needs (it takes it back). His words on another request that move the thread out of needs leave it
+  standing (`keptOpen` on its reply, taken off by that write of the node). Words that are, whole, a
+  choice's label of a decision that stands are his choice before any reading as a plain reaction (a
+  click on "Yes" or "OK"); a decision that no longer stands keeps no label alive. A write that only
   moves things (a move between nodes, a merge, a split; the store passes `move`) files no reply and
   marks nothing; an answer no reply holds yet (written while the switch was off, or by an older
   release) is filed at the next write that is no move. An answer slot made a reply carries
@@ -320,10 +327,18 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   thread, additive; `thread_update` takes it too, a session's on his word only), and the requests layer
   marks exactly those replies acted (`thread-requests-write.ts actOnNamed`; never a decision). It is one
   act: the same write reads the old entries that hold the same words while they are unread
-  (`thread-requests-ack.ts namedRepliesSeen`, joined to `ack_answers`), so the phone, the counts and the
-  tab dots follow; the last unread entry so read is his Acknowledge of the card, as on every card. By
+  (`thread-requests-ack.ts namedRepliesRead`, joined to `ack_answers`), so the phone, the counts and the
+  tab dots follow; the last unread entry so read is his Acknowledge of the card, as on every card, so
+  one reply's Acknowledge can close the whole thread (kept: the old card closes the same way, and a
+  closed thread's requests are Done). By
   the old rule his later message reads an answer, so the old entry is often read already: then only
-  the request is marked. A request not numbered yet names the entry the old card holds for it
+  the request is marked. His press is recorded for its Undo (`unack`) with exactly the names it sent,
+  `#<req> <name>` (`<node>#<req> <name>` for another node's number), and the Undo takes back both
+  layers. A name no request holds (a stale page, a request moved away, another node's number) is told
+  in the answer's `skipped` (`no_message`), and a press none of whose names any request holds is
+  refused 409; a name read already is quiet (a double click). A session's press marks only what the
+  old rules let it read (an old entry unread now, never holding words he must read himself: those are
+  told `he_has_it`, the rest marked, as `ack_answers` does); naming nothing it may read is refused. A request not numbered yet names the entry the old card holds for it
   (`ack_answers`), else shows no Acknowledge. Each control writes through `useLeaveCard.ts`, the one way
   a card's control writes; a refused write is said under its thread's header.
 - **Not done (slice B and later)**: the sub-thread tree and "Parent:" line, the search box, Branch

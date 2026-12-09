@@ -56,6 +56,12 @@ export interface ThreadReply {
   /** He acted on this reply's card (Acknowledge, a reply in its box, a choice, his "ok, thanks", a close). */
   acted?: { at: string; how: ReplyAct };
   /**
+   * A decision that stands while its thread waits on nothing (askStands): his words on another request
+   * moved the thread out of needs (the time of that write), but he never answered this one. Taken off by
+   * the node's own word on where the thread stands (a state other than needs), which takes it back.
+   */
+  keptOpen?: string;
+  /**
    * One reply that answers several requests of his (lines he sent in a row the node answered at once, in
    * two requests): stored once, under the newest, naming the others (numbers of the same node). Each of
    * them reads it as its own reply too.
@@ -166,6 +172,11 @@ export function replyPlace(name: string): number {
 
 /** A request's key in its thread: its number with the node that gave it (numbers are per node). */
 export const requestKey = (req: number, node?: string): string => `${node ?? ''}#${req}`;
+/**
+ * One reply by name, as his Acknowledge by reply name names it in its Undo (thread-ack-undo.ts boxes)
+ * and a skipped name is told: `#<req> <name>`, `<node>#<req> <name>` when another node numbered it.
+ */
+export const replyBox = (n: { req: number; node?: string; name: string }): string => `${requestKey(n.req, n.node)} ${n.name}`;
 export function splitRequestKey(key: string): { node: string; req: number } {
   const k = key.lastIndexOf('#');
   return { node: key.slice(0, k), req: Number(key.slice(k + 1)) };
@@ -190,6 +201,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.acted !== undefined && !(x.acted && typeof x.acted === 'object' && isTime(x.acted.at) && (REPLY_ACTS as readonly string[]).includes(x.acted.how))) { const { acted: _bad, ...rest } = out; out = rest; }
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
+  if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   return out;
 }
 
@@ -233,18 +245,36 @@ const KIND_RANK: Record<ReplyKind, number> = { working: 0, update: 1, answer: 2,
 export const higherKind = (a: ReplyKind, b: ReplyKind): ReplyKind => (KIND_RANK[b] > KIND_RANK[a] ? b : a);
 
 /**
- * The thread still asks him this decision: it waits on him (needs, open) and, where both carry one,
- * for the same decision id. A decision the node took back or replaced asks nothing any more.
+ * A stored decision reply still waits on him: THE one rule, for the status (requestStatus) and for
+ * the write that reads his words as a choice (thread-requests-write.ts openAsks). It stands until:
+ * - he answers it (a choice, a close; actSettlesDecision), or the thread closes;
+ * - the node replaces it: the thread asks another decision now (another decision id);
+ * - the node takes it back: its own write moves the thread to a state other than needs.
+ * His words on another request never end it: when they move the thread out of needs, the write
+ * layer keeps the decision open on its reply (`keptOpen`), until the node says where the thread
+ * stands. A reply with no mark (written before the mark, or by an older build) reads as it did:
+ * standing while the thread waits on him. Pure.
  */
-function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): boolean {
-  if (t.closed || t.state !== 'needs') return false;
-  return !r.askId || !t.askId || r.askId === t.askId;
+export function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): boolean {
+  if (r.kind !== 'ask' || t.closed || actSettlesDecision(r.acted?.how)) return false;
+  if (r.askId && t.askId && r.askId !== t.askId) return false;
+  return t.state === 'needs' || !!r.keptOpen;
+}
+
+/** A request's decision that waits on him: its newest ask, when no later result settled it and it stands (askStands); else null. Pure. */
+export function standingAsk(replies: readonly ThreadReply[], t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): ThreadReply | null {
+  let lastAsk = -1;
+  let lastAnswer = -1;
+  replies.forEach((r, i) => { if (r.kind === 'ask') lastAsk = i; else if (r.kind === 'answer') lastAnswer = i; });
+  // An ask a later result settled is history; only the newest ask can wait on him.
+  if (lastAsk < 0 || lastAsk < lastAnswer) return null;
+  return askStands(replies[lastAsk]!, t) ? replies[lastAsk]! : null;
 }
 
 /**
  * The ONE rule for a request's status, from what is stored:
  * - done: its thread is closed, or the last result (answer) is acted on and nothing else is open;
- * - needs: a decision on it waits on him (an ask reply he has not acted on that the thread still asks);
+ * - needs: a decision on it waits on him (standingAsk: its newest ask reply, standing by askStands);
  * - fyi: words for him he has not acted on (an update or an answer);
  * - working: otherwise (no reply yet, holding words only, or he read the news and the result is still to come).
  * Holding words ("OK, understood") are never for him: they leave a request In progress. Pure.
@@ -255,8 +285,7 @@ export function requestStatus(replies: readonly ThreadReply[], t: Pick<RequestTh
   const last = (k: ReplyKind) => { for (let i = replies.length - 1; i >= 0; i--) if (replies[i]!.kind === k) return i; return -1; };
   const lastAsk = last('ask');
   const lastAnswer = last('answer');
-  // An ask a later result settled is history; only the newest ask can wait on him.
-  if (lastAsk >= 0 && lastAsk > lastAnswer && !actSettlesDecision(replies[lastAsk]!.acted?.how) && askStands(replies[lastAsk]!, t)) return 'needs';
+  if (standingAsk(replies, t)) return 'needs';
   if (open.some((r) => r.kind === 'update' || r.kind === 'answer')) return 'fyi';
   if (lastAnswer >= 0 && replies[lastAnswer]!.acted && lastAnswer >= lastAsk) return 'done';
   return 'working';

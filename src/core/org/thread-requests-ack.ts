@@ -5,34 +5,51 @@
  * the phone app, the counts and the tab dots read. Without the second, the new screen said Done while
  * every other view still showed the answer unread.
  *
- * namedRepliesSeen maps each named reply to the entry of the old card that holds its words, when that
- * entry is unread now: an answer to the message of his it answers, a first post to `opener`, a summary
- * to `description`. A decision is never read by an Acknowledge, and a reply whose old entry is read
- * already (or was written over since) adds nothing. Pure.
+ * namedRepliesRead reads each named reply: the reply a request holds under that name, and the entry of
+ * the old card that holds its words when that entry is unread now (an answer to the message of his it
+ * answers, a first post to `opener`, a summary to `description`, also where an answer drawn after it
+ * carries it as its `previous`: thread-answer-ack.ts nodeEntriesOn, the one lookup). A decision is
+ * never read by an Acknowledge. Pure.
  */
 import type { OrgThread } from './threads-model.js';
-import { requestsOf, type RequestThread } from './thread-requests.js';
-import { ackAnswerOn, type AckSeen } from './thread-answer-ack.js';
-import { cardView } from './thread-view.js';
+import { replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
+import { heldForHisAct } from './thread-view.js';
 import type { NamedReply } from './thread-requests-write.js';
 
-export function namedRepliesSeen(t: OrgThread, named: readonly NamedReply[], shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
+/** One named reply as read: its box (thread-requests.ts replyBox), the reply, the old entry to read with it, or why there is none. */
+export interface NamedRead {
+  n: NamedReply;
+  box: string;
+  /** The reply a request holds under that name (none: no request holds it, as named). */
+  reply?: ThreadReply;
+  /** Its old entry, unread now: read in the same write. */
+  seen?: Required<AckSeen>;
+  /** Why no old entry is read with it. */
+  code?: AckRefusal;
+  /** Holding words with real words (heldForHisAct): his own act alone reads them. */
+  held?: boolean;
+}
+
+export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], shared?: ReadonlySet<string>): NamedRead[] {
   const requests = requestsOf(t as unknown as RequestThread);
-  let entries: ReturnType<typeof cardView>['entries'] | null = null;
-  const entry = (kind: 'opener' | 'description', at?: string) =>
-    (entries ??= cardView(t, shared, { reply: true }).entries ?? []).find((e) => e.kind === kind && (at === undefined || e.at === at));
-  const out: Array<Required<AckSeen>> = [];
-  const add = (s: Required<AckSeen>) => { if (!out.some((x) => x.id === s.id)) out.push(s); };
-  for (const n of named) {
+  return named.map((n): NamedRead => {
+    const box = replyBox(n);
     const r = requests.find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined));
     const x = r?.replies.find((y) => y.name === n.name);
-    if (!r || !x || x.kind === 'ask') continue;
-    if (x.from === 'opener') { const e = entry('opener'); if (e) add({ id: 'opener', at: e.at }); continue; }
-    if (x.from === 'summary') { const e = entry('description', x.at); if (e) add({ id: 'description', at: e.at }); continue; }
-    if (x.from !== 'answer') continue;
+    if (!r || !x) return { n, box, code: 'no_message' };
+    if (x.kind === 'ask') return { n, box, reply: x, code: 'no_answer' };
+    if (x.from === 'opener' || x.from === 'summary') {
+      const id = x.from === 'opener' ? 'opener' : 'description';
+      const got = nodeEntriesOn(t, [{ id, at: x.at }], shared);
+      if (got.read.opener === undefined && got.read.description === undefined) return { n, box, reply: x, code: got.refused[0]?.code ?? 'already_read' };
+      return { n, box, reply: x, seen: { id, at: x.at } };
+    }
     const mine = new Set(r.messageIds);
     const m = t.messages.find((y) => mine.has(y.id) && y.answer?.at === x.at);
-    if (m && ackAnswerOn(t, m.id, x.at, shared, x.at).ok) add({ id: m.id, at: x.at });
-  }
-  return out;
+    if (!m) return { n, box, reply: x, code: 'no_message' };
+    const held = heldForHisAct(m.answer);
+    const one = ackAnswerOn(t, m.id, x.at, shared, x.at);
+    return one.ok ? { n, box, reply: x, seen: { id: m.id, at: x.at }, ...(held ? { held } : {}) } : { n, box, reply: x, code: one.code, ...(held ? { held } : {}) };
+  });
 }

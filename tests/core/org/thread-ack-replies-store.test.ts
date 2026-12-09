@@ -1,0 +1,140 @@
+/**
+ * His Acknowledge by reply name (`ack_replies`, the new Threads screen) through the store, on both
+ * backends (src/core/org/threads-store.ts patchThread, withNamedRepliesSeen; thread-requests-ack.ts):
+ * - its Undo: the press is recorded with exactly the reply names it sent (`#<req> <name>`), and
+ *   `unack` with those names puts the reply back unread in both layers (the request layer's mark and
+ *   the old read mark); a second Undo is refused;
+ * - a session marks only what the old rules let it read: holding words he must read himself are told
+ *   `he_has_it`, never marked; naming only them is refused;
+ * - his own stale or wrong name is told (`no_message`), never a silent 200; a press none of whose
+ *   names any request holds is refused; the second press of a double click is a quiet 200.
+ * A temp home; invented garden data.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-ack-replies-store'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import type { AckSkipped } from '../../../src/core/org/threads-store.js'
+
+let NODE = 'node-ack-replies'
+let n = 0
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
+const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking the compost.'
+
+afterAll(async () => {
+  setThreadsRequests(false)
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  beforeEach(async () => {
+    NODE = `node-ack-replies-${++n}`
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    await updateConfig({ experimental: { threads_ack_stays: true } })
+    _setThreadsExportEveryForTesting(undefined)
+    _resetThreadsBackendForTesting(db)
+    _forgetNumberMarks()
+    setThreadsRequests(true)
+  })
+  afterEach(() => { setHoldingAckRead(() => undefined); setHeldReadRecorded(() => undefined) })
+
+  /** Two questions of his on one thread, each answered: #1 A1 and #2 B1, both For your information. */
+  async function twoAnswered() {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Where does the compost bin go?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Behind the shed, out of the sun.', at: ago(29) }]]))
+    const q2 = await store.fileThreadMessage(NODE, { text: 'And the leaf cage?', via: 'chat', at: ago(20), threadId: q1.thread.id })
+    await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'Beside the bin.', at: ago(19) }]]))
+    const t = await read(q1.thread.id)
+    expect(requestsOf(t).map((r) => [r.no, r.status])).toEqual([[1, 'fyi'], [2, 'fyi']])
+    return t
+  }
+
+  it('its Undo: recorded with the reply names it sent, and unack puts the reply back unread in both layers', async () => {
+    const t = await twoAnswered()
+    const pressed = await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
+    // The record names exactly the replies sent, never the old entries read with them.
+    expect(pressed.ackUndo?.map((r) => r.boxes)).toEqual([['#1 A1']])
+    let now = await read(t.id)
+    expect(requestsOf(now).map((r) => r.status)).toEqual(['done', 'fyi'])
+    expect(now.messages[0]!.readAt).toBeTruthy()
+    const back = await store.patchThread(NODE, t.id, { unack: { at: pressed.ackUndo![0]!.at, boxes: ['#1 A1'] } }, 'human')
+    expect(back.ackUndo).toBeUndefined()
+    now = await read(t.id)
+    // Both layers as before the press: the request's reply unread, the old read mark gone.
+    expect(requestsOf(now).map((r) => [r.status, r.replies[0]!.acted])).toEqual([['fyi', undefined], ['fyi', undefined]])
+    expect(now.messages[0]!.readAt).toBeUndefined()
+    await expect(store.patchThread(NODE, t.id, { unack: { at: pressed.ackUndo![0]!.at, boxes: ['#1 A1'] } }, 'human')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+  })
+
+  it('a press that was the card\'s last read closes it, and its Undo opens it again', async () => {
+    const t = await twoAnswered()
+    // The node said both are answered: the card's last read is his Acknowledge of it.
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === t.id ? { ...x, state: 'answered' as const, by: 'agent' as const } : x)) }, out: null }))
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
+    const last = await store.patchThread(NODE, t.id, { ack_replies: [{ req: 2, name: 'B1' }] }, 'human')
+    expect(last.closed).toBeTruthy()
+    const rec = last.ackUndo!.find((r) => r.boxes[0] === '#2 B1')!
+    await store.patchThread(NODE, t.id, { unack: { at: rec.at, boxes: rec.boxes } }, 'human')
+    const now = await read(t.id)
+    expect(now.closed).toBeUndefined()
+    expect(requestsOf(now).map((r) => r.status)).toEqual(['done', 'fyi'])
+  })
+
+  it('a session marks only what the old rules let it read: his holding words are told he_has_it, never marked', async () => {
+    setHoldingAckRead(() => '2020-01-01T00:00:00.000Z')
+    setHeldReadRecorded(() => '2020-01-01T00:00:00.000Z')
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Which bed for the tomatoes?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: LONG, at: ago(29), interim: true, part: true } as never]]))
+    const q2 = await store.fileThreadMessage(NODE, { text: 'And the beans?', via: 'chat', at: ago(20), threadId: q1.thread.id })
+    await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'Beside them, on the same canes.', at: ago(19) }]]))
+    // He wrote to the node since (on another thread): a session may acknowledge on his word.
+    await store.fileThreadMessage(NODE, { text: 'Ok, I will buy the canes on Saturday.', via: 'chat', at: ago(10) })
+    const t = await read(q1.thread.id)
+    let told: AckSkipped = []
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 2, name: 'B1' }] }, 'agent', undefined, { told: (s) => { told = s } })
+    const now = await read(t.id)
+    expect(requestsOf(now).map((r) => [r.no, r.replies[0]!.acted?.how ?? null])).toEqual([[1, null], [2, 'ack']])
+    expect(now.messages[0]!.readAt).toBeUndefined()
+    expect(told).toEqual([{ id: '#1 A1', code: 'he_has_it' }])
+    // Naming only them: refused, nothing written.
+    await expect(store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'agent')).rejects.toMatchObject({ code: 'he_has_it', status: 409 })
+    expect(requestsOf(await read(t.id))[0]!.replies[0]!.acted).toBeUndefined()
+    // His own press reads them.
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
+    expect(requestsOf(await read(t.id))[0]!.replies[0]!.acted?.how).toBe('ack')
+  })
+
+  it('his stale or wrong name is told, never a silent 200; none matched is refused; a double click is quiet', async () => {
+    const t = await twoAnswered()
+    let told: AckSkipped = []
+    const door = { told: (s: AckSkipped) => { told = s } }
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 1, name: 'A9' }, { req: 2, node: 'node-other', name: 'B1' }] }, 'human', undefined, door)
+    expect(told).toEqual([{ id: '#1 A9', code: 'no_message' }, { id: 'node-other#2 B1', code: 'no_message' }])
+    expect(requestsOf(await read(t.id)).map((r) => r.status)).toEqual(['done', 'fyi'])
+    // Nothing any request holds: refused, nothing written.
+    const before = await read(t.id)
+    await expect(store.patchThread(NODE, t.id, { ack_replies: [{ req: 7, name: 'A1' }] }, 'human')).rejects.toMatchObject({ code: 'no_message', status: 409 })
+    expect((await read(t.id)).updatedAt).toBe(before.updatedAt)
+    // The second press of a double click: a quiet 200, nothing told.
+    told = []
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human', undefined, door)
+    expect(told).toEqual([])
+  })
+})

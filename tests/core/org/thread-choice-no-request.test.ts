@@ -49,7 +49,11 @@ const WAYS: Record<string, (threadId: string) => Omit<FileMessageInput, 'threadI
   'an agent choosing in his place': () => ({ text: '180 litres', via: 'follow-up', at: ago(5), delivery: { state: 'pending', at: ago(5), via: 'node-lead', by: 'node-lead' } }),
   // His answer on the card of a task below, naming the decision by its id (POST with ask_id).
   'an answer naming the decision': () => ({ text: 'The smaller one, by the shed', via: 'follow-up', at: ago(5), answers: { ask_id: ASK_ID } } as never),
+  // A click on a choice whose label reads as a plain reaction ("Yes", "OK", "Done"), on a Yes/No decision (OPTIONS_OF).
+  'a click on "Yes", which reads as a plain reaction': () => ({ text: 'Yes', via: 'follow-up', at: ago(5) }),
 }
+/** The decision's choices for a way that needs other ones than the water butt's sizes. */
+const OPTIONS_OF: Partial<Record<keyof typeof WAYS, string[]>> = { 'a click on "Yes", which reads as a plain reaction': ['Yes', 'No'] }
 
 afterAll(async () => {
   setThreadsRequests(false)
@@ -71,10 +75,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   /** His question, then the node's decision on it (180 or 250 litres), as the node's write stores it. */
-  async function asked(): Promise<OrgThread> {
+  async function asked(labels = ['180 litres', '250 litres']): Promise<OrgThread> {
     const q = await store.fileThreadMessage(NODE, { text: 'Which water butt for the greenhouse?', via: 'chat', at: ago(30) })
     await store.writeThreadsFor(NODE, (cur) => ({
-      file: { ...cur, threads: cur.threads.map((t) => (t.id === q.thread.id ? { ...t, state: 'needs', ask: 'Which size of water butt?', askId: ASK_ID, needsAt: ago(20), reply: 'The roof fills 180 litres in a week of rain.', options: [{ id: 'o1', label: '180 litres', recommended: true }, { id: 'o2', label: '250 litres' }] } as OrgThread : t)) },
+      file: { ...cur, threads: cur.threads.map((t) => (t.id === q.thread.id ? { ...t, state: 'needs', ask: 'Which size of water butt?', askId: ASK_ID, needsAt: ago(20), reply: 'The roof fills 180 litres in a week of rain.', options: labels.map((label, i) => ({ id: `o${i + 1}`, label, ...(i === 0 ? { recommended: true } : {}) })) } as OrgThread : t)) },
       out: null,
     }))
     const t = await read(q.thread.id)
@@ -83,7 +87,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   }
 
   it.each(Object.keys(WAYS))('%s: settles the decision and files no request', async (way) => {
-    const t = await asked()
+    const t = await asked(OPTIONS_OF[way])
     await store.fileThreadMessage(NODE, { ...WAYS[way]!(t.id), threadId: t.id })
     const after = await read(t.id)
     const reqs = requestsOf(after)

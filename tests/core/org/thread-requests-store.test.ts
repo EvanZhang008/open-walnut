@@ -77,6 +77,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Behind the shed, out of the sun.', at: ago(29) }]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'And the leaf cage?', via: 'chat', at: ago(20), threadId: q1.thread.id })
     await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'Beside the bin.', at: ago(19) }]]))
+    // The node said both are answered (so its card's last read is his Acknowledge of it, as on every card).
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q1.thread.id ? { ...x, state: 'answered' as const, by: 'agent' as const } : x)) }, out: null }))
     let t = await read(q1.thread.id)
     expect(requestsOf(t).map((r) => [r.no, r.status])).toEqual([[1, 'fyi'], [2, 'fyi']])
     await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
@@ -89,7 +91,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     // The last one read so: nothing is left on his card, which is his Acknowledge of it, as on every card.
     await store.patchThread(NODE, t.id, { ack_replies: [{ req: 2, name: 'B1' }] }, 'human')
     t = await read(q1.thread.id)
-    expect(t.messages[1]!.readAt).toBeTruthy()
+    // One reply's Acknowledge closed the whole thread, as the old card's last Acknowledge does
+    // (docs/reference/threads.md): the close is the old layer's read of it.
+    expect(t.closed).toMatchObject({ by: 'human', how: 'acked' })
     expect(requestsOf(t).map((r) => r.status)).toEqual(['done', 'done'])
   })
 

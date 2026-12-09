@@ -23,7 +23,7 @@ import { exchangesOf, heldForHisAct } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { optionNamedBy } from '../ask-options.js';
-import { answerMark, answerReply, actSettlesDecision, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
+import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 
@@ -147,10 +147,45 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
       if (e && acting(e) && before && pressWritten(before, e.t)) actOn(e, o.acts.seen, o.at, e.t.closed ? 'close' : 'ack');
     }
+    for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
 
   if (!edits.some((e) => e.changed)) return { file: next, marks };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks };
+}
+
+/**
+ * A decision's standing across a write that moves its thread out of needs (askStands): his words on
+ * another request (a write of his) keep each decision he has not answered open on its reply
+ * (`keptOpen`); the node's own word on where the thread stands (its write to a state other than needs,
+ * or one that takes the question off) takes each such mark off, so the decision asks nothing any more.
+ */
+function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
+  if (!before || isPointerThread(before) || e.t.closed) return;
+  const his = e.t.by === 'human';
+  const leftNeeds = before.state === 'needs' && !before.closed && e.t.state !== 'needs';
+  const nodeMoved = !his && e.t.state !== 'needs' && (e.t.state !== before.state || (!!before.ask && !e.t.ask));
+  if (!(his && leftNeeds) && !nodeMoved) return;
+  for (const key of e.keys()) {
+    const head = e.head(key);
+    const replies = head?.replies();
+    if (!head || !replies?.length) continue;
+    let changed = false;
+    const next = replies.map((r) => {
+      if (r.kind !== 'ask') return r;
+      if (nodeMoved) {
+        if (!r.keptOpen) return r;
+        changed = true;
+        const { keptOpen: _taken, ...rest } = r;
+        return rest;
+      }
+      // Standing on the thread before his write, and not answered by it.
+      if (r.keptOpen || !askStands(r, before) || actSettlesDecision(r.acted?.how)) return r;
+      changed = true;
+      return { ...r, keptOpen: at };
+    });
+    if (changed) head.set({ replies: next });
+  }
 }
 
 /** A group of items that will be one new request. */
@@ -167,18 +202,19 @@ interface Reaction { e: Edit; id: string; how: 'choice' | 'reaction'; ask?: { ke
 interface OpenAsk { labels: string[]; at: string; reply?: { key: string; name: string }; askId?: string }
 
 /**
- * The decisions open on a thread as this write finds them: each stored decision reply not answered
- * yet (a choice or a close answers one), and the thread's own choices, before the write or after it,
- * while it waits on him (a decision not filed as a reply yet: a thread numbered now, or asked while
- * the switch was off). Pure.
+ * The decisions open on a thread as this write finds them: each request's stored decision that still
+ * stands (thread-requests.ts standingAsk, the rule the status reads: never a decision answered, replaced
+ * or taken back, whose labels would swallow a new request), on the thread before the write or after
+ * it, and the thread's own choices while it waits on him (a decision not filed as a reply yet: a
+ * thread numbered now, or asked while the switch was off). Pure.
  */
 function openAsks(e: Edit, before: OrgThread | undefined): OpenAsk[] {
   const out: OpenAsk[] = [];
   for (const key of e.keys()) {
-    for (const r of e.head(key)?.replies() ?? []) {
-      if (r.kind !== 'ask' || !r.options?.length || actSettlesDecision(r.acted?.how)) continue;
-      out.push({ labels: r.options, at: r.at, reply: { key, name: r.name }, ...(r.askId ? { askId: r.askId } : {}) });
-    }
+    const replies = e.head(key)?.replies() ?? [];
+    const r = (before ? standingAsk(replies, before) : null) ?? standingAsk(replies, e.t);
+    if (!r?.options?.length) continue;
+    out.push({ labels: r.options, at: r.at, reply: { key, name: r.name }, ...(r.askId ? { askId: r.askId } : {}) });
   }
   for (const t of [before, e.t]) {
     if (!t || t.state !== 'needs' || t.closed || !t.options?.length) continue;
@@ -224,11 +260,12 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       const earlierSpoke = spoke;
       if (m.answer || m.replies?.length) spoke = true;
       if (m.req !== undefined || m.reactsTo) { pending = null; return; }
+      // His words that name a choice of an open decision are his choice, whichever door filed them,
+      // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice.
+      const named = m.answers?.ask_id ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
+      if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
       const how = reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
-      // His words that name a choice of an open decision are his choice, whichever door filed them.
-      const named = askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
-      if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
       const prev = e.msgs[i - 1];
       if (prev && prev.req !== undefined && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
         e.setMessage(i, { req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) });
