@@ -387,14 +387,22 @@ its press added. The card above a chat and a task row's card keep the close abov
 card greyed by his Acknowledge stays (one box, "Acknowledge n replies", the card's own), it shows one
 grey Undo key beside "Acknowledged" (2026-12-09), the only control in it that works: the server takes
 back that one press (`unack: { at, boxes }`, `src/core/org/thread-ack-undo.ts`), restoring every field
-and read mark the press changed, from the record each Acknowledge of his alone leaves on the thread
-while greyed cards stay (`ackUndo`, 15 minutes, at most 8, dropped on every read and write after; a
-reader gets only each record's time and boxes), only where it still stands as the press left it, so the
-node's writes since stay, an earlier or a newer press stays as it is, and a second Undo, an Undo out of
-reach or one with nothing left to take back is refused (`409 undo_gone`, the page says "Too late to
-undo."). The record is taken after every wrapper of the write and the Undo put back after them, so the
-latest line, the replies marked acted on and the decision id come back, and a needs card put back
-buzzes nothing and keeps its decision. A press that closed the thread or sent it to Acknowledged opens
+and read mark the press changed, from the record each Acknowledge of his alone (`close: 'acked'`, never
+a drop) leaves on the thread while greyed cards stay (`ackUndo`, 15 minutes, at most 8; once out of reach
+never served, never undone, and gone from what is stored at the next write of the node, on the
+database and the JSON file alike; a reader gets only each record's time and boxes, one shared object
+per stored version), only where it still stands as the press left it, so the node's writes since stay,
+an earlier or a newer press stays as it is, and a second Undo, an Undo out of reach or one with nothing
+left to take back is refused (`409 undo_gone`, the page says "Too late to undo." and offers no Undo for
+that press again; the last case drops its record). A record holds the values the press changed: ids,
+times and marks, and node text the press removed (the option labels and ask of a card it closed, the
+latest line it took off), kept because the close deletes them; never his own words. A press whose own
+write merged the card away (a join that waited on his decision) records nothing, and a card merged or
+moved since keeps no record (the merged record, the moved pointer and the moved copy drop it): its Undo
+is refused. The record is taken after every wrapper of the write and the Undo put back after them, both
+against the write's own cleaning (a legacy reply time, a title with no code), so the latest line, the
+replies marked acted on and the decision id come back, a title is never written back with a code in it,
+and a needs card put back buzzes nothing and keeps its decision. A press that closed the thread or sent it to Acknowledged opens
 it again as it was, the close the node or Walnut placed on that Acknowledge included, and a node told
 of it hears that he took it back. No caller is refused for being a session: the press it names is his
 (only his Acknowledge is recorded), so a session acting for him, the node's own included, takes back
