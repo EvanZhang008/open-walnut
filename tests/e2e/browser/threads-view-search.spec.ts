@@ -224,6 +224,7 @@ test('the pane searches its own threads, opens a hit in place, and gives the lis
   await page.keyboard.press('Tab')
   await expect(keyHit).toBeFocused()
   expect(await keyHit.locator('.todo-row-pill').evaluate((el) => `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth}`)).toBe('solid 2px')
+  await lightAndDark(page, pane, 'hit-focus')
   await page.keyboard.press(' ')
   await expect(pane.getByTestId('threads-search-layer')).toHaveCount(0)
   await expect(card).toBeInViewport({ timeout: 15_000 })
