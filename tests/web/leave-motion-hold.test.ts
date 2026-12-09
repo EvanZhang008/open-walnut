@@ -105,27 +105,38 @@ describe('one leave', () => {
   it('holds the fade while the page\'s work on threads is out at the leave, until it landed and was painted', async () => {
     const ul = list(5, 'busy-')
     const run = motion.attachLeaveMotion(ul)
-    const landed = work.threadsWorkBegin()
-    ul.children[1]!.remove()
-    await flush()
-    const copy = copies(ul)[0]!
-    await runTimers((ms) => ms === LEAVES)
-    expect(fadesOf(copy).length).toBeGreaterThan(0)
-    expect(fadesOf(copy).every((a) => a.paused), 'the fades wait where they are').toBe(true)
-    // Its clock to closing up waits with them.
-    await runTimers((ms) => ms === COVER)
-    expect(glides()).toEqual([])
-    landed()
-    await flush()
-    // Landed: the fade waits two frames more, for its redraw to be painted.
-    expect(fadesOf(copy).every((a) => a.paused)).toBe(true)
-    await frames(2)
-    expect(fadesOf(copy).some((a) => a.paused)).toBe(false)
-    await runTimers((ms) => ms === COVER)
-    expect(glides().length).toBeGreaterThan(0)
-    await endAll()
-    expect(rows()[0]!.holdMs as number).toBeGreaterThan(0)
-    run.stop()
+    // The row's holdMs is the page clock across the wait. Every step here runs in microtasks, so
+    // on a fast machine the real wait is under half a millisecond and rounds to 0 (CI, 2026-12-08):
+    // the test moves the page clock 40 ms while the work is out instead.
+    const real = performance.now.bind(performance)
+    let ahead = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + ahead)
+    try {
+      const landed = work.threadsWorkBegin()
+      ul.children[1]!.remove()
+      await flush()
+      const copy = copies(ul)[0]!
+      await runTimers((ms) => ms === LEAVES)
+      expect(fadesOf(copy).length).toBeGreaterThan(0)
+      expect(fadesOf(copy).every((a) => a.paused), 'the fades wait where they are').toBe(true)
+      // Its clock to closing up waits with them.
+      await runTimers((ms) => ms === COVER)
+      expect(glides()).toEqual([])
+      ahead += 40
+      landed()
+      await flush()
+      // Landed: the fade waits two frames more, for its redraw to be painted.
+      expect(fadesOf(copy).every((a) => a.paused)).toBe(true)
+      await frames(2)
+      expect(fadesOf(copy).some((a) => a.paused)).toBe(false)
+      await runTimers((ms) => ms === COVER)
+      expect(glides().length).toBeGreaterThan(0)
+      await endAll()
+      expect(rows()[0]!.holdMs as number, 'the row says the wait, as long as the work was out').toBeGreaterThanOrEqual(40)
+    } finally {
+      vi.restoreAllMocks()
+      run.stop()
+    }
   })
 
   it('work that starts once the fade plays never stops it halfway', async () => {
