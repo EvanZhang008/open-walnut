@@ -135,9 +135,11 @@ test('a word of a thread\'s reply finds it under the Threads filter, and a click
   await expect(row.locator('.todo-item-title')).toHaveText('Quince harvest')
   await expect(row.locator('.todo-search-context-pill').first()).toContainText(`Orchard notes ${STAMP}`)
   await expect(row.locator('.todo-search-context-pill').first()).toHaveText(`#7 · Orchard notes ${STAMP}`)
-  await expect(row.locator('.thread-search-state')).toHaveText('Done')
-  // Done is set off from the agent's name by the line's own middle dot, not by a bare space.
-  await expect(row.locator('.todo-search-meta-row')).toHaveText(`#7 \u00b7 Orchard notes ${STAMP} \u00b7 Done`)
+  // The thread is open and only its matched request is done: the hit says no state (a request's
+  // Done is not the thread's; Home draws no card to read the thread's own state from).
+  await expect(row.locator('.thread-search-state')).toHaveCount(0)
+  await expect(row.locator('.todo-search-meta-row')).toHaveText(`#7 \u00b7 Orchard notes ${STAMP}`)
+  await expect(row).not.toContainText('Done')
   await expect(row.locator('.thread-search-snippet')).toContainText(WORD)
   await still(page, 'home-threads-light')
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -201,8 +203,9 @@ test('at 390 wide the same search is the phone layer, its thread hit under Threa
   await page.locator('.phone-search-input').fill(WORD)
   const row = layer.getByRole('region', { name: 'Threads' }).locator('.phone-search-row')
   await expect(row).toHaveCount(1, { timeout: 20_000 })
-  // The same second line as the Home panel's row: #n, the agent, then the state word.
-  await expect(row.locator('.phone-search-row-meta')).toHaveText(`#7 \u00b7 ${title} \u00b7 Done`)
+  // The same second line as the Home panel's row: #n and the agent; an open thread whose matched
+  // request is done says no state.
+  await expect(row.locator('.phone-search-row-meta')).toHaveText(`#7 \u00b7 ${title}`)
   // Threads in a request of their own, beside the task and session request as it is with the switch off.
   expect(asked).toContain('thread')
   expect(asked.filter((t) => t.split(',').includes('thread'))).toEqual(asked.filter((t) => t === 'thread'))

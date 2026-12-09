@@ -1,7 +1,8 @@
 /**
  * The Home task panel's thread hits (experiment threads_search), drawn while its Threads filter is
  * on: one row per thread in the search rows' own look (styles/todo-search.css), its title, then
- * `#n · <agent> · ● Closed` (the state as its card draws it: ThreadState, a dot and a word), then the words that
+ * `#n · <agent> · ● Closed` (the thread's state as its card draws it: ThreadState, a dot and a word;
+ * Needs you its red dot alone, the row's one signal), then the words that
  * matched, the searched words marked in the title and the snippet (HighlightedTitle, the one search
  * mark). The row starts at its own padding: no empty column where a task row has its circle.
  * A click opens the thread
@@ -57,8 +58,15 @@ export function ThreadSearchMore({ shown }: { shown: number }) {
   return <div className="thread-search-more" data-testid="thread-search-more">{`Showing the first ${shown} threads. Add words to narrow the search.`}</div>;
 }
 
-/** The hit's own end (Closed, Done) in the Done group's look, for a thread whose card is not at hand. */
-function endedBadge(row: ThreadHitRow): ThreadBadge | undefined {
+/**
+ * Where a hit's thread stands, only as far as the page knows it: its card's badge where the page
+ * draws the thread's card too (`states`: an agent's Threads view), else the thread's own Closed (the
+ * thread record's flag the hit carries: all Home and the phone know), else nothing. Never the matched
+ * request's Done: the thread may still be open (2026-12-09 review). A wrong state is worse than none.
+ */
+export function threadHitBadge(row: ThreadHitRow, states?: ReadonlyMap<string, ThreadBadge>): ThreadBadge | undefined {
+  const card = states?.get(threadHitKey(row));
+  if (card) return card;
   const word = threadStateWord(row);
   return word ? { group: 'done', label: word, dot: GROUP_DOT.done } : undefined;
 }
@@ -77,8 +85,7 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
    *  empty answer offers Clear search instead. */
   onClearSearch?: () => void;
   /** Where each thread stands as its card says it (threadHitKey to its badge): a screen that draws
-   *  the thread's card too (an agent's Threads view). Left out, or a thread not in it, the hit's own
-   *  Closed or Done, in the Done group's look; an open thread there says nothing (the hit carries no more). */
+   *  the thread's card too (an agent's Threads view). Left out, or a thread not in it: threadHitBadge. */
   states?: ReadonlyMap<string, ThreadBadge>;
 }) {
   const openThread = useOpenThread();
@@ -99,7 +106,7 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
     <div className="todo-search-results" data-testid="thread-search-results">
       {rows.map((r) => {
         const { where } = threadMetaParts(r, agentName.get(r.node));
-        const state = states?.get(threadHitKey(r)) ?? endedBadge(r);
+        const state = threadHitBadge(r, states);
         const snippet = plainSnippet(r.snippet);
         const open = () => (onOpen ? onOpen(r) : openThread(r.node, r.threadId));
         return (
@@ -121,7 +128,7 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
                 <div className="todo-search-meta-row">
                   {where && <span className="todo-search-context-pill">{where}</span>}
                   {where && state && <span className="todo-search-context-pill thread-search-sep" aria-hidden="true">{THREAD_META_SEP}</span>}
-                  {state && <span className="todo-search-context-pill thread-search-state"><ThreadState badge={state} /></span>}
+                  {state && <span className="todo-search-context-pill thread-search-state"><ThreadState badge={state} signal /></span>}
                 </div>
               )}
               {snippet && <div className="thread-search-snippet"><HighlightedTitle text={snippet} query={query} tokens={words} /></div>}

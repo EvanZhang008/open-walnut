@@ -2,8 +2,8 @@
  * Thread hits of a search answer (web/src/components/tasks/thread-search-hits.ts), the one model the
  * phone search layer and the Home panel's Threads filter both draw: one row per thread, its best
  * ranked request, in the answer's order; rows of other types and rows with no thread are left out;
- * the state word is Closed, else Done, else none; the second line is `#n · agent · Done`, the parts
- * a row lacks left out.
+ * the state word is the thread's own Closed, else none (never the matched request's Done); the
+ * second line is `#n · agent · Closed`, the parts a row lacks left out.
  */
 import { describe, expect, it } from 'vitest';
 import { foundThreadsLabel, foundThreadsWords, matchWordsOf, threadHitKey, threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
@@ -18,7 +18,8 @@ describe('threadRowsOf', () => {
   it('keeps one row per thread, its first (best) request, in the answer order', () => {
     const rows = threadRowsOf([hit('th-b', 58), hit('th-a', 12), hit('th-b', 57)]);
     expect(rows.map((r) => [r.threadId, r.req])).toEqual([['th-b', 58], ['th-a', 12]]);
-    expect(rows[0]).toMatchObject({ node: 'node-garden', title: 'Bed th-b', snippet: 'about th-b', messageId: 'tm-th-b-58', closed: false, done: false });
+    expect(rows[0]).toMatchObject({ node: 'node-garden', title: 'Bed th-b', snippet: 'about th-b', messageId: 'tm-th-b-58', closed: false });
+    expect(rows[0]).not.toHaveProperty('done');
   });
 
   it('leaves out rows of other types and thread rows without a thread', () => {
@@ -39,26 +40,31 @@ describe('threadRowsOf', () => {
 });
 
 describe('threadStateWord', () => {
-  it('says Closed over Done, Done alone, and nothing for an open thread', () => {
-    expect(threadStateWord({ closed: true, done: true })).toBe('Closed');
-    expect(threadStateWord({ closed: false, done: true })).toBe('Done');
-    expect(threadStateWord({ closed: false, done: false })).toBeUndefined();
+  it('says the thread\'s own Closed, and nothing for an open thread', () => {
+    expect(threadStateWord({ closed: true })).toBe('Closed');
+    expect(threadStateWord({ closed: false })).toBeUndefined();
+  });
+
+  it('never says a request\'s Done as the thread\'s: an open thread with one done request reads no state', () => {
+    const [row] = threadRowsOf([hit('th-a', 4, { thread: { node: 'node-garden', threadId: 'th-a', req: 4, status: 'done', closed: false, done: true } })]);
+    expect(threadStateWord(row)).toBeUndefined();
+    expect(threadMetaLine(row, 'Orchard notes')).toBe('#4 \u00b7 Orchard notes');
   });
 });
 
 describe('the second line of a thread row', () => {
   it('reads #n, the agent and the state word, each set off by the same middle dot', () => {
-    const row = { req: 7, closed: false, done: true };
-    expect(threadMetaParts(row, 'Orchard notes')).toEqual({ where: '#7 \u00b7 Orchard notes', state: 'Done' });
-    expect(threadMetaLine(row, 'Orchard notes')).toBe('#7 \u00b7 Orchard notes \u00b7 Done');
+    const row = { req: 7, closed: true };
+    expect(threadMetaParts(row, 'Orchard notes')).toEqual({ where: '#7 \u00b7 Orchard notes', state: 'Closed' });
+    expect(threadMetaLine(row, 'Orchard notes')).toBe('#7 \u00b7 Orchard notes \u00b7 Closed');
   });
 
   it('leaves out what a row lacks: no number, no agent, an open thread', () => {
-    expect(threadMetaLine({ closed: true, done: true }, 'Orchard notes')).toBe('Orchard notes \u00b7 Closed');
-    expect(threadMetaLine({ req: 3, closed: false, done: true })).toBe('#3 \u00b7 Done');
-    expect(threadMetaLine({ req: 3, closed: false, done: false }, 'Orchard notes')).toBe('#3 \u00b7 Orchard notes');
-    expect(threadMetaParts({ closed: false, done: false })).toEqual({ where: '' });
-    expect(threadMetaLine({ closed: false, done: false })).toBe('');
+    expect(threadMetaLine({ closed: true }, 'Orchard notes')).toBe('Orchard notes \u00b7 Closed');
+    expect(threadMetaLine({ req: 3, closed: true })).toBe('#3 \u00b7 Closed');
+    expect(threadMetaLine({ req: 3, closed: false }, 'Orchard notes')).toBe('#3 \u00b7 Orchard notes');
+    expect(threadMetaParts({ closed: false })).toEqual({ where: '' });
+    expect(threadMetaLine({ closed: false })).toBe('');
   });
 
   it('says a count of found threads with what it counts, in Home\'s words', () => {

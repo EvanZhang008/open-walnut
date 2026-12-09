@@ -192,13 +192,15 @@ test('the pane searches its own threads, opens a hit in place, and gives the lis
   expect((await box(pane.getByTestId('threads-search-head'))).y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.h - 1)
   // No empty column at the row's left: its title starts just inside the row's highlight.
   expect((await box(first.locator('.todo-item-title'))).x - (await box(first)).x).toBeLessThanOrEqual(12)
-  // Each hit says where its thread stands as its card does (a dot and its group's word), and the
-  // searched word is marked with the one search mark.
+  // Each hit says where its thread stands as its card does (a dot and its group's word; Needs you
+  // its dot alone, the word its name), and the searched word is marked with the one search mark.
   for (const id of herbHits()) {
     const hit = pane.getByTestId('threads-search-layer').locator(`[data-thread-hit="${id}"]`)
     await expect(hit.locator('.thread-search-state [data-testid="org-thread-state"] > i')).toHaveCount(1)
     const cardState = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"] [data-testid="org-thread-state"]`).first()
-    if (await cardState.count()) await expect(hit.locator('.thread-search-state')).toHaveText((await cardState.textContent())!.trim())
+    const cardWord = (await cardState.count()) ? (await cardState.textContent())!.trim() : ''
+    if (cardWord === 'Needs you') await expect(hit.locator('[data-testid="org-thread-state"]')).toHaveAttribute('aria-label', cardWord)
+    else if (cardWord) await expect(hit.locator('.thread-search-state')).toHaveText(cardWord)
     await expect(hit.locator('.thread-search-snippet mark.search-mark')).toHaveText(WORD)
   }
   await lightAndDark(page, pane, 'hits-1440')

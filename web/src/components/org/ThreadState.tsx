@@ -20,11 +20,23 @@ import { headWordOf } from './ack-stay';
 import { AckStayContext, AckStayDrawnOfContext } from './useAckStay';
 import { stateWordOf } from './stay-words';
 
-export function ThreadState({ badge, threadId }: { badge: ThreadBadge; threadId?: string }) {
+/**
+ * `signal`: drawn on a row (a search hit, ThreadSearchRows), where Needs you is the row's one signal:
+ * its red dot alone, the word only its accessible name (walnut-ui-requirements rule 17: never a word
+ * saying the same beside the dot). Every other state keeps its dot and word; a card keeps both always.
+ */
+export function ThreadState({ badge, threadId, signal = false }: { badge: ThreadBadge; threadId?: string; signal?: boolean }) {
   const stays = useContext(AckStayContext);
   const drawnOf = useContext(AckStayDrawnOfContext);
   const chose = threadId === undefined || !stays.stays.has(threadId) ? undefined : headWordOf(stays, threadId, drawnOf?.(threadId));
   const known = badge.group === 'known';
+  if (signal && badge.group === 'needs' && chose === undefined) {
+    return (
+      <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} role="img" aria-label={badge.label} title={badge.label}>
+        <i style={{ background: badge.dot }} />
+      </span>
+    );
+  }
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group}>
       <i className={known ? 'is-known' : undefined} style={known ? undefined : { background: badge.dot }} />

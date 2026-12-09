@@ -71,7 +71,7 @@ describe('phone search groups', () => {
     expect(isEmptyGroups(groupSearchHits([], []))).toBe(true);
   });
 
-  it('groups thread rows one per thread (threads_search), from their own answer, with their number and Closed or Done', () => {
+  it('groups thread rows one per thread (threads_search), from their own answer, with their number and Closed', () => {
     const g = groupSearchHits([], [], threadRowsOf([
       { type: 'thread', title: 'Strawberry bed', thread: { node: 'lead1', threadId: 'th-1', req: 57, messageId: 'tm-1' } },
       { type: 'thread', title: 'Strawberry bed', thread: { node: 'lead1', threadId: 'th-1', req: 58, messageId: 'tm-3' } },
@@ -79,8 +79,9 @@ describe('phone search groups', () => {
       { type: 'thread', title: 'Fig pruning', thread: { node: 'lead2', threadId: 'th-3', done: true } },
       { type: 'thread', title: 'No hit fields' },
     ]));
-    expect(g.threads.map((t) => [t.node, t.threadId, t.req, t.closed, t.done])).toEqual([
-      ['lead1', 'th-1', 57, false, false], ['lead1', 'th-2', undefined, true, true], ['lead2', 'th-3', undefined, false, true],
+    // A request's Done is not the thread's: th-3 is still open, so its row carries only `closed: false`.
+    expect(g.threads.map((t) => [t.node, t.threadId, t.req, t.closed])).toEqual([
+      ['lead1', 'th-1', 57, false], ['lead1', 'th-2', undefined, true], ['lead2', 'th-3', undefined, false],
     ]);
     expect(g.tasks).toEqual([]);
     expect(isEmptyGroups(g)).toBe(false);

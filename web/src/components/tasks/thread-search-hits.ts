@@ -11,7 +11,10 @@ export interface ServerThreadRef {
   threadId: string;
   req?: number;
   messageId?: string;
+  /** The thread itself is closed (the thread record's own flag). */
   closed?: boolean;
+  /** The matched REQUEST is done, not the thread: another request of it may still be open, so no
+   *  row draws it as the thread's state (threadStateWord). */
   done?: boolean;
 }
 
@@ -31,8 +34,8 @@ export interface ThreadHitRow {
   messageId?: string;
   title: string;
   snippet?: string;
+  /** The thread is closed: the one state a hit knows of its thread on its own. */
   closed: boolean;
-  done: boolean;
 }
 
 /** One row per thread, in the answer's order (its best request first). */
@@ -53,17 +56,19 @@ export function threadRowsOf(server: readonly ServerThreadRow[]): ThreadHitRow[]
       title: h.title,
       ...(h.snippet ? { snippet: h.snippet } : {}),
       closed: !!t.closed,
-      done: !!t.done,
     });
   }
   return out;
 }
 
-/** The one quiet state word a thread row may carry: Closed, else Done, else none. */
-export function threadStateWord(row: Pick<ThreadHitRow, 'closed' | 'done'>): 'Closed' | 'Done' | undefined {
-  if (row.closed) return 'Closed';
-  if (row.done) return 'Done';
-  return undefined;
+/**
+ * The one quiet state word a thread row may carry on its own: Closed, else none. A hit is one
+ * request of its thread, so the request's own Done is never said as the thread's (2026-12-09
+ * review: a thread with one done request and others open read "Done"). A screen that draws the
+ * thread's card too says the card's state instead (ThreadSearchRows `states`).
+ */
+export function threadStateWord(row: Pick<ThreadHitRow, 'closed'>): 'Closed' | undefined {
+  return row.closed ? 'Closed' : undefined;
 }
 
 /** What separates the parts of a thread row's second line. */
@@ -71,19 +76,19 @@ export const THREAD_META_SEP = ' \u00b7 ';
 
 /**
  * A thread row's second line, in parts: `where` is `#n · agent` (either part may be missing),
- * `state` the quiet Closed or Done. Every screen draws these parts joined by THREAD_META_SEP.
+ * `state` the quiet Closed. Every screen draws these parts joined by THREAD_META_SEP.
  */
 export function threadMetaParts(
-  row: Pick<ThreadHitRow, 'req' | 'closed' | 'done'>,
+  row: Pick<ThreadHitRow, 'req' | 'closed'>,
   agentName?: string,
-): { where: string; state?: 'Closed' | 'Done' } {
+): { where: string; state?: 'Closed' } {
   const where = [typeof row.req === 'number' ? `#${row.req}` : '', agentName ?? ''].filter(Boolean).join(THREAD_META_SEP);
   const state = threadStateWord(row);
   return { where, ...(state ? { state } : {}) };
 }
 
-/** The second line as one text: `#n · agent · Done`, for a screen that draws it as one run of words. */
-export function threadMetaLine(row: Pick<ThreadHitRow, 'req' | 'closed' | 'done'>, agentName?: string): string {
+/** The second line as one text: `#n · agent · Closed`, for a screen that draws it as one run of words. */
+export function threadMetaLine(row: Pick<ThreadHitRow, 'req' | 'closed'>, agentName?: string): string {
   const { where, state } = threadMetaParts(row, agentName);
   return [where, state ?? ''].filter(Boolean).join(THREAD_META_SEP);
 }
