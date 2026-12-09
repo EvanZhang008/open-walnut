@@ -18,7 +18,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { afterRest, expectFadesInPlace, stopFrames, untilGone, watchFrames } from './thread-close-motion-helpers'
+import { afterRest, expectFadesInPlace, listDrawnWhole, stopFrames, untilGone, watchFrames } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -101,6 +101,7 @@ async function takeAway(page: Page, rail: Locator, id: string, act: (card: Locat
   if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
   await expect(card.getByTestId('org-thread-head')).toBeVisible()
   await expect(page.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+  await listDrawnWhole(page, '[data-testid="org-rail"]')
   const rows: Array<Record<string, unknown>> = []
   page.on('console', (m) => { if (/card left with the close motion|card he took away: left/.test(m.text())) void m.args()[1]?.jsonValue().then((v) => rows.push(v as Record<string, unknown>), () => {}) })
   const control = act(card)

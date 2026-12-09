@@ -360,6 +360,17 @@ export async function untilRecorded(page: Page, ms: number, timeout = 15_000): P
   await expect.poll(() => page.evaluate(() => { const r = (window as unknown as { __cm: Rec }).__cm; const last = r.frames.at(-1); return r.t0 && last ? last.at - r.t0 : 0 }), { timeout, intervals: [50] }).toBeGreaterThanOrEqual(ms)
 }
 
+/**
+ * A node's Threads under `root` drawn whole, before a press whose frames are read: the cards' Follow up
+ * rows come only once the node's session is known (OrgNodeDetail.tsx threadFollowUp), and a node seen
+ * for the first time starts its session as it is viewed (OrgNodeStart). Pressed before that, every card
+ * above the one he took away grows by its row while the copy fades (2026-12-09, nightly: the copy
+ * pushed 126 px down 164 ms after his press, the moment the started session reached the page).
+ */
+export async function listDrawnWhole(page: Page, root: string): Promise<void> {
+  await expect(page.locator(`${root} [data-testid="org-thread"]:not([data-copy]) :is([data-testid="org-thread-follow"], [data-testid="org-thread-box-follow"])`).first()).toBeVisible({ timeout: 30_000 })
+}
+
 export async function untilGone(page: Page, ms = 8_000, testid = 'thread-leaving'): Promise<void> {
   await expect(page.locator(`[data-testid="${testid}"]`)).toHaveCount(0, { timeout: ms })
 }

@@ -6,7 +6,7 @@
  * and thread-card-boxes-close-motion.spec.ts.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
-import { afterRest, stopFrames, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { afterRest, listDrawnWhole, stopFrames, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-boxes'
 
 /**
@@ -48,9 +48,9 @@ export function stillUntilOut(r: Rec, fromTop: number, changes: string[] = []): 
  * changed in its first second, the close motion's report rows and where the copy's own clock started.
  */
 export async function pressAndRecord(page: Page, root: string, control: Locator, tracks: Record<string, string>, copy: string, fromTop: number) {
-  // The list drawn whole first: each card's Follow up box comes with the node's task (2026-12-05: in a
-  // run after other specs it came 150 ms before the press, 78 px a card).
-  await expect(page.locator(`${root} [data-testid="org-thread"][data-thread-id]:not([data-copy]):not([data-user-folded]) .org-thread-actions`).first().getByTestId('org-thread-follow')).toBeVisible({ timeout: 15_000 })
+  // The list drawn whole first (2026-12-05: in a run after other specs each card's Follow up box came
+  // 150 ms before the press, 78 px a card).
+  await listDrawnWhole(page, root)
   const rows: Array<Record<string, unknown>> = []
   page.on('console', (m) => { if (/card left with the close motion|card he took away: left/.test(m.text())) void m.args()[1]?.jsonValue().then((v) => rows.push(v as Record<string, unknown>), () => {}) })
   await control.scrollIntoViewIfNeeded()
