@@ -26,10 +26,16 @@
  * moved since is no longer the card he pressed: its Undo is refused (undoPress, `undone: false`). The
  * merged record and the moved pointer never carry the field (thread-merged-record.ts, threads-model.ts).
  *
- * Records are kept ACK_UNDO_MS after the press, at most ACK_UNDO_MAX per thread, dropped on every
- * read and write once out of reach; a reader is sent only each record's time and boxes
- * (recordsShown). An older release spreads the unknown field and keeps it unread (normalizeThread),
- * so a file it wrote reads the same. Pure.
+ * What a record holds while it lives: the values the press changed, as they were. Mostly ids, times
+ * and marks, but also node text the press removed: the option labels and the ask of a card it closed,
+ * the latest line it took off. Kept because the close deletes them, and an id alone could not put them
+ * back. Never his own words (a message is diffed field by field; only its read mark moves).
+ *
+ * Records are kept ACK_UNDO_MS after the press, at most ACK_UNDO_MAX per thread; once out of reach
+ * none is served (recordsShown), none is undone (pressRecord), and every write of the node drops it from
+ * what is stored, on either store (withoutStaleRecords, threads-store.ts mutateThreads). A reader is
+ * sent only each record's time and boxes. An older release spreads the unknown field and keeps it
+ * unread (normalizeThread), so a file it wrote reads the same. Pure.
  */
 import type { OrgThread } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
@@ -124,6 +130,13 @@ export function recordPress(before: OrgThread, after: OrgThread, at: string, box
 function withRecords(t: OrgThread, list: AckUndo[]): OrgThread {
   const { ackUndo: _gone, ...rest } = t;
   return list.length ? { ...rest, ackUndo: list } : rest;
+}
+
+/** `file` with every record out of reach at `now` dropped (no thread keeps one it can never undo); `file` itself when none is. Pure. */
+export function withoutStaleRecords<F extends { threads: OrgThread[] }>(file: F, now: number = Date.now()): F {
+  const stale = (t: OrgThread): boolean => !!t.ackUndo && inReach(t.ackUndo, now).length !== t.ackUndo.length;
+  if (!file.threads.some(stale)) return file;
+  return { ...file, threads: file.threads.map((t) => (stale(t) ? withRecords(t, inReach(t.ackUndo, now)) : t)) };
 }
 
 /** The records of a stored `ackUndo` that have the recorded shape and are still in reach at `now`; any other is dropped on read. Pure. */

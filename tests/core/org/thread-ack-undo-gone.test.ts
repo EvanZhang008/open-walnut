@@ -101,6 +101,16 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('on 
     expect((await one(A)).messages).toEqual(intoBefore.messages)
   })
 
+  it('a record out of reach leaves what is stored at the next write of the node, whichever thread it changed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    await seed([{ ...asked(), ackUndo: [record(ACK_UNDO_MS / 60_000 - 1)] }, { ...threadB(), joinAfter: undefined }])
+    // Read while in reach (the database imports the file with it).
+    expect((await one(A)).ackUndo).toHaveLength(1)
+    vi.setSystemTime(Date.now() + 2 * 60_000)
+    await store.patchThread(NODE, B, { watch: true }, 'human')
+    expect((await stored(A)).ackUndo).toBeUndefined()
+  })
+
 })
 
 describe('every form of a thread merged or moved away keeps no record and refuses its Undo', () => {
@@ -125,5 +135,9 @@ describe('every form of a thread merged or moved away keeps no record and refuse
   it('a move takes none with it, and leaves none behind', () => {
     expect(out.file.threads[0]!.ackUndo).toBeUndefined()
     expect(moveThreadIn({ version: 1, taskId: 'node-other', threads: [] }, out.thread, { task: NODE, title: 'Node' }, BY, ago(0)).thread.ackUndo).toBeUndefined()
+  })
+  it('withoutStaleRecords keeps the same file when every record is in reach', () => {
+    const file = { version: 1 as const, taskId: NODE, threads: [pressedA()] }
+    expect(withoutStaleRecords(file)).toBe(file)
   })
 })

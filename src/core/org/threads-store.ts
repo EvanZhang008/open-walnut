@@ -41,7 +41,7 @@ import { hisNewWords, type HeardWords } from './thread-below-heard.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
-import { recordPress, recordsShown, undoLine, undoPress, type AckUndoTarget } from './thread-ack-undo.js';
+import { recordPress, recordsShown, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
@@ -296,8 +296,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const hear = (below || readable) && opts.heard !== false && !opts.move;
   let heard: HeardWords[] = [];
   const step = (read: ThreadsFile): ThreadsFile => {
-    const made = stepRequests(read);
+    // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
+    const made = withoutStaleRecords(stepRequests(read));
     if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
+    // The answer may hold a dropped record: no reader is sent one out of reach (shownOut).
     if (!opts.last) return made;
     const final = opts.last(read, made);
     out = freshOut(out, final);
