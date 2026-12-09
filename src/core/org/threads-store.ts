@@ -41,7 +41,7 @@ import { hisNewWords, type HeardWords } from './thread-below-heard.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
-import { recordPress, recordsShown, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
+import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
@@ -109,15 +109,30 @@ function shownFile(file: ThreadsFile): ThreadsFile {
   return file.threads.some((t) => t.ackUndo) ? { ...file, threads: file.threads.map((t) => recordsShown(t)) } : file;
 }
 
-/** The stored threads as parsed, shared by every reader (readThreads), each record of his presses as a reader gets it (shownFile). */
+/**
+ * shownFile of a stored version every reader shares, kept per version until a record in it leaves
+ * reach: while a press can be taken back, readers still share one object (the memos keyed on it hit).
+ */
+const shownKept = new WeakMap<ThreadsFile, { file: ThreadsFile; until: number }>();
+function sharedShown(file: ThreadsFile): ThreadsFile {
+  if (!file.threads.some((t) => t.ackUndo)) return file;
+  const now = Date.now();
+  const hit = shownKept.get(file);
+  if (hit && now < hit.until) return hit.file;
+  const shown = freezeReadForTests(shownFile(file));
+  shownKept.set(file, { file: shown, until: recordsShownUntil(file.threads, now) });
+  return shown;
+}
+
+/** The stored threads as parsed, shared by every reader (readThreads), each record of his presses as a reader gets it (sharedShown). */
 async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
   // A message a send filed after it answered (thread-filings.ts) is part of what every reader sees.
   await filingsSettled(taskId);
   const file = threadsFile(taskId);
-  if (await useThreadsDb()) return shownFile(await dbReadThreads(taskId));
+  if (await useThreadsDb()) return sharedShown(await dbReadThreads(taskId));
   await jsonReady(taskId);
   const lang = await letterLang();
-  return shownFile(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS }));
+  return sharedShown(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS }));
 }
 
 /**

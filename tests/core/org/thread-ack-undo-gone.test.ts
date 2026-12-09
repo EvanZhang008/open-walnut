@@ -134,6 +134,15 @@ describe('a title stored with a code before the rule that hides it (a database r
   })
 })
 
+describe('readers while a press can be taken back', () => {
+  it('share one object per stored version', async () => {
+    await seed([{ ...asked(), ackUndo: [record(1)] }])
+    const first = await store.readThreads(NODE)
+    expect(first.threads[0]!.ackUndo).toEqual([{ at: record(1).at, boxes: [] }])
+    expect(await store.readThreads(NODE)).toBe(first)
+  })
+})
+
 describe('only his Acknowledge is a press to record', () => {
   it('a close of another kind (a drop) records nothing', async () => {
     await seed([asked()])

@@ -132,6 +132,13 @@ function withRecords(t: OrgThread, list: AckUndo[]): OrgThread {
   return list.length ? { ...rest, ackUndo: list } : rest;
 }
 
+/** When the first record of `threads` in reach at `now` leaves reach (what a reader is shown changes then); Infinity when none is in reach. Pure. */
+export function recordsShownUntil(threads: readonly OrgThread[], now: number = Date.now()): number {
+  let until = Infinity;
+  for (const t of threads) for (const r of inReach(t.ackUndo, now)) until = Math.min(until, Date.parse(r.at) + ACK_UNDO_MS);
+  return until;
+}
+
 /** `file` with every record out of reach at `now` dropped (no thread keeps one it can never undo); `file` itself when none is. Pure. */
 export function withoutStaleRecords<F extends { threads: OrgThread[] }>(file: F, now: number = Date.now()): F {
   const stale = (t: OrgThread): boolean => !!t.ackUndo && inReach(t.ackUndo, now).length !== t.ackUndo.length;
