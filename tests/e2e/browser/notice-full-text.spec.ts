@@ -114,6 +114,11 @@ test('a long error toast wraps, keeps its x inside, copies its command and opens
   // Cut or not, the command it names is one click from the clipboard.
   const copy = toast.getByTestId('notice-copy-command')
   await expect(copy).toHaveText('Copy command')
+  // Pressed with the pointer resting on the toast and its hover lift done, as a person does: the
+  // lift is drawn, not a move, so the toast still answers the next click (Details below). The
+  // painted box, rounded, read the 1px lift as a move and dropped that click (useShiftClickGuard).
+  await toast.hover()
+  await expect.poll(() => toast.evaluate((el) => el.getAnimations().length)).toBe(0)
   await copy.click()
   await expect(copy).toHaveText('Copied')
   await expect(toast).toBeVisible()

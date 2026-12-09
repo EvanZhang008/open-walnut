@@ -5,6 +5,19 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 export const SHIFT_GUARD_MS = 450;
 
 /**
+ * A row's top and bottom where layout placed it: its offsets summed up the offsetParent chain,
+ * which no scroll and no transform changes. Never its painted box (getBoundingClientRect): a
+ * hover lift of 1px under the pointer read as both edges moving once rounded, so the next click
+ * on that toast was dropped (2026-12-09, notice-full-text.spec.ts: Details after Copy).
+ */
+export function rowEdges(row: Element): [number, number] {
+  const el = row as HTMLElement;
+  let top = 0;
+  for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) top += at.offsetTop;
+  return [top, top + el.offsetHeight];
+}
+
+/**
  * Rows that slide under a still pointer (an answered toast leaves and the next
  * one moves up into its place) ignore pointer clicks for SHIFT_GUARD_MS after
  * they move, so a second click meant for the row that left never answers the
@@ -25,20 +38,12 @@ export function useShiftClickGuard(rowSelector: string): {
     stop.current?.();
     stop.current = null;
     if (!root) return;
-    // Each row's edges on screen, less what the root and its ancestors have scrolled, so a scroll
-    // never reads as a move while a list that shrinks toward its anchored edge (a bottom-anchored
-    // stack whose lower row left) still does: there the root's own top moves with the row. A row
-    // moved when both its edges did; one that only grew or shrank (its note opened) stayed put.
-    // While its own entrance runs (a toast rising into the stack) a row has no place yet:
-    // its edges are first taken once it stands still, so the entrance never reads as a move.
-    const edges = new WeakMap<Element, [number, number] | null>();
-    const entering = (row: Element) => typeof row.getAnimations === 'function'
-      && row.getAnimations().some((a) => a.playState === 'running' && 'animationName' in a);
-    function scrolled(): number {
-      let sum = 0;
-      for (let el: Element | null = root; el && el !== document.documentElement; el = el.parentElement) sum += el.scrollTop;
-      return sum;
-    }
+    // Each row's edges where layout put it (rowEdges): no scroll moves them, while a list that
+    // shrinks toward its anchored edge (a bottom-anchored stack whose lower row left) still does,
+    // as the root's own top moves with the row. A row moved when both its edges did; one that
+    // only grew or shrank (its note opened) stayed put. A transform never moves them: the toast's
+    // entrance, its hover lift and a press are drawn, not placed.
+    const edges = new WeakMap<Element, [number, number]>();
     // Rows observed now: one that left is let go, so a long-lived list holds only what it shows.
     const observed = new Set<Element>();
     let lastDown = Number.NEGATIVE_INFINITY;
@@ -60,26 +65,18 @@ export function useShiftClickGuard(rowSelector: string): {
       }, SHIFT_GUARD_MS));
     }
     function read(): void {
-      const base = -scrolled();
       const now = performance.now();
       const rows = new Set(root!.querySelectorAll(rowSelector));
       for (const row of observed) if (!rows.has(row)) { resize?.unobserve(row); observed.delete(row); }
       for (const row of rows) {
-        const box = row.getBoundingClientRect();
-        const top = Math.round(box.top - base);
-        const bottom = Math.round(box.bottom - base);
+        const [top, bottom] = rowEdges(row);
         const was = edges.get(row);
         if (was === undefined) {
           resize?.observe(row);
           observed.add(row);
           if (inside || now - lastDown < SHIFT_GUARD_MS) guard(row, now);
-        } else if (was !== null && was[0] !== top && was[1] !== bottom) guard(row, now);
-        if (!entering(row)) edges.set(row, [top, bottom]);
-        else {
-          edges.set(row, null);
-          // Its place is taken the moment it stands still, before anything can move it.
-          row.addEventListener('animationend', read, { once: true });
-        }
+        } else if (was[0] !== top && was[1] !== bottom) guard(row, now);
+        edges.set(row, [top, bottom]);
       }
     }
     read();
