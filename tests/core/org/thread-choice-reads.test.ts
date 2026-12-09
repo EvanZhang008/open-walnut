@@ -141,11 +141,21 @@ describe('his choice on a decision drawn from the update (asked before it was wr
     expect(boxes(await read())).toEqual(['opener', M1])
   })
 
-  it('a choice not sent live reads nothing at all (unsure is unseen)', async () => {
-    await seed([decisionCard(4)])
+  for (const [how, late] of [['a choice not sent live (a phone queue past the live window)', { notLive: true as const }], ['a drained send filed after the fact', { filedLate: {} }]] as const) {
+    it(`${how} still answered the decision he saw: it reads that box, written before he sent, and nothing else`, async () => {
+      await seed([decisionCard(4)])
+      const r = await store.fileThreadMessage(NODE, { text: 'Steel spirals', via: 'follow-up', threadId: ID, at: at(20), ...late })
+      expect(r.message.chose).toBe(true)
+      expect(boxes(r.thread)).toEqual(['opener', M1])
+    })
+  }
+
+  it('not sent live, the card does not come back showing him the question he answered', async () => {
+    await seed([openerOnly()])
     const r = await store.fileThreadMessage(NODE, { text: 'Steel spirals', via: 'follow-up', threadId: ID, at: at(20), notLive: true })
-    expect(r.message.chose).toBe(true)
-    expect(boxes(r.thread)).toEqual(['opener', M1, 'description'])
+    expect(r.thread.state).toBe('working')
+    // Listed for the opening post it left unread; the decision's own box is read.
+    expect(boxes(await read())).toEqual(['opener'])
   })
 })
 

@@ -849,6 +849,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.mergedFrom !== undefined && !isStr(next.mergedFrom)) delete next.mergedFrom;
   if (next.notLive !== undefined && next.notLive !== true) delete next.notLive;
   if (next.inBox !== undefined && next.inBox !== true) delete next.inBox;
+  if (next.chose !== undefined && next.chose !== true) delete next.chose;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
@@ -1395,7 +1396,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His answer to the decision waiting on him, from its card (threads_choice_reads_box): it reads the
-  // decision's own box alone, and only when sent live; never a box message, a chat message, a reopen.
+  // decision's own box alone (not sent live, only one written before he sent); never a box message, a chat message, a reopen.
   const chose = choiceReadsNow() && input.via === 'follow-up' && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
@@ -1440,8 +1441,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
-    // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, nothing.
-    const choiceSeen = chose && !input.notLive && !input.filedLate ? decisionBoxSeen(target, sharedAnswers(file.threads)) : null;
+    // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, that box
+    // only when it was written before he sent and nothing newer was asked since (his send's own time).
+    const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), input.notLive || input.filedLate ? input.at : undefined) : null;
     const reacted = chose ? choiceReadOn(rest, choiceSeen, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
     const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human' };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named

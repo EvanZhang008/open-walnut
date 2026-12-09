@@ -15,7 +15,8 @@
  * askedAfterSummary here), and reads it. Pure: the web bundles it.
  */
 import { ackAnswersOn, type AckSeen } from './thread-answer-ack.js';
-import { cardView, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { holdsHeld } from './held-marks.js';
+import { cardView, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, splitEarlier, type Described } from './thread-reply-view.js';
 
 /**
@@ -27,6 +28,27 @@ export function askedAfterSummary(t: { needsAt?: string; replyAt?: string }): bo
   const asked = t.needsAt ? Date.parse(t.needsAt) : NaN;
   const wrote = t.replyAt ? Date.parse(t.replyAt) : NaN;
   return Number.isFinite(asked) && Number.isFinite(wrote) && wrote < asked;
+}
+
+/** What decisionApart reads of a thread. */
+export interface DecisionShape {
+  needsAt?: string; replyAt?: string; closed?: unknown; state?: string;
+  heldAsk?: unknown; reportAsk?: unknown; letter?: { done?: true; off?: true }; choice?: { done?: true; off?: true };
+}
+
+/**
+ * The ONE rule "the decision is a box of its own, drawn from none of the card's entries": asked after
+ * its summary (askedAfterSummary), a card holding its task's ask (its question drawn above the boxes
+ * the thread had: `heldAsk` as the page reads it, projected on read by thread-report-ask.ts
+ * withHeldAsk only onto a thread whose stored `reportAsk` says the task's ask lives there, so the
+ * server, filing from the stored thread, asks `reportAsk`), a live decision letter, or a live Board
+ * choice (each answered by its own buttons, its words the letter's or the choice's). The server's read of his choice (decisionBoxSeen)
+ * reads no entry then, and the page's card (thread-card-boxes-model.ts boxesOfCard, OrgThreads.tsx,
+ * PoppedThreadCard.tsx) draws its decision apart by the same answer
+ * (tests/web/decision-apart-guard.test.ts enumerates the page's decision kinds). Pure.
+ */
+export function decisionApart(t: DecisionShape): boolean {
+  return askedAfterSummary(t) || !!t.heldAsk || !!t.reportAsk || holdsHeld(t, 'letter') || holdsHeld(t, 'choice');
 }
 
 /** The decision's own words when no unread entry holds them: the stored description, else the card's whole summary, and when written. Pure. */
@@ -61,13 +83,22 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
 /**
  * What the decision box of `t`, a thread waiting on his decision, reads as its Acknowledge would: the
  * entry it is drawn from, by its ack id and the time the card draws it; null when it is drawn from
- * nothing he has to read (asked after its summary, or no entry is it). Pure.
+ * nothing he has to read (a box of its own: decisionApart, or no entry is it).
+ *
+ * `sentAt`: his choice was not sent live (a drained send, a phone queue past LIVE_SEND_MS), sent at
+ * that time. It still answered the decision he saw, so it reads the decision's box when that box was
+ * written before he sent and the card asked nothing newer since (`needsAt` not after it); else
+ * nothing, as the card he saw is not known. Pure.
  */
-export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Described & { needsAt?: string }, shared: ReadonlySet<string>): AckSeen | null {
-  if (askedAfterSummary(t)) return null;
+export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, shared: ReadonlySet<string>, sentAt?: string): AckSeen | null {
+  if (decisionApart(t)) return null;
+  if (sentAt !== undefined && !!t.needsAt && t.needsAt > sentAt) return null;
   const card = cardView(t, shared, { reply: true });
   const e = decisionEntryOf(card.entries ?? [], decisionWordsOf(t, card)?.text);
   if (!e) return null;
+  // Written by when this leader filed it (seenFrom): words that reached it after his send were not on his card.
+  const written = e.exchange?.answer ? seenFrom(e.exchange.answer) : e.at;
+  if (sentAt !== undefined && !(!!written && written <= sentAt)) return null;
   if (e.kind === 'exchange') return e.ackId ? { id: e.ackId, at: e.at } : null;
   return { id: e.kind, at: e.at };
 }

@@ -35,7 +35,8 @@ import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } fro
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, holdingAckRead, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
 import { cut } from '../../../../src/core/org/thread-box-follow-up';
-import { askedAfterSummary, decisionEntryOf, decisionWordsOf } from '../../../../src/core/org/choice-reads';
+import { askedAfterSummary, decisionApart, decisionEntryOf, decisionWordsOf, type DecisionShape } from '../../../../src/core/org/choice-reads';
+import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 
 /** Every kind of box, for the guards that enumerate them (tests/web/thread-card-boxes.test.ts). */
 export const BOX_KINDS = ['answer', 'holding', 'waiting', 'update', 'opener', 'decision'] as const;
@@ -192,8 +193,10 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     if (e.kind === 'exchange' && e.exchange) {
       const ex = e.exchange;
       drawn.add(keyOf(ex));
-      // The node's reply that asks his decision: that box is the decision, answered by its choices.
-      const asks = e === pick;
+      // The node's reply that asks his decision: that box is the decision, answered by its choices. With
+      // threads_choice_reads_box off, every reply that says the decision's words is drawn so, as before;
+      // on, only the one his choice reads (the pick), so a second one keeps its own Acknowledge.
+      const asks = e === pick || (!choiceReadsRead() && x.decision && (!!e.described || (!!skip && flat(e.text) === flat(skip))));
       const box: CardBox<M> = {
         key: e.key, ackId: e.ackId ?? e.key, kind: asks ? 'decision' : 'answer', messages: ex.messages, text: e.text, at: e.at,
         asked: ex.messages[0]?.at ?? e.at, entry: e, exchange: ex,
@@ -513,8 +516,11 @@ export function storedOfHeld<T extends { state: string; reply?: string; opener?:
  * before, and its decision is a box of its own, by when it was asked (boxesInTimeOrder: last after
  * the boxes he had), its words the card's (its question, its description: thread-decision-box.tsx).
  */
-export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & { closed?: unknown; needsAt?: string; heldAsk?: unknown; reportAsk?: { at: string } }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<M> {
-  if (decision === 'after' || (decision && askedAfterSummary(t))) {
+export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { closed?: unknown; reportAsk?: { at: string } }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<M> {
+  // A box of its own by the one rule the server's read of his choice asks (decisionApart: a held ask, a
+  // live letter or Board choice, one asked after its summary); with threads_choice_reads_box off, by
+  // the caller's kind and askedAfterSummary, as before.
+  if (decision === 'after' || (decision && (choiceReadsRead() ? decisionApart(t) : askedAfterSummary(t)))) {
     const b = boxesOfCard(t, card, shared, false, now);
     // When it was asked: the task's ask by its place on the thread, the thread's own by its needs.
     const at = (t.heldAsk ? t.reportAsk?.at : t.needsAt) ?? '';

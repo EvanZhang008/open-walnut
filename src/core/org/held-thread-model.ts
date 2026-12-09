@@ -10,29 +10,15 @@
  */
 import crypto from 'node:crypto';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
+import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 
-export type HeldKind = 'letter' | 'choice';
-/** What every held item carries on its thread. */
-interface HeldMark { done?: true; off?: true }
-interface Marks { letter?: HeldMark; choice?: HeldMark }
+// The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
+export { holdsHeld, liveHeld, type HeldKind };
 type Holding = Pick<OrgThread, 'closed' | 'state'> & Marks & { movedTo?: unknown };
-
-const markOf = (t: Marks, kind: HeldKind): HeldMark | undefined => (kind === 'letter' ? t.letter : t.choice);
 
 /** The one thread id of a held item: `key` is the letter's id, or `<board>/<choice id>`. */
 export function heldThreadId(kind: HeldKind, key: string): string {
   return `th-${crypto.createHash('sha256').update(`${kind}:${key}`).digest('hex').slice(0, 24)}`;
-}
-
-/** The item the thread still stands for: not ended, not set aside by the experiment going off. */
-export function liveHeld(t: Marks, kind: HeldKind): boolean {
-  const m = markOf(t, kind);
-  return !!m && !m.done && !m.off;
-}
-
-/** The thread still waits on him for its item: open, in needs, holding a live item. */
-export function holdsHeld(t: Holding, kind: HeldKind): boolean {
-  return liveHeld(t, kind) && !t.closed && t.state === 'needs';
 }
 
 /** Set aside when the experiment went off, and not moved on since: the experiment coming back opens it again. */
