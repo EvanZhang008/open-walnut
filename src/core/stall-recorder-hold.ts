@@ -248,6 +248,8 @@ export function pickHoldSpan(
 /** A pause's backlog is the loop's normal work for that long, and normal work
  *  comes in bursts (a list of timers due together): twice the rate allows for one. */
 const BACKLOG_RATE_FACTOR = 2;
+/** Coverage (profileHoldShare) at which the sampler kept its own pace through a hold. */
+export const SAMPLER_ON_TIME = 0.8;
 
 /**
  * Classify a hold. Exported for tests. Context switches and faults are
@@ -309,6 +311,10 @@ const BACKLOG_RATE_FACTOR = 2;
  * after the span counts, past what the loop owed for the span (2026-10-05 gate:
  * counted whole, 10 of 14 stops of a server with many short timers read `cpu`).
  *
+ * Rule 4 (`off-cpu`): the kept profile, on time through the hold, has a blocking native call
+ * on top for most of it (syncCallShare), and the machine had a core free (load1 under cores):
+ * the loop waited inside its own synchronous call.
+ *
  * `gc` needs a stall's worth of CPU too, the thread's own in the hold plus the
  * other threads' (parallel marking runs on helpers): a collection the process
  * was stopped in lasts as long as the stop. `starved` is left for a thread that
@@ -321,6 +327,10 @@ export function holdVerdict(h: {
   baseCpuShare?: number; baseTurnMs?: number; loopIdleSource?: 'none';
   /** From the kept profile (profileHoldShare): share of the hold with code on top, and its sample count. */
   codeShare?: number; profileSamples?: number;
+  /** From the kept profile: share with a blocking native call on top, and how much of the hold the samples cover. */
+  syncCallShare?: number; profileCoverage?: number;
+  /** The machine's 1-minute load and its cores, when the hold was read. */
+  load1?: number; cores?: number;
 }): HoldVerdict {
   const heldMs = h.holdCpuMs ?? h.mainCpuMs;
   // From the hold's start to the probe: the hold and the catch-up after it.
@@ -386,6 +396,14 @@ export function holdVerdict(h: {
   } else if (past(h.afterHoldCpuMs ?? 0, owed(pauseMs + spanMs - heldMs + laterMs))) {
     return 'cpu';
   }
+  // Rule 4: the sampler (a thread of this process) ran on time, so the machine ran the process,
+  // and the loop sat in its own synchronous call: the kernel kept the call waiting, Walnut made it
+  // on the loop. 2026-12-09, Mac server, load 5 to 7 of 14: 8.2 and 6.8 s holds, 134 ms of thread
+  // CPU, 98% of samples in writeFileSync/renameSync, read `starved` (machine) before this rule.
+  // A starved process starves its sampler too (coverage 0.19 in a 3 s SIGSTOP). With no core
+  // free the loop thread may wait for one with the call still on top, so load must be under cores.
+  const coresFree = h.load1 !== undefined && h.cores !== undefined && h.cores > 0 && h.load1 < h.cores;
+  if (sampled && coresFree && (h.profileCoverage ?? 0) >= SAMPLER_ON_TIME && (h.syncCallShare ?? 0) >= 0.5) return 'off-cpu';
   // Runnable but not running, with little of its own to run: the process lost
   // the CPU to preemption and never waited on its own. Measured 2026-10-02: an
   // isolated server at nice 10, load 300, got 5% of a core with 500 to 900

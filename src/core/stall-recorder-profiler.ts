@@ -42,6 +42,10 @@ export interface ProfileHold {
    *  sample stands for counts as neither code nor idle. The other shares and
    *  `top` are of the sampled time too. */
   codeShare: number;
+  /** Share of the sampled time with a blocking native call on top (blockingNative): the loop
+   *  thread sat in its own synchronous file, process or SQLite call. With the sampler on time
+   *  (coverage) and little CPU on the thread, that is a wait inside the call (holdVerdict). */
+  syncCallShare: number;
   idleShare: number;
   gcShare: number;
   /** The heaviest self frames inside the hold, `name url:line`. */
@@ -51,6 +55,22 @@ export interface ProfileHold {
 interface ProfileNode { id: number; callFrame?: { functionName?: string; url?: string; lineNumber?: number } }
 
 const NOT_CODE = new Set(['(root)', '(program)', '(idle)', '(garbage collector)']);
+
+/** bun:sqlite's statement calls, which run the query on the calling thread. */
+const SQLITE_NATIVE = new Set(['run', 'all', 'get', 'values']);
+
+/**
+ * A native frame (no script url) that blocks the thread in the kernel until its call returns:
+ * the synchronous fs and child_process calls (`*Sync`), the posix_spawn under child_process.spawn
+ * (`spawn`), and SQLite statements. Measured 2026-12-09 on the Mac's server: holds of 1.2 to
+ * 8.2 s with 98 to 100% of the samples in writeFileSync/renameSync (the trigger tick's state
+ * writes), openSync/readFileSync, spawn or a statement's run, the sampler on time all along and
+ * 134 ms of CPU on the thread, while 14 file-pool threads waited in openat too.
+ */
+export function blockingNative(name: string, url: string | undefined): boolean {
+  if (url) return false;
+  return /Sync$/.test(name) || name === 'spawn' || SQLITE_NATIVE.has(name);
+}
 
 /** The profile's own sampling interval, when the caller does not know it. */
 function medianDeltaUs(deltas: number[]): number {
@@ -83,7 +103,7 @@ export function profileHoldShare(
   const span = to - from;
   const cap = 2 * (intervalUs && intervalUs > 0 ? intervalUs : medianDeltaUs(deltas));
   let t = profile.startTime;
-  let total = 0, code = 0, idle = 0, gc = 0, count = 0;
+  let total = 0, code = 0, idle = 0, gc = 0, sync = 0, count = 0;
   const self = new Map<string, number>();
   for (let i = 0; i < samples.length; i++) {
     t += deltas[i];
@@ -98,13 +118,14 @@ export function profileHoldShare(
     else if (name === '(garbage collector)') gc += w;
     if (NOT_CODE.has(name)) continue;
     code += w;
+    if (blockingNative(name, cf?.url)) sync += w;
     const frame = `${name} ${cf?.url ? `${cf.url.replace(/^file:\/\//, '')}:${(cf.lineNumber ?? 0) + 1}` : '(native)'}`;
     self.set(frame, (self.get(frame) ?? 0) + w);
   }
   if (count < 5 || total <= 0 || span <= 0) return null;
   const r = (x: number, of = total): number => Math.round((x / of) * 100) / 100;
   const top = [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([frame, w]) => ({ frame, share: r(w) }));
-  return { samples: count, coverage: r(total, span), codeShare: r(code), idleShare: r(idle), gcShare: r(gc), top };
+  return { samples: count, coverage: r(total, span), codeShare: r(code), syncCallShare: r(sync), idleShare: r(idle), gcShare: r(gc), top };
 }
 
 /** The hold proper (captureHold's holdFromMs/holdToMs around the deadline), else the whole probe window. */

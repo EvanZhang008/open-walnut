@@ -8,6 +8,9 @@
  * health alarm counted every stall alike and opened a "fix Walnut" task for 17
  * holds of 18 that read `starved` (the server ran 22 ms of CPU in a 2.9 s hold,
  * load 42 to 175, 315 MB free, 17 GB in the compressor, the disk 6 GB from full).
+ * A hold the loop spent waiting inside its own synchronous call (the kept profile on time and
+ * mostly in writeFileSync, openSync, spawn or a SQLite statement) reads `off-cpu`, Walnut's:
+ * the kernel made the call slow, but Walnut made it on the loop (2026-12-09).
  *
  * So each stall is counted under one of two health metrics: the own one feeds
  * the `eventloop.stall` alarm (a fix task), the machine one `eventloop.starved`

@@ -16,6 +16,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pruneStallDir } from '../../src/core/stall-recorder-retention.js'
 import { pickHoldSpan, profileHoldShare, type CpuCheckpoint, type TickSample } from '../../src/core/stall-recorder-hold.js'
+import { blockingNative } from '../../src/core/stall-recorder-profiler.js'
 import { startStallRecorder, stopStallRecorder, type ProfilerDriver } from '../../src/core/stall-recorder.js'
 import { log } from '../../src/logging/index.js'
 
@@ -83,6 +84,9 @@ describe('profileHoldShare', () => {
     { id: 3, callFrame: { functionName: 'rankAll', url: 'file:///repo/dist/core/search.js', lineNumber: 41 } },
     { id: 4, callFrame: { functionName: '(garbage collector)' } },
     { id: 5, callFrame: { functionName: '(program)' } },
+    { id: 6, callFrame: { functionName: 'writeFileSync', url: '' } },
+    { id: 7, callFrame: { functionName: 'renameSync', url: '' } },
+    { id: 8, callFrame: { functionName: 'stringify', url: '' } },
   ]
   const offsetUs = 5_000_000
   const build = (pick: (monoMs: number) => number) => {
@@ -124,6 +128,25 @@ describe('profileHoldShare', () => {
       expect(h.codeShare).toBe(0.17)
       expect(h.idleShare).toBe(0.83)
     }
+  })
+
+  it('measures the share in a blocking native call: a sync fs call counts, a JS frame or a CPU native does not', () => {
+    // In the hold (20 samples): 8 writeFileSync, 4 renameSync, 4 stringify, 4 rankAll.
+    const p = build((m) => (m < 1100 || m >= 1500 ? 2 : m < 1260 ? 6 : m < 1340 ? 7 : m < 1420 ? 8 : 3))
+    const h = profileHoldShare(p, offsetUs, 1100, 1500)!
+    expect(h.samples).toBe(20)
+    expect(h.codeShare).toBe(1)
+    expect(h.syncCallShare).toBe(0.6)
+    expect(h.top[0]).toEqual({ frame: 'writeFileSync (native)', share: 0.4 })
+  })
+
+  it('names the blocking natives: *Sync, spawn and the SQLite statement calls, never a script frame', () => {
+    for (const name of ['writeFileSync', 'renameSync', 'openSync', 'readdirSync', 'execFileSync', 'spawn', 'run', 'all', 'get', 'values']) {
+      expect(blockingNative(name, ''), name).toBe(true)
+      expect(blockingNative(name, undefined), name).toBe(true)
+    }
+    for (const name of ['stringify', 'parse', 'get buffer', 'spawnLater', '(idle)']) expect(blockingNative(name, ''), name).toBe(false)
+    expect(blockingNative('readFileSync', 'file:///repo/dist/lib/fs.js')).toBe(false)
   })
 
   it('a parked thread reads as idle, and a near-empty window says nothing', () => {

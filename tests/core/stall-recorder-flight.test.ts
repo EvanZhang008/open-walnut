@@ -33,8 +33,9 @@ describe('the flight record verdict weighs the kept profile', () => {
     { id: 3, callFrame: { functionName: 'rankEveryRow', url: 'file:///repo/dist/core/rank.js', lineNumber: 9, columnNumber: 0 } },
     { id: 4, callFrame: { functionName: 'spawn', url: '', lineNumber: 0, columnNumber: 0 } },
     { id: 5, callFrame: { functionName: 'nextTick', url: 'node:internal/process/task_queues', lineNumber: 111, columnNumber: 0 } },
+    { id: 6, callFrame: { functionName: 'writeFileSync', url: '', lineNumber: 0, columnNumber: 0 } },
   ]
-  const IDLE = 2, CODE = 3, SPAWN = 4, TICK = 5
+  const IDLE = 2, CODE = 3, SPAWN = 4, TICK = 5, WRITE = 6
   type Sample = [atMs: number, node: number]
   let holdStartMono = 0
 
@@ -118,6 +119,21 @@ describe('the flight record verdict weighs the kept profile', () => {
     // The meta beside the profile carries the same final verdict.
     const metaFile = fs.readdirSync(dir).find((f) => f.endsWith('.json'))!
     expect(JSON.parse(fs.readFileSync(path.join(dir, metaFile), 'utf8')).stalls[0].hold.verdict).toBe('cpu')
+  })
+
+  it('a hold the loop spent inside its own writeFileSync is off-cpu (Walnut\'s) while a core was free', async () => {
+    // The measured 2026-12-09 shape: 134 ms of thread CPU, thousands of involuntary switches
+    // process-wide, load 5 of 14, the sampler on time and in writeFileSync all along.
+    const rec = await record(steady(WRITE), { mainCpuMs: 134, procCpuMs: 300, invCtxSwitches: 3_897, volCtxSwitches: 497, load1: 5 })
+    const seen = rec.profileHold as { syncCallShare: number; coverage: number }
+    expect(seen.syncCallShare).toBe(1)
+    expect(seen.coverage).toBe(1)
+    expect((rec.hold as Record<string, unknown>).verdict).toBe('off-cpu')
+  })
+
+  it('the same hold at load 200 stays starved: the loop thread may have waited for a core', async () => {
+    const rec = await record(steady(WRITE), { mainCpuMs: 134, procCpuMs: 300, invCtxSwitches: 3_897, volCtxSwitches: 497 })
+    expect((rec.hold as Record<string, unknown>).verdict).toBe('starved')
   })
 
   it('stays starved when the profile shows the thread parked', async () => {

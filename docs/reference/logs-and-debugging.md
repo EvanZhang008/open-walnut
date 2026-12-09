@@ -132,7 +132,12 @@ times its length, and all of its CPU when that rate is unknown. Trust the profil
 for `cpu` or `gc`: profiles sample on a wall clock, so a `starved` thread (runnable, not run, and
 with little of its own to run: the loop thread ran a few ms of the hold) is sampled wherever it
 stopped. `starved`, or `paging`/`off-cpu` with a large `decompressions` or `swapins` count, is the
-machine (CPU load, memory) rather than a Walnut code path. The recorder costs the loop thread 1.7 to
+machine (CPU load, memory) rather than a Walnut code path, except one `off-cpu` that is Walnut's
+whatever the memory counts: the load was under the cores, the sampler stayed on time through the
+hold (`coverage` 0.8 or more) and most samples sit in a blocking native call (`profileHold.syncCallShare`: a `*Sync` fs or child-process call, `spawn`, a
+SQLite statement). The machine ran the process, and the loop waited inside its own synchronous
+call; the kernel made that call slow, Walnut made it on the loop (2026-12-09: 6.8 and 8.2 s holds
+in the trigger tick's state writes, at load 5 to 7 of 14 cores, used to read `starved`). The recorder costs the loop thread 1.7 to
 4.8 ms of CPU a second when idle, 3 to 10.6 ms in a loop of 1 ms timers, 7.7 to 19.6 ms in a loop
 reading a socket (measured 2026-10-07 against no recorder).
 
@@ -144,8 +149,8 @@ thread's CPU; `sectionAwaiting` when it mostly waited) and `closedSections` (tho
 the window). A section's `loopCpu` is everything the loop ran while it was open, not its own work:
 a section that awaits 14 s on a loop busy half the time shows 7 s (2026-11-25: change-watch showed
 4.7 s a run, about 10 ms of it its own). What used the CPU is in the kept profiles. `loopCpuMs` is the loop thread's CPU in the window: `offCpu: true` (under half the
-stall) means no Walnut code can have held it that long, so it is the machine (`invCtxSwitches`) or a
-blocking call (`blocking`: the synchronous SQLite and child-process calls of 20 ms or more, with
+stall) means no Walnut code burned the CPU to hold it that long, so it is the machine (`invCtxSwitches`) or a
+blocking call the kernel kept waiting (a synchronous fs call shows in the kept profile, not here) (`blocking`: the synchronous SQLite and child-process calls of 20 ms or more, with
 their call sites). `stalls` counts the `offCpu` windows.
 
 **"Who overwrote my file?" starts with `file <path-substring>`.** Every read logs `file read`

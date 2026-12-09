@@ -12,6 +12,12 @@ import {
 
 describe('holdVerdict', () => {
   const base = { lateByMs: 3_000, windowMs: 4_000, mainCpuMs: 0, gcMs: 0, majorFaults: 0, invCtxSwitches: 0 }
+  const measuredSyncHold = {
+    lateByMs: 6_826, windowMs: 7_826, mainCpuMs: 164, holdCpuMs: 134, afterHoldCpuMs: 2, holdFromMs: -576, holdToMs: 6_824,
+    afterWaitMs: 0, afterHoldPauseMs: 0, baseCpuShare: 0.241, baseTurnMs: 144, procCpuMs: 408, majorFaults: 0,
+    invCtxSwitches: 3_897, volCtxSwitches: 497, gcMs: 0, gcMajorMs: 0, loopIdleSource: 'none' as const,
+    codeShare: 1, profileSamples: 277, syncCallShare: 0.98, profileCoverage: 1, load1: 5, cores: 14,
+  }
   it.each([
     ['cpu: the loop thread ran through the hold', { mainCpuMs: 3_800 }, 'cpu'],
     ['gc: most of the hold was collection', { mainCpuMs: 3_800, gcMs: 2_000 }, 'gc'],
@@ -100,6 +106,24 @@ describe('holdVerdict', () => {
     ['off-cpu at 5% share: it waited on its own (voluntary switches dominate)', { mainCpuMs: 200, invCtxSwitches: 300, volCtxSwitches: 400 }, 'off-cpu'],
     ['starved at 0% share: runnable, never scheduled (measured isolated 7.5 s freeze: 5 ms CPU in 8.5 s, 148 involuntary, 1 voluntary)', { lateByMs: 7_483, windowMs: 8_483, mainCpuMs: 5, procCpuMs: 6, invCtxSwitches: 148, volCtxSwitches: 1 }, 'starved'],
     ['off-cpu: the switches belong to a busy worker thread, not the waiting loop', { mainCpuMs: 20, procCpuMs: 3_000, invCtxSwitches: 400, volCtxSwitches: 2 }, 'off-cpu'],
+    // Rule 4: the loop waited inside its own synchronous call. The measured hold of the Mac's
+    // server, 2026-12-09T10:24:08Z (load 5 of 14 cores): 134 ms of CPU on the thread in 7.4 s, 3,897
+    // involuntary switches process-wide, the sampler on time (277 samples, coverage 1) and 98% of
+    // them in writeFileSync/renameSync (the trigger tick's state writes). The counters alone read
+    // `starved`, which the health alarm counts as the machine's.
+    ['off-cpu: the measured trigger-state write hold, the sampler on time and in writeFileSync/renameSync', { ...measuredSyncHold }, 'off-cpu'],
+    ['starved: the same counters without the profile', { ...measuredSyncHold, syncCallShare: undefined, profileCoverage: undefined, codeShare: undefined, profileSamples: undefined }, 'starved'],
+    ['starved: the same, the sampler behind (coverage 0.79): the machine may have stopped the thread inside the call', { ...measuredSyncHold, profileCoverage: 0.79 }, 'starved'],
+    ['off-cpu: the same at coverage 0.8', { ...measuredSyncHold, profileCoverage: 0.8 }, 'off-cpu'],
+    ['starved: the same with under half the samples in a blocking call (0.49)', { ...measuredSyncHold, syncCallShare: 0.49 }, 'starved'],
+    ['off-cpu: the same at half (0.5)', { ...measuredSyncHold, syncCallShare: 0.5 }, 'off-cpu'],
+    ['starved: the same with too few samples to say (4)', { ...measuredSyncHold, profileSamples: 4 }, 'starved'],
+    // The sampler proves the process ran, not the loop thread: with no core free a thread back
+    // from a short call can wait for one with the call still on top.
+    ['starved: the same with no core free (load 14 of 14)', { ...measuredSyncHold, load1: 14 }, 'starved'],
+    ['off-cpu: the same at load 13 of 14 (measured 10:25Z, a 2 s trigger-state write hold)', { ...measuredSyncHold, load1: 13 }, 'off-cpu'],
+    ['starved: the same with the load unknown', { ...measuredSyncHold, load1: undefined }, 'starved'],
+    ['cpu: a synchronous call that burned the CPU itself (6.5 s of 7.8) stays code', { ...measuredSyncHold, mainCpuMs: 6_500, holdCpuMs: 6_000, procCpuMs: 6_700 }, 'cpu'],
     // A pause right before the hold leaves a backlog, and only the CPU past it
     // counts: twice the loop's normal rate (baseCpuShare) times the pause.
     // Measured 2026-10-07 by the gate (a light loop, 4% busy, stopped 3 s): a

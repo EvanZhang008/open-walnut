@@ -425,7 +425,7 @@ function finalHold(s: StallReport, seen: ProfileHold | null): Record<string, unk
   if (!s.hold) return undefined;
   const gc = gcWithin(s.holdStartMono + perfToMonoMs, s.holdEndMono + perfToMonoMs);
   const h: HoldContext = { ...(s.hold as unknown as HoldContext), gcMs: gc.ms, gcCount: gc.count, gcMaxMs: gc.maxMs, gcMajor: gc.major, gcMajorMs: gc.majorMs };
-  h.verdict = holdVerdict({ lateByMs: s.lateByMs, ...h, codeShare: seen?.codeShare, profileSamples: seen?.samples });
+  h.verdict = holdVerdict({ lateByMs: s.lateByMs, ...h, codeShare: seen?.codeShare, profileSamples: seen?.samples, syncCallShare: seen?.syncCallShare, profileCoverage: seen?.coverage });
   if (h.verdict === 'cpu' && h.mainCpuMs / h.windowMs < 0.6) h.loadStretched = true;
   return h as unknown as Record<string, unknown>;
 }
