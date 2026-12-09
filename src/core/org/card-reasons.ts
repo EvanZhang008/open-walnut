@@ -52,7 +52,10 @@ export const REASON_FIXES: Readonly<Record<ReasonKind, string>> = {
  * itself and what that shows, and an id, version, time, date or count about its own work, a system it runs or the
  * step it proposes. This wording: named 46 of 60, the two SOURCE cards 11 of 20, one-go 8 of 70, relayed 8 of 20, no
  * answer 0 of 150; invented SOURCE cases 30 of 30, "a version and a time only" 0 of 10, the one-option yes or no
- * case 3 of 10 (a delivery date read as a supplier's word), the other SOUND cases at most 1 of 10. Tried and dropped: no
+ * case 3 of 10 (a delivery date read as a supplier's word), the other SOUND cases at most 1 of 10.
+ * Rerun of this wording: named 40 of 60, the two SOURCE cards 14 of 20, one-go 16 of 70, relayed 8 of 20, no answer 0;
+ * a run of 10 a card moves by up to 8 of 70 on the one-go cards. The one-go cards it refuses carry the same kind of
+ * claim as the relayed pair (another task's or an outside service's word given as fact): wording does not split them. Tried and dropped: no
  * product or system of its own in never a gap (one-go 20 of 70); without the example of another task's report
  * (relayed 2 of 20); "<role> says" sound only for a party the writer cannot check (one-go 32 of 70).
  */
