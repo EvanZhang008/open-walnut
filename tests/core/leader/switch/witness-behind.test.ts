@@ -126,7 +126,8 @@ describe('a witness behind the leader', () => {
 })
 
 describe('the preflight waits for a witness behind', () => {
-  const reading = (behind?: string[]): WitnessReading => ({ standing: null, answered: 3, ...(behind ? { behind } : {}) })
+  // `heard`: the witnesses that answered the read (a server that says so); null, as an older server that does not.
+  const reading = (behind?: string[], heard: string[] | null = ['w-a', 'w-b', 'w-c']): WitnessReading => ({ standing: null, answered: heard?.length ?? 3, ...(behind ? { behind } : {}), ...(heard ? { heard } : {}) })
 
   it('waits until the witness behind took the leader\'s records, and says so', async () => {
     const seq = [['w-a'], ['w-a'], []]
@@ -137,6 +138,21 @@ describe('the preflight waits for a witness behind', () => {
     expect(reads).toBe(3)
     expect(lines[0]).toMatch(/^waiting for w-a to take machine-b's records: it answers but holds an older record/)
     expect(lines[1]).toMatch(/^w-a took machine-b's records after \d+ s$/)
+  })
+
+  it('a witness behind that misses one poll stays behind: only an answer that holds the leader\'s records takes it off', async () => {
+    // Poll 1: w-a gave no answer (so it is in no `behind` list), poll 2: it answered behind, poll 3: it answered caught up.
+    const seq: Array<[string[], string[]]> = [[[], ['w-b', 'w-c']], [['w-a'], ['w-a', 'w-b', 'w-c']], [[], ['w-a', 'w-b', 'w-c']]]
+    let reads = 0
+    const lines: string[] = []
+    const r = await waitForWitnessesBehind(reading(['w-a']), async () => reading(...seq[Math.min(reads++, seq.length - 1)]!), { boundMs: 10_000, from: 'machine-b', out: (l) => lines.push(l), pollMs: 20 })
+    expect(r).toMatchObject({ outcome: 'caught-up', first: ['w-a'], witnesses: [] })
+    expect(reads).toBe(3)
+  })
+
+  it('a server that does not say who answered (an older one) never takes a witness off the list', async () => {
+    const r = await waitForWitnessesBehind(reading(['w-a']), async () => reading([], null), { boundMs: 300, from: 'machine-b', out: () => {}, pollMs: 20 })
+    expect(r).toMatchObject({ outcome: 'still-behind', witnesses: ['w-a'] })
   })
 
   it('goes on past the bound and says what that leaves; a read that does not know is never taken as caught up', async () => {

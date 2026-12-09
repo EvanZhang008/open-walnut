@@ -21,6 +21,12 @@ export interface WitnessReading {
   behind?: string[]
   /** Read through a server: whether it led when its read ended (false: it no longer leads, and `behind` is not known). Absent: no server read. */
   leading?: boolean
+  /**
+   * Read through a server: the witnesses that answered this read (whatever record they hold), from its sightings; one
+   * found absent (no witness set up there) is not among them. Absent: not known (an older server says no sightings), so a witness
+   * missing from `behind` may only have given no answer.
+   */
+  heard?: string[]
 }
 
 /** The server a command may ask: its port, and a request to it (`timeoutMs`: longer than the caller's default, for a long read). */
@@ -58,10 +64,14 @@ export function makeWitnessReader(id: string, settings: LeaderSwitchSettings, se
     const timeoutMs = waitMs === undefined ? undefined : waitMs + 10_000
     for (const server of servers()) {
       const r = await server.api('GET', route, timeoutMs).catch(() => null)
-      const j = r?.json as { ok?: boolean; standing?: PermitRecord | null; agreed?: boolean; answered?: number; behind?: unknown; leading?: unknown } | null | undefined
+      const j = r?.json as { ok?: boolean; standing?: PermitRecord | null; agreed?: boolean; answered?: number; behind?: unknown; leading?: unknown; sightings?: unknown } | null | undefined
       if (r?.status === 200 && j?.ok && typeof j.answered === 'number') {
         const behind = Array.isArray(j.behind) ? j.behind.filter((w): w is string => typeof w === 'string') : undefined
-        return { standing: j.agreed === false ? undefined : (j.standing ?? null), answered: j.answered, ...(behind ? { behind } : {}), ...(typeof j.leading === 'boolean' ? { leading: j.leading } : {}) }
+        // runtime.ts readWitnesses: one sighting per witness that answered, and one marked absent per witness that holds nothing.
+        const heard = Array.isArray(j.sightings)
+          ? j.sightings.flatMap((x) => (x && typeof x === 'object' && typeof (x as { witness?: unknown }).witness === 'string' && !(x as { absent?: unknown }).absent ? [(x as { witness: string }).witness] : [])).sort()
+          : undefined
+        return { standing: j.agreed === false ? undefined : (j.standing ?? null), answered: j.answered, ...(behind ? { behind } : {}), ...(typeof j.leading === 'boolean' ? { leading: j.leading } : {}), ...(heard ? { heard } : {}) }
       }
     }
     const read = own ? await own().catch(() => null) : null

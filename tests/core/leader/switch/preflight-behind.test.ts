@@ -74,7 +74,8 @@ function readings(list: WitnessReading[]) {
   const waits: Array<number | undefined> = []
   return { at, waits, read: async (waitMs?: number): Promise<WitnessReading> => { at.push(Date.now()); waits.push(waitMs); return list[Math.min(at.length - 1, list.length - 1)]! } }
 }
-const reading = (o: Partial<WitnessReading>): WitnessReading => ({ standing: LEASE, answered: 3, leading: true, ...o })
+// A server that says which witnesses answered: all three, unless a reading says otherwise.
+const reading = (o: Partial<WitnessReading>): WitnessReading => ({ standing: LEASE, answered: 3, leading: true, heard: ['w1', 'w2', 'w3'], ...o })
 
 async function run(side: OldLeader, read: (waitMs?: number) => Promise<WitnessReading>): Promise<{ lines: string[]; error: string }> {
   const lines: string[] = []

@@ -84,6 +84,11 @@ describe('reading remote witnesses through the running leader server', () => {
     const told = (json: unknown) => makeWitnessReader('r', settings, () => [{ api: async () => ({ status: 200, json }) }])()
     expect(await told({ ok: true, agreed: true, answered: 3, standing: null, leading: true, behind: ['w2'] })).toEqual({ standing: null, answered: 3, leading: true, behind: ['w2'] })
     expect(await told({ ok: true, agreed: true, answered: 3, standing: null, leading: false })).toEqual({ standing: null, answered: 3, leading: false })
+    // Who answered, from the server's sightings: a witness found absent (it holds nothing) is no answer of a record.
+    const sightings = [{ witness: 'w1', held: true, epoch: 0 }, { witness: 'w3', held: true, epoch: 0 }, { witness: 'w2', held: false, epoch: null, absent: true }]
+    expect(await told({ ok: true, agreed: true, answered: 2, standing: null, leading: true, behind: [], sightings })).toEqual({ standing: null, answered: 2, leading: true, behind: [], heard: ['w1', 'w3'] })
+    // The real route says it too.
+    expect(await read()).toMatchObject({ heard: ['w1', 'w2', 'w3'] })
   })
 
   it('the reader returns it, and the preflight rule (a majority answered, the old leader named) holds with one witness down', async () => {

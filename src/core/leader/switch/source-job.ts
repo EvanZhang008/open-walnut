@@ -566,8 +566,14 @@ export async function waitForWitnessesBehind(first: WitnessReading, read: () => 
     await sleep(o.pollMs ?? 2_000)
     const r = await read().catch(() => null)
     if (r?.leading === false) { stopped = true; break }
-    // Not known in this read (no answer, no leading server): asked again, never taken as caught up.
-    if (r?.behind) behind = r.behind
+    // Off the list only by an answer of this read that holds the leader's records: a witness behind that gave no answer
+    // (in no `behind` list, as it sent no reply) stays on, and so does every one when the server does not say who answered
+    // (`heard`: an older server). Not known at all (no answer, no leading server): asked again, never taken as caught up.
+    if (r?.behind) {
+      const now = r.behind
+      const heard = new Set(r.heard ?? [])
+      behind = [...new Set([...now, ...behind.filter((w) => !heard.has(w))])].sort()
+    }
   }
   const waitedMs = Date.now() - t0
   const s = Math.round(waitedMs / 1000)
