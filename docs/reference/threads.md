@@ -174,7 +174,14 @@ yet. "Every experiment on" turns it on.
   know. `OrgThread.tno` (T12). Every message of a request carries `req` (#57, per node, never
   given twice); its first message (the head) carries `round` (A, B, ...) and `replies[]`; a request
   the node opened is its `opener` with the same fields. A message of his that is no request (a plain
-  "ok, thanks" after a reply, a choice on a decision) carries `reactsTo: {req}` instead. A thread
+  "ok, thanks" after a reply, a choice on a decision) carries `reactsTo: {req}` instead. A choice is
+  his message with an `ask_id`, or words that are, whole, the label of a choice of a decision open on
+  the thread when he wrote them (case and spaces aside: `ask-options.ts` `optionNamedBy`, the rule a
+  Board choice answered in words uses), whichever door filed them: a click on a card (it sends the
+  label), words he typed, an agent's answer in his place (`thread-requests-write.ts` `askNamedBy`;
+  2026-12-09: his click on "180 litres" was filed as a new request; guard
+  `tests/core/org/thread-choice-no-request.test.ts`, which names every door that files his words). A
+  thread
   moved in from another node keeps its numbers with `reqNode` (that node's) and gets a thread number
   here. The high-water marks are `WALNUT_HOME/org/thread-numbers.json` (each node's next request and
   thread number); a write also reads the highest number its threads hold, so a lost file only starts higher.
@@ -310,14 +317,17 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   each press, holds every request in the group it was drawn in. When it ends the list is drawn as the
   server has it. Nothing animates away. A refused write takes its grey off.
 - **Acknowledge by name**: a card's Acknowledge sends `ack_replies: [{req, node?, name}]` (PATCH of a
-  thread, additive), and the requests layer marks exactly those replies acted
-  (`thread-requests-write.ts actOnNamed`; never a decision). The old read marks are not changed: by
-  the old rule his later message reads an answer, while a request keeps its own status (he may leave
-  A unread and read D), so the old card often holds no entry to name. A request not numbered yet names
-  the entry the old card holds for it (`ack_answers`), else shows no Acknowledge.
+  thread, additive; `thread_update` takes it too, a session's on his word only), and the requests layer
+  marks exactly those replies acted (`thread-requests-write.ts actOnNamed`; never a decision). It is one
+  act: the same write reads the old entries that hold the same words while they are unread
+  (`thread-requests-ack.ts namedRepliesSeen`, joined to `ack_answers`), so the phone, the counts and the
+  tab dots follow; the last unread entry so read is his Acknowledge of the card, as on every card. By
+  the old rule his later message reads an answer, so the old entry is often read already: then only
+  the request is marked. A request not numbered yet names the entry the old card holds for it
+  (`ack_answers`), else shows no Acknowledge. Each control writes through `useLeaveCard.ts`, the one way
+  a card's control writes; a refused write is said under its thread's header.
 - **Not done (slice B and later)**: the sub-thread tree and "Parent:" line, the search box, Branch
-  out, Undo and Mark unread, threads of tasks below and Pending triage on this screen, and the old read
-  marks (phone, counts, tab dots) following a named Acknowledge.
+  out, Undo and Mark unread, threads of tasks below and Pending triage on this screen.
 
 ## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
 

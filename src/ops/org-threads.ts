@@ -16,6 +16,7 @@ import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../c
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
 import { READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
+import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { messagesAwaitingReply, type StandingThread } from '../core/org/thread-reply-standing.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput, reworded } from './own-refusal.js'
@@ -349,6 +350,9 @@ const UPDATE_INPUT = {
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
   known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...) or "all" (or true): they leave the card. Refused before he reacted'),
   ack_answer: z.string().max(40).optional().describe('He read the answer to this tm-...: only it leaves his card'),
+  // His Acknowledge by reply name on the new Threads screen (threads_request_view): an agent's too, on his word.
+  // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).
+  ack_replies: z.array(z.object({ req: z.number(), node: z.string().optional(), name: z.string() })).max(ACK_REPLIES_MAX).optional().describe('Replies he read: request number, name (A1)'),
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
   close: z.enum(['acked', 'dropped']).optional().describe('acked (he reacted to it as finished) or dropped (no longer wanted). Refused before he reacted, unless user_words quotes him'),
   user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them, from any message of his'),

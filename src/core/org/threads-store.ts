@@ -870,6 +870,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // threads_reply_is_card: his Acknowledge of a card that still owes him an answer reads the answers
   // it draws and leaves it open (thread-answer-ack.ts owedCardAck, owesHim; review round 3, M3).
   const pressSeen = by === 'human' && rest.close === 'acked' && replyIsCardNow() ? await owedAckKeepsCard(taskId, id, rest) : null;
+  // His Acknowledge by reply name is one act: the old read marks of the same words go with it, so the
+  // phone, the counts and the tab dots agree with the new screen (thread-requests-ack.ts).
+  const namedSeen = ackSeenOf(rest);
+  if (ackReplies?.length) await withNamedRepliesSeen(taskId, id, ackReplies, rest, by);
   // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
   // Acknowledge of the card, through that path below (and a node's, through every close check).
   // The write carries more than its Acknowledge (a state, a reply, a place...): what it may not read is skipped, the rest goes on.
@@ -990,7 +994,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, { ...(by === 'human' ? pressActs(id, rest, ackReplies) : {}), ...(recording ? { last: recordOn(id, at, recording) } : {}) });
+  }, { ...(by === 'human' || ackReplies?.length ? pressActs(id, rest, ackReplies, namedSeen) : {}), ...(recording ? { last: recordOn(id, at, recording) } : {}) });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -1093,10 +1097,12 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
  * acknowledged, or the whole card he acknowledged or closed. The write marks them only where it
  * changed what a press changes.
  */
-function pressActs(id: string, rest: ThreadPatch, replies?: ThreadPatch['ack_replies']): WriteOpts {
+function pressActs(id: string, rest: ThreadPatch, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
+  // Replies he acknowledged by name on the new Threads screen: those alone, beside anything else the
+  // patch named itself (`namedSeen`: never the old entries of the named replies, which would read more of their requests);
+  // his Acknowledge that was the card's last read, its close: every request on it.
+  if (replies?.length) return { acts: { thread: id, seen: rest.close === 'acked' ? 'all' : namedSeen ?? [], replies } };
   const seen = ackSeenOf(rest);
-  // Replies he acknowledged by name on the new Threads screen: those alone, beside anything else he read.
-  if (replies?.length) return { acts: { thread: id, seen: seen ?? [], replies } };
   if (seen?.length) return { acts: { thread: id, seen } };
   // A drop is no read of what it held; his Acknowledge of the card is.
   if (rest.close === 'acked') return { acts: { thread: id, seen: 'all' } };
@@ -1111,6 +1117,23 @@ function shownOut<R>(out: R | undefined): R | undefined {
   if (o.thread && typeof o.thread === 'object' && o.thread.ackUndo) return { ...o, thread: recordsShown(o.thread) } as unknown as R;
   if (Array.isArray(o.threads) && typeof (o as { taskId?: unknown }).taskId === 'string') return shownFile(out as unknown as ThreadsFile) as unknown as R;
   return out;
+}
+
+/**
+ * `ack_replies` (his Acknowledge by reply name): the old entries holding the same words, unread now,
+ * join the patch's `ack_answers` (thread-requests-ack.ts), so one write reads both and every check of
+ * an Acknowledge holds (a session's, on his word only). A session that names replies none of whose
+ * words is unread there is refused: nothing it could read on his card.
+ */
+async function withNamedRepliesSeen(taskId: string, id: string, named: NonNullable<ThreadPatch['ack_replies']>, rest: ThreadPatch, by: ThreadWriter): Promise<void> {
+  const file = await readThreads(taskId);
+  const cur = file.threads.find((t) => t.id === id);
+  const { namedRepliesSeen } = await import('./thread-requests-ack.js');
+  const seen = cur ? namedRepliesSeen(cur, named, sharedAnswers(file.threads)) : [];
+  if (!seen.length && by !== 'human') throw new ThreadError('no_answer', 409, `None of the replies named in ack_replies is unread on thread ${id}: there is nothing of his to acknowledge.`);
+  const have = rest.ack_answers ?? [];
+  const more = seen.filter((s) => !have.some((h) => h.id === s.id));
+  if (more.length) rest.ack_answers = [...have, ...more];
 }
 
 /**

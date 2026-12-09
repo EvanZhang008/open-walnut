@@ -72,6 +72,34 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await readNumberMarks(NODE)).toEqual({ req: 3, thread: 2 })
   })
 
+  it('his Acknowledge by reply name is one act: the old read mark of the same answer is written too (the phone and the counts follow)', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Where does the compost bin go?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Behind the shed, out of the sun.', at: ago(29) }]]))
+    const q2 = await store.fileThreadMessage(NODE, { text: 'And the leaf cage?', via: 'chat', at: ago(20), threadId: q1.thread.id })
+    await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'Beside the bin.', at: ago(19) }]]))
+    let t = await read(q1.thread.id)
+    expect(requestsOf(t).map((r) => [r.no, r.status])).toEqual([[1, 'fyi'], [2, 'fyi']])
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
+    t = await read(q1.thread.id)
+    // The request read, and the old mark every other view reads, in one write; the other request untouched.
+    expect(requestsOf(t).map((r) => [r.no, r.status])).toEqual([[1, 'done'], [2, 'fyi']])
+    expect(t.messages[0]!.readAt).toBeTruthy()
+    expect(t.messages[1]!.readAt).toBeUndefined()
+    expect(t.closed).toBeUndefined()
+    // The last one read so: nothing is left on his card, which is his Acknowledge of it, as on every card.
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 2, name: 'B1' }] }, 'human')
+    t = await read(q1.thread.id)
+    expect(t.messages[1]!.readAt).toBeTruthy()
+    expect(requestsOf(t).map((r) => r.status)).toEqual(['done', 'done'])
+  })
+
+  it('a session names replies none of whose words is unread: refused, nothing read', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Is the frost cloth dry?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Yes, folded in the shed.', at: ago(29) }]]))
+    await store.patchThread(NODE, q1.thread.id, { ack_answer: q1.message.id, ack_answer_at: ago(29) }, 'human').catch(() => null)
+    await expect(store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: 1, name: 'A9' }] }, 'node-lead')).rejects.toThrow(/None of the replies named in ack_replies is unread/)
+  })
+
   it('a split keeps the request\'s number and its reply', async () => {
     const q1 = await store.fileThreadMessage(NODE, { text: 'Is the hedge too tall?', via: 'chat', at: ago(30) })
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'A little: take a foot off.', at: ago(29) }]]))
