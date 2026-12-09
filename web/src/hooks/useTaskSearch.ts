@@ -9,7 +9,8 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { apiGet } from '@/api/client';
 import { taskIdsFromSearchResults } from '@/components/tasks/search-results';
 import { queryTerms, serverRowShowsQuery } from '@/components/tasks/search-relevance';
-import { threadRowsOf, type ServerThreadRow, type ThreadHitRow } from '@/components/tasks/thread-search-hits';
+import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
+import { searchThreadRows } from '@/api/thread-search';
 
 export interface TaskSearchResult {
   taskId: string;
@@ -32,6 +33,10 @@ export interface UseTaskSearchReturn {
   results: TaskSearchResult[] | null; // null = no active search
   /** One row per thread found (only when asked with `threads`); null until the answer lands. */
   threadResults: ThreadHitRow[] | null;
+  /** The thread request failed (a timeout, an error, an older server that refuses the type). */
+  threadsFailed: boolean;
+  /** Ask for the thread rows of the current query again. */
+  retryThreads: () => void;
   isSearching: boolean;
   clearSearch: () => void;
 }
@@ -47,13 +52,14 @@ export interface UseTaskSearchReturn {
 // the quick results when the user pauses — firing it faster than a typing
 // pause just wastes requests and churns the list mid-word.
 const DEBOUNCE_MS = 500;
-/** Thread rows asked for: one screen of them, a row per thread. */
-const THREAD_LIMIT = '20';
 
 export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchReturn {
   const [query, setQueryState] = useState('');
   const [results, setResults] = useState<TaskSearchResult[] | null>(null);
   const [threadResults, setThreadResults] = useState<ThreadHitRow[] | null>(null);
+  const [threadsFailed, setThreadsFailed] = useState(false);
+  const threadAbortRef = useRef<AbortController | null>(null);
+  const queryRef = useRef('');
   // Read when the pause ends, so setQuery stays one stable function.
   const threadsRef = useRef(!!opts.threads);
   threadsRef.current = !!opts.threads;
@@ -62,11 +68,42 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestGenerationRef = useRef(0);
 
+  /** The thread request of `q` (its own, so a failure or a slow answer leaves the task rows as they are). */
+  const fetchThreads = useCallback((q: string, generation: number) => {
+    threadAbortRef.current?.abort();
+    const controller = new AbortController();
+    threadAbortRef.current = controller;
+    setThreadsFailed(false);
+    searchThreadRows(q, { signal: controller.signal }).then((rows) => {
+      if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
+      setThreadResults(rows);
+    }, () => {
+      if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
+      // Said in place with a Retry (ThreadSearchRows), never left on "Searching threads".
+      setThreadsFailed(true);
+    });
+  }, []);
+
+  const stopThreads = useCallback(() => {
+    threadAbortRef.current?.abort();
+    threadAbortRef.current = null;
+    setThreadsFailed(false);
+  }, []);
+
+  const retryThreads = useCallback(() => {
+    const q = queryRef.current.trim();
+    if (!q || !threadsRef.current) return;
+    setThreadResults(null);
+    fetchThreads(q, requestGenerationRef.current);
+  }, [fetchThreads]);
+
   const clearSearch = useCallback(() => {
     requestGenerationRef.current++;
+    queryRef.current = '';
     setQueryState('');
     setResults(null);
     setThreadResults(null);
+    stopThreads();
     setIsSearching(false);
     if (abortRef.current) {
       // Server-side search does not expose computation cancellation, so this only
@@ -79,10 +116,11 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
-  }, []);
+  }, [stopThreads]);
 
   const setQuery = useCallback((q: string) => {
     const generation = ++requestGenerationRef.current;
+    queryRef.current = q;
     setQueryState(q);
 
     if (abortRef.current) {
@@ -98,6 +136,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     }
 
     setThreadResults(null);
+    stopThreads();
     if (!q.trim()) {
       setResults(null);
       setIsSearching(false);
@@ -116,17 +155,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
       debounceRef.current = null;
       const controller = new AbortController();
       abortRef.current = controller;
-      if (threadsRef.current) {
-        // Its own request: a failure or a slow answer here leaves the task rows as they are.
-        apiGet<{ results: ServerThreadRow[] }>(
-          '/api/search',
-          { q: q.trim(), types: 'thread', limit: THREAD_LIMIT },
-          { signal: controller.signal, timeoutMs: 30_000 },
-        ).then((res) => {
-          if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
-          setThreadResults(threadRowsOf(res.results ?? []));
-        }, () => { /* no thread rows: the Threads filter stays hidden */ });
-      }
+      if (threadsRef.current) fetchThreads(q.trim(), generation);
 
       try {
         const params: Record<string, string> = {
@@ -176,15 +205,16 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
         if (abortRef.current === controller) abortRef.current = null;
       }
     }, DEBOUNCE_MS);
-  }, []);
+  }, [fetchThreads, stopThreads]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (abortRef.current) abortRef.current.abort();
+      threadAbortRef.current?.abort();
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, []);
 
-  return { query, setQuery, results, threadResults, isSearching, clearSearch };
+  return { query, setQuery, results, threadResults, threadsFailed, retryThreads, isSearching, clearSearch };
 }

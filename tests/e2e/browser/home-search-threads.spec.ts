@@ -2,8 +2,10 @@
  * The Home task panel's search finds threads (experiment threads_search): a thread is filed on a
  * task and answered, and a word of the reply typed into the panel's search offers a Threads filter
  * beside Include completed. On, the list holds the thread's row (its title, `#n` and the agent, the
- * words that matched); a click opens that thread in the task's Threads beside its chat. With the
- * switch off the panel asks for no thread and offers no Threads filter (today's screen).
+ * words that matched); a click opens that thread in the task's Threads beside its chat. A failed
+ * thread request says so in place with a Retry. At phone width the thread rows come from a request
+ * of their own. With the switch off the panel asks for no thread and offers no Threads filter
+ * (today's screen).
  *
  * Real: server, the task, its session and its thread, the config read, the page and the opener.
  * Stubbed: the thread lane of the search answer, as the shared fixture runs with its index off
@@ -71,15 +73,19 @@ async function answeredThread(request: APIRequestContext): Promise<{ taskId: str
   return { taskId: task.id, sid, threadId: thread.id }
 }
 
-/** The thread lane's answer for WORD: the real thread, as the index would return it. */
-async function stubThreadLane(page: Page, taskId: string, threadId: string): Promise<string[]> {
+/**
+ * The thread lane's answer for WORD: the real thread, as the index would return it. While
+ * `lane.fail` is set, the thread request answers 500 (a lane that failed, a server that timed out).
+ */
+async function stubThreadLane(page: Page, taskId: string, threadId: string, lane: { fail?: boolean } = {}): Promise<string[]> {
   const asked: string[] = []
   await page.route((url) => url.pathname === '/api/search', async (route) => {
     const url = new URL(route.request().url())
     const types = url.searchParams.get('types') ?? ''
     asked.push(types)
     if (!types.split(',').includes('thread')) return route.continue()
-    // The phone layer asks for tasks and sessions in the same request: the server's rows, then ours.
+    if (lane.fail) return route.fulfill({ status: 500, json: { error: 'thread lane failed' } })
+    // Any other type in the same request: the server's rows, then ours (no screen asks so now).
     const own = types === 'thread' ? [] : (((await (await route.fetch()).json()) as { results?: unknown[] }).results ?? [])
     const results = [...own, ...((url.searchParams.get('q') ?? '').includes(WORD) ? [{
       type: 'thread', title: 'Quince harvest', taskId, score: 0.8, matchField: 'thread',
@@ -145,6 +151,38 @@ test('a word of a thread\'s reply finds it under the Threads filter, and a click
   expect(errors).toEqual([])
 })
 
+test('a failed thread request says so in place with a Retry, and the Retry finds the thread', async ({ page, request }) => {
+  const title = `Orchard notes ${STAMP} retry`
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: title, source: 'local' })
+  made.push(task.id)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await isolateUiPrefs(page)
+  const lane: { fail?: boolean } = {}
+  await stubThreadLane(page, task.id, 'th-invented00002', lane)
+  await loadHome(page)
+  await searchHome(page, WORD)
+  const toggle = page.getByTestId('fb-threads-toggle')
+  await expect(toggle).toHaveText('Threads (1)', { timeout: 20_000 })
+  await toggle.click()
+  await expect(page.locator('[data-thread-hit="th-invented00002"]')).toBeVisible()
+
+  // The filter stays on; the next search's thread request fails.
+  lane.fail = true
+  await searchHome(page, `${WORD} crumble`)
+  const failed = page.getByTestId('thread-search-failed')
+  await expect(failed).toBeVisible({ timeout: 20_000 })
+  await expect(failed).toContainText('Thread search did not answer')
+  await expect(page.getByTestId('thread-search-pending')).toHaveCount(0)
+  await still(page, 'home-threads-failed')
+
+  lane.fail = false
+  await failed.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.locator('[data-thread-hit="th-invented00002"]')).toBeVisible({ timeout: 20_000 })
+  await expect(failed).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('at 390 wide the same search is the phone layer, its thread hit under Threads', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await isolateUiPrefs(page)
@@ -153,7 +191,7 @@ test('at 390 wide the same search is the phone layer, its thread hit under Threa
   const title = `Orchard notes ${STAMP} phone`
   const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: title, source: 'local' })
   made.push(task.id)
-  await stubThreadLane(page, task.id, 'th-invented00001')
+  const asked = await stubThreadLane(page, task.id, 'th-invented00001')
   await page.goto('/')
   await page.locator('.todo-search-input').click({ timeout: 30_000 })
   const layer = page.getByTestId('phone-search-layer')
@@ -163,6 +201,10 @@ test('at 390 wide the same search is the phone layer, its thread hit under Threa
   await expect(row).toHaveCount(1, { timeout: 20_000 })
   // The same second line as the Home panel's row: #n, the agent, then the state word.
   await expect(row.locator('.phone-search-row-meta')).toHaveText(`#7 \u00b7 ${title} \u00b7 Done`)
+  // Threads in a request of their own, beside the task and session request as it is with the switch off.
+  expect(asked).toContain('thread')
+  expect(asked.filter((t) => t.split(',').includes('thread'))).toEqual(asked.filter((t) => t === 'thread'))
+  expect(asked).toContain('task,session')
   await still(page, 'narrow-390-threads')
 })
 

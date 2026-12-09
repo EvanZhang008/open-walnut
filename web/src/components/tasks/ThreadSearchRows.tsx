@@ -8,7 +8,7 @@
  */
 import { useMemo } from 'react';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
-import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { useOpenThread } from '@/components/org/open-thread';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { plainSnippet } from '@/utils/plain-snippet';
@@ -25,10 +25,19 @@ export function useThreadAgentNames(rows: readonly Pick<ThreadHitRow, 'node'>[] 
   }, [rows, tasks]);
 }
 
-export function ThreadSearchRows({ rows, query }: { rows: readonly ThreadHitRow[] | null; query: string }) {
+export function ThreadSearchRows({ rows, query, failed = false, onRetry }: {
+  rows: readonly ThreadHitRow[] | null;
+  query: string;
+  /** The thread request failed: said here with a Retry, never left on "Searching threads". */
+  failed?: boolean;
+  onRetry?: () => void;
+}) {
   const openThread = useOpenThread();
   const agentName = useThreadAgentNames(rows);
 
+  if (failed && rows === null) {
+    return <UnavailableState testId="thread-search-failed" title="Thread search did not answer" hint="Try again, or turn Threads off to see tasks." onRetry={onRetry} />;
+  }
   if (rows === null) return <LoadingState testId="thread-search-pending" title="Searching threads…" />;
   if (rows.length === 0) {
     return <EmptyState testId="thread-search-empty" title={<>No threads match &lsquo;{query.trim()}&rsquo;</>} hint="Try other words, or turn Threads off to see tasks." />;

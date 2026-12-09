@@ -358,11 +358,14 @@ bug among them, all three decisions opened beside an answered thread.
   version-wiped thread index is written whole by the next sweep.
 - **Search**: result type `thread` with `thread: { node, threadId, req, messageId, status, closed, done, at }`
   and `taskId` the node. `GET /api/search`, `GET /api/v1/search` and the `search` op accept it; their
-  default stays task, memory and session. While the switch is on, the phone search layer asks for it
-  (a Threads group) and so does Home's task panel search, in a request of its own beside the task
-  lane (`useTaskSearch`), offering a Threads filter beside Include completed (kept with `usePageView`,
-  `home.searchThreads`; on, the list holds `ThreadSearchRows`: title, `#n` and the agent, the
-  matching words, Closed or Done). A hit opens the node's Threads at the thread through
+  default stays task, memory and session. While the switch is on, the phone search layer (a Threads
+  group) and Home's task panel search both ask for it in a request of their own beside the task and
+  session request (`web/src/api/thread-search.ts`: a few request rows per thread shown, cut after one
+  row per thread), so thread rows never take a task or session row's place, a companion forwards
+  only that request, and an older Mac that refuses the type fails only the threads. Home offers a
+  Threads filter beside Include completed (kept with `usePageView`, `home.searchThreads`; on, the
+  list holds `ThreadSearchRows` in every view, Recent too: title, `#n` and the agent, the matching
+  words, Closed or Done; a failed request says so there with a Retry). A hit opens the node's Threads at the thread through
   `useOpenThread` (not at the request: the opener takes a thread only).
 - **Off**: no thread is indexed or found, and the sweep deletes the thread index's file.
 - **A follower** (the cloud companion, a server on a host) holds no thread index: its search copy is

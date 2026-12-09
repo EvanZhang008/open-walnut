@@ -2381,7 +2381,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const bannerInList = usePhoneLayout();
   // threads_search: the same search finds threads too, shown under the Threads filter (ThreadSearchRows).
   const threadSearchOn = useExperimental('threads_search');
-  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, threadResults, isSearching, clearSearch } = useTaskSearch({ threads: threadSearchOn });
+  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, threadResults, threadsFailed, retryThreads, isSearching, clearSearch } = useTaskSearch({ threads: threadSearchOn });
   const [searchReset, setSearchReset] = useState(0);
   // The empty answer's Clear search empties the field too (the bar keeps its own draft of the text).
   const clearSearchField = useLeanCallback(() => { clearSearch(); setSearchReset((version) => version + 1); }, [clearSearch]);
@@ -7669,8 +7669,14 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // Outside the stacked view the Tasks tab IS the list — it can't be folded away.
   // A live search also unfolds it (matching isFolded): hits must never hide
   // behind a chevron the user folded before searching.
+  // The Threads filter of a search (threads_search), kept as the panel's view: on, the list holds the
+  // threads found instead of tasks, in every view (Recent too: no tier or Recent row beside them). Offered once a thread is found, and kept while it is on.
+  const [threadsPicked, setThreadsPicked] = usePageView<boolean>('home', 'searchThreads', false, isBoolean);
+  const toggleThreads = useLeanCallback(() => setThreadsPicked((v) => !v), [setThreadsPicked]);
+  const threadsOffered = isSearchMode && threadSearchOn && (threadsPicked || (threadResults?.length ?? 0) > 0);
+  const threadsShown = threadsOffered && threadsPicked;
   const tasksCollapsed = isAll && !isSearchMode && collapsedSections.has('tasks');
-  const tasksVisible = showSection('tasks');
+  const tasksVisible = showSection('tasks') || threadsShown;
   // The project name row lives in the grouped list: when that list goes away
   // (folded, flat, a search), the request ends with it instead of popping back
   // with the caret on the next unfold.
@@ -7694,9 +7700,9 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // reaches it as an event first, and that one row used to open this gate, so the
   // tier rows painted around it and the list then put the strip above them.
   const phoneFirstLoad = bannerInList && loading;
-  const anyTierVisible = showSection('focus') || showSection('satellite')
-    || (customTiers ?? []).some((t) => showSection(t.id));
-  const recentVisible = showSection('recent');
+  const anyTierVisible = !threadsShown && (showSection('focus') || showSection('satellite')
+    || (customTiers ?? []).some((t) => showSection(t.id)));
+  const recentVisible = !threadsShown && showSection('recent');
   // Section counts for the tab badges. `focus`/`satellite`/`recent`
   // come from the already-computed display arrays, so the badges track exactly what
   // the tab would render (incl. project/filter scoping).
@@ -7758,12 +7764,6 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     : isSearchMode ? (effectiveSection === 'recent' ? visibleRecentTasks.length : (searchResultCount ?? 0))
     : (sectionCounts[effectiveSection] ?? 0);
   const toggleIncludeComplete = useLeanCallback(() => setShowDoneResults((v) => !v), []);
-  // The Threads filter of a search (threads_search), kept as the panel's view: on, the list holds the
-  // threads found instead of tasks. Offered once a thread is found, and kept while it is on.
-  const [threadsPicked, setThreadsPicked] = usePageView<boolean>('home', 'searchThreads', false, isBoolean);
-  const toggleThreads = useLeanCallback(() => setThreadsPicked((v) => !v), [setThreadsPicked]);
-  const threadsOffered = isSearchMode && threadSearchOn && (threadsPicked || (threadResults?.length ?? 0) > 0);
-  const threadsShown = threadsOffered && threadsPicked;
   // The view name rides in the filter row whenever no tab shows it: the bar is
   // hidden, or the view is Projects, which the bar never draws (F36).
   const viewItemLabel = (!quickViews || effectiveSection === 'tasks') && effectiveSection !== 'all'
@@ -8671,7 +8671,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         {loading && (
           <LoadingState testId="todo-loading" title="Loading tasks…" />
         )}
-        {!loading && threadsShown && <ThreadSearchRows rows={threadResults} query={deferredSearchQuery} />}
+        {!loading && threadsShown && <ThreadSearchRows rows={threadResults} query={deferredSearchQuery} failed={threadsFailed} onRetry={retryThreads} />}
         {!loading && isSearchMode && !threadsShown && searchFiltered.length === 0 && !(loadError && tasks.length === 0) && (
           /* While the server pass is still in flight, "no matches yet" is a
              pending state, not an answer: declaring "No tasks match" early
