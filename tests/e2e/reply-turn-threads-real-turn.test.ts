@@ -9,7 +9,7 @@
  * the history routes serve the rows the CLI's transcript holds.
  *
  *   1. a peer note's turn that answers a thread: the turn's last words carry `wrote` with that thread,
- *      and no other row carries it;
+ *      and no other row carries it; the phone's history read carries no `wrote` at all;
  *   2. a peer note sent while that turn's call runs (taken mid-turn): the line is on the final words;
  *   3. a turn that writes nothing shows no line; two writing turns back to back (well inside the op
  *      row's 10 s): each line is on its own turn's reply;
@@ -202,13 +202,14 @@ afterAll(async () => {
 describe('a real session turn that writes a thread links its reply', () => {
   it('a peer note\'s turn answers a thread: its last words carry that thread, no other row does', async () => {
     await opTurn('Frost is over after next Tuesday.', 'thread_update', { id: tomatoes, reply: 'Plant the tomatoes out after next Tuesday.', state: 'answered' }, 'The tomatoes can go out after Tuesday.')
-    for (const rows of [await webRows(), await phoneRows()]) {
-      const reply = rowOf(rows, 'can go out after Tuesday')
-      expect(reply?.wrote?.map((t) => t.id)).toEqual([tomatoes])
-      expect(reply?.wrote?.[0]).toMatchObject({ id: tomatoes, title: expect.any(String) })
-      // Only the turn's last words: not the call's row, the peer's row, nor the first turn's reply.
-      expect(carrying(rows, tomatoes)).toEqual([reply])
-    }
+    const rows = await webRows()
+    const reply = rowOf(rows, 'can go out after Tuesday')
+    expect(reply?.wrote?.map((t) => t.id)).toEqual([tomatoes])
+    expect(reply?.wrote?.[0]).toMatchObject({ id: tomatoes, title: expect.any(String) })
+    // Only the turn's last words: not the call's row, the peer's row, nor the first turn's reply.
+    expect(carrying(rows, tomatoes)).toEqual([reply])
+    // The phone's history read does none of this work (the frozen contract lists no `wrote`).
+    expect((await phoneRows()).some((r) => r.wrote)).toBe(false)
     // Linked, not filed: the thread is as the op left it, and holds one mark of this session.
     const t = (await threads()).find((x) => x.id === tomatoes)!
     expect(t.state).toBe('answered')

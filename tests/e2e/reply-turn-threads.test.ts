@@ -2,7 +2,7 @@
  * A reply linked to the threads its turn wrote, on a real server (experiment reply_turn_threads;
  * src/core/org/turn-wrote.ts, reply-thread-index.ts): a turn the user did not start (a peer's note)
  * writes one of his threads and answers in the chat; the answer's row carries `wrote`, the thread
- * line of each thread that turn wrote, on the web's and the phone's history rows (additive).
+ * line of each thread that turn wrote, on the web's history rows (the phone's history read serves none).
  * A thread op's mark is placed by the turn's own tool call of that op (turn-wrote.ts turnReplyRows),
  * so each turn here writes the Bash row of its call before the op runs, as the CLI does.
  *
@@ -167,14 +167,15 @@ describe('a reply linked to the threads its turn wrote', () => {
     await writeChat([{ type: 'user', text: peerNote('Frost is over after next Tuesday.') }, call('thread_update')])
     await update(tomatoes, { reply: 'Plant the tomatoes out after next Tuesday.', state: 'answered' })
     await writeChat([{ type: 'assistant', text: 'Working on the weather answer.' }, { type: 'assistant', text: 'The tomatoes can go out after Tuesday.' }])
-    for (const rows of [await webRows(), await phoneRows()]) {
-      expect(wroteOf(rows, 'can go out after Tuesday')).toEqual([tomatoes])
-      expect(rowOf(rows, 'can go out after Tuesday')?.wrote?.[0]).toMatchObject({ id: tomatoes, title: expect.any(String) })
-      // Only the turn's last words, and nothing filed: the peer's row and the earlier rows carry nothing.
-      expect(rowOf(rows, 'Working on the weather answer')?.wrote).toBeUndefined()
-      expect(rowOf(rows, 'I will ask the weather task')?.wrote).toBeUndefined()
-      expect(rowOf(rows, 'can go out after Tuesday')?.thread).toBeUndefined()
-    }
+    const rows = await webRows()
+    expect(wroteOf(rows, 'can go out after Tuesday')).toEqual([tomatoes])
+    expect(rowOf(rows, 'can go out after Tuesday')?.wrote?.[0]).toMatchObject({ id: tomatoes, title: expect.any(String) })
+    // Only the turn's last words, and nothing filed: the peer's row and the earlier rows carry nothing.
+    expect(rowOf(rows, 'Working on the weather answer')?.wrote).toBeUndefined()
+    expect(rowOf(rows, 'I will ask the weather task')?.wrote).toBeUndefined()
+    expect(rowOf(rows, 'can go out after Tuesday')?.thread).toBeUndefined()
+    // The phone's history read does none of this work: no row carries `wrote` there.
+    expect((await phoneRows()).some((r) => r.wrote)).toBe(false)
     // Linked, not filed: his message there still has no answer from this row, and the thread is still answered.
     const t = (await threads()).find((x) => x.id === tomatoes)!
     expect(t.state).toBe('answered')

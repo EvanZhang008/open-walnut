@@ -2053,8 +2053,8 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
   const replyChat = await replyThreadChat(record);
 
   return {
-    // reply_turn_threads: the phone's history read serves `wrote` too (additive).
-    messages: replyChat ? await withReplyThreads(marked, { ...replyChat, turnThreads: true }) : marked,
+    // reply_turn_threads stays off this read: the phone does not draw `wrote`, and the frozen contract lists no such field.
+    messages: replyChat ? await withReplyThreads(marked, replyChat) : marked,
     total,
     ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
     ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
