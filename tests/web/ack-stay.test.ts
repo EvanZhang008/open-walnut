@@ -107,8 +107,13 @@ describe('news on a greyed card', () => {
     const reopened = [BEANS, acked(SHED)]
     expect(releaseIds(settleStays(filed, reopened, listed(reopened)))).toEqual([SHED.id])
   })
-  it('a thread gone from the list leaves the set; the last one out ends the timer', () => {
+  it('a card greyed whole stays when its row leaves the list (a closed thread of a task below: ack-stay-row-left.test.ts)', () => {
     const one = stayAcked(NO_STAYS, BEANS, T0)
+    expect(settleStays(one, [SHED], listed([SHED]))).toBe(one)
+    expect(drawStays([SHED], one)).toEqual([SHED, BEANS])
+  })
+  it('a card drawn live with a greyed box leaves the set when its row is gone; the last one out ends the timer', () => {
+    const one = stayBoxes(NO_STAYS, BEANS, ['tm-beans0000001'], T0)
     expect(settleStays(one, [SHED], listed([SHED]))).toBe(NO_STAYS)
   })
   it('news takes its card out; the others keep their timer', () => {

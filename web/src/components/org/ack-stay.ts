@@ -11,8 +11,12 @@
  * A greyed card that gets news is news again, as a copy held by the close motion is (a card drawn
  * again takes its copy away at once): it leaves the set, the others keep their timer, and the card is
  * drawn as the list now holds it. News: a change he reads (changedForHimAt, his Acknowledge's own
- * close left out), the thread gone, his write refused, or the thread back for him after the server
- * had filed his Acknowledge (a reopen).
+ * close left out), his write refused, or the thread back for him after the server had filed his
+ * Acknowledge (a reopen). The row gone from the list is no news for a card greyed whole: a lead's
+ * list holds no closed thread of a task below (thread-view.ts listedAbove), so his press that closes
+ * one takes its row out of the next read; the card is drawn from the row held at his press until the
+ * timer (drawStays). A card drawn live (greyed boxes only) leaves the set with its row: nothing live
+ * is left to draw.
  *
  * A box of a card (one answer, its own Acknowledge, the card staying for him) stays the same way: the
  * card is drawn from its row at his first such press, that box greyed in it, so the card keeps its
@@ -215,11 +219,13 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // His press on its last box is out: the server's answer decides it (boxPressAnswered).
     if (s.pending) continue;
     const row = live.find((t) => t.id === id);
+    // Its row gone (a closed thread of a task below, off a lead's list): a card greyed whole stays drawn as at his press.
+    if (!row) { if (!s.whole) edit().delete(id); continue; }
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
     // One kept in its place by his words is his again only with something new for him on it: listed
     // before the server filed his words (a send held while a host is away) is no news.
-    const back = s.kept ? !!row && listed.has(id) && readBase(row) !== s.base : s.filed && listed.has(id);
-    const news = !row || (s.whole && readBase(row) !== s.base) || back || (s.done && !ackedNow(row));
+    const back = s.kept ? listed.has(id) && readBase(row) !== s.base : s.filed && listed.has(id);
+    const news = (s.whole && readBase(row) !== s.base) || back || (s.done && !ackedNow(row));
     if (news) { edit().delete(id); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));
@@ -266,11 +272,17 @@ export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
 
 /**
  * The rows the list draws: a card greyed whole as it stood at his click, one with greyed boxes as
- * asAtPress, a kept one so too in the place it had (inPlace); `rows` itself with none. Pure.
+ * asAtPress, a kept one so too in the place it had (inPlace); `rows` itself with none. A card greyed
+ * whole (or its last box pressed) whose row the list no longer holds (a closed thread of a task
+ * below, settleStays) is drawn all the same, from the row held at his press: the groups order it
+ * where it stood. Pure.
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  return rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending.row : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending.row : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+  const have = new Set(rows.map((t) => t.id));
+  for (const [id, s] of m.stays) if (!have.has(id) && (s.whole || s.pending)) drawn.push(s.whole ? s.row : s.pending!.row);
+  return drawn;
 }
 
 /** What his words from a box change of where a card is drawn (threads-model.ts fileMessage: the node's turn, a snooze ended). */
