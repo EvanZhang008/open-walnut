@@ -346,6 +346,17 @@ test('on: requests by status under their threads; every press greys its card in 
     await expect(decision.locator('[data-testid="org-answer-option"][data-chosen="true"]')).toHaveText(/180 litres/)
     await expect(decision.locator('[data-chosen="true"]')).toHaveCount(1)
     await expect(decision.getByTestId('org-request-change')).toBeVisible()
+    // Drawn as seen: the receipt and Change answer side by side, never one over the other, and his
+    // choice marked apart from the other one (the greyed look takes every ring and fill off).
+    const drawn = await decision.evaluate((d) => {
+      const r = (el: Element | null) => el!.getBoundingClientRect()
+      const a = r(d.querySelector('[data-testid=thread-ack-stay-label]')), b = r(d.querySelector('[data-testid=org-request-change]'))
+      const ring = (sel: string) => getComputedStyle(d.querySelector(sel)!).boxShadow
+      return { apart: a.right <= b.left || b.right <= a.left, chosen: ring('[data-testid=org-answer-option][data-chosen=true]'), other: ring('[data-testid=org-answer-option]:not([data-chosen])') }
+    })
+    expect(drawn.apart, 'the receipt and Change answer stand apart').toBe(true)
+    expect(drawn.other, 'the other choice keeps its shape').not.toBe('none')
+    expect(drawn.chosen, 'his choice is marked apart').not.toBe(drawn.other)
     await expect(group('needs').locator('h4 [data-testid="org-request-count"]'), 'the Needs you count follows the server').toHaveText('0 requests', { timeout: 30_000 })
     await holdsStill(below, belowTop, 'after the server answered his choice')
     const dNow = (await boxOf(decision))!
@@ -366,6 +377,8 @@ test('on: requests by status under their threads; every press greys its card in 
     const page58 = pageView.locator('[data-testid="org-request"][data-no="58"]')
     await expect(page58.getByTestId('org-request-status'), 'the thread page says the status the count reads').toHaveAttribute('data-status', status58!)
     await expect(page58.getByTestId('org-request-follows')).toHaveText('Follow-up to #57')
+    // The thread page's copy of the greyed decision marks his choice too, as the server filed it.
+    await expect(page58.locator('[data-testid="org-request-decision"] [data-testid="org-answer-option"][data-chosen="true"]')).toHaveText(/180 litres/)
     await pause(page)
     await still(page, '5-thread-page')
     await pageView.getByTestId('org-request-back').click()

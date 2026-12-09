@@ -65,11 +65,15 @@ li.org-request-card {
   display: flex; flex-direction: column; gap: 8px;
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg);
 }
+/* A decision (actions/AskCard.tsx AskCardFrame) is a reply card too: the same frame, normal and greyed;
+   it keeps the ask card's own layout. */
+.ask-card.org-request-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg); }
+/* Its x inside the frame, as on every framed ask card (actions/ask-card.css .org-ask). */
+.ask-card.org-request-card.has-close > .ask-card-close { top: 6px; right: 6px; }
 /* The reply's words sit in the card itself, never as a quote line inside it. */
 .org-request-card .org-thread-answer { margin-left: 0; padding: 0; border-left: 0; }
 /* One red dot: a reply or a decision new to him (never a blue or amber second mark). */
 .org-requests .org-thread-answer-by[data-tone='live'] > .wn-dot { background: var(--error); }
-.org-request-card [data-chosen='true'] { box-shadow: 0 0 0 2px var(--accent); }
 .org-request-name { font-weight: 600; }
 .org-request-earlier { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-xs); }
 .org-request-earlier-list { list-style: none; margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 4px; color: var(--fg-secondary); }
@@ -96,7 +100,12 @@ li.org-request-card {
 .org-request-field { position: relative; min-width: 0; }
 .org-request-stayed-slot { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; }
 .org-request-stayed-slot > * { visibility: visible; }
-.org-request-stayed-slot .thread-ack-stay-label { position: static; transform: none; }
+/* In the slot's flow, beside Change answer: the stay's own rule places every label absolute (0,3,0). */
+.org-request-card[data-ack-stay-box] .org-request-stayed-slot .thread-ack-stay-label { position: static; transform: none; }
+/* A greyed decision keeps its choices' shape (the greyed look takes every fill and ring off, 0,2,0
+   !important) and marks his own with the words' grey, a ring that takes no room. */
+.org-request-card[data-ack-stay-box] [data-testid='org-answer-option'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 18%, var(--ack-stay-ground)) !important; }
+.org-request-card[data-ack-stay-box] [data-testid='org-answer-option'][data-chosen='true'] { box-shadow: inset 0 0 0 2px var(--ack-stay-words) !important; }
 
 /* What stays live on a greyed card (its Reply, Change answer, an open field) takes the pointer again:
    thread-ack-stay.css takes it from every control of a greyed box with a selector of specificity

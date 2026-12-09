@@ -42,6 +42,8 @@ export function DecisionCard({ e, c, now, stay, acts, owner }: CardProps & { c: 
   // Its field keeps its room while it stays greyed (nothing below moves); Change answer brings it back to life.
   const field = acts.canSend && (c.open || !!word);
   const final = !c.open && !word ? choiceOf(e, r) : null;
+  // His choice marked on the greyed card: the one he clicked here, else the one the server filed (the thread page's copy).
+  const marked = word ? chosen ?? choiceOf(e, r) : null;
   if (fold.folded) {
     return (
       <li className="org-request-slot">
@@ -61,7 +63,7 @@ export function DecisionCard({ e, c, now, stay, acts, owner }: CardProps & { c: 
         status={c.open && !word ? <ChoiceStatus c={choice} /> : undefined}
         answer={<>
           {(c.open || word) && options.length > 0 && (
-            <AskOptions testId="org-request-options" options={options.map((o) => ({ value: o.label, label: o.label }))} {...(recommended ? { recommended } : {})} disabled={!answerable} {...(word && chosen ? { chosen } : {})}
+            <AskOptions testId="org-request-options" options={options.map((o) => ({ value: o.label, label: o.label }))} {...(recommended ? { recommended } : {})} disabled={!answerable} {...(marked ? { chosen: marked } : {})}
               onPick={(label) => { acts.focusOn(e.key, c.name); setChosen(label); void pressed(acts.press(e, [c.name], choseWord(label)), choice.answer(label)); }} />
           )}
           {final && <p className="org-request-note" data-testid="org-request-choice">Your answer: {final}</p>}
