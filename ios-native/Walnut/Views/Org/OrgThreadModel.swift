@@ -82,8 +82,15 @@ enum OrgThreadModel {
             let messages = Array(m[i..<j])
             let answer = first.answer
             let later = answer.map { a in m[j...].contains { $0.at > a.at } } ?? false
+            // Holding words with real words are read only by his own act (OrgHoldingAck.heldForHisAct):
+            // his read mark on them, his Acknowledge after them, or his close, as OrgThreadEntries reads them.
+            let byHisAct = answer.map { a in
+                ackedByHim || (t.ackedAt.map { $0 >= a.at } ?? false)
+                    || messages.contains { ($0.readAt.map { !$0.isEmpty && $0 >= OrgThreadEntries.seenFrom(a) }) ?? false }
+            } ?? false
+            let hisActOnly = OrgHoldingAck.heldForHisAct(answer)
             out.append(Exchange(n: n, messages: messages, answer: answer, opener: nil,
-                                known: answer != nil && (later || ackedByHim || knownThrough >= i)))
+                                known: answer != nil && (hisActOnly ? byHisAct : later || ackedByHim || knownThrough >= i)))
             n += messages.count
             i = j
         }

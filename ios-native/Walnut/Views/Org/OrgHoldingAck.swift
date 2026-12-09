@@ -22,6 +22,35 @@ enum OrgHoldingAck {
     /// In force now (server holdingAckRead).
     static var inForce: Bool { since != nil }
 
+    /// The rule's own key in `config.experimental_on`: from that moment holding words with real
+    /// words are read only by his own act on their box (`heldForHisAct`).
+    static let readByHimID = "threads_held_read_by_him"
+    /// The moment `heldForHisAct` holds from when the server has recorded none (server
+    /// HELD_READ_BY_HIM_FROM): marks written before it read as they did.
+    static let readByHimFrom = "2026-12-09T00:00:00.000Z"
+    /// The moment `heldForHisAct` holds from, as the last config read said (set beside `since`;
+    /// a test sets it and puts it back). nil: `readByHimFrom`.
+    nonisolated(unsafe) static var readFrom: String?
+
+    /// The moment the rule holds from, given the server's recorded moments: its own key when it is a
+    /// time, else nil (the fixed `readByHimFrom`, server heldReadMoment).
+    static func readMoment(onAt: [String: String]) -> String? {
+        guard let at = onAt[readByHimID], WalnutTask.parseISO(at) != nil else { return nil }
+        return at
+    }
+
+    /// Holding words that carry real words (not a bare hold), filed after the switch came on and
+    /// from the rule's moment on: read ONLY by his own act on their box (his Acknowledge, his reply
+    /// typed in it, his choice there, his close of the card), never by a later message of his
+    /// elsewhere, the node's known mark or a seen mark (server heldForHisAct). Pure but for the switch.
+    static func heldForHisAct(_ a: OrgThreadMessage.Answer?) -> Bool {
+        guard let a, a.interim == true, inForce, !OrgThreadEntries.bareHold(a.text), !heldBefore(a),
+              let from = WalnutTask.parseISO(readFrom ?? readByHimFrom),
+              let at = WalnutTask.parseISO(a.at) else { return false }
+        let filed = a.filedAt.flatMap(WalnutTask.parseISO)
+        return max(at, filed ?? at) >= from
+    }
+
     /// The moment the switch is in force from, given the server's switches and recorded moments: nil
     /// unless the switch, the boxes and the reply as the card are on and the moment is a time.
     static func moment(_ isOn: (String) -> Bool, onAt: [String: String]) -> String? {

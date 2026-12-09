@@ -3,8 +3,8 @@ import Foundation
 /// A card he acknowledges in a list stays where it is, greyed, until the list's one timer runs out,
 /// then every greyed card of that list leaves together (experiment `threads_ack_stays`; the web's
 /// rule for the phone, 2026-12-06: he picked "show it for three minutes, then it goes", over a card
-/// that greys and leaves after three seconds while he reads the next one; 2026-12-07 he made it five:
-/// "is it 3 min? make it 3 if 3 make it 5"). The phone's twin of the web's
+/// that greys and leaves after three seconds while he reads the next one; 2026-12-07 he asked for
+/// five minutes instead of three). The phone's twin of the web's
 /// `web/src/components/org/ack-stay.ts` (ACK_STAY_MS).
 ///
 /// The server gets each Acknowledge at once; a greyed card is only the list's own picture of it,

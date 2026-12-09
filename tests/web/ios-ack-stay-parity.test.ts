@@ -1,6 +1,6 @@
 /**
  * The phone keeps an acknowledged card greyed in place as long as the web does (2026-12-07, the
- * user: "make the thread timer after ack more, is it 3 min? make it 3 if 3 make it 5"). The rule is
+ * user asked for five minutes instead of three). The rule is
  * ported to Swift (ios-native/Walnut/Views/Org/OrgAckStay.swift `holdSeconds`), so the two times are
  * compared here, read from the sources, where a land runs it. (The UI test's copy of the group word
  * is compared in tests/web/ios-thread-done-group-guard.test.ts.)

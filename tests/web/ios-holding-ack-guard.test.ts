@@ -10,12 +10,14 @@
  *  - the server's or the phone's one rule (any words of the node, a part or holding words) changes on one side only;
  *  - the phone's BARE_HOLD_MAX differs from the server's;
  *  - the phone no longer reads `experimental_on` (the server's recorded moment) for the switch;
- *  - the foot's words ("Still working", "Still waiting", "No answer yet") drift from the web's boxFootOf.
+ *  - the foot's words ("Still working", "Still waiting", "No answer yet") drift from the web's boxFootOf;
+ *  - holding words with real words (heldForHisAct) stop being read only by his own act on one side,
+ *    or the phone's fixed moment for it differs from the server's HELD_READ_BY_HIM_FROM.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BARE_HOLD_MAX } from '../../src/core/org/thread-answer-facts.js'
+import { BARE_HOLD_MAX, HELD_READ_BY_HIM_FROM } from '../../src/core/org/thread-answer-facts.js'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
@@ -59,5 +61,23 @@ describe('the phone reads threads_holding_ack as the server does', () => {
       expect(WEB_BOXES, `web boxFootOf "${words}"`).toContain(words)
       expect(BOXES, `phone foot "${words}"`).toContain(`"${words}"`)
     }
+  })
+
+  it('holding words with real words are read only by his own act, on both sides', () => {
+    const server = read('src/core/org/thread-view.ts')
+    expect(server).toContain('const hisActOnly = !!answer && heldForHisAct(answer);')
+    expect(server).toContain('(hisActOnly ? read || ackedByHim || beforeAck || replaced : later || read || ackedByHim || marked || beforeAck || replaced || passed)')
+    expect(ENTRIES).toMatch(/OrgHoldingAck\.heldForHisAct\(answer\)\s*\? read \|\| ackedByHim \|\| beforeAck \|\| holdReplaced\(t, first\)\s*: later \|\| read \|\| ackedByHim \|\| marked \|\| beforeAck \|\| holdReplaced\(t, first\) \|\| passed/)
+    expect(read('ios-native/Walnut/Views/Org/OrgThreadModel.swift')).toContain('hisActOnly ? byHisAct :')
+    // A read mark reads words only from when he could first see them (seenFrom), on both sides.
+    expect(server).toContain('m.readAt >= seenFrom(answer)')
+    expect(ENTRIES).toContain('$0 >= seenFrom(answer)')
+    expect(read('src/core/org/thread-answer-ack.ts')).toContain('const markAt = isInterim(x) ? seenFrom(x.answer) : at;')
+    expect(ENTRIES).toContain('let answerAt = t.messages[i].answer.map(seenFrom) ?? s.at')
+    expect(/static let readByHimFrom = "([^"]+)"/.exec(SWITCH)?.[1]).toBe(HELD_READ_BY_HIM_FROM)
+    expect(SWITCH).toContain('static let readByHimID = "threads_held_read_by_him"')
+    // The same cut and the same times: interim, in force, not a bare hold, not before the switch.
+    expect(read('src/core/org/thread-answer-facts.ts')).toContain("if (!a || a.interim !== true || !holdingAckRead() || bareHold(a.text) || heldBeforeSwitch(a)) return false;")
+    expect(SWITCH).toContain('guard let a, a.interim == true, inForce, !OrgThreadEntries.bareHold(a.text), !heldBefore(a)')
   })
 })

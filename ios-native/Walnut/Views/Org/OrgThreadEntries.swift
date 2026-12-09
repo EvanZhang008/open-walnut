@@ -144,22 +144,34 @@ enum OrgThreadEntries {
             if let answer {
                 let later = m[j...].contains { readsWhatCameBefore($0) && readAfter(at: answer.at, text: answer.text, hisAt: $0.at) }
                 // His own Acknowledge of this answer (`ack_answer`) marks its message read.
-                let read = messages.contains { ($0.readAt.map { !$0.isEmpty && $0 >= answer.at }) ?? false }
+                let read = messages.contains { ($0.readAt.map { !$0.isEmpty && $0 >= seenFrom(answer) }) ?? false }
                 let marked = reacted == nil && !m.contains { !($0.readAt ?? "").isEmpty } && knownThrough >= i
-                    && (t.known?.at.map { $0 >= answer.at } ?? true)
+                    && (t.known?.at.map { $0 >= seenFrom(answer) } ?? true)
                 // His Acknowledge covers every answer given before it.
                 let beforeAck = t.ackedAt.map { $0 >= answer.at } ?? false
                 // Holding words or a hand-off row the node's later result replaced: history (holdReplaced).
                 // Holding words filed before threads_holding_ack came on: read (heldBeforeSwitch); every
                 // later one is read by exactly the rules above, as an answer is.
                 let passed = answer.interim == true && OrgHoldingAck.inForce && OrgHoldingAck.heldBefore(answer)
-                isKnown = later || read || ackedByHim || marked || beforeAck || holdReplaced(t, first) || passed
+                // Holding words with real words (heldForHisAct): read only by his own act on their box,
+                // its read mark, his Acknowledge or close of the card; never by a later message of his
+                // elsewhere (`later`) nor the node's known mark (`marked`).
+                isKnown = OrgHoldingAck.heldForHisAct(answer)
+                    ? read || ackedByHim || beforeAck || holdReplaced(t, first)
+                    : later || read || ackedByHim || marked || beforeAck || holdReplaced(t, first) || passed
             }
             out.append(.init(n: n, messages: messages, answer: answer, opener: nil, known: isKnown))
             n += messages.count
             i = j
         }
         return out
+    }
+
+    /// When he could first see the words: the later of their time and their filing time (server
+    /// thread-view.ts seenFrom). A read mark or a known mark reads them only from then on.
+    static func seenFrom(_ a: OrgThreadMessage.Answer) -> String {
+        if let filed = a.filedAt, filed > a.at { return filed }
+        return a.at
     }
 
     private static func sameAnswer(_ a: OrgThreadMessage.Answer?, _ b: OrgThreadMessage.Answer?) -> Bool {
@@ -495,9 +507,9 @@ enum OrgThreadEntries {
         var marked = false
         for s in seen {
             guard let i = t.messages.firstIndex(where: { $0.id == s.id }) else { continue }
-            let answerAt = t.messages[i].answer?.at ?? s.at
-            // Holding words read as of their own time, never the tap's: the result that replaces them is
-            // unread again (server ackAnswerOn markAt), whichever press read them.
+            let answerAt = t.messages[i].answer.map(seenFrom) ?? s.at
+            // Holding words read as of when he could first see them (seenFrom), never the tap's: the
+            // result that replaces them is unread again (server ackAnswerOn markAt), whichever press read them.
             let interim = t.messages[i].answer?.interim == true
             t.messages[i].readAt = held || interim ? answerAt : max(now, answerAt)
             marked = true

@@ -52,6 +52,9 @@ final class ServerClientSettings {
     /// The moment threads_holding_ack is in force from (`OrgHoldingAck.moment`), observed: a read
     /// that changes only the recorded moment redraws the thread list too (web useExperimental).
     private(set) var holdingAckSince: String?
+    /// The moment holding words with real words are read only by his own act from
+    /// (`OrgHoldingAck.readMoment`), observed as `holdingAckSince` is.
+    private(set) var heldReadFrom: String?
     /// The app's one copy hands the switch to the pure thread rules (`OrgHoldingAck.since`); a
     /// test's copy never does.
     @ObservationIgnored private var drivesRules = false
@@ -95,6 +98,9 @@ final class ServerClientSettings {
         let since = OrgHoldingAck.moment({ experimental[$0] == true }, onAt: experimentalOn)
         if holdingAckSince != since { holdingAckSince = since }
         if drivesRules, OrgHoldingAck.since != since { OrgHoldingAck.since = since }
+        let readFrom = OrgHoldingAck.readMoment(onAt: experimentalOn)
+        if heldReadFrom != readFrom { heldReadFrom = readFrom }
+        if drivesRules, OrgHoldingAck.readFrom != readFrom { OrgHoldingAck.readFrom = readFrom }
     }
 
     /// The server takes a Follow up's box (`threadRe`, `threadReAt`: server box-ref.ts THREAD_BOX_CAP).

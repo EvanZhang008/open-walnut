@@ -216,6 +216,7 @@ struct OrgThreadsView: View {
     private func content(now: Date) -> some View {
         // The rules read threads_holding_ack's moment (`OrgHoldingAck`); read here so a new one redraws.
         let _ = ServerClientSettings.shared.holdingAckSince
+        let _ = ServerClientSettings.shared.heldReadFrom
         // Each greyed card as it stood at his press, in its group and place (`OrgAckStay`).
         let all = ackStaysOn ? ackStays.drawn(store.threads ?? []) : store.threads ?? []
         let byServer = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, entry: feedOn)

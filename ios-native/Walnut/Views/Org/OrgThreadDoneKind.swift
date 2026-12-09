@@ -20,7 +20,7 @@ enum OrgThreadDoneKind {
     /// Done's word once the finished kind has a group of its own: the result is his to review
     /// (server thread-groups.ts TO_REVIEW_LABEL).
     /// The word for what he has to read or verify (server thread-group-label.ts FOR_INFO_LABEL; it read
-    /// "To review" till 2026-12-07, the user: "to review cna we cahnge it to For your information?").
+    /// "To review" till 2026-12-07, when the user asked to rename it For your information).
     static let forInfoLabel = "For your information"
 
     /// The finished kind's switches as the server's `doneKindCounts` and `doneGroupShown` read them.
