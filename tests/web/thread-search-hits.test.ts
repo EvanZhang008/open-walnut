@@ -6,7 +6,7 @@
  * a row lacks left out.
  */
 import { describe, expect, it } from 'vitest';
-import { threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
+import { ENDED_DOT, foundThreadsLabel, foundThreadsWords, hitStateOf, matchWordsOf, threadHitKey, threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
 
 const hit = (threadId: string, req: number | undefined, over: Record<string, unknown> = {}) => ({
   type: 'thread', title: `Bed ${threadId}`, snippet: `about ${threadId}`,
@@ -59,5 +59,25 @@ describe('the second line of a thread row', () => {
     expect(threadMetaLine({ req: 3, closed: false, done: false }, 'Orchard notes')).toBe('#3 \u00b7 Orchard notes');
     expect(threadMetaParts({ closed: false, done: false })).toEqual({ where: '' });
     expect(threadMetaLine({ closed: false, done: false })).toBe('');
+  });
+
+  it('says a count of found threads with what it counts, in Home\'s words', () => {
+    expect(foundThreadsLabel(3, false)).toBe('3');
+    expect(foundThreadsWords(1, false)).toBe('1 thread');
+    expect(foundThreadsWords(3, false)).toBe('3 threads');
+    expect(foundThreadsWords(20, true)).toBe('20+ threads');
+    expect(foundThreadsWords(1, true)).toBe('1+ threads');
+  });
+
+  it('gives a hit with no card its own end state as a dot and a word, and none while it is open', () => {
+    expect(hitStateOf({ closed: true, done: true })).toEqual({ label: 'Closed', dot: ENDED_DOT });
+    expect(hitStateOf({ closed: false, done: true })).toEqual({ label: 'Done', dot: ENDED_DOT });
+    expect(hitStateOf({ closed: false, done: false })).toBeUndefined();
+    expect(threadHitKey({ node: 'node-garden', threadId: 'th-bed' })).toBe('node-garden/th-bed');
+  });
+
+  it('marks the searched words of two letters or more, each once, in any case', () => {
+    expect(matchWordsOf('  Sunny  corner sunny a ')).toEqual(['sunny', 'corner']);
+    expect(matchWordsOf('')).toEqual([]);
   });
 });

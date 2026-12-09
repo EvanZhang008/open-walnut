@@ -1,7 +1,10 @@
 /**
  * The Home task panel's thread hits (experiment threads_search), drawn while its Threads filter is
  * on: one row per thread in the search rows' own look (styles/todo-search.css), its title, then
- * `#n · <agent> · Closed` (or Done), then the words that matched. A click opens the thread
+ * `#n · <agent> · ● Closed` (the state as its card draws it, a dot and a word), then the words that
+ * matched, the searched words marked in the title and the snippet (HighlightedTitle, the one search
+ * mark). The row starts at its own padding: no empty column where a task row has its circle.
+ * A click opens the thread
  * where threads open from every link (components/org/open-thread.ts): the agent's Threads, the
  * thread scrolled to and marked. That opener takes a thread, not a request, so the click lands on
  * the thread, not on the request inside it. An agent's own Threads view draws the same rows
@@ -10,10 +13,11 @@
 import { useMemo } from 'react';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
+import { HighlightedTitle } from '@/components/common/HighlightedText';
 import { useOpenThread } from '@/components/org/open-thread';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { plainSnippet } from '@/utils/plain-snippet';
-import { THREAD_META_SEP, threadMetaParts, type ThreadHitRow } from './thread-search-hits';
+import { THREAD_META_SEP, hitStateOf, matchWordsOf, threadHitKey, threadMetaParts, type ThreadHitRow, type ThreadHitState } from './thread-search-hits';
 import '@/styles/todo-search.css';
 
 /** The agent of each thread row: the task whose Threads hold it, by its live name in the task list. */
@@ -50,7 +54,7 @@ export function ThreadSearchMore({ shown }: { shown: number }) {
   return <div className="thread-search-more" data-testid="thread-search-more">{`Showing the first ${shown} threads. Add words to narrow the search.`}</div>;
 }
 
-export function ThreadSearchRows({ rows, more = false, query, failed = false, onRetry, onOpen, onClearSearch }: {
+export function ThreadSearchRows({ rows, more = false, query, failed = false, onRetry, onOpen, onClearSearch, states }: {
   rows: readonly ThreadHitRow[] | null;
   /** More threads match than `rows` holds: a last line says the list shows the first ones. */
   more?: boolean;
@@ -63,6 +67,10 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
   /** An agent's own Threads view (ThreadsViewSearch.tsx): no Threads filter to turn off, and its
    *  empty answer offers Clear search instead. */
   onClearSearch?: () => void;
+  /** Where each thread stands as its card says it (threadHitKey to its word and dot): a screen that
+   *  draws the thread's card too (an agent's Threads view). Left out, or a thread not in it, the
+   *  hit's own Closed or Done. */
+  states?: ReadonlyMap<string, ThreadHitState>;
 }) {
   const openThread = useOpenThread();
   const agentName = useThreadAgentNames(rows);
@@ -77,15 +85,17 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
       ? <EmptyState testId="thread-search-empty" title={<>No threads match &lsquo;{query.trim()}&rsquo;</>} action={{ label: 'Clear search', onClick: onClearSearch, testId: 'thread-search-clear' }} />
       : <EmptyState testId="thread-search-empty" title={<>No threads match &lsquo;{query.trim()}&rsquo;</>} hint="Try other words, or turn Threads off to see tasks." />;
   }
+  const words = matchWordsOf(query);
   return (
     <div className="todo-search-results" data-testid="thread-search-results">
       {rows.map((r) => {
-        const { where, state } = threadMetaParts(r, agentName.get(r.node));
+        const { where } = threadMetaParts(r, agentName.get(r.node));
+        const state = states?.get(threadHitKey(r)) ?? hitStateOf(r);
         const snippet = plainSnippet(r.snippet);
         const open = () => (onOpen ? onOpen(r) : openThread(r.node, r.threadId));
         return (
           <div
-            key={`${r.node}/${r.threadId}`}
+            key={threadHitKey(r)}
             className="todo-panel-item thread-search-row"
             role="button"
             tabIndex={0}
@@ -97,15 +107,19 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
           >
             <span className="todo-row-pill" aria-hidden="true" />
             <div className="todo-item-content">
-              <span className="todo-item-title wn-title">{r.title}</span>
+              <span className="todo-item-title wn-title"><HighlightedTitle text={r.title} query={query} tokens={words} /></span>
               {(where || state) && (
                 <div className="todo-search-meta-row">
                   {where && <span className="todo-search-context-pill">{where}</span>}
                   {where && state && <span className="todo-search-context-pill thread-search-sep" aria-hidden="true">{THREAD_META_SEP}</span>}
-                  {state && <span className="todo-search-context-pill thread-search-state">{state}</span>}
+                  {state && (
+                    <span className="todo-search-context-pill thread-search-state">
+                      <i className="thread-search-dot" aria-hidden="true" style={{ background: state.dot }} />{state.label}
+                    </span>
+                  )}
                 </div>
               )}
-              {snippet && <div className="thread-search-snippet">{snippet}</div>}
+              {snippet && <div className="thread-search-snippet"><HighlightedTitle text={snippet} query={query} tokens={words} /></div>}
             </div>
           </div>
         );

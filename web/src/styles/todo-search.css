@@ -18,28 +18,33 @@
 /* "Completed (N) ›" and "Related (N) ›": hits that wait behind one heading-style row. */
 .todo-search-fold-toggle { margin-top: 4px; }
 
-/* A thread hit under the Threads filter (ThreadSearchRows.tsx): the title, "#n · agent · Closed",
-   then the words that matched, in full. It has no phase circle, so all three lines start
-   where a task row's title text does, as the second line of a task hit does. */
+/* A thread hit (ThreadSearchRows.tsx: Home's Threads filter and an agent's Threads view): the title,
+   "#n · agent · ● Closed", then the words that matched, in full. It has no phase circle, so it keeps
+   no empty column for one: its three lines start at the row's own padding, just inside its highlight. */
 .thread-search-row { cursor: pointer; }
-.thread-search-row > .todo-item-content { padding-left: 22px; }
-.home-navigation-scroll .thread-search-row > .todo-item-content { padding-left: 24px; }
+.thread-search-row > .todo-item-content,
+.home-navigation-scroll .thread-search-row > .todo-item-content { padding-left: 0; }
 .thread-search-row .todo-search-meta-row,
 .home-navigation-scroll .thread-search-row .todo-search-meta-row { padding-left: 0; }
+/* Its title is not a task title: no rename box under the pointer (a second fill inside the row's
+   own on a press), and the whole row is the one thing to press. The row's highlight is its only fill. */
+.thread-search-row .todo-item-title:not(.editing),
+.thread-search-row .todo-item-title:not(.editing):hover { background: transparent; cursor: pointer; }
 /* The state word is set off by the same " · " as the line's other parts (THREAD_META_SEP), so the
    row's gap is dropped and the separator keeps its own spaces. */
 .thread-search-row .todo-search-meta-row { gap: 0; }
 .thread-search-sep { flex: none; white-space: pre; }
-.thread-search-state { flex: none; }
+.thread-search-state { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+/* The state's dot, as a Threads card draws it (org-threads.css .org-thread-state i). */
+.thread-search-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .thread-search-snippet {
   font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted);
   overflow-wrap: anywhere;
 }
 /* "Showing the first 20 threads..." under a full list when more match (ThreadSearchMore): muted
-   small text, where the rows' text starts (the row's 22px padding plus its content's own, less the
-   row's -8px margin on Home). */
+   small text, where the rows' text starts (the row's 22px padding, less the row's -8px margin on Home). */
 .thread-search-more {
-  padding: 8px 0 4px 44px;
+  padding: 8px 0 4px 22px;
   font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted);
 }
-.home-navigation-scroll .thread-search-more { padding-left: 38px; }
+.home-navigation-scroll .thread-search-more { padding-left: 14px; }

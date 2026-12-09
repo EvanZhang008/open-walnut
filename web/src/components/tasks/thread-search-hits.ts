@@ -95,3 +95,32 @@ export function threadMetaLine(row: Pick<ThreadHitRow, 'req' | 'closed' | 'done'
 export function foundThreadsLabel(count: number, more: boolean): string {
   return more ? `${count}+` : String(count);
 }
+
+/** The same said with what it counts ("1 thread", "3 threads", "20+ threads"): Home's row tail and a Threads view's hits. */
+export function foundThreadsWords(count: number, more: boolean): string {
+  return `${foundThreadsLabel(count, more)} ${count === 1 && !more ? 'thread' : 'threads'}`;
+}
+
+/** What a thread row says of where the thread stands: its card's word and dot (org/ThreadState.tsx). */
+export interface ThreadHitState {
+  label: string;
+  /** The dot's colour, as the card's (org/thread-badge.ts GROUP_DOT). */
+  dot: string;
+}
+
+/** The dot of a thread at its end (Closed, Done): the card's quiet one (GROUP_DOT.done). */
+export const ENDED_DOT = 'var(--fg-muted, #86868B)';
+
+/** The state the hit itself carries, for a screen that has no card of the thread: Closed or Done, else none. */
+export function hitStateOf(row: Pick<ThreadHitRow, 'closed' | 'done'>): ThreadHitState | undefined {
+  const word = threadStateWord(row);
+  return word ? { label: word, dot: ENDED_DOT } : undefined;
+}
+
+/** The words of a search a row marks where they appear (HighlightedTitle marks the whole phrase first). */
+export function matchWordsOf(query: string): string[] {
+  return [...new Set(query.trim().toLowerCase().split(/\s+/).filter((w) => w.length >= 2))];
+}
+
+/** One key per thread across agents: `<node>/<thread>`. */
+export const threadHitKey = (row: Pick<ThreadHitRow, 'node' | 'threadId'>): string => `${row.node}/${row.threadId}`;

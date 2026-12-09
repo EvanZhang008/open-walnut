@@ -24,7 +24,7 @@ import { FilterChipMenu } from './FilterChipMenu';
 import { filterCountText } from './FilterMenu';
 import { FilterChipView, FilterOverflowMenu, type RemoveHow } from './FilterOverflowMenu';
 import { useFilterWriter } from './FilterValueList';
-import { foundThreadsLabel } from './thread-search-hits';
+import { foundThreadsLabel, foundThreadsWords } from './thread-search-hits';
 
 export const ROW_COLLAPSE_MS = 120;
 
@@ -293,7 +293,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
 
   if (!visible) return null;
   const countText = c.archiveLoading ? 'Loading completed tasks' : c.count === null ? '' : filterCountText(c.count); // empty-state-ok: the row tail's count word
-  const threadsCountText = threads?.on && threadsCount !== null ? `${threadsCount} ${threads.count === 1 && !threads.more ? 'thread' : 'threads'}` : '';
+  const threadsCountText = threads?.on && threads.count !== null ? foundThreadsWords(threads.count, !!threads.more) : '';
   const rowStyle = holdHeight !== null ? { minHeight: holdHeight } : undefined;
   return (
     <div
