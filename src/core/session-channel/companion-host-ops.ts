@@ -9,7 +9,8 @@
  *                   only while the Mac is away, in the Mac's own answer shape. Every session read
  *                   route says how it answers such a session:
  *                   tests/core/session-channel/host-run-reads-ratchet.test.ts
- *   operate         only while the Mac is away (macAway): a send, an interrupt and a prompt's answer
+ *   operate         only while the Mac is away (macAway: quiet, or this companion still leads a
+ *                   host): a send, an interrupt and a prompt's answer
  *                   go to the host's own routes as call frames on the listener link (listener-wire.ts
  *                   LISTENER_CALLS), answered by the same route table and checks the leader's calls
  *                   go through. While the Mac answers, each route relays to it as before: one path
@@ -31,6 +32,7 @@
  */
 import { listenerLinked, callListenedHost, ListenerNotLinked, standingRow, standingRows, anyListenedRows as anyRows } from './companion-listener.js'
 import { hostJudgedAlias, hostUnreachableSentence } from './host-judged-direct.js'
+import { LEADER_HEARTBEAT_MS } from '../leader/protocol.js'
 import { callArgsOut } from './host-calls.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
@@ -45,16 +47,23 @@ const MAC_ALIAS = '__local__'
 export const MAC_BLIP_MS = 15_000
 
 /**
- * Is the Mac away now? Its heartbeat quiet for the takeover window (the backup leader's own measure,
- * a restart it announced included), or its own bridge gone and the heartbeat quiet for MAC_BLIP_MS.
+ * Is the Mac away now? By the measure the phone's calls are answered here by (v1-forward/proxy.ts
+ * macAnswers), so a route never relays to a Mac the proxy already stopped asking:
+ *   quiet   its heartbeat quiet for three beats, or for the takeover window when that is shorter
+ *           (`primary-silent`); a restart it announced holds it to that window's end
+ *   bridge  its own bridge gone and the heartbeat quiet for MAC_BLIP_MS
+ *   led     this companion still leads a host (`companion-leads`): the Mac is heard again (a wake,
+ *           or a moment awake in its sleep) but has not taken the lead back. 2026-12-09: in that
+ *           stretch a host-run session's detail and queue took the relay's 10 s each on the phone
  */
 export async function macAway(now = Date.now()): Promise<boolean> {
   const [{ bridgeForHost }, { getBackupLeader }] = await Promise.all([import('../../web/ws/bridge-registry.js'), import('../leader/backup-leader.js')])
   const s = (await getBackupLeader())?.status()
   if (!s) return !bridgeForHost(MAC_ALIAS).connected
+  if (s.leading.length > 0) return true
   const quiet = now - s.primaryLastSeenAt
   const restart = s.restartingUntil && s.restartingUntil > now ? s.restartingUntil - s.primaryLastSeenAt : 0
-  const window = bridgeForHost(MAC_ALIAS).connected ? s.takeoverMs : MAC_BLIP_MS
+  const window = bridgeForHost(MAC_ALIAS).connected ? Math.min(3 * LEADER_HEARTBEAT_MS, s.takeoverMs) : MAC_BLIP_MS
   return quiet >= Math.max(window, restart)
 }
 

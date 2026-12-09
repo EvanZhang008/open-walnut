@@ -34,6 +34,10 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-run-
 
 const k = vi.hoisted(() => ({
   macHere: false,
+  /** The companion still leads the host though the Mac is heard again (null: it leads exactly while the Mac is away). */
+  stillLeads: null as boolean | null,
+  /** How long the Mac's heartbeat has been quiet (null: just now when it is here, two minutes when away). */
+  quietMs: null as number | null,
   hostBridge: true,
   calls: [] as Array<[string, string, Record<string, unknown>]>,
   /** The host daemon's answer to `read-history` (today's daemon refuses it for a host-run session). */
@@ -67,8 +71,8 @@ vi.mock('../../../src/web/ws/bridge-registry.js', async (orig) => {
 vi.mock('../../../src/core/leader/backup-leader.js', () => ({
   getBackupLeader: async () => ({
     status: () => ({
-      leading: [{ host: 'devbox', epoch: 3, since: 0 }],
-      primaryLastSeenAt: k.macHere ? Date.now() : Date.now() - 120_000, primaryHeard: true, backupAllowed: true,
+      leading: (k.stillLeads ?? !k.macHere) ? [{ host: 'devbox', epoch: 3, since: 0 }] : [],
+      primaryLastSeenAt: Date.now() - (k.quietMs ?? (k.macHere ? 0 : 120_000)), primaryHeard: true, backupAllowed: true,
       restartingUntil: null, lastDecision: null, takeoverMs: 60_000,
     }),
     leadFor: (host: string) => (host === 'devbox' ? { walnutId: 'wtest', epoch: 3 } : null),
@@ -173,6 +177,8 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   k.macHere = false
+  k.stillLeads = null
+  k.quietMs = null
   k.hostBridge = true
   k.calls.length = 0
   k.readHistory = () => ({ ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' })
@@ -492,5 +498,48 @@ describe('what stays as it was', () => {
     expect((await get(`/sessions/${SID}/controls`)).body).toEqual({ engine: 'claude', controls: [] })
     expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
     expect(k.calls.filter((c) => c[0] === '__local__').map((c) => c[2].action)).toEqual(['queue', 'controls'])
+  })
+
+  // 2026-12-09, a real sleep: the Mac was heard again (a wake, a moment awake in its sleep) while the
+  // companion still led the host. The away check went by the heartbeat alone, so each read was
+  // relayed to a Mac that did not answer and took the relay's 10 s.
+  it('the Mac heard again but the lead not taken back: the reads still go to the host, none to the Mac', async () => {
+    k.macHere = true
+    k.stillLeads = true
+    k.macAnswer = () => { throw new Error('the Mac must not be asked while the companion leads') }
+    const queue = await get(`/sessions/${SID}/queue`)
+    expect(queue.status, JSON.stringify(queue.body)).toBe(200)
+    expect(queue.body.messages).toHaveLength(1)
+    expect(queue.body.messages[0]).toMatchObject({ id: PARKED.id, onHost: true })
+    const controls = await get(`/sessions/${SID}/controls`)
+    expect(controls.status, JSON.stringify(controls.body)).toBe(200)
+    expect(hostCalls('readParkedRows')).toHaveLength(1)
+    const mode = await request(app()).post(`/api/v1/sessions/${SID}/controls`).send({ id: 'mode', value: 'plan' })
+    expect(mode.status, JSON.stringify(mode.body)).toBe(200)
+    expect(hostCalls('changeSessionModeOf')).toHaveLength(1)
+    expect(k.calls.filter((c) => c[0] === '__local__')).toEqual([])
+  })
+
+  // The phone's calls are answered here once the heartbeat is quiet for three beats (v1-forward/proxy.ts
+  // macAnswers `primary-silent`), before the companion takes the lead at the takeover window (60 s
+  // here): in between, a read must not be relayed to a Mac that is already not asked.
+  it('the Mac quiet for three heartbeats, its bridge still up, the lead not taken yet: the reads go to the host', async () => {
+    k.macHere = true
+    k.stillLeads = false
+    k.quietMs = 50_000
+    k.macAnswer = () => { throw new Error('the Mac must not be asked once it is quiet for three heartbeats') }
+    const queue = await get(`/sessions/${SID}/queue`)
+    expect(queue.status, JSON.stringify(queue.body)).toBe(200)
+    expect(queue.body.messages[0]).toMatchObject({ id: PARKED.id, onHost: true })
+    expect(k.calls.filter((c) => c[0] === '__local__')).toEqual([])
+  })
+
+  it('the Mac quiet for less than three heartbeats and nothing led: the reads are still relayed to it', async () => {
+    k.macHere = true
+    k.stillLeads = false
+    k.quietMs = 30_000
+    k.macAnswer = (action) => (action === 'queue' ? { ok: true, result: { messages: [] } } : { ok: false, error: 'unexpected' })
+    expect((await get(`/sessions/${SID}/queue`)).body).toEqual({ messages: [] })
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
   })
 })
