@@ -43,6 +43,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { HELD_READ_BY_HIM_KEY } from '../../../src/core/org/thread-answer-facts'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -89,11 +90,14 @@ test.beforeAll(async ({ request }) => {
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   // The switch came on two hours ago for this install (config.yaml `experimental_on`, which the server
   // records itself when it finds the switch on with none): the seeds below were filed after it, so
-  // they are read by the answer's rules, not as old.
+  // they are read by the answer's rules, not as old. Beside it, the moment holding words are read only
+  // by his act from (HELD_READ_BY_HIM_KEY): the server records it once, the first time it finds the
+  // switch in force (holdServerFlags above, so after these seeds' times) and never moves it; it is kept
+  // at the same install moment, as an install whose switch came on then has it.
   const since = at(120)
-  const put = await request.put('/api/config', { data: { experimental_on: { threads_holding_ack: since } } })
+  const put = await request.put('/api/config', { data: { experimental_on: { threads_holding_ack: since, [HELD_READ_BY_HIM_KEY]: since } } })
   expect(put.ok(), await put.text()).toBe(true)
-  await expect.poll(async () => (await (await request.get('/api/config')).json()).config?.experimental_on?.threads_holding_ack, { timeout: 15_000 }).toBe(since)
+  await expect.poll(async () => { const on = (await (await request.get('/api/config')).json()).config?.experimental_on; return [on?.threads_holding_ack, on?.[HELD_READ_BY_HIM_KEY]] }, { timeout: 15_000 }).toEqual([since, since])
   const base = (id: string, title: string, state: string, answerAt: string, reply: string, extra: object = {}) => ({ id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(60), updatedAt: answerAt, reply, replyAt: answerAt, ...extra })
   const held = (text: string, ago: number, extra: object = {}) => ({ text, at: at(ago), part: true, interim: true, ...extra })
   const shared = held(LONG, 20)
