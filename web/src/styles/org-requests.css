@@ -98,3 +98,6 @@ li.org-request-card {
 .org-request-stayed-slot > * { visibility: visible; }
 .org-request-stayed-slot .thread-ack-stay-label { position: static; transform: none; }
 
+/* What stays live on a greyed card (its Reply, Change answer, an open field) takes the pointer again:
+   thread-ack-stay.css takes it from every control of a greyed box. */
+.org-request-card[data-ack-stay-box] :is([data-stay-live], [data-stay-live] *) { pointer-events: auto; }

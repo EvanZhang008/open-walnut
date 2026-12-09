@@ -75,11 +75,13 @@ function HisWords({ e, acts }: { e: RequestEntry; acts: RequestActs }) {
 function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardProps & { c: Extract<ReplyCard, { kind: 'reply' | 'compact' }>; owner: Task | undefined; leave: CardLeave; primary: boolean }) {
   const [writing, setWriting] = useState(false);
   const [sent, setSent] = useState(false);
+  const [held, setHeld] = useState<number | null>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
   // Earlier / the originals of a fold: kept for this card while he moves about (usePageViewOf: one key, capped).
   const [more, setMore] = usePageViewOf(REQUEST_VIEW_PAGE, 'earlier', `${acts.node}|${e.key}|${cardKey(c)}`, false, isFlag);
   const word = stay.word(e.key, namesOf(c));
   // A Reply sent keeps its field drawn (greyed with the card) till the stay ends: nothing below moves.
-  useEffect(() => { if (!stay.until && sent) { setWriting(false); setSent(false); } }, [stay.until, sent]);
+  useEffect(() => { if (!stay.until && sent) { setWriting(false); setSent(false); setHeld(null); } }, [stay.until, sent]);
   // A numbered request names its replies; one before numbers names what the server's card holds (ackPatchOf).
   const reads = e.r.no !== undefined ? namesOf(c) : [...new Set([...namesOf(c), ...readByAck(e.r, c)])];
   const newest = c.kind === 'compact' ? c.replies[c.replies.length - 1]! : c.reply;
@@ -110,9 +112,10 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
         {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={writing} onClick={() => setWriting((v) => !v)}>Reply</button>}
       </div>
       {writing && (
-        <div className="org-request-field" data-stay-live="">
+        // Its height when he sent is kept while the card stays (an emptied composer is shorter): nothing below moves.
+        <div className="org-request-field" data-stay-live="" ref={fieldRef} style={held ? { minHeight: held } : undefined}>
           <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} box={{ key: `${e.key}|${cardKey(c)}`, name: c.name }}
-            onSend={async (text, images) => { const ok = await pressed(acts.press(e, namesOf(c), REPLIED_WORD), sendTo(acts, leave, e, c, text, images)); if (ok) setSent(true); return ok; }} />
+            onSend={async (text, images) => { const h = fieldRef.current?.getBoundingClientRect().height; const ok = await pressed(acts.press(e, namesOf(c), REPLIED_WORD), sendTo(acts, leave, e, c, text, images)); if (ok) { setSent(true); if (h) setHeld(h); } return ok; }} />
         </div>
       )}
     </li>
