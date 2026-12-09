@@ -163,6 +163,7 @@ const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tell
   'src/core/org/thread-join-check.ts': { does: 'files his words', why: 'which thread his own new message goes under; no answer and no state is written on its word' },
   'src/core/same-ask-meaning.ts': { does: 'refuses a claim', why: 'a node asks him what another card already asks; the judge can only refuse the new ask' },
   'src/core/org/done-has-result.ts': { does: 'tells the node', why: 'a Done card that holds nothing for him goes back to the session once; its next line is written as given' },
+  'src/core/org/thread-readable-write.ts': { does: 'translates what he reads', why: 'a readable title and summary of his request beside his words; stored only when a second read says FAITHFUL and the numbers match, no card, state or answer is written on its word' },
   'src/core/sessions/step-translate.ts': { does: 'translates what he reads', why: 'a progress line in another language is shown in his; a translation that still misses his script is dropped, no card or state is written on its word' },
   'src/core/sessions/unclear-ask.ts': { does: 'tells the node', why: 'an ask that does not read alone goes back to the session to rewrite; nothing is written on its word' },
 }

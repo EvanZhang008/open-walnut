@@ -27,6 +27,7 @@ const SRC = path.resolve(import.meta.dirname, '../../../src/core/org/threads-sto
 const WRITERS: Record<string, string> = {
   markNeedsBuzzed: 'stamps the record on the node that holds it',
   markFullTold: 'stamps the card-full tellings on the record of the node that holds it',
+  setRequestReadable: 'writes a request\'s readable version on the record of the node that holds it, in place, only while its words are the ones it was made from',
   markAskRead: 'stamps the card check\'s read on the record of the node that holds it (card-owed.ts)',
   fileThreadMessage: 'files on the node holding the thread, following a move, never a copy',
   openNodeThread: 'a new record on the node that opens it',
