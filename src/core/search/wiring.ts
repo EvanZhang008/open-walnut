@@ -350,7 +350,13 @@ export async function searchV2Lane(
   return searchLaneOn(getSearchV2Index(), query, options);
 }
 
-export interface SearchLaneOptions { kinds?: string[]; limit?: number; semanticDeadlineMs?: number; onSemantic?: (state: string) => void }
+export interface SearchLaneOptions {
+  kinds?: string[];
+  limit?: number;
+  semanticDeadlineMs?: number;
+  onSemantic?: (state: string) => void;
+  onRecallPartial?: () => void;
+}
 
 /** The hybrid lane on one index: the shared one, or the thread index (thread-search-index.ts). */
 export async function searchLaneOn(index: SearchIndex, query: string, options: SearchLaneOptions = {}): Promise<SearchV2Hit[]> {
@@ -359,6 +365,7 @@ export async function searchLaneOn(index: SearchIndex, query: string, options: S
     limit: options.limit,
     semanticDeadlineMs: options.semanticDeadlineMs,
     onSemantic: options.onSemantic,
+    onRecallPartial: options.onRecallPartial,
   });
   return hits.map((hit) => {
     const doc = index.getDoc(hit.kind, hit.ref);

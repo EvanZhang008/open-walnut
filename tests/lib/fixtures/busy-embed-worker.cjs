@@ -44,7 +44,7 @@ process.on('message', (msg) => {
     exitIfDrained();
     return;
   }
-  if (msg && msg.rescore) { send(stopping ? { id: msg.id, error: 'embed worker stopping' } : rescoreReply(msg, workerData)); return; }
+  if (msg && msg.rescore) { if (stopping) send({ id: msg.id, error: 'embed worker stopping' }); else void rescoreReply(msg, workerData).then(send); return; }
   const { id, texts } = msg;
   if (stopping) {
     send({ id, error: 'embed worker stopping' });

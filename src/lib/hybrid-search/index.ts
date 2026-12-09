@@ -182,6 +182,9 @@ export interface SearchOptions {
    *  even when no hit came back: an empty answer from a lane whose worker was
    *  cold says nothing about what a warm one would find. */
   onSemantic?: (state: string) => void;
+  /** Told when the recall by meaning stopped at its time before reading every doc (a borrower's,
+   *  borrowed-embedder.ts): the answer's by-meaning half is partial. */
+  onRecallPartial?: () => void;
 }
 
 export interface BackfillVectorsResult {
@@ -694,6 +697,9 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // A suspended embedder (memory pressure) skipped the rescore on purpose.
         const why = embedder.isSuspended() ? 'skipped' : 'timeout';
         return publish(why, keywordOrder(why));
+      }
+      if (reply.recallPartial) {
+        try { searchOptions.onRecallPartial?.(); } catch { /* the caller's hook never breaks a search */ }
       }
       const tRescore = performance.now();
       const queryVec = reply.vec;

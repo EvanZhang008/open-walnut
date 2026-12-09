@@ -186,8 +186,13 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
     // CLI child now — by the time the agent query lands, boot is done.
     if (!slim) prewarmAgentSearchChild()
 
-    const results = await search(q, { types, limit, semanticDeadlineMs })
-    res.json({ results: slim ? await toSlimResults(results) : results, ...(partial ? { partial: { ...partial } } : {}) })
+    let recallCut = false
+    const results = await search(q, { types, limit, semanticDeadlineMs, onThreadsPartial: () => { recallCut = true } })
+    // A cut recall is news of this answer alone: it wins over "not indexed by meaning yet", never
+    // over a note that this server holds no threads at all.
+    const kept = await import('../../replica/search-kept.js')
+    const note = recallCut && (!partial || partial === kept.THREADS_MEANING_PENDING) ? kept.THREADS_MEANING_PARTIAL : partial
+    res.json({ results: slim ? await toSlimResults(results) : results, ...(note ? { partial: { ...note } } : {}) })
   } catch (err) {
     next(err)
   }

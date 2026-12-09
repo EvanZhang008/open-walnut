@@ -20,7 +20,7 @@ process.on('message', (msg) => {
   // The host's stop request (embedder.ts terminate): exit at once.
   if (msg && msg.stop) process.exit(0);
   // The rescore reads vectors, no model: always answered at once.
-  if (msg && msg.rescore) { send(rescoreReply(msg, workerData)); return; }
+  if (msg && msg.rescore) { void rescoreReply(msg, workerData).then(send); return; }
   const { id, texts } = msg;
   const buf = new Int8Array(texts.length * DIMS);
   for (let i = 0; i < texts.length; i++) buf[i * DIMS] = 127;

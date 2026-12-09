@@ -41,7 +41,7 @@ function recallTopK(k) {
 process.on('message', (msg) => {
   // The host's stop request (embedder.ts terminate): nothing runs here, so exit.
   if (msg && msg.stop) process.exit(0);
-  if (msg && msg.rescore) { send(rescoreReply(msg, workerData)); return; }
+  if (msg && msg.rescore) { void rescoreReply(msg, workerData).then(send); return; }
   const { id, texts, recallK } = msg;
   const buf = new Int8Array(texts.length * DIMS);
   for (let i = 0; i < texts.length; i++) buf[i * DIMS] = 127;

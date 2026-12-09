@@ -18,6 +18,10 @@
  *   out : { id, rescore: { ids: number[], cos: number[] } }  max cosine per doc
  *         over its doc_vec rows (rows of another length skipped; a doc with no
  *         usable vector is absent), or { id, error }
+ *   in  : { id, rescore: { vec, ids, dbPath, recall: { stopAt } } }  a borrower's
+ *         recall (borrowed-embedder.ts): each doc's seq 0 vector only, read until
+ *         stopAt (epoch ms), yielding between statements to the jobs behind it
+ *   out : { id, rescore: { ids, cos, partial } }  partial: it stopped at stopAt
  *   in  : { id, probe: { model } }  `walnut __selftest`: load the library the way
  *         a job does and run `model` (a one-node ONNX graph) on its onnxruntime
  *   out : { id, probe: { pipeline, y } }
@@ -43,7 +47,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import Database, { type Database as SqliteDb } from '../sqlite.js';
-import { readMaxCosines } from './doc-vec-cosine.js';
+import { readMaxCosines, readRecallCosines } from './doc-vec-cosine.js';
 
 const requireModule = createRequire(import.meta.url);
 
@@ -309,7 +313,26 @@ function loadMatrix(): VecMatrix | null {
   }
 }
 
-interface RescoreJob { id: number; rescore: { vec: ArrayBuffer; ids: number[]; dbPath?: string } }
+interface RescoreJob { id: number; rescore: { vec: ArrayBuffer; ids: number[]; dbPath?: string; recall?: { stopAt: number } } }
+
+/** A turn of the event loop: the IPC messages that arrived meanwhile are handled first. */
+const yieldToMessages = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+
+/** A borrower's recall job (protocol above): async, so a search job that arrives mid-read goes first. */
+async function recallRead(job: RescoreJob & { rescore: { recall: { stopAt: number } } }): Promise<object> {
+  try {
+    const db = indexDb(job.rescore.dbPath);
+    if (!db) return { id: job.id, error: 'no index db for the rescore' };
+    const read = await readRecallCosines(db, new Int8Array(job.rescore.vec), job.rescore.ids, job.rescore.recall.stopAt, async () => {
+      await yieldToMessages();
+      if (stopping) throw new Error('embed worker stopping');
+    });
+    return { id: job.id, rescore: { ids: [...read.best.keys()], cos: [...read.best.values()], partial: read.partial } };
+  } catch (err) {
+    dropIndexDb(job.rescore.dbPath);
+    return { id: job.id, error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 /** The rescore job's reply (protocol above). Synchronous: no model, no await. */
 function rescore(job: RescoreJob): object {
@@ -414,7 +437,16 @@ process.on('message', (msg: Job | Probe | RescoreJob | { stop: true }) => {
     return;
   }
   if ('rescore' in msg) {
-    reply(rescore(msg));
+    const { recall } = msg.rescore;
+    if (!recall || stopping) {
+      reply(rescore(msg));
+      return;
+    }
+    activeJobs++;
+    void recallRead({ ...msg, rescore: { ...msg.rescore, recall } }).then(reply).finally(() => {
+      activeJobs--;
+      exitIfDrained();
+    });
     return;
   }
   if ('probe' in msg) {

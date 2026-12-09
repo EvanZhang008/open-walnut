@@ -6,7 +6,7 @@
  * lender's own index and ranking are untouched by the borrower's documents, and stopping the
  * borrower leaves the lender's workers running.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js'
@@ -89,6 +89,21 @@ describe('an index that borrows another index\'s embedder', () => {
     }
     // Ranked by the invented embedder's cosine: the first hit is the closer one.
     expect(hits[0].components.cosine!).toBeGreaterThanOrEqual(hits[1].components.cosine!)
+
+    // A recall whose work time is already over when the worker reads (the host's clock driven back,
+    // so its stop time is long past): the answer has no recall and the search says it is partial.
+    const realNow = Date.now.bind(Date)
+    let told = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() - 3_600_000)
+    try {
+      const cut = await borrower.searchSemantic('fruit picking in the orchard', {
+        kinds: ['thread'], semanticDeadlineMs: 5_000, onRecallPartial: () => { told++ },
+      })
+      expect(cut).toEqual([])
+    } finally {
+      clock.mockRestore()
+    }
+    expect(told).toBe(1)
   }, 60_000)
 
   it('is a keyword index when the lender has no embedder', () => {

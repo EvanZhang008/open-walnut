@@ -9,16 +9,29 @@
  * the lender's query worker on a readonly connection to the BORROWER's file, so the host thread
  * never reads vectors.
  *
- * The borrower's own recall (docs no keyword lane reached: a paraphrase that shares no word) is that
- * same read over its newest docs with vectors, at most BORROWED_RECALL_MAX_DOCS, the best `recallK`
- * kept: the recall the lender's worker does over its cached matrix, without a matrix per file. A
- * borrower is meant for a small corpus (threads: a few thousand docs), where one read is cheap; the
- * index's search then treats the list exactly as the lender's (index.ts, the recall union).
+ * The borrower's own recall (docs no keyword lane reached: a paraphrase that shares no word) reads
+ * its newest docs with vectors, at most BORROWED_RECALL_MAX_DOCS, the best `recallK` kept: the
+ * recall the lender's worker does over its cached matrix, without a matrix per file. Like the
+ * lender's, it reads one vector per doc (seq 0), never every passage, and the worker reads for at
+ * most BORROWED_RECALL_WORK_MS, then answers what it has (`recallPartial`: the search says its
+ * by-meaning half is partial). It yields between statements, so a search of the lender's index
+ * that arrives meanwhile is answered first: a thread search never holds up the task search.
+ *
+ * Measured 2026-12-09 on a loaded Linux dev host (tests/lib/hybrid-search-borrowed-recall.test.ts:
+ * a temp file of 5,000 invented docs, three 1,024-byte passages each, warm page cache): the read of
+ * every passage (the recall before this bound, 15,000 vectors, one uninterrupted job) took 319 ms;
+ * the first-passage read (5,000 vectors) 179 ms, in statements of 500 docs (about 18 ms each) with
+ * a yield between them. Cold or under memory pressure the read is several times slower
+ * (embedder.ts RESCORE_BUDGET_MS); the work budget bounds it, and no other search waits more than
+ * one statement behind it.
  */
 import { RESCORE_BUDGET_MS, type Embedder, type RecallHit } from './embedder.js';
 
 /** Docs a borrower's recall reads at most, newest first. */
 export const BORROWED_RECALL_MAX_DOCS = 5_000;
+
+/** How long the worker reads a borrower's recall at most before answering what it has. */
+export const BORROWED_RECALL_WORK_MS = 250;
 
 /** The borrower's docs a recall reads: its newest with vectors, at most `max` (index.ts). */
 export type RecallIds = (max: number) => number[];
@@ -47,21 +60,28 @@ export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined,
   const own = loan.embedder;
   let disposed = false;
   /** The borrower's best `k` docs by meaning; none when its worker cannot read them in time. */
-  const ownRecall = async (vec: Int8Array, k: number): Promise<RecallHit[]> => {
-    if (!own.rescore || !dbPath || !recallIds) return [];
+  const ownRecall = async (vec: Int8Array, k: number): Promise<{ hits: RecallHit[]; partial: boolean }> => {
+    const none = { hits: [], partial: false };
+    if (!own.recallRead || !dbPath || !recallIds) return none;
     const ids = recallIds(BORROWED_RECALL_MAX_DOCS);
-    if (ids.length === 0) return [];
-    const best = await own.rescore(vec, ids, RESCORE_BUDGET_MS, dbPath);
-    if (!best || disposed) return [];
-    return [...best].sort((a, b) => b[1] - a[1]).slice(0, k).map(([docId, cos]) => ({ docId, cos }));
+    if (ids.length === 0) return none;
+    const read = await own.recallRead(vec, ids, RESCORE_BUDGET_MS, BORROWED_RECALL_WORK_MS, dbPath);
+    if (!read || disposed) return none;
+    const hits = [...read.best].sort((a, b) => b[1] - a[1]).slice(0, k).map(([docId, cos]) => ({ docId, cos }));
+    return { hits, partial: read.partial };
   };
   return {
     async embedQuery(text, deadlineMs, recallK) {
       if (disposed) return null;
       const reply = await own.embedQuery(text, deadlineMs, recallK);
       if (!reply || disposed) return null;
-      const recall = recallK ? await ownRecall(reply.vec, recallK) : [];
-      return { vec: reply.vec, recall, ...(reply.source ? { source: reply.source } : {}) };
+      const recall = recallK ? await ownRecall(reply.vec, recallK) : { hits: [], partial: false };
+      return {
+        vec: reply.vec,
+        recall: recall.hits,
+        ...(reply.source ? { source: reply.source } : {}),
+        ...(recall.partial ? { recallPartial: true } : {}),
+      };
     },
     embedPassages(texts) {
       if (disposed) return Promise.reject(new Error('borrowed embedder released'));

@@ -48,6 +48,9 @@ export interface SearchOptions {
    *  seconds-long budget of its own (the AI search) passes more, since that
    *  lane is what finds a paraphrase or a misspelling no keyword shares. */
   semanticDeadlineMs?: number;
+  /** Told when the thread lane's recall by meaning stopped at its time: that answer's threads found
+   *  by meaning are partial (web/routes/search.ts says so). Such an answer is never memoized. */
+  onThreadsPartial?: () => void;
 }
 
 /** The values of the lines around content[start, end), for maskValuesIn: a label may sit just outside the cut. */
@@ -1347,6 +1350,10 @@ async function searchInner(
           limit: Math.max(limit, HYBRID_CANDIDATE_FLOOR),
           semanticDeadlineMs: options.semanticDeadlineMs,
           onSemantic: (state) => { if (INCOMPLETE_SEMANTIC.has(state)) run.semanticIncomplete = true; },
+          onRecallPartial: () => {
+            run.semanticIncomplete = true;
+            options.onThreadsPartial?.();
+          },
         });
         for (const hit of lane) {
           const thread = threadHitOf(hit.ref, hit.meta);

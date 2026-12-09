@@ -17,7 +17,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { cosineInt8 } from './doc-vec-cosine.js';
+import { cosineInt8, type RecallRead } from './doc-vec-cosine.js';
 import type { LogFn, WorkerLauncher } from './index.js';
 
 export { cosineInt8 };
@@ -64,6 +64,8 @@ export interface QueryEmbedding {
    *  'cache-vec' = the worker missed its deadline and a cached vector rescued
    *  the rescore (recall dropped). */
   source?: 'worker' | 'cache' | 'cache-vec';
+  /** The recall stopped at its time before reading every doc (a borrower's, borrowed-embedder.ts). */
+  recallPartial?: boolean;
 }
 
 /**
@@ -103,6 +105,10 @@ export interface Embedder {
    *  (config.dbPath). `dbPath` reads another index file instead (a borrower's,
    *  borrowed-embedder.ts): ids are that file's doc ids. */
   rescore?(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string): Promise<Map<number, number> | null>;
+  /** A borrower's own recall over its file (borrowed-embedder.ts), in the same worker: each doc's
+   *  first passage only, the worker reading for at most `workMs` and answering what it has then
+   *  (`partial`), yielding between statements to the jobs behind it. Null as rescore's is. */
+  recallRead?(vec: Int8Array, ids: number[], budgetMs: number, workMs: number, dbPath: string): Promise<RecallRead | null>;
   /** How the rescores of this process ended (present with rescore). */
   rescoreStats?(): Readonly<RescoreStats>;
   /** Give the model memory back (machine memory pressure): stop both workers
@@ -170,7 +176,7 @@ interface WorkerMessage {
   error?: string;
   recall?: RecallHit[];
   /** A rescore job's answer (embed-worker.ts protocol). */
-  rescore?: { ids: number[]; cos: number[] };
+  rescore?: { ids: number[]; cos: number[]; partial?: boolean };
 }
 
 /**
@@ -593,11 +599,24 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
 
   /** Embedder.rescore: one job on the query lane, given up at budgetMs. */
   async function rescore(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string): Promise<Map<number, number> | null> {
+    if (ids.length === 0 && !disposed && !suspended) return new Map();
+    return (await vecReadJob(vec, ids, budgetMs, dbPath))?.best ?? null;
+  }
+
+  /** Embedder.recallRead: the same job, told to read first passages until its stop time. */
+  function recallRead(vec: Int8Array, ids: number[], budgetMs: number, workMs: number, dbPath: string): Promise<RecallRead | null> {
+    return vecReadJob(vec, ids, budgetMs, dbPath, { stopAt: Date.now() + workMs });
+  }
+
+  /** A vector read on the query lane (rescore, or a borrower's recall), given up at budgetMs. */
+  async function vecReadJob(
+    vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string, recall?: { stopAt: number },
+  ): Promise<RecallRead | null> {
     if (disposed) return rescoreMiss('disposed');
     if (suspended) return rescoreMiss('suspended');
-    if (ids.length === 0) return new Map();
+    if (ids.length === 0) return { best: new Map(), partial: false };
     // A copy: the vector may be a view into a larger buffer (a cached reply).
-    const job = queryLane.submit({ rescore: { vec: vec.slice().buffer, ids, ...(dbPath ? { dbPath } : {}) } });
+    const job = queryLane.submit({ rescore: { vec: vec.slice().buffer, ids, ...(dbPath ? { dbPath } : {}), ...(recall ? { recall } : {}) } });
     if (!job) return rescoreMiss('unavailable');
     job.promise.catch(() => {}); // settled after the budget ran out ≠ unhandled
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -613,7 +632,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       const best = new Map<number, number>();
       msg.rescore.ids.forEach((id, i) => best.set(id, msg.rescore!.cos[i]));
       rescoreStats.ok += 1;
-      return best;
+      return { best, partial: msg.rescore.partial === true };
     } catch (err) {
       return rescoreMiss('failed', err instanceof Error ? err.message : String(err));
     } finally {
@@ -693,7 +712,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       }
     },
 
-    ...(config.dbPath ? { rescore, rescoreStats: () => ({ ...rescoreStats }) } : {}),
+    ...(config.dbPath ? { rescore, recallRead, rescoreStats: () => ({ ...rescoreStats }) } : {}),
 
     async releasePassageWorker() {
       if (disposed || !passageLane.running() || !passageLane.idle()) return false;

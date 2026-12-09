@@ -25,6 +25,12 @@ export const THREADS_MEANING_PENDING = Object.freeze({
   message: 'Some threads are not indexed by meaning yet, so for now they are found only by their words.',
 })
 
+/** The thread recall by meaning ran out of time on this search: some threads that match by meaning may be missing. */
+export const THREADS_MEANING_PARTIAL = Object.freeze({
+  why: 'threads_meaning_partial',
+  message: 'Finding threads by meaning ran out of time on this search, so some threads may be missing. Try it again.',
+})
+
 export async function searchLeavesOut(): Promise<boolean> {
   const { followerKind, isHostReplicaProgram } = await import('../core/server-role.js')
   const companion = followerKind() === 'companion'

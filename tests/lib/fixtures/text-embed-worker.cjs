@@ -41,9 +41,11 @@ process.on('message', (msg) => {
     if (opts.rescoreError) { send({ id: msg.id, error: 'rescore failed' }); return; }
     active++;
     setTimeout(() => {
-      send(rescoreReply(msg, workerData));
-      active--;
-      exitIfDrained();
+      void rescoreReply(msg, workerData).then((reply) => {
+        send(reply);
+        active--;
+        exitIfDrained();
+      });
     }, opts.rescoreHoldMs || 0);
     return;
   }

@@ -22,7 +22,7 @@ import { createSearchIndex, type SearchIndex } from '../../lib/hybrid-search/ind
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
-import { getSearchV2Index, isSearchV2Enabled, searchLaneOn, type SearchV2Hit } from './wiring.js';
+import { getSearchV2Index, isSearchV2Enabled, searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './wiring.js';
 import { THREAD_DOC_KIND } from './thread-docs.js';
 
 /** The kinds this index holds: threads alone, weighed as they were in the shared index. */
@@ -99,7 +99,7 @@ export async function removeThreadSearchIndex(home = WALNUT_HOME): Promise<boole
 /** The thread lane of a search: the same hybrid lane as the shared index's, on this file. */
 export async function threadSearchLane(
   query: string,
-  options: { limit?: number; semanticDeadlineMs?: number; onSemantic?: (state: string) => void } = {},
+  options: Omit<SearchLaneOptions, 'kinds'> = {},
 ): Promise<SearchV2Hit[]> {
   if (!isSearchV2Enabled()) return [];
   return searchLaneOn(getThreadSearchIndex(), query, { ...options, kinds: [THREAD_DOC_KIND] });
