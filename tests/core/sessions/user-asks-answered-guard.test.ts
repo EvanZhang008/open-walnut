@@ -29,6 +29,8 @@ import {
 import { staleOwedOf } from '../../../src/core/sessions/user-asks.js'
 
 const H = 3600_000
+/** A task without Threads: the asks' own wake is every owed ask's waker. */
+const ASKS_WAKE = { keepsThreads: false, orgOn: true }
 const ms = (iso: string) => Date.parse(iso)
 
 /** The cleanup case as its record held it: filed 07:48Z, judged owed at the 08:59Z turn end. */
@@ -55,17 +57,17 @@ describe('an answered ask is owed to no one', () => {
     const filed = ms(f.asks[0].at)
     for (const status of [needs('2026-11-10T08:59:40.306Z', 'Start the cleanup with this plan?'), needs('2026-11-10T08:59:40.306Z')]) {
       for (const h of [6, 10, 12, 13]) expect(staleOwed(f, status, NO_THREAD_WORDS, filed + h * H)).toEqual([])
-      expect(dueToWake(f, status, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z'))).toEqual([])
+      expect(dueToWake(f, status, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z'), ASKS_WAKE)).toEqual([])
     }
     // Had it said only "I'll check" and kept working, it would still owe him (the 2026-11-03 class).
     const still = working('2026-11-10T08:59:40.306Z')
     expect(staleOwed(f, still, NO_THREAD_WORDS, filed + 6 * H).map((a) => a.id)).toEqual(['ua-db12d9f2'])
-    expect(dueToWake(f, still, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z')).map((a) => a.id)).toEqual(['ua-db12d9f2'])
+    expect(dueToWake(f, still, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z'), ASKS_WAKE).map((a) => a.id)).toEqual(['ua-db12d9f2'])
   })
 
   it('the benchmark case: the delivered result (status needs) hands it back; no wake at 02:32Z, no flag after 03:08Z', () => {
     let f = benchmarkCase()
-    expect(dueToWake(f, needs('2026-11-10T01:23:56.032Z'), NO_THREAD_WORDS, ms('2026-11-10T02:32:13.937Z'))).toEqual([])
+    expect(dueToWake(f, needs('2026-11-10T01:23:56.032Z'), NO_THREAD_WORDS, ms('2026-11-10T02:32:13.937Z'), ASKS_WAKE)).toEqual([])
     f = applyOwed(f, ['ua-3298998e'], new Set(['ua-3298998e']), '2026-11-10T03:08:50.551Z').file
     expect(staleOwed(f, needs('2026-11-10T03:08:50.560Z'), NO_THREAD_WORDS, ms('2026-11-10T03:40:00Z'))).toEqual([])
   })
@@ -74,11 +76,11 @@ describe('an answered ask is owed to no one', () => {
     let f = cleanupCase()
     f = addAsk(f, { id: 'ua-later001', at: '2026-11-10T10:00:00.000Z', text: 'and the video previews?', via: 'chat' }).file
     f = applyOwed(f, ['ua-db12d9f2', 'ua-later001'], new Set(['ua-db12d9f2', 'ua-later001']), '2026-11-10T10:01:00.000Z').file
-    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z'), NO_THREAD_WORDS).map((a) => a.id)).toEqual(['ua-later001'])
+    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z'), NO_THREAD_WORDS, ms('2026-11-10T12:00:00Z')).map((a) => a.id)).toEqual(['ua-later001'])
     // Its own question asked before he wrote again does not answer the new message.
-    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z', 'Start?'), NO_THREAD_WORDS).map((a) => a.id)).toEqual(['ua-later001'])
+    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z', 'Start?'), NO_THREAD_WORDS, ms('2026-11-10T12:00:00Z')).map((a) => a.id)).toEqual(['ua-later001'])
     // Walnut's live record of what waits on him (a prompt, a letter, a Board choice) is his move whenever he wrote.
-    expect(owedAsks(f, { state: 'needs', source: 'choice', ask: 'Pick a design' }, NO_THREAD_WORDS)).toEqual([])
+    expect(owedAsks(f, { state: 'needs', source: 'choice', ask: 'Pick a design' }, NO_THREAD_WORDS, ms('2026-11-10T12:00:00Z'))).toEqual([])
     // A failed, machine-stopped or limited session carries an ask too, and answered nothing.
     const late = '2026-11-10T11:00:00Z'
     expect(handedToUser({ state: 'needs', source: 'error', ask: 'The session failed: restart it?', at: late }, f.asks[1])).toBe(false)

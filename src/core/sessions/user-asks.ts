@@ -255,8 +255,8 @@ export async function owedAtStop(callerSid: string | undefined, nowMs = Date.now
  * One pass: a session with no turn running whose task still owes the user an answer for
  * OWED_WAKE_MS is woken once about it, a stopped one too (the user waits; a reaped session is how
  * the 2026-11-03 question went unanswered for seven hours). Not a task that parked itself, a
- * snoozed one, an ask its status handed back to him (owedAsks), or a session in error. Returns the
- * woken task ids.
+ * snoozed one, an ask its status handed back to him (owedAsks), one its thread wakes (owedWaker), or
+ * a session in error. Returns the woken task ids.
  */
 export async function wakeIdleOwed(nowMs = Date.now()): Promise<string[]> {
   const woken: string[] = [];
@@ -271,11 +271,11 @@ export async function wakeIdleOwed(nowMs = Date.now()): Promise<string[]> {
   for (const task of tasks) {
     try {
       if (!filesUserAsks(task) || task.phase === 'COMPLETE' || task.phase === 'WAITING' || task.user_status?.snoozed) continue;
-      // A task with Threads on hears of his open asks through them (org/thread-recheck.ts): one wake,
-      // not two. That re-check runs only with the org on; with it off, this wake is the only one.
-      if (keepsThreads(task) && orgEnabledCached()) continue;
+      // An ask a thread of the task holds is woken by the thread re-check (org/thread-recheck.ts, org on
+      // only): one wake, not two. One no thread holds is woken here (owedWaker).
       const file = await readUserAsks(task.id);
-      const due = dueToWake(file, task.user_status, await threadWordsFor(task.id, file.asks), nowMs);
+      const wake = { keepsThreads: keepsThreads(task), orgOn: orgEnabledCached() };
+      const due = dueToWake(file, task.user_status, await threadWordsFor(task.id, file.asks), nowMs, wake);
       if (!due.length) continue;
       const { getSessionsForTask } = await import('../session-tracker.js');
       const { pickDeliverySession } = await import('../routines/session-target.js');

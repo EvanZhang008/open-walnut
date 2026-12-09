@@ -23,7 +23,8 @@
  * compaction or for hours (the Stop hook), told to the lead in its team note, and a session that sits on one an hour
  * with no turn running is woken once. Those three read one value, owedAsks: an ask the task's status
  * handed back to him since he wrote it (handedToUser) is not owed to any of them, nor one the task's
- * own Threads answered (ThreadWords, user-asks-threads.ts).
+ * own Threads answered (ThreadWords, user-asks-threads.ts), nor one a week old, even before a write
+ * closes it. Each owed ask has one waker (owedWaker): its thread, or the asks' own wake.
  */
 import type { UserStatus } from '../user-status.js';
 import { withoutCredentials } from '../credential-text.js';
@@ -143,10 +144,18 @@ function close(a: UserAsk, by: UserAskClosedBy, at: string): UserAsk {
   return { ...a, state: 'closed', closedAt: at, closedBy: by };
 }
 
+/**
+ * He wrote it more than OPEN_TTL_MS ago: the next write closes it as expired (prune), and until then
+ * no reader counts it owed (owedAsks), so a task nobody writes to stops owing it at the week too.
+ */
+export function pastOpenTtl(a: Pick<UserAsk, 'at'>, nowMs: number): boolean {
+  return nowMs - Date.parse(a.at) > OPEN_TTL_MS;
+}
+
 /** Expire what is too old or past the open cap; drop closed asks past their keep. */
 export function prune(file: UserAsksFile, nowMs: number): UserAsksFile {
   const at = new Date(nowMs).toISOString();
-  let asks = file.asks.map((a) => (a.state === 'open' && nowMs - Date.parse(a.at) > OPEN_TTL_MS ? close(a, 'expired', at) : a));
+  let asks = file.asks.map((a) => (a.state === 'open' && pastOpenTtl(a, nowMs) ? close(a, 'expired', at) : a));
   const open = asks.filter((a) => a.state === 'open').sort((a, b) => a.at.localeCompare(b.at));
   const over = new Set(open.slice(0, Math.max(0, open.length - OPEN_MAX)).map((a) => a.id));
   asks = asks.map((a) => (over.has(a.id) ? close(a, 'expired', at) : a));
@@ -278,33 +287,59 @@ export function handedToUser(status: OwedStatus, a: Pick<UserAsk, 'at'>): boolea
  * no thread holds is absent. A task that keeps Threads files each chat message of his twice, as an
  * ask and as a thread message, and the thread's answer under it is the record he sees.
  */
-export type ThreadWords = ReadonlyMap<string, 'waits' | 'answered'>;
+export const THREAD_WORD_STATES = ['waits', 'answered'] as const;
+export type ThreadWord = typeof THREAD_WORD_STATES[number];
+export type ThreadWords = ReadonlyMap<string, ThreadWord>;
 
 /** No thread holds any of them (a task without Threads, or none read). */
 export const NO_THREAD_WORDS: ThreadWords = new Map();
 
+/** What of the task decides whether its threads can wake it: it keeps Threads, and the org is on. */
+export interface TaskThreadsWake { keepsThreads: boolean; orgOn: boolean }
+
 /**
- * The asks the task still owes him: open, its last verdict named them owed, its status has not
- * handed the move back to him since, and no thread of the task answered the same message. The one
- * value the lead's note, the Stop hook and the wake read.
+ * Who wakes the idle session about an owed ask: the task's threads (org/thread-recheck.ts) when it
+ * keeps Threads with the org on (that re-check runs only then) AND a thread holds the ask; else the
+ * asks' own wake (user-asks.ts wakeIdleOwed). null: a thread answered it, so it is owed to no one.
+ * Exactly one waker per owed ask, never two and never none.
+ *
+ * 2026-12-09: a Threads-keeping worker owed an ask no thread held (its one thread held only his next
+ * message). The asks' wake skipped the whole task as one the threads wake, the thread re-check had
+ * nothing to wake it about, and the lead's note listed the ask every day for seven days.
+ */
+export function owedWaker(task: TaskThreadsWake, word: ThreadWord | undefined): 'threads' | 'asks' | null {
+  if (word === 'answered') return null;
+  return task.keepsThreads && task.orgOn && word === 'waits' ? 'threads' : 'asks';
+}
+
+/**
+ * The asks the task still owes him: open, not past the week (pastOpenTtl, whether or not the file
+ * was written since), its last verdict named them owed, its status has not handed the move back to
+ * him since, and no thread of the task answered the same message. The one value the lead's note,
+ * the Stop hook and the wake read.
  *
  * 2026-12-07 (the Personal VP): a worker's turn-end verdict named "why it is broken, not running"
  * owed at 18:27:58Z on 12-01 although its thread already held the answer (18:27:50Z, the card read
  * answered); its next verdict was never recorded and its session never ran again, so every team note
  * of the lead listed the ask for six days and the lead had no way to clear it.
  */
-export function owedAsks(file: UserAsksFile, status: OwedStatus, threads: ThreadWords): UserAsk[] {
-  return openAsks(file).filter((a) => !!a.owedAt && !handedToUser(status, a) && threads.get(a.id) !== 'answered');
+export function owedAsks(file: UserAsksFile, status: OwedStatus, threads: ThreadWords, nowMs: number): UserAsk[] {
+  return openAsks(file).filter((a) => !!a.owedAt && !pastOpenTtl(a, nowMs) && !handedToUser(status, a) && threads.get(a.id) !== 'answered');
 }
 
 /** Owed long enough that the lead hears of it and the Stop hook may name it. */
 export function staleOwed(file: UserAsksFile, status: OwedStatus, threads: ThreadWords, nowMs: number): UserAsk[] {
-  return owedAsks(file, status, threads).filter((a) => nowMs - Date.parse(a.at) >= OWED_STALE_MS);
+  return owedAsks(file, status, threads, nowMs).filter((a) => nowMs - Date.parse(a.at) >= OWED_STALE_MS);
 }
 
-/** Owed OWED_WAKE_MS since its verdict and never woken about: the idle session is woken once. */
-export function dueToWake(file: UserAsksFile, status: OwedStatus, threads: ThreadWords, nowMs: number): UserAsk[] {
-  return owedAsks(file, status, threads).filter((a) => !a.wokenAt && nowMs - Date.parse(a.owedAt!) >= OWED_WAKE_MS);
+/**
+ * Owed OWED_WAKE_MS since its verdict, never woken about, and the asks' own wake is its waker
+ * (owedWaker): the idle session is woken once.
+ */
+export function dueToWake(file: UserAsksFile, status: OwedStatus, threads: ThreadWords, nowMs: number, task: TaskThreadsWake): UserAsk[] {
+  return owedAsks(file, status, threads, nowMs)
+    .filter((a) => owedWaker(task, threads.get(a.id)) === 'asks')
+    .filter((a) => !a.wokenAt && nowMs - Date.parse(a.owedAt!) >= OWED_WAKE_MS);
 }
 
 /** What the Stop hook says about the asks it names. */

@@ -25,10 +25,29 @@ vi.mock('../../../src/core/org/threads-store.js', () => ({
   readThreads: async (taskId: string) => ({ version: 1, taskId, threads: threadsByTask.get(taskId) ?? [] }),
 }))
 
+// The wake's own world (user-asks.ts wakeIdleOwed): the tasks, their sessions, the org switch and the send.
+const tasksById = new Map<string, unknown>()
+const sends: Array<{ sid: string; text: string }> = []
+let orgOn = true
+vi.mock('../../../src/core/task-manager.js', () => ({
+  listTasksByIds: async (ids: string[]) => ids.map((id) => tasksById.get(id)).filter(Boolean),
+}))
+vi.mock('../../../src/core/session-tracker.js', () => ({
+  getSessionsForTask: async (taskId: string) => [{ claudeSessionId: `${taskId}-sid`, process_status: 'stopped' }],
+}))
+vi.mock('../../../src/providers/claude-code-session.js', () => ({ sessionRunner: { isTurnRunning: () => false } }))
+vi.mock('../../../src/core/session-message-queue.js', () => ({
+  sendMessageToSession: async (sid: string, text: string) => { sends.push({ sid, text }) },
+}))
+vi.mock('../../../src/core/org/org-enabled.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/org/org-enabled.js')>()),
+  orgEnabledCached: () => orgOn,
+}))
+
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addAsk, applyOwed, emptyUserAsks, NO_THREAD_WORDS, owedAsks, type UserAsksFile } from '../../../src/core/sessions/user-asks-model.js'
 import { sameSend, SAME_MESSAGE_MS, threadWordsOf, type ThreadOfAsks } from '../../../src/core/sessions/user-asks-threads.js'
-import { staleOwedOf } from '../../../src/core/sessions/user-asks.js'
+import { readUserAsks, staleOwedOf, wakeIdleOwed } from '../../../src/core/sessions/user-asks.js'
 
 const SID = 'sess-wechat-0001'
 const WHY = "why it is broken, not runing and ujust didn't monitor correctly"
@@ -77,6 +96,55 @@ describe('the lead\'s note reads the threads\' answer', () => {
     expect([...owed.keys()].sort()).toEqual(['task-held', 'task-no-threads', 'task-unanswered'])
     for (const id of ['task-held', 'task-no-threads', 'task-unanswered']) expect(owed.get(id)!.map((a) => a.id)).toEqual(['ua-b86a96b7'])
   })
+
+  it('past the week no note lists it, though no write closed it', async () => {
+    const tasks = ['task-unanswered', 'task-held', 'task-no-threads'].map((id) => ({ ...base, id, user_status: status }))
+    expect([...(await staleOwedOf(tasks, Date.parse('2026-12-08T18:27:36Z'))).keys()]).toHaveLength(3)
+    expect([...(await staleOwedOf(tasks, Date.parse('2026-12-08T18:27:37Z'))).keys()]).toEqual([])
+    expect(fs.readFileSync(path.join(WALNUT_HOME, 'user-asks', 'task-no-threads.json'), 'utf8')).not.toContain('expired')
+  })
+})
+
+// 2026-12-09: a worker that keeps Threads owed an ask no thread held (its one thread held only his
+// next message, answered). The wake skipped the task as one its threads wake, the thread re-check had
+// no thread to wake it about, and nothing woke the session for seven days.
+describe('the wake of a task that keeps Threads, with the org on', () => {
+  const NEXT = 'and keep the old seed trays for the spring beds'
+  function owedOnNoThread(taskId: string): UserAsksFile {
+    let f = emptyUserAsks(taskId)
+    f = addAsk(f, { id: 'ua-c0ffee01', at: '2026-12-01T09:00:00.000Z', text: 'which tomato beds still need mulch?', via: 'chat', sid: SID }).file
+    f = applyOwed(f, ['ua-c0ffee01'], new Set(['ua-c0ffee01']), '2026-12-01T09:00:22.000Z').file
+    f = addAsk(f, { id: 'ua-c0ffee02', at: '2026-12-01T09:01:40.000Z', text: NEXT, via: 'chat', sid: SID }).file
+    return applyOwed(f, ['ua-c0ffee02'], new Set(), '2026-12-01T09:02:30.000Z').file
+  }
+  const now = Date.parse('2026-12-01T11:00:00Z')
+
+  beforeAll(async () => {
+    await fsp.mkdir(path.join(WALNUT_HOME, 'user-asks'), { recursive: true })
+    for (const id of ['task-garden-nothread', 'task-garden-waits']) {
+      await fsp.writeFile(path.join(WALNUT_HOME, 'user-asks', `${id}.json`), JSON.stringify(owedOnNoThread(id)))
+      tasksById.set(id, { ...base, phase: 'IN_PROGRESS', id, threads_on: true, user_status: status })
+    }
+    threadsByTask.set('task-garden-nothread', [
+      { state: 'answered', messages: [{ at: '2026-12-01T09:01:39.000Z', text: NEXT, sid: SID, answer: { at: '2026-12-01T09:02:20.000Z', text: 'Kept them.' } }] },
+    ])
+    threadsByTask.set('task-garden-waits', [
+      { state: 'working', messages: [{ at: '2026-12-01T08:59:59.000Z', text: 'which tomato beds still need mulch?', sid: SID }] },
+    ])
+  })
+
+  it('an owed ask on no thread is woken once and only once; one a waiting thread holds is left to the thread re-check', async () => {
+    orgOn = true
+    sends.length = 0
+    expect(await wakeIdleOwed(now)).toEqual(['task-garden-nothread'])
+    expect(sends.map((m) => m.sid)).toEqual(['task-garden-nothread-sid'])
+    expect(sends[0].text).toContain('which tomato beds still need mulch?')
+    expect(sends[0].text).not.toContain(NEXT)
+    expect((await readUserAsks('task-garden-nothread')).asks.find((a) => a.id === 'ua-c0ffee01')?.wokenAt).toBeTruthy()
+    expect((await readUserAsks('task-garden-waits')).asks.find((a) => a.id === 'ua-c0ffee01')?.wokenAt).toBeUndefined()
+    expect(await wakeIdleOwed(now + 3_600_000)).toEqual([])
+    expect(sends).toHaveLength(1)
+  })
 })
 
 describe('the two records of one send', () => {
@@ -100,8 +168,8 @@ describe('the two records of one send', () => {
   it('an ask is answered only when every thread message of its send has a real answer', () => {
     const f = askFile('t')
     const words = threadWordsOf(f.asks, threads('real'))
-    expect(owedAsks(f, status, words)).toEqual([])
-    expect(owedAsks(f, status, NO_THREAD_WORDS).map((a) => a.id)).toEqual(['ua-b86a96b7'])
+    expect(owedAsks(f, status, words, Date.parse('2026-12-02T00:00:00Z'))).toEqual([])
+    expect(owedAsks(f, status, NO_THREAD_WORDS, Date.parse('2026-12-02T00:00:00Z')).map((a) => a.id)).toEqual(['ua-b86a96b7'])
     expect(threadWordsOf(f.asks, threads('holding')).get('ua-b86a96b7')).toBe('waits')
     // An answer under his message on a thread still at work is the turn's "on it": still owed.
     const atWork = threads('real').map((t) => ({ ...t, state: 'working' }))

@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest'
 import {
   addAsk, applyOwed, asksToJudge, CLOSED_KEEP_MS, emptyUserAsks, JUDGE_MAX, OPEN_MAX, openAsks, OWED_STALE_MS, owedQuestionBlock,
   owedReadback, personWordsText, PERSON_WORDS_SEARCH_MAX, prune, readOwedLine, recentWordsReadback, RECENT_WORDS_MAX, RECENT_WORDS_MS, staleOwed, NO_THREAD_WORDS, type UserAsksFile,
+  dueToWake, OPEN_TTL_MS, OWED_WAKE_MS, owedAsks, owedWaker, THREAD_WORD_STATES, type ThreadWord,
 } from '../../../src/core/sessions/user-asks-model.js'
 
 const T0 = Date.parse('2026-11-03T01:20:00Z')
@@ -154,5 +155,59 @@ describe('the user asks a task owes', () => {
     const cut = recentWordsReadback(long, T0 + 3_600_000)
     expect(cut).toContain('z'.repeat(160) + '...')
     expect(cut).not.toContain('z'.repeat(161))
+  })
+})
+
+// 2026-12-09: a Threads-keeping worker owed an ask no thread held; the asks' wake skipped the whole
+// task, the thread re-check had no thread to wake it about, and the lead's note listed it for a week.
+describe('every owed ask has exactly one waker, or is not owed', () => {
+  type Waker = 'threads' | 'asks' | null
+  // Key: keeps Threads / org on / what a thread says of the ask ('none': no thread holds it).
+  const TABLE: Record<string, Waker> = {
+    'keeps/on/waits': 'threads', 'keeps/on/answered': null, 'keeps/on/none': 'asks',
+    'keeps/off/waits': 'asks', 'keeps/off/answered': null, 'keeps/off/none': 'asks',
+    'plain/on/waits': 'asks', 'plain/on/answered': null, 'plain/on/none': 'asks',
+    'plain/off/waits': 'asks', 'plain/off/answered': null, 'plain/off/none': 'asks',
+  }
+  const words: Array<ThreadWord | undefined> = [...THREAD_WORD_STATES, undefined]
+
+  it('the table has one row for every combination, and the rule, owedAsks and dueToWake agree with it', () => {
+    let f = withAsks(1)
+    const id = f.asks[0].id
+    f = applyOwed(f, [id], new Set([id]), iso(T0 + 1000)).file
+    const now = T0 + 1000 + OWED_WAKE_MS + 1
+    const seen = new Set<string>()
+    for (const keepsThreads of [true, false]) {
+      for (const orgOn of [true, false]) {
+        for (const word of words) {
+          const key = `${keepsThreads ? 'keeps' : 'plain'}/${orgOn ? 'on' : 'off'}/${word ?? 'none'}`
+          seen.add(key)
+          expect(key in TABLE, `no row for ${key}`).toBe(true)
+          const task = { keepsThreads, orgOn }
+          expect(owedWaker(task, word), key).toBe(TABLE[key])
+          const threads = new Map(word ? [[id, word]] : [])
+          // Not owed exactly when the rule names no waker; due to the asks' wake exactly when it is the waker.
+          expect(owedAsks(f, null, threads, now).length, key).toBe(TABLE[key] === null ? 0 : 1)
+          expect(dueToWake(f, null, threads, now, task).length, key).toBe(TABLE[key] === 'asks' ? 1 : 0)
+        }
+      }
+    }
+    expect([...seen].sort()).toEqual(Object.keys(TABLE).sort())
+  })
+
+  it('an open owed ask past the week is owed to no reader, with no write between', () => {
+    let f = withAsks(1)
+    const id = f.asks[0].id
+    f = applyOwed(f, [id], new Set([id]), iso(T0 + 22_000)).file
+    const task = { keepsThreads: false, orgOn: true }
+    expect(owedAsks(f, null, NO_THREAD_WORDS, T0 + OPEN_TTL_MS).map((a) => a.id)).toEqual([id])
+    expect(staleOwed(f, null, NO_THREAD_WORDS, T0 + OPEN_TTL_MS)).toHaveLength(1)
+    expect(dueToWake(f, null, NO_THREAD_WORDS, T0 + OPEN_TTL_MS, task)).toHaveLength(1)
+    const later = T0 + OPEN_TTL_MS + 1
+    // The file still holds it open: only a write would close it as expired.
+    expect(openAsks(f).map((a) => a.id)).toEqual([id])
+    expect(owedAsks(f, null, NO_THREAD_WORDS, later)).toEqual([])
+    expect(staleOwed(f, null, NO_THREAD_WORDS, later)).toEqual([])
+    expect(dueToWake(f, null, NO_THREAD_WORDS, later, task)).toEqual([])
   })
 })
