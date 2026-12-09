@@ -40,6 +40,7 @@ import '@/styles/step-rows.css';
 import { toolMergesIntoRun } from '@/stream/tool-merge';
 import { useSelectionFrozenWith } from '@/utils/selection-guard';
 import { BashToolCall } from './BashToolCall';
+import { countRenderOf } from '@/utils/render-count';
 import { parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
 import { injectedContextKind } from './injected-context';
 import { detectOutboundCalls } from './session-outbound';
@@ -1417,6 +1418,10 @@ export const SessionMessage = memo(function SessionMessage(props: SessionMessage
 });
 
 function SessionMessageBubble({ message, assistantLabel = 'Claude Code', sessionId, sessionCwd, sessionHost, suppressTools, answerOnly, noHiddenLines, ridersFolded, trailingFolded, showCopyActions = false, noActions = false, replyThread, onSessionClick, onFileOpen }: SessionMessageProps) {
+  // One count per drawn message row, by session, for the specs only (render-count.ts; a row is too
+  // small a part for the main-thread tracer's list): a chat that draws its rows again for an answer
+  // that changed nothing shows here (org-home-redraw-budget.spec.ts).
+  countRenderOf('SessionMessageBubble', sessionId ?? '');
   const { role, text: arrivingText, timestamp, tools: rawTools, thinking } = message;
   // A reply still arriving is this same row (SessionChatHistory draws a stream
   // block as the row its persisted twin will be): its words hold while the

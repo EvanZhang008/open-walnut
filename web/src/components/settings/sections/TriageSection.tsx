@@ -12,6 +12,7 @@ import { useCommitField } from '../inputs/useCommitField';
 import { useSerialSave, type OnSave } from './GeneralSection';
 import { TriageRoutingRules } from './TriageRoutingRules';
 import { ControlGroup, masterProps } from '@/components/controls';
+import { orgPlaceHref } from '@/components/org/org-place';
 
 interface Props {
   config: Config;
@@ -86,7 +87,7 @@ export function TriageSection({ config, onSave }: Props) {
     <SectionCard id="triage" title="Inbox Triage" onSave={handleSubmit} showSave={false}>
       {/* Since 2026-11-14 every mailbox is bound to a mail router, which triages each new mail itself. */}
       <p className="settings-row-help triage-mail-router-note" data-testid="triage-mail-router-note">
-        New mail goes to the mail router, not here. <Link to="/org">Open Org</Link>
+        New mail goes to the mail router, not here. <Link to={orgPlaceHref()}>Open Org</Link>
       </p>
       <SettingsGroup>
         <SettingsRow label="Inbox triage" help="Works through new Slack messages against your projects and tasks." htmlFor="inbox-triage-enabled"

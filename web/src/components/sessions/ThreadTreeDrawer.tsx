@@ -122,12 +122,18 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
   useEffect(() => {
     const el = panelRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    // Only a change is set: the observer's first callback reads what the call below just read, and
+    // the same value set again right after an update draws again (useThreadStack.ts, panelWidth).
+    let last: { tier: number; top: number | null } | null = null;
     const measure = () => {
-      setPanelWidth(widthTier(el.clientWidth, DRAWER_WIDTH_TIERS));
+      const tier = widthTier(el.clientWidth, DRAWER_WIDTH_TIERS);
       const header = el.querySelector<HTMLElement>('.session-panel-header');
-      if (!header) { setDrawerTop(null); return; }
-      const bottom = header.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
-      setDrawerTop(bottom > 0 ? Math.round(bottom) + 6 : null);
+      const bottom = header ? header.getBoundingClientRect().bottom - el.getBoundingClientRect().top : 0;
+      const top = bottom > 0 ? Math.round(bottom) + 6 : null;
+      if (last && last.tier === tier && last.top === top) return;
+      last = { tier, top };
+      setPanelWidth(tier);
+      setDrawerTop(top);
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);

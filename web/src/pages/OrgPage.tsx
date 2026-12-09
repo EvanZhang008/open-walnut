@@ -235,7 +235,8 @@ export function OrgPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key is the set
   }, [orgSessionKey]);
 
-  // A bare /org (the sidebar, a reload) opens where this window was (org-place.ts).
+  // A bare /org (a reload, the apps page, Back to one) opens where this window was (org-place.ts);
+  // the ways in from another page go there at once (orgPlaceHref) and need no second move of the URL.
   const [restore] = useState(() => (params.get('node') || params.get('open') ? null : placeParams(readOrgPlace())));
   const restoring = useRef(!!restore);
   useLayoutEffect(() => {
@@ -314,7 +315,13 @@ export function OrgPage() {
   // Panels a restore brought back (the saved pins, the remembered open panel): one whose session
   // is gone closes itself instead of drawing "Session not found" (SessionPanel onRestoredGone).
   const restoredSide = useRef<Set<string> | null>(null);
-  if (!restoredSide.current) restoredSide.current = new Set([...pins.map((s) => s.id), ...(restore?.open ? [restore.open] : [])]);
+  // The way in from another page (orgPlaceHref) puts the saved place in the URL itself, so its open
+  // panel is the remembered one when it is the saved place's.
+  if (!restoredSide.current) {
+    const urlOpen = params.get('open');
+    const reopened = restore?.open ?? (urlOpen && urlOpen === readOrgPlace().open ? urlOpen : null);
+    restoredSide.current = new Set([...pins.map((s) => s.id), ...(reopened ? [reopened] : [])]);
+  }
   // Under each row of the list, the tasks the user keeps in view there: the watched ones (Home's
   // Watching) and the ones whose session panel is locked, on Home (this window's strip, read from the
   // saved layout: another window's lock arrives with `storage`, and coming back to the page reads it

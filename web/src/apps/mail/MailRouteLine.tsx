@@ -14,6 +14,7 @@ import { openTaskHere } from '@/utils/open-session';
 import { openLetterAnywhere } from '@/utils/open-anywhere';
 import './mail-route.css';
 import { mailRouteAction, mailRouteView, orgNodePath, outgoingRouteView, routerPathOf, rowShowsRoute, type MailRouteAction, type MailRouteLink } from './mail-route-model';
+import { orgPlaceHref } from '@/components/org/org-place';
 
 const stop = (event: SyntheticEvent) => { event.stopPropagation(); };
 // Only the keys that activate the button: every other key still reaches the app's own shortcuts.
@@ -60,7 +61,7 @@ export function MailRouteLine({ route, surface, subject, routingArea, routingCov
         const node = new URLSearchParams(path.split('?')[1] ?? '').get('node');
         navigate(path, node ? { state: { fromMail: { node, subject: subject ?? '', state } } } : undefined);
       })
-      .catch(() => navigate('/org'));
+      .catch(() => navigate(orgPlaceHref()));
   };
   const row = surface === 'row';
   // A row says where its mail went, or that something is wrong; the quiet states are the reader's.

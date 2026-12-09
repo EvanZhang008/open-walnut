@@ -392,6 +392,38 @@ async function switchTimed(page: Page, sel: string, click: () => Promise<void>):
   return { ms: Math.round(ms), draws: await draws(page) }
 }
 
+/** Home to /org with four chats open on Home, per arrival, on 2026-12-09 (1x, before -> after): the
+ *  node's message rows drew 2.6-2.9 -> 1.0 times each, hidden Home's panels 10 -> 4 times, the Org page 4
+ *  -> 1, the node's chat panel 12-13 -> 11-12 (that one a ceiling, it barely moved). */
+const ORG_ARRIVAL = { rowDrawsPerRow: 2, homePanelDraws: 6, orgPageDraws: 2, chatPanelDraws: 14 }
+
+/** Four long chats open on Home, as the user keeps them, over the user's list; the Org page visited
+ *  once (its code loaded, Main picked, as a returning user's Org opens on it) and Home shown again. */
+async function openFourChatsThenOrg(page: Page): Promise<{ rows: number; home: ReturnType<Page['locator']> }> {
+  const tasks = orgTasks()
+  await seedColumns(page, [NO_THREAD_SESSION, AI_SESSION, COMMENTS_SESSION, REWRITTEN_SESSION])
+  await answerPanelCount(page, '4')
+  await serveProductionBundle(page)
+  await isolateUiPrefs(page)
+  await instrument(page)
+  await instrumentSwitch(page)
+  await answerTaskList(page, () => tasks)
+  await page.goto('/')
+  await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
+  for (const p of ['Atlas', 'Beacon', 'Cedar']) await page.locator('.todo-panel').getByText(p, { exact: true }).first().click()
+  await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
+  for (const panel of await page.locator(REAL_PANEL).all()) await expect(panel.locator('.markdown-body').first()).toBeVisible({ timeout: 30_000 })
+  const rows = await page.locator('.todo-panel-item').count()
+  const home = page.locator('.sidebar-home-group a[href="/"]')
+  await page.getByTestId('sidebar-org').click()
+  await page.getByRole('option', { name: 'CEO' }).click()
+  await expect(page.locator(ORG_CHAT).first()).toBeVisible({ timeout: 30_000 })
+  await home.click()
+  await expect(page.locator(HOME_CHAT).first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(3_000)
+  return { rows, home }
+}
+
 test.describe('four chats open on Home', () => {
   test.use({ viewport: { width: 2400, height: 1100 } })
 
@@ -400,29 +432,7 @@ test.describe('four chats open on Home', () => {
     // 2026-12-09, the user: "from home to org itake liek 5s, tying is also slow". Home stays
     // mounted behind /org, and every useNavigate()/useLocation() under it (the task list, each
     // chat panel, every message row) drew again for each move of the URL (HeldRouteLocation.tsx).
-    const tasks = orgTasks()
-    // Four long chats open on Home, as the user keeps them.
-    await seedColumns(page, [NO_THREAD_SESSION, AI_SESSION, COMMENTS_SESSION, REWRITTEN_SESSION])
-    await answerPanelCount(page, '4')
-    await serveProductionBundle(page)
-    await isolateUiPrefs(page)
-    await instrument(page)
-    await instrumentSwitch(page)
-    await answerTaskList(page, () => tasks)
-    await page.goto('/')
-    await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
-    for (const p of ['Atlas', 'Beacon', 'Cedar']) await page.locator('.todo-panel').getByText(p, { exact: true }).first().click()
-    await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
-    for (const panel of await page.locator(REAL_PANEL).all()) await expect(panel.locator('.markdown-body').first()).toBeVisible({ timeout: 30_000 })
-    const rows = await page.locator('.todo-panel-item').count()
-    const home = page.locator('.sidebar-home-group a[href="/"]')
-    // The first visit loads the Org page's code and picks Main, as a returning user's Org opens on it.
-    await page.getByTestId('sidebar-org').click()
-    await page.getByRole('option', { name: 'CEO' }).click()
-    await expect(page.locator(ORG_CHAT).first()).toBeVisible({ timeout: 30_000 })
-    await home.click()
-    await expect(page.locator(HOME_CHAT).first()).toBeVisible({ timeout: 30_000 })
-    await page.waitForTimeout(3_000)
+    const { rows, home } = await openFourChatsThenOrg(page)
 
     const toOrg: Switch[] = []
     const toHome: Switch[] = []
@@ -448,6 +458,36 @@ test.describe('four chats open on Home', () => {
     for (const s of toHome) {
       expect(s.draws.TaskRowBody ?? 0, JSON.stringify(s.draws)).toBe(0)
       expect(s.draws.TodoPanel ?? 0, JSON.stringify(s.draws)).toBe(0)
+    }
+  })
+
+  test('Home to /org draws each row of the node\'s chat at most twice, hidden Home\'s panels and the Org page a few times', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'counted on Chromium')
+    // 2026-12-09, the user: Home to /org "take long time". The node's chat mounts afresh on each
+    // visit and its parts come in after: the check of its cached copy came back the same and drew
+    // every message row again (useSessionHistory.ts keeps equal rows now); the page put a bare /org
+    // at its last place by a second move of the URL, which drew the page, the chat, its links and
+    // hidden Home's panels again (the way in goes there at once now: orgPlaceHref); a width read
+    // twice drew the whole panel for nothing (useThreadStack.ts).
+    const { home } = await openFourChatsThenOrg(page)
+    const arrivals: Array<Switch & { shown: number }> = []
+    for (let i = 0; i < 2; i++) {
+      const s = await switchTimed(page, ORG_CHAT, () => page.getByTestId('sidebar-org').click())
+      arrivals.push({ ...s, shown: await page.locator('[data-testid="org-chat"] .session-msg').count() })
+      await home.click()
+      await expect(page.locator(HOME_CHAT).first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(1_000)
+    }
+    console.log('ORG-ARRIVAL ' + JSON.stringify(arrivals.map((a) => ({ ms: a.ms, shown: a.shown, draws: a.draws }))))
+    for (const a of arrivals) {
+      const facts = JSON.stringify(a)
+      // The controls: the chat did mount and show its rows.
+      expect(a.shown, `the node's chat shows its rows: ${facts}`).toBeGreaterThan(10)
+      expect(a.draws['SessionPanelBody@org-node'] ?? 0, `the node's chat drew: ${facts}`).toBeGreaterThan(0)
+      expect(a.draws[`SessionMessageBubble@${DENSE_SESSION}`] ?? 0, `the node's message rows drawn on arrival, against its rows shown: ${facts}`).toBeLessThanOrEqual(a.shown * ORG_ARRIVAL.rowDrawsPerRow)
+      expect(a.draws['SessionPanelBody@home-column'] ?? 0, `hidden Home's panels drew on arrival: ${facts}`).toBeLessThanOrEqual(ORG_ARRIVAL.homePanelDraws)
+      expect(a.draws.OrgPage ?? 0, `the Org page drew on arrival: ${facts}`).toBeLessThanOrEqual(ORG_ARRIVAL.orgPageDraws)
+      expect(a.draws['SessionPanelBody@org-node'] ?? 0, `the node's chat panel drew on arrival: ${facts}`).toBeLessThanOrEqual(ORG_ARRIVAL.chatPanelDraws)
     }
   })
 })

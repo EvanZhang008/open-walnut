@@ -48,3 +48,14 @@ export function placeParams(place: OrgPlace): Record<string, string> | null {
   if (place.open) out.open = place.open;
   return Object.keys(out).length ? out : null;
 }
+
+/**
+ * Where a way into Org from another page goes: /org at the place this window left it. The Org page
+ * puts a bare /org at that place itself, but by a second move of the URL right after the first,
+ * and every reader of the router's location (the node's chat, each link in its messages) drew
+ * again for it (2026-12-09, Home to /org: one more draw of the whole page as it appeared).
+ */
+export function orgPlaceHref(): string {
+  const params = placeParams(readOrgPlace());
+  return params ? `/org?${new URLSearchParams(params).toString()}` : '/org';
+}

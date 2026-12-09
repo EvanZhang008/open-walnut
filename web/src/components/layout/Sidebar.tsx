@@ -47,6 +47,7 @@ import '@/styles/phone-pages.css';
 import '@/styles/pick-and-nav.css';
 import { PhoneNotificationBell } from './PhoneNotificationBell';
 import { ICON_CLOSE, ICON_SNOOZE } from '@/components/common/Icons';
+import { orgPlaceHref } from '@/components/org/org-place';
 
 // Twins of MainPage's keys: localStorage, so the toggles read the same state the
 // page restores after a relaunch (sessionStorage dies with the Mac app's web view).
@@ -226,7 +227,7 @@ export function Sidebar({
   // The org is a page of its own (pages/OrgPage.tsx): Main and the project leads.
   const orgActive = location.pathname === '/org';
   const handleOpenOrg = () => {
-    if (window.location.pathname !== '/org') navigate('/org', isPhoneLayout() ? { replace: true } : undefined);
+    if (window.location.pathname !== '/org') navigate(orgPlaceHref(), isPhoneLayout() ? { replace: true } : undefined);
   };
   // A phone mounts neither the agenda nor the scratchpad panel (spec 5.1), so
   // their toggles would be controls that do nothing there (N3).

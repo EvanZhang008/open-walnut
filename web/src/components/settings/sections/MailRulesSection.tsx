@@ -35,6 +35,7 @@ import { MailRulesFileRow } from './MailRulesFileRow';
 import { MailRulesBuiltinList, MailRulesRulesList, type MoveFocus } from './MailRulesList';
 import { MailRuleEditor, mailRuleDraftKey } from './MailRuleEditor';
 import './mail-rules.css';
+import { orgPlaceHref } from '@/components/org/org-place';
 
 const MOVED_MS = 1_500;
 const FLASH_MS = 300;
@@ -307,7 +308,7 @@ function MailRulesPanel() {
   return (
     <SettingsSection id="mail-rules" title="Mail rules" data-testid="mail-rules-section">
       <p className="mail-rules-crosslink" data-testid="mail-rules-router-link">
-        {COPY.crossLink} <Link to="/org">{COPY.openRouter}</Link>
+        {COPY.crossLink} <Link to={orgPlaceHref()}>{COPY.openRouter}</Link>
       </p>
       {progress && (
         <p className="mail-rules-progress" data-testid="mail-rules-progress" aria-live="polite">

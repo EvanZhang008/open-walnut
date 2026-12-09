@@ -683,11 +683,20 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
   // only while the session has questions: a resize of a session without them
   // never re-renders the panel, and one with them only when a tier is crossed.
   const [panelWidth, setPanelWidth] = useState(0);
+  // The tier last set: the observer's first callback reads the width the effect just read, and a
+  // set of the same value right after an update draws the whole panel again (React skips its
+  // same-value check while the last update is still on the fiber), one empty draw on every open.
+  const tierSet = useRef(0);
   const hasQuestions = tree.threads.length > 1 || !!state.pending || drafts.size > 0;
   useEffect(() => {
     const el = args.panelRef.current;
     if (!hasQuestions || !el || typeof ResizeObserver === 'undefined') return;
-    const read = () => setPanelWidth(widthTier(el.getBoundingClientRect().width, PANEL_WIDTH_TIERS));
+    const read = () => {
+      const tier = widthTier(el.getBoundingClientRect().width, PANEL_WIDTH_TIERS);
+      if (tier === tierSet.current) return;
+      tierSet.current = tier;
+      setPanelWidth(tier);
+    };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(el);

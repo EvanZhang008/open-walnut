@@ -20,6 +20,15 @@ export function countRender(name: string): void {
   if (counts) counts[name] = (counts[name] ?? 0) + 1;
 }
 
+/** The same draw counted again by instance (`name@of`: a panel's host, a row's session), for the
+ *  specs alone: nothing at all unless a page turned the counters on. */
+export function countRenderOf(name: string, of: string): void {
+  const counts = (globalThis as { __walnutRenderCounts?: Counts }).__walnutRenderCounts;
+  if (!counts) return;
+  const key = `${name}@${of}`;
+  counts[key] = (counts[key] ?? 0) + 1;
+}
+
 /** The draws counted since the previous call, or null when none (no allocation then). */
 export function takeDrawsSinceLastTake(): Counts | null {
   if (!anySinceTake) return null;

@@ -1,4 +1,4 @@
-import { countRender } from '@/utils/render-count';
+import { countRender, countRenderOf } from '@/utils/render-count';
 import { LoadingState } from '@/components/common/EmptyState';
 import { useCoalescedRefresh } from '@/hooks/useCoalescedRefresh';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
@@ -571,6 +571,8 @@ const RECORD_REREAD_COALESCE_MS = 250;
 
 const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown }: SessionPanelProps & { keptChain?: KeptPanel | null }) {
   countRender('SessionPanelBody');
+  // And by host (`SessionPanelBody@org-node`): a spec can tell the Org node's chat from Home's.
+  countRenderOf('SessionPanelBody', viewPlace);
   // One place decides what "close this panel" means, so every exit (the header
   // button, the error boundary, the missing-session card) goes through the same
   // owner callback.

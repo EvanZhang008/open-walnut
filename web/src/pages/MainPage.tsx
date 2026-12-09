@@ -25,6 +25,7 @@ import { defaultEngineRuns, draftLaunchChoice, draftLaunchPayload, unnamedLaunch
 import { projectService } from '@/components/tasks/private-task-model';
 import { homeColumnsField, isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { releaseHomeTakeoff } from '@/components/org/org-side-columns';
+import { orgPlaceHref } from '@/components/org/org-place';
 import { isPhoneOverlayOpen } from '@/hooks/usePhoneOverlayHistory';
 import { deepLinkBaseUrl, usePhoneRestore } from '@/hooks/usePhoneRestore';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
@@ -1932,7 +1933,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
 
   // ── The org (pages/OrgPage.tsx): a page of its own; the drawer's link goes there ──
   const openOrg = useLeanCallback(() => {
-    const go = () => navigateRef?.current?.('/org');
+    const go = () => navigateRef?.current?.(orgPlaceHref());
     // On a phone the asks drawer closes through history.back(), which lands a moment later, and
     // a push made before it lands is undone by it (usePhoneOverlayHistory.ts): go once it has.
     if (!isPhoneLayout() || !isPhoneOverlayOpen('asks')) { go(); return; }

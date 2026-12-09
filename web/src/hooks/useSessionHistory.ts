@@ -5,6 +5,8 @@ import { perf } from '@/utils/perf-logger';
 import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, sessionOpenCurrentRecorder, sessionOpenStageRecorder } from '@/utils/session-open-latency';
 import { takeSessionOpenHistory } from '@/api/session-open-prime';
 import { log } from '@/utils/log';
+import { keepEqual } from '@/utils/keep-equal';
+import { useLeanCallback } from './useLeanCallback';
 import type { SessionHistoryMessage } from '@/types/session';
 import {
   trackSession,
@@ -165,7 +167,13 @@ const STALE_EARLY_RETRY_MS = [1_500, 3_000, 4_500, 6_000, 7_500];
  * its first-screen read twice and its full history landed late).
  */
 export function useSessionHistory(sessionId: string | null, version = 0, enabled = true): UseSessionHistoryReturn {
-  const [messages, setMessages] = useState<SessionHistoryMessage[]>([]);
+  const [messages, setHeldMessages] = useState<SessionHistoryMessage[]>([]);
+  // Every read parses its rows anew, so a read that changed nothing (the cache's check against the
+  // server, a refresh) handed every row a new object and the whole chat drew again: 2026-12-09, on
+  // Home to /org the node's chat drew all its rows a second time when the check of the cached copy
+  // came back the same. Rows equal to the ones held keep their objects, and an answer equal to what
+  // is held keeps the array itself, so nothing draws (keep-equal.ts).
+  const setMessages = useLeanCallback((next: SessionHistoryMessage[]) => setHeldMessages((held) => keepEqual(held, next)), []);
   const [loading, setLoading] = useState(false);
   const [phase2Pending, setPhase2Pending] = useState(false);
   const phase2PendingRef = useRef(false);

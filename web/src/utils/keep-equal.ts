@@ -8,7 +8,7 @@
  * object, so every row, the list and the node beside them drew again for one task's new words.
  *
  * Plain objects and arrays are compared by content, deeply (an array's elements that carry a
- * string `key` or `id` are matched by it, wherever they moved); a Set by its members, a Map by its
+ * string `key`, `id` or `msgId` are matched by it, wherever they moved); a Set by its members, a Map by its
  * keys and (deeply) its values, each kept whole or replaced whole; anything else (functions,
  * Dates, class instances) by identity.
  */
@@ -24,11 +24,14 @@ function isPlain(v: unknown): v is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/** A list element's own name, when it is a plain object with a string `key` or `id`. */
+/** A list element's own name, when it is a plain object with a string `key`, `id` or `msgId` (a
+ *  chat's history row: matched by it, a page of older rows above or a gap filled shifts every index). */
 function nameOf(v: unknown): string | undefined {
   if (!isPlain(v)) return undefined;
-  const n = typeof v.key === 'string' ? v.key : typeof v.id === 'string' ? v.id : undefined;
-  return n === undefined ? undefined : `${typeof v.key === 'string' ? 'k' : 'i'}:${n}`;
+  if (typeof v.key === 'string') return `k:${v.key}`;
+  if (typeof v.id === 'string') return `i:${v.id}`;
+  if (typeof v.msgId === 'string') return `m:${v.msgId}`;
+  return undefined;
 }
 
 function share(prev: unknown, next: unknown): unknown {
