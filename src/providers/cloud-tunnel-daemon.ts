@@ -41,7 +41,7 @@ export function tunnelDaemonDir(env: NodeJS.ProcessEnv = process.env, home: stri
   if (owner === undefined) return base
   // Device ids (and the names an earlier build keyed by) are
   // [A-Za-z0-9][A-Za-z0-9_.-]{0,63}; anything else never names a dir.
-  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(owner)) throw new Error(`the tunnel daemon key ${JSON.stringify(owner)} is not a device id`)
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(owner)) throw new Error(`the key of the tunnel's Walnut server ${JSON.stringify(owner)} is not a device id`)
   return path.join(`${base}.by-device`, owner, 'daemon')
 }
 
@@ -59,8 +59,8 @@ export function tunnelStreamsDir(dir: string): string {
  */
 export function tunnelDaemonDirRefusal(dir: string, replicaDaemonDir: string): string | null {
   const resolved = path.resolve(dir)
-  if (isProductionDaemonDir(resolved)) return `the tunnel daemon dir ${dir} is the default daemon dir`
-  if (resolved === path.resolve(replicaDaemonDir)) return `the tunnel daemon dir ${dir} is this companion's own daemon dir`
+  if (isProductionDaemonDir(resolved)) return `the dir of the tunnel's Walnut server ${dir} is the default Walnut server dir`
+  if (resolved === path.resolve(replicaDaemonDir)) return `the dir of the tunnel's Walnut server ${dir} is this companion's own Walnut server dir`
   return null
 }
 
@@ -109,7 +109,7 @@ export async function ensureTunnelDaemon(owner?: string): Promise<string> {
   const daemon = getTunnelDaemon(owner)
   await daemon.ensureRunning()
   const url = daemon.wsUrl
-  if (!url) throw new Error('the tunnel daemon has no port after starting')
+  if (!url) throw new Error('the tunnel\'s Walnut server has no port after starting')
   return url
 }
 

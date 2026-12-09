@@ -122,7 +122,7 @@ const workWords = (sources: readonly OutlivingSource[]): string => sources.map((
 /** The daemon's own list of the sessions whose CLI lives there (`list`). Throws when it does not answer. */
 async function aliveOnDaemon(link: MoveCheckLink): Promise<Set<string>> {
   const r = await link.send('list', {}, 10_000)
-  if (r.ok === false || !Array.isArray(r.sessions)) throw new Error(`the shared daemon did not list its sessions (${String(r.error ?? 'no list')})`)
+  if (r.ok === false || !Array.isArray(r.sessions)) throw new Error(`the shared Walnut server did not list its sessions (${String(r.error ?? 'no list')})`)
   return new Set((r.sessions as Array<{ sid?: unknown; alive?: unknown }>).filter((s) => s.alive === true && typeof s.sid === 'string').map((s) => s.sid as string))
 }
 
@@ -136,9 +136,9 @@ const FULL_SNAPSHOT = ['detachedBgCount', 'teamActive', 'cronActive', 'wakeupAt'
  */
 function notProvenQuiet(resp: Record<string, unknown>): string | null {
   const snap = resp.snapshot as Record<string, unknown> | null | undefined
-  if (!snap || !(Number(snap.v) > 0)) return 'the shared daemon gives no snapshot of it'
+  if (!snap || !(Number(snap.v) > 0)) return 'the shared Walnut server gives no snapshot of it'
   const missing = FULL_SNAPSHOT.filter((k) => !(k in snap))
-  if (missing.length) return `the shared daemon is too old to say what outlives its turn (no ${missing.join(', ')})`
+  if (missing.length) return `the shared Walnut server is too old to say what outlives its turn (no ${missing.join(', ')})`
   const quiet = resp.quiet as { lineAwaitingAnswer?: unknown; promptOpen?: unknown } | undefined
   if (quiet?.lineAwaitingAnswer === true) return 'a line it was sent is not answered yet'
   if (quiet?.promptOpen === true) return 'a prompt of it is open'
@@ -159,15 +159,15 @@ async function judge(link: MoveCheckLink, r: SessionRecord, listedAlive: boolean
   try {
     resp = await link.send('getState', { sid: id }, HOST_WORK_TIMEOUT_MS)
   } catch (e) {
-    return { id, busy: say(`the shared daemon did not answer for it (${errText(e)})`) }
+    return { id, busy: say(`the shared Walnut server did not answer for it (${errText(e)})`) }
   }
   const work: HostWork | null = resp.ok === true && resp.exists === false && !listedAlive ? { alive: false, working: false } : hostWorkFrom(resp as Parameters<typeof hostWorkFrom>[0])
-  if (!work) return { id, busy: say('the shared daemon cannot say what it does') }
+  if (!work) return { id, busy: say('the shared Walnut server cannot say what it does') }
   if (!work.alive && !listedAlive) {
     // The daemon holds no live CLI of it: proven by the host's one owner record, else it runs elsewhere.
     const h = await (d.holder ?? defaultHolder)(link, id)
     if (h.state === 'free') return null
-    if (h.state === 'held') return { id, blocks: say(`a CLI of it runs on the host outside the shared daemon (${h.detail ?? 'live'})`) }
+    if (h.state === 'held') return { id, blocks: say(`a CLI of it runs on the host outside the shared Walnut server (${h.detail ?? 'live'})`) }
     return { id, busy: say(`the host cannot say whether a CLI of it runs (${h.state}${h.detail ? `: ${h.detail}` : ''})`) }
   }
   if (work.inTurn) return { id, busy: say('in a turn') }
@@ -199,7 +199,7 @@ export async function stopProven(link: MoveCheckLink, id: string, d: MoveCheckDe
   const record = (await (d.records ?? defaultRecords)()).find((s) => s.claudeSessionId === id && s.host === link.hostKey)
   if (!record) return { ok: false, why: `session ${id}: its record is gone` }
   const alive = await aliveOnDaemon(link).catch(() => null)
-  if (!alive) return { ok: false, busy: true, why: `session ${id}: the shared daemon did not list its sessions` }
+  if (!alive) return { ok: false, busy: true, why: `session ${id}: the shared Walnut server did not list its sessions` }
   const now = await judge(link, record, alive.has(id), d)
   if (!now) return { ok: true }
   if (now.blocks) return { ok: false, why: now.blocks }
@@ -215,7 +215,7 @@ export async function stopProven(link: MoveCheckLink, id: string, d: MoveCheckDe
   }
   if (res.hostLost) return { ok: false, why: `session ${id}: its host read as lost, so its stop is not proven` }
   const state = res.stopRequest?.state ?? (res.status === 'terminated' ? 'confirmed' : res.status)
-  const unconfirmed = `session ${id}: the shared daemon did not confirm its stop (${state})`
+  const unconfirmed = `session ${id}: the shared Walnut server did not confirm its stop (${state})`
   if (state !== 'confirmed' && state !== 'pending') return { ok: false, why: unconfirmed }
   // A stop still pending, or a CLI still held, may be a CLI slow to exit: its CLI gone, within a bound, is the proof.
   const clock = d.now ?? Date.now
@@ -224,7 +224,7 @@ export async function stopProven(link: MoveCheckLink, id: string, d: MoveCheckDe
   for (;;) {
     const h = await (d.holder ?? defaultHolder)(link, id)
     if (h.state === 'free') return { ok: true }
-    if (h.state === 'too-old') return { ok: false, why: `session ${id}: the shared daemon cannot prove its CLI is gone (no cli-holder-v1)` }
+    if (h.state === 'too-old') return { ok: false, why: `session ${id}: the shared Walnut server cannot prove its CLI is gone (no cli-holder-v1)` }
     if (clock() >= until) {
       if (state === 'pending') return { ok: false, why: unconfirmed }
       return { ok: false, why: `session ${id}: ${h.state === 'held' ? `a CLI of it still runs (${h.detail ?? 'live'})` : `the host did not say its CLI is gone (${h.detail ?? h.state})`}` }
@@ -236,15 +236,15 @@ export async function stopProven(link: MoveCheckLink, id: string, d: MoveCheckDe
 /** Other work of this Walnut still on the shared daemon, in words; null when none. */
 export async function openWorkThere(link: MoveCheckLink, d: MoveCheckDeps = {}): Promise<string | null> {
   const n = link.workUnderWay()
-  if (n > 0) return `${n} command${n === 1 ? '' : 's'} of this Walnut to the shared daemon (a start, a one-shot or a host command) still under way`
+  if (n > 0) return `${n} command${n === 1 ? '' : 's'} of this Walnut to the shared Walnut server (a start, a one-shot or a host command) still under way`
   if (!link.hasCapability('host-exec-v1')) return null
   let reply: Record<string, unknown>
   try {
     reply = await link.send('exec.list', {}, 10_000)
   } catch (e) {
-    return `the shared daemon did not list its host commands (${errText(e)})`
+    return `the shared Walnut server did not list its host commands (${errText(e)})`
   }
-  if (!Array.isArray(reply.jobs)) return 'the shared daemon did not list its host commands'
+  if (!Array.isArray(reply.jobs)) return 'the shared Walnut server did not list its host commands'
   const jobs = (reply.jobs as Array<{ running?: unknown; taskId?: unknown; jobId?: unknown }>).filter((j) => j.running === true)
   const running = jobs.filter((j) => typeof j.taskId === 'string' && j.taskId).map((j) => j.taskId as string)
   // A run that names no task is this Walnut's when this server started it (review round 2, M-L5).
@@ -263,8 +263,8 @@ const SEED_CAPABILITY = 'trigger-state-seed-v1'
 /** Why the move must not touch this shared daemon at all; null when it may. Asked before anything changes. */
 export async function moveBlocker(link: Pick<MoveCheckLink, 'hasCapability'>, triggerIds: readonly string[]): Promise<string | null> {
   // An older daemon keeps one trigger and job set for every Walnut: emptying "ours" empties the other's.
-  if (!link.hasCapability(WALNUT_SCOPE_CAPABILITY)) return `the shared daemon is older than the per-Walnut split (no ${WALNUT_SCOPE_CAPABILITY}), so dropping this Walnut's triggers there would clear the other Walnut's too`
-  if (triggerIds.length && !link.hasCapability(SNAPSHOT_CAPABILITY)) return `the shared daemon cannot hand over what this Walnut's triggers remember (no ${SNAPSHOT_CAPABILITY}), so they would report every item again`
+  if (!link.hasCapability(WALNUT_SCOPE_CAPABILITY)) return `the shared Walnut server is older than the per-Walnut split (no ${WALNUT_SCOPE_CAPABILITY}), so dropping this Walnut's triggers there would clear the other Walnut's too`
+  if (triggerIds.length && !link.hasCapability(SNAPSHOT_CAPABILITY)) return `the shared Walnut server cannot hand over what this Walnut's triggers remember (no ${SNAPSHOT_CAPABILITY}), so they would report every item again`
   return null
 }
 
@@ -282,9 +282,9 @@ export async function dropWalnutScope(link: MoveCheckLink): Promise<void> {
     assertOutwardDoor('trigger-arm', link.hostKey)
     assertOutwardDoor('plugin-jobs', link.hostKey)
   }
-  if (!link.hasCapability(WALNUT_SCOPE_CAPABILITY)) throw new Error(`the shared daemon has no ${WALNUT_SCOPE_CAPABILITY}`)
+  if (!link.hasCapability(WALNUT_SCOPE_CAPABILITY)) throw new Error(`the shared Walnut server has no ${WALNUT_SCOPE_CAPABILITY}`)
   const t = await sendOff(link, 'triggers', home, { timeoutMs: 30_000 })
-  if (t.ok !== true) throw new Error(`the shared daemon did not drop this Walnut's triggers (${String(t.error ?? 'no answer')})`)
+  if (t.ok !== true) throw new Error(`the shared Walnut server did not drop this Walnut's triggers (${String(t.error ?? 'no answer')})`)
   const pending = (Array.isArray(t.released) ? t.released as Array<{ pending?: unknown }> : []).filter((r) => Number(r?.pending) > 0)
   // A released clock with fires nobody acked would be started there by the daemon itself.
   if (pending.length) throw new Error(`${pending.length} clock routine${pending.length === 1 ? '' : 's'} there still had fires to deliver`)
@@ -294,11 +294,11 @@ export async function dropWalnutScope(link: MoveCheckLink): Promise<void> {
   if (Number(t.draining) > 0) throw new Error(`${Number(t.draining)} of this Walnut's triggers there still have fires to deliver`)
   if (link.hasCapability('plugin-jobs-v1')) {
     const j = await sendOff(link, 'jobs', home, { walnutId: await link.walnutId(), timeoutMs: 30_000 })
-    if (j.ok !== true) throw new Error(`the shared daemon did not drop this Walnut's plugin jobs (${String(j.error ?? 'no answer')})`)
+    if (j.ok !== true) throw new Error(`the shared Walnut server did not drop this Walnut's plugin jobs (${String(j.error ?? 'no answer')})`)
   }
   // Every daemon with walnut-scope-v1 keeps one bridge per home; one that does not know the command has none.
   const b = await sendOff(link, 'bridge', home, { timeoutMs: 20_000 })
-  if (b.ok !== true && !unknownCommand(b)) throw new Error(`the shared daemon did not turn this Walnut's bridge off for home ${home} on ${link.hostKey} (${String(b.error ?? 'no answer')})`)
+  if (b.ok !== true && !unknownCommand(b)) throw new Error(`the shared Walnut server did not turn this Walnut's bridge off for home ${home} on ${link.hostKey} (${String(b.error ?? 'no answer')})`)
 }
 
 /** One disarmed trigger's exact state on the shared daemon (a triggers.state.snapshot reply's state and digest). */
@@ -320,7 +320,7 @@ export async function takeTriggerMemory(link: MoveCheckLink, ids: readonly strin
   for (const triggerId of ids) {
     for (let i = 0; ; i++) {
       const r = await link.send('triggers.state.snapshot', { home: link.home, triggerId }, 15_000)
-      if (r.ok === false) throw new Error(`trigger ${triggerId}: the shared daemon did not answer for its memory (${String(r.error ?? 'no answer')})`)
+      if (r.ok === false) throw new Error(`trigger ${triggerId}: the shared Walnut server did not answer for its memory (${String(r.error ?? 'no answer')})`)
       if (r.supported === true && r.state && typeof r.digest === 'string') {
         // Carried whatever its entries' age: the shared daemon skips every seen id until a fire prunes it, and the
         // set's daemon reads the same memory the same way. An entry past 30 days is not a reason to report it again.
@@ -370,7 +370,7 @@ export async function seedTriggerMemory(link: MoveCheckLink, memory: readonly Tr
   // A revoked host is handed none of this Walnut's trigger memory (session-channel/revoked-reach.ts).
   const as = revokedAs(link.hostKey)
   if (as) throw new HostRevokedError(link.hostKey, 'trigger memory is not handed to it', as)
-  if (!link.hasCapability(SEED_CAPABILITY)) throw new SeedRefusedForGood(`the set's daemon takes no trigger memory (no ${SEED_CAPABILITY})`)
+  if (!link.hasCapability(SEED_CAPABILITY)) throw new SeedRefusedForGood(`the set's Walnut server takes no trigger memory (no ${SEED_CAPABILITY})`)
   const left: TriggerMemory[] = []
   const refused: string[] = []
   for (let i = 0; i < memory.length; i++) {

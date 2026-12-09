@@ -76,7 +76,7 @@ describe('claimDaemonUpdate', () => {
     const name = 'Studio’s Mac \u{1F680}'
     await claimDaemonUpdate(name, names('studio'))
     expect(await daemonUpdateHeldBy('studio', names(name))).toBe(name)
-    expect(peerUpdatingWhy(name)).toBe(`${name} reaches the same daemon and is updating it now`)
+    expect(peerUpdatingWhy(name)).toBe(`${name} reaches the same Walnut server and is updating it now`)
   })
 })
 
@@ -88,7 +88,7 @@ describe('turns: a refused try never holds the other names for good (2026-11-24)
     const a = await claimDaemonUpdate('newdev', both, t0)
     if ('heldBy' in a) throw new Error('unexpected')
     expect(await daemonUpdateHeldBy('clouddev', both, t0 + 1_000, { overdue: true })).toBe('newdev')
-    expect(peerUpdatingWhy('newdev')).toBe('newdev reaches the same daemon and is updating it now')
+    expect(peerUpdatingWhy('newdev')).toBe('newdev reaches the same Walnut server and is updating it now')
     a.release('held')
     expect(peerUpdatingWhy('newdev')).toMatch(/its update there was just refused; this name takes its turn within 15 min/)
     expect(await daemonUpdateHeldBy('clouddev', both, Date.now(), { overdue: true })).toBeNull()

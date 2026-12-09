@@ -34,14 +34,14 @@ afterEach(() => {
 
 describe('execRunsReason, execRunsHold', () => {
   it('names the runs, and nothing for none or a value that is not a count', () => {
-    expect(execRunsReason(1)).toBe('1 host_exec run on the host would end with the daemon')
-    expect(execRunsReason(3)).toBe('3 host_exec runs on the host would end with the daemon')
+    expect(execRunsReason(1)).toBe('1 host_exec run on the host would end when its Walnut server restarts')
+    expect(execRunsReason(3)).toBe('3 host_exec runs on the host would end when its Walnut server restarts')
     for (const n of [0, -1, undefined, null, '2', Number.NaN]) expect(execRunsReason(n)).toBeNull()
   })
 
   it('asks a live daemon with host_exec, counts only the running jobs, and holds nothing on a failed ask', async () => {
     const send = vi.fn(async () => ({ ok: true, jobs: [{ running: true }, { running: false }, { running: true }] }))
-    expect(await execRunsHold({ connected: true, hasCapability: (c) => c === 'host-exec-v1', send }, 'h')).toBe('2 host_exec runs on the host would end with the daemon')
+    expect(await execRunsHold({ connected: true, hasCapability: (c) => c === 'host-exec-v1', send }, 'h')).toBe('2 host_exec runs on the host would end when its Walnut server restarts')
     expect(send).toHaveBeenCalledWith('exec.list', {}, 10_000)
     expect(await execRunsHold({ connected: true, hasCapability: () => true, send: async () => ({ ok: true, jobs: [] }) }, 'h')).toBeNull()
     expect(await execRunsHold({ connected: true, hasCapability: () => true, send: async () => { throw new Error('timed out') } }, 'h')).toBeNull()
@@ -56,9 +56,9 @@ describe('execRunsReason, execRunsHold', () => {
     // A host whose only runs wait for a result elsewhere is updated now, not 3 h later.
     expect(await hold([{ running: true, resumable: true }, { running: true, resumable: true }, { running: false }])).toBeNull()
     // Mixed: the count is the runs that would be lost.
-    expect(await hold([{ running: true, resumable: true }, { running: true }, { running: true, resumable: false }])).toBe('2 host_exec runs on the host would end with the daemon')
+    expect(await hold([{ running: true, resumable: true }, { running: true }, { running: true, resumable: false }])).toBe('2 host_exec runs on the host would end when its Walnut server restarts')
     // An older daemon's list has no field: each running job holds, as before.
-    expect(await hold([{ jobId: 'hx-old', running: true, exitCode: null }])).toBe('1 host_exec run on the host would end with the daemon')
+    expect(await hold([{ jobId: 'hx-old', running: true, exitCode: null }])).toBe('1 host_exec run on the host would end when its Walnut server restarts')
     expect(holdingJobs({ jobs: [{ running: false, resumable: true }, null, 'x'] })).toBe(0)
     expect(holdingJobs(null)).toBe(0)
   })
@@ -66,14 +66,14 @@ describe('execRunsReason, execRunsHold', () => {
   it('a detached run (host-exec-detach-v1: it outlives the daemon, the next one adopts it) never holds; a run on pipes still does', async () => {
     const hold = (jobs: unknown[]) => execRunsHold({ connected: true, hasCapability: () => true, send: async () => ({ ok: true, jobs }) }, 'h')
     expect(await hold([{ running: true, detached: true }, { running: true, detached: true }])).toBeNull()
-    expect(await hold([{ running: true, detached: true }, { running: true }])).toBe('1 host_exec run on the host would end with the daemon')
+    expect(await hold([{ running: true, detached: true }, { running: true }])).toBe('1 host_exec run on the host would end when its Walnut server restarts')
     expect(holdingJobs({ jobs: [{ running: true, detached: true }, { running: true, detached: false }] })).toBe(1)
   })
 
   it('the wait has an end: a host that kept runs going for EXEC_UPGRADE_HOLD_MAX_MS is updated anyway, and its clock starts over once none runs', () => {
     const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
     const t0 = 1_800_000_000_000
-    const why = '1 host_exec run on the host would end with the daemon'
+    const why = '1 host_exec run on the host would end when its Walnut server restarts'
     // Asked every 10 minutes (the recheck runs every minute; a gap over 15 minutes starts the clock over).
     for (let t = t0; t < t0 + EXEC_UPGRADE_HOLD_MAX_MS; t += 10 * 60_000) expect(execRunsWait('mac', why, t)).toBe(why)
     expect(execRunsWait('mac', why, t0 + EXEC_UPGRADE_HOLD_MAX_MS + 1)).toBeNull()

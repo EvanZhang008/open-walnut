@@ -132,7 +132,7 @@ export function classifyBootStart(f: BootStartFacts): BootStart {
     if (!f.cron.ok) return { mode: 'none', backend: null, reason: `the @reboot line is in place, but ${f.cron.reason}`, installed }
     return { mode: 'boot', backend: 'cron', reason: null, installed }
   }
-  return { mode: 'none', backend: null, reason: 'nothing on it starts the daemon at boot', installed }
+  return { mode: 'none', backend: null, reason: 'nothing on it starts Walnut at boot', installed }
 }
 
 /**
@@ -143,13 +143,13 @@ export function classifyBootStart(f: BootStartFacts): BootStart {
 export function bootSetupBlocker(f: BootStartFacts): string | null {
   if (f.platform !== 'linux') {
     return f.platform === 'darwin'
-      ? 'Walnut sets this up by itself on Linux hosts only; a Mac host\'s daemon starts again when Walnut next connects to it'
+      ? 'Walnut sets this up by itself on Linux hosts only; a Mac host\'s Walnut server starts again when Walnut next connects to it'
       : `Walnut cannot set up a boot start on ${f.platform || 'this system'}`
   }
   if (f.cron.ok && (f.crontab === 'ok' || f.crontab === 'none')) return null
   if (f.userManager) return null
   const cron = f.crontab === 'missing' ? 'crontab is not installed' : f.crontab === 'denied' ? 'this account may not use crontab' : f.cron.ok ? 'cron is unusable' : f.cron.reason
-  return `this account cannot start the daemon at boot without root: no systemd user manager answers for it, and ${cron}. `
+  return `this account cannot start Walnut at boot without root: no systemd user manager answers for it, and ${cron}. `
     + `An administrator can run "loginctl enable-linger ${f.user || '<user>'}" once (or enable a cron daemon), then Walnut finishes the setup by itself`
 }
 
@@ -170,7 +170,7 @@ export function bootSetupDue(f: BootStartFacts, expected: string, now: number): 
 
 /** Shell that records an attempt on the host (private, in the install root). */
 export function bootSetupMarkerCommand(version: string, at: number, ok: boolean): string {
-  if (!/^walnut-daemon-[a-zA-Z0-9]+$/.test(version)) throw new Error('Invalid daemon build version')
+  if (!/^walnut-daemon-[a-zA-Z0-9]+$/.test(version)) throw new Error('Invalid Walnut build version')
   return `umask 077; mkdir -p ${ROOT} && printf '%s\\n' ${shq(`v=${version} at=${Math.floor(at)} result=${ok ? 'ok' : 'failed'}`)} > ${ROOT}/${BOOT_SETUP_MARKER}`
 }
 

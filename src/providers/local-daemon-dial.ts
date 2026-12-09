@@ -36,7 +36,7 @@ export async function dialLocalDaemon<T>(dial: (wsUrl: string) => Promise<T>): P
   await localDaemon.starting?.catch(() => {})
   if (!localDaemon.wsUrl) await localDaemon.ensureRunning()
   const first = localDaemon.wsUrl
-  if (!first) throw new Error('Local daemon not running')
+  if (!first) throw new Error('This machine\'s process manager is not running')
   try {
     return await dial(first)
   } catch (err) {

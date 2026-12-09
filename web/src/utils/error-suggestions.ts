@@ -78,7 +78,7 @@ const RULES: Rule[] = [
 
   // --- SSH / remote connection ---
   {
-    pattern: /Connection lost|ssh.*fail|ssh.*refuse|WebSocket connection failed|deploy.*failed|daemon.*failed|tunnel.*not accepting/i,
+    pattern: /Connection lost|ssh.*fail|ssh.*refuse|WebSocket connection failed|deploy.*failed|daemon.*failed|Walnut server.*(?:failed|did not start)|Walnut update.*failed|tunnel.*not accepting/i,
     suggestion: {
       suggestion: 'Check remote host connectivity and SSH credentials.',
       settingsHash: 'remote-hosts',

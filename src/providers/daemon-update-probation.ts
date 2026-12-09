@@ -105,7 +105,7 @@ export function probationRecordLines(): string[] {
 export function probationScript(fns: string[], o: { waitSeconds: number; staySeconds: number }): string {
   return [
     '#!/bin/sh',
-    '# Walnut daemon update probation (src/providers/daemon-update-probation.ts), started detached by an update tail.',
+    '# Walnut update probation (src/providers/daemon-update-probation.ts), started detached by an update tail.',
     // $1 the runtime dir; $2 how long; $3 how often; $4 the update's dir (the copies name it); $5 the
     // runners' latest marker; $6 the tail that started it (its hold of the install lock is no one else's);
     // $7 the pid of the daemon the tail judged serving.
@@ -162,10 +162,10 @@ export function probationScript(fns: string[], o: { waitSeconds: number; staySec
     '    [ -n "$tp0" ] || { tp0=$p; t_inst; }',
     '    tm=0; [ "$p" = "$tp0" ] && continue',
     '    tp0=$p; t_inst; tvr=$((tvr + 1)); [ "$tvr" -lt 2 ] && continue',
-    '    tvf="the new daemon stopped and was started again $tvr times within $i s of its probation"; break',
+    '    tvf="the new build stopped and was started again $tvr times within $i s of its probation"; break',
     '  fi',
     '  tm=$((tm + 1)); [ "$tm" -lt 2 ] && continue',
-    '  tvf="no daemon answered $i s into the new daemon\'s probation"; break',
+    '  tvf="no Walnut server answered $i s into the new build\'s probation"; break',
     'done',
     'if [ -z "$tvf" ]; then t_drop; exit 0; fi',
     // The verdict first: a later update that takes over during the put-back leaves it standing.
@@ -177,17 +177,17 @@ export function probationScript(fns: string[], o: { waitSeconds: number; staySec
     'tq=$tvf',
     // A later update (tx=1) takes over only once the config put back is loaded (t_serve's t_handed).
     'if t_back; then',
-    `  if t_serve ${o.waitSeconds} && t_stay ${o.staySeconds}; then tt=restored; ts="$tq, so the previous service config was put back, and its daemon answers"`,
+    `  if t_serve ${o.waitSeconds} && t_stay ${o.staySeconds}; then tt=restored; ts="$tq, so the previous service config was put back, and its Walnut server answers"`,
     // The config put back is loaded: the copies are done with, and the later update's snapshot
     // (which waits while they have time left) takes the service from here.
     '  elif [ "$tx" = 1 ]; then t_ours && rm -rf "$tsb"; exit 0',
-    '  else tt=down; ts="$tq, and no daemon answered after the previous service config was put back"; fi',
+    '  else tt=down; ts="$tq, and no Walnut server answered after the previous service config was put back"; fi',
     'elif [ "$tx" = 1 ]; then exit 0',
     // The config from before came back meanwhile: the update's build is not the service any more.
     'elif [ "$tw" = same ]; then t_ours && rm -rf "$tsb"; exit 0',
     'else tt=down; ts="$tq, and there was no earlier service config to put back"; fi',
     // launchd never ends here without a daemon either (the tail's stand-in).
-    `if [ "$tt" = down ] && [ "$tk" = launchd ] && ! t_disabled && t_standin && t_upwait ${o.waitSeconds}; then tt=standin; ts="$ts, so the service's daemon runs outside launchd until launchd's job can start"; fi`,
+    `if [ "$tt" = down ] && [ "$tk" = launchd ] && ! t_disabled && t_standin && t_upwait ${o.waitSeconds}; then tt=standin; ts="$ts, so the service's Walnut server runs outside launchd until launchd's job can start"; fi`,
     't_failed "$ts"',
     // Still this update's: a put-back past the lock's wait may have let a later snapshot write there.
     't_ours && rm -rf "$tsb"',

@@ -255,15 +255,15 @@ export function updateTailLines(o: UpdateTailOptions): string[] {
   const stay = o.staySeconds ?? TAIL_STAY_SECONDS
   const probation = o.probationSeconds ?? PROBATION_SECONDS
   const fns = tailFunctionLines(o)
-  const darkWake = "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the service's daemon runs outside launchd until it does, and launchd's job takes over then"
-  const darkWakeBack = "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the new daemon never ran: the previous service config was put back, and its daemon runs outside launchd until launchd starts jobs, and launchd's job takes over then"
+  const darkWake = "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the service's Walnut server runs outside launchd until it does, and launchd's job takes over then"
+  const darkWakeBack = "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the new build never ran: the previous service config was put back, and its Walnut server runs outside launchd until launchd starts jobs, and launchd's job takes over then"
   const superseded = 'tt=superseded; ts="a later update on the host took over during the check, and its own check decides"'
   return [
     ...fns,
     // Its put-back is judged as the tail's own (a revive's stay of 0 is the tail's 15 s there too).
     ...probationStartLines(fns, { probationSeconds: probation, everySeconds: o.probationEverySeconds ?? PROBATION_EVERY_SECONDS, waitSeconds: wait, staySeconds: o.staySeconds || TAIL_STAY_SECONDS }),
     // tv_stay: the stay asked for (a revive with an update's copies to judge asks for one too).
-    `tl=0; tx=0; tn=0; ty=0; ty1=0; tt=; tw=; tw_b=; tsx0=; tg_on=; tg_ld=; tv_stay=\${tv_stay:-${stay}}; tq="no daemon answered within ${wait} s"`,
+    `tl=0; tx=0; tn=0; ty=0; ty1=0; tt=; tw=; tw_b=; tsx0=; tg_on=; tg_ld=; tv_stay=\${tv_stay:-${stay}}; tq="no Walnut server answered within ${wait} s"`,
     // The copies: this update's dir, or the install root's a revive found ($ts_b set before this).
     ': "${ts_b:=$d}"',
     'if [ ! -f "$tc" ]; then tt=no-service; ts="no service config is installed there, so there was no service to keep running"',
@@ -278,8 +278,8 @@ export function updateTailLines(o: UpdateTailOptions): string[] {
     `  tv_sp=; tv_si=; if t_serve ${wait} && t_stay "$tv_stay"; then tok=1; tv_sp=$p; tv_si=$(cat "$tr/daemon.instance" 2>/dev/null); else tok=0; fi`,
     '  [ "$ty" = 1 ] && tq="the new daemon answered and then did not stay serving for $tv_stay s"',
     '  if [ "$tok" = 1 ]; then',
-    '    if [ "$tl" = 1 ]; then tt=loaded; ts="the service was not running after the update, so it was started again, and a daemon answers"',
-    '    else tt=serving; ts="a daemon answers"; fi',
+    '    if [ "$tl" = 1 ]; then tt=loaded; ts="the service was not running after the update, so it was started again, and a Walnut server answers"',
+    '    else tt=serving; ts="a Walnut server answers"; fi',
     `  elif [ "$tx" = 1 ]; then ${superseded}`,
     // launchd starts no jobs, so the new build never ran: the config from before goes back when its
     // program is there, loaded for when launchd starts jobs, and the stand-in below runs the build
@@ -289,11 +289,11 @@ export function updateTailLines(o: UpdateTailOptions): string[] {
     '    if [ -n "$tw_p" ] && [ -x "$tw_p" ] && t_back; then tw_b=1; tsx0=$tw_p; t_loaded || t_start; fi',
     '  elif t_back; then',
     '    ty1=$ty; ty=0',
-    '    if t_serve ' + String(wait) + ' && t_stay "$tv_stay"; then tt=restored; ts="$tq, so the previous service config was put back, and its daemon answers"',
+    '    if t_serve ' + String(wait) + ' && t_stay "$tv_stay"; then tt=restored; ts="$tq, so the previous service config was put back, and its Walnut server answers"',
     `    elif [ "$tx" = 1 ]; then ${superseded}`,
     '    elif [ "$tn" != 1 ]; then tt=down',
-    '      if [ "$ty" = 1 ]; then ts="$tq, and the daemon from before the update answered after its config was put back, then did not stay serving for $tv_stay s either"',
-    '      elif [ "$ty1" = 1 ]; then ts="$tq, and no daemon answered after the previous service config was put back"',
+    '      if [ "$ty" = 1 ]; then ts="$tq, and the Walnut server from before the update answered after its config was put back, then did not stay serving for $tv_stay s either"',
+    '      elif [ "$ty1" = 1 ]; then ts="$tq, and no Walnut server answered after the previous service config was put back"',
     '      else ts="$tq, nor after the previous service config was put back"; fi',
     '    fi',
     `  elif [ "$tx" = 1 ]; then ${superseded}`,
@@ -309,14 +309,14 @@ export function updateTailLines(o: UpdateTailOptions): string[] {
     '  if [ "$tk" = launchd ] && { { [ "$tn" = 1 ] && [ -z "$tt" ]; } || [ "$tt" = down ]; }; then',
     '    tw0=$tt; tsw=$ts',
     '    if [ -z "$tw0" ]; then tt=down; ts="launchd starts no jobs in this login session now, and its job was left loaded for when it does"',
-    '      [ -n "$tw_b" ] && ts="launchd starts no jobs in this login session now, so the new daemon never ran: the previous service config was put back, and its job was left loaded for when launchd starts jobs"; fi',
+    '      [ -n "$tw_b" ] && ts="launchd starts no jobs in this login session now, so the new build never ran: the previous service config was put back, and its job was left loaded for when launchd starts jobs"; fi',
     // The user turned the job off: no daemon outside launchd either, and the record says why.
     `    if t_disabled; then ts="$ts; ${LAUNCHD_DISABLED_WORDS}"`,
     '    elif t_standin; then',
     `      if t_upwait ${wait}; then tt=standin`,
-    `        if [ -n "$tw0" ]; then ts="$tsw, so the service's daemon runs outside launchd until launchd's job can start, and that job takes over then"; elif [ -n "$tw_b" ]; then ts="${darkWakeBack}"; else ts="${darkWake}"; fi`,
-    `      elif [ -z "$tw0" ]; then ts="launchd starts no jobs in this login session now, and the daemon started outside it did not answer within ${wait} s"`,
-    `      else ts="$tsw, and the daemon started outside launchd did not answer within ${wait} s either"; fi`,
+    `        if [ -n "$tw0" ]; then ts="$tsw, so the service's Walnut server runs outside launchd until launchd's job can start, and that job takes over then"; elif [ -n "$tw_b" ]; then ts="${darkWakeBack}"; else ts="${darkWake}"; fi`,
+    `      elif [ -z "$tw0" ]; then ts="launchd starts no jobs in this login session now, and the Walnut server started outside it did not answer within ${wait} s"`,
+    `      else ts="$tsw, and the Walnut server started outside launchd did not answer within ${wait} s either"; fi`,
     '    fi',
     '  fi',
     // The copies in the install root: kept for the probation once a daemon serves the update's

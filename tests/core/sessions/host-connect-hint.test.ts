@@ -39,7 +39,7 @@ describe('classifyHostConnectError', () => {
     ['GLIBC_2.28 not found', 'runtime'],
     ['Daemon failed to start within 20s', 'daemon'],
     ['capability handshake failed', 'daemon'],
-    ['ephemeral server: no daemon running on devbox and ephemeral sandboxes do not deploy/start remote daemons (attach-only)', 'ephemeral'],
+    ['ephemeral server: no Walnut server running on devbox and ephemeral sandboxes do not deploy or start one there (attach-only)', 'ephemeral'],
     ["ephemeral server: remote host 'devbox' is off for test servers (set WALNUT_EPHEMERAL_REMOTE_HOSTS=1 to attach anyway)", 'ephemeral'],
     // providers/daemon-connection.ts: the machine answers ssh but is not Linux (uname -s).
     ['server runs Darwin: Walnut sets up SSH hosts on Linux only', 'not_linux'],
@@ -277,7 +277,7 @@ describe('classifyHostConnectError: captured ssh stderr for each new kind', () =
 describe("Walnut's own sentences are read whatever the host is called", () => {
   const OWN: Array<[string, string, HostConnectErrorKind]> = [
     ['ephemeral, host off', "ephemeral server: remote host 'server' is off for test servers (set WALNUT_EPHEMERAL_REMOTE_HOSTS=1 to attach anyway)", 'ephemeral'],
-    ['ephemeral, attach-only', "ephemeral server: no daemon running on 'devbox' and ephemeral sandboxes do not deploy/start remote daemons (attach-only)", 'ephemeral'],
+    ['ephemeral, attach-only', "ephemeral server: no Walnut server running on 'devbox' and ephemeral sandboxes do not deploy or start one there (attach-only)", 'ephemeral'],
     ['shell_noise, quoting ssh words', new RemoteShellNoiseError('devbox', 'Permission denied (publickey). Connection closed by 10.0.0.9').message, 'shell_noise'],
   ];
   const wordsOf = (s: string) => [...new Set(s.toLowerCase().match(/[a-z0-9_.-]+/g) ?? [])];

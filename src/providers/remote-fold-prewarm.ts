@@ -122,8 +122,8 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
  */
 export function buildRemoteFoldPrewarmStartCmd(opts: RemoteFoldPrewarmCmdOpts): string {
   for (const [key, value] of Object.entries(opts.env)) {
-    if (!ENV_KEY_RE.test(key)) throw new Error(`invalid daemon env var name: ${key}`)
-    if (value.includes('\n')) throw new Error(`daemon env var ${key} must be single-line`)
+    if (!ENV_KEY_RE.test(key)) throw new Error(`invalid env var name for the Walnut server: ${key}`)
+    if (value.includes('\n')) throw new Error(`env var ${key} for the Walnut server must be single-line`)
   }
   const dir = remoteFoldPrewarmDir(opts.daemonDir)
   const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shq(v)}`)

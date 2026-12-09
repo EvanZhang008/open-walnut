@@ -196,7 +196,7 @@ describe('a compiled Mac deploys the host\'s walnut file as its daemon', () => {
     compiledMac()
     files.fail = new Error('This Walnut\'s version (0.6.99-dev) is not a release version')
     const { conn, uploads, starts } = setup({ start: STARTED })
-    await expect(priv(conn).deployAndStart()).rejects.toThrow(/has no daemon file for devbox.*not a release version/)
+    await expect(priv(conn).deployAndStart()).rejects.toThrow(/has no Walnut server file for devbox.*not a release version/)
     expect(uploads).toEqual([])
     expect(starts).toEqual([])
   })
@@ -205,7 +205,7 @@ describe('a compiled Mac deploys the host\'s walnut file as its daemon', () => {
     compiledMac()
     vi.stubEnv('WALNUT_MACOS_ONE_SERVICE', '0')
     const { conn, uploads, starts } = setup({ system: 'os=Darwin\narch=arm64\nlibc=\ntranslated=0\nglibc=\nbits=\nloader=\n', start: STARTED })
-    await expect(priv(conn).deployAndStart()).rejects.toThrow(/has no daemon file for devbox.*does not take this walnut file.*Macs run the one Walnut service only with the experiment/)
+    await expect(priv(conn).deployAndStart()).rejects.toThrow(/has no Walnut server file for devbox.*does not take this walnut file.*Macs run the one Walnut service only with the experiment/)
     expect(uploads).toEqual([])
     expect(starts).toEqual([])
   })
@@ -237,7 +237,7 @@ describe('a compiled Mac deploys the host\'s walnut file as its daemon', () => {
       expected: 'walnut-daemon-new', install: 'slot=unrunnable\ndetail=/lib/ld-linux-aarch64.so.1: version GLIBC_2.38 not found',
       start: STARTED,
     })
-    await expect(priv(conn).deployAndStart()).rejects.toThrow(/does not run here as this build's daemon/)
+    await expect(priv(conn).deployAndStart()).rejects.toThrow(/does not run here as this build's Walnut server/)
     expect(uploads.map((u) => u.path)).toEqual(['/tmp/open-walnut/daemon-linux-arm64.gz'])
     // The run asks for the version this Mac expects.
     expect(seen.find((c) => c.includes('echo slot=installed'))).toContain("__daemon --version")
@@ -329,7 +329,7 @@ describe('a released build: the host downloads the file itself, the upload only 
     compiledMac()
     publish()
     const { conn, uploads, starts } = setup({ fetch: 'fetch=ok', install: 'no marker', start: STARTED })
-    await expect(priv(conn).deployAndStart()).rejects.toThrow(/did not go into the daemon slot/)
+    await expect(priv(conn).deployAndStart()).rejects.toThrow(/did not go into the Walnut server slot/)
     expect(uploads).toEqual([])
     expect(starts).toEqual([])
   })
@@ -382,7 +382,7 @@ describe('a released build: the host downloads the file itself, the upload only 
     const { conn, uploads } = setup({
       fetch: 'fetch=ok', expected: 'walnut-daemon-new', install: 'slot=unrunnable\ndetail=GLIBC_2.38 not found', start: STARTED,
     })
-    await expect(priv(conn).deployAndStart()).rejects.toThrow(/does not run here as this build's daemon/)
+    await expect(priv(conn).deployAndStart()).rejects.toThrow(/does not run here as this build's Walnut server/)
     expect(uploads).toEqual([])
     expect(failedMemo(conn)?.reason).toContain('GLIBC_2.38')
   })

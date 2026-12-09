@@ -191,7 +191,7 @@ describe('the copies of a systemd update', () => {
   it('an update that installed nothing (the old build still serving) starts no probation, and writes no build down', async () => {
     before()
     // The CLI refused (busy, a trial that failed): the config and the daemon are the ones from before.
-    expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...WATCH })))).toEqual({ outcome: 'serving', words: 'a daemon answers' })
+    expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...WATCH })))).toEqual({ outcome: 'serving', words: 'a Walnut server answers' })
     expect(fs.existsSync(copies('linux'))).toBe(false)
     // The old daemon started again twice (the user's own restarts) is no one's failure.
     for (let n = 0; n < 2; n++) {

@@ -50,7 +50,7 @@ export class InProcessDaemonSocket extends EventEmitter {
       } catch (err) {
         this.readyState = CLOSED
         this.emit('error', err instanceof Error ? err : new Error(String(err)))
-        this.emit('close', 1011, Buffer.from('in-process daemon refused the client'))
+        this.emit('close', 1011, Buffer.from('the process manager inside this server refused the client'))
         return
       }
       this.readyState = OPEN
@@ -60,7 +60,7 @@ export class InProcessDaemonSocket extends EventEmitter {
 
   /** A command as the object it is. */
   sendFrame(frame: Record<string, unknown>): void {
-    if (this.readyState !== OPEN || !this.client) throw new Error('in-process daemon link is closed')
+    if (this.readyState !== OPEN || !this.client) throw new Error('the link to the process manager inside this server is closed')
     this.client.send(frame)
   }
 
@@ -70,7 +70,7 @@ export class InProcessDaemonSocket extends EventEmitter {
    * when the runtime has no function for it (or is an older one): sendFrame it.
    */
   callFrame(frame: Record<string, unknown>): Promise<Record<string, unknown> | null> | null {
-    if (this.readyState !== OPEN || !this.client) throw new Error('in-process daemon link is closed')
+    if (this.readyState !== OPEN || !this.client) throw new Error('the link to the process manager inside this server is closed')
     const answered = this.client.call?.(frame)
     if (!answered) return null
     return answered.then((reply) => (reply && this.readyState === OPEN ? reply : null))

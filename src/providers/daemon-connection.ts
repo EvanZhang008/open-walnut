@@ -394,7 +394,7 @@ export class DaemonServiceNotReadyError extends Error {
     // Service failures are repaired by Walnut's service path, never by an unmanaged replacement.
     const claim = takeover.present.length ? 'runs' : 'may run'
     super(
-      `remote host '${hostKey}' ${claim} the walnut session daemon as an OS service `
+      `remote host '${hostKey}' ${claim} its Walnut server as an OS service `
       + `(${serviceTakeoverEvidence(takeover)}): ${what}. Walnut keeps the service configuration and checks again when the host reconnects.`,
     )
     this.name = 'DaemonServiceNotReadyError'
@@ -430,7 +430,7 @@ export class DaemonServiceProbeError extends Error {
   readonly hostKey: string
 
   constructor(hostKey: string, what: string, reason: string) {
-    super(`could not check whether '${hostKey}' runs its session daemon as an OS service (${reason}); ${what}. Walnut checks again on its own.`)
+    super(`could not check whether '${hostKey}' runs its Walnut server as an OS service (${reason}); ${what}. Walnut checks again on its own.`)
     this.name = 'DaemonServiceProbeError'
     this.hostKey = hostKey
   }
@@ -445,7 +445,7 @@ export class DaemonIdentityError extends Error {
   readonly hostKey: string
   readonly reason: string
   constructor(hostKey: string, reason: string) {
-    super(`refusing the daemon on '${hostKey}': ${reason}`)
+    super(`refusing the Walnut server on '${hostKey}': ${reason}`)
     this.name = 'DaemonIdentityError'
     this.hostKey = hostKey
     this.reason = reason
@@ -727,7 +727,7 @@ const UPGRADE_HOLD_COMMANDS = new Set([
 ])
 
 /** Why a swap's handover ends when its window runs out with no daemon answering (endHandover). */
-const HANDOVER_WINDOW_RAN_OUT = 'the new daemon did not answer within the window'
+const HANDOVER_WINDOW_RAN_OUT = 'the new build did not answer within the window'
 /** File changes an overdue swap holds back until it settles (send(); daemon-over-busy.ts step 3). */
 const SWAP_HELD_FILE_COMMANDS = new Set(['fs.write', 'fs.rm', 'fs.rename', 'fs.copy', 'fs.mkdir'])
 /** The longest a file change waits for an overdue swap: the CLI's minute plus the service's restart. */
@@ -1684,7 +1684,7 @@ export class DaemonConnection {
       expectedVersion: () => this.getExpectedDaemonVersion(),
       hold: () => {
         const writes = [...this.pendingCommands.values()].filter((p) => p.cmd && UPGRADE_HOLD_COMMANDS.has(p.cmd)).length
-        return writes > 0 ? `${writes} daemon command(s) that change a session or a file are in flight` : null
+        return writes > 0 ? `${writes} command(s) that change a session or a file are in flight` : null
       },
       cooldownMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS,
       fence: () => this.fenceFileChanges(),
@@ -2100,13 +2100,13 @@ export class DaemonConnection {
   /** The first look at the host for its service set, with this build's executable there (an upload when needed). */
   private async provisionServiceSet(ask: SetAsk, opts: { refresh?: boolean } = {}): Promise<SetProvision> {
     const expected = this.getExpectedDaemonVersion()
-    if (!expected) return { set: null, installed: false, ok: false, message: 'this server names no daemon build' }
+    if (!expected) return { set: null, installed: false, ok: false, message: 'this server names no Walnut build' }
     const serve = await this.setServe(expected).catch(() => undefined)
     if (this.setLinkKind === 'net') {
       const updater = this.netUpdater
       return updater ? updater.provisionSet(ask, { ...opts, ...(serve ? { serve } : {}) }) : { set: null, installed: false, ok: false, message: 'no host network update path' }
     }
-    if (!(await this.hasDaemonBinary())) return { set: null, installed: false, ok: false, message: 'the daemon artifact is not available' }
+    if (!(await this.hasDaemonBinary())) return { set: null, installed: false, ok: false, message: 'the Walnut build for the host is not available' }
     let source: ServiceDaemonSource
     let withServe = serve
     try {
@@ -2172,21 +2172,21 @@ export class DaemonConnection {
       off: async () => {
         if (bootStartOff()) return 'automatic boot start setup is turned off (WALNUT_DAEMON_BOOT_START)'
         // A test server's isolated daemon ends with the test server: nothing on the host starts it again.
-        if (this.isolation.mode === 'isolated') return 'it is an isolated daemon that ends with the Walnut that started it'
+        if (this.isolation.mode === 'isolated') return 'it is an isolated Walnut server that ends with the Walnut that started it'
         const { autofixDisabledReason } = await import('../core/hosts/host-autofix.js')
         const { getConfig } = await import('../core/config-manager.js')
         const off = autofixDisabledReason(process.env, (await getConfig().catch(() => null))?.hosts?.[this.hostKey])
         if (off === 'env') return 'automatic host fixes are turned off (WALNUT_HOST_AUTOFIX), so Walnut does not set it up'
         if (off === 'config') return `automatic host fixes are off for this host (hosts.${this.hostKey}.autofix), so Walnut does not set it up`
         const usual = this._remoteDir === PROD_REMOTE_DAEMON_DIR || productionDaemonDirs(this._remoteDir, this._remoteHome).length > 1
-        return usual ? null : 'its daemon runs from a dir of its own, not the usual one'
+        return usual ? null : 'its Walnut server runs from a dir of its own, not the usual one'
       },
       hold: async () => {
         if (!this._connected || this._connecting || this._reconnectInFlight) return 'the connection is not settled'
         // A link that attached to a service's new daemon before its update answered (attachDuringSwap).
-        if (this._swapInFlight) return 'a daemon update is still going on there'
+        if (this._swapInFlight) return 'a Walnut update is still going on there'
         const writes = [...this.pendingCommands.values()].filter((p) => p.cmd && UPGRADE_HOLD_COMMANDS.has(p.cmd)).length
-        if (writes > 0) return `${writes} daemon command(s) that change a session or a file are in flight`
+        if (writes > 0) return `${writes} command(s) that change a session or a file are in flight`
         // The install hands the daemon over: a host_exec run there would end with it (exec-runs-hold.ts).
         return execRunsHold(this, this.hostKey)
       },
@@ -3392,7 +3392,7 @@ export class DaemonConnection {
         await localDaemon.ensureRunning()
         this.throwIfLocalDialAbandoned()
         const wsUrl = localDaemon.wsUrl
-        if (!wsUrl) throw new Error('Local daemon has no wsUrl after ensureRunning')
+        if (!wsUrl) throw new Error('this machine\'s process manager has no wsUrl after ensureRunning')
         await this.connectWebSocket(wsUrl)
         this.throwIfLocalDialAbandoned()
         const ok = await this.verifyCapabilities()
@@ -3461,8 +3461,8 @@ export class DaemonConnection {
           // remote host, do NOT deploy/start one — that would let the throwaway
           // sandbox fight the production server over the singleton daemon.
           throw new Error(
-            `ephemeral server: no daemon running on '${this.hostKey}' and ephemeral ` +
-            `sandboxes do not deploy/start remote daemons (attach-only)`,
+            `ephemeral server: no Walnut server running on '${this.hostKey}' and ephemeral ` +
+            `sandboxes do not deploy or start one there (attach-only)`,
           )
         }
         // Steps 2-3: deploy (stamps upload) and start, with
@@ -3501,7 +3501,7 @@ export class DaemonConnection {
           // production and is almost certainly fine; bail instead of fighting it.
           throw new Error(
             `ephemeral server: capability handshake failed on '${this.hostKey}' and ` +
-            `ephemeral sandboxes do not redeploy remote daemons (attach-only)`,
+            `ephemeral sandboxes do not redeploy a remote Walnut server (attach-only)`,
           )
         }
         log.session.warn('DaemonConnection: capability handshake failed — forcing redeploy', {
@@ -3802,7 +3802,7 @@ export class DaemonConnection {
     // A binary part goes only to the daemon instance it was built for: one that came in its place
     // meanwhile (a redial, perhaps to an older daemon) gets nothing, and the retry builds it afresh.
     if (rawFor && rawFor.instance !== this._daemonInstanceId) {
-      throw markLinkFailure(new Error(`${cmd}: the daemon on ${this.hostKey} changed while the part waited to go; nothing was sent, try again`), 'no-link')
+      throw markLinkFailure(new Error(`${cmd}: the Walnut server on ${this.hostKey} changed while the part waited to go; nothing was sent, try again`), 'no-link')
     }
 
     const startedAt = Date.now()
@@ -5693,11 +5693,11 @@ export class DaemonConnection {
     } catch (err) {
       if (isSshTransportFailure(err)) throw err
       const detail = (err instanceof Error ? err.message : String(err)).split('\n').filter(Boolean).pop() ?? 'no answer'
-      throw new Error(`daemon dir check on ${this.hostKey} did not finish (${detail.slice(0, 200)}); Walnut will not guess where the daemon lives, and retries the connect`)
+      throw new Error(`daemon dir check on ${this.hostKey} did not finish (${detail.slice(0, 200)}); Walnut will not guess which dir the Walnut server there runs from, and retries the connect`)
     }
     const probe = parseDaemonDirProbe(output)
     if (!probe) {
-      throw new Error(`daemon dir check on ${this.hostKey} answered without its result lines; Walnut will not guess where the daemon lives, and retries the connect`)
+      throw new Error(`daemon dir check on ${this.hostKey} answered without its result lines; Walnut will not guess which dir the Walnut server there runs from, and retries the connect`)
     }
     // The ssh path installs a Linux daemon (and a Linux service): a Mac or BSD machine would get a
     // file it cannot run (exit 127). Say so once, as its own kind (not_linux), and never upload.
@@ -5836,7 +5836,7 @@ export class DaemonConnection {
     log.session.warn('DaemonConnection: this Walnut\'s service set is gone from the host; the move is undone and today\'s dir is dialled', { host: this.hostKey, ...gone })
     await this.serviceSetLink?.setGoneAt(gone.dir)
     await this.resolveRemoteDir()
-    if (this._remoteSet) throw new Error(`${this.hostKey}: this Walnut's service set has no daemon and no service at ${gone.dir}, and the link still points there; Walnut deploys nothing there and retries the connect`)
+    if (this._remoteSet) throw new Error(`${this.hostKey}: this Walnut's service set has no Walnut server and no service at ${gone.dir}, and the link still points there; Walnut deploys nothing there and retries the connect`)
     return this.checkDaemonRunningInDir(opts)
   }
 
@@ -5956,7 +5956,7 @@ export class DaemonConnection {
       }
       throw new DaemonServiceProbeError(
         this.hostKey,
-        'no daemon is answering, and Walnut will not start one before it knows',
+        'no Walnut server is answering there, and Walnut will not start one before it knows',
         service.undetermined,
       )
     }
@@ -5968,7 +5968,7 @@ export class DaemonConnection {
       if (why === 'serving') return this.checkDaemonRunning({ ...opts, revived: true })
       throw new DaemonServiceNotReadyError(
         this.hostKey,
-        `no daemon is answering and walnut will not start an unmanaged one alongside the service${why ? ` (${why})` : ''}`,
+        `no Walnut server is answering and walnut will not start an unmanaged one alongside the service${why ? ` (${why})` : ''}`,
         service,
       )
     }
@@ -6190,7 +6190,7 @@ export class DaemonConnection {
           host: this.hostKey, expected, remoteVersion: remoteVersion || '(missing)', lastAttemptAgoMs: agoMs,
         })
         // Asked again once the cooldown ends, so a host that stays connected is not left on it for good.
-        this.postponeUpgrade('the daemon still reports another build right after an update; asked again when its cooldown ends', expected, remoteVersion,
+        this.postponeUpgrade('the host still reports another build right after an update; asked again when its cooldown ends', expected, remoteVersion,
           { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS - agoMs + 5_000 })
         return false
       }
@@ -6214,7 +6214,7 @@ export class DaemonConnection {
       const failedHere = await this.realDirFailure()
       if (failedHere && buildBackedOff(failedHere, expected) && !isAsked) {
         // Asked again when its day off ends (a newer build is tried at once), never left until the link drops.
-        this.postponeUpgrade(`this build did not stay serving on the host, so the running daemon keeps serving; asked again when its day off ends (${failedHere.reason.slice(0, 200)})`, expected, remoteVersion,
+        this.postponeUpgrade(`this build did not stay serving on the host, so the running Walnut server keeps serving; asked again when its day off ends (${failedHere.reason.slice(0, 200)})`, expected, remoteVersion,
           { delayMs: backoffLeftMs(failedHere) })
         return false
       }
@@ -6244,7 +6244,7 @@ export class DaemonConnection {
       if (kept === 'failed') {
         const attempt = this._keepFail?.expected === expected ? this._keepFail.attempt : 0
         this._keepFail = { expected, attempt: attempt + 1 }
-        this.postponeUpgrade(`the running daemon's files could not be kept to go back to, so it keeps serving${was ? '' : ' (its runtime is not known)'}`, expected, remoteVersion, { attempt })
+        this.postponeUpgrade(`the running Walnut server's files could not be kept to go back to, so it keeps serving${was ? '' : ' (its runtime is not known)'}`, expected, remoteVersion, { attempt })
         return false
       }
       this._keepFail = null
@@ -6261,7 +6261,7 @@ export class DaemonConnection {
         // a link that kills large transfers is asked again less and less often.
         const attempt = this._stageFail?.expected === expected ? this._stageFail.attempt : 0
         this._stageFail = { expected, attempt: attempt + 1 }
-        this.postponeUpgrade(`the new daemon could not be put on the host, so the running one keeps serving (${err.message.split('\n')[0].slice(0, 200)})`, expected, remoteVersion, { attempt })
+        this.postponeUpgrade(`the new build could not be put on the host, so the running one keeps serving (${err.message.split('\n')[0].slice(0, 200)})`, expected, remoteVersion, { attempt })
         return false
       }
       // The upload may have taken minutes: work that started meanwhile still holds the stop.
@@ -6290,8 +6290,8 @@ export class DaemonConnection {
         await this.restoreUnstopped()
         const attempt = this._trialFail?.expected === expected ? this._trialFail.attempt : 0
         this._trialFail = { expected, attempt: attempt + 1 }
-        this._updateFailure = { at: Date.now(), expected, message: `the new daemon did not start in a trial run on the host, so the running one keeps serving: ${unproven}` }
-        this.postponeUpgrade(`the new daemon did not start in a trial run, so the running one keeps serving (${unproven.slice(0, 200)})`, expected, remoteVersion, { attempt })
+        this._updateFailure = { at: Date.now(), expected, message: `the new build did not start in a trial run on the host, so the running one keeps serving: ${unproven}` }
+        this.postponeUpgrade(`the new build did not start in a trial run, so the running one keeps serving (${unproven.slice(0, 200)})`, expected, remoteVersion, { attempt })
         return false
       }
       this._trialFail = null
@@ -6319,7 +6319,7 @@ export class DaemonConnection {
       try {
         await this.stopUnmanagedDaemon(verdict)
       } catch (err) {
-        this.endHandover('the old daemon did not stop')
+        this.endHandover('the old build did not stop')
         throw err
       }
       this._lastUpgradeAttempt = { expected, at: Date.now() }
@@ -6374,7 +6374,7 @@ export class DaemonConnection {
     await Promise.race([run.promise, new Promise<void>((r) => { timer = setTimeout(r, DaemonConnection.FOLD_PREWARM_INLINE_WAIT_MS) })])
     if (timer) clearTimeout(timer)
     if (run.done) return false
-    this.postponeUpgrade('fold checkpoints for the new daemon are being prepared', expected, remoteVersion, { steady: true })
+    this.postponeUpgrade('fold checkpoints for the new build are being prepared', expected, remoteVersion, { steady: true })
     return true
   }
 
@@ -6616,7 +6616,7 @@ export class DaemonConnection {
       this._upgradeRecheckInFlight = null
       // A swap that never dropped the link (the update failed, or was held): the host reads as it is.
       // Attached during it: the swap is done once the link is up, whatever the update said.
-      if (this._handoverArmed && this._connected) this.endHandover(this._swapAttached ? undefined : 'the old daemon kept serving')
+      if (this._handoverArmed && this._connected) this.endHandover(this._swapAttached ? undefined : 'the old build kept serving')
       this.settleSwap()
       if (this._upgradeRecheckAgain) {
         this._upgradeRecheckAgain = false
@@ -6655,7 +6655,7 @@ export class DaemonConnection {
         return `the update asked for was refused (${err instanceof Error ? err.message : String(err)})`
       }
       const writes = [...this.pendingCommands.values()].filter((p) => p.cmd && UPGRADE_HOLD_COMMANDS.has(p.cmd)).length
-      if (writes > 0) return `${writes} daemon command(s) that change a session or a file are in flight`
+      if (writes > 0) return `${writes} command(s) that change a session or a file are in flight`
       return null
     }
     let goAhead = false
@@ -6882,7 +6882,7 @@ export class DaemonConnection {
     if (sets && (sets.standing === 'shared' || (sets.standing === 'unknown' && !this.serviceSetLink!.looked)) && await this.serviceSetLink!.setAsk()) {
       void this.serviceSetLink!.check()
       this._updateWait = noteUpdateWait(this.hostKey, 'service-set', sets.standing === 'shared'
-        ? 'the daemon there is another Walnut\'s, and this Walnut moves to its own service there'
+        ? 'the Walnut server there is another Walnut\'s, and this Walnut moves to its own service there'
         : 'which service on that machine is this Walnut\'s is not known yet', expected)
       return false
     }
@@ -6891,25 +6891,25 @@ export class DaemonConnection {
     const { linux: [user, system, cron], darwin: [agent] } = setServiceConfigPaths(set)
     const present = (file: string) => takeover.present.includes(file)
     if (present(system) || present(agent) || (present(user) && present(cron))) {
-      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'its daemon runs under a system service, a LaunchAgent or both a user unit and a boot script, which Walnut does not update; the running daemon keeps serving', expected)
+      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'its Walnut server runs under a system service, a LaunchAgent or both a user unit and a boot script, which Walnut does not update; the running one keeps serving', expected)
       return false
     }
     if (takeover.unknown.length) {
       // Own path: this link's reads of the config failed; another name of the daemon looks for itself.
-      this.postponeUpgrade('the service config could not be read; the running daemon keeps serving', expected, remoteVersion,
+      this.postponeUpgrade('the service config could not be read; the running Walnut server keeps serving', expected, remoteVersion,
         { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS })
       return 'own-path'
     }
     const scope = managedUpdateScope(takeover.present, set)
     if (!scope) {
-      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'no user-level service Walnut can update is known there; the running daemon keeps serving', expected)
+      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'no user-level service Walnut can update is known there; the running Walnut server keeps serving', expected)
       return false
     }
     // An earlier update whose answer did not come in time left its record on the host: judged
     // first, so a build it says did not stay serving is held the day before it is tried again.
     if ((await this.readBackUnreadUpdate()) === 'running') {
       noteUpdateRunnerAtWork(this.hostKey)
-      this.postponeUpgrade('the previous daemon update is still running on the host', expected, remoteVersion, { steady: true })
+      this.postponeUpgrade('the previous Walnut update is still running on the host', expected, remoteVersion, { steady: true })
       return 'held'
     }
     const sinceTry = this._lastUpgradeAttempt?.expected === expected && !isAsked ? Date.now() - this._lastUpgradeAttempt.at : Infinity
@@ -6928,13 +6928,13 @@ export class DaemonConnection {
     // (2026-11-04 review: each try stopped the daemon and put the previous one back).
     const failedHere = await this.realDirFailure()
     if (failedHere && buildBackedOff(failedHere, expected) && !isAsked) {
-      this.postponeUpgrade(`this build did not stay serving on the host, so the running daemon keeps serving; asked again when its day off ends (${failedHere.reason.slice(0, 200)})`, expected, remoteVersion,
+      this.postponeUpgrade(`this build did not stay serving on the host, so the running Walnut server keeps serving; asked again when its day off ends (${failedHere.reason.slice(0, 200)})`, expected, remoteVersion,
         { delayMs: backoffLeftMs(failedHere) })
       return 'held'
     }
     if (!(await this.hasDaemonBinary())) {
       // Own path: the file this server would send is missing here, not refused there.
-      this.postponeUpgrade('the daemon artifact is not available; the running daemon keeps serving', expected, remoteVersion,
+      this.postponeUpgrade('the Walnut build for the host is not available; the running Walnut server keeps serving', expected, remoteVersion,
         { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS })
       return 'own-path'
     }
@@ -6944,7 +6944,7 @@ export class DaemonConnection {
     // inside it ended the watch, and the build before it crash looped with no way back).
     const probing = parseProbing(await this.sshExec(probingCheckScript(scope, set), 15_000).catch(() => ''))
     if (probing !== null) {
-      this.postponeUpgrade('the last daemon update\'s probation still watches the new daemon on the host', expected, remoteVersion,
+      this.postponeUpgrade('the last Walnut update\'s probation still watches the new build on the host', expected, remoteVersion,
         probing > 0 ? { delayMs: probing * 1000 + 5_000 } : { steady: true })
       return 'held'
     }
@@ -6954,7 +6954,7 @@ export class DaemonConnection {
       const attempt = this._stageFail?.expected === expected ? this._stageFail.attempt : 0
       this._stageFail = { expected, attempt: attempt + 1 }
       const said = (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 200)
-      this.postponeUpgrade(`the new daemon could not be put on the host, so the running one keeps serving (${said})`, expected, remoteVersion, { attempt })
+      this.postponeUpgrade(`the new build could not be put on the host, so the running one keeps serving (${said})`, expected, remoteVersion, { attempt })
       return 'own-path'
     }
     // The mode's words (one-service-mode.ts): the service needs the walnut file in the slot, not the daemon-only binary.
@@ -7152,7 +7152,7 @@ export class DaemonConnection {
   private async unmanagedTakeover(known?: RemoteServiceTakeover): Promise<RemoteServiceTakeover> {
     const takeover = known && known.dir === this._remoteDir ? known : await this.detectServiceTakeover()
     if (takeover.undetermined) {
-      throw new DaemonServiceProbeError(this.hostKey, 'Walnut will not stop a daemon it cannot classify', takeover.undetermined)
+      throw new DaemonServiceProbeError(this.hostKey, 'Walnut will not stop a Walnut server it cannot classify', takeover.undetermined)
     }
     if (takeover.managed) throw new DaemonServiceNotReadyError(this.hostKey, 'refusing an unmanaged stop', takeover)
     return takeover
@@ -7165,7 +7165,7 @@ export class DaemonConnection {
       if (!output.split('\n').includes('walnut-daemon-stop-confirmed')) throw new Error('missing shutdown confirmation')
       this._stoppedUnmanaged = { at: Date.now(), dir: this._remoteDir }
     } catch (error) {
-      throw new DaemonShutdownPendingError(`Daemon shutdown was not confirmed; no replacement was started: ${String(error)}`)
+      throw new DaemonShutdownPendingError(`the Walnut server did not confirm its shutdown; no replacement was started: ${String(error)}`)
     }
   }
 
@@ -7177,10 +7177,10 @@ export class DaemonConnection {
    * the Demo's own; no service probe, because an isolated daemon is never a service's.
    */
   async stopDemoDaemon(timeoutMs: number): Promise<void> {
-    if (!this.demoLifted) throw new Error(`${this.hostKey} is not a Demo host; its daemon is not the Demo's to stop`)
+    if (!this.demoLifted) throw new Error(`${this.hostKey} is not a Demo host; its Walnut server is not the Demo's to stop`)
     releasePooledInstance(this)
     const outcome = await this.retireIsolatedDaemon(timeoutMs)
-    if (outcome !== 'retired') throw new Error(`${this.hostKey}: the Demo daemon did not confirm its stop (${outcome})`)
+    if (outcome !== 'retired') throw new Error(`${this.hostKey}: the Demo's Walnut server did not confirm its stop (${outcome})`)
   }
 
   /**
@@ -7446,14 +7446,14 @@ export class DaemonConnection {
     if (takeover.undetermined) {
       throw new DaemonServiceProbeError(
         this.hostKey,
-        "the daemon's capabilities do not match this server, and Walnut will not replace a daemon it cannot classify",
+        "its Walnut server's capabilities do not match this server, and Walnut will not replace one it cannot classify",
         takeover.undetermined,
       )
     }
     if (takeover.managed) {
       throw new DaemonServiceNotReadyError(
         this.hostKey,
-        'its capabilities do not match this server and walnut will not stop or replace a service-managed daemon',
+        'its capabilities do not match this server and walnut will not stop or replace a Walnut server its OS service manages',
         takeover,
       )
     }
@@ -7528,7 +7528,7 @@ export class DaemonConnection {
     setPhase('upload')
     const failed = this._fileFailed
     if (failed && Date.now() - failed.at < DAEMON_FILE_FAILED_MS) {
-      throw new Error(`the daemon file does not run on ${this.hostKey}, so it is not sent again for ${Math.round(DAEMON_FILE_FAILED_MS / 60_000)} minutes (${failed.reason})`)
+      throw new Error(`the Walnut server file does not run on ${this.hostKey}, so it is not sent again for ${Math.round(DAEMON_FILE_FAILED_MS / 60_000)} minutes (${failed.reason})`)
     }
     const localBinary = await this.getLocalBinaryPath()
     if (localBinary) {
@@ -7538,7 +7538,7 @@ export class DaemonConnection {
       } catch (err) {
         this.endTransfer()
         const why = err instanceof Error ? err.message : String(err)
-        if (opts.keepBinary) throw new DaemonStageError(`the daemon binary did not get onto the host: ${why}`)
+        if (opts.keepBinary) throw new DaemonStageError(`the Walnut server binary did not get onto the host: ${why}`)
         // Binary deploy failed (e.g. SSH proxy killed the transfer): the walnut file goes by its own
         // routes (the host downloads it itself, a delta, chunks that resume), when this build has one.
         log.session.warn('DaemonConnection: binary deploy failed, trying the walnut file', { host: this.hostKey, error: why })
@@ -7550,7 +7550,7 @@ export class DaemonConnection {
       const why = err instanceof Error ? err.message : String(err)
       if (opts.keepBinary && !(err instanceof WalnutFileUnavailableError)) throw new DaemonStageError(`the walnut file did not get onto the host: ${why}`)
       if (err instanceof SshLoginRefusedError) throw err
-      throw new Error(`this Walnut build has no daemon file for ${this.hostKey}: ${localBinary ? 'the daemon binary did not get there, and ' : `no daemon binary was built (${DAEMON_BINARIES_DIR}), and `}the walnut file could not be used (${why})`)
+      throw new Error(`this Walnut build has no Walnut server file for ${this.hostKey}: ${localBinary ? 'the Walnut server binary did not get there, and ' : `no Walnut server binary was built (${DAEMON_BINARIES_DIR}), and `}the walnut file could not be used (${why})`)
     }
   }
 
@@ -7587,7 +7587,7 @@ export class DaemonConnection {
    */
   private async deployAndStart(): Promise<number> {
     // A service set's runtime dir is its service's alone: nothing unmanaged is ever started there (review round 3, S3).
-    if (this._remoteSet) throw new Error(`${this.hostKey}: Walnut never deploys a daemon into its service set's dir (${this._remoteDir})`)
+    if (this._remoteSet) throw new Error(`${this.hostKey}: Walnut never deploys a Walnut server into its service set's dir (${this._remoteDir})`)
     await this.loadPendingReplace()
     let previous = this._previous?.stopped && this._previous.dir === this._remoteDir ? this._previous : null
     let replacing = this._replacing?.dir === this._remoteDir ? this._replacing : null
@@ -7596,7 +7596,7 @@ export class DaemonConnection {
     // first, so one failed restore made the next connect deploy the build that had just failed).
     if (replacing?.back) {
       try {
-        return await this.startPreviousAfterFail(previous, replacing, new Error(`the new daemon (${replacing.expected}) did not come to serve after the old one stopped`))
+        return await this.startPreviousAfterFail(previous, replacing, new Error(`the new build (${replacing.expected}) did not come to serve after the old one stopped`))
       } catch (err) {
         const expected = this.getExpectedDaemonVersion()
         // Every failed try of the way back is counted where it failed, the first one too (2026-11-04
@@ -7641,7 +7641,7 @@ export class DaemonConnection {
     // serving: the build's failure, not a reason to deploy it once more.
     if (replacing?.started) {
       const lived = Math.max(0, Math.round((Date.now() - replacing.started.at) / 1000))
-      return this.startPreviousAfterFail(previous, replacing, new Error(`the new daemon stopped within ${lived} s after it started on the real dir`))
+      return this.startPreviousAfterFail(previous, replacing, new Error(`the new build stopped within ${lived} s after it started on the real dir`))
     }
     // The build deployed now is this server's: a deploy since the stop's record (a late or a rebooted
     // one, or one never started) brought a newer one, whose start and failure are its own, never held
@@ -7721,7 +7721,7 @@ export class DaemonConnection {
           this._updateFailure = { at: Date.now(), expected: replacing.expected, message: `the build held here was started when the one that ran before did not start, and it did not stay serving; the one that ran before did not start again either: ${reason}`, down: true }
           throw err
         }
-        this._updateFailure = { at: Date.now(), expected: replacing.expected, message: `the new daemon did not start after the old one stopped, and no copy of the old one was kept to start again: ${reason}`, down: true }
+        this._updateFailure = { at: Date.now(), expected: replacing.expected, message: `the new build did not start after the old one stopped, and no copy of the old one was kept to start again: ${reason}`, down: true }
       }
       throw err
     }
@@ -7744,8 +7744,8 @@ export class DaemonConnection {
     const restored = await restorePreviousOutcome((c, t) => this.sshExec(c, t), previous.dir, expected ?? undefined, this.keepsDurable(previous.dir))
     if (restored !== 'restored') {
       record(restored === 'none'
-        ? `the new daemon did not start after the old one stopped, and no copy of the old one's files is there to put back: ${why}`
-        : `the new daemon did not start after the old one stopped, and the old one's files could not be put back: ${why}`)
+        ? `the new build did not start after the old one stopped, and no copy of the old one's files is there to put back: ${why}`
+        : `the new build did not start after the old one stopped, and the old one's files could not be put back: ${why}`)
       await failedBack()
       // No copy: no later connect finds one either (deployAndStart starts the build there instead).
       throw err instanceof Error ? Object.assign(err, { noCopy: restored === 'none' }) : Object.assign(new Error(String(err)), { noCopy: restored === 'none' })
@@ -7754,14 +7754,14 @@ export class DaemonConnection {
     try {
       port = await this.startDaemon()
     } catch (again) {
-      record(`the new daemon did not start after the old one stopped, and the old one did not start again either: ${why}; then ${(again instanceof Error ? again.message : String(again)).split('\n')[0].slice(0, 200)}`)
+      record(`the new build did not start after the old one stopped, and the old one did not start again either: ${why}; then ${(again instanceof Error ? again.message : String(again)).split('\n')[0].slice(0, 200)}`)
       await failedBack()
       throw again
     }
     // The old one runs: the stop's record is settled.
     this.forgetReplace()
     this._runtime = 'binary'
-    record(`the new daemon did not start after the old one stopped, so the old one was started again: ${why}`)
+    record(`the new build did not start after the old one stopped, so the old one was started again: ${why}`)
     // How it runs, kept with the build's day off: a daemon that dies within it is started again as it is.
     if (expected) void this.recordRealDirFail({ expected, at: this._realDirFail?.at ?? Date.now(), reason: why, previous: KEPT_PREVIOUS_RECORD })
     return port
@@ -7860,7 +7860,7 @@ export class DaemonConnection {
     const other = pid !== null && r.started?.pid != null && pid !== r.started.pid
     if (other) {
       // Ours is gone and another daemon serves: the build did not stay, the one serving is left as it is.
-      const reason = `the new daemon (pid ${r.started!.pid}) was gone within ${Math.round(DaemonConnection.STAY_MS / 1000)} s, and another daemon (pid ${pid}) serves there`
+      const reason = `the new build (pid ${r.started!.pid}) was gone within ${Math.round(DaemonConnection.STAY_MS / 1000)} s, and another Walnut server (pid ${pid}) serves there`
       // How the build that ran before was started stays with the hold while that hold holds (review
       // 5); read from disk, as a server started since knows it from there only.
       const failed = await this.realDirFailure()
@@ -7943,7 +7943,7 @@ export class DaemonConnection {
       host: this.hostKey, scope, outcome: answer === 'updating' ? 'updating' : answer.outcome, words: answer === 'updating' ? undefined : answer.words,
     })
     if (reviveServes(answer)) return 'serving'
-    return answer === 'updating' ? "a daemon update's runner is still at work on the host" : answer.words
+    return answer === 'updating' ? "a Walnut update's runner is still at work on the host" : answer.words
   }
 
   /**
@@ -8052,7 +8052,7 @@ export class DaemonConnection {
       const text = err instanceof Error ? err.message : String(err)
       if (isRuntimeStartFailure(text)) {
         this._fileFailed = { reason: text.slice(0, 300), at: Date.now() }
-        throw new Error(`the daemon file cannot run on ${this.hostKey} (a CPU or a glibc it does not support): ${text}`)
+        throw new Error(`the Walnut server file cannot run on ${this.hostKey} (a CPU or a glibc it does not support): ${text}`)
       }
       throw err
     }
@@ -8083,7 +8083,7 @@ export class DaemonConnection {
       return { binary: null, existing: await this.getRemoteDaemonPath() }
     }
     if (binary) return { binary, base: this._serviceExecutable, ...(this._runtime === 'binary' ? { existing: await this.getRemoteDaemonPath() } : {}) }
-    if (!singleFile()) throw new Error('this Walnut build has no daemon file for the host')
+    if (!singleFile()) throw new Error('this Walnut build has no Walnut server file for the host')
     await this.deployWalnutFile()
     return { binary: null, existing: await this.getRemoteDaemonPath() }
   }
@@ -8115,7 +8115,7 @@ export class DaemonConnection {
     const target = parseHostTarget(await this.sshExec(targetProbeScript(), 15_000))
     // The one table of which systems' slots take the walnut file (one-service-targets.ts): Linux, and a Mac with its experiment on.
     const unfit = serveSlotWhy(target.target, 'ssh', { macos: await macosOneServiceWanted() })
-    if (unfit) throw new WalnutFileUnavailableError(`the host runs ${target.describe}; its daemon slot does not take this walnut file (${unfit})`)
+    if (unfit) throw new WalnutFileUnavailableError(`the host runs ${target.describe}; its Walnut server slot does not take this walnut file (${unfit})`)
     const file = await sharedHostFileSource().file(target.target, (message) => {
       log.session.info('DaemonConnection: getting the walnut file for the daemon', { host: this.hostKey, message })
     }).catch((err: unknown) => { throw new WalnutFileUnavailableError(err instanceof Error ? err.message : String(err)) })
@@ -8134,7 +8134,7 @@ export class DaemonConnection {
     const found = parseSlotAnswer(checked)
     if (found === 'low') {
       const room = parseSlotDetail(checked)
-      throw new WalnutFileUnavailableError(`the daemon dir has ${Math.round((room.freeKb ?? 0) / 1024)} MB free, and the walnut file needs about ${Math.round((room.needKb ?? 0) / 1024)} MB there`)
+      throw new WalnutFileUnavailableError(`the Walnut server's dir has ${Math.round((room.freeKb ?? 0) / 1024)} MB free, and the walnut file needs about ${Math.round((room.needKb ?? 0) / 1024)} MB there`)
     }
     if (found === 'unrunnable') this.walnutFileUnfit(parseSlotDetail(checked).said)
     if (found === 'have' || found === 'copied') {
@@ -8164,7 +8164,7 @@ export class DaemonConnection {
       const installed = await this.sshExec(slotInstallScript(slot, gz, file.sha256, fit), 120_000)
       const answer = parseSlotAnswer(installed)
       if (answer === 'unrunnable') this.walnutFileUnfit(parseSlotDetail(installed).said)
-      if (answer !== 'installed') throw new Error('the walnut file did not go into the daemon slot')
+      if (answer !== 'installed') throw new Error('the walnut file did not go into the Walnut server slot')
       log.session.info('DaemonConnection: walnut file deployed as the daemon', {
         host: this.hostKey, target: target.target, id: file.id, how: sent.skipped ? 'its gz was already on the host' : 'uploaded',
         gzBytes: file.gz.length, deployMs: Date.now() - t0,
@@ -8262,7 +8262,7 @@ export class DaemonConnection {
     const installed = await this.sshExec(slotInstallScript(slot, part, file.sha256, fit), 120_000)
     const slotAnswer = parseSlotAnswer(installed)
     if (slotAnswer === 'unrunnable') this.walnutFileUnfit(parseSlotDetail(installed).said)
-    if (slotAnswer !== 'installed') throw new Error('the walnut file did not go into the daemon slot')
+    if (slotAnswer !== 'installed') throw new Error('the walnut file did not go into the Walnut server slot')
     log.session.info('DaemonConnection: the host downloaded the walnut file from its release', {
       host: this.hostKey, url: plan.url, gzBytes: total, ms: Date.now() - t0,
     })
@@ -8291,7 +8291,7 @@ export class DaemonConnection {
       }, fit), 180_000)
       const answer = parseSlotAnswer(installed)
       if (answer === 'unrunnable') this.walnutFileUnfit(parseSlotDetail(installed).said)
-      if (answer !== 'installed') throw new Error('the walnut file built from its delta did not go into the daemon slot')
+      if (answer !== 'installed') throw new Error('the walnut file built from its delta did not go into the Walnut server slot')
       log.session.info('DaemonConnection: walnut file sent as a delta', {
         host: this.hostKey, blocks: delta.blocks, changed: delta.changed.length, payloadBytes: delta.payload.length,
         fullGzBytes: file.gz.length, ms: Date.now() - t0,
@@ -8312,7 +8312,7 @@ export class DaemonConnection {
    * it again for a while (deployDaemon).
    */
   private walnutFileUnfit(said: string | undefined): never {
-    const reason = `the walnut file does not run here as this build's daemon (it printed: ${said || 'nothing'})`
+    const reason = `the walnut file does not run here as this build's Walnut server (it printed: ${said || 'nothing'})`
     this._fileFailed = { reason: reason.slice(0, 300), at: Date.now() }
     throw new WalnutFileUnavailableError(reason)
   }
@@ -8667,7 +8667,7 @@ export class DaemonConnection {
         const hint = diagnoseDaemonStartLog(startLog, this.hostKey)
 
         throw new Error(
-          `daemon failed to start (port='${portStr}', status='${statusLine}')${hint}. `
+          `the Walnut server did not start (port='${portStr}', status='${statusLine}')${hint}. `
           + `Startup log: ${startLog.slice(0, 500)}`
           + (startErr ? `. Start command said: ${startErr.slice(0, 300)}` : ''),
         )
@@ -8892,7 +8892,7 @@ export class DaemonConnection {
     if (!ok && this._capabilities === null) {
       // No hello at all: the socket is open but nothing sane answers behind it.
       this.closeTransport()
-      throw new Error('Cloud companion tunnel failed: the session daemon on the box did not answer')
+      throw new Error('Cloud companion tunnel failed: the Walnut server on the box did not answer')
     }
     if (!ok) {
       log.session.warn('DaemonConnection: cloud box daemon lacks capabilities this Mac expects; using it as is', {
@@ -8925,7 +8925,7 @@ export class DaemonConnection {
   private linkDaemonNeedsUpdate(what: string): string {
     // The one wording of how this kind of daemon updates (daemon-update-paths.ts), as the host frame says it.
     const how = daemonUpdateHowSentence(this.linkKind, this.linkName, { host: this.hostKey })
-    return `${what} on ${this.linkName} goes ${this.linkWords} and needs a newer Walnut daemon there. ${how}`
+    return `${what} on ${this.linkName} goes ${this.linkWords} and needs a newer Walnut server there. ${how}`
   }
 
   /**
@@ -8950,7 +8950,7 @@ export class DaemonConnection {
     const ok = await this.verifyCapabilities()
     if (!ok && this._capabilities === null) {
       this.closeTransport()
-      throw new Error(`Host network: the Walnut daemon on ${this.hostKey} did not answer (is Walnut running there?)`)
+      throw new Error(`Host network: the Walnut server on ${this.hostKey} did not answer (is Walnut running there?)`)
     }
     if (!ok) log.session.warn('DaemonConnection: host network machine lacks capabilities this Mac expects; using it as is', { host: this.hostKey })
   }
@@ -8986,7 +8986,7 @@ export class DaemonConnection {
       const ws = url === IN_PROCESS_DAEMON_URL
         ? inProcessSocket()
         : new WebSocket(url, { handshakeTimeout: timeoutMs, ...(opts.headers ? { headers: opts.headers } : {}) })
-      if (!ws) { reject(new Error('the in-process daemon is not running')); return }
+      if (!ws) { reject(new Error('the process manager inside this server is not running')); return }
 
       if (opts.describeRefusal) {
         const describe = opts.describeRefusal
@@ -9996,7 +9996,7 @@ export class DaemonConnection {
     // sh -s` from tests whose mock daemon had stopped), and the URL may be another
     // test's daemon by now. The attempt fails and the loop keeps its schedule.
     if (this._dialledDirect && this.hostKey !== '__local__') {
-      throw new Error(`Connection to ${this.hostKey} was made straight to its daemon's URL; there is no ssh path to redial it`)
+      throw new Error(`Connection to ${this.hostKey} was made straight to its Walnut server's URL; there is no ssh path to redial it`)
     }
 
     // Local daemon path: no SSH tunnel / ControlMaster — just re-ensure the
@@ -10007,7 +10007,7 @@ export class DaemonConnection {
       const { localDaemon } = await import('./local-daemon.js')
       await localDaemon.ensureRunning()
       const wsUrl = localDaemon.wsUrl
-      if (!wsUrl) throw new Error('Local daemon has no wsUrl after ensureRunning')
+      if (!wsUrl) throw new Error('this machine\'s process manager has no wsUrl after ensureRunning')
       await this.connectWebSocket(wsUrl)
       // Re-verify capabilities + refresh instance ID. Skipping this leaves
       // _daemonInstanceId pointing at the pre-crash daemon; downstream
@@ -10084,7 +10084,7 @@ export class DaemonConnection {
         // redeploy/restart it (that race is the crash loop). Surface so the reconnect
         // loop backs off; if production restarts the daemon, a later attach succeeds.
         throw new Error(
-          `ephemeral server: daemon absent on '${this.hostKey}' — attach-only, not redeploying`,
+          `ephemeral server: no Walnut server on '${this.hostKey}'; attach-only, so not redeploying`,
         )
       }
       // A background update still uploading to the same slot: one upload at a time.

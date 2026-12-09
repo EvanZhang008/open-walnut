@@ -93,7 +93,7 @@ function updated(): { previousUnit: string; newUnit: string } {
 /** The tail found it serving, and the probation of it runs. */
 async function probationRuns(o: Partial<UpdateTailOptions> = {}): Promise<void> {
   expect(parseUpdateTail(sh(withMarker(updateTailScript(record, { scope: 'user', ...WATCH, ...o })))))
-    .toEqual({ outcome: 'serving', words: 'a daemon answers' })
+    .toEqual({ outcome: 'serving', words: 'a Walnut server answers' })
   // The tail does not wait for it (its start mark holds updates meanwhile): a loaded detach takes seconds.
   await vi.waitFor(() => expect(fs.existsSync(path.join(tb(), 'update-before', 'probation.pid'))).toBe(true), { timeout: 20_000, interval: 100 })
 }
@@ -119,7 +119,7 @@ describe('the probation of a service update that came to serve', () => {
     await vi.waitFor(() => {
       expect(fs.readFileSync(unit(), 'utf8')).toBe(previousUnit)
       expect(stubs.daemonUp()).toBe(true)
-      expect(fs.existsSync(failedFile()) && fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^no daemon answered \d+ s into the new daemon's probation, so the previous service config was put back, and its daemon answers$/)
+      expect(fs.existsSync(failedFile()) && fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^no Walnut server answered \d+ s into the new build's probation, so the previous service config was put back, and its Walnut server answers$/)
     }, { timeout: 30_000, interval: 250 })
     const [build, at] = fs.readFileSync(failedFile(), 'utf8').split('\n')
     expect(build).toBe(BUILD)
@@ -145,7 +145,7 @@ describe('the probation of a service update that came to serve', () => {
       expect(fs.readFileSync(unit(), 'utf8')).toBe(previousUnit)
       expect(fs.existsSync(failedFile())).toBe(true)
     }, { timeout: 45_000, interval: 250 })
-    expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new daemon stopped and was started again 2 times within \d+ s of its probation/)
+    expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new build stopped and was started again 2 times within \d+ s of its probation/)
   }, 180_000)
 
   // 2026-11-30: a service that restarted itself on purpose 23 s into its probation (the leader
@@ -173,7 +173,7 @@ describe('the probation of a service update that came to serve', () => {
       expect(fs.readFileSync(unit(), 'utf8')).toBe(previousUnit)
       expect(fs.existsSync(failedFile())).toBe(true)
     }, { timeout: 45_000, interval: 250 })
-    expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new daemon stopped and was started again 2 times within \d+ s of its probation/)
+    expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new build stopped and was started again 2 times within \d+ s of its probation/)
   }, 240_000)
 
   // 2026-11-11: the tail writes the probation's pid at the detach, before its sh ran a line, and on a
@@ -196,7 +196,7 @@ describe('the probation of a service update that came to serve', () => {
       expect(fs.readFileSync(unit(), 'utf8')).toBe(previousUnit)
       expect(fs.existsSync(failedFile())).toBe(true)
     }, { timeout: 45_000, interval: 250 })
-    expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new daemon stopped and was started again 2 times within \d+ s of its probation/)
+    expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new build stopped and was started again 2 times within \d+ s of its probation/)
   }, 180_000)
 
   it('a daemon that stays through it is kept: the copies go, nothing is written down', async () => {
@@ -336,7 +336,7 @@ describe('a later update while the probation runs', () => {
     // The detach takes 10 s before the probation's sh runs (setsid execs it in place).
     fs.writeFileSync(path.join(stubs.bin, 'setsid'), '#!/bin/sh\nsleep 10\nexec "$@"\n', { mode: 0o755 })
     expect(parseUpdateTail(sh(withMarker(updateTailScript(record, { scope: 'user', ...WATCH, probationSeconds: 120 })))))
-      .toEqual({ outcome: 'serving', words: 'a daemon answers' })
+      .toEqual({ outcome: 'serving', words: 'a Walnut server answers' })
     const copies = path.join(tb(), 'update-before')
     const mark = path.join(copies, PROBATION_STARTING_NAME)
     const detached = probationPid()
@@ -430,7 +430,7 @@ describe('a later update while the probation runs', () => {
     updated()
     fs.writeFileSync(path.join(stubs.bin, 'setsid'), '#!/bin/sh\nsleep 4\nexec "$@"\n', { mode: 0o755 })
     expect(parseUpdateTail(sh(withMarker(updateTailScript(record, { scope: 'user', ...WATCH, probationSeconds: 120 })))))
-      .toEqual({ outcome: 'serving', words: 'a daemon answers' })
+      .toEqual({ outcome: 'serving', words: 'a Walnut server answers' })
     // The user's own install lands before the probation runs.
     install('/opt/walnut/versions/user-own/open-walnut-daemon')
     const userUnit = fs.readFileSync(unit(), 'utf8')

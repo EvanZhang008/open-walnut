@@ -13,12 +13,12 @@ export type NetUpdateSource = { file: string } | { gz: Buffer; id: string }
 
 /** This build's prebuilt daemon binary for the target (scripts/build-daemon.sh; none for musl), checked against the build it must be. */
 export async function localDaemonBinary(t: HostFileTarget, expected: string, dir = DAEMON_BINARIES_DIR): Promise<{ file: string } | { missing: string }> {
-  if (t.endsWith('-musl')) return { missing: `no daemon binary is built for ${t}` }
+  if (t.endsWith('-musl')) return { missing: `no Walnut server binary is built for ${t}` }
   const file = path.join(dir, `daemon-${t}`)
   const st = await fsp.stat(file).catch(() => null)
-  if (!st?.isFile()) return { missing: `this build has no daemon binary for ${t}` }
+  if (!st?.isFile()) return { missing: `this build has no Walnut server binary for ${t}` }
   const built = await fsp.readFile(`${file}.version`, 'utf8').then((v) => v.trim(), () => null)
-  if (built && built !== expected) return { missing: `this build's daemon-${t} is ${built}, not ${expected}; rebuild the daemon` }
+  if (built && built !== expected) return { missing: `this build's \`daemon-${t}\` is ${built}, not ${expected}; rebuild it` }
   return { file }
 }
 

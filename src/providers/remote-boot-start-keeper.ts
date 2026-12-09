@@ -131,11 +131,11 @@ export class BootStartKeeper {
     if (blocker) { this.setSetup(false, blocker, facts.platform === 'linux' ? 'recheck' : null); return }
     const expected = this.io.expectedVersion()
     if (!expected || !(await this.io.hasDaemonFile())) {
-      this.setSetup(false, 'this Walnut build cannot install its daemon there as a service, so the daemon keeps running the usual way, started over SSH')
+      this.setSetup(false, 'this Walnut build cannot install its Walnut server there as a service, so it keeps running the usual way, started over SSH')
       return
     }
     if (!this.io.hasCapability('service-handover-v1')) {
-      this.setSetup(false, 'its daemon cannot hand its sessions to a service yet; Walnut sets it up once the daemon is updated')
+      this.setSetup(false, 'its Walnut server cannot hand its sessions to a service yet; Walnut sets it up once Walnut there is updated')
       return
     }
     if (!bootSetupDue(facts, expected, this.now())) {

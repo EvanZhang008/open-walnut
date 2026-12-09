@@ -293,7 +293,7 @@ async function sendAndBuild(payload: StagePayload, expectedVersion: string, io: 
   // host whatever the build, and holds() keeps only the chunks that match this one.
   const named = chunkDirName(expectedVersion, payload.kind)
   const { directory: chunkDir, have } = parseChunkDir(await io.run(chunkDirCommand(named)))
-  if (!STAGING.test(chunkDir)) throw new Error('Invalid daemon update staging directory')
+  if (!STAGING.test(chunkDir)) throw new Error('Invalid Walnut update staging directory')
   // Not this name: a mktemp dir (the name was another user's), used as one try's dir as before.
   const resumable = chunkDir === named
   const files: string[] = []
@@ -309,13 +309,13 @@ async function sendAndBuild(payload: StagePayload, expectedVersion: string, io: 
     if (!sent) {
       // The chunks sent so far stay on the host for the next try; a plain mktemp dir does not.
       if (!resumable) await removeStaging(io, chunkDir)
-      throw new Error('Daemon update upload failed; the installed service was not changed')
+      throw new Error('The Walnut update upload failed; the installed service was not changed')
     }
     index++
   }
   if (kept) log.session.info('DaemonConnection: daemon upload resumed', { kept, of: index })
   const directory = resumable ? (await io.run(MKTEMP_STAGING)).trim() : chunkDir
-  if (!STAGING.test(directory)) throw new Error('Invalid daemon update staging directory')
+  if (!STAGING.test(directory)) throw new Error('Invalid Walnut update staging directory')
   const gz = `${directory}/daemon.gz`
   const executable = `${directory}/daemon`
   // A Mac has no sha256sum (a host that joined over the host network may be one): shasum then.
@@ -335,7 +335,7 @@ async function sendAndBuild(payload: StagePayload, expectedVersion: string, io: 
     })
     if (version.trim().split('\n').pop()?.trim() !== expectedVersion) {
       wrong = true
-      throw new StagedWrongError('Uploaded daemon version differs; the installed service was not changed', 'version')
+      throw new StagedWrongError('The uploaded Walnut build differs; the installed service was not changed', 'version')
     }
   } catch (error) {
     await removeStaging(io, directory)
@@ -362,7 +362,7 @@ async function serviceExecutable(
   }
   if (source.binary) return stageRemoteDaemonBinary({ binary: source.binary }, expectedVersion, io, source.base)
   if (source.gz?.length) return stageRemoteDaemonBinary({ gz: source.gz }, expectedVersion, io, source.base)
-  throw new Error(`the daemon file on the host is not this build (${expectedVersion}), and this Walnut has no other copy to send`)
+  throw new Error(`the walnut file on the host is not this build (${expectedVersion}), and this Walnut has no other copy to send`)
 }
 
 /**
@@ -373,7 +373,7 @@ async function serviceExecutable(
 export async function withServiceExecutable<T>(
   source: ServiceDaemonSource, expectedVersion: string, io: RemoteDaemonUpdateIo, fn: (executable: string) => Promise<T>,
 ): Promise<T> {
-  if (!VERSION.test(expectedVersion)) throw new Error('Invalid daemon build version')
+  if (!VERSION.test(expectedVersion)) throw new Error('Invalid Walnut build version')
   const { executable, directory, chunks } = await serviceExecutable(source, expectedVersion, io)
   try {
     const out = await fn(executable)
@@ -421,7 +421,7 @@ export async function updateRemoteDaemonService(
     onServiceSet?: (set: string | null) => void | Promise<void>
   } = {},
 ): Promise<'applied' | 'held'> {
-  if (!VERSION.test(expectedVersion)) throw new Error('Invalid daemon build version')
+  if (!VERSION.test(expectedVersion)) throw new Error('Invalid Walnut build version')
   if (scope !== 'user' && scope !== 'cron') throw new Error(`Walnut does not update a ${scope} service from the server`)
   const { executable, directory, chunks } = await serviceExecutable(source, expectedVersion, io).catch((error: unknown) => {
     throw new DaemonUpdateStageError(error instanceof Error ? error.message : String(error))
@@ -512,7 +512,7 @@ export async function installRemoteDaemonService(
   source: ServiceDaemonSource, expectedVersion: string, io: RemoteDaemonUpdateIo,
   opts: { walnut?: SetAsk | null } = {},
 ): Promise<RemoteInstallResult> {
-  if (!VERSION.test(expectedVersion)) throw new Error('Invalid daemon build version')
+  if (!VERSION.test(expectedVersion)) throw new Error('Invalid Walnut build version')
   const { executable, directory, chunks } = await serviceExecutable(source, expectedVersion, io)
   try {
     const result = await runServiceInstall(executable, io, opts.walnut)
@@ -557,7 +557,7 @@ export async function runServiceInstall(
   if (left && (left as DaemonStatusReply).installed === true) {
     const scope = (left as DaemonStatusReply).scope
     const gone = await cli(`uninstall --yes${scope === 'user' || scope === 'cron' ? ` --scope ${scope}` : ''}`, 120_000).catch(() => null)
-    removed = gone?.ok === true ? 'the half-made service was removed, so Walnut runs the daemon the usual way' : 'the half-made service could not be removed'
+    removed = gone?.ok === true ? 'the half-made service was removed, so Walnut there runs the usual way' : 'the half-made service could not be removed'
   }
   if (!reply) return { ok: false, message: ['the install gave no answer Walnut could read', removed].filter(Boolean).join('; '), ...named() }
   const f = reply.failure ?? {}

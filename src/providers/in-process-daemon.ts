@@ -88,7 +88,7 @@ async function loadRuntimeModule(): Promise<{ module: RuntimeModule; script: str
   if (provided) return { module: await provided(), script: process.argv[1] ?? '' }
   const candidates = daemonRuntimeCandidates(import.meta.url, DAEMON_BINARIES_DIR)
   const found = candidates.find((file) => fs.existsSync(file))
-  if (!found) throw new Error(`no daemon runtime to run in process (looked at ${candidates.join(', ')}); build it with bun run build:daemon`)
+  if (!found) throw new Error(`no process manager runtime to run in process (looked at ${candidates.join(', ')}); build it with \`bun run build:daemon\``)
   return { module: await import(pathToFileURL(found).href) as RuntimeModule, script: found }
 }
 
@@ -114,7 +114,7 @@ let closedForGood = false
 
 /** A start asked for while the server stops: it never runs (and never falls back to a daemon program). */
 export class InProcessDaemonClosedError extends Error {
-  constructor() { super('the server is stopping: no in-process daemon starts now'); this.name = 'InProcessDaemonClosedError' }
+  constructor() { super('the server is stopping: its process manager does not start now'); this.name = 'InProcessDaemonClosedError' }
 }
 
 /** startServer: the in-process daemon may start again (a server restarted in the same process, tests). */
@@ -142,11 +142,11 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
   if (refused) return Promise.reject(refused)
   if (closedForGood) return Promise.reject(new InProcessDaemonClosedError())
   if (held && !held.ended) {
-    if (held.dir !== opts.dir) return Promise.reject(new Error(`an in-process daemon already serves ${held.dir}`))
+    if (held.dir !== opts.dir) return Promise.reject(new Error(`the process manager inside this server already serves ${held.dir}`))
     return Promise.resolve({ kind: 'started', dir: held.dir })
   }
   // One start at a time, for one dir: a second caller for another dir is refused, never handed this one.
-  if (starting && startingDir !== opts.dir) return Promise.reject(new Error(`an in-process daemon is starting for ${startingDir}`))
+  if (starting && startingDir !== opts.dir) return Promise.reject(new Error(`the process manager inside this server is starting for ${startingDir}`))
   if (!starting) startingDir = opts.dir
   starting ??= (async (): Promise<InProcessStart> => {
     const { module: { createDaemonRuntime }, script } = await loadRuntimeModule()
@@ -218,7 +218,7 @@ export function inProcessDaemonRuntime(): DaemonRuntime | null { return held && 
  */
 export async function inProcessDaemonServesCheck(): Promise<string | null> {
   const entry = held && !held.ended ? held : null
-  if (!entry) return 'the in-process daemon is not running'
+  if (!entry) return 'the process manager inside this server is not running'
   const { askOwnPort, daemonServesCheck } = await import('./service-launcher-beat.js')
   // A host's one service is reached by its leaders through the door: ready only once that answers.
   if (entry.service) {
@@ -288,10 +288,10 @@ export class AnotherServiceError extends Error {
   readonly pid: number
   constructor(readonly dir: string, readonly other: OtherService) {
     const facts = [`pid ${other.pid}`, ...(other.port ? [`port ${other.port}`] : []), ...(other.home ? [`data dir ${other.home}`] : [])].join(', ')
-    super(`Another Walnut ${other.service ? 'service' : 'server'} (${facts}) already runs the session daemon of ${dir} in its own process: `
-      + 'one Walnut server per daemon dir runs this computer\'s sessions. '
+    super(`Another Walnut ${other.service ? 'service' : 'server'} (${facts}) already runs the sessions of ${dir} in its own process: `
+      + 'only one Walnut server at a time runs the sessions of a dir. '
       + `Use that one${other.port ? ` (http://localhost:${other.port})` : ''}, stop it first, `
-      + 'or start this one with a data dir and a daemon dir of its own (OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR, as a test or sandbox server does).')
+      + 'or start this one with a data dir and a Walnut server dir of its own (OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR, as a test or sandbox server does).')
     this.name = 'AnotherServiceError'
     this.pid = other.pid
   }
@@ -368,6 +368,6 @@ export async function ensureInProcessDaemon(deps: {
     if (err instanceof InProcessDaemonClosedError) throw err
     return { kind: 'declined', why: err instanceof Error ? err.message : String(err) }
   }
-  if (started.kind === 'existing') return { kind: 'declined', why: `another daemon holds the dir (port ${started.port || 'none'})` }
+  if (started.kind === 'existing') return { kind: 'declined', why: `another Walnut server holds the dir (port ${started.port || 'none'})` }
   return { kind: 'in-process', url: IN_PROCESS_DAEMON_URL }
 }

@@ -44,12 +44,12 @@ export async function sharedMacSlotWhy(f: SharedMacSlotFacts): Promise<string | 
   if (!serves) {
     const text = await f.run(`cat ${shq(`${f.dir}/${SERVES_FILE}`)} 2>/dev/null || true`, 15_000).catch(() => null)
     // No answer is no proof: nothing goes there this time.
-    if (text === null) return `the daemon dir on this Mac (${f.dir}) could not be read, so Walnut does not know whether another Walnut uses it, and puts nothing there yet`
+    if (text === null) return `the Walnut server dir on this Mac (${f.dir}) could not be read, so Walnut does not know whether another Walnut uses it, and puts nothing there yet`
     serves = parseServes(text)
   }
   let others = otherWalnuts(serves, f.home, now)
   // This Walnut's own servers there (a host replica's data dir) are no other Walnut; read only when someone else shows.
   if (others.length && f.hostKey) others = otherWalnuts(serves, f.home, now, (await ownFollowerDirs(f.hostKey).catch(() => [] as string[])).map(walnutKeyOf))
   if (others.length === 0) return null
-  return `the daemon dir on this Mac (${f.dir}) serves ${others.length === 1 ? 'another Walnut' : `${others.length} other Walnuts`}; Walnut puts nothing of its own there and starts nothing from it until this Walnut's own service there is installed`
+  return `the Walnut server dir on this Mac (${f.dir}) serves ${others.length === 1 ? 'another Walnut' : `${others.length} other Walnuts`}; Walnut puts nothing of its own there and starts nothing from it until this Walnut's own service there is installed`
 }

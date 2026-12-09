@@ -176,7 +176,7 @@ describe('the host network update io', () => {
     const gz = zlib.gzipSync(fs.readFileSync(fakeDaemon({ version: 'walnut-daemon-000000000000' })))
     const host = miniHost()
     await expect(updateRemoteDaemonService({ binary: null, gz }, VERSION, createNetUpdateIo(host, fast()), 'user'))
-      .rejects.toThrow('Uploaded daemon version differs; the installed service was not changed')
+      .rejects.toThrow('The uploaded Walnut build differs; the installed service was not changed')
     expect(calls()).toEqual([])
     expect(host.writes.some((p) => p.endsWith('/update.sh'))).toBe(false)
     expect(host.lines.some((l) => l.includes('walnut daemon update'))).toBe(false)
@@ -223,7 +223,7 @@ describe('the host network update io', () => {
     const host = miniHost()
     const err = await updateRemoteDaemonService({ binary: fakeDaemon() }, VERSION, createNetUpdateIo(host, fast({ latestMarker })), 'user').then(() => null, (e: unknown) => e)
     expect(err).toBeInstanceOf(NetUpdateHeldError)
-    expect(String(err)).toContain('another daemon update is still running on the host')
+    expect(String(err)).toContain('another Walnut update is still running on the host')
     // That runner swaps the daemon soon: a link lost meanwhile is judged when it is back (daemon-update-claim.ts).
     expect((err as NetUpdateHeldError).runnerAtWork).toBe(true)
     expect(calls()).toEqual([])
@@ -422,7 +422,7 @@ describe('the runner\'s tail after the update', () => {
     const binary = fakeDaemon({ onUpdate: [`cp '${next}' '${config()}'`, `echo '${config()}' > '${stubs.state}/job'`] })
     const host = miniHost({ path: guardedPath([stubs.bin]) })
     const err = await updateRemoteDaemonService({ binary }, VERSION, createNetUpdateIo(host, fast(FAST_TAIL)), 'user').then(() => null, (e: unknown) => e)
-    expect(String(err)).toContain('the update answered ok, but afterwards on the host: no daemon answered within 2 s, so the previous service config was put back, and its daemon answers')
+    expect(String(err)).toContain('the update answered ok, but afterwards on the host: no Walnut server answered within 2 s, so the previous service config was put back, and its Walnut server answers')
     expect(fs.readFileSync(config(), 'utf8')).toBe(before)
     expect(stubs.daemonUp()).toBe(true)
     // Not applied: only the chunk dir stays, for the next try.

@@ -84,7 +84,7 @@ export function buildDaemonStopCmd(dir = '/tmp/open-walnut', procRoot = '/proc')
     '  [ "$STATUS" -eq 0 ] && [ -n "$CURRENT" ] || exit 1',
     '  i=$((i+1)); sleep 1',
     'done',
-    'printf \'%s\\n\' \'Daemon shutdown is still pending; no replacement was started\' >&2',
+    'printf \'%s\\n\' \'The old Walnut server is still shutting down; no replacement was started\' >&2',
     'exit 1',
   ].join('\n')
 }
@@ -93,8 +93,8 @@ export function buildDaemonStartCmd(opts: DaemonStartCmdOpts): string {
   const dir = opts.dir ?? '/tmp/open-walnut'
   const entries = Object.entries(opts.env ?? {})
   for (const [key, value] of entries) {
-    if (!ENV_KEY_RE.test(key)) throw new Error(`invalid daemon env var name: ${key}`)
-    if (value.includes('\n')) throw new Error(`daemon env var ${key} must be single-line`)
+    if (!ENV_KEY_RE.test(key)) throw new Error(`invalid env var name for the Walnut server: ${key}`)
+    if (value.includes('\n')) throw new Error(`env var ${key} for the Walnut server must be single-line`)
   }
   // `env` (never a bare K=V prefix): nohup execvp's its first argument
   // directly, so `nohup K=V cmd` tries to run the program 'K=V' and fails.
@@ -102,7 +102,7 @@ export function buildDaemonStartCmd(opts: DaemonStartCmdOpts): string {
     ? `env ${entries.map(([k, v]) => `${k}=${shq(v)}`).join(' ')} `
     : ''
 
-  if (!opts.execPath) throw new Error('the daemon start command requires execPath')
+  if (!opts.execPath) throw new Error('the Walnut server start command requires execPath')
 
   // Readiness probe: POLL for the port file + live pid, up to ~45s. A fixed
   // `sleep 2` raced daemon boot on loaded hosts (a busy dev box took ~20s

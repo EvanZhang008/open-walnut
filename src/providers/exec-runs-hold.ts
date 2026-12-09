@@ -36,7 +36,7 @@ export const EXEC_UPGRADE_HOLD_MAX_MS = 3 * 60 * 60_000
 /** Why the daemon must not stop now, or null: `n` host_exec runs are going on there. */
 export function execRunsReason(n: unknown): string | null {
   const count = typeof n === 'number' && Number.isFinite(n) ? Math.floor(n) : 0
-  return count > 0 ? `${count} host_exec run${count === 1 ? '' : 's'} on the host would end with the daemon` : null
+  return count > 0 ? `${count} host_exec run${count === 1 ? '' : 's'} on the host would end when its Walnut server restarts` : null
 }
 
 /**

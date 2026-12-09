@@ -327,7 +327,7 @@ describe('RemoteSessionManager.prepareOutbound (Walnut-owned files to the remote
     const conn = { ...makeConn(), hasCapability: () => false }
     injectConn(mgr, conn)
     const out = await mgr.prepareOutbound(`${FILES}\n- ${local}\n\nread it`)
-    expect(out).toBe(`${FILES}\n- ${local} (could not be copied to this host: this host's Walnut daemon cannot take files yet)\n\nread it`)
+    expect(out).toBe(`${FILES}\n- ${local} (could not be copied to this host: this host's Walnut server cannot take files yet)\n\nread it`)
     expect(conn.send.mock.calls.some((c) => c[0] === 'upload.part')).toBe(false)
   })
 

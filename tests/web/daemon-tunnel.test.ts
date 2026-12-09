@@ -71,8 +71,8 @@ describe('tunnel daemon dir guard', () => {
   })
 
   it('refuses the default daemon dir and the replica daemon dir: two servers never share one daemon', () => {
-    expect(tunnelDaemonDirRefusal('/tmp/open-walnut', '/tmp/replica')).toMatch(/default daemon dir/)
-    expect(tunnelDaemonDirRefusal('/tmp/replica/', '/tmp/replica')).toMatch(/own daemon dir/)
+    expect(tunnelDaemonDirRefusal('/tmp/open-walnut', '/tmp/replica')).toMatch(/default Walnut server dir/)
+    expect(tunnelDaemonDirRefusal('/tmp/replica/', '/tmp/replica')).toMatch(/own Walnut server dir/)
     expect(tunnelDaemonDirRefusal('/var/lib/svc/.local/state/open-walnut/primary-daemon', '/tmp/open-walnut')).toBeNull()
   })
 

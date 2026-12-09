@@ -114,7 +114,7 @@ export const HOME_FILE_SITES: Readonly<Record<string, { sites: number; state: Le
   'host-start-core.ts': { sites: 4, state: { stays: 'spawn templates, personas and pending starts: read only by a start of this Walnut, which the move holds and then sends to the set' } },
   'offline-host-core.ts': { sites: 2, state: { stays: 'the offline host\'s read copy: it answers only a call of this Walnut\'s sessions there (stopped) or a fire of its triggers (emptied)' } },
   'offline-journal-core.ts': { sites: 6, state: { stays: 'the offline journal: the move drains it to empty before the flip (an alias home\'s own file is folded into its Walnut\'s: foldHome)' } },
-  'served-walnuts-core.ts': { sites: 2, state: { stays: 'daemon.serves.json: when this Walnut was last seen there; it ages out by itself (7 days)' } },
+  'served-walnuts-core.ts': { sites: 2, state: { stays: '`daemon.serves.json`: when this Walnut was last seen there; it ages out by itself (7 days)' } },
 }
 
 /**
@@ -136,7 +136,7 @@ export const LEADER_ITEM_COMMANDS: Readonly<Record<string, { into: string } | { 
   'triggers.state.seed': { into: 'triggers.configure' },
   'triggers.claim': { once: 'claims one fire for the asking server' },
   'taskdir.remove': { once: 'removes one task directory' },
-  'leader.stopping': { stays: 'marks that server run as stopping for at most 90 s, in memory only (leader-restart-hold.ts): it holds a call of its Walnut that needs the leader until the next run binds, and a daemon restart forgets it' },
+  'leader.stopping': { stays: 'marks that server run as stopping for at most 90 s, in memory only (leader-restart-hold.ts): it holds a call of its Walnut that needs the leader until the next run binds, and a restart of the host\'s Walnut server forgets it' },
   'taskdir.ensure': { once: 'makes one task directory, which does nothing by itself' },
   'cron.supervision': { stays: 'one session\'s cron supervision (it restarts that CLI on its crons): the move stops no session whose crons run (its look reads a session with crons armed as busy, and a stop of a cron owner is refused), so none it moves has supervision on there' },
 }

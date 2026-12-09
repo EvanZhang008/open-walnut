@@ -147,7 +147,7 @@ export function slotDeltaInstallScript(
   const build = deltaAssemblyLines({ base: slot, raw: `${slot}.delta.raw`, out: `${slot}.part`, ...delta }, fail)
   return [
     'command -v gzip >/dev/null 2>&1 || { echo "the host has no gzip, which unpacks the walnut file" >&2; exit 1; }',
-    `[ -f ${q} ] || { echo "the daemon slot has no file to build the new one from" >&2; exit 1; }`,
+    `[ -f ${q} ] || { echo "the walnut file slot has no file to build the new one from" >&2; exit 1; }`,
     `rm -f ${part} ${raw}`,
     `gzip -dc ${shq(deltaGz)} > ${raw} || ${fail('cannot unpack the walnut file delta (is the disk full?)')}`,
     ...build,
@@ -158,7 +158,7 @@ export function slotDeltaInstallScript(
     clearQuarantineSh(`${slot}.part`),
     fitsSh(fit),
     `if ! w_fits ${part}; then rm -f ${part}; ${leftoversOf(slot)}; ${UNFIT_ANSWER}; exit 0; fi`,
-    `mv -f ${part} ${q} || { rm -f ${part}; echo "cannot move the walnut file into the daemon slot" >&2; exit 1; }`,
+    `mv -f ${part} ${q} || { rm -f ${part}; echo "cannot move the walnut file into its slot" >&2; exit 1; }`,
     leftoversOf(slot),
     'echo slot=installed',
   ].join('\n')
@@ -188,7 +188,7 @@ export function slotInstallScript(slot: string, gz: string, sha256: string, fit:
     clearQuarantineSh(`${slot}.part`),
     fitsSh(fit),
     `if ! w_fits ${part}; then rm -f ${part}; ${leftoversOf(slot)}; ${UNFIT_ANSWER}; exit 0; fi`,
-    `mv -f ${part} ${q} || { rm -f ${part}; echo "cannot move the walnut file into the daemon slot" >&2; exit 1; }`,
+    `mv -f ${part} ${q} || { rm -f ${part}; echo "cannot move the walnut file into its slot" >&2; exit 1; }`,
     // The file it came from, and what other tries left beside the slot (a cut download's part).
     `rm -rf ${shq(gz)} ${shq(gz)}.chunks-* 2>/dev/null`,
     leftoversOf(slot),

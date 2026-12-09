@@ -47,11 +47,11 @@ export function isDaemonDrainRefusal(reply: unknown): boolean {
 
 /** Commands answered as they are when the daemon drains, each with why. */
 export const DRAIN_RESEND_EXEMPT: Readonly<Record<string, string>> = {
-  ping: 'a liveness probe: the answer of the daemon there now is the point, and the next one asks the next daemon',
-  hello: 'the handshake of this link; a new link says hello to the new daemon itself',
+  ping: 'a liveness probe: the answer of the Walnut server there now is the point, and the next one asks the next Walnut server',
+  hello: 'the handshake of this link; a new link says hello to the new Walnut server itself',
   'follower.hello': 'the handshake of a follower link; the new link makes its own',
-  'service.handover': 'the swap itself asks the old daemon to hand over; its refusal is the answer the swap acts on',
-  'service.update': 'the swap itself asks the old daemon; its refusal is the answer the swap acts on',
+  'service.handover': 'the swap itself asks the old Walnut server to hand over; its refusal is the answer the swap acts on',
+  'service.update': 'the swap itself asks the old Walnut server; its refusal is the answer the swap acts on',
 }
 
 /**
@@ -70,7 +70,7 @@ export const RESEND_AFTER_LOST: Readonly<Record<string, string>> = {
   'replica.status': 'read', 'triggers.state.snapshot': 'read', 'taskdir.list': 'read', 'taskdir.sizes': 'read', 'cli.holder': 'read',
   'usage.scan': 'read', 'usage.sessionCost': 'read', 'usage.costState': 'read', 'usage.budget.get': 'read',
   'usage.budget.list': 'read', 'usage.codexOutside': 'read', 'net.identity': 'read', 'jobs.logs': 'read', 'host.preflight': 'read',
-  'triggers.configure': 'the whole rule set, or a delta its daemon checks against the set it holds, pushed again', 'hooks.configure': 'the whole rule set, pushed again',
+  'triggers.configure': 'the whole rule set, or a delta its Walnut server checks against the set it holds, pushed again', 'hooks.configure': 'the whole rule set, pushed again',
   'leader.configure': 'the whole setting, pushed again', 'net.configure': 'the whole setting, pushed again',
   'turns.configure': 'the whole setting, pushed again', 'workspace.configure': 'the whole setting, pushed again',
   'jobs.configure': 'the whole job list, pushed again', 'bridge.configure': 'the whole setting, pushed again',

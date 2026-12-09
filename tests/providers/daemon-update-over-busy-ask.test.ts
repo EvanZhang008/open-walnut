@@ -147,7 +147,7 @@ describe('an SSH host\'s daemon asked for with over_busy', () => {
     // The route's wait, short: the answer comes while the try still runs.
     const requested = state(c)._requested as { request(waitMs: number): Promise<{ phase: string; message: string }> }
     expect(await requested.request(10)).toMatchObject({
-      phase: 'checking', message: `checking the host's daemon; the last try: the host's daemon is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`,
+      phase: 'checking', message: `checking the host's Walnut server; the last try: the host's daemon is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`,
     })
     release()
   })

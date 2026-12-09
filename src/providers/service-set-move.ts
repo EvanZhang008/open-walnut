@@ -309,7 +309,7 @@ export async function runMove(d: MoveDeps): Promise<MoveOutcome> {
           await d.stopFollower()
         } catch (e) {
           d.release()
-          return end({ result: 'gave_up', why: `this Walnut's follower on the shared daemon did not stop (${errText(e)})`, stopped: rec.stopped })
+          return end({ result: 'gave_up', why: `this Walnut's follower on the shared Walnut server did not stop (${errText(e)})`, stopped: rec.stopped })
         }
         const after = await notQuiet(d)
         if (!after.busy && !after.blocks) { quiet = after.sessions; break }
@@ -340,7 +340,7 @@ export async function runMove(d: MoveDeps): Promise<MoveOutcome> {
     try {
       await d.dropScope()
     } catch (e) {
-      return await giveUp(`this Walnut's triggers, plugin jobs and bridge on the shared daemon were not all turned off (${errText(e)}); nothing was stopped`)
+      return await giveUp(`this Walnut's triggers, plugin jobs and bridge on the shared Walnut server were not all turned off (${errText(e)}); nothing was stopped`)
     }
     let taken: TriggerMemory[]
     try {
@@ -354,14 +354,14 @@ export async function runMove(d: MoveDeps): Promise<MoveOutcome> {
     for (const s of quiet) {
       const res = await d.stop(s.id).catch((e): StopResult => ({ ok: false, why: `session ${s.id}: ${errText(e)}` }))
       if (!res.ok) {
-        return await giveUp(`${res.why}${res.busy ? ' right before its stop' : ''}; the sessions stopped so far resume on the shared daemon`)
+        return await giveUp(`${res.why}${res.busy ? ' right before its stop' : ''}; the sessions stopped so far resume on the shared Walnut server`)
       }
       await save({ stopped: [...new Set([...rec.stopped, s.id])] })
     }
     try {
       await d.drainJournal?.()
     } catch (e) {
-      return await giveUp(`this Walnut's offline journal on the shared daemon is not drained (${errText(e)}); the sessions stopped so far resume on the shared daemon`)
+      return await giveUp(`this Walnut's offline journal on the shared Walnut server is not drained (${errText(e)}); the sessions stopped so far resume on the shared Walnut server`)
     }
 
     // flipped: on disk before the flip, so a restart in between points it back.
@@ -405,7 +405,7 @@ async function putBack(d: MoveDeps, reconnectMs: number, flipError: string | nul
     ? `the flip to this Walnut's own service did not go through (${flipError})`
     : got === null
       ? `this Walnut's own service did not answer within ${Math.round(reconnectMs / 1000)} s`
-      : `the link reached ${got ? `set ${got}` : 'the default daemon'}, not this Walnut's own service`)
+      : `the link reached ${got ? `set ${got}` : 'the default Walnut server'}, not this Walnut's own service`)
 }
 
 /**

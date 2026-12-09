@@ -84,7 +84,7 @@ export function sharedDaemonVerdict(args: {
   if (['0', 'false', 'off', 'no'].includes(((args.env ?? process.env).WALNUT_DAEMON_KEEP_SHARED ?? '').trim().toLowerCase())) {
     return { keep: false, why: 'WALNUT_DAEMON_KEEP_SHARED=0' }
   }
-  if (!running) return { keep: false, why: 'the running daemon keeps no record of the Walnuts it serves (an older build)' }
+  if (!running) return { keep: false, why: 'the running Walnut server keeps no record of the Walnuts it serves (an older build)' }
   // A record of another daemon (a stale file a stopped build left) proves nothing about this one.
   if (running.version !== args.runningVersion) return { keep: false, why: `its record is of another build (${running.version || 'none'})` }
   const others = otherWalnutKeys(running.walnuts, args)
@@ -96,12 +96,12 @@ export function sharedDaemonVerdict(args: {
   const noPty = (c: string) => c === 'pty-stream-v1' && running.pty === false
   const missing = ours.filter((c) => !has.has(c) && !noPty(c))
   const kept = (why: string): SharedVerdict => ({ keep: true, others, why: `another Walnut uses it (${others.length}) and ${why}` })
-  if (!missing.length) return kept('it has every capability this build\'s daemon has')
+  if (!missing.length) return kept('it has every capability this build has')
   // It has something this build would take away: neither build covers the other, and
   // each replacing the other's would swap it on every connect.
   const known = new Set(ours)
   const extra = running.capabilities.filter((c) => !known.has(c) && !HOST_DEPENDENT.has(c))
-  if (extra.length) return kept(`it has ${extra.join(', ')}, which this build's daemon lacks`)
+  if (extra.length) return kept(`it has ${extra.join(', ')}, which this build lacks`)
   if (args.replacedRecently) return kept('this server replaced it lately and another build came back')
   return { keep: false, why: `it lacks ${missing.join(', ')}`, missing, shared: true }
 }

@@ -90,7 +90,7 @@ describe('S3: the set\'s runtime dir never gets a deployed daemon', () => {
 
   it('deployAndStart refuses a set\'s dir before it touches anything', async () => {
     const t = setup()
-    await expect(t.p.deployAndStart()).rejects.toThrow(/never deploys a daemon into its service set's dir/)
+    await expect(t.p.deployAndStart()).rejects.toThrow(/never deploys a Walnut server into its service set's dir/)
     expect(t.deploy).not.toHaveBeenCalled()
     expect(t.seen).toEqual([])
   })

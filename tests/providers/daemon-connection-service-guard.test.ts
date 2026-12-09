@@ -222,8 +222,8 @@ describe('remote service probe (pure)', () => {
   it('the service error claims a service only when Walnut saw its config', () => {
     const seen = new DaemonServiceNotReadyError('devbox', 'x', { managed: true, present: ['/tmp/open-walnut/daemon.service'], unknown: [] })
     const unread = new DaemonServiceNotReadyError('devbox', 'x', { managed: true, present: [], unknown: ['$HOME/.config/systemd/user/open-walnut-daemon.service'] })
-    expect(seen.message).toContain("'devbox' runs the walnut session daemon as an OS service")
-    expect(unread.message).toContain("'devbox' may run the walnut session daemon as an OS service")
+    expect(seen.message).toContain("'devbox' runs its Walnut server as an OS service")
+    expect(unread.message).toContain("'devbox' may run its Walnut server as an OS service")
   })
 
   it('a path the reply never mentions is unknown, not absent', () => {
@@ -333,7 +333,7 @@ describe('DaemonConnection: a service on the host with nothing of it running', (
     const conn = new DaemonConnection('devbox', TARGET)
     vi.spyOn(log.session, 'warn').mockImplementation(() => {})
     const seen = stubSsh(conn, { probe: probeReply({ present: [agent] }), status: '', revive: 'walnut-revive=updating' })
-    await expect(priv(conn).checkDaemonRunning()).rejects.toThrow(/a daemon update's runner is still at work on the host/)
+    await expect(priv(conn).checkDaemonRunning()).rejects.toThrow(/a Walnut update's runner is still at work on the host/)
     await expect(priv(conn).checkDaemonRunning()).rejects.toBeInstanceOf(DaemonServiceNotReadyError)
     expect(seen.filter((cmd) => cmd.includes('walnut-revive=updating'))).toHaveLength(1)
     state(conn)._revivedAt = Date.now() - REVIVE_EVERY_MS - 1
@@ -400,7 +400,7 @@ describe('DaemonConnection: a managed update over SSH that did not go through', 
     await expect(priv(conn).checkDaemonRunning()).resolves.toBe(32100)
     expect(managedUpdate).not.toHaveBeenCalled()
     expect(postpone).toHaveBeenCalledTimes(1)
-    expect(postpone.mock.calls[0][0]).toMatch(/probation still watches the new daemon/)
+    expect(postpone.mock.calls[0][0]).toMatch(/probation still watches the new build/)
     expect(postpone.mock.calls[0][3]).toEqual({ delayMs: 605_000 })
     expect(state(conn)._lastUpgradeAttempt ?? null).toBeNull()
     expect(state(conn)._updateFailure ?? null).toBeNull()
@@ -517,7 +517,7 @@ describe('DaemonConnection: a managed update over SSH that did not go through', 
       // The server started again (a deploy) while the runner still works: no second update under it.
       const { conn: restarted, seen, postpone } = managedOnOld(record)
       await expect(priv(restarted).checkDaemonRunning()).resolves.toBe(32100)
-      expect(postpone.mock.calls.at(-1)?.[0]).toBe('the previous daemon update is still running on the host')
+      expect(postpone.mock.calls.at(-1)?.[0]).toBe('the previous Walnut update is still running on the host')
       expect(managedUpdate).toHaveBeenCalledTimes(1)
       const host = (restarted as unknown as { hostKey: string }).hostKey
       expect(daemonUpdateUnderWay([host])).toBe(host)
@@ -570,7 +570,7 @@ describe('DaemonConnection: a managed update over SSH that did not go through', 
       // The server started again while the runner works: no second update under it.
       const { conn: restarted, seen, postpone } = managedOnOld(record)
       await expect(priv(restarted).checkDaemonRunning()).resolves.toBe(32100)
-      expect(postpone.mock.calls.at(-1)?.[0]).toBe('the previous daemon update is still running on the host')
+      expect(postpone.mock.calls.at(-1)?.[0]).toBe('the previous Walnut update is still running on the host')
       expect(managedUpdate).toHaveBeenCalledTimes(1)
       // Its runner finished: the new config would not start after the old daemon stopped, and the old one is back.
       record.set(`${DIR}/update.done`, 'rc=1 tries=1 tail=serving\n')
@@ -691,7 +691,7 @@ describe('DaemonConnection — managed host with a live daemon', () => {
     managedUpdate.mockReset()
     for (let n = 0; n < 2; n++) await expect(priv(conn).checkDaemonRunning()).resolves.toBe(32100)
     expect(postpone).toHaveBeenCalledTimes(2)
-    expect(postpone.mock.calls[0][0]).toContain(kind === 'unreadable config' ? 'service config could not be read' : 'daemon artifact is not available')
+    expect(postpone.mock.calls[0][0]).toContain(kind === 'unreadable config' ? 'service config could not be read' : 'Walnut build for the host is not available')
     expect(errorLog).not.toHaveBeenCalled()
     expect(managedUpdate).not.toHaveBeenCalled()
     expect(destructive(seen)).toEqual([])
@@ -737,7 +737,7 @@ describe('DaemonConnection — managed host with a live daemon', () => {
     const seen = stubSsh(conn, { probe: probeReply(), status: RUNNING_STATUS, version: 'walnut-daemon-old00000', stopPending: true })
     const deploy = vi.spyOn(priv(conn), 'deployDaemon').mockResolvedValue('node')
     const start = vi.spyOn(priv(conn), 'startDaemon').mockResolvedValue(1234)
-    await expect(priv(conn)[method]()).rejects.toThrow('shutdown was not confirmed')
+    await expect(priv(conn)[method]()).rejects.toThrow('did not confirm its shutdown')
     // The new daemon went onto the host beside the old one (before the stop), and nothing more.
     expect(deploy).toHaveBeenCalledTimes(1)
     expect(start).not.toHaveBeenCalled()
@@ -873,7 +873,7 @@ describe('DaemonConnection — a service probe with no answer is not a verdict',
       const error = await (priv(conn).checkDaemonRunning({ strict }) as Promise<unknown>).catch((e: unknown) => e)
       expect(error).toBeInstanceOf(DaemonServiceProbeError)
       expect(error).not.toBeInstanceOf(DaemonServiceNotReadyError)
-      expect((error as Error).message).toContain("could not check whether 'devbox' runs its session daemon as an OS service")
+      expect((error as Error).message).toContain("could not check whether 'devbox' runs its Walnut server as an OS service")
       expect((error as Error).message).toContain(reason)
       expect((error as Error).message).not.toContain('walnut daemon')
     }
@@ -1091,7 +1091,7 @@ describe('DaemonConnection — a service probe with no answer is not a verdict',
     await vi.advanceTimersByTimeAsync(UPGRADE_RECHECK_DELAYS_MS[0])
     expect(destructive(seen)).toEqual([])
     expect(postponed(warn).at(-1)).toEqual(expect.objectContaining({
-      reason: '1 daemon command(s) that change a session or a file are in flight', retryInMs: UPGRADE_RECHECK_DELAYS_MS[0],
+      reason: '1 command(s) that change a session or a file are in flight', retryInMs: UPGRADE_RECHECK_DELAYS_MS[0],
     }))
 
     pending.clear()
@@ -1175,13 +1175,13 @@ describe('DaemonConnection — a service probe with no answer is not a verdict',
     pending.set(2, { cmd: 'fs.read' })
     await vi.advanceTimersByTimeAsync(UPGRADE_RECHECK_DELAYS_MS[0])
     expect(warn.mock.calls.some((c) => c[0] === 'DaemonConnection: postponed daemon update check failed')).toBe(true)
-    expect(postponed(warn).at(-1)?.reason).toMatch(/^the check failed \(Daemon shutdown was not confirmed/)
+    expect(postponed(warn).at(-1)?.reason).toMatch(/^the check failed \(the Walnut server did not confirm its shutdown/)
     expect(lost).not.toHaveBeenCalled()
 
     routes.stopPending = false
     pending.set(3, { cmd: 'send' })
     await vi.advanceTimersByTimeAsync(UPGRADE_RECHECK_DELAYS_MS[1])
-    expect(postponed(warn).at(-1)?.reason).toBe('1 daemon command(s) that change a session or a file are in flight')
+    expect(postponed(warn).at(-1)?.reason).toBe('1 command(s) that change a session or a file are in flight')
     pending.clear()
     await vi.advanceTimersByTimeAsync(UPGRADE_RECHECK_DELAYS_MS[0])
     expect(lost).toHaveBeenCalledTimes(1)

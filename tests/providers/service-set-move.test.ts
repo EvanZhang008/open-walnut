@@ -323,7 +323,7 @@ describe('service set move', () => {
     h.live.shared.set('s1', false)
     const out = await runMove(h.deps({ stopFollower: async () => { throw new Error('it still reads running') } }))
     expect(out).toMatchObject({ result: 'gave_up' })
-    expect((out as { why: string }).why).toMatch(/follower on the shared daemon did not stop \(it still reads running\)/)
+    expect((out as { why: string }).why).toMatch(/follower on the shared Walnut server did not stop \(it still reads running\)/)
     expect(h.log.some((l) => l.startsWith('stop:'))).toBe(false)
     expect(h.log).toContain('release')
   })

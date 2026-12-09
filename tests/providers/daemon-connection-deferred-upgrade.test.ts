@@ -516,7 +516,7 @@ describe('the background update of a service-managed daemon', () => {
     vi.spyOn(c, 'send').mockImplementation((async (cmd: string) => (cmd === 'exec.list' ? { ok: true, jobs: [{ jobId: 'hx-ios', running: true }] } : { ok: true })) as never)
     const keeper = (c as unknown as { _bootStart: { io: { hold: () => Promise<string | null> } } | null })._bootStart
     expect(keeper).not.toBeNull()
-    expect(await keeper!.io.hold()).toBe('1 host_exec run on the host would end with the daemon')
+    expect(await keeper!.io.hold()).toBe('1 host_exec run on the host would end when its Walnut server restarts')
     vi.unstubAllEnvs()
   })
 
@@ -844,7 +844,7 @@ describe("a reconnect during a service's swap attaches to the new daemon before 
     expect(recentLinkDrops('devbox') ?? []).toEqual([])
     // The window runs out with the link down: warned, and the ledger and the drops have it from 20 s on.
     await s.advanceTo(66_000)
-    expect(s.windowEnded('the new daemon did not answer within the window')).toBe(true)
+    expect(s.windowEnded('the new build did not answer within the window')).toBe(true)
     expect(s.c.handoverPending).toBe(false)
     expect(getDaemonConnectState('devbox').connected).toBe(false)
     const down = linkDownIntervals('devbox', 0, Date.now())
@@ -1067,16 +1067,16 @@ describe('a held update says so once, not every minute', () => {
       expect(w !== i).toBe(true)
       return w ? 'warn' : 'info'
     }
-    expect(level('3 host_exec runs on the host would end with the daemon')).toBe('warn')
+    expect(level('3 host_exec runs on the host would end when its Walnut server restarts')).toBe('warn')
     vi.advanceTimersByTime(60_000)
-    expect(level('3 host_exec runs on the host would end with the daemon')).toBe('info')
+    expect(level('3 host_exec runs on the host would end when its Walnut server restarts')).toBe('info')
     // A different count is the same hold.
-    expect(level('2 host_exec runs on the host would end with the daemon')).toBe('info')
+    expect(level('2 host_exec runs on the host would end when its Walnut server restarts')).toBe('info')
     // A different kind of reason is news.
     expect(level('a connect was in progress')).toBe('warn')
     expect(level('a connect was in progress')).toBe('info')
     // Holds that alternate are each said once.
-    expect(level('3 host_exec runs on the host would end with the daemon')).toBe('info')
+    expect(level('3 host_exec runs on the host would end when its Walnut server restarts')).toBe('info')
     expect(level('a connect was in progress')).toBe('info')
     // A newer build is news.
     expect(level('a connect was in progress', 'walnut-daemon-newer')).toBe('warn')

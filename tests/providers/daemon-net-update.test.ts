@@ -162,7 +162,7 @@ describe('localDaemonBinary, netDaemonSource', () => {
 
   it('a server run from a dist without the binary has nothing to send, and a walnut file not to be had says why', async () => {
     const hostFile = vi.fn(async () => walnutFile)
-    expect(await netDaemonSource('linux-x64', NEW, undefined, { dir, compiled: () => false, hostFile })).toMatchObject({ missing: expect.stringContaining('no daemon binary') })
+    expect(await netDaemonSource('linux-x64', NEW, undefined, { dir, compiled: () => false, hostFile })).toMatchObject({ missing: expect.stringContaining('no Walnut server binary') })
     expect(hostFile).not.toHaveBeenCalled()
     const failing = async () => { throw new Error('version 0.0.0-dev was never released') }
     expect(await netDaemonSource('linux-x64', NEW, undefined, { dir, compiled: () => true, hostFile: failing }))
@@ -425,11 +425,11 @@ describe('NetDaemonUpdater', () => {
     const { u, update } = updater({}, conn)
     u.schedule(0)
     await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
-    expect(u.state.message).toBe('waiting: 1 host_exec run on the host would end with the daemon')
+    expect(u.state.message).toBe('waiting: 1 host_exec run on the host would end when its Walnut server restarts')
     expect(update).not.toHaveBeenCalled()
     expect(base.lines).toEqual([])
     // Someone asks for it: the run still holds it, and the answer says why.
-    expect(await u.request()).toMatchObject({ phase: 'postponed', message: 'waiting: 1 host_exec run on the host would end with the daemon' })
+    expect(await u.request()).toMatchObject({ phase: 'postponed', message: 'waiting: 1 host_exec run on the host would end when its Walnut server restarts' })
     expect(update).not.toHaveBeenCalled()
     runs = []
     await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
@@ -475,11 +475,11 @@ describe('NetDaemonUpdater', () => {
       const { u, update } = updater({}, conn)
       u.schedule(0)
       await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
-      expect(u.state.message).toBe('waiting: 2 ACP turns open on the host would end with the daemon')
+      expect(u.state.message).toBe('waiting: 2 ACP turns open on the host would end when its Walnut server restarts')
       expect(reads[0]).toBe('/srv/walnut-daemon/acp-busy.json')
       expect(update).not.toHaveBeenCalled()
       expect(base.lines).toEqual([])
-      expect(await u.request()).toMatchObject({ phase: 'postponed', message: 'waiting: 2 ACP turns open on the host would end with the daemon' })
+      expect(await u.request()).toMatchObject({ phase: 'postponed', message: 'waiting: 2 ACP turns open on the host would end when its Walnut server restarts' })
       expect(update).not.toHaveBeenCalled()
       busySids = []
       await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
@@ -1053,7 +1053,7 @@ describe('NetDaemonUpdater', () => {
       const { u, update, conn } = updater({ sameDaemon: async () => ['studio-mac', 'studio-ssh'] })
       u.schedule(0)
       await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
-      expect(u.state.message).toContain('studio-ssh reaches the same daemon and is updating it')
+      expect(u.state.message).toContain('studio-ssh reaches the same Walnut server and is updating it')
       expect(update).not.toHaveBeenCalled()
       // Not a byte of the build went up: only the host_exec and service reads at most.
       expect(conn.sends.filter((c) => c === 'fs.writePart')).toEqual([])
@@ -1449,7 +1449,7 @@ describe('an update whose answer never came back over the link', () => {
     await vi.waitFor(() => expect(second.u.state.phase).toBe('failed'))
     ;(second.conn as { connected: boolean }).connected = true
     second.u.schedule(0)
-    await vi.waitFor(() => expect(second.u.view?.message).toBe(`the update left no record on the host (it may have restarted), and its daemon is still ${OLD}`))
+    await vi.waitFor(() => expect(second.u.view?.message).toBe(`the update left no record on the host (it may have restarted), and its Walnut server is still ${OLD}`))
     second.u.stop()
   })
   it('a reconnect while the update is still awaited leaves the record to that wait, which reads it', async () => {
@@ -1482,7 +1482,7 @@ describe('an update whose answer never came back over the link', () => {
     ;(conn as { connected: boolean }).connected = true
     // A read the link could not answer is no answer: nothing is concluded from it.
     flaky = true
-    expect(await u.request()).toMatchObject({ phase: 'postponed', message: 'waiting: the previous daemon update is still running on the host' })
+    expect(await u.request()).toMatchObject({ phase: 'postponed', message: 'waiting: the previous Walnut update is still running on the host' })
     // That runner swaps the daemon soon: a link lost meanwhile is judged when it is back.
     expect(daemonUpdateUnderWay([(conn as { host: string }).host])).toBe((conn as { host: string }).host)
     resetDaemonUpdateClaims()
@@ -1494,7 +1494,7 @@ describe('an update whose answer never came back over the link', () => {
     advance(NET_UPDATE_RUNNER_MAX_MS)
     u.schedule(0)
     await vi.waitFor(() => expect(base.lines.some((line) => line.endsWith(`rm -rf ${DIR}`))).toBe(true))
-    expect(u.view?.message).toBe(`the update left no record on the host (it may have restarted), and its daemon is still ${OLD}`)
+    expect(u.view?.message).toBe(`the update left no record on the host (it may have restarted), and its Walnut server is still ${OLD}`)
     // The host runs the build after all (another way put it there): the line goes.
     ;(conn as { daemonVersion: string }).daemonVersion = NEW
     expect(u.view).toBeNull()
@@ -1558,7 +1558,7 @@ describe('NetDaemonUpdater: what its update waits for, and since when', () => {
     u.schedule(0)
     await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
     // behindSince: when the host first fell behind, across builds and kinds (daemon-update-wait.ts).
-    expect(u.wait).toEqual({ kind: 'postponed', why: 'waiting: 1 host_exec run on the host would end with the daemon', since: 1_000_000, expected: NEW, behindSince: 1_000_000 })
+    expect(u.wait).toEqual({ kind: 'postponed', why: 'waiting: 1 host_exec run on the host would end when its Walnut server restarts', since: 1_000_000, expected: NEW, behindSince: 1_000_000 })
     clock += 120_000
     await vi.waitFor(() => expect(u.state.at).toBe(1_120_000))
     expect(u.wait?.since).toBe(1_000_000)

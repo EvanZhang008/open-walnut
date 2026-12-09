@@ -238,7 +238,7 @@ export class ServiceSetLink {
   /** This leader's host network side and the set's CLI line on this link: what pairing and its undo use. */
   private async pairDeps(set: string): Promise<NetPairDeps> {
     const expected = this.expected()
-    if (!expected) throw new Error('this server names no daemon build')
+    if (!expected) throw new Error('this server names no Walnut build')
     const ask = await this.ask()
     if (!ask) throw new Error('this Walnut has no id the host can name a set by')
     return {

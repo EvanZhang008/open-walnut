@@ -89,7 +89,7 @@ describe('the local service update runs detached, with the tail after it', () =>
     // The CLI dies right after the bootout, the way a deploy's stop of the server took it.
     const cli = updateCli('kill -9 $$')
     const done = updateLocalService(cli, 'user', { env: env(), latestMarker: marker, tail: TAIL, pollMs: 100, waitMs: 60_000 })
-    await expect(done).rejects.toThrow(/gave no answer Walnut could read \(rc=137 tries=1 tail=loaded\).*afterwards on the host: the service was not running after the update, so it was started again, and a daemon answers/)
+    await expect(done).rejects.toThrow(/gave no answer Walnut could read \(rc=137 tries=1 tail=loaded\).*afterwards on the host: the service was not running after the update, so it was started again, and a Walnut server answers/)
     expect(stubs!.calls()).toEqual(expect.arrayContaining([`launchctl bootstrap gui/${process.getuid!()} ${config}`]))
     expect(stubs!.daemonUp()).toBe(true)
   }, 60_000)

@@ -56,14 +56,14 @@ export class RequestedUpdate {
       await within(this.inFlight, waitMs)
       return said.overBusy && this.state.phase === 'checking' ? { ...this.state, message: `${this.state.message}; ${OVER_BUSY_NEXT_TRY}` } : this.state
     }
-    if (!expected) return this.set('skipped', 'this server runs from source and names no daemon build', { skip: 'no-build-version' })
+    if (!expected) return this.set('skipped', 'this server runs from source and names no Walnut build', { skip: 'no-build-version' })
     if (!this.d.connected()) return this.set('skipped', 'the host is not connected')
     // Refused before anything runs: the route answers the refusal itself.
     gate?.()
     this.d.ask(expected, said, gate)
     // What held the last try (a busy daemon, say), until this one is decided: the asker reads it in this answer.
     const before = this.d.wait()
-    this.set('checking', before?.expected === expected ? `checking the host's daemon; the last try: ${before.why}` : 'checking the host\'s daemon')
+    this.set('checking', before?.expected === expected ? `checking the host's Walnut server; the last try: ${before.why}` : 'checking the host\'s Walnut server')
     const startedAt = (this.d.now ?? Date.now)()
     const run = this.d.run(expected, gate)
       .then((went) => this.settle(went, expected, startedAt), (err) => this.set('failed', err instanceof Error ? err.message : String(err)))
@@ -74,9 +74,9 @@ export class RequestedUpdate {
   }
 
   private settle(went: boolean, expected: string, startedAt: number): NetUpdateState {
-    const swapping = `the old daemon was replaced by ${expected}; the host reconnects on the new build`
+    const swapping = `the old Walnut server was replaced by ${expected}; the host reconnects on the new build`
     if (went) return this.set('running', swapping)
-    if (this.d.running() === expected) return this.set('updated', `its daemon is this build (${expected})`)
+    if (this.d.running() === expected) return this.set('updated', `its Walnut server is this build (${expected})`)
     // Another decision on this link replaced it while this one waited for it; a link that only dropped is no swap.
     if (this.d.replacedAt() >= startedAt) return this.set('running', swapping)
     const wait = this.d.wait()

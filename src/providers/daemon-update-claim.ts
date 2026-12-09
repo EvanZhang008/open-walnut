@@ -201,9 +201,9 @@ export async function claimDaemonUpdate(host: string, names: DaemonNames, now = 
 /** The one wording for "not now" when another name of this daemon holds its update, by what that claim is now. */
 export function peerUpdatingWhy(heldBy: string): string {
   const state = claims.get(heldBy)?.state
-  if (state === 'running') return `${heldBy} reaches the same daemon and is updating it now`
-  if (state === 'held') return `${heldBy} reaches the same daemon and its update there was just refused; this name takes its turn within ${Math.round(UPDATE_CLAIM_TURN_MS / 60_000)} min`
-  return `${heldBy} reaches the same daemon and is updating it, or just did`
+  if (state === 'running') return `${heldBy} reaches the same Walnut server and is updating it now`
+  if (state === 'held') return `${heldBy} reaches the same Walnut server and its update there was just refused; this name takes its turn within ${Math.round(UPDATE_CLAIM_TURN_MS / 60_000)} min`
+  return `${heldBy} reaches the same Walnut server and is updating it, or just did`
 }
 
 /** Tests only. `restart`: forget the claims as a leader restart does, and keep the turns on disk. */

@@ -171,7 +171,7 @@ describe('one-shot claude runs go through the local daemon', () => {
       const until = Date.now() + 5_000
       while (exits.length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
       expect(exits).toHaveLength(1)
-      expect(exits[0].error).toMatch(/link to the local daemon dropped/)
+      expect(exits[0].error).toMatch(/link to this machine's process manager dropped/)
       flipped = false
       await conn.send('oneshot.cancel', { runId: 'unused' })
       handle.kill('SIGKILL') // the route is gone: a no-op

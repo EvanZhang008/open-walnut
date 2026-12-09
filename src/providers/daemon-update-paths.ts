@@ -60,7 +60,7 @@ export type DaemonUpdatePath =
 
 export const DAEMON_UPDATE_PATHS: Record<DaemonLinkKind, DaemonUpdatePath> = {
   local: {
-    path: 'LocalDaemon.ensureRunning compares the running daemon with this build and replaces it: a managed one through walnut daemon update, '
+    path: 'LocalDaemon.ensureRunning compares the running Walnut server with this build and replaces it: a managed one through `walnut daemon update`, '
       + 'run detached with the tail after it; an unmanaged one only after the new build served in a trial run, the old one kept to go back to',
     code: [
       { file: 'src/providers/local-daemon.ts', symbol: 'updateManagedDaemon' },
@@ -68,12 +68,12 @@ export const DAEMON_UPDATE_PATHS: Record<DaemonLinkKind, DaemonUpdatePath> = {
       { file: 'src/providers/local-daemon.ts', symbol: 'refuseReplacement' },
     ],
     batch: {
-      unbatched: 'this machine\'s own daemon is replaced when Walnut itself starts on a new build, together with the server that runs it: '
+      unbatched: 'this machine\'s own process manager is replaced when Walnut itself starts on a new build, together with the server it runs in: '
         + 'one restart of Walnut is one replacement, so there is nothing to batch, and restarting Walnut is the way to have it now',
     },
   },
   ssh: {
-    path: 'every connect reads daemon.version over SSH and service-updates a daemon of another build (detached on the host), '
+    path: 'every connect reads `daemon.version` over SSH and service-updates a Walnut server of another build (detached on the host), '
       + 'or stages the new build, tries it in a throwaway dir, and only then stops the old one, whose files are kept to go back to (rechecked while postponed)',
     code: [
       { file: 'src/providers/daemon-connection.ts', symbol: 'shouldUpgradeDaemon' },
@@ -92,7 +92,7 @@ export const DAEMON_UPDATE_PATHS: Record<DaemonLinkKind, DaemonUpdatePath> = {
     },
   },
   net: {
-    path: 'a connect to a daemon of another build uploads this build over the daemon link itself (fs.writePart, exec.run) and runs walnut daemon update there, detached; '
+    path: 'a connect to a Walnut server of another build uploads this build over that link itself (fs.writePart, exec.run) and runs `walnut daemon update` there, detached; '
       + 'on a Mac whose launchd starts no jobs now (a dark wake) the update is deferred before anything stops, and asked again after the cooldown',
     code: [
       { file: 'src/providers/daemon-service-launchd.ts', symbol: 'launchdSpawnsJobs' },
@@ -112,16 +112,16 @@ export const DAEMON_UPDATE_PATHS: Record<DaemonLinkKind, DaemonUpdatePath> = {
     },
   },
   'cloud-tunnel': {
-    exempt: 'the cloud companion starts this daemon from its own build and replaces it on every new companion build '
-      + '(LocalDaemon version check in cloud-tunnel-daemon.ts); this Mac runs a different build, and replacing it from here would fight the companion',
+    exempt: 'the cloud companion starts this Walnut server from its own build and replaces it on every new companion build '
+      + '(LocalDaemon version check in `cloud-tunnel-daemon.ts`); this Mac runs a different build, and replacing it from here would fight the companion',
     code: [{ file: 'src/providers/cloud-tunnel-daemon.ts', symbol: 'LocalDaemon' }],
   },
   'direct-url': {
-    exempt: 'only tests dial a remote daemon straight by its URL (a MockDaemon or a twin they started); nothing deploys it, and the test owns its build',
+    exempt: 'only tests dial a remote Walnut server straight by its URL (a MockDaemon or a twin they started); nothing deploys it, and the test owns its build',
   },
   door: {
-    exempt: 'a door row is never dialled (the pool refuses its target before anything is dialled), so this Walnut holds no daemon link there and replaces nothing: '
-      + 'the machine\'s own Walnut runs that daemon and replaces it as its local one when it starts on a new build',
+    exempt: 'a door row is never dialled (the pool refuses its target before anything is dialled), so this Walnut holds no link to the Walnut server there and replaces nothing: '
+      + 'the machine\'s own Walnut replaces that Walnut server as its local one when it starts on a new build',
     code: [
       { file: 'src/providers/daemon-connection.ts', symbol: 'DoorOnlyHostError' },
       { file: 'src/providers/local-daemon.ts', symbol: 'updateManagedDaemon' },

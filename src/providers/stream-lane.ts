@@ -245,8 +245,8 @@ export class StreamLane {
       ws.on('pong', () => { this.heardAt = Date.now() })
       ws.on('error', () => { /* close follows */ })
       ws.on('close', () => {
-        reject(new Error('the daemon closed the lane'))
-        if (this.ws === ws) this.dropped('the daemon closed it', 'socket')
+        reject(new Error('the Walnut server closed the lane'))
+        if (this.ws === ws) this.dropped('the Walnut server closed it', 'socket')
       })
       ws.on('open', () => {
         void (async () => {
@@ -254,10 +254,10 @@ export class StreamLane {
           const expected = this.opts.daemonInstanceId()
           if (hello.ok !== true) throw new Error(`hello failed: ${String(hello.error ?? '')}`)
           if (expected && typeof hello.instanceId === 'string' && hello.instanceId !== expected) {
-            throw new Error('it reached another daemon than the session link')
+            throw new Error('it reached another Walnut server than the session link')
           }
           const lane = await ask(2, { cmd: 'stream.lane', home: this.opts.home, walnutId: await this.opts.walnutId() })
-          if (lane.ok !== true) throw new Error(`the daemon refused it: ${String(lane.error ?? '')}`)
+          if (lane.ok !== true) throw new Error(`the Walnut server refused it: ${String(lane.error ?? '')}`)
           if (gen !== this.gen || this.ws !== ws) return
           this._ready = true
           this.failing = false

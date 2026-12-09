@@ -94,7 +94,7 @@ describe('a LaunchAgent put-back', () => {
     // A bootout returns at once; its process finishes for 6 s more, and launchd lists the job till then.
     stubs!.setBootoutLinger(6)
     const tail = parseUpdateTail(sh(updateTailScript(record, { scope: 'user', waitSeconds: 14, goneSeconds: 2, staySeconds: 3, probationSeconds: 0 })))
-    expect(tail).toEqual({ outcome: 'restored', words: 'the new daemon answered and then did not stay serving for 3 s, so the previous service config was put back, and its daemon answers' })
+    expect(tail).toEqual({ outcome: 'restored', words: 'the new daemon answered and then did not stay serving for 3 s, so the previous service config was put back, and its Walnut server answers' })
     expect(fs.readFileSync(before.config, 'utf8')).toBe(previousPlist)
     // Long after the booted-out process is gone: the previous job is loaded, and its daemon serves.
     await vi.waitFor(() => expect(fs.existsSync(path.join(st, 'lingering'))).toBe(false), { timeout: 15_000 })
@@ -116,7 +116,7 @@ describe('a LaunchAgent put-back', () => {
     expect(sh(`launchctl print gui/${uid}/dev.openwalnut.session-daemon`)).toMatch(/state = not running[\s\S]*runs = 1/)
     stubs!.setProbeDelay(7)
     const tail = parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST, standInCheckSeconds: 1 })))
-    expect(tail).toEqual({ outcome: 'restored', words: 'no daemon answered within 2 s, so the previous service config was put back, and its daemon answers' })
+    expect(tail).toEqual({ outcome: 'restored', words: 'no Walnut server answered within 2 s, so the previous service config was put back, and its Walnut server answers' })
     expect(fs.readFileSync(before.config, 'utf8')).toBe(previousPlist)
     expect(stubs!.daemonUp()).toBe(true)
     // No stand-in: launchd starts jobs.
@@ -152,7 +152,7 @@ describe('a LaunchAgent put-back', () => {
     // The update: the old job booted out, the new one loaded and never run.
     sh(`launchctl bootout gui/${uid}/dev.openwalnut.session-daemon; launchctl bootstrap gui/${uid} '${config}'`)
     const tail = parseUpdateTail(sh(`L='${path.join(work, 'latest')}'\n${updateTailScript(record, { scope: 'user', ...FAST, probeSeconds: 1, standInCheckSeconds: 1 })}`))
-    expect(tail).toEqual({ outcome: 'standin', words: "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the new daemon never ran: the previous service config was put back, and its daemon runs outside launchd until launchd starts jobs, and launchd's job takes over then" })
+    expect(tail).toEqual({ outcome: 'standin', words: "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the new build never ran: the previous service config was put back, and its Walnut server runs outside launchd until launchd starts jobs, and launchd's job takes over then" })
     expect(fs.readFileSync(before.config, 'utf8')).toBe(previousPlist)
     // launchd has the previous job loaded for when it starts jobs.
     expect(fs.readFileSync(path.join(stubs!.state, 'job'), 'utf8').trim()).toBe(before.config)
@@ -268,7 +268,7 @@ describe('a cron put-back', () => {
     const gone = Date.now() + 5_000
     while (stubs!.daemonUp() && Date.now() < gone) spawnSync('sleep', ['0.1'])
     const tail = parseUpdateTail(sh(updateTailScript(record, { scope: 'cron', ...FAST, waitSeconds: 6 })))
-    expect(tail).toEqual({ outcome: 'restored', words: 'no daemon answered within 6 s, so the previous service config was put back, and its daemon answers' })
+    expect(tail).toEqual({ outcome: 'restored', words: 'no Walnut server answered within 6 s, so the previous service config was put back, and its Walnut server answers' })
     expect(fs.readFileSync(script, 'utf8')).toBe(previous)
     expect(stubs!.daemonUp()).toBe(true)
   }, 60_000)

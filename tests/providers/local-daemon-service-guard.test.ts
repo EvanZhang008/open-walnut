@@ -288,7 +288,7 @@ describe('LocalDaemon — OS-managed daemons are left alone', () => {
     stubServiceFiles([path.join(tmpDir, 'daemon.service')])
 
     await expect(priv(daemonIn(tmpDir)).stopDaemon())
-      .rejects.toThrow(/refusing to stop the OS-managed local daemon/)
+      .rejects.toThrow(/refusing to stop this machine's OS-managed process manager/)
     expect(killSpy).toHaveBeenCalledTimes(0)
   })
 
@@ -361,18 +361,18 @@ describe('LocalDaemon managed service updates', () => {
     vi.spyOn(priv(daemon), 'detectServiceTakeover').mockReturnValue({ managed: true, present: [daemonServiceConfigPaths()[0]], unknown: [] })
     const later = (ms: number) => { priv(daemon)._lastManagedUpdate.at -= ms; if (priv(daemon)._managedFail) priv(daemon)._managedFail.at -= ms }
     localUpdate.mockRejectedValue(Object.assign(new Error('the update answered ok, but afterwards on the host: the previous service config was put back'), { tailOutcome: 'restored', buildFailed: true }))
-    await expect(internals.updateManagedDaemon('/fixture/daemon', 'new-version')).rejects.toThrow('Managed daemon update failed')
+    await expect(internals.updateManagedDaemon('/fixture/daemon', 'new-version')).rejects.toThrow('The managed Walnut update failed')
     later(11 * 60_000)
     expect(await internals.updateManagedDaemon('/fixture/daemon', 'new-version')).toBe('backoff')
     expect(localUpdate).toHaveBeenCalledTimes(1)
     later(24 * 60 * 60_000)
-    await expect(internals.updateManagedDaemon('/fixture/daemon', 'new-version')).rejects.toThrow('Managed daemon update failed')
+    await expect(internals.updateManagedDaemon('/fixture/daemon', 'new-version')).rejects.toThrow('The managed Walnut update failed')
     expect(localUpdate).toHaveBeenCalledTimes(2)
     // Another build is tried at once; a failure that is not the build's own waits only the 10 minutes.
     localUpdate.mockRejectedValue(new Error('the update gave no answer Walnut could read'))
-    await expect(internals.updateManagedDaemon('/fixture/daemon', 'newer-version')).rejects.toThrow('Managed daemon update failed')
+    await expect(internals.updateManagedDaemon('/fixture/daemon', 'newer-version')).rejects.toThrow('The managed Walnut update failed')
     later(11 * 60_000)
-    await expect(internals.updateManagedDaemon('/fixture/daemon', 'newer-version')).rejects.toThrow('Managed daemon update failed')
+    await expect(internals.updateManagedDaemon('/fixture/daemon', 'newer-version')).rejects.toThrow('The managed Walnut update failed')
     expect(localUpdate).toHaveBeenCalledTimes(4)
   })
 
@@ -387,7 +387,7 @@ describe('LocalDaemon managed service updates', () => {
         return daemon as unknown as { updateManagedDaemon(path: string, version: string): Promise<number | null | 'busy' | 'backoff'> }
       }
       localUpdate.mockRejectedValue(Object.assign(new Error('Managed daemon update failed: the daemon never answered as ready'), { buildFailed: true }))
-      await expect(make().updateManagedDaemon('/fixture/daemon', 'new-version')).rejects.toThrow('Managed daemon update failed')
+      await expect(make().updateManagedDaemon('/fixture/daemon', 'new-version')).rejects.toThrow('The managed Walnut update failed')
       await buildBackoffSettled()
       expect(await make().updateManagedDaemon('/fixture/daemon', 'new-version')).toBe('backoff')
       expect(localUpdate).toHaveBeenCalledTimes(1)
@@ -1044,7 +1044,7 @@ describe('LocalDaemon — unmanaged hosts keep their on-demand behavior', () => 
     try {
       const stopping = priv(daemon).stopDaemon()
       const outcome = exitAfter === null
-        ? expect(stopping).rejects.toThrow('shutdown is still pending')
+        ? expect(stopping).rejects.toThrow('has not stopped yet')
         : expect(stopping).resolves.toBeUndefined()
       await vi.advanceTimersByTimeAsync(5000)
       expect(fs.existsSync(pidFile)).toBe(true)

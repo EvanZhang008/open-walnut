@@ -815,7 +815,7 @@ export function verifyDaemonBinaryVersion(): boolean {
     // No binaries yet. dev:prod always builds them, so this is only hit if
     // someone runs a bare `node dist/cli.js web` after a fresh checkout.
     return handleMismatch({
-      reason: 'no daemon binaries built',
+      reason: 'no Walnut server binaries built',
       expected,
       got: '(none)',
     })
@@ -849,7 +849,7 @@ export function verifyDaemonBinaryVersion(): boolean {
   }
 
   return handleMismatch({
-    reason: 'daemon source has drifted from built binaries',
+    reason: 'the Walnut server source has drifted from its built binaries',
     expected,
     got: mismatched.map(m => `${m.arch}=${m.got}`).join(', '),
   })

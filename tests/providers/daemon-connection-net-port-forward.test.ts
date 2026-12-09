@@ -170,7 +170,7 @@ describe('ensurePortForward over the host network (SSH refused entirely)', () =>
 
   it('says the daemon needs an update when it has no port streams, and never falls back to ssh', async () => {
     const { conn } = setup({ caps: ['stream-relay-v1'] })
-    await expect(conn.ensurePortForward(8080, 'localhost', { evictable: true })).rejects.toThrow(/needs a newer Walnut daemon there/)
+    await expect(conn.ensurePortForward(8080, 'localhost', { evictable: true })).rejects.toThrow(/needs a newer Walnut server there/)
     expect(sshSpawns).toEqual([])
   })
 

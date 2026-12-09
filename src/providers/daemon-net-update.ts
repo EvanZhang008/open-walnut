@@ -316,7 +316,7 @@ export class NetDaemonUpdater {
     const c = this.d.conn
     const expected = this.d.expectedVersion()
     const no = (message: string): SetProvision => ({ set: null, installed: false, ok: false, message })
-    if (!expected) return no('this server names no daemon build')
+    if (!expected) return no('this server names no Walnut build')
     if (!c.connected) return no('the host is not connected')
     // The link's first look and this updater's own round start together after a connect, and a round
     // asks for the look itself (attempt: sets.check): the look waits for the round, bounded, instead of
@@ -324,7 +324,7 @@ export class NetDaemonUpdater {
     const until = (this.d.now ?? Date.now)() + PROVISION_WAIT_MS
     while (this.inFlight) {
       const left = until - (this.d.now ?? Date.now)()
-      if (left <= 0) return no('a daemon update is running on the host')
+      if (left <= 0) return no('a Walnut update is running on the host')
       await this.within(this.inFlight, left)
     }
     if (!c.connected) return no('the host is not connected')
@@ -416,7 +416,7 @@ export class NetDaemonUpdater {
       }
     }
     if (this.stopped || !c.connected) return this.set('skipped', 'the host is not connected')
-    this.set('checking', 'checking the host\'s daemon')
+    this.set('checking', 'checking the host\'s Walnut server')
     // Back after an update whose answer never came over the link: read what it left there, also
     // one a server before this one launched (kept on disk, daemon-net-update-record.ts).
     await this.launched.load()
@@ -447,7 +447,7 @@ export class NetDaemonUpdater {
     if (setAsk && (standing === 'shared' || (standing === 'unknown' && !(this.d.sets!.looked?.() ?? false)))) {
       this.d.sets!.check()
       return this.skipped({ go: false, skip: 'service-set', why: standing === 'shared'
-        ? 'the daemon there is another Walnut\'s, and this Walnut moves to its own service there'
+        ? 'the Walnut server there is another Walnut\'s, and this Walnut moves to its own service there'
         : 'which service on that machine is this Walnut\'s is not known yet' }, trigger)
     }
     const set = setAsk ? this.d.sets!.set() : ''
@@ -455,7 +455,7 @@ export class NetDaemonUpdater {
     const lineAsk = setWordsDue(setAsk, standing, set) ? setAsk : null
     const words = serviceSetWords(lineAsk)
     // Its runner may still be in its check; a second update would swap the service under it.
-    if (this.launched.unread) { noteUpdateRunnerAtWork(c.host); return this.postpone('the previous daemon update is still running on the host') }
+    if (this.launched.unread) { noteUpdateRunnerAtWork(c.host); return this.postpone('the previous Walnut update is still running on the host') }
     // Another host name of this daemon is updating it (daemon-update-claim.ts): nothing goes up from here.
     const peer = await daemonUpdateHeldBy(c.host, () => this.sameDaemonNames(), Date.now(), { overdue: behind.overdue })
     if (peer) return this.postpone(peerUpdatingWhy(peer))
@@ -620,7 +620,7 @@ export class NetDaemonUpdater {
         if (cuts < LINK_CUTS_BEFORE_FAILURE) {
           claimKept = 'own-path'
           this.launched.outcome(expected, null)
-          return this.postpone(`the link dropped while the new daemon was put on the host, so nothing changed there (${msg.split('\n')[0].slice(0, 200)})`, this.d.cooldownMs)
+          return this.postpone(`the link dropped while the new build was put on the host, so nothing changed there (${msg.split('\n')[0].slice(0, 200)})`, this.d.cooldownMs)
         }
       }
       // Nothing went onto the host (DaemonUpdateStageError, by name as on the SSH path). A walnut file
@@ -663,7 +663,7 @@ export class NetDaemonUpdater {
     this.launched.answered()
     this.launched.outcome(expected, null)
     log.session.info('DaemonConnection: host network machine\'s daemon updated', { host: c.host, from, expected })
-    return this.set('updated', `its daemon was updated to ${expected}`)
+    return this.set('updated', `its Walnut server was updated to ${expected}`)
   }
 
   private skipped(d: Extract<NetUpdateDecision, { go: false }>, trigger: 'auto' | 'request'): NetUpdateState {

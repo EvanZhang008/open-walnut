@@ -161,7 +161,7 @@ export async function previousDaemon(o: { daemonDir: string; binaryPath: string;
     // known gap in the header: nothing to keep). A clone that fails keeps the old daemon serving.
     const cloned = await cloneRunningBinary({ ...o, version: o.version })
     if (cloned.kept) return cloned.kept
-    if (cloned.failed) throw new KeepFailedError(`the running daemon's file could not be cloned to go back to (${cloned.failed})`)
+    if (cloned.failed) throw new KeepFailedError(`the running Walnut server's file could not be cloned to go back to (${cloned.failed})`)
     return null
   }
   if (!o.pid || o.pid <= 1) return null
@@ -188,7 +188,7 @@ export async function previousDaemon(o: { daemonDir: string; binaryPath: string;
       failed = error instanceof Error ? error.message : String(error)
     }
   }
-  throw new KeepFailedError(`the running daemon's file could not be copied to go back to (${failed})`)
+  throw new KeepFailedError(`the running Walnut server's file could not be copied to go back to (${failed})`)
 }
 
 /**

@@ -75,14 +75,14 @@ export function samePath(a: string, b: string): boolean {
 export function prodDaemonClaimRefusal(p: ProdClaimPosture, dir: string = PROD_DAEMON_DIR): string | null {
   const suffix =
     ` Set WALNUT_DAEMON_DIR to an isolated temp dir (or pass daemonDir explicitly)` +
-    ` so this instance gets its own daemon.`
+    ` so this instance gets a Walnut server dir of its own.`
   if (p.isTestEnv) {
-    return `Refusing to touch the production daemon dir ${dir} from a test process.` + suffix
+    return `Refusing to touch the production Walnut server dir ${dir} from a test process.` + suffix
   }
   if (p.envHome && p.realHome && !samePath(p.envHome, p.realHome)) {
     return (
-      `Refusing to touch the production daemon dir ${dir}: HOME is ${p.envHome} but this` +
-      ` user's home is ${p.realHome}. The daemon inherits this env, so every session it spawns would` +
+      `Refusing to touch the production Walnut server dir ${dir}: HOME is ${p.envHome} but this` +
+      ` user's home is ${p.realHome}. Its process manager inherits this env, so every session it spawns would` +
       ` look for the claude CLI, shell rc files and ~/.claude under the wrong home (exit 127).` + suffix
     )
   }

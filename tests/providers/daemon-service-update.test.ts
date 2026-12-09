@@ -299,7 +299,7 @@ describe('managed daemon upload and update', () => {
 
   it('does not retry or start an unmanaged replacement after a refusal, and removes the staging dir', async () => {
     const l = lab('service')
-    await expect(updateRemoteDaemonService({ binary }, version, l)).rejects.toThrow('Managed daemon update failed: busy; unchanged')
+    await expect(updateRemoteDaemonService({ binary }, version, l)).rejects.toThrow('The managed Walnut update failed: busy; unchanged')
     expect(l.host.updates).toHaveLength(1)
     expect(l.calls.join('\n')).not.toContain('--start')
     expect(l.calls.at(-1)).toBe(RM)
@@ -331,7 +331,7 @@ describe('managed daemon upload and update', () => {
 
   it('rejects an invalid build version before any remote operation', async () => {
     const l = lab()
-    await expect(updateRemoteDaemonService({ binary }, 'build; invalid', l)).rejects.toThrow('Invalid daemon build version')
+    await expect(updateRemoteDaemonService({ binary }, 'build; invalid', l)).rejects.toThrow('Invalid Walnut build version')
     expect(l.run).not.toHaveBeenCalled()
   })
 
@@ -482,7 +482,7 @@ describe('managed daemon install from the server', () => {
     const result = await installRemoteDaemonService({ binary, existing }, version, l)
     expect(l.calls).toContain(`${existing} walnut daemon uninstall --yes --scope ${scope} 2>/dev/null || true`)
     expect(result.ok).toBe(false)
-    expect(result.message).toBe('the daemon never answered as ready; the half-made service was removed, so Walnut runs the daemon the usual way')
+    expect(result.message).toBe('the daemon never answered as ready; the half-made service was removed, so Walnut there runs the usual way')
   })
 
   it('says so when the half-made service could not be removed', async () => {
@@ -529,7 +529,7 @@ describe('managed daemon install from the server', () => {
 
   it('rejects an invalid build version before any remote operation', async () => {
     const l = installLab()
-    await expect(installRemoteDaemonService({ binary, existing }, 'walnut-daemon-1; id', l)).rejects.toThrow('Invalid daemon build version')
+    await expect(installRemoteDaemonService({ binary, existing }, 'walnut-daemon-1; id', l)).rejects.toThrow('Invalid Walnut build version')
     expect(l.run).not.toHaveBeenCalled()
   })
 })

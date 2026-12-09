@@ -140,7 +140,7 @@ export class LaunchedNetUpdate {
       log.session.warn('DaemonConnection: host network daemon update left no record (the host may have restarted)', { host: this.host, expected: l.expected, from: l.from, running, startedAt: l.at, scriptLeft: script !== null })
       if (script !== null && STAGING.test(l.directory)) await remove(l.directory).catch(() => {})
       this.failure = running === l.expected ? null
-        : { at: l.at, expected: l.expected, message: `the update left no record on the host (it may have restarted), and its daemon is still ${running ?? 'of an unknown build'}` }
+        : { at: l.at, expected: l.expected, message: `the update left no record on the host (it may have restarted), and its Walnut server is still ${running ?? 'of an unknown build'}` }
       return
     }
     let ok = false

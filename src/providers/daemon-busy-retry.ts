@@ -87,7 +87,7 @@ export function endBusyRefusals(host: string): void {
 
 /** The one wording of a try not started because the last one was refused as busy. */
 export function busyRetryWhy(leftMs: number): string {
-  return `the host's daemon refused the last try as busy; asked again in ${Math.ceil(leftMs / 1000)} s`
+  return `the host's Walnut server refused the last try as busy; asked again in ${Math.ceil(leftMs / 1000)} s`
 }
 
 /**
@@ -105,14 +105,14 @@ export const BUSY_REFUSAL_READERS: Readonly<Record<string, { asks: 'clock' | 'pa
   'src/providers/daemon-connection.ts': { asks: 'clock', why: 'an SSH host: updateManagedDaemon notes a busy refusal and checks the clock before a try' },
   'src/providers/daemon-net-update.ts': { asks: 'clock', why: 'a host network machine: attempt notes a busy refusal and checks the clock before an automatic try' },
   'src/providers/local-daemon.ts': { asks: 'clock', why: 'this Mac: startManagedUpdate notes a busy outcome and checks the clock before a try' },
-  'src/providers/local-daemon-service.ts': { asks: 'passes', why: "answers 'busy' to local-daemon.ts, which notes it" },
-  'src/providers/daemon-service-cli.ts': { asks: 'pauses', why: 'the CLI asks the daemon again within one try (handoverBusy), with busyPauses' },
-  'src/providers/daemon-net-update-io.ts': { asks: 'runner', why: 'the detached runner runs walnut daemon update again while the daemon refuses as busy, RUNNER_TRIES times at most' },
+  'src/providers/local-daemon-service.ts': { asks: 'passes', why: "answers 'busy' to `local-daemon.ts`, which notes it" },
+  'src/providers/daemon-service-cli.ts': { asks: 'pauses', why: 'the CLI asks the Walnut server again within one try (handoverBusy), with busyPauses' },
+  'src/providers/daemon-net-update-io.ts': { asks: 'runner', why: 'the detached runner runs `walnut daemon update` again while the Walnut server refuses as busy, RUNNER_TRIES times at most' },
   'src/providers/daemon-update-readback.ts': { asks: 'passes', why: 'judges a record read back after the wait ended: nothing done, and the path asks again through its gate' },
   'src/providers/exec-runs-hold.ts': { asks: 'words', why: 'daemonBusyRefusal, the one test of an answer' },
   'src/providers/daemon-busy-words.ts': { asks: 'words', why: 'DAEMON_BUSY_WORDS' },
-  'src/providers/daemon-command-drain.ts': { asks: 'words', why: 'the daemon says it (has active operations)' },
-  'src/providers/daemon-standalone.ts': { asks: 'words', why: 'the daemon says it (must finish first)' },
+  'src/providers/daemon-command-drain.ts': { asks: 'words', why: 'the Walnut server says it (has active operations)' },
+  'src/providers/daemon-standalone.ts': { asks: 'words', why: 'the Walnut server says it (must finish first)' },
   'src/providers/daemon-update-behind.ts': { asks: 'words', why: 'its history, in a comment' },
 }
 

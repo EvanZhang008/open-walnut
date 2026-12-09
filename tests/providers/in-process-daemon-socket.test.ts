@@ -83,10 +83,10 @@ describe('InProcessDaemonSocket', () => {
   it('sendFrame before open or after close throws', async () => {
     const { connect } = fakeRuntime()
     const { socket } = open(connect)
-    expect(() => socket.sendFrame({ id: 1 })).toThrow('in-process daemon link is closed')
+    expect(() => socket.sendFrame({ id: 1 })).toThrow('the link to the process manager inside this server is closed')
     await settle()
     socket.close()
-    expect(() => socket.sendFrame({ id: 2 })).toThrow('in-process daemon link is closed')
+    expect(() => socket.sendFrame({ id: 2 })).toThrow('the link to the process manager inside this server is closed')
   })
 
   it('send parses text or a Buffer once and hands the object over; other text is ignored', async () => {
@@ -214,8 +214,8 @@ describe('InProcessDaemonSocket', () => {
     expect(named('error')[0].args[0]).toBe(refusal)
     const [code, reason] = named('close')[0].args as [number, Buffer]
     expect(code).toBe(1011)
-    expect(reason.toString()).toBe('in-process daemon refused the client')
-    expect(() => socket.sendFrame({ id: 1 })).toThrow('in-process daemon link is closed')
+    expect(reason.toString()).toBe('the process manager inside this server refused the client')
+    expect(() => socket.sendFrame({ id: 1 })).toThrow('the link to the process manager inside this server is closed')
   })
 
   it('wraps a non-Error thrown by connect in an Error', async () => {
@@ -262,6 +262,6 @@ describe('InProcessDaemonSocket.callFrame', () => {
     socket.close()
     release({ id: 2, ok: true })
     expect(await called).toBeNull()
-    expect(() => socket.callFrame({ id: 3, cmd: 'fs.read' })).toThrow('in-process daemon link is closed')
+    expect(() => socket.callFrame({ id: 3, cmd: 'fs.read' })).toThrow('the link to the process manager inside this server is closed')
   })
 })

@@ -269,10 +269,10 @@ describe('buildHostStatus: first-connect facts (runtime, daemon dir, credential 
   it('a home dir that cannot hold the daemon leaves it in /tmp, with a warning that names the temp cleanup', () => {
     const s = buildHostStatus('devbox', devbox, state('connected', { runtime: 'binary', daemonDir: fallbackDir }), undefined, AT, readiness);
     expect(s.daemonDir).toEqual({ path: '/tmp/open-walnut', display: '/tmp/open-walnut', fallback: false, reason: '~/.cache/open-walnut is read-only', freeMb: 4_000 });
-    expect(s.warnings).toEqual([`Using \`/tmp/open-walnut\` for the session daemon because \`~/.cache/open-walnut\` is read-only. ${cleanup}`]);
+    expect(s.warnings).toEqual([`Using \`/tmp/open-walnut\` for the Walnut server because \`~/.cache/open-walnut\` is read-only. ${cleanup}`]);
     expect(s.readiness?.problems).toEqual([{
       kind: 'daemon_dir_fallback',
-      message: `Big dev box: Using \`/tmp/open-walnut\` for the session daemon because \`~/.cache/open-walnut\` is read-only. ${cleanup}`,
+      message: `Big dev box: Using \`/tmp/open-walnut\` for the Walnut server because \`~/.cache/open-walnut\` is read-only. ${cleanup}`,
       commands: [],
     }]);
   });

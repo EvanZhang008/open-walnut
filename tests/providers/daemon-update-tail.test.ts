@@ -74,7 +74,7 @@ describe('the tail of a LaunchAgent update', () => {
     const { config } = install('darwin', GOOD_NEW)
     stubs!.setLoaded(true, config)
     stubs!.startDaemon(GOOD_NEW)
-    expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))).toEqual({ outcome: 'serving', words: 'a daemon answers' })
+    expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))).toEqual({ outcome: 'serving', words: 'a Walnut server answers' })
     expect(stubs!.calls()).toEqual([])
   })
 
@@ -84,7 +84,7 @@ describe('the tail of a LaunchAgent update', () => {
     stubs!.setLoaded(false)
     const tail = parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))
 
-    expect(tail).toEqual({ outcome: 'loaded', words: 'the service was not running after the update, so it was started again, and a daemon answers' })
+    expect(tail).toEqual({ outcome: 'loaded', words: 'the service was not running after the update, so it was started again, and a Walnut server answers' })
     expect(stubs!.calls()).toContain(`launchctl bootstrap gui/${process.getuid!()} ${config}`)
     expect(stubs!.daemonUp()).toBe(true)
     // The record is in the update's dir for the server to read.
@@ -102,7 +102,7 @@ describe('the tail of a LaunchAgent update', () => {
     install('darwin', BAD_NEW)
     const tail = parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))
 
-    expect(tail).toEqual({ outcome: 'restored', words: 'no daemon answered within 2 s, so the previous service config was put back, and its daemon answers' })
+    expect(tail).toEqual({ outcome: 'restored', words: 'no Walnut server answered within 2 s, so the previous service config was put back, and its Walnut server answers' })
     expect(fs.readFileSync(before.config, 'utf8')).toBe(previousPlist)
     expect(fs.readFileSync(before.owners, 'utf8')).toBe(previousOwners)
     expect((fs.statSync(before.config).mode & 0o777).toString(8)).toBe('600')
@@ -124,7 +124,7 @@ describe('the tail of a LaunchAgent update', () => {
     stubs!.startDaemon(FLAKY)
     flakyEndsAtFirstLook(stubs!)
     const tail = parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST, staySeconds: 3 })))
-    expect(tail).toEqual({ outcome: 'restored', words: 'the new daemon answered and then did not stay serving for 3 s, so the previous service config was put back, and its daemon answers' })
+    expect(tail).toEqual({ outcome: 'restored', words: 'the new daemon answered and then did not stay serving for 3 s, so the previous service config was put back, and its Walnut server answers' })
     expect(fs.readFileSync(before.config, 'utf8')).toBe(previousPlist)
     expect(stubs!.daemonUp()).toBe(true)
   })
@@ -294,7 +294,7 @@ describe('the tail of a systemd user unit update', () => {
     stubs!.setLoaded(true, path.join(home, '.config', 'systemd', 'user', 'open-walnut-daemon.service'))
     sh(updateSnapshotScript(record, { scope: 'user' }))
     expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))).toEqual({
-      outcome: 'down', words: 'no daemon answered within 2 s, and the service config was already the one from before the update, so there was nothing to put back',
+      outcome: 'down', words: 'no Walnut server answered within 2 s, and the service config was already the one from before the update, so there was nothing to put back',
     })
   })
 
@@ -308,7 +308,7 @@ describe('the tail of a systemd user unit update', () => {
     fs.mkdirSync(path.join(record, 'before.cfg'))
     fs.writeFileSync(path.join(record, 'before.cfg', 'x'), 'x')
     expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))).toEqual({
-      outcome: 'down', words: 'no daemon answered within 2 s, and the previous service config could not be put back',
+      outcome: 'down', words: 'no Walnut server answered within 2 s, and the previous service config could not be put back',
     })
   })
 
@@ -320,14 +320,14 @@ describe('the tail of a systemd user unit update', () => {
     fs.rmSync(path.join(record, 'before.cfg'))
     install('linux', BAD_NEW)
     expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))).toEqual({
-      outcome: 'down', words: 'no daemon answered within 2 s, and the service config from before the update could not be copied before it, so there was nothing to put back',
+      outcome: 'down', words: 'no Walnut server answered within 2 s, and the service config from before the update could not be copied before it, so there was nothing to put back',
     })
   })
 
   it('no snapshot at all still says there was none', () => {
     install('linux', BAD_NEW)
     stubs!.setLoaded(true, path.join(home, '.config', 'systemd', 'user', 'open-walnut-daemon.service'))
-    expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))?.words).toBe('no daemon answered within 2 s, and there was no earlier service config to go back to')
+    expect(parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST })))?.words).toBe('no Walnut server answered within 2 s, and there was no earlier service config to go back to')
   })
 
   it('puts the previous unit back and restarts it when the new daemon never answers', () => {

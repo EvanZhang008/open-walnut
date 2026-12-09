@@ -77,17 +77,17 @@ const no = (skip: NetUpdateSkip, why: string, retryInMs?: number): NetUpdateDeci
 
 /** Whether this connect updates the host's daemon, from what is known; pure. */
 export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
-  if (f.kind === 'local' || f.host === '__local__') return no('local', `${thisMachine()}'s own daemon is updated by LocalDaemon`)
-  if (f.kind !== 'net') return no('not-net', `a ${f.kind} host has its own update path (daemon-update-paths.ts)`)
-  if (f.testServer) return no('test-server', 'a test server never changes a host\'s daemon')
-  if (f.follower) return no('follower', 'only the leader updates a host\'s daemon: two servers of different builds would undo each other')
-  if (!f.expected) return no('no-build-version', 'this server runs from source and names no daemon build')
-  if (f.running === f.expected && !f.modeDue) return no('current', `its daemon is this build (${f.expected})`)
+  if (f.kind === 'local' || f.host === '__local__') return no('local', `${thisMachine()} updates its own Walnut server through \`LocalDaemon\``)
+  if (f.kind !== 'net') return no('not-net', `a ${f.kind} host has its own update path (\`daemon-update-paths.ts\`)`)
+  if (f.testServer) return no('test-server', 'a test server never changes a host\'s Walnut server')
+  if (f.follower) return no('follower', 'only the leader updates a host\'s Walnut server: two servers of different builds would undo each other')
+  if (!f.expected) return no('no-build-version', 'this server runs from source and names no Walnut build')
+  if (f.running === f.expected && !f.modeDue) return no('current', `its Walnut server is this build (${f.expected})`)
   if (f.startup !== 'service' || !f.serviceExecutable || !f.has('service-update-v1')) {
-    return no('unmanaged', 'its daemon is not a service Walnut can update (no service-update-v1 service)')
+    return no('unmanaged', 'its Walnut server is not a service Walnut can update (no service-update-v1 service)')
   }
   const missing = NET_UPDATE_CAPABILITIES.filter((c) => !f.has(c))
-  if (missing.length) return no('old-daemon', `its daemon lacks ${missing.join(', ')}; update Walnut on that machine once`)
+  if (missing.length) return no('old-daemon', `its Walnut server lacks ${missing.join(', ')}; update Walnut on that machine once`)
   if (!f.requested && f.turnedOff) return no('turned-off', 'WALNUT_NET_DAEMON_UPDATE=0 turns the automatic update off')
   if (!f.requested && f.autofixOff) {
     return no('held', f.autofixOff === 'config'
@@ -126,7 +126,7 @@ export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
 /** The scope `walnut daemon status` names, when Walnut may update it there; pure. */
 export function scopeFromStatus(output: string): { scope: 'user' | 'cron' } | { why: string } {
   let s: { installed?: unknown; foreign?: unknown; scope?: unknown }
-  try { s = JSON.parse(output.slice(output.indexOf('{'))) } catch { return { why: 'walnut daemon status gave no answer Walnut could read' } }
+  try { s = JSON.parse(output.slice(output.indexOf('{'))) } catch { return { why: '`walnut daemon status` gave no answer Walnut could read' } }
   if (s.installed !== true) return { why: 'no service of Walnut\'s is installed there' }
   if (s.foreign === true) return { why: 'its service config is not Walnut\'s own' }
   if (s.scope !== 'user' && s.scope !== 'cron') return { why: `its ${String(s.scope)} service needs an administrator` }

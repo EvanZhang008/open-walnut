@@ -331,7 +331,9 @@ const PATTERNS: Array<[HostConnectErrorKind, RegExp]> = [
   ['unreachable', /no route to host|network is unreachable|connection reset|broken pipe|connection closed by/],
   ['timeout', /timed out|timeout|etimedout/],
   ['runtime', /bun|node|runtime|glibc|command not found|exec format error|illegal instruction/],
-  ['daemon', /daemon|handshake|capabilit|hello|tunnel|websocket/],
+  // The program by each name a sentence gives it: connect errors say "Walnut server" now, and an
+  // older host or the host program still says "daemon".
+  ['daemon', /daemon|walnut server|process manager|handshake|capabilit|hello|tunnel|websocket/],
 ]
 
 /**

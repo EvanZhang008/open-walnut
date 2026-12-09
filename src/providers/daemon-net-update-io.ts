@@ -95,7 +95,7 @@ const SUPERSEDED = 'rc=superseded'
 /** The runner found the last update's probation at work (daemon-update-probation.ts) and changed nothing. */
 const PROBING_RC = 'rc=probation'
 /** Why an update waits for a probation: the hold's words on every path. */
-export const PROBATION_BUSY = 'the last daemon update\'s probation still watches the new daemon on the host, so nothing was changed'
+export const PROBATION_BUSY = 'the last Walnut update\'s probation still watches the new build on the host, so nothing was changed'
 
 /** The update was held before anything changed on the host (a write in flight, another update at work): ask again later. */
 export class NetUpdateHeldError extends Error {
@@ -153,7 +153,7 @@ export function runnerScript(o: {
   const refused = JSON.stringify({ ok: false, failure: { code: 'probationFailed', stopped: false, message: 'this build did not stay serving on the host after an update lately (its probation), so the update was not run again' } })
   return [
     '#!/bin/sh',
-    '# Walnut daemon update runner (src/providers/daemon-net-update-io.ts), started detached.',
+    '# Walnut update runner (src/providers/daemon-net-update-io.ts), started detached.',
     `d=${d}`,
     `L=${markerWord(o.latest, o.tail?.set)}`,
     `tvb=${build}`,
@@ -368,8 +368,8 @@ export async function runDetachedUpdate(
   }
   if (held) throw new NetUpdateHeldError(held)
   const said = await run(launcherScript(directory, opts.latestMarker, set ?? ''), 30_000).catch((err: Error) => `${err.message}`)
-  if (said.includes(RUNNER_BUSY)) throw new NetUpdateHeldError(said.includes(`${RUNNER_BUSY} probation`) ? PROBATION_BUSY : 'another daemon update is still running on the host', { runnerAtWork: true })
-  if (!said.includes(LAUNCHED)) throw new Error(`the update did not start detached from the daemon: ${said.slice(-300)}`)
+  if (said.includes(RUNNER_BUSY)) throw new NetUpdateHeldError(said.includes(`${RUNNER_BUSY} probation`) ? PROBATION_BUSY : 'another Walnut update is still running on the host', { runnerAtWork: true })
+  if (!said.includes(LAUNCHED)) throw new Error(`the update did not start detached from the Walnut server: ${said.slice(-300)}`)
   opts.onLaunched?.(directory)
   // The old daemon exits during the handover: reads fail until the link is back on the new one.
   const deadline = now() + (opts.waitMs ?? UPDATE_WAIT_MS)

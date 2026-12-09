@@ -727,7 +727,7 @@ export class RemoteSessionManager implements SessionManager {
     }
 
     if (!result.ok) {
-      throw new Error(`Daemon attach failed on host "${this.hostKey}": ${result.error}`)
+      throw new Error(`Attaching the session failed on host "${this.hostKey}": ${result.error}`)
     }
 
     this._pid = (result.pid as number) ?? null
@@ -1151,7 +1151,7 @@ export class RemoteSessionManager implements SessionManager {
           const conn = this.conn
           if (conn?.connected) {
             // Reconnected to a daemon that cannot dedupe: a resend could run the line twice.
-            if (!needCapability(conn, SEND_DEDUPE_CAPABILITY)) throw new SendOutcomeUnknownError(`${last}; the host's daemon cannot confirm delivery`)
+            if (!needCapability(conn, SEND_DEDUPE_CAPABILITY)) throw new SendOutcomeUnknownError(`${last}; the host's Walnut server cannot confirm delivery`)
             const result = await this.dispatch(sid, opts?.stopFence, () =>
               conn.send('send', payload(conn), RemoteSessionManager.SEND_CONFIRM_ATTEMPT_MS))
             log.session.info('RemoteSessionManager: send outcome confirmed', {
@@ -1703,7 +1703,7 @@ export class RemoteSessionManager implements SessionManager {
     const failed = new Map<string, string>()
     if (!conn.hasCapability(UPLOAD_PART_CAPABILITY)) {
       log.session.warn('RemoteSessionManager: host cannot take files yet, keeping local paths', { host: this.hostKey, count: files.length })
-      for (const file of files) failed.set(file.localPath, "this host's Walnut daemon cannot take files yet")
+      for (const file of files) failed.set(file.localPath, "this host's Walnut server cannot take files yet")
       this.tellUndelivered(failed)
       return rewriteShipped(message, shipped, failed)
     }
@@ -1746,7 +1746,7 @@ export class RemoteSessionManager implements SessionManager {
    */
   private async uploadSpillFile(localPath: string): Promise<void> {
     if (!this.conn?.connected) {
-      throw new Error(`Cannot upload spill file: daemon not connected (host "${this.hostKey}")`)
+      throw new Error(`Cannot upload spill file: the host is not connected (host "${this.hostKey}")`)
     }
     const data = fs.readFileSync(localPath)
     const result = await this.conn.send('fs.write', {
@@ -1763,7 +1763,7 @@ export class RemoteSessionManager implements SessionManager {
     // lost. Same defect as prepareOutbound had; keep both checked.
     if (!result.ok) {
       throw new Error(
-        `Failed to upload spill file to host "${this.hostKey}": ${result.error ?? 'daemon rejected fs.write'}`,
+        `Failed to upload spill file to host "${this.hostKey}": ${result.error ?? 'the Walnut server there rejected fs.write'}`,
       )
     }
     log.session.info('RemoteSessionManager: uploaded spill file to remote', {

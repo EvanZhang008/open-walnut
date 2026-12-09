@@ -158,7 +158,7 @@ describe('a daemon update sent as the blocks that differ from the installed file
     const { base, gz } = pair({ version: 'walnut-daemon-000000000000' })
     const h = host()
     await expect(updateRemoteDaemonService({ binary: null, gz, base }, LAB_VERSION, createNetUpdateIo(h, fast()), 'user'))
-      .rejects.toThrow('Uploaded daemon version differs; the installed service was not changed')
+      .rejects.toThrow('The uploaded Walnut build differs; the installed service was not changed')
     expect(deltaLines(h)).toHaveLength(1)
     const dirs = new Set(chunkWrites(h).map((p) => path.dirname(p)))
     expect(dirs.size).toBe(1)

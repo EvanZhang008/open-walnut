@@ -140,8 +140,8 @@ The prose below explains *why* the big clusters fail.
   file (~57 in claude-code-session, ~22 in session-io). Fix is to update the test imports to the
   surviving exports (`shellQuote`, `buildRemotePreamble`, `wrapInLoginShell`, `REMOTE_BASE_PATH`,
   `createSessionIO`) — owned by the sessions subsystem, tracked separately.
-- **`claude-code-session.test.ts`** also needs a running local daemon
-  (`Local daemon not running. Call localDaemon.ensureRunning()`); ~37 fail without it under a bare
+- **`claude-code-session.test.ts`** also needs this machine's process manager running
+  (`This machine's process manager is not running. Call localDaemon.ensureRunning()`); ~37 fail without it under a bare
   `bun --bun vitest` run.
 - Assorted contract-drift assertions (e.g. `context-inspector` expecting model `claude-opus-4-6`;
   task DELETE expecting `200` vs actual `204`).

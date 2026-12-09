@@ -110,7 +110,7 @@ describe('daemon dir probe, executed', () => {
     expect(parsed.tmp.status).toBe('ok')
     const choice = chooseDaemonDir(parsed)
     expect(choice).toMatchObject({ path: tmpDir, fallback: false, reason: '~/.cache/open-walnut is not writable (permission denied)' })
-    expect(daemonDirWarning(choice)).toBe(`Using \`${tmpDir}\` for the session daemon because \`~/.cache/open-walnut\` is not writable (permission denied). The system's temp cleanup removes files there that nobody touched for days.`)
+    expect(daemonDirWarning(choice)).toBe(`Using \`${tmpDir}\` for the Walnut server because \`~/.cache/open-walnut\` is not writable (permission denied). The system's temp cleanup removes files there that nobody touched for days.`)
     expect(fs.existsSync(tmpDir)).toBe(true)
   })
 
@@ -329,7 +329,7 @@ describe('daemon dir choice (pure)', () => {
   ] as const)('the home dir %s → /tmp/open-walnut, with the reason', (status, reason, shown) => {
     const choice = chooseDaemonDir({ ...base, cache: { ...base.cache, status } })
     expect(choice).toEqual({ path: '/tmp/open-walnut', fallback: false, reason, freeMb: 9000 })
-    expect(daemonDirWarning(choice, '/home/me')).toBe(`Using \`/tmp/open-walnut\` for the session daemon because ${shown}. The system's temp cleanup removes files there that nobody touched for days.`)
+    expect(daemonDirWarning(choice, '/home/me')).toBe(`Using \`/tmp/open-walnut\` for the Walnut server because ${shown}. The system's temp cleanup removes files there that nobody touched for days.`)
   })
 
   it('no $HOME at all (no home dir path): /tmp/open-walnut', () => {

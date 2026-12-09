@@ -71,7 +71,7 @@ describe('moveSessions (B4, B5)', () => {
     const { l } = link({ states: { dead: { ok: true, exists: true, alive: false, snapshot: snap({ cliState: 'dead' }) } } })
     expect(await moveSessions(l, deps([rec('dead', 'idle'), rec('nowhere', 'idle')]))).toEqual([])
     const held = await moveSessions(l, deps([rec('nowhere', 'idle')], { holder: { nowhere: { state: 'held', detail: 'live pid 9' } } }))
-    expect(held).toEqual([{ id: 'nowhere', blocks: expect.stringMatching(/outside the shared daemon \(live pid 9\)/) }])
+    expect(held).toEqual([{ id: 'nowhere', blocks: expect.stringMatching(/outside the shared Walnut server \(live pid 9\)/) }])
   })
 
   it('B5: the host\'s fresh word counts, not the stored status: a turn, a permission prompt, background work, a team, a wakeup, a /loop', async () => {

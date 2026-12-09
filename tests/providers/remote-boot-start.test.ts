@@ -110,7 +110,7 @@ describe('boot start probe, run by sh', () => {
       bootScript: false, cronLine: false, crontab: 'none', plist: false, attempt: null,
     })
     expect(facts.cron.ok).toBe(true)
-    expect(classifyBootStart(facts)).toEqual({ mode: 'none', backend: null, reason: 'nothing on it starts the daemon at boot', installed: false })
+    expect(classifyBootStart(facts)).toEqual({ mode: 'none', backend: null, reason: 'nothing on it starts Walnut at boot', installed: false })
     expect(bootSetupBlocker(facts)).toBeNull()
   })
 
@@ -268,7 +268,7 @@ describe('when a boot setup is due', () => {
 
 describe('boot setup marker command', () => {
   it.each(['walnut-daemon-1;rm -rf ~', 'other-1234', 'walnut-daemon-', "walnut-daemon-a'b"])('rejects the version %j', (version) => {
-    expect(() => bootSetupMarkerCommand(version, 1, true)).toThrow('Invalid daemon build version')
+    expect(() => bootSetupMarkerCommand(version, 1, true)).toThrow('Invalid Walnut build version')
   })
 })
 
@@ -280,7 +280,7 @@ describe('boot start words', () => {
     [{ mode: 'boot', backend: null, reason: null }, undefined, 'starts by itself after a reboot'],
     [{ mode: 'login', backend: 'systemd-user', reason: 'linger is off' }, undefined, 'starts after a reboot only once you log in there (linger is off)'],
     [{ mode: 'login', backend: 'launchd', reason: null }, undefined, 'starts after a reboot only once you log in there (login only)'],
-    [{ mode: 'none', backend: null, reason: 'nothing on it starts the daemon at boot' }, undefined, 'does not start by itself after a reboot: nothing on it starts the daemon at boot'],
+    [{ mode: 'none', backend: null, reason: 'nothing on it starts Walnut at boot' }, undefined, 'does not start by itself after a reboot: nothing on it starts Walnut at boot'],
     [{ mode: 'none', backend: null, reason: 'nothing' }, { error: 'Walnut could not set it up: busy' }, 'does not start by itself after a reboot: Walnut could not set it up: busy'],
     [{ mode: 'none', backend: null, reason: null }, null, 'does not start by itself after a reboot'],
     [{ mode: 'none', backend: null, reason: 'nothing' }, { running: true }, 'Walnut is setting it up to start after a reboot'],

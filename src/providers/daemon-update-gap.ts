@@ -73,13 +73,13 @@ export function spanWords(ms: number): string {
 /** The words for a held update, the same on every path: when it goes, and how to have it now. */
 export function daemonUpdateGapWhy(ageMs: number, waitMs: number, o: { host: string; gapMs: number; now?: number }): string {
   const now = o.now ?? Date.now()
-  return `its daemon started ${spanWords(ageMs)} ago; Walnut replaces a host's daemon by itself at most once every ${spanWords(o.gapMs)}, `
+  return `its Walnut server started ${spanWords(ageMs)} ago; Walnut updates a host by itself at most once every ${spanWords(o.gapMs)}, `
     + `so this update goes at ${sinceTime(now + waitMs, now)} with the build of then (host_daemon_update ${o.host} does it now)`
 }
 
 /** The words for an update the gap no longer holds because this server needs `cap`. */
 export function capabilityNeedWhy(cap: string): string {
-  return `a feature here needs ${cap}, which this build's daemon has and the running one lacks, so the update no longer waits for the gap`
+  return `a feature here needs ${cap}, which this build has and the running one lacks, so the update no longer waits for the gap`
 }
 
 /**

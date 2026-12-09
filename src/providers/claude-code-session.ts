@@ -4424,7 +4424,7 @@ export class ClaudeCodeSession {
       }
       const { link } = await import('../core/hosts/link.js')
       if (!(await link('__local__')).hasCapability('walnut-mcp-v1')) {
-        throw new Error('This daemon cannot serve isolated routing tools. Update Walnut before reconnecting this area conversation.')
+        throw new Error('This Walnut server cannot serve isolated routing tools. Update Walnut before reconnecting this area conversation.')
       }
     }
     const session = new ClaudeCodeSession(record.taskId, record.project, cliCommand)
@@ -14712,7 +14712,7 @@ export class SessionRunner {
         if (this.sdkClient?.connected) throw new Error('Area sessions require the verified CLI launch path')
         const { link } = await import('../core/hosts/link.js')
         if (!(await link('__local__')).hasCapability('walnut-mcp-v1')) {
-          throw new Error('This daemon cannot serve isolated routing tools. Update Walnut before starting this area conversation.')
+          throw new Error('This Walnut server cannot serve isolated routing tools. Update Walnut before starting this area conversation.')
         }
       }
     }
@@ -17086,7 +17086,7 @@ export class SessionRunner {
           currentAreaProfile = routerAreaProfile(area.id)
           const { link } = await import('../core/hosts/link.js')
           if (!(await link('__local__')).hasCapability('walnut-mcp-v1')) {
-            throw new Error('This daemon cannot serve isolated routing tools. Update Walnut before resuming this area conversation.')
+            throw new Error('This Walnut server cannot serve isolated routing tools. Update Walnut before resuming this area conversation.')
           }
         }
       }

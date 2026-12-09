@@ -242,7 +242,7 @@ export function describeHomeProblem(cache: DirProbe, minFreeMb = MIN_DAEMON_FREE
     case 'ok':
     case 'unchecked':
       if (typeof cache.freeMb === 'number' && cache.freeMb < minFreeMb) return `the home dir is nearly full (${cache.freeMb} MB free)`
-      return 'a daemon started in /tmp/open-walnut earlier may still hold sessions'
+      return 'a Walnut server started in /tmp/open-walnut earlier may still hold sessions'
     default: return `${dir} is unusable`
   }
 }
@@ -306,8 +306,8 @@ export function daemonDirWarning(choice: DaemonDirChoice | null | undefined, hom
   // The home dir is where the daemon belongs: never a warning, whatever reason a choice carries.
   if (!choice?.reason || (choice.fallback && !choice.unusable)) return undefined
   const reason = choice.reason.replace(/(~\/\.cache\/open-walnut|\/tmp\/open-walnut)(?![\w`])/g, '`$1`')
-  if (choice.unusable) return `Neither \`~/${FALLBACK_DAEMON_SUBDIR}\` nor \`/tmp/open-walnut\` can hold the session daemon (${reason}, and \`/tmp\` failed too).`
-  return `Using \`${displayDaemonDir(choice.path, home)}\` for the session daemon because ${clause(reason)}. The system's temp cleanup removes files there that nobody touched for days.`
+  if (choice.unusable) return `Neither \`~/${FALLBACK_DAEMON_SUBDIR}\` nor \`/tmp/open-walnut\` can hold the Walnut server (${reason}, and \`/tmp\` failed too).`
+  return `Using \`${displayDaemonDir(choice.path, home)}\` for the Walnut server because ${clause(reason)}. The system's temp cleanup removes files there that nobody touched for days.`
 }
 
 /**

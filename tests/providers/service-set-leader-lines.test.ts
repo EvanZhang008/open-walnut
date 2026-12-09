@@ -5,7 +5,9 @@
  * Flag off: every line and script is byte for byte the one trunk rendered: the sha256 values below
  * came from the branch's merge-base with trunk, 2e0ddc8935 (`git merge-base HEAD refs/trunk/main`;
  * review round 2, H-L5), extracted with `git archive` and rendered by the same steps as render()
- * here (notes/ab-leader/render-mb.ts in the task's notes). Flag on: the lines
+ * here (notes/ab-leader/render-mb.ts in the task's notes). The six values of the update scripts
+ * (tail-*, revive-*, runner*) were pinned again on 2026-12-09, when their sentences began to say
+ * "Walnut server": a word diff of the three sources showed no other change. Flag on: the lines
  * name the Walnut (`--walnut <id> --walnut-home <home>`), the scripts watch the set's own service,
  * and a host that prints no `service set:` line keeps today's path (nothing is recorded).
  */
@@ -98,22 +100,22 @@ async function render(): Promise<Record<string, string>> {
  */
 const HEAD_SHA: Record<string, string> = {
   lines: '7f611c3b8d8e05a560b0f5ba9291ac0c250579001da6ab71af7991e5190688cf',
-  'tail-user': 'f7792f4b086f13a47ecef19fd0e1334800e49acb61f486c107a38600120a19be',
+  'tail-user': '88e57e53363ac3bacf563ec2dbd7064c526c78d8819816e0161d1a57f678d7c6',
   'snap-user': '7ccf82425909a13681c8722b5c663e2b3e1a2ebb30cc49273de030d9b0ed18ae',
   'fns-user': '509c437b6aa9750bbe426cf98baad33347d7243ef05cc47489901d6b75c7241a',
-  'revive-user': '9aaeff8968e8e0412df433df524fc03afc06aafe1e1e4608835548394aa45efd',
+  'revive-user': 'bdb4339dafc46679e606e42958db8cd9cc29634e2f9bed2a19f5bff3612954b2',
   'probing-user': '47800463b34995f056e43945e7a9409a25c5669e2fa91610487da43f7503ae52',
-  'tail-cron': '5627f52b21a1a09b48a6b697cbe815ffc4facc30a70478affdc91148e8e1d5f5',
+  'tail-cron': 'bd840a7e302ac80dcd777540b3f82ec9428579e7304d61f50db7074ebcf817ec',
   'snap-cron': '6a38626ae2e46b176808ca0fa1371112157dd3ab6e5a16946463bab77200964b',
   'fns-cron': '7ada296e4a9281d85314d74233f30601b7a33be5bf057809627356892c6b7611',
-  'revive-cron': '515a4fb05555189ad94fc2e54db33e4d0fb0a1f6de2d07b271c7a43f8ed14c5c',
+  'revive-cron': '03ef6d1fca10020ad0211fc54532806491df6d41a3fde980a455ce24ad6bcc12',
   'probing-cron': 'e9f2899b5a121b1d5bba48fc920eb8ffdb2958460dd2f82da1edb69b6e793a40',
   standin: '435562ece5523eb8d4c9dece6445e3925ad5345e0b2f30f79d739d3c6b5e4c2b',
   standinStart: 'c5224daa061f0897637c1688fe2d393263a08588ef5cd41524a8503d0eb082e9',
   probe: '488c8b569cfc1dd66ecf0d61dad08804e628371323350726400b0a4fd37ae6f7',
   scopes: '105fbc2db8ecd7837242bbf0118c89255c2ddc8ac47d11e73e55c2474259df84',
-  runner: '6f62eab9da6b035209dff1dd0d8cb52c45c2c41fa1a2fb474b4473e1120a1028',
-  'runner-cron': '976794a7452e068c3c0271d749361a0030492b2a7230e95aaa069504ef888b9e',
+  runner: '76ac24731a1cee7048767044bcd0154b4a75ba944f45d3372032a17042e798bc',
+  'runner-cron': '5ec976d930ab9eccd889ac369098d7a114945a3cca22d0648fc5d8c7ada339c7',
   launcher: '21cdbfcbcb5e42c6b51fd58afdabb14f2c3679c1d77c93b1c9c4651ccedd7ae5',
 }
 

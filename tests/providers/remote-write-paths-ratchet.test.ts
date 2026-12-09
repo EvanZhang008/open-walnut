@@ -139,7 +139,7 @@ describe('remote write paths ratchet', () => {
     const dc = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-connection.ts'), 'utf-8')
     expect(dc).toMatch(/isolatedProbeOpts\(iso\)/)
     expect(dc).toMatch(/if \(this\.isolation\.mode === 'isolated'\) return \{ managed: false/)
-    expect(dc).toMatch(/if \(this\.isolation\.mode === 'isolated'\) return 'it is an isolated daemon that ends with the Walnut that started it'/)
+    expect(dc).toMatch(/if \(this\.isolation\.mode === 'isolated'\) return 'it is an isolated Walnut server that ends with the Walnut that started it'/)
     expect(dc).toMatch(/iso\.mode === 'shared' \|\| \(iso\.mode === 'isolated' && iso\.replica\)\) void import\('\.\.\/core\/host-server\/index\.js'\)/)
     expect(dc).toMatch(/isolatedDaemonEnv\(isolatedRootOfDaemonDir\(this\._remoteDir\), iso\.key\)/)
     // The update records on disk are the real server's: every read of one goes through the one

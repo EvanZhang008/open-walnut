@@ -157,7 +157,7 @@ function watchLinks(): void {
     for (const [runId, route] of routes) {
       if (route.conn.connected && route.conn.connectionEpoch === route.epoch) continue
       endRoute(runId)
-      try { route.listeners.onExit({ code: null, signal: null, error: 'the link to the local daemon dropped during the run' }) } catch { /* listener */ }
+      try { route.listeners.onExit({ code: null, signal: null, error: 'the link to this machine\'s process manager dropped during the run' }) } catch { /* listener */ }
     }
   }, LINK_CHECK_MS)
   linkTimer.unref?.()
@@ -296,12 +296,12 @@ export async function startOneShot(spec: OneShotSpec, listeners: OneShotListener
         void conn.send('oneshot.cancel', { runId, signal: 'SIGKILL' }, 5_000).catch(() => {})
         throw err
       }
-      noteVia('local', `the local daemon link is down: ${err instanceof Error ? err.message : String(err)}`)
+      noteVia('local', `the link to this machine's process manager is down: ${err instanceof Error ? err.message : String(err)}`)
     }
     if (reply && reply.ok === false) {
       endRoute(runId)
       // Refused before anything started (a daemon handing over, a spawn that threw): run it here.
-      noteVia('local', `the local daemon refused the run: ${reply.error ?? 'unknown error'}`)
+      noteVia('local', `this machine's process manager refused the run: ${reply.error ?? 'unknown error'}`)
       reply = null
     }
     if (reply) return daemonHandle(conn, runId, reply)
@@ -331,7 +331,7 @@ function daemonHandle(conn: OneShotConn, runId: string, reply: Record<string, un
 
 function localRun(runId: string, spec: OneShotSpec, listeners: OneShotListeners): OneShotHandle {
   assertDemoAdmission()
-  if (IS_DEMO) throw new Error('Demo requires its own daemon for AI work; reconnect it and try again')
+  if (IS_DEMO) throw new Error('Demo requires its own process manager for AI work; reconnect it and try again')
   noteVia('local')
   const core = local()
   let done = false

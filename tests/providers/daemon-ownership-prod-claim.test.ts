@@ -184,7 +184,7 @@ describe('ownerAuditKey', () => {
 describe('LocalDaemon.ensureRunning', () => {
   it('refuses the production daemon dir from this test process without touching it', async () => {
     const daemon = new LocalDaemon({ daemonDir: '/tmp/open-walnut' })
-    await expect(daemon.ensureRunning()).rejects.toThrow(/Refusing to touch the production daemon dir/)
+    await expect(daemon.ensureRunning()).rejects.toThrow(/Refusing to touch the production Walnut server dir/)
     expect(daemon.port).toBeNull()
   })
 
@@ -193,6 +193,6 @@ describe('LocalDaemon.ensureRunning', () => {
     // NO action on the shared dir, so the guard has to precede the version check
     // (which restarts the daemon) as well as the spawn.
     const daemon = new LocalDaemon({ daemonDir: '/tmp/open-walnut', binaryPath: '/nonexistent/daemon-binary' })
-    await expect(daemon.ensureRunning()).rejects.toThrow(/Refusing to touch the production daemon dir/)
+    await expect(daemon.ensureRunning()).rejects.toThrow(/Refusing to touch the production Walnut server dir/)
   })
 })

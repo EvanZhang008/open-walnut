@@ -241,9 +241,9 @@ export function serviceTakeoverEvidence(takeover: ServiceTakeover): string {
 
 export function localServiceTakeoverMessage(action: 'spawn' | 'stop', takeover: ServiceTakeover): string {
   const what = action === 'spawn'
-    ? 'refusing to start a second, unmanaged local daemon'
-    : 'refusing to stop the OS-managed local daemon'
-  return `local session daemon is owned by an OS service manager (${serviceTakeoverEvidence(takeover)}) — `
+    ? 'refusing to start a second, unmanaged process manager on this machine'
+    : 'refusing to stop this machine\'s OS-managed process manager'
+  return `this machine's process manager is owned by an OS service manager (${serviceTakeoverEvidence(takeover)}): `
     + `${what}. ${serviceTakeoverInstruction()}`
 }
 
@@ -400,7 +400,7 @@ export class LocalDaemon {
     // one it follows, and a second one would take that host's sessions
     // (docs/plan/walnut-replica-servers-impl.md, WP1).
     // The host's one Walnut service is the exception: it holds the host's runtime itself.
-    if (isHostReplica() && !this.service) throw new Error('a host replica never starts or adopts a local session daemon')
+    if (isHostReplica() && !this.service) throw new Error('a host replica never starts or adopts a local process manager')
     // A trial start runs no session daemon and reaches none (boot-policy.ts local-daemon, daemon-dial-gate.ts).
     assertNoTrialDial('__local__')
     // Posture guard: only an instance running as the real user may claim the
@@ -457,7 +457,7 @@ export class LocalDaemon {
       const verdict = await this.startInProcess()
       if (verdict.kind === 'in-process') return 0
       // The host's one Walnut service never runs a daemon program beside itself: its next start tries again.
-      if (service) throw new Error(`the service's daemon runtime did not start: ${verdict.why}`)
+      if (service) throw new Error(`the service's process manager did not start: ${verdict.why}`)
       this._inProcessDeclined = true
       log.session.warn('in-process daemon not started; using the daemon program that serves this dir', { dir: this.daemonDir, why: verdict.why })
     }
@@ -512,7 +512,7 @@ export class LocalDaemon {
       const refusal = prodDaemonClaimRefusal(currentProdClaimPosture(), this.daemonDir)
       if (refusal) return { kind: 'declined', why: refusal }
     }
-    if (!this.inProcess || !(await this.inProcess())) return { kind: 'declined', why: 'this daemon does not run in process here' }
+    if (!this.inProcess || !(await this.inProcess())) return { kind: 'declined', why: 'the process manager does not run inside this server here' }
     return this.startInProcess()
   }
 
@@ -671,7 +671,7 @@ export class LocalDaemon {
         helloResult = await this.ping(existingPort, this.busyHelloMs)
         if (!helloResult.alive && helloResult.failure === 'timeout' && this.isPidAlive(recordedPid)) {
           throw new Error(
-            `Local daemon (pid ${recordedPid}, port ${existingPort}) is running but did not answer within `
+            `This machine's process manager (pid ${recordedPid}, port ${existingPort}) is running but did not answer within `
             + `${this.busyHelloMs / 1000}s; not starting a second one`,
           )
         }
@@ -1079,7 +1079,7 @@ export class LocalDaemon {
   }
 
   getDirectWsUrl(): string {
-    if (!this._wsUrl) throw new Error('Local daemon not running. Call ensureRunning() first.')
+    if (!this._wsUrl) throw new Error('This machine\'s process manager is not running. Call ensureRunning() first.')
     return this._wsUrl
   }
 
@@ -1246,7 +1246,7 @@ export class LocalDaemon {
           // Written to disk by updateLocalService too, before the update's record went (a double does not).
           void writeBuildBackoff(key, this._managedFail)
         }
-        throw new Error(`Managed daemon update failed; no unmanaged replacement was started: ${error instanceof Error ? error.message : String(error)}`)
+        throw new Error(`The managed Walnut update failed; no unmanaged replacement was started: ${error instanceof Error ? error.message : String(error)}`)
       })
     } finally { release() }
     if (outcome !== 'applied') {
@@ -1259,7 +1259,7 @@ export class LocalDaemon {
     const port = this.readPortFile()
     if (!port) {
       clearDaemonSwap('daemon:__local__')
-      throw new Error('Managed daemon update returned without a runtime port')
+      throw new Error('The managed Walnut update returned without a runtime port')
     }
     return port
   }
@@ -1492,9 +1492,9 @@ export class LocalDaemon {
     if (uid === null) return ''
     const owner = await readDaemonInstanceHolder({ runtimeDir: this.daemonDir, uid }).catch(() => null)
     if (!owner) return ''
-    if (owner.daemonDir) return ` This account's session daemon (pid ${owner.pid}) runs from ${owner.daemonDir} and keeps this dir for older releases, so no daemon can start here.`
-    if (owner.inProcess) return ` A Walnut server (pid ${owner.pid}) runs this dir's daemon in its own process, so no daemon program can start here.`
-    return ` A daemon (pid ${owner.pid}${owner.wsPort ? `, port ${owner.wsPort}` : ''}) holds this dir's instance lock, so the new one`
+    if (owner.daemonDir) return ` This account's Walnut server (pid ${owner.pid}) runs from ${owner.daemonDir} and keeps this dir for older releases, so no process manager can start here.`
+    if (owner.inProcess) return ` A Walnut server (pid ${owner.pid}) runs this dir's process manager in its own process, so no other one can start here.`
+    return ` A process manager (pid ${owner.pid}${owner.wsPort ? `, port ${owner.wsPort}` : ''}) holds this dir's instance lock, so the new one`
       + ' exited: the next start adopts it once it answers there; if it never does, stop that pid (SIGTERM) and a new one can start.'
   }
 
@@ -1689,7 +1689,7 @@ export class LocalDaemon {
     const pid = this.readPidFile()
     if (!pid) return
     // daemon.pid naming this process: the daemon runs in it (in-process-daemon.ts). Never signal ourselves.
-    if (pid === process.pid) throw new Error('the daemon of this dir runs inside this server; it stops with the server')
+    if (pid === process.pid) throw new Error('the process manager of this dir runs inside this server; it stops with the server')
     try { process.kill(pid, 'SIGTERM') } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
     }
@@ -1700,7 +1700,7 @@ export class LocalDaemon {
       await new Promise((r) => setTimeout(r, 100))
     }
     if (this.isPidAlive(pid)) {
-      throw new Error('Local daemon shutdown is still pending; no replacement was started')
+      throw new Error('This machine\'s process manager has not stopped yet; no replacement was started')
     }
     try { fs.unlinkSync(this.portFile) } catch {}
     try { fs.unlinkSync(this.pidFile) } catch {}
@@ -1997,22 +1997,22 @@ export class LocalDaemon {
         // so the operator knows which process to look at, and point at the log
         // that holds the daemon's own last words.
         throw new Error(
-          `Local daemon failed to start — port file not created within ${(10_000 + SESSION_HOST_LATE_START_MS) / 1000}s, and the Walnut Sessions `
-          + `host (pid ${hostPid}) is still running, so a second spawn could race a daemon that is `
+          `This machine's process manager failed to start: port file not created within ${(10_000 + SESSION_HOST_LATE_START_MS) / 1000}s, and the Walnut Sessions `
+          + `host (pid ${hostPid}) is still running, so a second spawn could race one that is `
           + `about to come up. Check ${path.join(this.daemonDir, 'daemon-stderr.log')}, or set `
-          + 'WALNUT_SESSION_HOST=0 to start the daemon without the identity host.',
+          + 'WALNUT_SESSION_HOST=0 to start the process manager without the identity host.',
         )
       }
       const stale = this.readPortFile()
       throw new Error((stale
-        ? `Local daemon failed to start: within 10s nothing answered on port ${stale}, the port its port file names (a dead daemon's files, or a new one that did not come up)`
-        : 'Local daemon failed to start: port file not created within 10s') + await this.lockHolderNote())
+        ? `This machine's process manager failed to start: within 10s nothing answered on port ${stale}, the port its port file names (a dead one's files, or a new one that did not come up)`
+        : 'This machine\'s process manager failed to start: port file not created within 10s') + await this.lockHolderNote())
     }
 
     // Verify it responds
     const result = await this.ping(port)
     if (!result.alive) {
-      throw new Error(`Local daemon started (port ${port}) but not responding to hello`)
+      throw new Error(`This machine's process manager started (port ${port}) but is not responding to hello`)
     }
     if (result.instanceId) this._instanceId = result.instanceId
 
@@ -2059,7 +2059,7 @@ export class LocalDaemon {
     // in a checkout, else the bundle the daemon build writes beside the binaries.
     const script = daemonRuntimeCandidates(import.meta.url, DAEMON_BINARIES_DIR).find((file) => fs.existsSync(file))
     if (script) return script
-    throw new Error(`no session daemon for this machine: no ${getLocalDaemonBinaryName()} in ${DAEMON_BINARIES_DIR}, and no daemon source or bundle to run. Build it with \`bun run build:daemon\` (it needs Bun), or install a released Walnut, which carries its own daemon.`)
+    throw new Error(`no process manager for this machine: no ${getLocalDaemonBinaryName()} in ${DAEMON_BINARIES_DIR}, and no source or bundle of it to run. Build it with \`bun run build:daemon\` (it needs Bun), or install a released Walnut, which carries its own.`)
   }
 
   private readBinaryVersion(binaryPath: string): string | null {

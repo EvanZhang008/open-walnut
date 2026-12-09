@@ -55,7 +55,7 @@ export function judgeServiceUpdate(output: string, tail: UpdateTail | null): 'ap
       // The host's launcher put the build back, or refuses it (service-launcher-script.ts): the same.
       || f?.code === 'launcherRolledBack' || f?.code === 'launcherRefused'
     // The CLI's failure code rides too: a caller that judges what failed reads it (service-set-provision.ts SERVE_FAILURE_CODES).
-    throw Object.assign(failed(`Managed daemon update failed: ${f?.message ?? output}; ${f?.rollback ?? ''}${after}`, buildFailed, f?.stopped === true), { failureCode: typeof f?.code === 'string' ? f.code : null })
+    throw Object.assign(failed(`The managed Walnut update failed: ${f?.message ?? output}; ${f?.rollback ?? ''}${after}`, buildFailed, f?.stopped === true), { failureCode: typeof f?.code === 'string' ? f.code : null })
   }
   // Answered as the new daemon, which then did not stay (restored, down): the build's too. A
   // stand-in runs the new build outside launchd, so it says nothing against the build.
@@ -74,12 +74,12 @@ export function afterUpdateFailure(error: unknown): string {
   const e = error as { name?: unknown; keepStaging?: unknown; tailOutcome?: unknown; stopped?: unknown } | null
   if (e?.keepStaging === true) return 'its answer did not come back over the link (it dropped during the update), so what the host runs is read once it is back'
   // By name: tests replace the modules these classes live in with doubles.
-  if (e?.name === 'DaemonUpdateStageError') return 'nothing changed on the host, and the running daemon keeps serving'
-  if (e?.tailOutcome === 'down') return 'no daemon serves on the host now'
-  if (e?.tailOutcome === 'restored') return 'the daemon from before the update serves again'
-  if (e?.tailOutcome === 'standin') return "the service's daemon runs outside launchd for now"
-  if (e?.stopped === false) return 'the update stopped nothing, and the running daemon keeps serving'
-  if (e?.tailOutcome === 'serving' || e?.tailOutcome === 'loaded') return 'a daemon serves on the host'
+  if (e?.name === 'DaemonUpdateStageError') return 'nothing changed on the host, and the running Walnut server keeps serving'
+  if (e?.tailOutcome === 'down') return 'no Walnut server serves on the host now'
+  if (e?.tailOutcome === 'restored') return 'the Walnut server from before the update serves again'
+  if (e?.tailOutcome === 'standin') return "the service's Walnut server runs outside launchd for now"
+  if (e?.stopped === false) return 'the update stopped nothing, and the running Walnut server keeps serving'
+  if (e?.tailOutcome === 'serving' || e?.tailOutcome === 'loaded') return 'a Walnut server serves on the host'
   return 'what serves on the host now is not known'
 }
 

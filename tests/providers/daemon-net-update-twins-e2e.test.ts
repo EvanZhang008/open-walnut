@@ -165,7 +165,7 @@ describe.skipIf(!BUN)('host network update over the daemon link (standalone daem
       }
       const busy = path.join(dir, 'daemon', 'acp-busy.json')
       fs.writeFileSync(busy, JSON.stringify({ busySids: ['codex-turn-1'], updatedAt: Date.now() }))
-      expect(await acpTurnsHoldOverLink(link)).toBe('1 ACP turn open on the host would end with the daemon')
+      expect(await acpTurnsHoldOverLink(link)).toBe('1 ACP turn open on the host would end when its Walnut server restarts')
       fs.writeFileSync(busy, JSON.stringify({ busySids: ['codex-turn-1'], updatedAt: Date.now() - 5 * 60_000 }))
       expect(await acpTurnsHoldOverLink(link)).toBeNull()
     } finally {

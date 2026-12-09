@@ -26,7 +26,7 @@ describe('Demo one-shot work stays in its owned daemon', () => {
       : reason === 'disconnected' ? conn(markLinkFailure(new Error('no link'), 'no-link'))
       : reason === 'oversized' ? conn({ ok: true }) : null
     _setOneShotDaemonForTest(() => daemon)
-    await expect(startOneShot({ ...spec, ...(reason === 'oversized' ? { input: 'x'.repeat(9 * 1024 * 1024) } : {}) }, listener)).rejects.toThrow(/own daemon/)
+    await expect(startOneShot({ ...spec, ...(reason === 'oversized' ? { input: 'x'.repeat(9 * 1024 * 1024) } : {}) }, listener)).rejects.toThrow(/own process manager/)
     expect(mocks.run).not.toHaveBeenCalled()
     expect(mocks.prewarm).not.toHaveBeenCalled()
     if (reason === 'oversized') expect(daemon!.send).not.toHaveBeenCalled()

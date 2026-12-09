@@ -81,7 +81,7 @@ describe('the gap rule', () => {
   it('says when the update goes and how to have it now', () => {
     const now = new Date(2026, 10, 25, 13, 0).getTime()
     const why = daemonUpdateGapHold({ host: 'devbox', ageMs: 20 * 60_000, gapMs: GAP, now })!.why
-    expect(why).toBe('its daemon started 20 min ago; Walnut replaces a host\'s daemon by itself at most once every 2 h, '
+    expect(why).toBe('its Walnut server started 20 min ago; Walnut updates a host by itself at most once every 2 h, '
       + 'so this update goes at 2:40 PM with the build of then (host_daemon_update devbox does it now)')
     expect(spanWords(100 * 60_000)).toBe('1 h 40 min')
   })
@@ -490,7 +490,7 @@ describe('an SSH host whose daemon another host name also reaches', () => {
     await expect(priv(c).shouldUpgradeDaemon('/tmp/open-walnut/daemon-linux-x64')).resolves.toBe(false)
     expect(seen.filter((s) => s === 'DEPLOY')).toEqual([])
     expect(stops(seen)).toEqual([])
-    expect(postpone.mock.calls.map((a) => a[0])).toContain('devbox-net reaches the same daemon and is updating it now')
+    expect(postpone.mock.calls.map((a) => a[0])).toContain('devbox-net reaches the same Walnut server and is updating it now')
     peer.release(false)
     await expect(priv(c).shouldUpgradeDaemon('/tmp/open-walnut/daemon-linux-x64')).resolves.toBe(true)
     expect(stops(seen)).toHaveLength(1)

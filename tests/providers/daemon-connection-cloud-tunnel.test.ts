@@ -269,7 +269,7 @@ describe('DaemonConnection over the cloud tunnel', () => {
     try {
       conn = new DaemonConnection(CLOUD_BOX_HOST_ALIAS, { hostname: `127.0.0.1:${port}` })
       await conn.connect()
-      const update = /on Cloud goes through the cloud companion and needs a newer Walnut daemon there\. Deploying the cloud companion updates Walnut there \(the companion starts it from its own build\)$/
+      const update = /on Cloud goes through the cloud companion and needs a newer Walnut server there\. Deploying the cloud companion updates Walnut there \(the companion starts it from its own build\)$/
       await expect(conn.ensurePortForward(8080)).rejects.toThrow(new RegExp(`^Port forwarding ${update.source}`))
       await expect(conn.runRemoteScript('true')).rejects.toThrow(new RegExp(`^Running a script ${update.source}`))
       await expect(conn.uploadFile('/tmp/never-written', Buffer.from('x'))).rejects.toThrow(new RegExp(`^Uploading a file ${update.source}`))

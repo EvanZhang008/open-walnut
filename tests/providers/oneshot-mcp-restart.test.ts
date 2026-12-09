@@ -151,7 +151,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     const exit = (outcome as PromiseFulfilledResult<OneShotExit>).value
     expect(exit).toMatchObject({ code: null, signal: null })
     // Ended by the link's loss: the run itself never answers, and its own limit is 120 s.
-    expect(exit.error).toMatch(/link to the local daemon dropped/)
+    expect(exit.error).toMatch(/link to this machine's process manager dropped/)
     a.conn.disconnect()
 
     // A new daemon on the same dirs, a fresh link: the next run is the new daemon's child.

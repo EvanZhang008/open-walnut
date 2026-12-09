@@ -128,7 +128,7 @@ describe('a LaunchAgent update in a dark wake (launchd loads jobs and starts non
 
   it('runs the service\'s own daemon outside launchd until launchd starts jobs again, then hands back to launchd\'s job, never two at once', async () => {
     const { config, tail } = darkWakeUpdate()
-    expect(tail).toEqual({ outcome: 'standin', words: "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the service's daemon runs outside launchd until it does, and launchd's job takes over then" })
+    expect(tail).toEqual({ outcome: 'standin', words: "launchd starts no jobs in this login session now (a dark wake, or a login not finished), so the service's Walnut server runs outside launchd until it does, and launchd's job takes over then" })
     // No put-back: launchd starting nothing says nothing about the build.
     expect(fs.readFileSync(config, 'utf8')).toContain('good-new')
     await vi.waitFor(() => expect(stubs!.daemonUp()).toBe(true), { timeout: UP_MS })
@@ -357,7 +357,7 @@ describe('a LaunchAgent update in a dark wake (launchd loads jobs and starts non
     stubs!.setBootstrapFails(true)
     const tail = parseUpdateTail(sh(withMarker(updateTailScript(record, { scope: 'user', ...FAST, standInCheckSeconds: 1 }))))
     expect(tail?.outcome).toBe('standin')
-    expect(tail?.words).toBe("no daemon answered within 2 s, and there was no earlier service config to go back to, so the service's daemon runs outside launchd until launchd's job can start, and that job takes over then")
+    expect(tail?.words).toBe("no Walnut server answered within 2 s, and there was no earlier service config to go back to, so the service's Walnut server runs outside launchd until launchd's job can start, and that job takes over then")
     expect(stubs!.calls().filter((c) => c.startsWith(`launchctl bootstrap gui/${process.getuid!()} ${config}`)).length).toBeGreaterThan(0)
     await vi.waitFor(() => expect(stubs!.daemonUp()).toBe(true), { timeout: UP_MS })
     const standIn = pidOf()

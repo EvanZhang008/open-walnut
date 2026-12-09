@@ -101,8 +101,8 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a newer server takes over
     const z = await startSessionSide(envOf('z', '1'), path.join(root, 'z-side'), spawned)
     const refused = await z.call({ op: 'ensure' })
     expect(refused.ok).toBe(false)
-    expect(String(refused.error)).toMatch(new RegExp(`^Another Walnut server \\(pid ${y.pid}, data dir ${path.join(root, 'y-walnut')}\\) already runs the session daemon of ${dir} in its own process`))
-    expect(String(refused.error)).toMatch(/stop it first, or start this one with a data dir and a daemon dir of its own \(OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR/)
+    expect(String(refused.error)).toMatch(new RegExp(`^Another Walnut server \\(pid ${y.pid}, data dir ${path.join(root, 'y-walnut')}\\) already runs the sessions of ${dir} in its own process`))
+    expect(String(refused.error)).toMatch(/stop it first, or start this one with a data dir and a Walnut server dir of its own \(OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR/)
     // Y still holds the dir, and X's session still answers.
     expect(await anotherServiceHolds(dir)).toMatchObject({ pid: y.pid })
     expect(await x.call({ op: 'round', word: 'four' })).toMatchObject({ ok: true, result: 'answer four', turns: 4 })

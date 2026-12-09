@@ -50,7 +50,7 @@ export function acpTurnsHold(host: string, raw: string | null | undefined, now: 
 /** Why open ACP turns hold an update, in words, or null for none. */
 export function acpTurnsReason(busySids: readonly string[]): string | null {
   const n = busySids.length
-  return n > 0 ? `${n} ACP turn${n === 1 ? '' : 's'} open on the host would end with the daemon` : null
+  return n > 0 ? `${n} ACP turn${n === 1 ? '' : 's'} open on the host would end when its Walnut server restarts` : null
 }
 
 /** When a host's deferral began, and when it was last seen deferring. */

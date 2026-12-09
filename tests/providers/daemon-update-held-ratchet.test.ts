@@ -42,17 +42,17 @@ const SITES: Site[] = [
       // Own path: this link's reads of the service config failed.
       'the service config could not be read': 'own-path',
       // Host: an earlier update's runner may still work there.
-      'the previous daemon update is still running on the host': 'held',
+      'the previous Walnut update is still running on the host': 'held',
       // Own path: this name's own cooldown.
       'an update to this build was tried': 'own-path',
       // Host: the build did not stay serving on that machine.
       'this build did not stay serving on the host': 'held',
       // Own path: the file this server would send is missing here.
-      'the daemon artifact is not available': 'own-path',
+      'the Walnut build for the host is not available': 'own-path',
       // Host: the last update's probation still watches the daemon there.
-      'probation still watches the new daemon on the host': 'held',
+      'probation still watches the new build on the host': 'held',
       // Own path: the file could not be made here or put there over this link (an SSH login refused).
-      'the new daemon could not be put on the host': 'own-path',
+      'the new build could not be put on the host': 'own-path',
       // Host: work that started on the daemon during the upload holds the swap.
       "if (done === 'held')": 'held',
       // Host: another update's runner or a hold there.

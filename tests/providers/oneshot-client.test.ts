@@ -121,7 +121,7 @@ describe('one-shot client', () => {
     await startOneShot({ command: '/x', args: [], env: {} }, { onExit: (e) => exits.push(e) })
     conn.epoch = 3 // a disconnect and a reconnect happened: the daemon killed the run with the old socket
     await until(() => exits.length === 1)
-    expect(exits[0].error).toMatch(/link to the local daemon dropped/)
+    expect(exits[0].error).toMatch(/link to this machine's process manager dropped/)
   })
 
   it('without the capability the same core runs in this process', async () => {

@@ -105,9 +105,9 @@ function condenseStaleReason(msg: string): string {
   if (/authenticat|cookie is invalid or expired/i.test(clean)) return `SSH auth expired${at} — re-authenticate to the host`
   if (/timeout|timed out/i.test(clean)) {
     const dur = /timeout \(([^)]*)\)/i.exec(clean)?.[1]
-    return `${local ? 'Local Walnut server read timeout' : 'Remote read timeout'}${dur ? ` (${dur})` : ''}${at}`
+    return `${local ? 'Local process manager read timeout' : 'Remote read timeout'}${dur ? ` (${dur})` : ''}${at}`
   }
-  if (local && /not responding to hello|did not answer/i.test(clean)) return 'Local Walnut server not answering'
+  if (local && /not responding to hello|did not answer/i.test(clean)) return 'Local process manager not answering'
   if (/Command failed: ssh/i.test(clean)) return `SSH connection failed${at}`
   return clean.length > 120 ? clean.slice(0, 117) + '…' : clean
 }

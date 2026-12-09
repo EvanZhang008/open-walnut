@@ -225,16 +225,16 @@ export function daemonIdentityVerdict(hello: Record<string, unknown>, expect: { 
   const said = typeof hello.isolatedFor === 'string' && hello.isolatedFor ? hello.isolatedFor : null
   const dir = typeof hello.dir === 'string' && hello.dir ? hello.dir : null
   if (!expect) {
-    return said ? { ok: false, reason: `the daemon there is another Walnut's isolated daemon (it serves ${said}), not this host's daemon` } : { ok: true }
+    return said ? { ok: false, reason: `the Walnut server there is another Walnut's isolated one (it serves ${said}), not this host's own` } : { ok: true }
   }
   if (said !== expect.key) {
-    return { ok: false, reason: said ? `the daemon there serves another Walnut (${said}), not ${thisServer()}` : `the daemon there is not ${thisServer()}'s own (its hello names no isolated server)` }
+    return { ok: false, reason: said ? `the Walnut server there serves another Walnut (${said}), not ${thisServer()}` : `the Walnut server there is not ${thisServer()}'s own (its hello names no isolated server)` }
   }
   const norm = (d: string) => path.posix.normalize(d).replace(/(.)\/+$/, '$1')
   if (dir !== null && norm(dir) !== norm(expect.daemonDir)) {
-    return { ok: false, reason: `the daemon there runs from ${dir}, not ${thisServer()}'s ${expect.daemonDir}` }
+    return { ok: false, reason: `the Walnut server there runs from ${dir}, not ${thisServer()}'s ${expect.daemonDir}` }
   }
-  if (dir === null) return { ok: false, reason: 'the daemon there does not say its dir' }
+  if (dir === null) return { ok: false, reason: 'the Walnut server there does not say its dir' }
   return { ok: true }
 }
 
@@ -316,9 +316,9 @@ export function ownRootGuardSh(root: string, opts: { create?: boolean } = {}): s
 /** A short sentence for the connect error of a refused host. */
 export function describeIsolationRefusal(hostKey: string, reason: RemoteIsolationRefusal, dir?: string): string {
   switch (reason) {
-    case 'remote-hosts-off': return `ephemeral server: remote host '${hostKey}' is off for test servers (set WALNUT_EPHEMERAL_REMOTE_HOSTS=1 to give it a daemon of its own there)`
-    case 'not-ssh': return `ephemeral server: remote host '${hostKey}' is not reached over ssh, so its daemon is the host's own and a test server never talks to it`
-    case 'demo-stopped': return `ephemeral server: this Walnut Demo is stopping, so remote host '${hostKey}' gets no daemon of its own from it`
+    case 'remote-hosts-off': return `ephemeral server: remote host '${hostKey}' is off for test servers (set WALNUT_EPHEMERAL_REMOTE_HOSTS=1 to give it a Walnut server of its own there)`
+    case 'not-ssh': return `ephemeral server: remote host '${hostKey}' is not reached over ssh, so its Walnut server is the host's own and a test server never talks to it`
+    case 'demo-stopped': return `ephemeral server: this Walnut Demo is stopping, so remote host '${hostKey}' gets no Walnut server of its own from it`
     default: return `ephemeral server: the replica check on '${hostKey}' was refused (${reason}${dir ? `: ${dir}` : ''}), so the host stays off`
   }
 }

@@ -142,7 +142,7 @@ describe('boot start keeper', () => {
     for (const options of [{ expected: null }, { daemonFile: false }]) {
       const l = start(options)
       await l.keeper.check()
-      expect(l.keeper.state?.setup?.error).toBe('this Walnut build cannot install its daemon there as a service, so the daemon keeps running the usual way, started over SSH')
+      expect(l.keeper.state?.setup?.error).toBe('this Walnut build cannot install its Walnut server there as a service, so it keeps running the usual way, started over SSH')
       expect(l.keeper.state?.setup?.error).not.toMatch(/no daemon/i)
       expect(l.installCalls()).toEqual([])
       l.keeper.stop()

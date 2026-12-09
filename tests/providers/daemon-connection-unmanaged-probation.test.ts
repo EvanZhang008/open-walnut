@@ -194,7 +194,7 @@ describe('the probation of a new SSH daemon', () => {
     bootIs(c, boot)
     state(c)._connected = true
     await priv(c).settleStartedOnLive(8100)
-    expect(state(c)._realDirFail).toMatchObject({ expected: EXPECTED, reason: expect.stringMatching(/another daemon \(pid 8100\) serves there/) })
+    expect(state(c)._realDirFail).toMatchObject({ expected: EXPECTED, reason: expect.stringMatching(/another Walnut server \(pid 8100\) serves there/) })
     expect(state(c)._replacing).toBeNull()
   })
 })

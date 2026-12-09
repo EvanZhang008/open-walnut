@@ -44,7 +44,7 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
       stopProgram: async () => { stopped = true }, env: async () => env,
     })
     await expect(second).rejects.toBeInstanceOf(AnotherServiceError)
-    await expect(second).rejects.toThrow(new RegExp(`^Another Walnut server \\(pid ${holder.pid}, data dir ${env.OPEN_WALNUT_HOME}\\) already runs the session daemon of ${dir} in its own process`))
+    await expect(second).rejects.toThrow(new RegExp(`^Another Walnut server \\(pid ${holder.pid}, data dir ${env.OPEN_WALNUT_HOME}\\) already runs the sessions of ${dir} in its own process`))
     expect(stopped).toBe(false)
     // Still running and still holding its dir.
     expect(holder.child.exitCode).toBeNull()
@@ -95,7 +95,7 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
       stopProgram: async () => { stopped = true }, env: async () => env, service: { home: '/leader/home' },
     })
     await expect(second).rejects.toBeInstanceOf(AnotherServiceError)
-    await expect(second).rejects.toThrow(new RegExp(`^Another Walnut service \\(pid ${holder.pid}, data dir [^)]+\\) already runs the session daemon of ${dir}`))
+    await expect(second).rejects.toThrow(new RegExp(`^Another Walnut service \\(pid ${holder.pid}, data dir [^)]+\\) already runs the sessions of ${dir}`))
     expect(stopped).toBe(false)
     expect(holder.child.exitCode).toBeNull()
     expect((await door.call({ cmd: 'hello' })).instanceId).toBe(said.instanceId)
@@ -127,14 +127,14 @@ describe.skipIf(!BUN)('one Walnut service per machine and daemon dir', () => {
     expect(other).toEqual({ pid: 4242, home, port: 3456 })
     const err = new AnotherServiceError('/tmp/open-walnut', other!)
     expect(err.message).toBe(
-      `Another Walnut server (pid 4242, port 3456, data dir ${home}) already runs the session daemon of /tmp/open-walnut in its own process: `
-      + 'one Walnut server per daemon dir runs this computer\'s sessions. Use that one (http://localhost:3456), stop it first, '
-      + 'or start this one with a data dir and a daemon dir of its own (OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR, as a test or sandbox server does).')
+      `Another Walnut server (pid 4242, port 3456, data dir ${home}) already runs the sessions of /tmp/open-walnut in its own process: `
+      + 'only one Walnut server at a time runs the sessions of a dir. Use that one (http://localhost:3456), stop it first, '
+      + 'or start this one with a data dir and a Walnut server dir of its own (OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR, as a test or sandbox server does).')
     expect(err.pid).toBe(4242)
     // A lock that names another pid (a server since gone) gives no port; a banner with no data dir names the pid alone.
     fs.writeFileSync(path.join(home, 'server.lock.json'), JSON.stringify({ pid: 777, port: 3999, startedAt: 'x' }))
     expect(await anotherServiceHolds('/tmp/open-walnut', read)).toEqual({ pid: 4242, home })
-    expect(new AnotherServiceError('/d', { pid: 9 }).message).toMatch(/^Another Walnut server \(pid 9\) already runs the session daemon of \/d in its own process: .* Use that one, stop it first, or start/)
+    expect(new AnotherServiceError('/d', { pid: 9 }).message).toMatch(/^Another Walnut server \(pid 9\) already runs the sessions of \/d in its own process: .* Use that one, stop it first, or start/)
     expect(new AnotherServiceError('/d', { pid: 9, service: true }).message).toMatch(/^Another Walnut service \(pid 9\)/)
   })
 

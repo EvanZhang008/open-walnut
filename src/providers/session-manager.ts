@@ -532,7 +532,7 @@ export function createSessionManager(
   // harness created sessions without calling startServer() first.
   const wsUrl = directWsUrl || localDaemon.wsUrl
   if (!wsUrl) {
-    throw new Error('Local daemon not running. Call localDaemon.ensureRunning() before creating sessions.')
+    throw new Error('This machine\'s process manager is not running. Call localDaemon.ensureRunning() before creating sessions.')
   }
   const manager = new RemoteSessionManager(tmpId, '__local__', null, wsUrl, cli)
   // The daemon's address, not a caller's: read again at each connect (a restart moves it).

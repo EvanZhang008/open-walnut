@@ -1875,13 +1875,13 @@ export class AcpSession {
     ])
     stage('mountsMs')
     if ('hostAdapter' in artifacts && !needCapability(conn, 'acp-host-v1')) {
-      throw new Error(`${engineCaps(this.engineId).displayName} cannot run on ${this.host}: its daemon does not run ACP engines (it is older than this Walnut, or runs without bun)`)
+      throw new Error(`${engineCaps(this.engineId).displayName} cannot run on ${this.host}: its Walnut server does not run ACP engines (it is older than this Walnut, or runs without bun)`)
     }
     // A test server's copied records name production's ACP workers, and an ACP start
     // cannot check who owns a worker yet: on a shared host it would attach to (or load
     // a second process on) production's thread. Only an isolated daemon there is safe.
     if (this.remote && conn.readOnlyRemote) {
-      throw new Error(`${engineCaps(this.engineId).displayName} on ${this.host} is not started from a test server: that host's daemon is shared with the real Walnut`)
+      throw new Error(`${engineCaps(this.engineId).displayName} on ${this.host} is not started from a test server: that host's Walnut server is shared with the real Walnut`)
     }
     await this.readPermissionPolicy()
     const adapterEnv = await this.buildAdapterEnv(providerExecutable, { overlay })
