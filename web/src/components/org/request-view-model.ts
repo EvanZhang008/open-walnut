@@ -127,8 +127,11 @@ export function requestGroups(threads: readonly OrgThread[], now: number, placed
       const g = placed?.get(e.key) ?? e.r.status;
       (by.get(g) ?? by.set(g, []).get(g)!).push(e);
     }
+    // While the stay holds, a row's "n more requests" counts only the requests drawn at his first press:
+    // a request filed since (his own Reply's next round) never grows the header above the card he pressed.
+    const counted = placed ? entries.filter((e) => placed.has(e.key)) : entries;
     for (const [g, list] of by) {
-      const row: ThreadInGroup = { t, requests: list, elsewhere: entries.length - list.length };
+      const row: ThreadInGroup = { t, requests: list, elsewhere: counted.filter((e) => !list.includes(e)).length };
       newest.set(row, list.reduce((m, e) => { const a = lastAt(e.r); return a > m ? a : m; }, ''));
       out[g].push(row);
     }
@@ -177,7 +180,7 @@ export type ReplyCard =
   /** One reply; `earlier`: the answers this one replaced, oldest first. */
   | { kind: 'reply'; name: string; reply: ThreadReply; earlier: ThreadReply[]; unread: boolean }
   /** Unread replies folded into one: drawn with the newest's words (said to be the newest, no summary), every original one click away. */
-  | { kind: 'compact'; name: string; replies: ThreadReply[]; unread: true }
+  | { kind: 'compact'; name: string; replies: ThreadReply[]; unread: boolean }
   /** The decision the request asks him; `open`: it still waits on him. */
   | { kind: 'decision'; name: string; reply: ThreadReply; open: boolean; unread: boolean };
 
@@ -254,21 +257,28 @@ export function requestCards(r: ThreadRequestView, now: number, keep: ReadonlySe
 
 /**
  * Unread reply cards left COMPACT_AFTER_MS: one card A(1,2,3) in the place of the first. A decision
- * never folds, and neither does a card he acted on in this stay: a new reply is one more card, the
- * greyed ones are not affected.
+ * never folds. The cards he acted on in this stay fold only among themselves, by the same rule on the
+ * clock the stay holds: the fold he pressed stays that fold, greyed in place (every unread plain card
+ * was in it, so it is all he could press), never three cards drawn anew; a new reply is one more card
+ * beside it, and a card he pressed alone stays alone.
  */
 function foldUnread(cards: ReplyCard[], now: number, kept: (c: ReplyCard) => boolean): ReplyCard[] {
-  const plain = cards.filter((c): c is Extract<ReplyCard, { kind: 'reply' }> => c.kind === 'reply' && !c.earlier.length && c.unread && !kept(c));
-  if (plain.length < COMPACT_MIN) return cards;
-  const oldest = Math.min(...plain.map((c) => Date.parse(c.reply.filedAt) || Date.parse(c.reply.at)));
-  if (!(now - oldest >= COMPACT_AFTER_MS)) return cards;
-  const folded = plain.map((c) => c.reply);
-  const compact: ReplyCard = { kind: 'compact', name: compactName(folded), replies: folded, unread: true };
-  const out: ReplyCard[] = [];
-  let placed = false;
-  for (const c of cards) {
-    if (plain.includes(c as Extract<ReplyCard, { kind: 'reply' }>)) { if (!placed) { out.push(compact); placed = true; } continue; }
-    out.push(c);
+  type Plain = Extract<ReplyCard, { kind: 'reply' }>;
+  const plain = (c: ReplyCard): c is Plain => c.kind === 'reply' && !c.earlier.length;
+  let out = cards;
+  for (const group of [cards.filter((c): c is Plain => plain(c) && c.unread && !kept(c)), cards.filter((c): c is Plain => plain(c) && kept(c))]) {
+    if (group.length < COMPACT_MIN) continue;
+    const oldest = Math.min(...group.map((c) => Date.parse(c.reply.filedAt) || Date.parse(c.reply.at)));
+    if (!(now - oldest >= COMPACT_AFTER_MS)) continue;
+    const folded = group.map((c) => c.reply);
+    const compact: ReplyCard = { kind: 'compact', name: compactName(folded), replies: folded, unread: folded.some((r) => !r.acted) };
+    const next: ReplyCard[] = [];
+    let placed = false;
+    for (const c of out) {
+      if (group.includes(c as Plain)) { if (!placed) { next.push(compact); placed = true; } continue; }
+      next.push(c);
+    }
+    out = next;
   }
   return out;
 }

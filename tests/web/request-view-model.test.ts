@@ -49,6 +49,15 @@ describe('requests in their status groups', () => {
     expect(g.working.map((x) => x.t.id)).toEqual(['th-kept']);
   });
 
+  it('while the stay holds, a request filed since (his Reply\'s next round) never grows the header line above the card he pressed', () => {
+    const first = [msg('tm-1', 300, 'Check every valve', { req: 59, round: 'A', replies: [reply('A1', 200, 'update', 'Valves fine.')] })]
+    const drawn = thread('th-water', first, { tno: 13 })
+    const placed = new Map(entriesOf(drawn).map((e) => [e.key, e.r.status] as const))
+    const now = thread('th-water', [...first, msg('tm-2', 1, 'Should valve 3 get a filter?', { req: 62, round: 'B', replies: [] })], { tno: 13 })
+    expect(requestGroups([now], NOW).fyi[0]!.elsewhere, 'drawn as the server has it: one more request').toBe(1)
+    expect(requestGroups([now], NOW, placed).fyi[0]!.elsewhere, 'held: as drawn at his press').toBe(0)
+  });
+
   it('keeps a request in the group the stay placed it in, whatever its status now', () => {
     const t = thread('th-basil', [msg('tm-1', 90, 'Plant the basil?', { req: 3, round: 'A', replies: [reply('A1', 80, 'answer', 'Planted.', { acted: { at: at(1), how: 'ack' } })] })]);
     const key = entriesOf(t)[0]!.key;
@@ -87,6 +96,15 @@ describe('the cards under a request', () => {
     expect(requestCards(entry(old).r, NOW - COMPACT_AFTER_MS).cards.map((x) => x.name)).toEqual(['A1', 'A2', 'A3']);
     const asks = requestCards(entry([...old, reply('A4', 170, 'ask', 'Which one?', { from: 'ask', options: ['x', 'y'] })], 'needs').r, NOW).cards;
     expect(asks.map((x) => `${x.kind}:${x.name}`)).toEqual(['compact:A(1,2,3)', 'decision:A4']);
+  });
+
+  it('the fold he pressed stays that one fold, greyed in place, after the server read its replies; a new reply is one more card beside it', () => {
+    const acted = { acted: { at: at(1), how: 'reply' } }
+    const read = [reply('A1', 200, 'update', 'Valves 1 and 2 are fine.', acted), reply('A2', 190, 'update', 'Valve 3 flows 40% below.', acted), reply('A3', 180, 'update', 'Valve 3 cleaned.', acted)]
+    const kept = new Set(['A1', 'A2', 'A3'])
+    expect(requestCards(entry(read).r, NOW, kept).cards.map((x) => `${x.kind}:${x.name}`)).toEqual(['compact:A(1,2,3)'])
+    const more = requestCards(entry([...read, reply('A4', 1, 'update', 'Filter fitted.')]).r, NOW, kept).cards
+    expect(more.map((x) => `${x.kind}:${x.name}`)).toEqual(['compact:A(1,2,3)', 'reply:A4'])
   });
 
   it('a card he acted on in this stay stays drawn; read ones go to the folded list', () => {

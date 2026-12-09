@@ -338,7 +338,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     const human = core.slice(core.indexOf('async function deliverHuman('))
     expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
-    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt \}\)/)
+    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies \}\)/)
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
     expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ words: body/)

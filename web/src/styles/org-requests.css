@@ -99,5 +99,8 @@ li.org-request-card {
 .org-request-stayed-slot .thread-ack-stay-label { position: static; transform: none; }
 
 /* What stays live on a greyed card (its Reply, Change answer, an open field) takes the pointer again:
-   thread-ack-stay.css takes it from every control of a greyed box. */
-.org-request-card[data-ack-stay-box] :is([data-stay-live], [data-stay-live] *) { pointer-events: auto; }
+   thread-ack-stay.css takes it from every control of a greyed box with a selector of specificity
+   (0,3,1), so this one names the controls too and outranks it (0,4,1). */
+.org-request-card[data-ack-stay-box] :is([data-stay-live], [data-stay-live] :is(a[href], button, summary, input, select, textarea, [role="button"], *)) { pointer-events: auto; }
+.org-request-card[data-ack-stay-box] :is(button[data-stay-live], [data-stay-live] :is(a[href], button, summary, [role="button"])) { cursor: pointer; }
+.org-request-card[data-ack-stay-box] [data-stay-live] :is(input, textarea):not([disabled]) { cursor: text; }

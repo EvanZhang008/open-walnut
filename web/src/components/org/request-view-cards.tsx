@@ -77,6 +77,17 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const [sent, setSent] = useState(false);
   const [held, setHeld] = useState<number | null>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
+  // The open field's height as the page last drew it (a ResizeObserver reports after a frame is laid
+  // out, so at his send it still holds the height with his words in it).
+  const drawnH = useRef<number | null>(null);
+  useEffect(() => {
+    const el = fieldRef.current;
+    drawnH.current = null;
+    if (!writing || !el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((rows) => { const h = rows[rows.length - 1]?.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height; if (h) drawnH.current = h; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [writing]);
   // Earlier / the originals of a fold: kept for this card while he moves about (usePageViewOf: one key, capped).
   const [more, setMore] = usePageViewOf(REQUEST_VIEW_PAGE, 'earlier', `${acts.node}|${e.key}|${cardKey(c)}`, false, isFlag);
   const word = stay.word(e.key, namesOf(c));
@@ -115,7 +126,15 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
         // Its height when he sent is kept while the card stays (an emptied composer is shorter): nothing below moves.
         <div className="org-request-field" data-stay-live="" ref={fieldRef} style={held ? { minHeight: held } : undefined}>
           <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} box={{ key: `${e.key}|${cardKey(c)}`, name: c.name }}
-            onSend={async (text, images) => { const h = fieldRef.current?.getBoundingClientRect().height; const ok = await pressed(acts.press(e, namesOf(c), REPLIED_WORD), sendTo(acts, leave, e, c, text, images)); if (ok) { setSent(true); if (h) setHeld(h); } return ok; }} />
+            onSend={async (text, images) => {
+              // Held from the press at its height as last drawn (the composer empties itself before this
+              // runs), so it is never drawn shorter; let go if the send did not go.
+              const h = drawnH.current ?? fieldRef.current?.getBoundingClientRect().height;
+              if (h) setHeld(h);
+              const ok = await pressed(acts.press(e, namesOf(c), REPLIED_WORD), sendTo(acts, leave, e, c, text, images));
+              if (ok) setSent(true); else setHeld(null);
+              return ok;
+            }} />
         </div>
       )}
     </li>

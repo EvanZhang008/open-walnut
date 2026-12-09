@@ -249,7 +249,7 @@ describe('the code that could lose the box', () => {
     const model = fs.readFileSync(path.join(ROOT, 'src/core/org/threads-model.ts'), 'utf8')
     for (const k of ['readsNothing', 'notLive', 'inBox']) expect(model).toContain(`if (next.${k} !== undefined && next.${k} !== true) delete next.${k};`)
     const box = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-box-follow-up.ts'), 'utf8')
-    expect(box).toMatch(/const \{ re: _re, \.\.\.rest \} = m;\s*return \{ \.\.\.rest, inBox: true, notLive: true, readsNothing: true \}/)
+    expect(box).toMatch(/const \{ re: _re, reReplies: _replies, \.\.\.rest \} = m;\s*return \{ \.\.\.rest, inBox: true, notLive: true, readsNothing: true \}/)
   })
 
   it('every hop that carries a send\'s thread id on carries its box too', () => {
