@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
 vi.mock('../../src/core/session-tracker.js', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   listSessions: async () => state.sessions,
+  listSessionsWhere: async (keep: (s: never) => boolean) => state.sessions.filter((s) => keep(s as never)),
   updateSessionRecord: async (sid: string, patch: Record<string, unknown>) => {
     if (patch.process_status) state.relabelled.push(`${sid}:${String(patch.process_status)}`)
     return { ...state.sessions.find((s) => s.claudeSessionId === sid), ...patch }

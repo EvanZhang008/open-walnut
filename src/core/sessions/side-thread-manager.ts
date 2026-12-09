@@ -658,9 +658,10 @@ class SideThreadManager {
    *  lanes (the sweeps handle them); the per-parent form excludes them (cap math
    *  counts real threads only — the standby is parked, not conversing). */
   private async threadRecords(parentSid?: string): Promise<SessionRecord[]> {
-    const { listSessions } = await import('../session-tracker.js');
+    const { listSessionsWhere } = await import('../session-tracker.js');
     const out: SessionRecord[] = [];
-    for (const s of await listSessions()) {
+    // Only side-thread rows are copied: a few dozen of the store's thousands.
+    for (const s of await listSessionsWhere((r) => !r.archived && !!parseSideLaneKey(r.lane))) {
       if (s.archived) continue;
       const ids = parseSideLaneKey(s.lane);
       if (!ids) continue;

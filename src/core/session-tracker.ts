@@ -968,6 +968,19 @@ export async function sessionStoreView(): Promise<readonly SessionRecord[]> {
 }
 
 /**
+ * The sessions `keep` takes, each a copy of its own (as listSessions hands out), the rest never
+ * copied. For a reader that wants a few rows of the store: listSessions copies every row (8.2k on
+ * the Mac), and on 2026-12-09 its callers made about 200k copies in 31 minutes after a restart, most
+ * of them for a reconnect's or a sweep's handful. `keep` sees the store's own row: read it, never edit it.
+ */
+export async function listSessionsWhere(keep: (s: Readonly<SessionRecord>) => boolean): Promise<SessionRecord[]> {
+  const view = await sessionStoreView();
+  const out: SessionRecord[] = [];
+  for (const s of view) if (keep(s)) out.push(cloneSession(s));
+  return out;
+}
+
+/**
  * The sessions linked to one of `taskIds` through their taskId, plus any session named in
  * `sessionIds`, in store order: the store's own rows, read only, in an array of the caller's.
  * A write replaces a row and never edits one (patchSessionCacheRows), so a row handed out here

@@ -4,7 +4,9 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('net-adopt-watcher'))
 const mocks = vi.hoisted(() => ({ list: vi.fn(), manager: vi.fn(), update: vi.fn() }))
 vi.mock('../../src/core/session-tracker.js', () => ({
-  listSessions: mocks.list, getSessionsForTaskSync: () => [], updateSessionRecord: mocks.update,
+  listSessions: mocks.list,
+  listSessionsWhere: async (keep: (s: never) => boolean) => ((await mocks.list()) as never[]).filter((s) => keep(s)),
+  getSessionsForTaskSync: () => [], updateSessionRecord: mocks.update,
   emitSessionStatusChanged: vi.fn(), updateSessionRecordConditionally: vi.fn(),
 }))
 vi.mock('../../src/providers/session-manager.js', () => ({ getRegisteredSessionManager: mocks.manager }))

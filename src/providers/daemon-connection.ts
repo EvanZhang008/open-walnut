@@ -10299,14 +10299,16 @@ export class DaemonConnection {
     try {
       const {
         emitSessionStatusChanged,
-        listSessions,
+        listSessionsWhere,
         updateSessionRecord,
         updateSessionRecordConditionally,
         getSessionsForTaskSync,
       } = await import('../core/session-tracker.js')
       // A session its host runs and judges is that host's to recover (R2-M8): its row here is a copy.
       const { judgedHereRecords } = await import('../core/sessions/judge-of.js')
-      const sessions = judgedHereRecords(await listSessions())
+      // Only this connection's rows are copied (the loop below skips every other one anyway).
+      const sessions = judgedHereRecords(await listSessionsWhere((s) =>
+        cliHostOf(s) === this.hostKey && !s.archived && (!only || only.has(s.claudeSessionId))))
 
       // Bound the stopped-record rescue probes per pass: each is one `status`
       // RPC, and the 24h recency window in isRescuableStoppedRecord already

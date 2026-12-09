@@ -446,6 +446,7 @@ describe('B6: recoverDisconnectedSessions host normalization (local sessions)', 
   async function runRecoverWith(sessionRecords: Array<Record<string, unknown>>) {
     vi.doMock('../../src/core/session-tracker.js', () => ({
       listSessions: vi.fn().mockResolvedValue(sessionRecords),
+      listSessionsWhere: vi.fn(async (keep: (s: never) => boolean) => sessionRecords.filter((s) => keep(s as never))),
       updateSessionRecord: vi.fn(async (
         sessionId: string,
         updates: Record<string, unknown>,
@@ -525,6 +526,7 @@ describe('B7: recoverDisconnectedSessions stopped-record rescue', () => {
     }))
     vi.doMock('../../src/core/session-tracker.js', () => ({
       listSessions: vi.fn().mockResolvedValue(sessionRecords),
+      listSessionsWhere: vi.fn(async (keep: (s: never) => boolean) => sessionRecords.filter((s) => keep(s as never))),
       updateSessionRecord,
       emitSessionStatusChanged: vi.fn(),
       ...recoveryTrackerExtras(),
