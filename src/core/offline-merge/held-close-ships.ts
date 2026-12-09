@@ -34,13 +34,20 @@ import { log } from '../../logging/index.js';
 import type { SessionHistoryMessage, SessionHistoryTool } from '../history-parse.js';
 import { withDeadline } from '../../lib/with-deadline.js';
 import { WaitsApart } from './patch-check.js';
+import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { HELD_CLOSE_UNCHECKED } from './conflict-log.js';
 
 /** What the ship check could not know: the close waits apart, then is not run and only its session is told. */
 export class ShipsUnknown extends WaitsApart {
   override readonly callerOnly = HELD_CLOSE_UNCHECKED;
-  constructor(why: string) {
-    super(`what this session shipped while the Walnut server was away could not be read (${why}), so its close was not run and the task stays open: complete it again now that the Walnut server answers (it runs every check of the close itself)`);
+  /**
+   * `notYet`: the read could not be made yet, as opposed to made and failed: its host answers no read
+   * now, or the read is still under way. The drain takes no try for it (2026-12-09: a leader back after
+   * 135 minutes spent the close's three tries in 31 s, while its host answered no read yet, and gave
+   * the close up; a moment awake in the middle of that absence had spent the first).
+   */
+  constructor(why: string, opts: { notYet?: boolean } = {}) {
+    super(`what this session shipped while the Walnut server was away could not be read (${why}), so its close was not run and the task stays open: complete it again now that the Walnut server answers (it runs every check of the close itself)`, opts);
     this.name = 'ShipsUnknown';
   }
 }
@@ -49,8 +56,8 @@ export class ShipsUnknown extends WaitsApart {
 const TRY_WAIT_MS = 3_000;
 /**
  * The whole read, subagents too: one bound for all its files (round 2 review, N3). It runs apart
- * from the drain, so it may span tries: under the drain's retry span (5 + 30 + 120 s), its answer is
- * there by the last try. Past it the read stops at its next step.
+ * from the drain, so it may span tries: a try that finds it under way takes none of the close's tries
+ * (ShipsUnknown notYet). Past it the read stops at its next step.
  */
 const SHIPS_READ_MS = 150_000;
 /** A read whose answer no try took (its close given up meanwhile) is forgotten this long after it ended. */
@@ -76,7 +83,7 @@ type CatchUp = { sid: string; taskId: string; untilHostMs: number; sinceMs?: num
 
 /** One held close's read: under way until `ended`; `stopped` once past its deadline (it ends at its next step). */
 interface Read { done: Promise<void>; ended?: number; found?: number; err?: unknown; stopped?: string }
-/** The reads under way, or ended and not taken yet, by held close (its host, session, task and call time). */
+/** The reads under way, or ended and not taken yet, by held close (its session, task and call time). */
 const reads = new Map<string, Read>();
 
 /**
@@ -147,18 +154,21 @@ const agentOf = (t: SessionHistoryTool): string | null =>
  * Record each command of session `sid` that shipped from `sinceMs` (the Mac's clock; absent: the
  * session's start) to `untilHostMs` (the close's call, host clock), as `taskId`'s ships. Only with the
  * real-use watch on (the check that reads ships). Throws ShipsUnknown when that cannot be known, or
- * not yet: one read per held close, which this try waits for TRY_WAIT_MS and a later try takes on.
+ * not yet (`notYet`: its host answers no read now, or the read is under way): one read per held close,
+ * which this try waits for TRY_WAIT_MS and a later try takes on.
  */
 export async function catchUpShips(o: CatchUp): Promise<number> {
   const { realUseOn } = await import('../usage-watch/runtime.js');
   if (!(await realUseOn())) return 0;
   const now = Date.now();
   for (const [k, r] of reads) if (r.ended !== undefined && now - r.ended > READ_KEPT_MS) reads.delete(k);
-  const key = `${o.host ?? ''}|${o.sid}|${o.taskId}|${o.untilHostMs}`;
+  // No host name in it: a daemon reached under two names drains one journal, and each name started its own read.
+  const key = `${o.sid}|${o.taskId}|${o.untilHostMs}`;
   let read = reads.get(key);
   if (!read) reads.set(key, (read = startRead(o)));
   await withDeadline(read.done, readers.waitMs ?? TRY_WAIT_MS, () => undefined);
-  if (read.ended === undefined) throw new ShipsUnknown(read.stopped ?? 'its transcript was still being read');
+  // Past its deadline the read failed (a try); still under way, its answer is not here yet (no try).
+  if (read.ended === undefined) throw read.stopped ? new ShipsUnknown(read.stopped) : new ShipsUnknown('its transcript was still being read', { notYet: true });
   // Its answer is this try's: a try after it reads anew.
   reads.delete(key);
   if (read.err !== undefined) throw read.err;
@@ -175,7 +185,8 @@ function startRead(o: CatchUp): Read {
   read.done = record(o, halt).then(
     (found) => { read.found = found; },
     // Any failure of the read is not knowing: the close waits apart (never an error line), as above.
-    (err: unknown) => { read.err = err instanceof ShipsUnknown ? err : new ShipsUnknown(err instanceof Error ? err.message : String(err)); },
+    // Its host away now (a link failure, a host that answers no read yet) is not the read failing for itself.
+    (err: unknown) => { read.err = err instanceof ShipsUnknown ? err : new ShipsUnknown(err instanceof Error ? err.message : String(err), { notYet: isHostAwayError(err) }); },
   ).finally(() => {
     clearTimeout(cap);
     read.ended = Date.now();

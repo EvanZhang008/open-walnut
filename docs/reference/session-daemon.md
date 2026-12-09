@@ -499,7 +499,10 @@ a `WaitsApart`): the records after it drain on, its own task's too, and once the
 host reads as away no more (`pendingHandover` skips a held close a drain took; still one record there).
 One read per close at a time: a try waits 3 s for it, the next try takes its answer, and a read past its
 deadline stops at its next step (the daemon's reader cannot be cancelled) before a try reads anew. Each
-wait is a line at info. Past the drain's tries the close is not run, the task stays open, and only its
+wait is a line at info. A read that could not be made yet (`notYet`: its host answers no read now, or
+the read is still under way) takes none of the close's three tries, up to 60 such waits (5 s, then 30 s
+each); a read that was made and failed takes one (2026-12-09: a leader back after 135 minutes spent all
+three in 31 s while its host answered no read yet, and gave the close up). Past the drain's tries the close is not run, the task stays open, and only its
 session is told to complete it again now that the Mac answers: one warn, an entry in the drain's log
 marked `held-close-unchecked`, which no letter lists (`letter-rules.ts heldCloseUnchecked`).
 Then the real op runs as that session under the call's id with no `replayed` mark,

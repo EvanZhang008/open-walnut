@@ -122,7 +122,10 @@ describe('two aliases of one daemon drain its journal under one name', () => {
     lab = new MockDaemon()
     await lab.start()
     await connect('lab', lab)
-    await waitFor(() => drains.length >= 1)
-    expect(drains).toEqual([{ hostKey: 'lab', journalKey: `instance:${lab.instanceId}`, aliases: ['lab'] }])
+    // Only this daemon's drains: a link of the test before may still drain once after it was dropped
+    // (seen twice in four runs as a `studio` row here), and that row says nothing about `lab`.
+    const ofLab = () => drains.filter((d) => d.hostKey === 'lab' || d.journalKey === `instance:${lab!.instanceId}`)
+    await waitFor(() => ofLab().length >= 1)
+    expect(ofLab()).toEqual([{ hostKey: 'lab', journalKey: `instance:${lab.instanceId}`, aliases: ['lab'] }])
   })
 })

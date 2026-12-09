@@ -32,6 +32,16 @@ export class WaitsApart extends Error {
    * this mark on its entry in the drain's log, which no letter lists (letter-rules.ts).
    */
   readonly callerOnly?: string;
+  /**
+   * Set: the input is not here yet and may come by itself (its host answers no read yet after a
+   * reconnect, a read still under way). Such a wait takes none of the record's tries; the drain
+   * bounds these waits apart (offline-handover.ts waitApart).
+   */
+  readonly notYet?: boolean;
+  constructor(message: string, opts: { notYet?: boolean } = {}) {
+    super(message);
+    if (opts.notYet) this.notYet = true;
+  }
 }
 
 /**

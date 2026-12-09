@@ -12,6 +12,9 @@
  *              apart (the records after it drain on, its own task's too; no error line), and past its
  *              tries it is not run, the task left open, only its session told what to do (one warn,
  *              an entry in the drain's log, no letter)
+ *   not yet    ships that cannot be read yet (the host answers no read now, a read under way): the
+ *              wait takes none of the close's tries, up to a bound of its own; a read that failed for
+ *              itself still takes one
  *   cascade    a close given up because an earlier record of its task was given up: its session told
  * The op executor, the task store and the ship read are stubbed; the e2e is tests/e2e/held-close-replay-e2e.test.ts.
  */
@@ -219,6 +222,99 @@ describe('offline handover: a held close is never dropped without a word', () =>
       expect(conflictNeedsUser(entry)).toBe(false)
       expect(conflictNeedsUser({ ...entry, why: undefined })).toBe(true)
     } finally { logs.restore() }
+  })
+
+  /** The drain's clock, moved past a record's wait between two drains (its real retry timer never fires here). */
+  const skipWaits = () => {
+    const real = Date.now.bind(Date)
+    let ahead = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
+    return { next: () => { ahead += 61_000 }, restore: () => spy.mockRestore() }
+  }
+  const notYet = () => new ShipsUnknown('the host devbox does not answer reads now', { notYet: true })
+
+  // 2026-12-09: the leader came back after 135 minutes; its host answered no read for the first minutes,
+  // the close's three tries were spent in 31 s, and it was given up (its session had to close again).
+  // A moment awake in the middle of the absence had spent the first try the same way.
+  it('ships that cannot be read yet (the host answers no read now, a read under way): the wait takes none of the close\'s tries, and the close runs once they are read', async () => {
+    catchUpShips.mockImplementation(async () => { throw notYet() })
+    executeOp.mockResolvedValue({ ok: true, result: {} })
+    // One try: before, the second read that could not be made gave the close up.
+    _setHandoverBackoffForTesting([60_000])
+    const logs = spyLogs()
+    const clock = skipWaits()
+    try {
+      let left = [heldClose(29, 'task_complete', { id: OWN, result: 'Shipped' })]
+      for (let i = 1; i <= 5; i++) {
+        const round = await replayV2(left)
+        expect(round.acked, `drain ${i}`).toEqual([])
+        expect(round.result, `drain ${i}`).toMatchObject({ replayed: 0, failed: 0, pending: true })
+        left = round.left
+        clock.next()
+      }
+      expect(catchUpShips).toHaveBeenCalledTimes(5)
+      expect(executeOp).not.toHaveBeenCalled()
+      expect(deliverToSession).not.toHaveBeenCalled()
+      expect(logs.errors()).toEqual([])
+      expect(logs.warns()).toEqual([])
+      expect(logs.info().filter((m) => /not here yet/.test(m)).length).toBe(5)
+      // The host answers: the close runs as its session, with every try it had.
+      catchUpShips.mockImplementation(async () => 1)
+      const last = await replayV2(left)
+      expect(last.acked).toEqual([29])
+      expect(last.result).toMatchObject({ replayed: 1, failed: 0 })
+      expect(executeOp.mock.calls.map(([name, , ctx]) => [name, ctx.callerSid])).toEqual([['task_complete', SID]])
+      expect(deliverToSession).not.toHaveBeenCalled()
+    } finally { clock.restore(); logs.restore() }
+  })
+
+  it('a wait for ships that never come is bounded: past its free waits each one is a try, and the close is given up to its session', async () => {
+    catchUpShips.mockImplementation(async () => { throw notYet() })
+    _setHandoverBackoffForTesting([60_000], { notYetTries: 2 })
+    const logs = spyLogs()
+    const clock = skipWaits()
+    try {
+      let left = [heldClose(39, 'task_complete', { id: OWN, result: 'Shipped' })]
+      // Two free waits, then the one try the backoff names.
+      for (let i = 1; i <= 3; i++) {
+        const round = await replayV2(left)
+        expect(round.acked, `drain ${i}`).toEqual([])
+        left = round.left
+        clock.next()
+      }
+      expect(logs.info().filter((m) => /not here yet/.test(m)).length).toBe(2)
+      expect(logs.info().filter((m) => /waits apart/.test(m)).length).toBe(1)
+      const last = await replayV2(left)
+      expect(last.acked).toEqual([39])
+      expect(last.result).toMatchObject({ replayed: 0, failed: 1 })
+      expect(executeOp).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(deliverToSession).toHaveBeenCalled(), { timeout: 5_000, interval: 20 })
+      expect(toldText()).toContain('complete it again now that the Walnut server answers')
+      expect(logs.errors()).toEqual([])
+      expect(sendLetter).not.toHaveBeenCalled()
+    } finally { clock.restore(); logs.restore() }
+  })
+
+  it('a read that failed for itself between two waits still takes its try, and the free waits are not counted against it', async () => {
+    _setHandoverBackoffForTesting([60_000, 60_000])
+    executeOp.mockResolvedValue({ ok: true, result: {} })
+    const clock = skipWaits()
+    try {
+      let left = [heldClose(49, 'task_complete', { id: OWN, result: 'Shipped' })]
+      const answers: Array<() => Promise<number>> = [
+        async () => { throw notYet() }, async () => { throw new ShipsUnknown('its transcript was not found') },
+        async () => { throw notYet() }, async () => { throw new ShipsUnknown('its transcript was not found') }, async () => 0,
+      ]
+      for (const [i, answer] of answers.entries()) {
+        catchUpShips.mockImplementation(answer)
+        const round = await replayV2(left)
+        // Two tries taken by the fourth drain, of two: the fifth still runs, and its read answers.
+        expect(round.acked, `drain ${i + 1}`).toEqual(i === 4 ? [49] : [])
+        left = round.left
+        clock.next()
+      }
+      expect(executeOp.mock.calls.map(([name]) => name)).toEqual(['task_complete'])
+    } finally { clock.restore() }
   })
 
   // Round 3 review, R3-1: the notice skips a session this server has no record of, and the mark kept

@@ -23,7 +23,7 @@ vi.mock('../../src/core/task-manager.js', () => ({ getTask: async () => { throw 
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 
-import { handoverRunningFor, runOfflineHandover, runningHandover, type HandoverConnection } from '../../src/core/offline-handover.js'
+import { handoverRunningFor, runOfflineHandover, runningHandover, _setHandoverBackoffForTesting, type HandoverConnection } from '../../src/core/offline-handover.js'
 import { _setLedgerFileForTesting, journalNamesOf, lookupDrained, lookupRemap, noteSameJournal, recordApplied, recordRemap } from '../../src/core/offline-merge/ledger.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
@@ -64,6 +64,7 @@ describe('two names of one daemon drain its journal as one', () => {
     executeOp.mockResolvedValue({ ok: true, result: {} })
   })
   afterEach(() => {
+    _setHandoverBackoffForTesting(null)
     _setLedgerFileForTesting(null)
     fs.rmSync(dir, { recursive: true, force: true })
   })
@@ -79,6 +80,21 @@ describe('two names of one daemon drain its journal as one', () => {
     // Each held message went out once, and the second drain still acked both.
     expect(executeOp).toHaveBeenCalledTimes(2)
     expect(journal).toEqual([])
+  })
+
+  // 2026-12-09: a record that failed under one name was tried again at once under the other, each name
+  // with its own count of tries and its own wait.
+  it('a record that failed under one name waits out its backoff under the other, on one count of tries', async () => {
+    const both = ['studio', 'studio-net']
+    executeOp.mockRejectedValue(new Error('the store did not answer'))
+    _setHandoverBackoffForTesting([60_000])
+    const journal = [held(5320)]
+    await runOfflineHandover(link('studio-net', journal, { aliases: both }))
+    expect(executeOp).toHaveBeenCalledTimes(1)
+    await runOfflineHandover(link('studio', journal, { aliases: both }))
+    // Before: the other name tried it again at once.
+    expect(executeOp).toHaveBeenCalledTimes(1)
+    expect(journal.map((r) => r.seq)).toEqual([5320])
   })
 
   it('without the names known as one (the old behavior), the same record would run twice', async () => {

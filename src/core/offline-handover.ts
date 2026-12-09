@@ -450,8 +450,21 @@ const HELD_OPS: ReadonlySet<string> = new Set([
 const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']);
 /** Retries of a record that threw, on the same connection, before it is given up (section 5). */
 let retryBackoffMs = [5_000, 30_000, 120_000];
-/** Thrown records by `${host}|${opId or seq}`: how often they threw, and when the next try is due. */
-const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true }>();
+/**
+ * Thrown records by `${journal}|${opId or seq}`: how often they threw, and when the next try is due.
+ * By journal, not host name: two names of one daemon drain one journal (journalOf), and keyed by name
+ * each counted its own tries and its own wait (2026-12-09: a close that waited under one name was
+ * tried again at once under the other).
+ */
+const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number }>();
+/**
+ * The most waits of one record for an input that is not here yet (WaitsApart notYet) that take none of
+ * its tries, and the wait between them when the backoff names none: 5 s, then 30 s each, about half an
+ * hour of this server being up. Past them each such wait is a try.
+ */
+const NOT_YET_TRIES = 60;
+const NOT_YET_WAIT_MS = 30_000;
+let notYetTries = NOT_YET_TRIES;
 /**
  * Records whose letter entry could not be written (a full disk), by the same key: they back
  * off like a failed apply, and once the steps are spent the record is acked with its entry
@@ -491,9 +504,10 @@ export function _setReservationWaitForTesting(ms: number | null): void {
   reservationWaitMs = ms ?? RPC_TIMEOUT_MS;
 }
 
-/** Tests only: shorter backoff steps. */
-export function _setHandoverBackoffForTesting(steps: number[] | null): void {
+/** Tests only: shorter backoff steps, and fewer waits for an input not here yet that take no try. */
+export function _setHandoverBackoffForTesting(steps: number[] | null, opts: { notYetTries?: number } = {}): void {
   retryBackoffMs = steps ?? [5_000, 30_000, 120_000];
+  notYetTries = opts.notYetTries ?? NOT_YET_TRIES;
   failing.clear();
   for (const t of retryTimers.values()) clearTimeout(t);
   retryTimers.clear();
@@ -580,7 +594,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
   const callerSid = record.kind === 'op' ? record.callerSid : actor?.kind === 'session' ? String((actor as { sid?: unknown }).sid ?? '') : '';
   // The op a session called, for the notice it gets when its write did not land.
   const opName = record.kind === 'op' ? record.op : (record.kind as string) === 'letter' ? 'human_inbox_send' : record.kind;
-  const retryKey = `${host}|${opId ?? `seq:${record.seq}`}`;
+  const retryKey = `${journalOf(batch.conn)}|${opId ?? `seq:${record.seq}`}`;
   // A record whose letter entry could not be written waits out its backoff first.
   const letterWait = letterFailing.get(retryKey);
   if (letterWait && letterWait.nextAt > Date.now()) {
@@ -916,7 +930,7 @@ async function applyTaken(
   st: TakeState & {
     key: import('./offline-merge/ledger.js').LedgerKey | null;
     held: import('./offline-merge/ledger.js').Reserved | null;
-    fail: { count: number; nextAt: number; reason: string } | undefined;
+    fail: { count: number; nextAt: number; reason: string; notYet?: number } | undefined;
   },
 ): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
@@ -969,7 +983,12 @@ async function applyTaken(
     }
     owned?.finish(null);
     const count = (fail?.count ?? 0) + 1;
-    if (err instanceof WaitsApart) return waitApart(batch, record, { key, retryKey, count, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}) });
+    if (err instanceof WaitsApart) {
+      // Not here yet (its host answers no read now, a read under way): the wait takes no try, within its own bound.
+      const notYet = (fail?.notYet ?? 0) + (err.notYet ? 1 : 0);
+      const free = err.notYet === true && notYet <= notYetTries;
+      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, free, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}) });
+    }
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
       failing.set(retryKey, { count, nextAt: Date.now() + wait, reason });
@@ -1002,7 +1021,8 @@ async function applyTaken(
 /**
  * A record whose input is not here yet (WaitsApart): left on the host while it waits, so the records
  * behind it drain on ('leave'; v2 acks name their seqs), tried again on the backoff, each wait a line
- * at info. Past it, a best-effort record is given up quietly: acked, no letter, nothing for the
+ * at info. A wait for what may come by itself (`notYet`: its host answers no read yet, a read under
+ * way) takes no try, up to NOT_YET_TRIES of them. Past it, a best-effort record is given up quietly: acked, no letter, nothing for the
  * person, one row for Walnut Health. A session's own record only it can make again (`callerOnly`: a
  * held close whose ships could not be read, held-close-ships.ts) is given up to that session alone:
  * its notice says what to do, its entry in the drain's log carries the mark no letter lists
@@ -1012,13 +1032,22 @@ async function applyTaken(
  */
 async function waitApart(
   batch: Batch, record: OfflineRecord,
-  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; reason: string; callerOnly?: string },
+  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; notYet: number; free: boolean; reason: string; callerOnly?: string },
 ): Promise<'ack' | 'leave' | 'stop'> {
   const host = batch.conn.hostKey;
   const ids = { host, seq: record.seq, kind: record.kind, opId: recordOpId(record) };
+  const waited = st.notYet ? { notYet: st.notYet } : {};
+  if (st.free) {
+    // `count` is the tries taken before: this wait adds none.
+    const wait = retryBackoffMs[Math.min(st.notYet, 2) - 1] ?? NOT_YET_WAIT_MS;
+    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true, ...waited });
+    batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
+    log.session.info('offline handover: a record waits for what is not here yet; no try is taken, the rest drain on', { ...ids, callerSid: st.callerSid, taskId: st.taskId, wait: st.notYet, of: notYetTries, tries: st.count, retryInMs: wait, why: st.reason });
+    return 'leave';
+  }
   if (st.count <= retryBackoffMs.length) {
     const wait = retryBackoffMs[st.count - 1];
-    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true });
+    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true, ...waited });
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
     if (st.callerOnly) log.session.info('offline handover: a session\'s record waits apart; the rest drain on', { ...ids, callerSid: st.callerSid, taskId: st.taskId, attempt: st.count, retryInMs: wait, why: st.reason });
     else log.session.info('offline handover: a best-effort record waits apart; the rest drain on', { ...ids, attempt: st.count, retryInMs: wait, why: st.reason });
