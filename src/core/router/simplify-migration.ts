@@ -69,8 +69,9 @@ function defaults(deps: RouterSimplifyDeps): Required<RouterSimplifyDeps> {
       // The backup must hold each profile it moves whole: no listed row holds a persona's text, so
       // only a work profile (the one planOf moves) is read whole. 2026-12-06: reading every profile
       // whole read about 30,000 prompt texts at each boot of the Mac server, for none to move.
-      const { listSessions, withPromptFields } = await import('../session-tracker.js');
-      return (await listSessions()).map((record) => ({
+      const { sessionStoreView, withPromptFields } = await import('../session-tracker.js');
+      // The store's own rows, read only (each is mapped to a new object here): no copy of every row.
+      return (await sessionStoreView()).map((record) => ({
         sessionId: record.claudeSessionId,
         profile: (record.profile?.areaRole === 'work' ? withPromptFields(record) : record).profile,
       }));

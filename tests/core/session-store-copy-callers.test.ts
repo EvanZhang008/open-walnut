@@ -71,8 +71,10 @@ describe('ratchet: listSessions() callers in src only go down', () => {
     }
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     // 56 on 2026-12-09, after the reconnect recovery (daemon-connection.ts) and the side-thread
-    // sweep (side-thread-manager.ts) moved to listSessionsWhere. Lower it when a caller moves.
-    expect(total).toBeLessThanOrEqual(56);
+    // sweep (side-thread-manager.ts) moved to listSessionsWhere. 52 the same day: four boot readers
+    // (stream file cleanup, the router simplify backup, found hosts, the integrity check) read the
+    // store's view instead (20 whole copies, 165k rows, in a boot's first 6 s). Lower it when a caller moves.
+    expect(total).toBeLessThanOrEqual(52);
   });
 
   it('the reconnect recovery and the side-thread sweep take only their rows', () => {

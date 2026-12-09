@@ -145,11 +145,12 @@ export async function settlesFoundHosts(): Promise<boolean> {
 
 /** What Walnut recorded about hosts. Throws when a store cannot be read (the caller then decides nothing). */
 export async function readFoundHostFacts(): Promise<FoundHostFacts> {
-  const [{ listSessions }, { listTasks, getStoreProjects }] = await Promise.all([
+  const [{ sessionStoreView }, { listTasks, getStoreProjects }] = await Promise.all([
     import('../session-tracker.js'), import('../task-manager.js'),
   ])
   const sessionHosts = new Set<string>()
-  for (const s of await listSessions()) if (s.host) sessionHosts.add(s.host)
+  // Read only, for hosts: no copy of every row.
+  for (const s of await sessionStoreView()) if (s.host) sessionHosts.add(s.host)
   const taskHosts = new Set<string>()
   for (const t of await listTasks()) {
     if (t.last_start?.host) taskHosts.add(t.last_start.host)

@@ -4455,8 +4455,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // -- Clean up old stream files (preserve non-terminal sessions) --
   if (bootPolicy('stream-file-cleanup')) try {
     const { cleanupStreamFiles } = await import('../providers/claude-code-session.js')
-    const { listSessions, isTerminalSession } = await import('../core/session-tracker.js')
-    const allSessions = await listSessions()
+    const { sessionStoreView, isTerminalSession } = await import('../core/session-tracker.js')
+    // Read only, for ids: no copy of every row (sessionStoreView).
+    const allSessions = await sessionStoreView()
     const preserveIds = new Set(
       allSessions
         .filter(s => !isTerminalSession(s))

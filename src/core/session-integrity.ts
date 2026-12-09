@@ -138,11 +138,12 @@ export function computeIntegrityReport(
  * this is close to free.
  */
 export async function checkSessionTaskIntegrity(): Promise<SessionIntegrityReport> {
-  const [{ listSessions }, { listTasksSlim }] = await Promise.all([
+  const [{ sessionStoreView }, { listTasksSlim }] = await Promise.all([
     import('./session-tracker.js'),
     import('./task-manager.js'),
   ]);
-  const [sessions, tasks] = await Promise.all([listSessions(), listTasksSlim()]);
+  // The store's own rows, read only (mapped to ids here): no copy of every row.
+  const [sessions, tasks] = await Promise.all([sessionStoreView(), listTasksSlim()]);
 
   const report = computeIntegrityReport(
     sessions.map((s) => ({ claudeSessionId: s.claudeSessionId, taskId: s.taskId })),
