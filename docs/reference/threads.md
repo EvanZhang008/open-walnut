@@ -698,6 +698,9 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
      the mark; two within it is none, so a host whose clock is off by a few seconds gets no line.
   By op or by time, a mark earlier than 5 s after the first row served goes nowhere unless the rows
   begin at the session's first (a full history: `fromStart`), since a turn before the page may hold it.
+  One read works its rows out once whatever the number of marks (`rowIndex`): each row's turn and
+  time, one pass over the Walnut and shell tool rows for the call ids they show, and the rows of each
+  op; no tool input is stringified.
   It holds after a reload and a restart; nothing is kept in memory. A served row gets
   `wrote: ReplyThread[]` (the threads besides its own `thread`) only on the web's history read
   (`turnThreads`); the phone's reads (`/api/v1/sessions/:id/history` and the transcript) do none of

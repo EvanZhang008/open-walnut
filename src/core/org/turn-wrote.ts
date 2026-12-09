@@ -204,10 +204,63 @@ function callsOp(tool: { name: string; input?: unknown }, op: string): boolean {
   return tool.name === 'Bash' && typeof command === 'string' && command.includes(op) && commandRunsOp(command, op);
 }
 
-/** Does this tool call show the op call's id (a re-run's `_call_id` in its input, or its output naming it)? Pure. */
-function showsCall(tool: { input?: unknown; result?: string }, call: string): boolean {
-  if (tool.result?.includes(call)) return true;
-  try { return JSON.stringify(tool.input ?? null).includes(call); } catch { return false; }
+/** A tool whose row can show a Walnut op call's id: a Walnut tool (its MCP name, or a bare op name) or a shell command. */
+const mayShowCall = (name: string): boolean => name === 'Bash' || name.startsWith('mcp__walnut__') || /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(name);
+/** An op call id as a whole word (lib/op-call-id.ts CALL_ID_RE), never part of a longer one. */
+const CALL_WORD = /(?<![A-Za-z0-9_-])oc-[A-Za-z0-9_-]{8,48}(?![A-Za-z0-9_-])/g;
+
+/** Each op call id this tool call shows: in a field of its input (a re-run's `_call_id`, a command) or in its output; a write's op id names its call. Pure. */
+function callIdsShown(tool: { input?: unknown; result?: string }, add: (id: string) => void): void {
+  const texts = tool.input && typeof tool.input === 'object' ? Object.values(tool.input).filter((v): v is string => typeof v === 'string') : [];
+  if (typeof tool.result === 'string') texts.push(tool.result);
+  for (const text of texts) {
+    if (!text.includes('oc-')) continue;
+    for (const [word] of text.matchAll(CALL_WORD)) { add(word); const call = callOfOpId(word); if (call) add(call); }
+  }
+}
+
+/**
+ * What one read knows of its rows, worked out once whatever the number of marks: the turns, each
+ * row's turn (the first holding it) and time, and on first need the rows by message id, the rows
+ * showing each op call id (one pass over Walnut and shell tool rows), and the rows calling each op.
+ */
+interface RowIndex {
+  turns: Turn[]; turnAt: Array<Turn | undefined>; msAt: number[];
+  byRow: () => Map<string, number>; byCall: () => Map<string, number[]>; byOp: (op: string) => number[];
+}
+
+function rowIndex(rows: readonly TurnRow[]): RowIndex {
+  const turns = wholeTurns(rows);
+  const turnAt: Array<Turn | undefined> = new Array(rows.length);
+  for (const t of turns) for (let i = Math.max(t.from + 1, 0); i < t.end; i++) turnAt[i] ??= t;
+  const msAt = rows.map(msOf);
+  const toolsAt = rows.map((r) => r.tools);
+  let rowsById: Map<string, number> | undefined;
+  let calls: Map<string, number[]> | undefined;
+  const ops = new Map<string, number[]>();
+  const byRow = () => {
+    if (rowsById) return rowsById;
+    rowsById = new Map();
+    rows.forEach((r, i) => { if (r.msgId) rowsById!.set(r.msgId, i); });
+    return rowsById;
+  };
+  const byCall = () => {
+    if (calls) return calls;
+    const found = new Map<string, number[]>();
+    toolsAt.forEach((tools, i) => {
+      for (const t of tools ?? []) {
+        if (!mayShowCall(t.name)) continue;
+        callIdsShown(t, (id) => { const at = found.get(id) ?? []; if (at[at.length - 1] !== i) at.push(i); found.set(id, at); });
+      }
+    });
+    return (calls = found);
+  };
+  const byOp = (op: string) => {
+    let at = ops.get(op);
+    if (!at) { const list: number[] = []; toolsAt.forEach((tools, i) => { if (tools?.some((t) => callsOp(t, op))) list.push(i); }); ops.set(op, (at = list)); }
+    return at;
+  };
+  return { turns, turnAt, msAt, byRow, byCall, byOp };
 }
 
 /**
@@ -221,29 +274,26 @@ function showsCall(tool: { input?: unknown; result?: string }, call: string): bo
  * By op or by time, a mark earlier than MARK_SLACK_MS after the first row goes nowhere unless the
  * rows start at the session's start: a turn before them may hold it.
  */
-function turnOfMark<T>(rows: readonly TurnRow[], turns: readonly Turn[], m: PlacedMark<T>, place: PlaceRows): Turn | undefined {
-  const holding = (i: number) => turns.find((t) => i > t.from && i < t.end);
-  const holdingAll = (hit: (r: TurnRow) => boolean): Set<Turn> => {
+function turnOfMark<T>(ix: RowIndex, m: PlacedMark<T>, place: PlaceRows): Turn | undefined {
+  const { turns, turnAt, msAt } = ix;
+  const holdingAll = (at: readonly number[], hit: (i: number) => boolean = () => true): Set<Turn> => {
     const found = new Set<Turn>();
-    rows.forEach((r, i) => { if (hit(r)) { const t = holding(i); if (t) found.add(t); } });
+    for (const i of at) { const t = turnAt[i]; if (t && hit(i)) found.add(t); }
     return found;
   };
   if (m.row) {
-    for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.msgId === m.row) return holding(i);
-    return undefined;
+    const i = ix.byRow().get(m.row);
+    return i === undefined ? undefined : turnAt[i];
   }
   if (m.call) {
-    const found = holdingAll((r) => !!r.tools?.some((t) => showsCall(t, m.call!)));
+    const found = holdingAll(ix.byCall().get(m.call) ?? []);
     if (found.size) return found.size === 1 ? [...found][0] : undefined;
   }
   if (!Number.isFinite(m.atMs)) return undefined;
-  const firstMs = msOf(rows[0]);
+  const firstMs = msAt[0]!;
   if (!place.fromStart && !(Number.isFinite(firstMs) && m.atMs >= firstMs + MARK_SLACK_MS)) return undefined;
   if (m.op) {
-    const found = holdingAll((r) => {
-      const ts = msOf(r);
-      return ts >= m.atMs - OP_ROW_SLACK_MS && ts <= m.atMs + MARK_SLACK_MS && !!r.tools?.some((t) => callsOp(t, m.op!));
-    });
+    const found = holdingAll(ix.byOp(m.op), (i) => msAt[i]! >= m.atMs - OP_ROW_SLACK_MS && msAt[i]! <= m.atMs + MARK_SLACK_MS);
     if (found.size !== 1) return undefined;
     const only = [...found][0]!;
     const spansOther = turns.some((t) => t !== only && Number.isFinite(t.startMs) && t.startMs <= m.atMs && m.atMs <= t.lastMs);
@@ -261,9 +311,9 @@ function turnOfMark<T>(rows: readonly TurnRow[], turns: readonly Turn[], m: Plac
 export function turnReplyRows<R extends TurnRow, T>(rows: readonly R[], marks: ReadonlyArray<PlacedMark<T>>, place: PlaceRows = {}): Map<number, T[]> {
   const out = new Map<number, T[]>();
   if (!rows.length || !marks.length) return out;
-  const turns = wholeTurns(rows);
+  const ix = rowIndex(rows);
   for (const m of marks) {
-    const reply = turnOfMark(rows, turns, m, place)?.reply ?? -1;
+    const reply = turnOfMark(ix, m, place)?.reply ?? -1;
     if (reply < 0) continue;
     const list = out.get(reply) ?? [];
     if (!list.includes(m.value)) list.push(m.value);
