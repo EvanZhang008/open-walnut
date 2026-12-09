@@ -176,6 +176,20 @@ export function choseWordOf(m: AckStays, id: string, ackId?: string): string | u
 }
 
 /**
+ * The word the card's header says for his choice (ThreadState.tsx) once nothing on the card waits for
+ * him: the card greyed whole by it, or only its decision box greyed and no box the card draws with its
+ * own Acknowledge (`acks`, as for othersWait) left live, from the press that greyed its last other box;
+ * an Undo of one makes it wait again. Undefined while one waits, or when the card draws no boxes: the
+ * group's word as at his press ("Needs you") then. Pure.
+ */
+export function headWordOf(m: AckStays, id: string, acks: readonly { id: string; at: string }[] | undefined): string | undefined {
+  const whole = choseWordOf(m, id);
+  if (whole !== undefined) return whole;
+  const word = choseWordOf(m, id, DECISION_BOX);
+  return word !== undefined && othersWait(m, id, acks) === false ? word : undefined;
+}
+
+/**
  * Something newer for him on `now` than on `was` (his row at his choice): his own words filed since,
  * waiting for an answer, left out. Pure.
  */

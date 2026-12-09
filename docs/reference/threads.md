@@ -433,7 +433,10 @@ Now the list's `leave` (and `hold` with that switch off, from `useLeaveCard.ts`)
 whole in place for the stay, "Chose <option>" (or "Replied" for typed words) where the choices
 were. With another box on the card still waiting for him (a box drawn with its own Acknowledge,
 as the card draws it: `othersWait`, which the boxes tell the list through `AckStayDrawnContext`)
-only its decision box greys; the other boxes keep their Acknowledge and follow the box rules. Either
+only its decision box greys; the other boxes keep their Acknowledge and follow the box rules. The
+card's state word keeps its group's ("Needs you") while such a box waits, and says "Chose" (or
+"Replied") from the press that greys its last one; an Undo of one makes it wait, and the word goes
+back (`headWordOf`, over the same boxes, in the box the group's word had). Either
 way the card is drawn as it stood at his press for the whole stay (`pictureOf`), a card of the
 node's own or of a task below alike: the server filing his words, reading the answers before them,
 moving the card to another group or out of the lead's list changes nothing on it, its top or its

@@ -45,6 +45,12 @@ export interface DrawnAck { id: string; at: string }
  */
 export const AckStayDrawnContext = createContext<((threadId: string, acks: readonly DrawnAck[] | null, was?: readonly DrawnAck[]) => void) | null>(null);
 
+/**
+ * What a card last told through AckStayDrawnContext, read back (undefined: it draws no boxes), so its
+ * header says "Chose" once no box on it waits for him (ack-stay.ts headWordOf). None outside a list.
+ */
+export const AckStayDrawnOfContext = createContext<((threadId: string) => readonly DrawnAck[] | undefined) | null>(null);
+
 /** His Undo of the press that greyed a card (`ackId` none) or one of its boxes, in a list that greys (none outside one). */
 export const AckUndoContext = createContext<((threadId: string, ackId?: string) => void) | null>(null);
 
@@ -82,6 +88,8 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     if (acks) drawnAcks.current.set(threadId, acks);
     else if (drawnAcks.current.get(threadId) === was) drawnAcks.current.delete(threadId);
   }, []);
+  // Read in a render that the greyed set changed (a press, an Undo), so the header and the boxes agree.
+  const drawnOf = useLeanCallback((threadId: string): readonly DrawnAck[] | undefined => drawnAcks.current.get(threadId), []);
   useEffect(() => {
     if (m.deadline === null) return;
     const deadline = m.deadline;
@@ -205,7 +213,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave]);
-  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckUndoContext.Provider value={undoKey}>{tree}</AckUndoContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
+  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}>{tree}</AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }
 

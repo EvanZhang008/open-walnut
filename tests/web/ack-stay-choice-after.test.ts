@@ -5,7 +5,9 @@
  * 2026-12-09, M1 to M3): his Acknowledge of the card's last other box after the choice, the server's
  * answer landed, keeps the card drawn as at his choice and saying what he chose; a choice after an
  * earlier box press holds the card as at the choice; a refused choice puts the stay back as it was
- * before it. The card's state word says what the stay says (ThreadState). Invented garden data.
+ * before it. The card's state word says what the stay says (ThreadState): the group's word while a
+ * box on it still waits for him, "Chose" once none does, and the group's word again after an Undo of
+ * one (headWordOf). Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -14,9 +16,9 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
 
-const { AckStayContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { AckStayContext, AckStayDrawnOfContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ThreadState } = await import('../../web/src/components/org/ThreadState')
-const { DECISION_BOX, NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, choseWordOf, drawStays, refuseChoice, settleStays, stayBoxes, stayChose, stayLastBox } = await import('../../web/src/components/org/ack-stay')
+const { DECISION_BOX, NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, choseWordOf, drawStays, headWordOf, pressFiled, refuseChoice, settleStays, stayBoxes, stayChose, stayLastBox, undoStay } = await import('../../web/src/components/org/ack-stay')
 const { choseWord, stateWordOf } = await import('../../web/src/components/org/stay-words')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type AckStays = import('../../web/src/components/org/ack-stay').AckStays
@@ -28,9 +30,9 @@ const NOW = 'Plant the basil now'
 const WORD = choseWord(NOW)
 
 /** A card waiting on his decision, its first answer read, a second answer he has not read (its own box). */
-function decision(id: string): Thread {
+function decision(id: string, owner?: string): Thread {
   return {
-    id, title: 'When to plant the basil', state: 'needs', createdAt: iso(-60), updatedAt: iso(-10), needsAt: iso(-10),
+    id, ...(owner ? { owner } : {}), title: 'When to plant the basil', state: 'needs', createdAt: iso(-60), updatedAt: iso(-10), needsAt: iso(-10),
     ask: 'Plant the basil now, or wait for warmer nights?', options: [{ id: 'o-now', label: NOW, recommended: true }, { id: 'o-wait', label: 'Wait two weeks' }],
     messages: [
       { id: `tm-${id.slice(3, 9)}a1`, at: iso(-40), text: 'Are the seedlings hardened off?', via: 'chat', readAt: iso(-20), answer: { text: 'A week on the porch.', at: iso(-30) } },
@@ -100,6 +102,41 @@ describe('the stay model after his choice', () => {
       expect(choseWordOf(m2, t.id) ?? choseWordOf(m2, t.id, DECISION_BOX), `${owed}: no "Chose" left`).toBeUndefined()
       expect(m2.deadline, `${owed}: the choice's time taken back`).toBe(m0.deadline)
     }
+  })
+
+  it('the header word: the group\'s while a box on the card waits, the stay\'s once none does, the group\'s again after an Undo of one', () => {
+    for (const owner of [undefined, 'task-below-1']) {
+      const t = decision(owner ? 'th-basil0000106' : 'th-basil0000105', owner)
+      const label = owner ?? 'own'
+      // The card draws two boxes with their own Acknowledge: the unread answer and a node update.
+      const acks = [boxOf(t), { id: 'description', at: iso(-11) }]
+      let m = stayChose(NO_STAYS, t, T0, WORD, true)
+      expect(headWordOf(m, t.id, acks), `${label}: two boxes wait`).toBeUndefined()
+      const pictured = drawStays([t], m)![0]!
+      m = stayBoxes(m, pictured, [boxOf(t).id], T0 + 1_000, false, { [boxOf(t).id]: boxOf(t).at })
+      expect(headWordOf(m, t.id, acks), `${label}: one box still waits`).toBeUndefined()
+      // His press on the last box: the word changes at the press, and stays once the server read it.
+      m = stayLastBox(m, pictured, 'description', T0 + 2_000, { description: acks[1]!.at })
+      expect(headWordOf(m, t.id, acks), `${label}: none waits, from the press`).toBe(WORD)
+      m = boxPressAnswered(m, t.id, true, T0 + 3_000)
+      expect(cardGreyed(m, t.id), `${label}: never the card whole`).toBe(false)
+      expect(headWordOf(m, t.id, acks), `${label}: none waits, the server answered`).toBe(WORD)
+      // His Undo of the last box: it waits again, and the word goes back.
+      const press = { at: iso(1), boxes: ['description'] }
+      m = undoStay(pressFiled(m, t.id, press), t.id, press)
+      expect(boxGreyed(m, t.id, 'description'), `${label}: the box live again`).toBe(false)
+      expect(headWordOf(m, t.id, acks), `${label}: one box waits again`).toBeUndefined()
+      expect(choseWordOf(m, t.id, DECISION_BOX), `${label}: the decision keeps its word`).toBe(WORD)
+    }
+  })
+
+  it('the header word: the stay\'s at once on a card with no other box waiting, the group\'s on a card that draws no boxes', () => {
+    const t = decision('th-basil0000107')
+    expect(headWordOf(stayChose(NO_STAYS, t, T0, WORD, false), t.id, undefined), 'greyed whole').toBe(WORD)
+    const m = stayChose(NO_STAYS, t, T0, WORD, true)
+    expect(headWordOf(m, t.id, undefined), 'no boxes told: the group\'s word').toBeUndefined()
+    expect(headWordOf(m, t.id, []), 'boxes told, none with an Acknowledge').toBe(WORD)
+    expect(headWordOf(NO_STAYS, t.id, []), 'no stay').toBeUndefined()
   })
 })
 
@@ -180,5 +217,23 @@ describe('the list after his choice', () => {
     await act(async () => { r.unmount() })
     expect(words).toEqual([stateWordOf(WORD), 'Needs you'])
     expect(sized).toEqual(['Needs you', WORD, 1])
+  })
+  it('the state word of a card whose decision box alone is greyed reads the group\'s while a box waits, "Chose" once none does, in the same box', async () => {
+    const t = decision('th-basil0000114')
+    const acks = [boxOf(t)]
+    const host = document.createElement('div')
+    const r = createRoot(host)
+    const badge = { group: 'needs', label: 'Needs you', dot: 'green' } as const
+    const shown = async (m: AckStays) => {
+      await act(async () => { r.render(createElement(AckStayContext.Provider, { value: m }, createElement(AckStayDrawnOfContext.Provider, { value: (id: string) => (id === t.id ? acks : undefined) }, createElement(ThreadState, { badge, threadId: t.id })))) })
+      const box = host.querySelector('.org-thread-state-stay')
+      return [host.querySelector('[data-testid="org-thread-state"]')?.textContent, box?.getAttribute('data-was') ?? null]
+    }
+    const chose = stayChose(NO_STAYS, t, T0, WORD, true)
+    const waits = await shown(chose)
+    const read = await shown(stayBoxes(chose, t, [boxOf(t).id], T0 + 1_000, false, { [boxOf(t).id]: boxOf(t).at }))
+    await act(async () => { r.unmount() })
+    expect(waits).toEqual(['Needs you', null])
+    expect(read).toEqual([stateWordOf(WORD), 'Needs you'])
   })
 })
