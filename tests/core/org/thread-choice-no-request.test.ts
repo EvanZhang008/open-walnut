@@ -51,11 +51,26 @@ const WAYS: Record<string, (t: OrgThread) => Omit<FileMessageInput, 'threadId'>>
   'an answer naming the decision': () => ({ text: 'The smaller one, by the shed', via: 'follow-up', at: ago(5), answers: { ask_id: ASK_ID } } as never),
   // A click on a choice whose label reads as a plain reaction ("Yes", "OK", "Done"), on a Yes/No decision (OPTIONS_OF).
   'a click on "Yes", which reads as a plain reaction': () => ({ text: 'Yes', via: 'follow-up', at: ago(5) }),
-  // The label typed in the box of the request that holds the decision (his card's box, `re`): only that request's decision counts (round 3, N1).
-  'the label typed in its own request\'s box': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id }),
   // The decision card's own field on the new Threads screen: its box naming the decision reply (round 3, N2), his own words.
   'his words in the decision card\'s own field': (t) => ({ text: 'The smaller one, by the shed', via: 'follow-up', at: ago(5), re: t.messages[0]!.id, reReplies: ['A1'] }),
 }
+/**
+ * Words typed in a box of the old card (`re`, no decision reply named), kept or refused: a question
+ * on that box, never a choice, on both layers (round 4, D1). The old layer keeps the thread waiting
+ * on him with its options (threads-model.ts fileMessage keepsDecision), so the request layer keeps
+ * the decision open too; only the decision's own field answers it (the last row of WAYS).
+ */
+const BOX_QUESTIONS: Record<string, (t: OrgThread) => Omit<FileMessageInput, 'threadId'>> = {
+  // The label typed in the box of the request that holds the decision (his card's box kept).
+  'the label typed in its own request\'s box': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id }),
+  // The same box, refused: filed late (a drained send after the node wrote again), so `re` is dropped.
+  'the label typed in a box, filed late': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id, filedLate: { nodeTurnEnd: ago(2) } }),
+  // The same box, refused: box input off for this send.
+  'the label typed in a box with box input off': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id, boxOff: true }),
+  // A box the thread does not hold (an entry moved away since his card drew it).
+  'the label typed in a box the thread no longer holds': () => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: 'tm-00000000aa' }),
+}
+
 /** The decision's choices for a way that needs other ones than the water butt's sizes. */
 const OPTIONS_OF: Partial<Record<keyof typeof WAYS, string[]>> = { 'a click on "Yes", which reads as a plain reaction': ['Yes', 'No'] }
 
@@ -100,6 +115,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(reqs[0]!.status).toBe('working')
     expect(after.messages[after.messages.length - 1]).toMatchObject({ reactsTo: { req: 1 } })
     expect(after.messages[after.messages.length - 1]!.req).toBeUndefined()
+    // The old layer agrees: the thread waits on him no more, its options gone.
+    expect(after.state, 'old layer').toBe('working')
+    expect(after.options, 'old layer').toBeUndefined()
+  })
+
+  it.each(Object.keys(BOX_QUESTIONS))('%s: a question on that box, the decision still waiting on both layers', async (way) => {
+    const t = await asked()
+    await store.fileThreadMessage(NODE, { ...BOX_QUESTIONS[way]!(t), threadId: t.id })
+    const after = await read(t.id)
+    expect(requestsOf(after)[0]!.replies.find((x) => x.kind === 'ask')!.acted?.how, 'request layer').not.toBe('choice')
+    expect(requestsOf(after)[0]!.status, 'request layer').toBe('needs')
+    expect(after.messages[after.messages.length - 1]!.reactsTo, 'no choice').toBeUndefined()
+    expect(after.state, 'old layer').toBe('needs')
+    expect(after.options?.map((o) => o.label), 'old layer').toEqual(['180 litres', '250 litres'])
   })
 
   it('a question of his on the same card is a request of its own', async () => {

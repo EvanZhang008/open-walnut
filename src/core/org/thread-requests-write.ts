@@ -170,7 +170,9 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   if (!before || isPointerThread(before) || e.t.closed) return;
   const his = e.t.by === 'human';
   const leftNeeds = before.state === 'needs' && !before.closed && e.t.state !== 'needs';
-  const answered = e.t.state !== 'needs' && e.keys().some((k) => e.head(k)?.replies().some((r) => r.kind === 'answer' && r.filedAt === at && r.from !== 'opener'));
+  // A result the node wrote in this write (round 4, D3): an answer new on a message, not one stored
+  // before and only filed now by a write of his, which leaves his other decisions kept open.
+  const answered = e.t.state !== 'needs' && answerWritten(e, before) && e.keys().some((k) => e.head(k)?.replies().some((r) => r.kind === 'answer' && r.filedAt === at && r.from !== 'opener'));
   const nodeMoved = (!his && e.t.state !== 'needs' && (e.t.state !== before.state || (!!before.ask && !e.t.ask))) || answered;
   if (!(his && leftNeeds) && !nodeMoved) return;
   for (const key of e.keys()) {
@@ -193,6 +195,12 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
     });
     if (changed) head.set({ replies: next });
   }
+}
+
+/** Whether this write put an answer on a message of the thread that `before` did not hold. Pure. */
+function answerWritten(e: Edit, before: OrgThread): boolean {
+  const was = new Map(before.messages.map((m) => [m.id, m.answer] as const));
+  return e.msgs.some((m) => !!m.answer && !sameAnswer(m.answer, was.get(m.id)));
 }
 
 /** A group of items that will be one new request. */
@@ -237,17 +245,16 @@ function openAsks(e: Edit, before: OrgThread | undefined): OpenAsk[] {
 /**
  * The open decision his words pick: words that are, whole, the label of one of its choices (the click
  * on a choice sends its label; typed words that name it; an agent's answer in his place), asked
- * before he wrote them. A stored decision reply first, the newest first. Words typed in a box (`re`)
- * pick only the decision of that box's request (round 3, N1: "Yes" typed in #1's box never answers
- * #2), or the thread's own decision while no other request holds one. Pure.
+ * before he wrote them. A stored decision reply first, the newest first. Words typed in a box
+ * (`inBox`, its box kept or refused) pick nothing here: the old layer reads them as a question on
+ * that box and keeps the decision waiting (threads-model.ts fileMessage keepsDecision), so only the
+ * decision's own field (boxAsk) answers it (round 4, D1: a refused box drops `re`, and "Yes" typed in
+ * #1's box would otherwise answer #2). Pure.
  */
-function askNamedBy(m: Msg, asks: readonly OpenAsk[], e: Edit): OpenAsk | null {
-  if (m.answer || m.images?.length || !m.text?.trim()) return null;
-  const scope = m.re ? boxKey(e, m.re) : undefined;
-  const held = scope !== undefined && asks.some((a) => a.reply && a.reply.key !== scope);
+function askNamedBy(m: Msg, asks: readonly OpenAsk[]): OpenAsk | null {
+  if (m.inBox || m.answer || m.images?.length || !m.text?.trim()) return null;
   let hit: OpenAsk | null = null;
   for (const a of asks) {
-    if (scope !== undefined && (a.reply ? a.reply.key !== scope : held)) continue;
     if (a.at > m.at || !optionNamedBy(m.text, a.labels.map((label) => ({ value: label, label })))) continue;
     if (!hit || (!!a.reply && !hit.reply) || (!!a.reply === !!hit.reply && a.at > hit.at)) hit = a;
   }
@@ -292,7 +299,7 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice.
       const own = m.answers?.ask_id ? null : boxAsk(e, m);
       if (own) { reactions.push({ e, id: m.id, how: 'choice', ask: own, again: true }); pending = null; return; }
-      const named = m.answers?.ask_id ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)), e);
+      const named = m.answers?.ask_id ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
       if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
       const how = reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }

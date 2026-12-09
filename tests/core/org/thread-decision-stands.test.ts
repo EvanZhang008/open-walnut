@@ -26,12 +26,15 @@ import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { replyBoxSeen } from '../../../src/core/org/thread-requests-ack.js'
 
 let NODE = 'node-decision-stands'
 let n = 0
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const statuses = async (id: string) => requestsOf(await read(id)).map((r) => [r.no, r.status])
+/** The old entries holding replies `names` of the request box `re` names that are unread on `t`. */
+const unreadOf = (t: OrgThread, re: string, names: string[]) => replyBoxSeen(t, re, names)
 
 afterAll(async () => {
   setThreadsRequests(false)
@@ -139,6 +142,26 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(reqs.find((r) => r.no === 1)!.replies.find((x) => x.name === 'A1')!.acted).toBeTruthy()
     const yes = after.messages[after.messages.length - 1]!
     expect(yes.reactsTo?.req ?? yes.req, 'his "Yes" acts on #1 or is #1\'s next round').not.toBe(2)
+    // The old layer agrees: the thread still waits on his decision, its options kept.
+    expect(after.state, 'old layer').toBe('needs')
+    expect(after.options?.map((o) => o.label), 'old layer').toEqual(['Yes', 'No'])
+  })
+
+  it.each([
+    ['filed late (a drained send after the node wrote again)', (first: string) => ({ re: first, filedLate: { nodeTurnEnd: ago(2) } })],
+    ['with box input off', (first: string) => ({ re: first, boxOff: true as const })],
+    ['in a box the thread no longer holds', () => ({ re: 'tm-00000000aa' })],
+  ])('"Yes" typed in #1\'s box, refused (%s), drops its box and still never answers #2\'s decision, on both layers (round 4, D1)', async (_way, box) => {
+    const { t, first } = await twoRequests(['Yes', 'No'])
+    await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: ago(5), threadId: t.id, ...box(first) })
+    const after = await read(t.id)
+    const yes = after.messages.find((m) => m.text === 'Yes')!
+    expect(yes.re, 'the box was refused').toBeUndefined()
+    const reqs = requestsOf(after)
+    expect(reqs.find((r) => r.no === 2)!.status, 'request layer').toBe('needs')
+    expect(reqs.find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!.acted, 'request layer').toBeUndefined()
+    expect(after.state, 'old layer').toBe('needs')
+    expect(after.options?.map((o) => o.label), 'old layer').toEqual(['Yes', 'No'])
   })
 
   it('his own words in the decision\'s own field answer it: out of Needs you, its labels no longer alive (round 3, N2)', async () => {
@@ -162,6 +185,22 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(after.messages[after.messages.length - 1]!.reactsTo, 'his later "Rain chain" is no choice on it').toBeUndefined()
   })
 
+  it('his answer in the decision\'s own field reads the old entry of each reply its box names, as every other box does (round 4, D2)', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'What goes under the downpipe?', via: 'chat', at: ago(40) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Both a rain chain and a barrel fit there.', at: ago(30) }]]))
+    await nodeWrites(q1.thread.id, { state: 'needs', ask: 'Rain chain or barrel?', askId: 'ak-0000000073', needsAt: ago(25), options: [{ id: 'o1', label: 'Rain chain' }, { id: 'o2', label: 'Barrel' }] })
+    const before = await read(q1.thread.id)
+    const names = requestsOf(before)[0]!.replies.map((x) => [x.name, x.kind])
+    expect(names).toEqual([['A1', 'answer'], ['A2', 'ask']])
+    expect(unreadOf(before, q1.message.id, ['A1']).length, 'A1\'s entry unread before').toBe(1)
+    // Sent now: after the answer reached his screen (its filedAt), as a real send is.
+    await store.fileThreadMessage(NODE, { text: 'A barrel, the small one', via: 'follow-up', at: new Date().toISOString(), threadId: q1.thread.id, re: q1.message.id, reReplies: ['A2', 'A1'] })
+    const after = await read(q1.thread.id)
+    expect(requestsOf(after)[0]!.replies.find((x) => x.name === 'A2')!.acted?.how).toBe('choice')
+    expect(after.state).toBe('working')
+    expect(unreadOf(after, q1.message.id, ['A1']), 'read by his answer').toEqual([])
+  })
+
   it.each([
     ['an option', 'Barrel'],
     ['his own words', 'The barrel after all, with a lid'],
@@ -178,6 +217,22 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const his = after.messages.filter((m) => m.reactsTo?.req === 2).map((m) => m.text)
     expect(his, 'the earlier answer stays, the new one after it').toEqual(['Rain chain', words])
     expect(requestsOf(after).map((r) => r.no)).toEqual([1, 2])
+  })
+
+  it('his write that files an answer left unfiled keeps another request\'s decision open: only the node\'s own write takes it back (round 4, D3)', async () => {
+    const { t } = await twoRequests()
+    const q3 = await store.fileThreadMessage(NODE, { text: 'Is the water butt stand level?', via: 'chat', at: ago(10), threadId: t.id })
+    expect((await statuses(t.id)).find(([no]) => no === 2)![1]).toBe('needs')
+    // The node's answer to #3 stored while the requests layer was off: no write filed it as a reply yet.
+    setThreadsRequests(false)
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === q3.message.id ? { ...m, answer: { text: 'The stand is level.', at: ago(8) } } : m)) } : x)) }, out: null }))
+    setThreadsRequests(true)
+    // His next words file it (an acting write of his): #2's decision stays his to answer.
+    await store.fileThreadMessage(NODE, { text: 'Which brush for the stand?', via: 'chat', at: ago(5), threadId: t.id })
+    const after = requestsOf(await read(t.id))
+    expect(after.find((r) => r.no === 3)!.replies.some((x) => x.kind === 'answer'), 'his write filed the answer').toBe(true)
+    expect(after.find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!.keptOpen, 'kept open across his write').toBeTruthy()
+    expect(after.find((r) => r.no === 2)!.status).toBe('needs')
   })
 
   it('"Yes" on a decision the node took back is no choice on it', async () => {

@@ -1429,8 +1429,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human' };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left
-    // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before.
-    const next: OrgThread = answers ? { ...added, state: 'working' as ThreadState }
+    // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
+    // his answer in the decision's own field reads the entries its box names too (round 4, D2).
+    const next: OrgThread = answers ? { ...boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads)), state: 'working' as ThreadState }
       : box || (inBox && !reopened && target.state !== 'needs')
       ? boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads))
       : keepsDecision ? added
