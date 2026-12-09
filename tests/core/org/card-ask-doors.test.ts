@@ -32,7 +32,7 @@ const DOORS: Array<[string, string]> = [
   ['core/org/thread-handed-settle.ts: setThreadAnswers(fills)', 'the answer already on the card, filed again under the handed question it answers: words he already has there, no new ask'],
   ['core/org/thread-supersede.ts: patchThread({ state: \'pending\', reply: line })', 'Walnut\'s own line on a held card, set pending: no session\'s words'],
   ['core/sessions/status-threads.ts: writeOwnThreads((cur) => ...)', ASKED],
-  ['web/routes/org-threads-v1.ts: openNodeThread({ title: str(b, \'title\') ?? \'\', text: str(b, \'text\') ?? \'\', )', ASKED],
+  ['web/routes/org-threads-v1.ts: openNodeThread(input)', ASKED],
   ['web/routes/org-threads-v1.ts: patchThread(patch)', ASKED],
   ['web/routes/org-threads-v1.ts: patchThread(patch)', ASKED],
 ]

@@ -102,7 +102,7 @@ describe('every thread made for him asks the one-matter check or says why not', 
     expect(bodyOf('src/core/org/threads-store.ts', 'openNodeThread')).toMatch(/openNodeThreadChecks\(/)
     expect(bodyOf('src/core/org/threads-store.ts', 'openNodeThread')).toMatch(/recordMadeCard\(/)
     // Both node doors pass sameSubject, which turns the check on.
-    expect(code(path.join(ROOT, 'src/web/routes/org-threads-v1.ts'))).toMatch(/openNodeThread\(task\.id, \{[\s\S]*?\}, by, source, \{ sameSubject: true[,}]/)
+    expect(code(path.join(ROOT, 'src/web/routes/org-threads-v1.ts'))).toMatch(/openNodeThread\(task\.id, (?:\{[\s\S]*?\}|input), by, source, \{ sameSubject: true[,}]/)
     expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/openNodeThread\([^)]*\{ sameSubject: true[,}]/)
     // ...and its open reuses the matter read its checks made first: the model is asked once per card.
     expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/const first = await store\.openNodeThreadChecks\([\s\S]*openNodeThread\([^)]*matter: first\.matter/)
