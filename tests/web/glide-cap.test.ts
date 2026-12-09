@@ -33,10 +33,11 @@ describe('the cap', () => {
 
   it('glideMs: within the cap it grows with the distance; past it GLIDE_MAX_MS', () => {
     for (const d of [...DISTANCES, ...DISTANCES.map((x) => -x)]) {
-      const ms = glideMs(d)
-      expect(ms, `${d} px`).toBeLessThanOrEqual(GLIDE_MAX_MS)
-      if (past(d)) expect(ms, `${d} px`).toBe(GLIDE_MAX_MS)
-      else expect(ms, `${d} px`).toBe(Math.max(GLIDE_MIN_MS, Math.abs(d) * GLIDE_MS_PER_PX))
+      // A planned length worked out from the distance, not a clock read.
+      const planned = glideMs(d)
+      expect(planned, `${d} px`).toBeLessThanOrEqual(GLIDE_MAX_MS)
+      if (past(d)) expect(planned, `${d} px`).toBe(GLIDE_MAX_MS)
+      else expect(planned, `${d} px`).toBe(Math.max(GLIDE_MIN_MS, Math.abs(d) * GLIDE_MS_PER_PX))
       expect(pastGlideCap(d), `${d} px`).toBe(past(d))
     }
   })
@@ -58,8 +59,9 @@ describe('the cap', () => {
     for (const d of DISTANCES) {
       const was: Spot = { top: 100 + d, bottom: 100 + d + 80, probe: null, probeTop: 0 }
       const g = glideOf(follower(100, 80), was)
-      expect(g!.ms, `${d} px`).toBe(glideMs(d))
-      expect(g!.ms, `${d} px`).toBeLessThanOrEqual(GLIDE_MAX_MS)
+      const planned = g!.ms
+      expect(planned, `${d} px`).toBe(glideMs(d))
+      expect(planned, `${d} px`).toBeLessThanOrEqual(GLIDE_MAX_MS)
     }
   })
 })
