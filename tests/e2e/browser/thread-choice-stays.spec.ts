@@ -277,9 +277,11 @@ test('his choice on a card of a task below greys it whole in place, and nothing 
 })
 
 test('his answer typed in the decision field of a card of a task below greys it whole in place, saying Replied', async ({ page, request }) => {
-  const { card } = await chooseAndHold(page, request, B_TYPED, { kind: 'typed', words: TYPED }, ids.below)
+  const { card } = await chooseAndHold(page, request, B_TYPED, { kind: 'typed', words: TYPED }, ids.below, 'below-2')
   await expect(card).toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  // Its state word says so in the box "Needs you" had: the card's height held to 0 px above.
+  await expect(card.getByTestId('org-thread-state').first()).toHaveText(REPLIED_WORD)
 })
 
 test('on a card of a task below with three unread answers, only the decision box greys and the three keep their Acknowledge', async ({ page, request }) => {

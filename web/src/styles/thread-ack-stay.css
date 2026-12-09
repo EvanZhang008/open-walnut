@@ -110,3 +110,10 @@
 /* With less motion the count says it alone: no ring that moves. */
 :root[data-motion="reduced"] .thread-ack-stay-ring,
 :root[data-motion="off"] .thread-ack-stay-ring { display: none; }
+/* A card greyed by his choice says what he chose in its state (ThreadState.tsx): in exactly the box the
+   group's word had, so nothing beside it wraps anew and the card keeps its height. The old word sizes
+   the box unseen (no text a reader or a search finds); the new one fills it, cut with an ellipsis when
+   longer (its full words on hover and where the choices were). */
+.org-thread-state-stay { display: inline-grid; }
+.org-thread-state-stay::before { content: attr(data-was); visibility: hidden; grid-area: 1 / 1; }
+.org-thread-state-stay > span { grid-area: 1 / 1; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; }

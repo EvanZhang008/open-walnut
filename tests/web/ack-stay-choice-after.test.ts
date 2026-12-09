@@ -172,7 +172,11 @@ describe('the list after his choice', () => {
     const badge = { group: 'needs', label: 'Needs you', dot: 'green' } as const
     await act(async () => { r.render(createElement(AckStayContext.Provider, { value: m }, createElement(ThreadState, { badge, threadId: t.id }), createElement(ThreadState, { badge, threadId: 'th-other000001' }))) })
     const words = Array.from(host.querySelectorAll('[data-testid="org-thread-state"]')).map((e) => e.textContent)
+    // In the box the group's word had, so nothing beside it wraps anew (thread-ack-stay.css): that word sizes it unseen.
+    const box = host.querySelector('.org-thread-state-stay')
+    const sized = [box?.getAttribute('data-was'), box?.getAttribute('title'), host.querySelectorAll('.org-thread-state-stay').length]
     await act(async () => { r.unmount() })
     expect(words).toEqual([WORD, 'Needs you'])
+    expect(sized).toEqual(['Needs you', WORD, 1])
   })
 })

@@ -151,6 +151,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
   // A box greyed in place in its card (threads_ack_stays): its own Acknowledge and menu, hidden with their room kept.
   'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] :is(.org-thread-box-end, .org-thread-entry-ack, .org-thread-box-choices)': CONTROL,
+  // A card greyed by his choice: its group's old state word, generated content that only sizes the box his choice's word takes (ThreadState.tsx).
+  'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
   // The same greyed card's actions rows: the stuck row itself stays painted (it lies over the card's words), the keys and field a row holds are hidden.
   'web/src/styles/org-threads.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label)': CONTROL,
   // The card's "Acknowledge n replies" while its boxes grey one by one and fewer than two are left: the key's room, kept hidden so nothing moves (CardAckAll.tsx).
