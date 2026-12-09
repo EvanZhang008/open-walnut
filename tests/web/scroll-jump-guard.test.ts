@@ -30,6 +30,7 @@ type Role = 'keeper' | 'own box' | 'down only' | 'his input'
 const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/hooks/useScrollAnchor.ts: box.scrollTop = to;': { role: 'keeper', why: 'the reading hold itself (write)' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'keeper', why: 'jumpTo: the jump, after the keeper was told' },
+  'web/src/components/org/useKeepCardPlace.ts: box.scrollTop = to;': { role: 'keeper', why: 'the new screen\'s thread page keeps the card he uses in place when a sub-thread row joins above it while his press stays; the page has no other keeper' },
   'web/src/components/org/leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }': { role: 'keeper', why: 'the close motion\'s own writes; it holds the box (SCROLL_STAY_ATTR) and tells the keeper (SCROLL_REPICK_EVENT, SCROLL_PUTBACK_EVENT)' },
   'web/src/components/org/thread-card-boxes-sight.ts: ground.scrollTop = to;': { role: 'own box', why: 'the compact card\'s block of boxes above a chat: its own window' },
   'web/src/components/org/use-reveal.ts: if (shown) ref.current?.scrollIntoView?.({ block: \'nearest\' });': { role: 'own box', why: 'an error in the router settings, not in a Threads list' },

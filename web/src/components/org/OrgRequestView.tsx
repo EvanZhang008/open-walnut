@@ -40,6 +40,7 @@ import type { Reveal } from './request-view-parts';
 import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
 import { pageCounts } from './request-view-watching';
 import { useFocusedThread } from './thread-focus';
+import { useKeepCardPlace } from './useKeepCardPlace';
 import '@/styles/notice-card.css';
 // The one card frame its reply cards share with the old screen's (.org-request-frame).
 import '@/styles/org-threads.css';
@@ -51,6 +52,8 @@ type ViewName = 'list' | 'tree';
 const isView = (v: unknown): v is ViewName => v === 'list' || v === 'tree';
 const VIEW_OPTIONS = [{ value: 'list', label: 'List', testId: 'org-request-view-list' }, { value: 'tree', label: 'Tree', testId: 'org-request-view-tree' }] as const;
 const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
+/** The name of threads_layers_auto in Settings (src/core/experimental.ts). */
+const WALNUT_PLACES = 'Walnut puts threads of one matter under one parent';
 
 /** Where the focus goes on after a press (useAckStay.tsx focusOnwardFrom): the next key he can press, never a greyed one. */
 const ONWARD = {
@@ -208,10 +211,20 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   // A chat message's thread line asked for one of these (thread-focus.ts askThreadFocus): its page opens,
   // its head brought into view (the head carries its id) and the page marked a moment.
   const focused = useFocusedThread(owner?.id, all, rootRef, (t) => go(t.id));
+  // A sub-thread joining the page's list while his press stays comes in above the card he uses, which keeps its place.
+  useKeepCardPlace(rootRef, open?.id ?? '', open && tree ? tree.branches(open.id).length : 0, !!stay.until);
+  // List / Tree above the list, the tree and a thread page alike (the design's bar): one click opens
+  // the Tree from anywhere; on a page neither is picked, and List goes back to the list.
+  const bar = tree && (
+    <div className="org-request-bar" data-testid="org-request-bar">
+      <SegmentedControl<ViewName> size="sm" aria-label="Show threads as" value={pageId ? null : view} onChange={(v) => { if (v === 'tree') showTree(); else { setView('list'); if (pageId) go(''); } }} options={VIEW_OPTIONS} />
+    </div>
+  );
   if (all === null) return <div className="org-requests" data-testid="org-requests">{state.error ? <p className="org-thread-error">{state.error}</p> : <LoadingState size="section" title="Loading threads…" />}</div>;
   if (named && tree) {
     return (
       <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="parent" data-thread-id={named.id}>
+        {bar}
         <NamedParentPage n={named} nav={tree.nav} onBack={() => go('')} />
       </div>
     );
@@ -226,12 +239,16 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     const movedOut = movedOutOf(fresh);
     const tno = (open as typeof open & { tno?: number }).tno;
     const isSnoozed = !!open.snoozed && !open.closed && Date.parse(open.snoozed.until) > now;
+    const hidden = tree?.placedHidden(open.id);
     return (
       <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="thread" data-thread-id={open.id} data-focused={focused === open.id ? 'true' : undefined}>
+        {bar}
         <header className="org-request-page-head" data-thread-id={open.id}>
           <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           {tree && <RequestParentLine line={tree.parents.get(open.id)} from={startedFrom(open)} nav={tree.nav} />}
+          {/* Walnut put it under a parent the screen does not draw now: why it stands alone with no Branch out. */}
+          {hidden && <p className="org-request-note" data-testid="org-request-placed-hidden" data-parent-id={hidden.id}>Walnut put this thread under {'\u201c'}{hidden.title}{'\u201d'}. It shows under it only with {'\u201c'}{WALNUT_PLACES}{'\u201d'} on (Settings, Experimental); as a sub-thread it has no Branch out.</p>}
           <p className="org-request-page-counts" data-testid="org-request-page-counts"><Counts text={pageCounts(entries)} /></p>
           {tree && <SubThreads branches={branches} nav={tree.nav} />}
           {isSnoozed && open.snoozed && <SnoozedUntil until={open.snoozed.until} now={now} />}
@@ -256,12 +273,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   }
   const empty = REQUEST_GROUPS.every((g) => !groups[g].length) && !pending && !snoozed.length && !oldCards;
   const oldAt = oldCardsAfter(!!oldCards?.needs);
-  // The bar above the list: List / Tree; the search box goes beside it (not built here).
-  const bar = tree && (
-    <div className="org-request-bar" data-testid="org-request-bar">
-      <SegmentedControl<ViewName> size="sm" aria-label="Show threads as" value={view} onChange={setView} options={VIEW_OPTIONS} />
-    </div>
-  );
+  // The search box goes beside the bar (not built here).
   if (tree && view === 'tree') {
     return (
       <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="tree">

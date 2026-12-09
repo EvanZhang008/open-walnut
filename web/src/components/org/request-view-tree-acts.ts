@@ -8,6 +8,7 @@
 import type { OrgThread } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { RequestTreeActs } from './request-view-parts';
+import type { ParentLine } from '@open-walnut/thread-groups';
 import { branchesOf, isBranchStored, parentsHere, requestHome } from './request-view-tree-model';
 import { branchOutRefusal } from '@/utils/server-sends';
 
@@ -23,8 +24,15 @@ export interface TreeActsInput {
 export function treeActs({ all, walnutOn, state, go, showTree }: TreeActsInput): RequestTreeActs {
   const parents = parentsHere(all, walnutOn);
   const under = new Map<string, OrgThread[]>();
+  // With Walnut's placing off its parents are not drawn: read once, only when a page asks.
+  let walnuts: Map<string, ParentLine> | null = null;
   return {
     parents,
+    placedHidden: (id) => {
+      if (walnutOn || parents.has(id) || !isBranchStored(all, id)) return undefined;
+      const line = (walnuts ??= parentsHere(all, true)).get(id);
+      return line?.walnut ? line : undefined;
+    },
     branches: (id) => under.get(id) ?? under.set(id, branchesOf(all, id, walnutOn)).get(id)!,
     // By the stored parent, as the server refuses (never by what the screen draws: threads_layers_auto off hides Walnut's).
     isBranch: (id) => isBranchStored(all, id),

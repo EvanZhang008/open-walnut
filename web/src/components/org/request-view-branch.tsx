@@ -52,10 +52,12 @@ export function BranchOutKey({ e, tree }: { e: RequestEntry; tree: RequestTreeAc
 
 /**
  * What a Branch out from one card came to, in a place of its own beside the card's field: on its way
- * (no tick, no box to type in), the sub-thread (a link), his words kept here as a reply; or, when no
- * id came back to know it by (`bound` false), where the sub-thread will show.
+ * (no tick, no box to type in), the sub-thread (a link), his words kept here as a reply; when no id
+ * came back to know it by (`bound` false), where the sub-thread will show; or (`failed`) why it did
+ * not go, when his Reply box had taken its field meanwhile.
  */
-export function BranchSent({ result, pending, bound, nav }: { result: BranchResult; pending: boolean; bound: boolean; nav: TreeNav }) {
+export function BranchSent({ result, pending, bound, failed = null, nav }: { result: BranchResult; pending: boolean; bound: boolean; failed?: string | null; nav: TreeNav }) {
+  if (failed) return <p className="org-thread-error org-request-branch-failed" data-testid="org-request-branch-sent" data-result="failed" role="alert">{failed}</p>;
   if (pending) return <p className="org-request-note" data-testid="org-request-branch-sent" data-result="pending" role="status" aria-busy="true">Creating the sub-thread{'\u2026'}</p>;
   if (!result) return <p className="org-request-note" data-testid="org-request-branch-sent" data-result="sending" role="status">{bound ? <>Creating the sub-thread{'\u2026'}</> : 'Sent. The sub-thread shows under Sub-threads once it is made.'}</p>;
   if ('replyOnly' in result) return <p className="org-request-note" data-testid="org-request-branch-sent" data-result="reply" role="status">Sent as a reply here: no sub-thread was made.</p>;

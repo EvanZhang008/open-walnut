@@ -53,12 +53,14 @@ export const THREAD_BRANCH_CAP = 'thread-branch-v1';
 /** What a Branch out says when the server cannot make the sub-thread: nothing was sent or moved. */
 export const BRANCH_SERVER_OLD = 'Not branched out: Walnut is updating. Try again in a minute.';
 export const BRANCH_LAYERS_OFF = 'Not branched out: sub-threads are off now (Settings, Experimental). Nothing was moved.';
+/** A config read that failed or timed out (a busy Mac, a dropped link): nothing is known, so nothing was sent. */
+export const BRANCH_UNCHECKED = 'Not branched out: Walnut could not be reached to check. Nothing was moved. Try again.';
 
 /**
  * Why a Branch out must not be sent now, or null when it may: the server says it takes a Branch out
  * (an older one would split one message, or file a plain Reply), and sub-threads are on there (with
  * them off it refuses). Read fresh at each press, the switch can change without a reconnect; unsure
- * is no. Never throws.
+ * is no, said as such (BRANCH_UNCHECKED), never as an update. Never throws.
  */
 export async function branchOutRefusal(): Promise<string | null> {
   try {
@@ -68,7 +70,7 @@ export async function branchOutRefusal(): Promise<string | null> {
     if (!caps.includes(THREAD_BRANCH_CAP)) return BRANCH_SERVER_OLD;
     return res?.experimentalEffective?.threads_layers === true ? null : BRANCH_LAYERS_OFF;
   } catch {
-    return BRANCH_SERVER_OLD;
+    return BRANCH_UNCHECKED;
   }
 }
 

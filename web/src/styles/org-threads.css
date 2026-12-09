@@ -241,11 +241,12 @@
 /* A Follow up's "Not sent" line: small red words, so in the light theme the error red a quarter of the
    way to the text colour (5.3:1 on white, 4.9:1 on the grey ground; --error reads 3.55:1), as the
    danger key's words are made (buttons.css --btn-danger-text). Its own token, for this line only:
-   --error, on every dot and badge, stays as it is. Dark: --error itself (5.9:1 on the card). */
-.org-thread-follow, .org-thread-write-failed { --org-follow-error: color-mix(in srgb, var(--error) 75%, var(--fg)); }
-:root[data-theme='dark'] :is(.org-thread-follow, .org-thread-write-failed) { --org-follow-error: var(--error); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme]) :is(.org-thread-follow, .org-thread-write-failed) { --org-follow-error: var(--error); } }
-.org-thread-follow .org-thread-error { color: var(--org-follow-error); }
+   --error, on every dot and badge, stays as it is. Dark: --error itself (5.9:1 on the card). The new
+   screen's Branch out refusals (a request's, a card's: request-view-branch.tsx) take the same red. */
+.org-thread-follow, .org-thread-write-failed, .org-request-branch-ask, .org-request-branch-failed { --org-follow-error: color-mix(in srgb, var(--error) 75%, var(--fg)); }
+:root[data-theme='dark'] :is(.org-thread-follow, .org-thread-write-failed, .org-request-branch-ask, .org-request-branch-failed) { --org-follow-error: var(--error); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) :is(.org-thread-follow, .org-thread-write-failed, .org-request-branch-ask, .org-request-branch-failed) { --org-follow-error: var(--error); } }
+.org-thread-follow .org-thread-error, .org-request-branch-ask .org-thread-error, .org-thread-error.org-request-branch-failed { color: var(--org-follow-error); }
 .org-threads-closed-toggle { align-self: flex-start; }
 
 /* Threads in their groups (experiment brief_off, components/org/OrgThreadsByState.tsx): a heading

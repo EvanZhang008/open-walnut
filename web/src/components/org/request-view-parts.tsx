@@ -63,6 +63,11 @@ export interface RequestTreeActs {
   /** The thread is a sub-thread here: it offers no Branch out (one level is stored). */
   isBranch: (threadId: string) => boolean;
   /**
+   * The parent Walnut put this sub-thread under, when it is not drawn (threads_layers_auto off): the
+   * page says why it stands alone with no Branch out. Undefined for every other thread.
+   */
+  placedHidden: (threadId: string) => ParentLine | undefined;
+  /**
    * His Branch out of request `e`: the request, its follow-ups with it, becomes a sub-thread, whose
    * page opens. False when the server refused it (said on the thread); the words why when it was not
    * sent at all (the server cannot make a sub-thread now: utils/server-sends.ts branchOutRefusal).

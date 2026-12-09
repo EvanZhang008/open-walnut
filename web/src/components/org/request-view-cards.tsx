@@ -44,6 +44,25 @@ export type { RequestActs } from './request-view-parts';
 
 const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
 
+/**
+ * His one Branch out from a card: on its way from his press (`checking` the server takes it, then
+ * `sending`); answered, with THIS send's id (`key`, kept by his filed words), by which branchResult
+ * finds what it made (request-view-tree-model.ts); or not sent while another box was open (`failed`,
+ * said on the card, since its own box is gone).
+ */
+type CardBranch = { at: 'checking' | 'sending' } | { at: 'sent'; key: string | null; since: number } | { at: 'failed'; why: string };
+
+/** A Branch out that did not go while his Reply box was open: said on the card, his words kept in its box. */
+const BRANCH_NOT_SENT = 'Not branched out: it did not go. Your words are kept: press Branch out to send them again.';
+
+/**
+ * How long after the send's answer the second write of a card's Branch out (threads-store.ts
+ * branchOutFiled) may still be on its way: a reader can see the first write alone (his words filed
+ * as a Reply) while the lock is slow, 3 to 5 s seen on a busy Mac. Only after this is "his words
+ * stayed a reply" said; the sub-thread's link shows the moment it is here.
+ */
+const REPLY_ONLY_AFTER_MS = 10_000;
+
 /** His words, whole: the readable version first when one is stored for them, his own words one click away; "Show in chat" where its chat is on screen. */
 function HisWords({ e, acts }: { e: RequestEntry; acts: RequestActs }) {
   const readable = readableOf(e);
@@ -85,9 +104,13 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   // The field open under the card: his Reply, or his Branch out's words (a new sub-thread from this reply).
   const [field, setField] = useState<'reply' | 'branch' | null>(null);
   const writing = field !== null;
-  // His Branch out from this card, apart from the field: on its way (`pending`), then THIS send's id
-  // (`key`, kept by his filed words), by which branchResult finds what it made (request-view-tree-model.ts).
-  const [branch, setBranch] = useState<{ pending: boolean; key: string | null } | null>(null);
+  // His one Branch out from this card, apart from the field (cardBranch below).
+  const [branch, setBranch] = useState<CardBranch | null>(null);
+  // Held from his press to the send's answer: a second Branch out from this card never goes meanwhile.
+  const branching = useRef(false);
+  // The field open now, read when a send answers: its result closes or changes only its own box.
+  const fieldNow = useRef(field);
+  fieldNow.current = field;
   const [sent, setSent] = useState(false);
   // The height a sent field is held at while the card stays, and whose it is (his Reply's field, or his Branch out's place).
   const [held, setHeld] = useState<{ h: number; of: 'reply' | 'branch' } | null>(null);
@@ -107,8 +130,14 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const [more, setMore] = usePageViewOf(REQUEST_VIEW_PAGE, 'earlier', `${acts.node}|${e.key}|${cardKey(c)}`, false, isFlag);
   const word = stay.word(e.key, namesOf(c));
   // A Reply sent keeps its field drawn (greyed with the card) till the stay ends: nothing below moves.
-  const settled = sent || (!!branch && !branch.pending);
-  useEffect(() => { if (!stay.until && settled) { setField(null); setBranch(null); setSent(false); setHeld(null); } }, [stay.until, settled]);
+  // Then the sent Reply's field closes; a Reply box he opened after a Branch out and has not sent stays.
+  const settled = sent || branch?.at === 'sent';
+  useEffect(() => { if (!stay.until && settled) { if (sent) setField((f) => (f === 'reply' ? null : f)); setBranch(null); setSent(false); setHeld(null); } }, [stay.until, settled]);
+  // "Sent as a reply here" is said only once the second write had its time (REPLY_ONLY_AFTER_MS):
+  // till then the filing a reader sees can be the first write alone, and the line stays pending.
+  const since = branch?.at === 'sent' ? branch.since : null;
+  const [late, setLate] = useState(false);
+  useEffect(() => { setLate(false); if (since === null) return; const id = setTimeout(() => setLate(true), REPLY_ONLY_AFTER_MS); return () => clearTimeout(id); }, [since]);
   // A "started from" link to one of the replies this card folds: it opens them.
   useRevealed(acts.reveal, e, (c.kind === 'compact' ? c.replies : c.earlier).map((r) => r.name), () => setMore(true));
   // A numbered request names its replies; one before numbers names what the server's card holds (ackPatchOf).
@@ -126,7 +155,9 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const canBranch = !!acts.tree && acts.canSend && e.r.no !== undefined && !e.r.node && !e.t.closed && !acts.tree.isBranch(e.t.id);
   // "Branched out" only once the sub-thread is here; his words kept as a reply here say so (branchResult).
   // Meanwhile no word and no tick: the pending line says it is on its way.
-  const result: BranchResult = branch && !branch.pending && acts.tree ? branchResult(acts.tree.threads(), e, branch.key) : null;
+  const found: BranchResult = branch?.at === 'sent' && acts.tree ? branchResult(acts.tree.threads(), e, branch.key) : null;
+  const result: BranchResult = found && ('made' in found || late) ? found : null;
+  const pending = branch?.at === 'checking' || branch?.at === 'sending';
   const said = word === BRANCHING_WORD ? (result ? ('made' in result ? BRANCHED_WORD : REPLIED_WORD) : undefined) : word;
   const toggle = (to: 'reply' | 'branch') => setField((f) => (f === to ? null : to));
   return (
@@ -147,35 +178,52 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
         {replyAck && <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="org-request-ack" onClick={() => { acts.focusOn(e.key, c.name); void ackPress(acts, leave, e, reads, patch!); }}>Acknowledge</button>}
         {/* Reply stays on a greyed card too (the design's rule 12): the one key there besides its Undo. */}
         {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={field === 'reply'} onClick={() => toggle('reply')}>Reply</button>}
-        {canBranch && !branch && <button type="button" className="btn" data-testid="org-request-branch-reply" aria-expanded={field === 'branch'} onClick={() => toggle('branch')}>Branch out</button>}
+        {canBranch && (!branch || branch.at === 'failed') && <button type="button" className="btn" data-testid="org-request-branch-reply" aria-expanded={field === 'branch'} onClick={() => { if (branch) setBranch(null); toggle('branch'); }}>Branch out</button>}
       </div>
       {field === 'branch' && !branch && <p className="org-request-note" data-testid="org-request-branch-note">Starts a new sub-thread from {shownName(c)} with your words; {shownName(c)} stays here.</p>}
       {/* His Branch out, apart from the field: on its way, then what it came to (the sub-thread's link).
           It holds the field's height as he sent (nothing below moves) till his Reply opens under it, at once. */}
       {branch && acts.tree && (
         <div className="org-request-field" data-stay-live="" style={held?.of === 'branch' && field !== 'reply' ? { minHeight: held.h } : undefined}>
-          <BranchSent result={result} pending={branch.pending} bound={!!branch.key} nav={acts.tree.nav} />
+          <BranchSent result={result} pending={pending} bound={branch.at !== 'sent' || !!branch.key} failed={branch.at === 'failed' ? branch.why : null} nav={acts.tree.nav} />
         </div>
       )}
       {writing && (
         // Its height when he sent is kept while the card stays (an emptied composer is shorter): nothing below moves.
         // A Branch out on its way: the field is hidden (not gone, so a refused send puts his words back), no box to type in.
-        <div className="org-request-field" data-stay-live="" ref={fieldRef} style={field === 'branch' && branch ? { display: 'none' } : held?.of === 'reply' ? { minHeight: held.h } : undefined}>
+        <div className="org-request-field" data-stay-live="" ref={fieldRef} style={field === 'branch' && branch && branch.at !== 'failed' ? { display: 'none' } : held?.of === 'reply' ? { minHeight: held.h } : undefined}>
           <FollowUp key={field} threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: `${e.key}|${cardKey(c)}${field === 'branch' ? '|branch' : ''}`, name: field === 'branch' ? `new sub-thread from ${shownName(c)}` : c.name }}
             onSend={async (text, images) => {
               // Held from the press at its height as last drawn (the composer empties itself before this
               // runs), so it is never drawn shorter; let go if the send did not go.
               const h = drawnH.current ?? fieldRef.current?.getBoundingClientRect().height;
               if (field === 'branch') {
-                // Only to a server that makes a sub-thread now (its words why on the box's line, his words kept).
-                const why = await branchOutRefusal();
-                if (why) throw new FollowUpRefused(why);
+                // One Branch out per card, locked from his press (before the server is asked): the box is
+                // hidden at once, so there is no empty box to type a second one in, and none goes.
+                if (branching.current) return false;
+                branching.current = true;
                 if (h) setHeld({ h, of: 'branch' });
+                setBranch({ at: 'checking' });
+                // It did not go: said on the box when it is still open (his words back in it), else on the card.
+                const notSent = (why: string | null): false => {
+                  branching.current = false;
+                  setHeld(null);
+                  if (fieldNow.current === 'branch') { setBranch(null); if (why) throw new FollowUpRefused(why); return false; }
+                  setBranch({ at: 'failed', why: why ?? BRANCH_NOT_SENT });
+                  return false;
+                };
+                // Only to a server that makes a sub-thread now (its words why, his words kept).
+                const why = await branchOutRefusal();
+                if (why) return notSent(why);
                 let key: string | null = null;
-                setBranch({ pending: true, key: null });
+                setBranch({ at: 'sending' });
                 const ok = await pressed(acts.press(e, namesOf(c), BRANCHING_WORD), sendTo(acts, leave, e, c, text, images, false, (id) => { key = id; }));
-                if (ok) { setBranch({ pending: false, key }); setField(null); } else { setBranch(null); setHeld(null); }
-                return ok;
+                if (!ok) return notSent(null);
+                branching.current = false;
+                setBranch({ at: 'sent', key, since: Date.now() });
+                // Its own box closes; a Reply box he opened meanwhile stays open.
+                setField((f) => (f === 'branch' ? null : f));
+                return true;
               }
               if (h) setHeld({ h, of: 'reply' });
               const ok = await pressed(acts.press(e, namesOf(c), REPLIED_WORD), sendTo(acts, leave, e, c, text, images));
