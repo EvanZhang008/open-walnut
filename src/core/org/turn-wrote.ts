@@ -268,8 +268,9 @@ function rowIndex(rows: readonly TurnRow[]): RowIndex {
  *   1. `row`: the turn holding that chat message; a row not among them places it nowhere;
  *   2. `call`: the turn holding the tool row that shows the op call's own id;
  *   3. `op`: the one turn holding every call of that op from OP_ROW_SLACK_MS before the mark to
- *      MARK_SLACK_MS after it, when no other turn spans the mark; no such call (a subagent's, a
- *      script's, one that waited long): none;
+ *      MARK_SLACK_MS after it, when no other turn spans the mark and none opened after that turn
+ *      by the mark (its script or background command may have written it); no such call (a
+ *      subagent's, a script's, one that waited long): none;
  *   4. by time: the one whole turn within MARK_SLACK_MS of it (two within it: none).
  * By op or by time, a mark earlier than MARK_SLACK_MS after the first row goes nowhere unless the
  * rows start at the session's start: a turn before them may hold it.
@@ -296,8 +297,10 @@ function turnOfMark<T>(ix: RowIndex, m: PlacedMark<T>, place: PlaceRows): Turn |
     const found = holdingAll(ix.byOp(m.op), (i) => msAt[i]! >= m.atMs - OP_ROW_SLACK_MS && msAt[i]! <= m.atMs + MARK_SLACK_MS);
     if (found.size !== 1) return undefined;
     const only = [...found][0]!;
+    // A turn opened after the call row and by the mark may have written it (a script, a subagent or a background command of its own).
+    const openedSince = turns.slice(turns.indexOf(only) + 1).some((t) => !(t.startMs > m.atMs));
     const spansOther = turns.some((t) => t !== only && Number.isFinite(t.startMs) && t.startMs <= m.atMs && m.atMs <= t.lastMs);
-    return spansOther ? undefined : only;
+    return openedSince || spansOther ? undefined : only;
   }
   const near = turns.filter((t) => Number.isFinite(t.startMs) && Number.isFinite(t.lastMs) && t.startMs - MARK_SLACK_MS < m.atMs && m.atMs < t.lastMs + MARK_SLACK_MS);
   return near.length === 1 && near[0]!.whole ? near[0] : undefined;

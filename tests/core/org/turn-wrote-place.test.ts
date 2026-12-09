@@ -11,6 +11,23 @@ const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 9, 0, 0) + s * 1000).toI
 const ms = (s: number) => Date.parse(at(s))
 const mcpUpdate = [{ name: 'mcp__walnut__thread_update', input: { id: 'th-1', reply: 'Water at dawn.' } }]
 
+describe('turnReplyRows, the op rule: a later turn opened before the write', () => {
+  it('turn A called the op and answered, turn B opened and its script wrote: A\'s reply shows no line', () => {
+    const rows: TurnRow[] = [
+      { role: 'user', text: 'a peer note: the roses', timestamp: at(-5) },
+      { role: 'assistant', text: '', timestamp: at(0), tools: mcpUpdate },
+      { role: 'assistant', text: 'The roses are answered.', timestamp: at(1) },
+      { role: 'user', text: 'a notice: water the beds', timestamp: at(2) },
+      { role: 'assistant', text: '', timestamp: at(3), tools: [{ name: 'Bash', input: { command: 'bash water-beds.sh' } }] },
+    ]
+    // B still works: its script's write at 6 is not A's.
+    expect(turnReplyRows(rows, [{ atMs: ms(6), value: 'b', op: 'thread_update' }]).size).toBe(0)
+    // B answered, and its background command wrote after that: still not A's, nor anyone's.
+    const answered = [...rows, { role: 'assistant', text: 'Watering has started.', timestamp: at(4) }]
+    expect(turnReplyRows(answered, [{ atMs: ms(6), value: 'b', op: 'thread_update' }]).size).toBe(0)
+  })
+})
+
 describe('turnReplyRows, the work of one read', () => {
   it('rows with large tool inputs and many marks: no input is stringified, the rows are read once whatever the marks', () => {
     const big = 'w'.repeat(4096)
