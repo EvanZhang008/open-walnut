@@ -217,7 +217,9 @@ describe('a full guidance with lessons waiting', () => {
       if (system === COMPACT_CHECK_SYSTEM) return '{"lost":[]}'
       calls++
       expect(user).toMatch(/NEEDED: at least \d+ lines? fewer/)
-      return JSON.stringify({ edits: [{ lines: [1, 2], text: `Keep each card short and name its plan page, ${['one', 'two', 'three'][calls - 1]}.` }] })
+      // Each call joins two lines not yet rewritten: a line an edit just made is kept as it is (2026-12-09 audit).
+      const at = calls === 1 ? [1, 2] : [2, 3]
+      return JSON.stringify({ edits: [{ lines: at, text: `Keep each card short and name its plan page, ${['one', 'two', 'three'][calls - 1]}.` }] })
     }
     // Nothing waits: the line count alone asks for nothing.
     expect(await compactGuidance(vp, 'Marina VP', 0, { callModel }, NOW)).toBe(0)

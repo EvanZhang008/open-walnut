@@ -33,6 +33,7 @@ import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-ch
 import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
 import { localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
+import { contentTokens, kept } from './words.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
 
 /** Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. */
@@ -93,30 +94,8 @@ export function mergePrompt(lines: readonly GuidanceLine[], lesson: string, repl
   ].join('\n');
 }
 
-/** A text's content words: Latin words of 4+ letters and digits, and CJK character pairs. Pure. */
-export function contentTokens(text: string): Set<string> {
-  const out = new Set<string>();
-  const t = text.normalize('NFKC').toLowerCase();
-  for (const w of t.match(/[\p{L}\p{N}]+/gu) ?? []) {
-    const cjk = w.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu) ?? [];
-    for (const run of cjk) {
-      if (run.length === 1) out.add(run);
-      for (let i = 0; i + 1 < run.length; i++) out.add(run.slice(i, i + 2));
-    }
-    for (const latin of w.split(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/u)) if (latin.length >= 4) out.add(latin);
-  }
-  return out;
-}
-
-/** The share of `of`'s content words that `inText` has (1 when `of` has none). Pure. */
-export function kept(of: string, inText: string): number {
-  const a = contentTokens(of);
-  if (!a.size) return 1;
-  const b = contentTokens(inText);
-  let n = 0;
-  for (const x of a) if (b.has(x)) n++;
-  return n / a.size;
-}
+// The content-word measures live in words.ts (step-gate.ts uses them too, and imports nothing of this file).
+export { contentTokens, kept };
 
 /**
  * The share of the shorter text's content words that the other has too (0 when either has none). Pure.
@@ -247,7 +226,7 @@ export async function mergeGuidance(
     const had = state.written.includes(into);
     if (!had) await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
     // The old line's source and date stay: a merge is no new line of today (records.ts day cap counts dates).
-    const done = await replaceGuidanceLines(node.id, nodeName, [old], { text: r.text, from: old.from, date: old.date });
+    const done = await replaceGuidanceLines(node.id, nodeName, [old], { text: r.text, from: old.from, date: old.date }, nowMs);
     if (done !== 'replaced') {
       if (!had) await updateReflectionState(node.id, (s) => { s.written = s.written.filter((k) => k !== into); }, nowMs);
       return { kind: 'failed', why: done === 'gone' ? 'the line changed meanwhile' : 'the rewrite reads as another line already' };
@@ -414,7 +393,7 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
     }
     const addedToday = (await readGuidance(node.id)).filter((x) => x.date === date).length;
     const line = { text, from: `reflection of ${l.date}`, date };
-    const added = await addGuidance(node.id, nodeName, line, { removed: state.removed, addedToday });
+    const added = await addGuidance(node.id, nodeName, line, { removed: state.removed, addedToday, nowMs });
     if (added === 'added') await updateReflectionState(node.id, (s) => { s.written.push(normalizeForQuote(text)); }, nowMs);
     const merged = added === 'day_full' || added === 'file_full' ? await mergeGuidance(node, nodeName, line, deps, nowMs, BACKFILL_CALLS_PER_DAY_MAX) : null;
     // Blocked by the guidance or the day, not by this lesson: it waits for a later pass (a new day, room freed,

@@ -178,7 +178,7 @@ async function keepRule(node: Task, nodeName: string, c: Candidate, f: Finding, 
   if (f.guidance && !f.same_as) {
     const state = await readReflectionState(node.id, now);
     const addedToday = (await readGuidance(node.id)).filter((l) => l.date === date).length;
-    const added = await addGuidance(node.id, nodeName, { text: f.guidance, from: c.task.title.slice(0, 60), date }, { removed: state.removed, addedToday });
+    const added = await addGuidance(node.id, nodeName, { text: f.guidance, from: c.task.title.slice(0, 60), date }, { removed: state.removed, addedToday, nowMs: now });
     if (added === 'added') await updateReflectionState(node.id, (s) => { s.written.push(normalizeForQuote(f.guidance)); }, now);
     // A full day or file merges the lesson into the closest line instead (guidance-merge.ts); the record says why when it cannot.
     const merged = added === 'day_full' || added === 'file_full'

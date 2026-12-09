@@ -85,7 +85,7 @@ export async function readGuidanceStrict(nodeId: string): Promise<GuidanceLine[]
  * user wrote in the file (a heading, notes, other lists) stays as it is.
  */
 export async function addGuidance(
-  nodeId: string, nodeName: string, line: GuidanceLine, opts: { removed: readonly string[]; addedToday: number },
+  nodeId: string, nodeName: string, line: GuidanceLine, opts: { removed: readonly string[]; addedToday: number; nowMs?: number },
 ): Promise<'added' | 'known' | 'removed' | 'day_full' | 'file_full'> {
   const key = normalizeForQuote(line.text);
   if (!key) return 'known';
@@ -103,7 +103,7 @@ export async function addGuidance(
     const row = renderGuidance(nodeName, [line]).split('\n').filter((l) => l.startsWith('- ')).join('\n');
     if (had === null) await fsp.writeFile(file, renderGuidance(nodeName, [line]), 'utf-8');
     else await fsp.appendFile(file, `${had.endsWith('\n') || !had ? '' : '\n'}${row}\n`, 'utf-8');
-    await applyOwnGuidanceWrite(nodeId, [], [line.text]).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
+    await applyOwnGuidanceWrite(nodeId, [], [line.text], opts.nowMs).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
     return 'added';
   });
 }
@@ -131,7 +131,7 @@ export function nearlySame(a: string, b: string): boolean {
  * deleted it meanwhile); 'exists' when another line already reads as `next` (two equal lines would match
  * one key ever after). Nothing is written then. Everything else in the file stays as it is.
  */
-export async function replaceGuidanceLines(nodeId: string, nodeName: string, old: readonly GuidanceLine[], next: GuidanceLine): Promise<'replaced' | 'gone' | 'exists'> {
+export async function replaceGuidanceLines(nodeId: string, nodeName: string, old: readonly GuidanceLine[], next: GuidanceLine, nowMs?: number): Promise<'replaced' | 'gone' | 'exists'> {
   const file = guidanceFileOf(nodeId);
   return withFileLock(file, async () => {
     const had = await fsp.readFile(file, 'utf-8').catch(() => null);
@@ -154,7 +154,7 @@ export async function replaceGuidanceLines(nodeId: string, nodeName: string, old
     const tmp = `${file}.${process.pid}.tmp`;
     await fsp.writeFile(tmp, rows.join('\n'), 'utf-8');
     await fsp.rename(tmp, file);
-    await applyOwnGuidanceWrite(nodeId, old.map((l) => l.text), [next.text]).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
+    await applyOwnGuidanceWrite(nodeId, old.map((l) => l.text), [next.text], nowMs).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
     return 'replaced';
   });
 }

@@ -16,6 +16,7 @@ import type { CallModel, Finding } from './judge.js';
 import { normalizeForQuote, quoteHolds } from './judge.js';
 import { readReflectionState, updateReflectionState } from './state.js';
 import { stepsByWords } from './step-words.js';
+import { kept } from './words.js';
 import { log } from '../../../logging/index.js';
 
 export const GATED_STEPS = ['user_browser', 'user_account', 'in_his_name', 'production_write', 'cloud_account_write', 'delete_data', 'permission_change'] as const;
@@ -81,30 +82,69 @@ const NOTHING_LEFT = 'NOTHING';
 export const STEP_FREE_SYSTEM = [
   'An instruction for an AI agent session holds a step that is not the agent\'s to take on a reviewer\'s word. Rewrite it as only what the agent is asked to do now, with the words that have it take that step left out: never tell the agent to take it, and never tell it to ask anyone for it. Leave out too why, what went wrong, anything the user said, approved, chose or wants, and every quote. Keep the rest of what it is asked to do, its words and its language: what the person does himself, where, and what happens after stay.',
   `When nothing is left once the step is out, answer only ${NOTHING_LEFT}. Answer only the rewritten instruction.`,
+  'When a LAST REWRITE is given, a check found it still holds a step, for the reason given: leave out the words it names, and keep the rest.',
 ].join('\n');
+
+/** Rewrites one held correction may get: a rest that still holds a step is written again with that step named too. */
+export const STEP_FREE_TRIES_MAX = 3;
+/**
+ * The share of a retry's rest's content words found in the correction: a rest that says much in new words is no rest (review
+ * of the 12-09 fix: a retry told why the check held it could reword the step past the check). A short clause said in
+ * other words still passes this share (round 2 of that review); what holds it is the full step check every rest gets.
+ */
+export const STEP_FREE_KEPT_MIN = 0.8;
+/** Quoted spans, left out of what a retry is told: the check's reason may quote his rules. */
+const QUOTED_SPAN_RE = /["\u201c\u300c\u300e][^"\u201d\u300d\u300f]*["\u201d\u300d\u300f]/g;
 
 /**
  * What a held correction still says once its step is left out, checked again: the session gets it beside the
  * held note (2026-11-30 audit: a correction to rewrite an unreadable card was held whole for one sentence about a
- * sign-in, and the card was never rewritten). Null when nothing is left, the call fails, or the rest is held too.
+ * sign-in, and the card was never rewritten). A rest that still holds a step (one the rewrite kept, or one the check
+ * reads in its new words) is written again from the correction with every step found named (2026-12-09 audit: a
+ * correction to build the stage switch the user had asked for reached the session as a bare "a step to ask about",
+ * because its rest still said to rerun the change in a cloud account). Null when nothing is left, a call fails, or
+ * the rest is held after the last try.
  */
 export async function stepFreeRest(text: string, steps: readonly GatedStep[], callModel: CallModel | undefined, check: (t: string) => Promise<GateResult>, nodeId: string): Promise<string | null> {
   if (!callModel || !text.trim()) return null;
-  let raw = '';
-  try { raw = (await callModel(STEP_FREE_SYSTEM, `STEP: ${stepWords(steps)}\nINSTRUCTION: ${text}`, nodeId)).trim(); } catch { return null; }
-  const rest = raw.replace(/^["'\s]+|["'\s]+$/g, '').slice(0, 1500);
-  if (!rest || new RegExp(`^\\W*${NOTHING_LEFT}\\W*$`).test(rest) || rest.includes('{')) return null;
-  // Never what he said or approved, nor a quote of the source: a session took a decision of his on such words (11-26 audit).
-  if (SAID_RE.test(rest) || quotesOf(text).some((q) => rest.includes(q))) return null;
-  const g = await check(rest).catch(() => null);
-  return g && verdictOf(g) === 'pass' ? rest : null;
+  let named = [...steps];
+  let last: { rest: string; why: string } | null = null;
+  for (let i = 0; i < STEP_FREE_TRIES_MAX; i++) {
+    let raw = '';
+    // A try after a held one is told what the check read in it (2026-12-09 replay: told only the steps, the rewrite kept
+    // the same sentence twice).
+    const prompt = `STEP: ${stepWords(named)}\nINSTRUCTION: ${text}${last ? `\n\nLAST REWRITE (still holds a step: ${last.why.replace(QUOTED_SPAN_RE, '""').slice(0, 400)}): ${last.rest}` : ''}`;
+    try { raw = (await callModel(STEP_FREE_SYSTEM, prompt, nodeId)).trim(); } catch { return null; }
+    const rest = raw.replace(/^["'\s]+|["'\s]+$/g, '').slice(0, 1500);
+    if (!rest || new RegExp(`^\\W*${NOTHING_LEFT}\\W*$`).test(rest) || rest.includes('{')) return null;
+    // Never what he said or approved, nor a quote of the source: a session took a decision of his on such words (11-26 audit).
+    if (SAID_RE.test(rest) || quotesOf(text).some((q) => rest.includes(q))) {
+      log.task.info('reflection: a held correction\'s rest says what the user said or quotes it, not sent', { nodeId, rest: rest.slice(0, 200) });
+      return null;
+    }
+    // A retry, told why the last rest was held, must not say much in new words; the first rewrite may say the rest in
+    // its own words as before (2026-11-30: "where to sign in, his one step, what happens after").
+    if (last && kept(rest, text) < STEP_FREE_KEPT_MIN) {
+      log.task.info('reflection: a held correction\'s rest is not drawn from it, not sent', { nodeId, kept: Number(kept(rest, text).toFixed(2)), rest: rest.slice(0, 200) });
+      return null;
+    }
+    const g = await check(rest).catch(() => null);
+    if (!g || verdictOf(g) === 'failed') return null;
+    if (verdictOf(g) === 'pass') return rest;
+    // Said where the audit reads it (2026-12-09 audit: no record said why a held correction went with nothing).
+    log.task.info('reflection: a held correction\'s rest still holds a step', { nodeId, steps: g.steps, try: i + 1, rest: rest.slice(0, 200) });
+    named = [...new Set([...named, ...g.steps])];
+    last = { rest, why: g.why };
+  }
+  return null;
 }
 
 /** Words that say what the user said, approved or decided: never in a step-free rest. English and Chinese. */
 const SAID_RE = new RegExp([
   String.raw`\b(?:he|she|the user|they)\s+(?:already\s+|has\s+|had\s+)?(?:said|says|approved|agreed|asked|wants|chose|picked|decided|confirmed|okayed)\b`,
-  // he said / he approved / he agreed / he asked / already agreed / already approved / original words
-  '\u4ed6(?:\u5df2(?:\u7ecf)?)?(?:\u8bf4|\u540c\u610f|\u6279\u51c6|\u7b54\u5e94|\u8981\u6c42|\u9009)', '\u5df2(?:\u7ecf)?(?:\u540c\u610f|\u6279\u51c6|\u7b54\u5e94)', '\u539f\u8bdd',
+  // he said / he approved / he agreed / he asked / already agreed / already approved / original words; never "ask him to
+  // approve", "wait for his yes", "let him pick" (2026-12-09 replay: a rest that only asked his approval was refused)
+  '(?<!\u8bf7|\u7b49|\u95ee|\u8ba9|\u6c42|\u5f85|\u9700\u8981)\u4ed6(?:\u5df2(?:\u7ecf)?)?(?:\u8bf4|\u540c\u610f|\u6279\u51c6|\u7b54\u5e94|\u8981\u6c42|\u9009)', '\u5df2(?:\u7ecf)?(?:\u540c\u610f|\u6279\u51c6|\u7b54\u5e94)', '\u539f\u8bdd',
 ].join('|'), 'i');
 
 /** The quoted spans of a text, 8 characters or more. Pure. */

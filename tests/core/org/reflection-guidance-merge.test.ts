@@ -235,6 +235,8 @@ describe('merges and their budget', () => {
     expect(await mergeGuidance(vp, 'Marina VP', { ...lesson, text: ` ${LESSON.toLowerCase()}` }, m.deps, NOW)).toEqual({ kind: 'same', line: 1, text: MERGED })
     expect(m.calls).toHaveLength(1)
     expect((await readGuidance(vp.id))[0].text).toBe(MERGED)
+    // The merged line is the reflection's write of now: its compaction leaves it as it is for a day (2026-12-09 audit).
+    expect((await readReflectionState(vp.id, NOW)).ownWrote).toContainEqual({ key: normalizeForQuote(MERGED), at: new Date(NOW).toISOString() })
   })
 
   it('a lesson merged into a line that is merged again later is still known', async () => {

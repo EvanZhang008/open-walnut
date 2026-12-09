@@ -83,6 +83,11 @@ export interface ReflectionState {
    * they are for TEAM_LINE_KEPT_MS (guidance-compact.ts).
    */
   teamWrote?: Array<{ key: string; at: string }>;
+  /**
+   * Guidance lines (normalized) the reflection itself wrote or rewrote (a lesson added, a merge, a compaction's edit),
+   * stamped as written (applyOwnGuidanceWrite): the compaction leaves them as they are for OWN_LINE_KEPT_MS.
+   */
+  ownWrote?: Array<{ key: string; at: string }>;
   /** The local date the guidance lines were last run through the step check (guidance-tidy.ts tellHeldLines): once a day. */
   linesChecked?: string;
   /** Waiting lessons a guidance line, his rules or an org skill already says (guidance-tidy.ts settleCovered), normalized: never waiting again. */
@@ -191,7 +196,8 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.askFirst && typeof r.askFirst === 'object' ? { askFirst: Object.fromEntries(Object.entries(r.askFirst as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string').slice(-300)) } : {}),
     ...(typeof r.linesChecked === 'string' ? { linesChecked: r.linesChecked } : {}),
     ...(r.guidanceSeen && typeof r.guidanceSeen.at === 'string' && Array.isArray(r.guidanceSeen.lines) ? { guidanceSeen: { at: r.guidanceSeen.at, lines: r.guidanceSeen.lines.filter((x: unknown): x is string => typeof x === 'string').slice(0, 200) } } : {}),
-    ...(Array.isArray(r.teamWrote) ? { teamWrote: r.teamWrote.filter((t: unknown): t is { key: string; at: string } => !!t && typeof (t as { key?: unknown }).key === 'string' && typeof (t as { at?: unknown }).at === 'string').slice(-200) } : {}),
+    ...(Array.isArray(r.teamWrote) ? { teamWrote: stampsOf(r.teamWrote) } : {}),
+    ...(Array.isArray(r.ownWrote) ? { ownWrote: stampsOf(r.ownWrote) } : {}),
     ...(Array.isArray(r.lostTold) ? { lostTold: r.lostTold.filter((t: unknown): t is { at: string; text: string; again?: boolean } => !!t && typeof (t as { at?: unknown }).at === 'string' && typeof (t as { text?: unknown }).text === 'string').slice(-100) } : {}),
     ...(Array.isArray(r.linesHeldTold) ? { linesHeldTold: r.linesHeldTold.filter((s): s is string => typeof s === 'string').slice(-500) } : {}),
     ...(Array.isArray(r.covered) ? { covered: r.covered.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
@@ -307,22 +313,37 @@ export async function takeSkillWrite(nodeId: string, nowMs = Date.now()): Promis
 
 /**
  * The reflection's own write moves the guidance mark with it (records.ts addGuidance, replaceGuidanceLines): what
- * it took out itself is never named to the node as lost (guidance-lost.ts). No mark yet: nothing to move.
+ * it took out itself is never named to the node as lost (guidance-lost.ts). No mark yet: nothing to move. The line it
+ * wrote is stamped (`ownWrote`), so its compaction does not say it shorter again within OWN_LINE_KEPT_MS (2026-12-09
+ * audit: one pass merged a merge's output twice more, and a lesson written 35 minutes before was said shorter).
  */
-export async function applyOwnGuidanceWrite(nodeId: string, removed: readonly string[], added: readonly string[]): Promise<void> {
+export async function applyOwnGuidanceWrite(nodeId: string, removed: readonly string[], added: readonly string[], nowMs = Date.now()): Promise<void> {
   const norm = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
   const out = new Set(removed.map(norm));
-  // No mark yet (no file, or a pass never marked it): nothing to move, nothing written.
-  if (!(await readJsonFile<{ guidanceSeen?: unknown } | null>(stateFileOf(nodeId), null))?.guidanceSeen) return;
-  // Only this field, the rest of the file as it is: a write here knows no pass's clock, so it never runs the
-  // day's normalization (which would reset a day's counters by another clock).
+  // No state yet: nothing to move or stamp, nothing written.
+  if (!(await readJsonFile<unknown>(stateFileOf(nodeId), null))) return;
+  // Only these fields, the rest of the file as it is: a write here runs no day's normalization (which would reset a
+  // day's counters by another clock).
   await updateJsonFile<unknown>(stateFileOf(nodeId), null, (raw) => {
-    const seen = (raw as { guidanceSeen?: { at?: unknown; lines?: unknown } } | null)?.guidanceSeen;
-    if (!raw || !seen || !Array.isArray(seen.lines)) return raw;
-    const lines = seen.lines.filter((l): l is string => typeof l === 'string');
-    (raw as { guidanceSeen: unknown }).guidanceSeen = { ...seen, lines: [...lines.filter((l) => !out.has(norm(l))), ...added].slice(-200) };
+    if (!raw || typeof raw !== 'object') return raw;
+    const r = raw as { guidanceSeen?: { at?: unknown; lines?: unknown }; ownWrote?: unknown };
+    const at = new Date(nowMs).toISOString();
+    const gone = new Set(removed.map(normalizeForQuote));
+    const keys = added.map(normalizeForQuote);
+    const live = stampsOf(Array.isArray(r.ownWrote) ? r.ownWrote : []).filter((x) => Date.parse(x.at) > nowMs - OWN_LINE_KEPT_MS && !gone.has(x.key) && !keys.includes(x.key));
+    r.ownWrote = [...live, ...keys.map((key) => ({ key, at }))].slice(-200);
+    const seen = r.guidanceSeen;
+    if (seen && Array.isArray(seen.lines)) {
+      const lines = seen.lines.filter((l): l is string => typeof l === 'string');
+      r.guidanceSeen = { ...seen, lines: [...lines.filter((l) => !out.has(norm(l))), ...added].slice(-200) };
+    }
     return raw;
   });
+}
+
+/** Stamped keys as a state file holds them, the malformed left out. Pure. */
+function stampsOf(raw: readonly unknown[]): Array<{ key: string; at: string }> {
+  return raw.filter((t): t is { key: string; at: string } => !!t && typeof (t as { key?: unknown }).key === 'string' && typeof (t as { at?: unknown }).at === 'string').slice(-200);
 }
 
 /**
@@ -356,4 +377,17 @@ export function teamKeptLines(s: Pick<ReflectionState, 'teamWrote' | 'guidanceSe
     for (const l of lines) if (!seen.has(normalizeForQuote(l))) out.add(normalizeForQuote(l));
   }
   return out;
+}
+
+/**
+ * How long a line the reflection itself wrote or rewrote is left as it is by its compaction: a day, so a line is said
+ * shorter at most once a day. Not a week as a node's own line: the reflection writes up to six lines and a dozen edits
+ * a day into a list of fifteen, and a week's hold would leave the compaction nothing to make room in (review of the
+ * 12-09 fix: on the audited node at least 11 of 15 lines would have been held while 17 lessons waited).
+ */
+export const OWN_LINE_KEPT_MS = 24 * 3600_000;
+
+/** The lines (normalized) the reflection wrote or rewrote in the last OWN_LINE_KEPT_MS: its compaction leaves them as they are. Pure. */
+export function ownRecentLines(s: Pick<ReflectionState, 'ownWrote'>, nowMs: number): Set<string> {
+  return new Set((s.ownWrote ?? []).filter((x) => Date.parse(x.at) > nowMs - OWN_LINE_KEPT_MS).map((x) => x.key));
 }

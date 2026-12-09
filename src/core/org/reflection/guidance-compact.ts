@@ -2,7 +2,9 @@
  * A full team guidance is made room in by the reflection itself (2026-11-26, Walnut VP: with the hint's
  * room spent, lessons waited and the VPs compacted the file by hand every day, one for the third time).
  * One model call proposes edits to the lines the reflection wrote (never a line the user wrote himself, one
- * * quoting him, or one the node wrote or put back in the last week: state.ts teamKeptLines):
+ * quoting him, one the node wrote or put back in the last week, or one the reflection itself wrote or rewrote in the
+ * last day: state.ts teamKeptLines, ownRecentLines; so its own line is said shorter at most once a day, and never an
+ * edit's output again in the same pass):
  * lines on one subject (two or more) said as ONE general rule, or one long line said as the rule it
  * states. Since 2026-11-30 an edit generalizes instead of keeping everything (the user: "You must
  * generalize it"; one node's list had grown to 41 lines and 15.6 KB, of which sessions read the first
@@ -30,7 +32,7 @@ import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { appendDayNote, readGuidance, replaceGuidanceLines, type GuidanceLine } from './records.js';
-import { localDate, readReflectionState, teamKeptLines, updateReflectionState } from './state.js';
+import { localDate, ownRecentLines, readReflectionState, teamKeptLines, updateReflectionState } from './state.js';
 import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept, mostlyCjk, reflectionsOwn, rewritable, type MergeDeps } from './guidance-merge.js';
@@ -69,6 +71,11 @@ export const KEEP_COMPACT_MIN = 0.4;
 export const SHARED_TOKENS_MIN = 2;
 /** Refusals kept for the next pass's call. */
 const REFUSED_KEPT = COMPACT_EDITS_MAX;
+/**
+ * A line that ends as a sentence ends (Latin or CJK stop, question or exclamation mark, a closing quote or bracket):
+ * a rewrite of lines any of which ends so, that does not, is cut off (2026-12-09 audit: an edit ended on half a word).
+ */
+const SENTENCE_END_RE = /[.!?\u3002\uff01\uff1f\u2026"'`\u201d\u2019\u300d\u300f\u3011\u300b)\]\uff09]$/;
 
 export const COMPACT_SYSTEM = [
   'You keep a team\'s guidance: a short list of general rules, one a line, that every session of the team reads. It is longer than what the sessions read, so the same rules must be said in fewer characters.',
@@ -87,10 +94,11 @@ export type CompactResult = { kind: 'read'; edits: CompactEdit[]; refused: Compa
 /** One edit checked against the lines by rule: why it is refused, or '' when it holds. Pure. */
 function editRefusal(nums: readonly number[], text: string, lines: readonly GuidanceLine[], targets: ReadonlySet<number>): string {
   if (!nums.length || nums.length > COMPACT_EDIT_LINES_MAX || new Set(nums).size !== nums.length || nums.some((n) => !lines[n - 1])) return `not 1 to ${COMPACT_EDIT_LINES_MAX} different lines of the list`;
-  if (nums.some((n) => !targets.has(n))) return 'a line kept as it is: the user wrote it, it holds his words, or the team wrote or put it back';
+  if (nums.some((n) => !targets.has(n))) return 'a line kept as it is: the user wrote it, it holds his words, or it was written lately';
   const old = nums.map((n) => lines[n - 1]!.text);
   if (!text || text.length > GUIDANCE_LINE_MAX) return `no line, or one over ${GUIDANCE_LINE_MAX} characters`;
   if (text.length > old.reduce((s, l) => s + l.length, 0) - FREES_MIN) return 'the line frees no room';
+  if (old.some((l) => SENTENCE_END_RE.test(l.trim())) && !SENTENCE_END_RE.test(text)) return 'the rewrite does not end as a sentence: it reads as cut off';
   for (const l of old) if (mostlyCjk(l) !== mostlyCjk(text)) return 'the lines are in another language than the rewrite';
   // The rewrite is drawn from the old lines: most of its words are theirs. Measured against them together, since
   // one general line said for six shares few words with each (2026-11-30 replay on a real 37-line list: a
@@ -155,6 +163,8 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
   // A waiting lesson needs headroom and a free line; with none waiting, the list need only fit.
   const roomGoal = waiting ? COMPACT_ROOM_MIN : 0;
   let made = 0;
+  // The lines this pass's edits made: never an edit's input again in the same pass (2026-12-09 audit), whatever the stamps say.
+  const madeNow = new Set<string>();
   for (;;) {
     const lines = await readGuidance(node.id);
     const room = guidanceRoomLeft(nodeName, lines.map((l) => l.text));
@@ -167,19 +177,24 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // gave it (2026-12-03 audit: a compaction dropped the list of automated sources from his CR rule).
     // Judged now when no verdict is kept (a version reset empties them; review of the v8 diff): one that cannot be judged is no target.
     const verdicts = await Promise.all(lines.map((l) => (reflectionsOwn(l, written) ? checkCached(node.id, l.text, check, nowMs).catch(() => null) : null)));
-    // A line holding his own words, or one the node wrote or put back lately, stays as it is (2026-12-08 audit: a
-    // line quoting him was said as a paraphrase, and lessons a node had just put back were said shorter again).
-    const teamKept = teamKeptLines(state, nowMs, lines.map((l) => l.text));
+    // A line holding his own words, or one written lately, stays as it is (2026-12-08 audit: a line quoting him was
+    // said as a paraphrase, and lessons a node had just put back were said shorter again; 2026-12-09 audit: one pass
+    // merged its own merges twice more, and a lesson written 35 minutes before was said shorter).
+    const teamKept = new Set([...teamKeptLines(state, nowMs, lines.map((l) => l.text)), ...ownRecentLines(state, nowMs), ...madeNow]);
     const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept) && verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
     if (!targets.size) {
-      // Said where the audit reads it: every line is the user's, quotes him, or was written by the team lately.
+      // Said where the audit reads it: every line is the user's, quotes him, or was written lately.
       log.task.info('reflection: no guidance line to make room in: every line is kept as it is', { nodeId: node.id, lines: lines.length });
       break;
     }
     // Out of reach even with the reflection's lines said as one: the user's own lines alone fill the room or
     // the line cap. No call is spent on it.
     const own = lines.filter((_, i) => !targets.has(i + 1)).map((l) => l.text);
-    if (guidanceRoomLeft(nodeName, own) < roomGoal || (fewer && own.length + 1 >= GUIDANCE_LINES_MAX)) break;
+    if (guidanceRoomLeft(nodeName, own) < roomGoal || (fewer && own.length + 1 >= GUIDANCE_LINES_MAX)) {
+      // Said where the audit reads it (review of the 12-09 fix): the lines kept as they are leave no room to make.
+      log.task.info('reflection: no guidance room to make: the lines kept as they are fill it', { nodeId: node.id, lines: lines.length, kept: own.length });
+      break;
+    }
     const took = await updateReflectionState(node.id, (s) => {
       const c = s.compacts?.date === date ? s.compacts : { date, count: 0, freed: 0 };
       if (c.count >= COMPACT_CALLS_PER_DAY_MAX) return false;
@@ -250,7 +265,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       // are still in `written` and the file, never read as deleted by the user (review of 57063edbcd).
       const had = (await readReflectionState(node.id, nowMs)).written.includes(into);
       if (!had) await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
-      const done = await replaceGuidanceLines(node.id, nodeName, old, next);
+      const done = await replaceGuidanceLines(node.id, nodeName, old, next, nowMs);
       if (done !== 'replaced') {
         // Not written: the new line is not the reflection's after all, and the next call hears why.
         if (!had) await updateReflectionState(node.id, (s) => { s.written = s.written.filter((k) => k !== into); }, nowMs);
@@ -268,6 +283,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       const was = old.map((l) => `"${l.text}"`).join(' and ');
       const why = waiting ? 'for waiting lessons' : 'to fit what the sessions read';
       await appendDayNote(node.id, nodeName, date, `Guidance made room ${why}: ${old.length > 1 ? `${old.length} lines said as one rule` : 'a line said as its general rule'}, "${e.text}" (was ${was}).`, nowMs).catch(() => {});
+      madeNow.add(into);
       made++;
       applied++;
     }
