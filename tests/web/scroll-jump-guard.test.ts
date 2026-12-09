@@ -102,9 +102,9 @@ describe('every scroll write in the Threads list\'s code', () => {
     expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/utils/open-at-newest.ts']))
   })
 
-  it('jumpTo tells the keeper before it scrolls', () => {
+  it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {
     const src = fs.readFileSync(path.join(ROOT, 'web/src/hooks/scroll-jump.ts'), 'utf8')
-    expect(src).toMatch(/el\.dispatchEvent\(new Event\(SCROLL_JUMP_EVENT, \{ bubbles: true \}\)\);\s*el\.scrollIntoView\?\.\(how\);/)
+    expect(src).toMatch(/const told = !jumpStays\(el, how\);\s*if \(told\) el\.dispatchEvent\(new Event\(SCROLL_JUMP_EVENT, \{ bubbles: true \}\)\);\s*el\.scrollIntoView\?\.\(how\);/)
     const hook = fs.readFileSync(path.join(ROOT, 'web/src/hooks/useScrollAnchor.ts'), 'utf8')
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_JUMP_EVENT, onJump\)/)
   })

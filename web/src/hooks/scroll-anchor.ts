@@ -267,9 +267,9 @@ export interface JumpHold<T = Element> { el: T; x: number | null; y: number | nu
  * The jump's hold after one input of his (`e`: its type and the pointer's place, null when it has
  * none): the first pointer move after the jump says where the pointer rests (an engine sends one
  * after a scroll or a layout change, where the pointer already was); every input after that ends the
- * hold or not by jumpEndsAt. Null stays null. Pure.
+ * hold or not by jumpEndsAt. Null stays null; whatever else the hold carries is kept. Pure.
  */
-export function stepJump<T>(j: JumpHold<T> | null, e: { type: string; x: number | null; y: number | null }): JumpHold<T> | null {
+export function stepJump<J extends JumpHold<unknown>>(j: J | null, e: { type: string; x: number | null; y: number | null }): J | null {
   if (!j) return null;
   if (e.type === 'pointermove' && j.x === null && e.x !== null && e.y !== null) return { ...j, x: e.x, y: e.y };
   return jumpEndsAt(j, e) ? null : j;

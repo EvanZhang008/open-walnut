@@ -25,6 +25,7 @@ import { isTypingField } from '@/utils/focus-unless-typing';
 import { coveredTop } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
+import { jumpHoldOf, jumpInput } from './scroll-jump';
 
 export interface Anchor extends AnchorMark {
   el: Element;
@@ -175,7 +176,7 @@ export function edgeRoom(side: 'paddingTop' | 'paddingBottom') {
  */
 export type RowKey = (row: Element) => string | null;
 
-export function followRedrawn(held: Anchor, box: HTMLElement, rows: string, key: RowKey | undefined): void {
+export function followRedrawn(held: Pick<Anchor, 'el' | 'prev' | 'next'>, box: HTMLElement, rows: string, key: RowKey | undefined): void {
   if (!key || held.el.isConnected) return;
   const k = key(held.el);
   if (!k) return;
@@ -263,11 +264,13 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const glideDue = useRef(0);
   // What his own jump brought into view (SCROLL_JUMP_EVENT), held as the row being read until he
   // moves the pointer, scrolls, presses or types (stepJump).
-  const jumped = useRef<JumpHold | null>(null);
-  // The row being read: what his jump brought into view while it is drawn in the box, else the owner's.
+  const jumped = useRef<(JumpHold & Pick<Anchor, 'prev' | 'next'>) | null>(null);
+  // The row being read: what his jump brought into view while it is drawn in the box (found again
+  // under its key when it was drawn again, as the anchor is: followRedrawn), else the owner's.
   const readNow = (box: HTMLElement): Element | null => {
     const j = jumped.current;
-    if (j && (!j.el.isConnected || !box.contains(j.el) || !hasBox(j.el))) jumped.current = null;
+    if (j) followRedrawn(j, box, rowsRef.current, rowKeyRef.current);
+    if (j && !(drawn(j.el) && box.contains(j.el))) jumped.current = null;
     return jumped.current?.el ?? readingRef.current?.() ?? null;
   };
   // At the box or not, read at every pick: leaving lets the room at the top go and may go back to
@@ -444,22 +447,27 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       keep(box, 'repick');
     };
     const onPutBack = (e: Event) => keep(box, 'putback', putBackByHim(e));
-    // His own scroll, asked for by id or done for him (scroll-jump.ts jumpTo), told before it scrolls:
-    // the row held is let go and never put back (no mark, no scroll read last), no glide is owed for
-    // the jump, and leaving after it never goes back to the very top (it was his scroll). A box with
-    // `reading` holds what the jump brought into view as the row being read until he acts (stepJump).
+    // His own scroll done for him (scroll-jump.ts jumpTo), told before it scrolls: the row held, its
+    // glide, its marks and the room made for it go (the room with nothing on screen moving, never given
+    // back later as a slide he did not cause); leaving after it never goes back to the top. A box with
+    // `reading` holds what the jump brought into view until he acts (stepJump); a jump again to the
+    // element held keeps where the pointer rests, as the writer's own watch does (untilHisInput).
     const onJump = (e: Event) => {
       endGlides(glides.current);
       glideDue.current = 0;
       anchor.current = null;
       seen.current = null;
+      const slack = room.top.px;
+      room.top.set(box, 0); room.bottom.set(box, 0);
+      if (slack > 0) write(box, box.scrollTop - slack);
+      own.current = null;
       const to = e.target instanceof Element && e.target !== box ? e.target : null;
-      jumped.current = readingRef.current && to ? { el: to, x: null, y: null } : null;
+      if (jumped.current) readNow(box);
+      jumped.current = readingRef.current && to ? (jumped.current?.el === to ? jumped.current : jumpHoldOf(box, rowsRef.current, to)) : null;
       if (jumped.current || session.current) session.current = { fromTop: false, scrolled: true };
     };
     const onInput = (e: Event) => {
-      const m = e as MouseEvent;
-      jumped.current = stepJump(jumped.current, { type: e.type, x: typeof m.clientX === 'number' ? m.clientX : null, y: typeof m.clientY === 'number' ? m.clientY : null });
+      jumped.current = stepJump(jumped.current, jumpInput(e));
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
     };

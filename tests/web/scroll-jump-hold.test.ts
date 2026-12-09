@@ -7,8 +7,10 @@
  * Mounted for real (linkedom + the web app's own React) on a laid-out list: 30 rows of 300 px in a
  * box 900 px tall, every box read from that layout, a ResizeObserver the test fires, and glides
  * recorded instead of played. Each case says what the keeper does after the jump: it writes nothing
- * back, owes no glide, holds the card the jump brought into view while rows above it grow, and lets
- * go of it at his next real input.
+ * back, owes no glide, holds the card the jump brought into view while rows above it grow (drawn
+ * again under its key too), gives up the room of the old hold, and lets go of it at his next real
+ * input, the very input that stops the focus aligning it again (thread-focus.ts). A jump that scrolls
+ * nothing tells no one.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -28,9 +30,22 @@ const H: number[] = []
 const S = { top: 0 }
 const glides: Array<{ shift: number; ms: number }> = []
 const observers: Array<() => void> = []
+/** A row drawn again under a new element (its React key), by row index. */
+const GEN: Record<number, number> = {}
+/** The frames asked for (requestAnimationFrame), run by frames(). */
+const queued = new Map<number, FrameRequestCallback>()
+let frameId = 0
+function frames() {
+  while (queued.size) {
+    const [id, cb] = queued.entries().next().value!
+    queued.delete(id)
+    cb(0)
+  }
+}
 
 let win: Window & typeof globalThis
-let jumpTo: (el: Element, how: ScrollIntoViewOptions) => void
+let jumpTo: (el: Element, how: ScrollIntoViewOptions) => boolean
+let scrollCardToTop: (root: HTMLElement, id: string) => () => void
 let useScrollAnchor: typeof import('../../web/src/hooks/useScrollAnchor').useScrollAnchor
 
 const pad = (box: HTMLElement, side: 'paddingTop' | 'paddingBottom') => parseFloat(box.style[side]) || 0
@@ -51,7 +66,10 @@ beforeAll(async () => {
     if ((g.Node as Record<string, unknown>)[k] === undefined) Object.defineProperty(g.Node, k, { value: v })
   }
   g.getComputedStyle = () => ({ paddingTop: '0px', paddingBottom: '0px', scrollPaddingTop: '0px', translate: 'none', overflowY: 'auto' })
-  g.ResizeObserver = class { constructor(cb: () => void) { observers.push(cb) } observe() {} unobserve() {} disconnect() {} }
+  g.ResizeObserver = class { cb: () => void; constructor(cb: () => void) { this.cb = cb; observers.push(cb) } observe() {} unobserve() {} disconnect() { const i = observers.indexOf(this.cb); if (i >= 0) observers.splice(i, 1) } }
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => { queued.set(++frameId, cb); return frameId }
+  g.cancelAnimationFrame = (id: number) => { queued.delete(id) }
+  g.CSS = { escape: (v: string) => v }
   const proto = (dom.window as unknown as { HTMLElement: { prototype: object } }).HTMLElement.prototype
   const isBox = (el: Element) => el.hasAttribute('data-box')
   const rowIndex = (el: Element) => (el.hasAttribute('data-i') ? Number(el.getAttribute('data-i')) : -1)
@@ -70,14 +88,24 @@ beforeAll(async () => {
       return { top, bottom: top + height, left: 0, right: 400, width: 400, height, x: 0, y: top }
     },
     getClientRects(this: HTMLElement) { return this.isConnected ? [{}] : [] },
-    // block 'start': the row's top at the box's top, as far as the box can scroll.
-    scrollIntoView(this: HTMLElement) { const i = rowIndex(this); if (i >= 0) boxOf(this).scrollTop = pad(boxOf(this), 'paddingTop') + offsetOf(i) },
+    // block 'start': the row's top at the box's top, as far as the box can scroll; 'nearest': only
+    // as far as brings all of it into view.
+    scrollIntoView(this: HTMLElement, how?: ScrollIntoViewOptions) {
+      const i = rowIndex(this)
+      if (i < 0) return
+      const box = boxOf(this)
+      const top = pad(box, 'paddingTop') + offsetOf(i)
+      if (how?.block !== 'nearest') { box.scrollTop = top; return }
+      if (top < box.scrollTop) box.scrollTop = top
+      else if (top + H[i]! > box.scrollTop + VIEW) box.scrollTop = top + H[i]! - VIEW
+    },
     animate(this: HTMLElement, frames: Keyframe[], o: KeyframeAnimationOptions) {
       glides.push({ shift: Number(String(frames[0]!.translate).split(' ')[1]!.replace('px', '')), ms: Number(o.duration) })
       return { playState: 'running', currentTime: 0, effect: { target: this, getComputedTiming: () => ({ endTime: Number(o.duration) }) }, finish() { this.playState = 'finished' } }
     },
   })
   ;({ jumpTo } = await import('../../web/src/hooks/scroll-jump'))
+  ;({ scrollCardToTop } = await import('../../web/src/components/org/thread-focus'))
   ;({ useScrollAnchor } = await import('../../web/src/hooks/useScrollAnchor'))
 })
 
@@ -87,14 +115,17 @@ afterEach(async () => { await act(async () => { mounted?.unmount() }); mounted =
 /**
  * A list mounted with the keeper on it. `reading`: the row under the pointer resting at `y` (null:
  * he is not at the list), read live from the layout, as the Threads list's readCard does; `onRow`:
- * whether something of the rows is under the pointer.
+ * whether something of the rows is under the pointer; `keyed`: rows carry a key (the Threads list's
+ * threadRowKey), so a row drawn again is the same row. Both are read live: a case moves the pointer.
  */
-async function list(opts: { y: number | null; onRow: boolean; at?: number }) {
+async function list(opts: { y: number | null; onRow: boolean; at?: number; keyed?: boolean }) {
   H.length = 0
   for (let i = 0; i < N; i++) H.push(ROW)
   S.top = 0
   glides.length = 0
   observers.length = 0
+  queued.clear()
+  for (const k of Object.keys(GEN)) delete GEN[Number(k)]
   let box: HTMLElement | null = null
   const reading = () => {
     if (opts.y === null || !box) return null
@@ -103,8 +134,8 @@ async function list(opts: { y: number | null; onRow: boolean; at?: number }) {
   let render = 0
   function List(props: { n: number }) {
     const ref = useRef<HTMLElement | null>(null)
-    useScrollAnchor(ref, ROWS, false, reading, undefined, () => opts.onRow)
-    return createElement('div', { ref, 'data-box': '', 'data-n': props.n }, ...Array.from({ length: N }, (_, i) => createElement('div', { key: i, 'data-testid': 'org-thread', 'data-i': i })))
+    useScrollAnchor(ref, ROWS, false, reading, opts.keyed ? (r) => r.getAttribute('data-i') : undefined, () => opts.onRow)
+    return createElement('div', { ref, 'data-box': '', 'data-n': props.n }, ...Array.from({ length: N }, (_, i) => createElement('div', { key: `${i}-${GEN[i] ?? 0}`, 'data-testid': 'org-thread', 'data-i': i, 'data-thread-id': `t${i}` })))
   }
   const host = document.createElement('div')
   document.body.appendChild(host)
@@ -116,11 +147,13 @@ async function list(opts: { y: number | null; onRow: boolean; at?: number }) {
   const topOf = (i: number) => row(i).getBoundingClientRect().top
   const scrolled = () => box!.dispatchEvent(new win.Event('scroll'))
   const commit = async () => { await act(async () => { root.render(createElement(List, { n: render++ })) }) }
-  const resize = () => { for (const cb of observers) cb() }
+  const resize = () => { for (const cb of [...observers]) cb() }
+  // The owner says the row he reads changed (the pointer went to another card: SCROLL_REPICK_EVENT).
+  const repick = () => box!.dispatchEvent(new win.Event('walnut-scroll-repick'))
   // A commit with the box known: the keeper picks the row he reads.
   await commit()
   if (opts.at !== undefined) { box.scrollTop = opts.at; scrolled() }
-  return { box, row, topOf, scrolled, commit, resize }
+  return { box, row, topOf, scrolled, commit, resize, repick }
 }
 
 /** One input of his on the window, with the pointer's place for a pointer event. */
@@ -219,5 +252,92 @@ describe('the reading hold after his jump', () => {
     H[27] = ROW + 200
     l.resize()
     expect(l.topOf(28) - before).toBe(200)
+  })
+
+  it('the focus aligning again stops at the input that ends the hold: a resize after he moved onto another card leaves the hold on that card', async () => {
+    // The focus asked for card 10 (thread-focus.ts scrollCardToTop) with the pointer resting off the rows.
+    const opts = { y: null as number | null, onRow: true }
+    const l = await list(opts)
+    const stop = scrollCardToTop(l.box, 't10')
+    frames()
+    l.scrolled()
+    expect(l.topOf(10)).toBe(0)
+    // The engine's move where the pointer rests, then his move onto the next card, read there.
+    input('pointermove', { x: 300, y: 40 })
+    input('pointermove', { x: 300, y: 450 })
+    opts.y = 450
+    l.repick()
+    expect(l.topOf(11)).toBe(ROW)
+    // The card he left grows while the pane still settles: the hold stays on the card under his pointer.
+    H[10] = ROW + 200
+    l.resize()
+    expect(l.topOf(11), 'the card under his pointer stays; the focus never jumps back to the card he left').toBe(ROW)
+    stop()
+  })
+
+  it('the focus keeps aligning its card through moves the engine sends where the pointer rests', async () => {
+    const l = await list({ y: null, onRow: false })
+    const stop = scrollCardToTop(l.box, 't10')
+    frames()
+    l.scrolled()
+    input('pointermove', { x: 300, y: 40 })
+    input('pointermove', { x: 301, y: 41 })
+    H[9] = ROW + 200
+    l.resize()
+    expect(l.topOf(10)).toBe(0)
+    expect(glides).toEqual([])
+    stop()
+  })
+
+  it('holds the card it jumped to once that card is drawn again under its key (marked read, opened again)', async () => {
+    // The pointer rests on the card below the one the jump brought into view.
+    const l = await list({ y: 450, onRow: true, keyed: true })
+    jumpTo(l.row(10), { block: 'start' })
+    l.scrolled()
+    GEN[10] = 1
+    const was = l.row(10)
+    await l.commit()
+    expect(l.row(10), 'a new element under the same key').not.toBe(was)
+    // A scroll event picks again: the card drawn again is still the one held, not the row under the pointer.
+    l.scrolled()
+    H[10] = ROW + 200
+    l.resize()
+    expect(l.topOf(10)).toBe(0)
+  })
+
+  it('a jump that scrolls nothing tells no one: the row he reads stays held', async () => {
+    // Rows 2 to 4 in view, the pointer resting on row 3.
+    const l = await list({ y: 450, onRow: true, at: 2 * ROW })
+    let told = 0
+    l.box.addEventListener('walnut-scroll-jump', () => { told++ })
+    expect(jumpTo(l.row(2), { block: 'nearest' }), 'all of it in view').toBe(false)
+    expect(jumpTo(l.row(2), { block: 'start' }), 'its top already at the top').toBe(false)
+    expect(jumpTo(l.row(4), { block: 'nearest' })).toBe(false)
+    expect(told).toBe(0)
+    expect(l.box.scrollTop).toBe(2 * ROW)
+    // The row above his grows: his row stays where it is (held, not the row a jump named).
+    H[2] = ROW + 200
+    l.resize()
+    expect(l.topOf(3)).toBe(ROW)
+    // One that scrolls tells the keepers.
+    expect(jumpTo(l.row(20), { block: 'nearest' })).toBe(true)
+    expect(told).toBe(1)
+  })
+
+  it('gives up the room it kept for the old hold, nothing on screen moving before the jump', async () => {
+    // At the top, the pointer on row 1: row 0 gets shorter and the keeper keeps room above for row 1.
+    const l = await list({ y: 450, onRow: true })
+    H[0] = ROW - 200
+    l.resize()
+    expect(pad(l.box, 'paddingTop')).toBe(200)
+    expect(l.topOf(1)).toBe(ROW)
+    jumpTo(l.row(20), { block: 'start' })
+    expect(pad(l.box, 'paddingTop'), 'the room of the old hold goes with it').toBe(0)
+    expect(pad(l.box, 'paddingBottom')).toBe(0)
+    expect(l.topOf(20)).toBe(0)
+    l.scrolled()
+    await l.commit()
+    expect(l.topOf(20)).toBe(0)
+    expect(glides).toEqual([])
   })
 })

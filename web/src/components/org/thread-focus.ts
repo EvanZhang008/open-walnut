@@ -7,7 +7,7 @@
  * after the click still takes it; once a view took it, only a moment more.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { jumpTo } from '@/hooks/scroll-jump';
+import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
 
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
@@ -87,8 +87,6 @@ export const FOCUS_MARK_MS = 2_400;
 const SETTLE_MS = 1_200;
 /** The space above the card's top. */
 const HEAD_GAP = 8;
-/** Him scrolling or acting himself: the card is no longer held in place. */
-const HIS_INPUT = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
 
 /**
  * Bring a card's top into view (2026-11-21, a review on his data: Show all scrolled to the middle
@@ -96,7 +94,9 @@ const HIS_INPUT = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
  * card's start is what he reads first, so it aligns at its start, never its centre, and at once: a
  * smooth scroll lands wrong when a fold opening or the cards' words move the layout under it.
  * While the pane settles (SETTLE_MS) every change of its size aligns it again, until he scrolls or
- * acts himself. Returns the stop.
+ * acts himself: the input that ends the list keeper's hold of the card ends this too, one rule
+ * (untilHisInput), so a resize after he moved onto another card never puts the hold back on this
+ * one (2026-12-09 review). Returns the stop.
  */
 export function scrollCardToTop(root: HTMLElement, id: string): () => void {
   // Its own group's card, never its one-line copy in Watching (drawn first).
@@ -106,12 +106,15 @@ export function scrollCardToTop(root: HTMLElement, id: string): () => void {
 /** The same for any element of the list: the first match of `selector` in `root`. */
 function scrollToTop(root: HTMLElement, selector: string): () => void {
   let card: HTMLElement | null = null;
+  let first = true;
+  const his = untilHisInput(() => stop());
   const align = () => {
     card = root.querySelector<HTMLElement>(selector);
     if (!card) return;
     card.style.scrollMarginTop = `${HEAD_GAP}px`;
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.
-    jumpTo(card, { block: 'start', behavior: 'auto' });
+    // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
+    if (jumpTo(card, { block: 'start', behavior: 'auto' }) && first) { first = false; his.restart(); }
   };
   let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(align); });
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => align());
@@ -119,10 +122,9 @@ function scrollToTop(root: HTMLElement, selector: string): () => void {
   const stop = () => {
     cancelAnimationFrame(raf); ro?.disconnect(); window.clearTimeout(settle);
     if (card) card.style.scrollMarginTop = '';
-    for (const e of HIS_INPUT) window.removeEventListener(e, stop, true);
+    his.stop();
   };
   const settle = window.setTimeout(stop, SETTLE_MS);
-  for (const e of HIS_INPUT) window.addEventListener(e, stop, { capture: true, passive: true });
   return stop;
 }
 
