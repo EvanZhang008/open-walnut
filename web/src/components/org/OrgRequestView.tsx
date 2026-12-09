@@ -196,7 +196,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
       const el = rootRef.current?.querySelector<HTMLElement>(`[data-testid=org-request][data-no="${reveal.no}"] [data-name="${CSS.escape(reveal.name)}"]`);
       if (!el) { if (--tries > 0) id = requestAnimationFrame(look); return; }
       if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
-      el.scrollIntoView({ block: 'center' });
+      jumpTo(el, { block: 'center' });
       el.focus({ preventScroll: true });
       el.setAttribute('data-revealed', 'true');
     };
