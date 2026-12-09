@@ -226,6 +226,10 @@ const overlap = (a: { x: number; y: number; width: number; height: number }, b: 
 async function expectWholeLine(page: Page, id: string, title: string, wraps: boolean): Promise<void> {
   const c = card(page, id)
   await c.scrollIntoViewIfNeeded()
+  // The list may still settle after the scroll (measured 2026-12-09, the same on main: a card above grows
+  // and this one moves 120 px a frame later); measure the line and the controls only once the card rests.
+  let last = ''
+  await expect.poll(async () => { const b = JSON.stringify(await c.boundingBox()); const rests = b === last; last = b; return rests }, { timeout: 15_000, intervals: [250] }).toBe(true)
   const line = c.getByTestId('org-thread-parent-line')
   await expect(line).toBeVisible()
   const link = line.getByTestId('org-thread-parent-link')

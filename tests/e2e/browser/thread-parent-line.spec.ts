@@ -114,7 +114,9 @@ async function parentWalk(context: BrowserContext): Promise<void> {
   // A parent thread, open: its card is brought into view and marked.
   await expect(lineOf(page, T.openKid)).toHaveText(new RegExp(`^${PARENT_LABEL}: Release the spring catalogue`))
   await expect(button(page, T.openKid)).toBeEnabled()
+  // The still shows the line about to be clicked: in view, not merely somewhere on the page.
   await lineOf(page, T.openKid).scrollIntoViewIfNeeded()
+  await expect(lineOf(page, T.openKid)).toBeInViewport()
   await still(page, 'parent-line-before-click')
   await button(page, T.openKid).click()
   await expect(page.locator(`${cardSel(T.open)}[data-focused="true"]`)).toBeVisible()
