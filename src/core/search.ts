@@ -782,9 +782,11 @@ export function searchResultCacheKey(
   limit: number,
   threadsWithin?: ReadonlyArray<string>,
 ): string {
-  // A thread scope is a fourth field, only when given: every other key reads as it did.
-  const within = threadsWithin ? `\u0000${[...threadsWithin].sort().join(',')}` : '';
-  return `${limit}\u0000${[...types].sort().join(',')}\u0000${query.trim().replace(/\s+/g, ' ')}${within}`;
+  // A thread scope rides the first field, only when given: `<limit> within <scope>`. The limit alone
+  // is a number (never a space), and a scope item holds no NUL (thread-docs.ts SCOPE_ITEM), so no
+  // query, whatever it holds, makes an unscoped key equal to a scoped one; every other key reads as it did.
+  const head = threadsWithin ? `${limit} within ${[...threadsWithin].sort().join(',')}` : `${limit}`;
+  return `${head}\u0000${[...types].sort().join(',')}\u0000${query.trim().replace(/\s+/g, ' ')}`;
 }
 
 function resultCacheEnabled(): boolean {

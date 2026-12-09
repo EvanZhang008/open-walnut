@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  cacheKeyHasThreads,
   createTtlLru,
   searchResultCacheKey,
   SEARCH_RESULT_CACHE_CAP,
@@ -114,6 +115,20 @@ describe('searchResultCacheKey', () => {
     // Distinct field values must never produce the same key.
     expect(searchResultCacheKey('a,b', ['task'], 20))
       .not.toBe(searchResultCacheKey('b', ['a', 'task'], 20));
+  });
+
+  it('a scoped thread search never shares a key with an unscoped one, whatever the query holds', () => {
+    // A query may hold a NUL (%00): with the scope as a field after the query, "x\0garden" unscoped
+    // and "x" within garden were one key.
+    const scoped = searchResultCacheKey('x', ['thread'], 20, ['garden']);
+    expect(searchResultCacheKey('x\u0000garden', ['thread'], 20)).not.toBe(scoped);
+    expect(searchResultCacheKey('x', ['thread'], 20)).not.toBe(scoped);
+    expect(searchResultCacheKey('x', ['thread'], 20, ['orchard'])).not.toBe(scoped);
+    // The scope's order does not matter; an unscoped key reads as it always did.
+    expect(searchResultCacheKey('x', ['thread'], 20, ['b', 'a'])).toBe(searchResultCacheKey('x', ['thread'], 20, ['a', 'b']));
+    expect(searchResultCacheKey('x', ['thread'], 20)).toBe('20\u0000thread\u0000x');
+    // The type set stays the second field, so a thread write still drops scoped answers.
+    expect(cacheKeyHasThreads(scoped)).toBe(true);
   });
 });
 
