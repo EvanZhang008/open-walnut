@@ -33,6 +33,7 @@ import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, boxOf, cardSel, endTimer, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
+import { withCssColor } from './css-color'
 import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, UNDO_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -367,6 +368,10 @@ test('after his choice the card\'s header says Needs you while a box waits, Chos
   const word = card.getByTestId('org-thread-state').first()
   await expect(decision).toHaveAttribute('data-ack-stay-box', '')
   await expect(word, 'two boxes wait: the group\'s word').toHaveText(NEEDS_WORD)
+  // The dot beside the word is the group's while a box waits, and the stay's grey with "Chose".
+  const dotOf = withCssColor((toRgba) => (el: Element) => toRgba(getComputedStyle(el).backgroundColor))
+  const dot = word.locator('i')
+  const asking = await dot.evaluate(dotOf)
   await stillOf(card, 'stateword-1-boxes-waiting')
   const acks = [1, 2].map((i) => boxOf(card, mid(B_FRESH_TWO, i)).getByTestId('org-thread-entry-ack'))
   expect(await press(page, acks[0]!, id), 'the server took his first Acknowledge').toBe(200)
@@ -378,11 +383,13 @@ test('after his choice the card\'s header says Needs you while a box waits, Chos
   await expect(last.getByTestId('thread-ack-stay-undo')).toHaveText(UNDO_WORD)
   await expect(card, 'never the card whole').not.toHaveAttribute('data-ack-stay', '')
   await expect(word, 'no box waits: the stay\'s word').toHaveText(CHOSE_WORD)
+  expect(await dot.evaluate(dotOf), 'the dot leaves the group\'s colour with the word').not.toEqual(asking)
   heldPlace('two seconds after the last box', before, await framesOfCard(page, cardSel(id)), 0)
   await stillOf(card, 'stateword-2-none-waiting')
   expect(await press(page, last.getByTestId('thread-ack-stay-undo'), id), 'the server took his Undo').toBe(200)
   await expect(boxOf(card, mid(B_FRESH_TWO, 2)).getByTestId('org-thread-entry-ack'), 'that box waits again').toBeVisible()
   await expect(word, 'a box waits again: the group\'s word').toHaveText(NEEDS_WORD)
+  expect(await dot.evaluate(dotOf), 'and the dot is the group\'s again').toEqual(asking)
   heldPlace('two seconds after his Undo', before, await framesOfCard(page, cardSel(id)), 0)
   await expect(decision.getByTestId('thread-ack-stay-label'), 'the decision still says what he chose').toHaveText(choseWord('The fence bed'))
 })

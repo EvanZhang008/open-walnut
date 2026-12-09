@@ -5,12 +5,17 @@
    greyed. Its own controls give their place to "Acknowledged" with their room kept: nothing moves.
    A box he acknowledged while its card stays for him ([data-ack-stay-box], useAckStay.tsx useBoxStay)
    takes the same look inside its card. */
-.org-thread[data-ack-stay],
+/* The stay's greys are named on every card, so a card greyed whole, a greyed box and the header of a
+   card whose boxes are all greyed (its dot, below) read the same ones. */
+.org-thread,
 [data-ack-stay-box] {
   --ack-stay-mix: 9%;
   --ack-stay-ground: color-mix(in srgb, var(--fg) var(--ack-stay-mix), var(--bg));
   --ack-stay-words: color-mix(in srgb, var(--fg) 68%, var(--ack-stay-ground));
   --ack-stay-line: color-mix(in srgb, var(--fg) 7%, var(--ack-stay-ground));
+}
+.org-thread[data-ack-stay],
+[data-ack-stay-box] {
   position: relative;
   background: var(--ack-stay-ground);
   border-color: transparent;
@@ -18,9 +23,9 @@
 /* A card drawn as boxes paints its ground from --thread-ground (thread-card-boxes.css): greyed, that
    ground is the stay's, whichever sheet loads first (same specificity: the order once kept it light). */
 .org-thread.is-boxed[data-ack-stay] { --thread-ground: var(--ack-stay-ground); }
-:root[data-theme="dark"] :is(.org-thread[data-ack-stay], [data-ack-stay-box]) { --ack-stay-mix: 15%; }
+:root[data-theme="dark"] :is(.org-thread, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) :is(.org-thread[data-ack-stay], [data-ack-stay-box]) { --ack-stay-mix: 15%; }
+  :root:not([data-theme]) :is(.org-thread, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
 }
 /* A greyed box keeps its own outline's room: its ground is the grey, its line the faint one. */
 [data-ack-stay-box] {
@@ -135,5 +140,8 @@
    the box unseen (no text a reader or a search finds); the new one fills it, cut with an ellipsis when
    longer (its full words on hover and where the choices were). */
 .org-thread-state-stay { display: inline-grid; }
+/* Its dot goes with the word: the stay's grey, never the group's red beside "Chose" on a card whose
+   boxes greyed one by one (a card greyed whole has it from the rule above). */
+.org-thread-state:has(> .org-thread-state-stay) i { background-color: var(--ack-stay-words, currentColor) !important; }
 .org-thread-state-stay::before { content: attr(data-was); visibility: hidden; grid-area: 1 / 1; }
 .org-thread-state-stay > span { grid-area: 1 / 1; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; }
