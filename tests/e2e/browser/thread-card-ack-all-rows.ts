@@ -5,6 +5,7 @@
  * button hidden while boxes grey one by one) finds it too.
  */
 import type { Locator } from '@playwright/test'
+import { SCROLL_REPICK_EVENT } from '../../../web/src/hooks/scroll-anchor'
 
 export interface RowPlace {
   position: string; rowTop: number; rowBottom: number; listTop: number; listBottom: number
@@ -34,23 +35,44 @@ export function rowPlace(card: Locator): Promise<RowPlace> {
  * Scrolls the card's list: `offset` puts the card's top that far under the list's top; 'end' puts the
  * card's end in view; an element `{ at }` (a selector inside the card) puts that element's middle
  * `px` above the list's bottom. Says whether the card is taller than the list.
+ *
+ * It returns once the scroll has landed as the list sees a person's: its scroll event is out and the
+ * list's scroll keeper (useScrollAnchor) has picked its row at the new place. Until then the keeper
+ * still holds the row it picked before, and a scroll that came with no wheel, key or press reads to it
+ * as the engine's own pull when that row sat at the list's end: the next pick, his pointer leaving
+ * the list, puts it back. WebKit sent that pointer leave before the scroll's event, and the list went
+ * back to its end (2026-12-09: 730 px, the key the next step presses out of sight). So the keeper is
+ * then asked to pick again (SCROLL_REPICK_EVENT, what his pointer moving to another card does), and
+ * the scroll must stand; without the wait this fails in every engine.
  */
-export function scrollCard(card: Locator, to: number | 'end' | { at: string; px: number }): Promise<{ tall: boolean }> {
-  return card.evaluate((el, to) => {
+export async function scrollCard(card: Locator, to: number | 'end' | { at: string; px: number }): Promise<{ tall: boolean }> {
+  const r = await card.evaluate(async (el, { to, repick }) => {
     let s = el.parentElement
     while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement
     const box = s ?? document.documentElement
     const bounds = box.getBoundingClientRect()
     const bottom = Math.min(bounds.bottom, window.innerHeight)
     const c = el.getBoundingClientRect()
+    const from = box.scrollTop
+    // The scroll's event, waited for before the write so none is missed (a frame on when none comes).
+    const landed = new Promise<void>((done) => {
+      const end = () => { box.removeEventListener('scroll', end); requestAnimationFrame(() => done()) }
+      box.addEventListener('scroll', end, { passive: true })
+      requestAnimationFrame(() => requestAnimationFrame(end))
+    })
     if (to === 'end') box.scrollTop += c.bottom - (bottom - 24)
     else if (typeof to === 'number') box.scrollTop += c.top - (bounds.top + to)
     else {
       const t = el.querySelector(to.at)!.getBoundingClientRect()
       box.scrollTop += (t.top + t.height / 2) - (bottom - to.px)
     }
-    return { tall: c.height > bottom - bounds.top }
-  }, to)
+    await landed
+    const moved = box.scrollTop
+    if (Math.abs(moved - from) >= 0.5) box.dispatchEvent(new Event(repick))
+    return { tall: c.height > bottom - bounds.top, moved, kept: box.scrollTop }
+  }, { to, repick: SCROLL_REPICK_EVENT })
+  if (Math.abs(r.kept - r.moved) >= 0.5) throw new Error(`the list's scroll keeper took the scroll back (${r.moved} to ${r.kept}): the scroll had not landed`)
+  return { tall: r.tall }
 }
 
 /** The row is stuck: in sight at the list's bottom edge while the card's end is below it. */
