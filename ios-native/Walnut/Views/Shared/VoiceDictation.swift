@@ -103,11 +103,9 @@ struct VoiceDictationNotices: View {
                 .accessibilityHidden(true)
                 // Off the main thread, again whenever the recorder's counts move.
                 .task(id: "\(surface)|\(voice.pendingCount)|\(voice.failedCount)") {
-                    let store = VoiceRecordingStore.shared
                     let key = surface
-                    ownsTake = await Task.detached(priority: .utility) {
-                        store.pending().contains { $0.surface == key }
-                    }.value
+                    ownsTake = await VoicePendingScans.shared.pending(in: .shared)
+                        .contains { $0.surface == key }
                 }
             if voice.errorMessage != nil || ownsTake {
                 VoiceNoticeRows(voice: voice, idPrefix: idPrefix, onRecovered: onRecovered)

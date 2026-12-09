@@ -835,18 +835,39 @@ final class TalkSession {
         outbox.settleInterrupted(
             reason: TalkReason.closedMidSend, whileStarting: TalkSendError.startOutcomeUnknown.localizedDescription
         )
+        // The take that died was a dictation: what it left waits for the person's Send or Copy.
+        let copy = prefs.bool(forKey: Self.clipboardTakeKey)
+        prefs.removeObject(forKey: Self.clipboardTakeKey)
+        // The kept takes are read off the main thread (the recording history has no size
+        // limit); `recovering` is that read and the listing after it.
+        let launchedAt = Date()
+        recovering = Task { await self.listKeptTakes(copy: copy, before: launchedAt) }
+        // A take listed below gets a new entry id, which no card the dead process left
+        // carries: the leftovers end now, before the read.
+        activity.endLeftovers(keeping: Set(outbox.entries.map(\.id)))
+    }
+
+    /// The read and listing of kept takes a new process started (`recoverFromLastProcess`).
+    @ObservationIgnored private(set) var recovering: Task<Void, Never>?
+
+    /// Only takes recorded before this process began are the last one's: a take
+    /// this process kept while the read waited (a call cut it off) is listed by its
+    /// own take's end, never twice.
+    private func listKeptTakes(copy: Bool, before launchedAt: Date) async {
+        let kept = await recorder.keptTakeIDs().filter { id in
+            guard let recordedAt = recorder.keptAudio(recordingID: id)?.recordedAt else { return true }
+            return recordedAt < launchedAt
+        }
         let listed = Set(outbox.entries.compactMap(\.recordingID))
         #if DEBUG
         // A UI test starts from an empty list: recordings an earlier run left behind (one
         // a crash cut off, say) are not listed again over the next test's screen.
         if UserDefaults.standard.bool(forKey: "walnut.debug.talkClearOutbox") {
-            for id in recorder.keptTakeIDs() where !listed.contains(id) { recorder.forget(recordingID: id) }
+            for id in kept where !listed.contains(id) { recorder.forget(recordingID: id) }
+            return
         }
         #endif
-        // The take that died was a dictation: what it left waits for the person's Send or Copy.
-        let copy = prefs.bool(forKey: Self.clipboardTakeKey)
-        prefs.removeObject(forKey: Self.clipboardTakeKey)
-        for id in recorder.keptTakeIDs() where !listed.contains(id) {
+        for id in kept where !listed.contains(id) {
             // Dated by when it was recorded, not found: the time is how the
             // person tells one take from another.
             outbox.begin(newEntry(
@@ -855,7 +876,6 @@ final class TalkSession {
                 createdAt: recorder.keptAudio(recordingID: id)?.recordedAt ?? Date(), copy: copy
             ))
         }
-        activity.endLeftovers(keeping: Set(outbox.entries.map(\.id)))
     }
 
     func state(

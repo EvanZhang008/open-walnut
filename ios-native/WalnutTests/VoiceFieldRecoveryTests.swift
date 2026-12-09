@@ -42,13 +42,13 @@ final class VoiceFieldRecoveryTests: XCTestCase {
         XCTAssertEqual(Set(store.pending().map(\.id)), Set(["other", "orphan"]))
     }
 
-    func testFieldDiscardDoesNotRemoveAnotherFieldsTake() throws {
+    func testFieldDiscardDoesNotRemoveAnotherFieldsTake() async throws {
         _ = try take("own", surface: "task-note:one")
         _ = try take("other", surface: "task-note:two")
         let voice = VoiceRecorder(store: store)
         voice.surface = "task-note:one"
         voice.restrictRecoveryToSurface = true
-        voice.discardPending()
+        await voice.discardPending()
         XCTAssertEqual(store.pending().map(\.id), ["other"])
     }
 

@@ -72,7 +72,7 @@ private final class FakeTalkRecorder: TalkRecording {
 
     func forget(recordingID: String) { forgotten.append(recordingID) }
 
-    func keptTakeIDs() -> [String] { kept }
+    func keptTakeIDs() async -> [String] { kept }
 }
 
 /// Like `URLSession`, it fails at once in a cancelled task: the pause path once
@@ -828,7 +828,7 @@ final class TalkSessionTests: XCTestCase {
         recorder.kept = ["rec-listed", "rec-orphan"]
         let recorded = Date(timeIntervalSinceNow: -3_000)
         recorder.keptAudio["rec-orphan"] = TalkKeptAudio(url: URL(fileURLWithPath: "/tmp/rec-orphan.caf"), seconds: 4, recordedAt: recorded)
-        _ = session()
+        await session().recovering?.value
         XCTAssertEqual(outbox.entry("e1")?.reason, TalkReason.closedMidSend)
         let orphan = try XCTUnwrap(outbox.unsent.first { $0.recordingID == "rec-orphan" })
         XCTAssertNil(orphan.text)
@@ -1452,10 +1452,10 @@ final class TalkSessionTests: XCTestCase {
 
     /// A process that died with a dictation leaves its recording: it is listed for the
     /// person's Send or Copy, never as a take that goes to the CEO by itself.
-    func testADictationTheLastProcessLeftIsListedForThePersonNeverSentByItself() throws {
+    func testADictationTheLastProcessLeftIsListedForThePersonNeverSentByItself() async throws {
         prefs.set(true, forKey: TalkSession.clipboardTakeKey)
         recorder.kept = ["rec-orphan"]
-        _ = session()
+        await session().recovering?.value
         let orphan = try XCTUnwrap(outbox.unsent.first)
         XCTAssertEqual(orphan.copy, true)
         XCTAssertEqual(orphan.reason, "Walnut stopped before this dictation was ready.")
@@ -1477,9 +1477,20 @@ final class TalkSessionTests: XCTestCase {
         XCTAssertEqual(entry.reason, TalkReason.notChosen, "a page left open is not listed as waiting for Send or Copy")
     }
 
-    func testATakeTheLastProcessLeftWithNoMarkIsStillOneToSend() throws {
+    /// The kept takes are read off the main thread after launch: a take this process kept
+    /// while the read waited is its own take's to list, never a second entry.
+    func testATakeThisProcessKeptIsNotListedAsTheLastOnes() async throws {
+        recorder.kept = ["rec-now"]
+        recorder.keptAudio["rec-now"] = TalkKeptAudio(
+            url: URL(fileURLWithPath: "/tmp/rec-now.caf"), seconds: 2, recordedAt: Date(timeIntervalSinceNow: 60)
+        )
+        await session().recovering?.value
+        XCTAssertTrue(outbox.entries.isEmpty, "a take recorded after launch is not the last process's")
+    }
+
+    func testATakeTheLastProcessLeftWithNoMarkIsStillOneToSend() async throws {
         recorder.kept = ["rec-orphan"]
-        _ = session()
+        await session().recovering?.value
         let orphan = try XCTUnwrap(outbox.unsent.first)
         XCTAssertNil(orphan.copy)
         XCTAssertEqual(orphan.reason, "Walnut stopped before this recording was sent.")
@@ -1771,7 +1782,7 @@ final class TalkBundleTests: XCTestCase {
 /// place only: its own unsent list, never a composer's saved-recording row.
 @MainActor
 final class TalkTakeOwnershipTests: XCTestCase {
-    func testAComposerNeverCountsOrRetriesATalkTake() throws {
+    func testAComposerNeverCountsOrRetriesATalkTake() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("talk-own-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = VoiceRecordingStore(baseDir: dir)
@@ -1782,15 +1793,15 @@ final class TalkTakeOwnershipTests: XCTestCase {
         }
         let composer = VoiceRecorder(store: store)
         composer.surface = "chat"
-        composer.refreshPending()
+        await composer.recountPending()
         XCTAssertEqual(composer.pendingCount, 1, "the chat composer sees only its own take")
 
         let talk = VoiceRecorder(store: store)
         talk.surface = VoiceRecorder.talkSurface
-        talk.refreshPending()
+        await talk.recountPending()
         XCTAssertEqual(talk.pendingCount, 1)
 
-        composer.discardPending()
+        await composer.discardPending()
         XCTAssertNotNil(store.recording(id: "talk-take"), "a composer's Discard never deletes a talk take")
         XCTAssertNil(store.recording(id: "chat-take"))
     }

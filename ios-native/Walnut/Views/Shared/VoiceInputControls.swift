@@ -401,7 +401,7 @@ struct VoiceNoticeRows: View {
             }
         }
         ActionCapsuleButton(title: "Discard", prominent: false, identifier: "\(idPrefix).voiceDiscardFailed") {
-            voice.discardFailed()
+            Task { await voice.discardFailed() }
         }
     }
 
@@ -413,7 +413,7 @@ struct VoiceNoticeRows: View {
 
     private var discardPendingButton: some View {
         Button {
-            voice.discardPending()
+            Task { await voice.discardPending() }
         } label: {
             Image(systemName: "trash").font(.callout).foregroundStyle(palette.tint).modifier(VoiceTarget())
         }

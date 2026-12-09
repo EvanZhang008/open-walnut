@@ -82,10 +82,11 @@ final class VoiceResilienceTests: XCTestCase {
     /// same thing (r5 gate follow-up). Checked against the recorder's real output,
     /// so a reworded sentence that the notices no longer recognise fails here.
     @MainActor
-    private func assertOneRetiredNotice(_ recorder: VoiceRecorder, line: UInt = #line) {
+    private func assertOneRetiredNotice(_ recorder: VoiceRecorder, line: UInt = #line) async {
         guard let message = recorder.errorMessage else {
             return XCTFail("no sentence to show", line: line)
         }
+        await recorder.recountPending()
         XCTAssertEqual(
             VoiceNoticeRows.errorHome(
                 message, showsPending: recorder.pendingCount > 0, showsFailed: recorder.failedCount > 0
@@ -120,6 +121,38 @@ final class VoiceResilienceTests: XCTestCase {
         store.discard(id: "take1")
         XCTAssertTrue(store.pending().isEmpty)
         XCTAssertFalse(audioExists("take1"))
+    }
+
+    /// Main-actor readers share one off-main scan (2026-12-09 freeze): every answer
+    /// is at least as new as its request, and finished takes stay out of it.
+    func testSharedPendingScanAnswersAtLeastAsNewAsItsRequest() async throws {
+        try Data(repeating: 1, count: 1_500).write(to: store.newRecordingURL(id: "kept"))
+        store.preserve(id: "kept", reason: "interrupted")
+        try Data(repeating: 1, count: 1_500).write(to: store.newRecordingURL(id: "done"))
+        store.preserve(id: "done", reason: "interrupted")
+        try store.saveTranscription(id: "done", text: "words saved")
+        let shared = store!
+        let answers = await withTaskGroup(of: [String].self) { group in
+            for _ in 0..<8 { group.addTask { await VoicePendingScans.shared.pending(in: shared).map(\.id) } }
+            return await group.reduce(into: [[String]]()) { $0.append($1) }
+        }
+        XCTAssertEqual(answers, Array(repeating: ["kept"], count: 8), "a saved transcript is never pending")
+        try Data(repeating: 1, count: 1_500).write(to: store.newRecordingURL(id: "later"))
+        store.preserve(id: "later", reason: "interrupted", createdAt: Date().addingTimeInterval(60))
+        let after = await VoicePendingScans.shared.pending(in: shared).map(\.id)
+        XCTAssertEqual(after, ["kept", "later"], "a take kept before the request is in its answer")
+        XCTAssertEqual(store.history().map(\.id).sorted(), ["done", "kept", "later"], "history still lists every take")
+    }
+
+    /// The counts move by themselves after a take is kept: the recorder's own refresh
+    /// (off the main thread now) is what the row reads, with no recount asked by the test.
+    @MainActor
+    func testCountsMoveAfterAKeptTakeWithoutAnExplicitRecount() async {
+        let recorder = ownedRecorder()
+        _ = beginTake(recorder)
+        recorder.preserveAndStop(reason: "view-dismissed")
+        for _ in 0..<200 where recorder.pendingCount == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(recorder.pendingCount, 1, "refreshPending's own recount lands")
     }
 
     func testStorePendingIsOldestFirst() {
@@ -318,6 +351,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertTrue(audioExists(take.id))
         XCTAssertNil(store.history().first?.transcript)
         XCTAssertNotNil(recorder.errorMessage)
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
     }
 
@@ -481,6 +515,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertTrue(take.capture.stopped)
         XCTAssertTrue(audioExists(take.id), "failed upload must NOT delete the audio")
         XCTAssertEqual(store.pending().first?.reason, "transcribe-failed")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1, "retry affordance must surface")
         XCTAssertNotNil(recorder.errorMessage)
         XCTAssertTrue(recorder.errorMessage!.contains("saved"),
@@ -499,6 +534,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertTrue(audioExists(take.id), "success must retain the original audio")
         XCTAssertEqual(store.history().first?.transcript, "hello world")
         XCTAssertTrue(store.pending().isEmpty)
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0)
         XCTAssertEqual(recorder.state, .idle)
     }
@@ -515,6 +551,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertTrue(audioExists(take.id), "lifecycle cancel must preserve the audio")
         XCTAssertEqual(store.pending().first?.reason, "background")
         XCTAssertNil(recorder.errorMessage, "lifecycle isn't a user-visible error")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
     }
 
@@ -528,6 +565,7 @@ final class VoiceResilienceTests: XCTestCase {
 
         XCTAssertNil(text)
         XCTAssertTrue(audioExists(take.id), "a misheard take must not be destroyed")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
     }
 
@@ -543,6 +581,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertNil(text)
         XCTAssertEqual(uploads, 1, "file size is not permission to throw away audio")
         XCTAssertTrue(audioExists(take.id))
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
         XCTAssertEqual(store.history().first?.bytes, 500)
     }
@@ -560,7 +599,7 @@ final class VoiceResilienceTests: XCTestCase {
     }
 
     @MainActor
-    func testPreserveAndStopKeepsAudio() {
+    func testPreserveAndStopKeepsAudio() async {
         let recorder = VoiceRecorder(store: store)
         let take = beginTake(recorder)
 
@@ -569,6 +608,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertTrue(audioExists(take.id), "navigation away must never delete a take")
         XCTAssertEqual(store.pending().first?.reason, "view-dismissed")
         XCTAssertEqual(recorder.state, .idle)
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
     }
 
@@ -592,6 +632,7 @@ final class VoiceResilienceTests: XCTestCase {
         let text = await recorder.retryPending()
 
         XCTAssertEqual(text, "part one part two", "oldest first, joined in spoken order")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0)
         XCTAssertTrue(audioExists("first"))
         XCTAssertTrue(audioExists("second"))
@@ -636,6 +677,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertTrue(audioExists("alsoGood"))
         XCTAssertEqual(store.recording(id: "good")?.transcript, "second words")
         XCTAssertEqual(store.recording(id: "alsoGood")?.transcript, "third words")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1, "only the failed take is left pending")
         XCTAssertEqual(recorder.failedCount, 0, "a 503 is not the audio's fault — it keeps its retries")
     }
@@ -656,6 +698,7 @@ final class VoiceResilienceTests: XCTestCase {
         // between attempts (Mac reconnects, different model), so one retry is
         // honest.
         _ = await recorder.stopAndTranscribe()
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1, "first empty answer earns a retry")
         XCTAssertEqual(recorder.failedCount, 0)
         XCTAssertEqual(store.pending().first?.attempts, 1)
@@ -664,11 +707,12 @@ final class VoiceResilienceTests: XCTestCase {
         // Attempt 2 — the retry. Same answer, so this is the last word.
         _ = await recorder.retryPending()
 
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0, "it must stop claiming a transcription is pending")
         XCTAssertEqual(recorder.failedCount, 1, "it moves to the couldn't-transcribe row")
         XCTAssertTrue(audioExists(take.id), "retiring a take must NEVER delete the user's audio")
         XCTAssertEqual(recorder.errorMessage, "Couldn't transcribe that recording. Discard it or keep it for later.")
-        assertOneRetiredNotice(recorder)
+        await assertOneRetiredNotice(recorder)
         XCTAssertTrue(store.pending().first?.isTerminal == true)
     }
 
@@ -683,7 +727,7 @@ final class VoiceResilienceTests: XCTestCase {
         // Two empty verdicts already on the sidecar = out of retries.
         store.noteAttempt(id: "retired", reason: "transcribe-failed", kind: .empty, message: "no speech")
         store.noteAttempt(id: "retired", reason: "transcribe-failed", kind: .empty, message: "no speech")
-        recorder.refreshPending()
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0)
         XCTAssertEqual(recorder.failedCount, 1)
 
@@ -698,10 +742,11 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertEqual(recorder.errorMessage,
                        "That recording couldn't be transcribed. Discard to clear it.",
                        "a Retry tap must never be a silent no-op")
-        assertOneRetiredNotice(recorder)
+        await assertOneRetiredNotice(recorder)
 
-        recorder.discardFailed()
+        await recorder.discardFailed()
         XCTAssertFalse(audioExists("retired"), "Discard is the exit the old row never offered")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.failedCount, 0)
     }
 
@@ -725,6 +770,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertEqual(rec?.attempts, VoiceRetryPlan.attemptCeiling - 1, "every attempt is counted")
         XCTAssertEqual(rec?.verdicts, 0, "none of them said anything about the audio")
         XCTAssertFalse(rec?.isTerminal ?? true)
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1, "still pending, still retryable")
         XCTAssertEqual(recorder.failedCount, 0)
     }
@@ -755,6 +801,7 @@ final class VoiceResilienceTests: XCTestCase {
         for _ in 0..<VoiceRetryPlan.attemptCeiling { _ = await recorder.retryPending() }
 
         XCTAssertEqual(uploads, VoiceRetryPlan.attemptCeiling)
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0, "it must stop claiming a transcription is pending")
         XCTAssertEqual(recorder.failedCount, 1)
         XCTAssertEqual(recorder.recoverableFailedCount, 1,
@@ -776,6 +823,7 @@ final class VoiceResilienceTests: XCTestCase {
                        "a ceiling-retired take must stay recoverable by hand")
         XCTAssertTrue(audioExists("broken"))
         XCTAssertEqual(store.recording(id: "broken")?.transcript, "it worked on a better day")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.failedCount, 0)
     }
 
@@ -789,7 +837,7 @@ final class VoiceResilienceTests: XCTestCase {
         try! Data(repeating: 4, count: 2_000).write(to: url)
         store.noteAttempt(id: "judged", reason: "transcribe-failed", kind: .empty, message: "no speech")
         store.noteAttempt(id: "judged", reason: "transcribe-failed", kind: .empty, message: "no speech")
-        recorder.refreshPending()
+        await recorder.recountPending()
 
         XCTAssertEqual(recorder.failedCount, 1)
         XCTAssertEqual(recorder.recoverableFailedCount, 0, "no Retry is offered for a judged take")
@@ -816,9 +864,11 @@ final class VoiceResilienceTests: XCTestCase {
         }
 
         _ = await recorder.retryPending()
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1, "one rejection still earns a retry")
         _ = await recorder.retryPending()
 
+        await recorder.recountPending()
         XCTAssertEqual(recorder.failedCount, 1)
         XCTAssertEqual(store.pending().first?.lastErrorKind, .rejected)
         XCTAssertTrue(audioExists("rejected"))
@@ -828,7 +878,7 @@ final class VoiceResilienceTests: XCTestCase {
     /// about different recordings, so one row's button must not sweep away the
     /// other's.
     @MainActor
-    func testDiscardButtonsAreScopedToTheirOwnRow() {
+    func testDiscardButtonsAreScopedToTheirOwnRow() async {
         let recorder = VoiceRecorder(store: store)
         for id in ["waiting", "doomed"] {
             let url = store.newRecordingURL(id: id)
@@ -837,15 +887,15 @@ final class VoiceResilienceTests: XCTestCase {
         store.preserve(id: "waiting", reason: "transcribe-failed")
         store.noteAttempt(id: "doomed", reason: "transcribe-failed", kind: .empty, message: "no speech")
         store.noteAttempt(id: "doomed", reason: "transcribe-failed", kind: .empty, message: "no speech")
-        recorder.refreshPending()
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
         XCTAssertEqual(recorder.failedCount, 1)
 
-        recorder.discardPending()
+        await recorder.discardPending()
         XCTAssertFalse(audioExists("waiting"))
         XCTAssertTrue(audioExists("doomed"), "the pending row's trash must not touch the retired row's audio")
 
-        recorder.discardFailed()
+        await recorder.discardFailed()
         XCTAssertFalse(audioExists("doomed"))
     }
 
@@ -863,7 +913,7 @@ final class VoiceResilienceTests: XCTestCase {
         _ = await recorder.stopAndTranscribe()
         let saved = recorder.errorMessage ?? ""
         XCTAssertTrue(VoiceRecorder.isAboutKeptTakes(saved), "the recorder's sentence: \(saved)")
-        recorder.discardPending()
+        await recorder.discardPending()
         XCTAssertEqual(recorder.pendingCount, 0)
         XCTAssertNil(recorder.errorMessage, "\"\(saved)\" outlived the take it was about")
 
@@ -871,10 +921,11 @@ final class VoiceResilienceTests: XCTestCase {
         let take = beginTake(recorder)
         _ = await recorder.stopAndTranscribe()
         _ = await recorder.retryPending()
+        await recorder.recountPending()
         XCTAssertEqual(recorder.failedCount, 1)
         let gaveUp = recorder.errorMessage ?? ""
         XCTAssertTrue(VoiceRecorder.isAboutGivenUpTakes(gaveUp), "the recorder's sentence: \(gaveUp)")
-        recorder.discardFailed()
+        await recorder.discardFailed()
         XCTAssertFalse(audioExists(take.id))
         XCTAssertNil(recorder.errorMessage, "\"\(gaveUp)\" outlived the take it was about")
     }
@@ -882,7 +933,7 @@ final class VoiceResilienceTests: XCTestCase {
     /// A sentence that is not about the discarded takes stays: a denied
     /// microphone, and the other row's sentence.
     @MainActor
-    func testDiscardKeepsASentenceThatIsNotAboutItsTakes() {
+    func testDiscardKeepsASentenceThatIsNotAboutItsTakes() async {
         let recorder = VoiceRecorder(store: store)
         for id in ["waiting", "doomed"] {
             try! Data(repeating: 6, count: 2_000).write(to: store.newRecordingURL(id: id))
@@ -890,22 +941,22 @@ final class VoiceResilienceTests: XCTestCase {
         store.preserve(id: "waiting", reason: "transcribe-failed")
         store.noteAttempt(id: "doomed", reason: "transcribe-failed", kind: .empty, message: "no speech")
         store.noteAttempt(id: "doomed", reason: "transcribe-failed", kind: .empty, message: "no speech")
-        recorder.refreshPending()
+        await recorder.recountPending()
 
         recorder.errorMessage = "That recording couldn't be transcribed. Discard to clear it."
-        recorder.discardPending()
+        await recorder.discardPending()
         XCTAssertEqual(recorder.errorMessage, "That recording couldn't be transcribed. Discard to clear it.",
                        "the given-up take is still there, and so is its sentence")
 
         recorder.errorMessage = VoiceRecorder.microphoneDeniedMessage
-        recorder.discardFailed()
+        await recorder.discardFailed()
         XCTAssertEqual(recorder.failedCount, 0)
         XCTAssertEqual(recorder.errorMessage, VoiceRecorder.microphoneDeniedMessage)
 
         try! Data(repeating: 6, count: 2_000).write(to: store.newRecordingURL(id: "again"))
         store.preserve(id: "again", reason: "transcribe-failed")
-        recorder.refreshPending()
-        recorder.discardPending()
+        await recorder.recountPending()
+        await recorder.discardPending()
         XCTAssertEqual(recorder.errorMessage, VoiceRecorder.microphoneDeniedMessage,
                        "a denied microphone is not about a take")
         XCTAssertFalse(VoiceRecorder.isAboutKeptTakes(VoiceRecorder.microphoneDeniedMessage))
@@ -931,6 +982,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertNil(text)
         XCTAssertEqual(recorder.errorMessage, "Retry interrupted. Recording kept.")
         XCTAssertTrue(audioExists("torn"))
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1, "a cancellation is not a verdict — it stays retryable")
     }
 
@@ -946,7 +998,7 @@ final class VoiceResilienceTests: XCTestCase {
         let url = store.newRecordingURL(id: "waited")
         try! Data(repeating: 8, count: 2_000).write(to: url)
         store.preserve(id: "waited", reason: "transcribe-failed", surface: "tab:chat")
-        recorder.refreshPending()
+        await recorder.recountPending()
         recorder.uploadOverride = { _ in "words from the outage" }
 
         let drained = expectation(description: "drain hands text to the draft channel")
@@ -965,6 +1017,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertEqual(viaDraft, "words from the outage")
         XCTAssertTrue(audioExists("waited"), "recovered audio stays in history")
         XCTAssertEqual(store.recording(id: "waited")?.transcript, "words from the outage")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0)
     }
 
@@ -1284,6 +1337,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertEqual(store.pending().first?.attempts, 1, "the attempt really happened")
         XCTAssertNil(recorder.errorMessage,
                      "an unrequested drain must not pop a notice: \(recorder.errorMessage ?? "")")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1, "the row still counts it, which is the honest signal")
 
         // Now the user taps Retry against the same dead server.
@@ -1350,7 +1404,7 @@ final class VoiceResilienceTests: XCTestCase {
         // One empty verdict already recorded: the next one retires it.
         store.noteAttempt(id: "one-verdict-in", reason: "transcribe-failed",
                           kind: .empty, message: "no speech")
-        recorder.refreshPending()
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
         recorder.uploadOverride = { _ in "" }
 
@@ -1359,6 +1413,7 @@ final class VoiceResilienceTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(25))
         }
 
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0, "it must stop claiming a transcription is pending")
         XCTAssertEqual(recorder.failedCount, 1, "the retired row is the correction")
         XCTAssertNil(recorder.errorMessage, "…delivered as row state, not as a notice")
@@ -1405,6 +1460,7 @@ final class VoiceResilienceTests: XCTestCase {
         _ = await recorder.retryPending()
 
         XCTAssertEqual(uploads, 1, "one attempt, not the six a 503 cost")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 0, "it must stop claiming a transcription is pending")
         XCTAssertEqual(recorder.failedCount, 1)
         XCTAssertEqual(recorder.recoverableFailedCount, 0,
@@ -1413,7 +1469,7 @@ final class VoiceResilienceTests: XCTestCase {
         XCTAssertEqual(recorder.errorMessage,
                        "That recording is damaged and can't be transcribed. Discard it.",
                        "the retired copy must not advise keeping it 'for later' when later cannot help")
-        assertOneRetiredNotice(recorder)
+        await assertOneRetiredNotice(recorder)
         XCTAssertTrue(audioExists("no-moov"), "a verdict is still not permission to delete")
 
         // And a second drain does not touch it again.
@@ -1547,17 +1603,17 @@ final class VoiceResilienceTests: XCTestCase {
     }
 
     @MainActor
-    func testDiscardPendingRemovesAll() {
+    func testDiscardPendingRemovesAll() async {
         let recorder = VoiceRecorder(store: store)
         for id in ["x", "y"] {
             let url = store.newRecordingURL(id: id)
             try! Data(repeating: 2, count: 2_000).write(to: url)
             store.preserve(id: id, reason: "transcribe-failed")
         }
-        recorder.refreshPending()
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 2)
 
-        recorder.discardPending()
+        await recorder.discardPending()
 
         XCTAssertEqual(recorder.pendingCount, 0)
         XCTAssertTrue(store.pending().isEmpty)
@@ -1609,6 +1665,7 @@ final class VoiceResilienceTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(audioExists(take.id), "interrupted take survives a dead server")
+        await recorder.recountPending()
         XCTAssertEqual(recorder.pendingCount, 1)
     }
 }

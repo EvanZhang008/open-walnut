@@ -625,12 +625,27 @@ final class VoiceRecorder: NSObject {
 
     /// Recount unfinished takes (excluding the live one), split into the two
     /// buckets the UI must not conflate. Completed history is not retryable.
+    /// The scan runs off the main thread (`VoicePendingScans`); this only starts
+    /// it. Code that reads the counts next awaits `recountPending()`.
     func refreshPending() {
+        Task { [weak self] in await self?.recountPending() }
+    }
+
+    @ObservationIgnored private var recountsAsked = 0
+    @ObservationIgnored private var recountApplied = 0
+
+    /// Recount and apply. An answer older than one already applied is dropped.
+    func recountPending() async {
+        recountsAsked += 1
+        let ticket = recountsAsked
+        let recs = await VoicePendingScans.shared.pending(in: store)
+        guard ticket > recountApplied else { return }
+        recountApplied = ticket
         let live = recordingID
-        let recs = store.pending().filter { $0.id != live && showsHere($0) }
-        pendingCount = recs.filter { !$0.isTerminal }.count
-        failedCount = recs.count - pendingCount
-        recoverableFailedCount = recs.filter { $0.isTerminal && $0.retryStillPlausible }.count
+        let mine = recs.filter { $0.id != live && showsHere($0) }
+        pendingCount = mine.filter { !$0.isTerminal }.count
+        failedCount = mine.count - pendingCount
+        recoverableFailedCount = mine.filter { $0.isTerminal && $0.retryStillPlausible }.count
     }
 
     /// Transcribe every preserved take that still has retries left, oldest
@@ -670,8 +685,7 @@ final class VoiceRecorder: NSObject {
     ) async -> String? {
         guard state == .idle else { return nil }
         let live = recordingID
-        let storeRef = store
-        var recs = await Task.detached(priority: .utility) { storeRef.pending() }.value
+        var recs = await VoicePendingScans.shared.pending(in: store)
         guard state == .idle else { return nil }
         recs = recs.filter { $0.id != live && showsHere($0) }
         // An automatic drain only works takes THIS composer owns; a manual retry
@@ -785,7 +799,7 @@ final class VoiceRecorder: NSObject {
         guard state == .idle else { return }
         let storeRef = store
         Task { [weak self] in
-            let recs = await Task.detached(priority: .utility) { storeRef.pending() }.value
+            let recs = await VoicePendingScans.shared.pending(in: storeRef)
             guard let self, self.state == .idle else { return }
             let mine = recs.filter {
                 $0.id != self.recordingID && !$0.isTerminal && self.ownsForAutomaticDrain($0)
@@ -806,26 +820,36 @@ final class VoiceRecorder: NSObject {
     /// explicit "discard saved" on the pending row. Deliberately does NOT touch
     /// retired takes: they have their own row and their own Discard, so one
     /// button can never sweep away recordings the other row is talking about.
-    func discardPending() {
-        for rec in store.pending() where rec.id != recordingID && !rec.isTerminal && showsHere(rec) {
-            store.discard(id: rec.id)
-        }
-        refreshPending()
+    func discardPending() async {
+        let live = recordingID
+        let doomed = await VoicePendingScans.shared.pending(in: store)
+            .filter { $0.id != live && !$0.isTerminal && showsHere($0) }
+        await discard(doomed)
         if pendingCount == 0, let message = errorMessage, Self.isAboutKeptTakes(message) { errorMessage = nil }
     }
 
     /// Delete the takes that couldn't be transcribed — the primary action on
     /// the retired row. Only explicit user deletion removes these files.
-    func discardFailed() {
-        for rec in store.pending() where rec.id != recordingID && rec.isTerminal && showsHere(rec) {
+    func discardFailed() async {
+        let live = recordingID
+        let doomed = await VoicePendingScans.shared.pending(in: store)
+            .filter { $0.id != live && $0.isTerminal && showsHere($0) }
+        for rec in doomed {
             AppLog.info("voice", "retired recording discarded", [
                 "id": rec.id, "attempts": String(rec.attempts),
                 "lastErrorKind": rec.lastErrorKind?.rawValue ?? "none",
             ])
-            store.discard(id: rec.id)
         }
-        refreshPending()
+        await discard(doomed)
         if failedCount == 0, let message = errorMessage, Self.isAboutGivenUpTakes(message) { errorMessage = nil }
+    }
+
+    /// The files go off the main thread; the counts are read again after.
+    private func discard(_ recordings: [VoiceRecordingStore.Recording]) async {
+        let storeRef = store
+        let ids = recordings.map(\.id)
+        await Task.detached(priority: .userInitiated) { for id in ids { storeRef.discard(id: id) } }.value
+        await recountPending()
     }
 
     // MARK: - Internals

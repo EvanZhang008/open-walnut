@@ -28,8 +28,9 @@ protocol TalkRecording: AnyObject {
     /// Delete a kept take the person discarded (or that had no words).
     func forget(recordingID: String)
     /// Kept takes of this surface still waiting for words, oldest first: a take
-    /// a dead process or an interruption left behind.
-    func keptTakeIDs() -> [String]
+    /// a dead process or an interruption left behind. Read off the main thread:
+    /// the recording history has no size limit.
+    func keptTakeIDs() async -> [String]
     /// A kept take's audio, to play it back and to say how long it is, so the
     /// person can tell one unsent recording from another.
     func keptAudio(recordingID: String) -> TalkKeptAudio?
@@ -123,9 +124,10 @@ final class VoiceTalkRecorder: TalkRecording {
         return TalkKeptAudio(url: kept.audioURL, seconds: seconds, recordedAt: kept.createdAt)
     }
 
-    func keptTakeIDs() -> [String] {
+    func keptTakeIDs() async -> [String] {
+        let kept = await VoicePendingScans.shared.pending(in: store)
         let live = recorder.liveTakeID
-        return store.pending()
+        return kept
             .filter { $0.surface == VoiceRecorder.talkSurface && $0.id != live }
             .sorted { $0.createdAt < $1.createdAt }
             .map(\.id)

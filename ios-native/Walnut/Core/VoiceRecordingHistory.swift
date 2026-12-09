@@ -65,22 +65,40 @@ extension VoiceRecordingStore {
     }
 
     /// All read-modify-write operations share this queue, including distinct
-    /// store instances pointed at the same directory. Directory scans belong
-    /// on a background task: history has no automatic size limit.
+    /// store instances pointed at the same directory.
+    ///
+    /// Directory scans (`history()`, `pending()`) NEVER run on the main thread:
+    /// history has no size limit (every take is kept), so a scan grows with every
+    /// recording. Main-actor code asks `VoicePendingScans.shared` instead, which
+    /// runs one scan off the main thread for everyone asking at once. A scan also
+    /// takes this queue one recording at a time, so a short write from the main
+    /// thread waits for one file, never for a whole scan (2026-12-09: opening a
+    /// session page froze the phone 6 to 18 s, the main thread scanning, then
+    /// waiting behind the scans each dictation box had queued here).
+    /// Guard: tests/ios/voice-history-scan-off-main-guard.test.ts.
     static let io = DispatchQueue(label: "walnut.voice-recordings.io", qos: .utility)
 
     /// Newest first, including completed recordings and transcript-only rows.
-    /// Never deletes files as a side effect of reading history.
+    /// Never deletes files as a side effect of reading history. Off the main thread only.
     func history() -> [Recording] {
-        Self.io.sync { listUnlocked().sorted(by: Self.newestFirst) }
+        scan(skipping: { _ in false }).sorted(by: Self.newestFirst)
     }
 
     /// Oldest first for recovery. A completed transcript is never re-uploaded.
+    /// Off the main thread only: main-actor code calls `VoicePendingScans.shared.pending(in:)`.
     func pending() -> [Recording] {
-        Self.io.sync {
-            listUnlocked().filter { $0.reason != "recording" && ($0.transcript == nil || $0.reason == "recovered") && $0.audioAvailable }
-                .sorted { Self.newestFirst($1, $0) }
-        }
+        scan(skipping: Self.isSettled).filter(Self.isPending).sorted { Self.newestFirst($1, $0) }
+    }
+
+    static func isPending(_ rec: Recording) -> Bool {
+        rec.reason != "recording" && (rec.transcript == nil || rec.reason == "recovered") && rec.audioAvailable
+    }
+
+    /// A sidecar that alone rules a take out of `pending()`: still recording, or
+    /// its words saved for good. Skipping it before the audio checks keeps a scan
+    /// to one read per finished take.
+    private static func isSettled(_ side: Sidecar) -> Bool {
+        side.reason == "recording" || (side.transcript != nil && side.reason != "recovered")
     }
 
     /// One metadata lookup without listing an unbounded recording directory.
@@ -177,18 +195,21 @@ extension VoiceRecordingStore {
         lhs.createdAt == rhs.createdAt ? lhs.id > rhs.id : lhs.createdAt > rhs.createdAt
     }
 
-    private func listUnlocked() -> [Recording] {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
+    /// One listing, then each recording read under the queue on its own, so a
+    /// write waiting for the queue waits for one recording at most.
+    private func scan(skipping settled: @escaping (Sidecar) -> Bool) -> [Recording] {
+        let names = Self.io.sync { (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] }
         let ids = Set(names.compactMap { name -> String? in
             let url = URL(fileURLWithPath: name)
             guard ["caf", "m4a", "json"].contains(url.pathExtension) else { return nil }
             return url.deletingPathExtension().lastPathComponent
         })
-        return ids.compactMap { recordingUnlocked(id: $0) }
+        return ids.compactMap { id in Self.io.sync { recordingUnlocked(id: id, skipping: settled) } }
     }
 
-    private func recordingUnlocked(id: String) -> Recording? {
+    private func recordingUnlocked(id: String, skipping settled: ((Sidecar) -> Bool)? = nil) -> Recording? {
         let side = try? readSidecarUnlocked(id: id)
+        if let side, let settled, settled(side) { return nil }
         let audio = audioURLUnlocked(id: id)
         guard audio != nil || side != nil else { return nil }
         let url = audio ?? dir.appendingPathComponent("\(id).\(side?.audioFormat ?? "caf")")
@@ -236,5 +257,43 @@ extension VoiceRecordingStore {
         guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         defer { close(fd) }
         guard fsync(fd) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    }
+}
+
+/// The one way main-actor code reads the unfinished takes: the scan runs off
+/// the main thread, and everyone who asks while a scan waits to start shares it.
+/// A request never joins a scan that already started (it could miss a write made
+/// just before the request), so each answer is at least as new as its request.
+/// Scans of one directory run one after another, so they finish in the order
+/// they were asked for.
+actor VoicePendingScans {
+    static let shared = VoicePendingScans()
+
+    private struct Tail {
+        let id: UUID
+        let task: Task<[VoiceRecordingStore.Recording], Never>
+        var started = false
+    }
+
+    private var tails: [String: Tail] = [:]
+
+    func pending(in store: VoiceRecordingStore) async -> [VoiceRecordingStore.Recording] {
+        let key = store.dir.standardizedFileURL.path
+        if let tail = tails[key], !tail.started { return await tail.task.value }
+        let before = tails[key]?.task
+        let id = UUID()
+        let task = Task.detached(priority: .userInitiated) { [weak self] () -> [VoiceRecordingStore.Recording] in
+            _ = await before?.value
+            await self?.begin(key: key, id: id)
+            return store.pending()
+        }
+        tails[key] = Tail(id: id, task: task)
+        let found = await task.value
+        if tails[key]?.id == id { tails[key] = nil }
+        return found
+    }
+
+    private func begin(key: String, id: UUID) {
+        if tails[key]?.id == id { tails[key]?.started = true }
     }
 }

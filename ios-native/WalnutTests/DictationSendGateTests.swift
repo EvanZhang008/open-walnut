@@ -255,6 +255,7 @@ final class DictationSendGateTests: XCTestCase {
         XCTAssertEqual(r.box.text, "What I typed", "the typed text stays")
         XCTAssertFalse(r.gate.isWaiting)
         XCTAssertNotNil(r.voice.errorMessage, "the notice row has the error")
+        await r.voice.recountPending()
         XCTAssertEqual(r.voice.pendingCount, 1, "the take is kept for Retry")
     }
 
