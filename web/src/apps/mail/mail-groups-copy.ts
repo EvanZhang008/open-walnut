@@ -35,11 +35,6 @@ export function unreadWord(unread: number): string {
   return `${formatCount(unread)} unread`;
 }
 
-/** The header's count, every unread mail in the view: `7 unread in all`, beside a section's own `6 unread`. */
-export function totalUnreadWord(unread: number): string {
-  return `${unreadWord(unread)} in all`;
-}
-
 /** The section of mail that can wait, named by how Walnut sorted it; its title says what that means. */
 export const GROUPED_SECTION = 'Sorted into groups';
 export const GROUPED_SECTION_TITLE = 'Mail Walnut found not important, sorted into groups by kind. Important mail is listed below.';

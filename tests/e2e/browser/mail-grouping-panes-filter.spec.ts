@@ -168,14 +168,11 @@ test.describe('the summary line under each group', () => {
     for (const group of groups) {
       const line = groupLine(page, group.id)
       const summary = line.getByTestId('mail-group-summary')
-      // Open, a line keeps only the model's words (its rows show the newest subject, 2026-11-22):
-      // a subject summary is read on the closed line, and the group opens again after.
-      const closed = group.summaryBy !== 'ai'
-      if (closed) {
-        await expect(summary).toHaveCount(0)
-        await line.getByTestId('mail-group-name').click()
-        await expect(line).toHaveAttribute('aria-expanded', 'false')
-      }
+      // Open, a line is its name and its count (its rows say the rest, 2026-12-08): the summary is
+      // read on the closed line, and the group opens again after.
+      await expect(summary).toHaveCount(0)
+      await line.getByTestId('mail-group-name').click()
+      await expect(line).toHaveAttribute('aria-expanded', 'false')
       await expect(summary).toHaveText(group.summary)
       await expect(summary).toHaveAttribute('data-by', group.summaryBy ?? 'subject')
       if (group.unread === 1) expect(group.summaryBy).toBeUndefined()
@@ -189,11 +186,9 @@ test.describe('the summary line under each group', () => {
       expect(lines).toBeGreaterThanOrEqual(1)
       expect(height).toBeGreaterThanOrEqual(40)
       // A closed line also shows its senders beside the name, which rounds it half a pixel taller.
-      expect(height).toBeLessThanOrEqual(56 + (closed ? 1 : 0) + (lines - 1) * 16)
-      if (closed) {
-        await line.getByTestId('mail-group-name').click()
-        await expect(line).toHaveAttribute('aria-expanded', 'true')
-      }
+      expect(height).toBeLessThanOrEqual(56 + 1 + (lines - 1) * 16)
+      await line.getByTestId('mail-group-name').click()
+      await expect(line).toHaveAttribute('aria-expanded', 'true')
     }
     await page.mouse.move(0, 0)
     await shoot(page, shots, 'group-summaries')
@@ -205,6 +200,9 @@ test.describe('the summary line under each group', () => {
     const made = (await deliver(fixture, 2, { account: 'marina' })).delivered
     const newest = made.at(-1)!.subject.split(' ').slice(0, 4).join(' ')
     const line = groupLine(page, 'u:build-results')
+    // The summary is a closed line's.
+    await line.getByTestId('mail-group-name').click()
+    await expect(line).toHaveAttribute('aria-expanded', 'false')
     await expect(line.getByTestId('mail-group-summary')).toContainText(newest, { timeout: 60_000 })
     await expect(line.getByTestId('mail-group-summary')).toHaveAttribute('data-by', 'ai')
     if (before) expect(await line.getByTestId('mail-group-summary').textContent()).not.toBe(before.summary)

@@ -22,7 +22,6 @@
   },
   "disclose": {},
   "pick": {
-    "apps/mail/compose/MailDraftsList.tsx": 1,
     "components/calendar/CalendarToolbar.tsx": 1,
     "components/chat/ChatInput.tsx": 1,
     "components/common/FileHistoryPanel.tsx": 1,

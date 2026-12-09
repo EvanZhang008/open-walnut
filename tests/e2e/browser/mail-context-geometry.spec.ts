@@ -112,7 +112,7 @@ test.describe('dense: geometry, density, the sweep', () => {
   })
   test.afterAll(async () => { await server.stop() })
 
-  test('C4 a right-click 8px from the bottom right corner lands the whole menu on screen', async ({ page }) => {
+  test('C4 a right-click on the row at the bottom right corner lands the whole menu on screen', async ({ page }) => {
     // The list is picked while the window is wide, THEN narrowed: under 1000px the sidebar becomes a
     // drawer and the smart row it is picked from is not on screen at all. Narrow is what puts rows in
     // the corner, because the list then spans the window. The point is proven to be a row before the
@@ -120,7 +120,8 @@ test.describe('dense: geometry, density, the sweep', () => {
     await openDenseList(page, port)
     await page.setViewportSize({ width: 820, height: 620 })
     const size = page.viewportSize()!
-    const corner = await lowestRowPointAt(page, size.width - 8)
+    // 20px in: a row is an inset rounded line that ends 8px from the pane (and the scroller's gutter).
+    const corner = await lowestRowPointAt(page, size.width - 20)
     // 8px from the right edge, and as low as a ROW ever gets: the pane's own `Load older` footer owns
     // the last few pixels above the bottom edge, so the probe reports how far above it landed rather
     // than quietly clicking that button.

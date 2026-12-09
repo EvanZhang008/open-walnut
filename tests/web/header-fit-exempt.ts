@@ -6,8 +6,9 @@
  */
 export const HEADER_FIT_EXEMPT: Record<string, string> = {
   // Rows whose buttons sit on another line than the title, by design.
-  'apps/mail/MailGroupedHeader.tsx mail-grouped-head': 'The mail list section wraps on purpose: its name never gets narrower than its longest word (min-width auto, break-word) and the controls move to the next line.',
-  'apps/mail/MailGroupedList.tsx mail-not-important-head': 'The same wrapping mail list section as mail-grouped-head: the controls move to the next line, the name keeps its longest word.',
+  'apps/mail/MailGroupedHeader.tsx mail-list-head': 'The mail list head wraps on purpose: its name never gets narrower than its longest word (min-width auto, break-word) and its controls, one group (.mail-list-head-tools), move to the next line together.',
+  'apps/mail/MailMessageList.tsx mail-list-head': 'The same wrapping mail list head as the grouped one (mail.css .mail-list-head): the controls move under the name as one group, the name keeps its longest word.',
+  'apps/mail/MailGroupedList.tsx mail-not-important-head': 'The same wrapping mail list section as the list head (mail-list-head): the controls move to the next line, the name keeps its longest word.',
   'apps/mail/MailReaderHead.tsx mail-reader-head': 'A vertical block: the subject line has a 240 px basis and wraps, and the toolbar moves under it when there is no room beside it.',
   'components/apps-page/BuiltinAppsGrid.tsx apps-detail-head': 'The app detail head with its big icon puts its buttons on their own line under the title, never beside it.',
   'components/apps-page/PluginDetail.tsx apps-detail-head': 'The plugin detail head, the same layout as the built-in one: buttons on their own line under the title.',

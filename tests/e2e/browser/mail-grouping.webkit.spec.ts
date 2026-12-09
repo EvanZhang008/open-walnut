@@ -51,16 +51,14 @@ test('lines, hover tools, the more (...) menu, an open group and the reader line
     await expect(groupLine(page, group.id).getByTestId('mail-group-name')).toHaveText(group.label)
     await expect(groupLine(page, group.id).getByTestId('mail-group-unread')).toHaveText(group.unread.toLocaleString())
   }
-  await expect(page.getByTestId('mail-important-unread')).toHaveText(`${groups.important.unread} unread`)
+  await expect(page.getByTestId('mail-important-unread')).toHaveText(String(groups.important.unread))
   expect(await noOverflow(page)).toEqual([])
   const heights = await page.getByTestId('mail-group-row').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))
   // A title row and one summary line (the model's line, or the subject for one unread).
   for (const height of heights) expect(height).toBeLessThanOrEqual(56)
-  // Open, a line keeps only the model's words: its rows already show the newest subject (2026-11-22).
+  // Open, a line is its name and its count: its rows already say the subjects and the senders (2026-12-08).
   for (const group of groups.groups.slice(0, 5)) {
-    const summary = groupLine(page, group.id).getByTestId('mail-group-summary')
-    if (group.summaryBy === 'ai') await expect(summary).toHaveText(group.summary)
-    else await expect(summary).toHaveCount(0)
+    await expect(groupLine(page, group.id).getByTestId('mail-group-summary')).toHaveCount(0)
   }
   await page.mouse.move(2, 2)
   await shoot(page, SHOTS, 'overview')

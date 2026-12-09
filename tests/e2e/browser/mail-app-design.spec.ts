@@ -220,14 +220,16 @@ async function onePass(page: Page, theme: string): Promise<string[]> {
   await noSideScroll(page.locator('.mail-accounts-pane'), 'the mailbox pane')
   shots.push(await shoot(consolePane, theme, 'list'))
 
-  // ── (f) a newsletter's row: one line of preview, however much it holds ──
+  // ── (f) a newsletter's row: at most two lines of preview, however much it holds ──
   const newsletter = rows.filter({ hasText: 'issue 42' }).first()
   const preview = newsletter.locator('.mail-row-snippet')
   const previewBox = await preview.evaluate((el) => ({
+    shown: el.getBoundingClientRect().height,
     scroll: el.scrollHeight,
     line: Number.parseFloat(getComputedStyle(el).lineHeight),
   }))
-  expect(previewBox.scroll, 'a row preview is one line').toBeLessThanOrEqual(previewBox.line + 2)
+  expect(previewBox.scroll, 'this preview holds more than two lines of text').toBeGreaterThan(previewBox.line * 2 + 2)
+  expect(previewBox.shown, 'a row preview is at most two lines').toBeLessThanOrEqual(previewBox.line * 2 + 2)
 
   // ── (a, c, d) the html body ──
   await newsletter.click()

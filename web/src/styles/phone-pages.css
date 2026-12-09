@@ -845,13 +845,6 @@
     min-height: 44px;
   }
 
-  /* An open group's one-line rows are 32 px on a desktop; a finger needs 44, and the
-     row stays one line (its sender and subject centred in it). */
-  .app-shell-navigation .mail-app .mail-row.mail-kid {
-    min-height: 44px;
-    align-items: center;
-  }
-
   /* The sender has its column's whole line and the account, date and Details sit on one line
      under it on every width (mail-reader.css .mail-reader-who), so the phone adds nothing. */
 
@@ -861,7 +854,11 @@
     min-height: 44px;
   }
 
-  .app-shell-navigation .mail-app .mail-list-section-name,
+  /* A section's label; the list's own head is the pane title, whose type is page-head.css's. */
+  .app-shell-navigation .mail-app .mail-list-section-name:not(.pane-title),
+  .app-shell-navigation .mail-app .mail-list-section .badge,
+  .app-shell-navigation .mail-app .mail-section-unread,
+  .app-shell-navigation .mail-app .mail-rows-group,
   .app-shell-navigation .mail-app .mail-group-pill,
   .app-shell-navigation .mail-app .mail-row-account,
   .app-shell-navigation .mail-app .mail-row-time,

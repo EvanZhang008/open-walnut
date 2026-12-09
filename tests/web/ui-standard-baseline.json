@@ -4,7 +4,6 @@
   },
   "ownControl": {
     "apps/mail/mail-compose.css": 2,
-    "apps/mail/mail-groups.css": 1,
     "apps/mail/mail.css": 5,
     "components/approvals/approvals.css": 4,
     "components/calendar/visibility.css": 1,
@@ -456,10 +455,10 @@
   },
   "spacingOffGrid": {
     "apps/mail/mail-compose.css": 7,
-    "apps/mail/mail-groups.css": 9,
+    "apps/mail/mail-groups.css": 4,
     "apps/mail/mail-learn.css": 1,
     "apps/mail/mail-reader.css": 1,
-    "apps/mail/mail.css": 9,
+    "apps/mail/mail.css": 6,
     "components/actions/ask-card.css": 2,
     "components/approvals/approvals.css": 3,
     "components/calendar/grid-controls.css": 2,
@@ -606,7 +605,6 @@
     "apps/mail/MailAskRouter.tsx": 1,
     "apps/mail/MailCorrectStepRule.tsx": 4,
     "apps/mail/MailFolderContextMenu.tsx": 1,
-    "apps/mail/MailGroupLine.tsx": 2,
     "apps/mail/MailGroupedList.tsx": 1,
     "apps/mail/MailInviteCard.tsx": 1,
     "apps/mail/MailMessageList.tsx": 2,

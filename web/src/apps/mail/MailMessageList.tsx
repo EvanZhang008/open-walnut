@@ -33,7 +33,7 @@ import {
 } from './mail-unread-filter';
 import { sectionOf } from './mail-list-section';
 import { coveredBy, EmptyFolder } from './MailListEmptyStates';
-import { isOpenRow, MailRow } from './MailMessageRow';
+import { isOpenRow, MailRow, usePreviewSkipsWarning } from './MailMessageRow';
 import { useMailRowContextMenu, type MailRowMenuHandle } from './MailRowContextMenu';
 import { MailDraftsList } from './compose/MailDraftsList';
 import { GroupHeader, MailSmartDraftsSections } from './MailSmartDraftsSections';
@@ -52,6 +52,7 @@ interface Props {
 }
 
 export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
+  const skipWarning = usePreviewSkipsWarning();
   const [draft, setDraft] = useState('');
   const accountId = snapshot.selected?.accountId ?? '';
   const mailboxId = snapshot.selected?.mailboxId ?? '';
@@ -225,8 +226,8 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
           with an unlabelled column of messages, so a mailbox with three mails and one that had not
           finished loading looked the same. */}
       {section && (
-        <p className="mail-list-section" data-testid="mail-list-section">
-          <span className="mail-list-section-name wn-title">{section.name}</span>
+        <p className="mail-list-section mail-list-head" data-testid="mail-list-section">
+          <span className="mail-list-section-name pane-title wn-title">{section.name}</span>
           {/* How big the FOLDER is, from the same mailbox row the badge on the left is drawn from. It
               used to be the rows on screen, so a 103-message inbox read "INBOX 50" under a folder row
               badged 53 and a person had three numbers and no way to line them up. When it is the
@@ -249,6 +250,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
               deeper than the loaded page, which is the whole reason the filter reaches the server.
               Kept on screen while the filter is on even at zero unread, or turning the last one read
               would take the way out with it. */}
+          <span className="mail-list-head-tools">
           {!draftsView && (section.unread > 0 || unreadOnly) && (
             <Chip
               pressed={unreadOnly}
@@ -264,6 +266,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
           )}
           {/* An inbox in All mail mode: the way back to Grouped, on the same line as the grouped header's. */}
           {groupedMode && <MailViewMenu grouped={false} warn={groupedMode.failed} />}
+          </span>
         </p>
       )}
       {groupedMode && <MailGroupsFallback mode={groupedMode} />}
@@ -300,6 +303,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
                 selected={isOpenRow(snapshot, message)}
                 menu={menu}
                 flagFailed={snapshot.flagFailed}
+                skipWarning={skipWarning}
               />
             )}
           />
@@ -338,6 +342,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
             selected={isOpenRow(snapshot, message)}
             menu={menu}
             flagFailed={snapshot.flagFailed}
+            skipWarning={skipWarning}
           />
         ))}
       </div>
@@ -464,6 +469,7 @@ function DraftsSections({ snapshot, serverName, serverRows, menu }: {
   serverRows: MailMessageDto[];
   menu: MailRowMenuHandle;
 }) {
+  const skipWarning = usePreviewSkipsWarning();
   const drafts = snapshot.drafts[snapshot.selected!.accountId] ?? [];
   const local = (
     <MailDraftsList
@@ -491,6 +497,7 @@ function DraftsSections({ snapshot, serverName, serverRows, menu }: {
           selected={isOpenRow(snapshot, message)}
           menu={menu}
           flagFailed={snapshot.flagFailed}
+          skipWarning={skipWarning}
         />
       ))}
     </>

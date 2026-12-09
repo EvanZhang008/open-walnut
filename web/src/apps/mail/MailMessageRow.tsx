@@ -3,11 +3,18 @@
  *
  * Split out of `MailMessageList` when the right-click menu landed: the row is the surface that
  * carries the gesture, and the list that draws it is a different job (paging, filtering, headers).
+ *
+ * ONE row for every mail list (2026-12-08, the user, of the grouped inbox: "so messy ... think
+ * about how iOS does it, or the mail client on the Mac"): who and when, then the subject, then the
+ * first words of the mail, stacked on one left edge, the unread dot in the gutter beside them. A
+ * mail under an open group is the same row with one preview line instead of two.
  */
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import type { MailAccountDto, MailMessageDto } from '@/api/mail';
-import { formatMailTime, isUnread, rowRecipientLabel, senderLabel } from './mail-format';
+import { useExperimental } from '@/hooks/useExperimental';
+import { formatMailTime, isUnread, previewText, rowRecipientLabel, senderLabel } from './mail-format';
 import { openMailMessage } from './mail-actions';
+import { isRowPress, moveInGroupedList } from './mail-list-nav';
 import { getMailSnapshot, pairKey, setMailRowNote, type MailSnapshot } from './mail-store';
 import type { MailRowMenuHandle } from './MailRowContextMenu';
 import { AlertCircleIcon, AttachmentIcon, TaskIcon } from './mail-icons';
@@ -43,14 +50,17 @@ export function isOpenRow(snapshot: MailSnapshot, message: MailMessageDto): bool
   return !!open && open.accountId === message.accountId && open.messageId === message.messageId;
 }
 
+/** The experiment that starts a preview at the mail's own words (`previewText`). */
+export function usePreviewSkipsWarning(): boolean {
+  return useExperimental('mail_preview_skips_warning');
+}
+
 /**
- * One row. `accounts` non-null means this list mixes accounts, so the row says which one it is.
- *
- * That slot used to print the raw `mailboxId`, which on one provider here is a 90 character string:
- * a merged list would have been a column of noise, and the mailbox is not the question anyway (the
- * row is already under a header naming the role). It REPLACES the old slot rather than adding a line.
+ * One row of any list, by what its list hands it. A wrapper that reads the menu handle and the
+ * refusals map: `MailRowView` under it takes only values, so a list of a few thousand rows redraws
+ * the rows that changed.
  */
-export function MailRow({ message, selected, accounts, outbound, menu, flagFailed, footer }: {
+export function MailRow({ message, selected, accounts, outbound, menu, flagFailed, skipWarning, footer }: {
   message: MailMessageDto;
   selected: boolean;
   accounts: MailAccountDto[] | null;
@@ -59,12 +69,58 @@ export function MailRow({ message, selected, accounts, outbound, menu, flagFaile
   menu: MailRowMenuHandle;
   /** The provider's own reason, per pair, for the last read flip it refused. */
   flagFailed: Record<string, string>;
-  /** A last line under the snippet (the grouped inbox's why line). */
+  /** `usePreviewSkipsWarning()`, read once by the list (a list holds thousands of rows). */
+  skipWarning: boolean;
+  /** A last line under the snippet. */
+  footer?: ReactNode;
+}) {
+  const pair = pairKey(message.accountId, message.messageId);
+  return (
+    <MailRowView
+      message={message}
+      selected={selected}
+      accounts={accounts}
+      outbound={outbound}
+      openMenu={menu.open}
+      menuOpen={menu.openPair === pair}
+      refused={flagFailed[pair]}
+      skipWarning={skipWarning}
+      footer={footer}
+    />
+  );
+}
+
+/**
+ * The row itself. `accounts` non-null means this list mixes accounts, so the row says which one it is.
+ *
+ * That slot used to print the raw `mailboxId`, which on one provider here is a 90 character string:
+ * a merged list would have been a column of noise, and the mailbox is not the question anyway (the
+ * row is already under a header naming the role). It REPLACES the old slot rather than adding a line.
+ *
+ * Memoised: every group of the grouped inbox is open with all of its mail, so a list can hold a few
+ * thousand of these, and a page landing in ONE group re-renders every line; only the rows whose
+ * message, selection or menu mark changed draw again (measured 2026-10-20 on 1,866 unread in 87
+ * groups: 20 s of main-thread CPU to settle without it).
+ */
+export const MailRowView = memo(function MailRowView({ message, selected, accounts, outbound, openMenu, menuOpen, refused, skipWarning, kid, footer }: {
+  message: MailMessageDto;
+  selected: boolean;
+  accounts: MailAccountDto[] | null;
+  outbound?: boolean;
+  /** `menu.open`: a stable callback. */
+  openMenu: MailRowMenuHandle['open'];
+  /** This row's menu is the one open (`data-ctx-open`). */
+  menuOpen: boolean;
+  /** The provider's own reason for the last read flip of this row it refused. */
+  refused?: string;
+  /** `usePreviewSkipsWarning()`, read once by the list. */
+  skipWarning: boolean;
+  /** A mail under an open group: the same row, kept dense (one preview line). */
+  kid?: boolean;
   footer?: ReactNode;
 }) {
   const unread = isUnread(message.flags);
   const pair = pairKey(message.accountId, message.messageId);
-  const refused = flagFailed[pair];
   const account = accounts?.find((one) => one.accountId === message.accountId);
   const who = account ? account.displayName || account.address : '';
   // A MARK, not the name: measured on the same 50 rows at 1280x800, the name chip took 110px (more than
@@ -76,6 +132,9 @@ export function MailRow({ message, selected, accounts, outbound, menu, flagFaile
   const role = mailboxRoleOf(getMailSnapshot().mailboxes, message);
   const routed = showsRouteLine(message, { outbound, role });
   const outgoing = outgoingKind(message, { outbound, role });
+  // A preview that only repeats the subject (a notice with no body of its own) is not drawn twice.
+  const words = previewText(message.snippet, skipWarning);
+  const preview = words === (message.subject ?? '').trim() ? '' : words;
   return (
     /* A `div role="button"`, NOT a `<button>`, and the reason is WebKit: it refuses a text selection
        inside a form control whatever `user-select` says, so in the Mac app a row's subject could not be
@@ -87,8 +146,9 @@ export function MailRow({ message, selected, accounts, outbound, menu, flagFaile
     <div
       role="button"
       tabIndex={0}
-      className={`mail-row${unread ? ' unread' : ''}${selected ? ' selected' : ''}`}
+      className={`mail-row${kid ? ' mail-kid' : ''}${unread ? ' unread' : ''}${selected ? ' selected' : ''}`}
       data-testid="mail-row"
+      {...(kid ? { 'data-kid': 'true' } : {})}
       data-message-id={message.messageId}
       data-account-id={message.accountId}
       data-unread={unread}
@@ -101,9 +161,9 @@ export function MailRow({ message, selected, accounts, outbound, menu, flagFaile
          `useContextMenu` preventDefaults the browser menu, and a `contextmenu` event does not fire
          `onClick`, so the read flip this menu offers can never be a repair of its own side effect. */
       onContextMenu={(event) => {
-        menu.open(event, { accountId: message.accountId, messageId: message.messageId });
+        openMenu(event, { accountId: message.accountId, messageId: message.messageId });
       }}
-      {...(menu.openPair === pair ? { 'data-ctx-open': 'true' } : {})}
+      {...(menuOpen ? { 'data-ctx-open': 'true' } : {})}
       onClick={(event) => {
         if (selectingInside(event.currentTarget)) return;
         void openMailMessage(message.accountId, message.messageId);
@@ -112,8 +172,8 @@ export function MailRow({ message, selected, accounts, outbound, menu, flagFaile
          scrolls a page under the message that just opened. */
       onKeyDown={(event) => {
         // A key pressed on a control inside the row (the route link, the flag mark) is that control's.
-        if (event.target !== event.currentTarget) return;
-        if (event.key !== 'Enter' && event.key !== ' ') return;
+        // The grouped inbox walks its lines with the arrow keys (a plain list answers false).
+        if (moveInGroupedList(event) || !isRowPress(event)) return;
         event.preventDefault();
         void openMailMessage(message.accountId, message.messageId);
       }}
@@ -187,11 +247,13 @@ export function MailRow({ message, selected, accounts, outbound, menu, flagFaile
           </button>
         )}
       </span>
-      <span className="mail-row-snippet">{message.snippet}</span>
+      {/* The first words of the mail, not its subject again: secondary, so it is the one text of the
+          row that cuts (one line under a group, two elsewhere; mail.css). A mail with no words of
+          its own (an invite, a picture) has no line. */}
+      {preview && <span className="mail-row-snippet">{preview}</span>}
       {routed && <MailRouteLine route={message.route} unavailable={message.routingUnavailable} routingArea={message.routingArea} routingCoverage={message.routingCoverage} surface="row" />}
       {outgoing && <MailRouteLine route={undefined} outgoing={outgoing} surface="row" />}
       {footer}
     </div>
   );
-}
-
+});

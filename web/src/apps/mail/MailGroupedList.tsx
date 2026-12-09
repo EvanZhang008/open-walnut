@@ -24,7 +24,7 @@ import { groupBusy, startBulkRead } from './mail-bulk-read';
 import { formatCount } from './mail-format';
 import { MailGroupedHeader } from './MailGroupedHeader';
 import { MailListStatus } from './MailListStatus';
-import { isOpenRow, MailRow } from './MailMessageRow';
+import { isOpenRow, MailRow, usePreviewSkipsWarning } from './MailMessageRow';
 import { MailUnsubscribePlanDialog } from './MailUnsubscribePlanDialog';
 import {
   ALL_CAUGHT_UP, ALL_CAUGHT_UP_DETAIL, ALL_CAUGHT_UP_EMPTY, GROUPS_UPDATING_TITLE, IMPORTANT_EMPTY, IMPORTANT_EMPTY_UNREAD, STALE_COUNTS,
@@ -145,6 +145,7 @@ export function MailGroupedList({ snapshot, scope: scopeProp, menu, name, degrad
   const scope = useMemo(() => scopeProp, [propKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = useGroupsView(scope);
   const viewKey = view.viewKey;
+  const skipWarning = usePreviewSkipsWarning();
   const selection = selectionOf(scope);
   const unreadOnly = useSyncExternalStore(subscribeUnreadOnly, () => readUnreadOnly(selection.accountId, selection.mailboxId));
   const important = useGroupPage(scope, IMPORTANT_ID);
@@ -294,7 +295,7 @@ export function MailGroupedList({ snapshot, scope: scopeProp, menu, name, degrad
               <p className="mail-list-section mail-not-important-head" data-testid="mail-not-important-head" title={GROUPED_SECTION_TITLE}>
                 <span className="mail-list-section-name wn-title">{GROUPED_SECTION}</span>
                 {(numbers?.groupedUnread ?? 0) > 0 && (
-                  <span className="mail-important-unread wn-fixed" data-testid="mail-not-important-unread">{unreadWord(numbers!.groupedUnread)}</span>
+                  <span className="mail-section-unread" data-testid="mail-not-important-unread">{unreadWord(numbers!.groupedUnread)}</span>
                 )}
                 {markAll.total > 0 && (
                   <button
@@ -340,7 +341,10 @@ export function MailGroupedList({ snapshot, scope: scopeProp, menu, name, degrad
               <p className="mail-list-section mail-important-head" data-testid="mail-important-head" title={numbers?.explain}>
                 <span className="mail-list-section-name wn-title">Important</span>
                 {(numbers?.importantUnread ?? 0) > 0 && (
-                  <span className="mail-important-unread wn-fixed" data-testid="mail-important-unread">{unreadWord(numbers!.importantUnread)}</span>
+                  // The number the inbox's badge in the folder column shows, as the same kind of count.
+                  <span className="badge badge-count wn-fixed" data-testid="mail-important-unread" aria-label={unreadWord(numbers!.importantUnread)}>
+                    {formatCount(numbers!.importantUnread)}
+                  </span>
                 )}
               </p>
               {important.rows.length === 0 ? (
@@ -359,6 +363,7 @@ export function MailGroupedList({ snapshot, scope: scopeProp, menu, name, degrad
                   selected={isOpenRow(snapshot, message)}
                   menu={menu}
                   flagFailed={snapshot.flagFailed}
+                  skipWarning={skipWarning}
                 />
               ))}
               {important.retrying && important.rows.length > 0 && (

@@ -15,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test'
  */
 
 const CSS = process.env.MAIL_READER_CSS || path.join(process.cwd(), 'web/src/apps/mail/mail-reader.css')
-const ROW_CSS = ['web/src/styles/text-fit.css', 'web/src/apps/mail/mail-groups.css'].map((f) => path.join(process.cwd(), f))
+const ROW_CSS = ['web/src/styles/text-fit.css', 'web/src/apps/mail/mail.css', 'web/src/apps/mail/mail-groups.css'].map((f) => path.join(process.cwd(), f))
 
 async function header(page: Page, width: number, from: { name: string; address?: string }): Promise<void> {
   const css = await fs.readFile(CSS, 'utf8')
@@ -70,19 +70,20 @@ for (const zoom of [1, 1.25]) {
   }
 }
 
-// A grouped row's sender beside its subject (MailGroupLine.tsx's kid row, its real stylesheet).
+// A grouped row's sender on its own line beside the time (the list's one row, MailMessageRow.tsx, its real stylesheet).
 test('an address-only sender in a grouped row breaks after its "@", never before a lone ending', async ({ page }) => {
   const css = (await Promise.all(ROW_CSS.map((f) => fs.readFile(f, 'utf8')))).join('\n')
-  for (const width of [500, 560, 640]) {
+  for (const width of [300, 360, 500]) {
     await page.setContent(`<!doctype html><style>${css} body { font: 14px sans-serif; margin: 0 }</style>
       <div class="mail-row mail-kid" style="width:${width}px;box-sizing:border-box">
-        <span class="mail-kid-dot"></span>
-        <span class="mail-kid-from wn-title">donotreply@<wbr>riversidebakery.example</span>
-        <span class="mail-kid-subject wn-title">Action needed: your bread club payment is due</span>
-        <span class="mail-row-time wn-fixed">19m ago</span>
+        <span class="mail-row-top">
+          <span class="mail-row-from wn-title">donotreply@<wbr>riversidebakery.example</span>
+          <span class="mail-row-time wn-fixed">19m ago</span>
+        </span>
+        <span class="mail-row-subject"><span class="mail-row-subject-text wn-title">Action needed: your bread club payment is due</span></span>
       </div>`)
     // Each half of the address stays on one line: the break, when there is one, is at its "@".
-    const parts = await page.locator('.mail-kid-from').evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => {
+    const parts = await page.locator('.mail-row-from').evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => {
       const range = document.createRange()
       range.selectNodeContents(n)
       return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size

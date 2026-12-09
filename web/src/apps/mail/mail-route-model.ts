@@ -192,6 +192,20 @@ export function showsRouteLine(
 }
 
 /**
+ * Whether a ROW draws the line: only when the mail went somewhere (a task, a VP, a letter to the
+ * person) or something is wrong (failed, delivery not confirmed, state unknown, queued for a router
+ * that is paused: the states `mailRouteAction` offers a next step for). A mail no router took, one
+ * it decided to leave, and one waiting its turn carry no line on the row (2026-12-08, the user, of
+ * an inbox whose every row ended in a grey "Not processed": "so messy"); the reader keeps the whole
+ * line with its reason for every state.
+ */
+export function rowShowsRoute(view: Pick<MailRouteView, 'status' | 'link'>, area?: { paused?: boolean } | null): boolean {
+  if (view.link?.kind === 'letter') return true;
+  if (view.status === 'queued') return area?.paused === true;
+  return view.status === 'routed' || view.status === 'routing' || view.status === 'failed' || view.status === 'unknown';
+}
+
+/**
  * The person's own mail outside its own list (a search hit, a merged list, the reader): it still says
  * it was not routed and why, because every row the person reads answers that. A sent or drafts list
  * (`outbound`) says it once by being that list, so its rows carry no line.

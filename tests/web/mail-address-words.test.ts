@@ -30,6 +30,7 @@ describe('an address breaks only after its "@"', () => {
       for (const m of src.matchAll(/>\s*\{(?:outbound \? [^}]*: )?senderLabel\([^)]*\)\}\s*</g)) bare.push(`${f}: ${m[0].trim()}`);
     }
     expect(bare, 'Print it as <AddressWords text={...} /> (web/src/apps/mail/AddressWords.tsx)').toEqual([]);
-    for (const f of ['MailGroupLine.tsx', 'MailMessageRow.tsx', 'MailReaderHead.tsx']) expect(read(f), f).toMatch(/<AddressWords text=\{/);
+    // The row of every list (a group's mail included) is MailMessageRow; the reader has its own head.
+    for (const f of ['MailMessageRow.tsx', 'MailReaderHead.tsx']) expect(read(f), f).toMatch(/<AddressWords text=\{/);
   });
 });

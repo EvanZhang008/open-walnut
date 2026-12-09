@@ -13,7 +13,7 @@ import { fetchTask } from '@/api/tasks';
 import { openTaskHere } from '@/utils/open-session';
 import { openLetterAnywhere } from '@/utils/open-anywhere';
 import './mail-route.css';
-import { mailRouteAction, mailRouteView, orgNodePath, outgoingRouteView, routerPathOf, type MailRouteAction, type MailRouteLink } from './mail-route-model';
+import { mailRouteAction, mailRouteView, orgNodePath, outgoingRouteView, routerPathOf, rowShowsRoute, type MailRouteAction, type MailRouteLink } from './mail-route-model';
 
 const stop = (event: SyntheticEvent) => { event.stopPropagation(); };
 // Only the keys that activate the button: every other key still reaches the app's own shortcuts.
@@ -35,7 +35,7 @@ export function MailRouteLine({ route, surface, subject, routingArea, routingCov
   routingCoverage?: MailRoutingCoverage;
 }) {
   const navigate = useNavigate();
-  // Every row says where its message went or why it went nowhere (the user's ask), on one line.
+  // Where the message went or why it went nowhere, on one line (a row draws it only when `rowShowsRoute`).
   const view = outgoing ? outgoingRouteView(outgoing) : mailRouteView(route, unavailable, routingArea, routingCoverage);
   const go = (link: MailRouteLink) => {
     if (link.kind === 'letter') { openLetterAnywhere(link.id); return; }
@@ -63,6 +63,8 @@ export function MailRouteLine({ route, surface, subject, routingArea, routingCov
       .catch(() => navigate('/org'));
   };
   const row = surface === 'row';
+  // A row says where its mail went, or that something is wrong; the quiet states are the reader's.
+  if (row && !rowShowsRoute(view, routingArea)) return null;
   const lead = view.link?.kind === 'letter' ? (
     <button
       type="button"

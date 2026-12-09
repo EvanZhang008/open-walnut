@@ -424,7 +424,7 @@
 }
 
 /* C19: a mail group line's two buttons (Mark read, Group actions) are 32 px
-   boxes with a 46 px target each, 14 px apart so the targets meet, not overlap. */
+   boxes with a 44 px target each, 14 px apart so the targets never overlap. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .mail-group-tools {
     gap: 14px;
@@ -433,16 +433,26 @@
      (a first line's would be cut by the list's own scroll edge). */
   .app-shell-navigation .mail-group-title {
     height: 34px;
+    /* The name, its count and the keys share the line's middle: at the desktop's baseline the name
+       sat at the top of the 44 px line with the white under it. */
+    align-items: center;
   }
-  .app-shell-navigation .mail-group-icon {
+  .app-shell-navigation .mail-group-twist {
+    align-self: center;
+    height: auto;
+  }
+  /* The keys are the family's 24 px icon keys (.btn-icon.btn-sm: width and min-width, same
+     specificity as one class here and loaded later), so the line's class keeps the phone's 32 px
+     ahead of it. Their 44 px finger target is the family's own (buttons.css), as for every key. */
+  .app-shell-navigation .mail-group-tools .mail-group-icon {
     position: relative;
     width: 32px;
+    min-width: 32px;
     height: 32px;
   }
-  .app-shell-navigation .mail-group-icon::before {
-    content: '';
-    position: absolute;
-    inset: -8px;
+  /* The line itself is a finger target: 44 px, as every pressable row on a phone. */
+  .app-shell-navigation .mail-group-row {
+    min-height: 44px;
   }
 }
 

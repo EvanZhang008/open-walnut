@@ -66,12 +66,13 @@ async function openDenseList(page: Page, at: number): Promise<void> {
   await expect(page.locator(ROW).first()).toBeVisible({ timeout: 60_000 })
 }
 
-test('C4 a right-click 8px from the bottom right corner lands the whole menu on screen', async ({ page }) => {
+test('C4 a right-click on the row at the bottom right corner lands the whole menu on screen', async ({ page }) => {
   // Wide while the list is picked (under 1000px the sidebar is a drawer), narrow while it is measured.
   await openDenseList(page, port)
   await page.setViewportSize({ width: 820, height: 620 })
   const size = page.viewportSize()!
-  const corner = await lowestRowPointAt(page, size.width - 8)
+  // 20px in: a row is an inset rounded line that ends 8px from the pane (and the scroller's gutter).
+  const corner = await lowestRowPointAt(page, size.width - 20)
   expect(corner.above, `the lowest row sits ${corner.above}px above the bottom edge`).toBeLessThan(80)
   const what = await describePoint(page, corner.x, corner.y)
   expect(what, `expected a message row, found ${what}`).toContain('mail-row')

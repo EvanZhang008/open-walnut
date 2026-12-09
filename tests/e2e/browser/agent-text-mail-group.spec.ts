@@ -54,6 +54,11 @@ test('a path in a group summary opens the file; the group line stays as it was',
   await expect(page.getByTestId('mail-grouped')).toBeVisible({ timeout: 60_000 })
   const line = groupLine(page, groupId)
   await expect(line).toBeVisible({ timeout: 60_000 })
+  // The summary is a closed line's (an open group's rows say what it holds).
+  if ((await line.getAttribute('aria-expanded')) === 'true') {
+    await click(page, line.getByTestId('mail-group-name'))
+    await expect(line).toHaveAttribute('aria-expanded', 'false')
+  }
   const summary = line.getByTestId('mail-group-summary')
   const words = summary.locator('[data-agent-text]')
   const link = words.locator(`a.file-link[data-file-path="${files.picture}"]`)

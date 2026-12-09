@@ -1,35 +1,35 @@
 /**
- * One group of the grouped inbox: a title line and a summary line, and under them (when open) the
- * group's unread mail.
+ * One group of the grouped inbox: a title line and, under it when open, the group's unread mail.
  *
- * The title line: chevron, name, unread pill, who sent it, the newest mail's time. Under it, one line
- * saying what the mail is ABOUT (the server's `summary`: the model's words, or the newest subject), so
- * a group can be judged without opening it; an open group keeps only the model's words there, since
- * its rows already show the newest subject and the senders. On hover or keyboard focus the time gives way to two icon
- * buttons, ✓ (`Mark N read`) and ⋯ (the group's menu); at zero unread there is nothing to mark, so
- * neither ✓ nor the footer's `Mark … read` is drawn. While a bulk read runs, its progress sits in
- * that same place; its RESULT goes to the list's status strip, because a group whose unread all got
- * read leaves the list and would take a result drawn in it (and its Undo) along.
+ * A CLOSED group's line: chevron, name, unread pill, who sent it, the newest mail's time, and under
+ * them one line saying what the mail is ABOUT (the server's `summary`: the model's words, or the
+ * newest subject), so a group can be judged without opening it. An OPEN group's line is its name and
+ * its count alone: the rows right under it already say the senders, the subjects and the newest time
+ * (2026-12-08, the user, of an open group whose line repeated all three: "so messy"). On hover or
+ * keyboard focus two icon buttons sit at the line's end, ✓ (`Mark N read`) and ⋯ (the group's
+ * menu), in the time's place; at zero unread there is nothing to mark, so neither ✓ nor the
+ * footer's `Mark … read` is drawn. While a bulk read runs, its progress sits in that same place; its
+ * RESULT goes to the list's status strip, because a group whose unread all got read leaves the list
+ * and would take a result drawn in it (and its Undo) along.
  *
- * Open (the default): every mail in the group as a compact row (one line each: sender, subject, time),
- * the older pages read on their own rather than behind a `N more` (2026-10-20, the user: "show all
- * instead of load more"), then a footer with the same two actions as words. A mail opened from here
- * is marked read and its row stays put until the group is closed, so nothing jumps out from under
- * the pointer.
+ * Open (the default): every mail in the group as the list's own row (`MailRowView`, one preview
+ * line), the older pages read on their own rather than behind a `N more` (2026-10-20, the user:
+ * "show all instead of load more"), then a footer with the same two actions as words. A mail opened
+ * from here is marked read and its row stays put until the group is closed, so nothing jumps out
+ * from under the pointer.
  *
  * The line is a `div role="button"` (Enter / Space toggle it, arrows move between lines); every button
  * inside stops propagation so a press on one never also toggles the group.
  */
-import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { AgentText } from '@/components/common/AgentText';
 import '@/styles/agent-links.css';
 import type { MailAccountDto, MailMessageDto } from '@/api/mail';
 import type { MailGroupItem, MailGroupsScope } from '@/api/mail-groups';
-import { openMailMessage } from './mail-actions';
 import { filterRuleFor } from './mail-group-filter';
 import { groupBusy, slotKey, startBulkRead, stopBulk, useBulkSlot, type BulkTarget } from './mail-bulk-read';
-import { formatCount, formatMailTime, isUnread, senderLabel } from './mail-format';
+import { formatCount, formatMailTime } from './mail-format';
 import { groupsViewKey, requestGroupCard, requestMailFilter } from './mail-groups-bus';
 import { filterDefaultsFor } from './mail-filter-defaults';
 import {
@@ -40,27 +40,10 @@ import { groupSampleRows, loadGroupPage, setGroupOpen, useGroupPage } from './ma
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { RETRYING_LINE } from './mail-load-retry';
 import { CheckIcon, MoreIcon, TwistIcon } from './mail-icons';
-import { isOpenRow, selectingInside } from './MailMessageRow';
-import { MailRouteLine } from './MailRouteLine';
-import { AddressWords } from './AddressWords';
-import { outgoingKind, showsRouteLine } from './mail-route-model';
+import { moveInGroupedList } from './mail-list-nav';
+import { isOpenRow, MailRowView, selectingInside, usePreviewSkipsWarning } from './MailMessageRow';
 import { pairKey, type MailSnapshot } from './mail-store';
 import type { MailRowMenuHandle } from './MailRowContextMenu';
-
-/** Every line the arrow keys walk: group lines, their open rows, then Important's rows. */
-const NAV_SELECTOR = '.mail-grouped .mail-group-row, .mail-grouped .mail-row';
-
-/** Arrow keys between lines of the grouped list (document order is display order). */
-export function moveInGroupedList(event: KeyboardEvent<HTMLElement>): boolean {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
-  if (event.target !== event.currentTarget) return false;
-  const rows = [...document.querySelectorAll<HTMLElement>(NAV_SELECTOR)];
-  const index = rows.indexOf(event.currentTarget);
-  if (index < 0) return false;
-  event.preventDefault();
-  rows[event.key === 'ArrowUp' ? index - 1 : index + 1]?.focus();
-  return true;
-}
 
 export interface GroupNumbers {
   /** The group's unread with the optimistic read overlay applied. */
@@ -71,58 +54,6 @@ export interface GroupNumbers {
   recomputing: boolean;
 }
 
-/** One open-group row: dot, sender, subject, time, on one line. Same identity attributes as a list row. */
-/**
- * One mail under an open group. Memoised: every group is open with all of its mail, so a list can hold
- * a few thousand of these, and a page landing in ONE group re-renders every line; only the rows whose
- * message, selection or menu mark changed draw again (measured 2026-10-20 on 1,866 unread in 87 groups:
- * 20 s of main-thread CPU to settle without it).
- */
-const MailKidRow = memo(function MailKidRow({ message, selected, openMenu, menuOpen, accounts }: {
-  message: MailMessageDto;
-  selected: boolean;
-  /** `menu.open`: a stable callback. */
-  openMenu: MailRowMenuHandle['open'];
-  /** This row's menu is the one open (`data-ctx-open`). */
-  menuOpen: boolean;
-  accounts: MailAccountDto[] | null;
-}) {
-  const unread = isUnread(message.flags);
-  const account = accounts?.find((one) => one.accountId === message.accountId);
-  const open = () => { void openMailMessage(message.accountId, message.messageId); };
-  const outgoing = outgoingKind(message);
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      className={`mail-row mail-kid${unread ? ' unread' : ''}${selected ? ' selected' : ''}`}
-      data-testid="mail-row"
-      data-kid="true"
-      data-message-id={message.messageId}
-      data-account-id={message.accountId}
-      data-unread={unread}
-      title={account ? `${message.subject || '(no subject)'}\n${account.displayName || account.address}` : message.subject || undefined}
-      {...(menuOpen ? { 'data-ctx-open': 'true' } : {})}
-      /* The row menu's handle, the same `useContextMenu` every mail row opens (MailRowContextMenu.tsx). */
-      onContextMenu={(event) => { openMenu(event, { accountId: message.accountId, messageId: message.messageId }); }}
-      onClick={open}
-      onKeyDown={(event) => {
-        if (moveInGroupedList(event)) return;
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        open();
-      }}
-    >
-      <span className="mail-kid-dot" aria-hidden="true">{unread && <span className="mail-row-dot" />}</span>
-      <span className="mail-kid-from wn-title"><AddressWords text={senderLabel(message.from)} /></span>
-      <span className="mail-kid-subject wn-title">{message.subject || '(no subject)'}</span>
-      <span className="mail-row-time wn-fixed">{formatMailTime(message.sentAt)}</span>
-      {showsRouteLine(message) && <MailRouteLine route={message.route} unavailable={message.routingUnavailable} routingArea={message.routingArea} routingCoverage={message.routingCoverage} surface="row" />}
-      {outgoing && <MailRouteLine route={undefined} outgoing={outgoing} surface="row" />}
-    </div>
-  );
-});
-
 export function MailGroupLine({
   group, numbers, open, scope, snapshot, menu, accounts, onUnsubscribe, unsubBusy,
 }: {
@@ -132,7 +63,7 @@ export function MailGroupLine({
   scope: MailGroupsScope;
   snapshot: MailSnapshot;
   menu: MailRowMenuHandle;
-  /** Two or more accounts in a merged view: rows name theirs in the title. */
+  /** Two or more accounts in a merged view: each row carries its account's mark. */
   accounts: MailAccountDto[] | null;
   onUnsubscribe: (groupId: string, anchor: HTMLElement) => void;
   unsubBusy: boolean;
@@ -206,11 +137,10 @@ export function MailGroupLine({
   ];
 
   const senders = group.topSenders.map((one) => one.label).join(', ');
+  const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const summary = group.summary?.trim() || senders;
-  // Open, a group's rows are right under its line: a summary that is only the newest subject (or
-  // the senders) would say again what its first row says, so the line keeps the model's words
-  // alone (2026-11-22 audit: the same subject twice took a row of room from every group).
-  const summaryShown = !!summary && (!open || (!!group.summary?.trim() && group.summaryBy === 'ai'));
+  // Open, a group's rows are right under its line and say all of this themselves.
+  const summaryShown = !!summary && !open;
   const rows = page.rows;
   return (
     <div className={`mail-group${open ? ' open' : ''}`} data-testid="mail-group" data-group-id={group.id}>
@@ -242,11 +172,14 @@ export function MailGroupLine({
         }}
       >
         <span className="mail-group-title">
-          <span className="mail-group-twist" aria-hidden="true"><TwistIcon size={10} /></span>
-          <span className="mail-group-name wn-title" data-testid="mail-group-name">{group.label}</span>
-          <span className="badge badge-count mail-group-pill" data-testid="mail-group-unread">{formatCount(unread)}</span>
-          {/* The senders already are the summary line when there is no subject to show. */}
-          <span className="mail-group-who wn-meta" data-testid="mail-group-senders" title={senders}>{open || summary === senders ? '' : senders}</span>
+          <span className="mail-group-twist" aria-hidden="true"><TwistIcon /></span>
+          {/* Open, the line has no summary line: the model's words stay one hover away, on the name. */}
+          <span className="mail-group-name wn-title" data-testid="mail-group-name" {...(open && group.summaryBy === 'ai' && summary ? { title: summary } : {})}>{group.label}</span>
+          {/* A count is of unread mail: a group whose mail was all read shows none, not a 0. */}
+          {unread > 0 && <span className="badge badge-count mail-group-pill" data-testid="mail-group-unread">{formatCount(unread)}</span>}
+          {/* The senders already are the summary line when there is no subject to show, and a group
+              named after its one sender does not say the name twice. */}
+          <span className="mail-group-who wn-meta" data-testid="mail-group-senders" title={senders}>{open || summary === senders || sameWords(senders, group.label) ? '' : senders}</span>
           {running ? (
             <span className="mail-group-progress" data-testid="mail-bulk-progress" aria-busy="true">
               {progressLabel(slot!.kind, slot!.phase === 'running' ? slot!.done : null, slot!.total)}
@@ -263,12 +196,12 @@ export function MailGroupLine({
             </span>
           ) : (
             <>
-              <span className="mail-group-time wn-fixed">{formatMailTime(group.newestAt)}</span>
+              {!open && <span className="mail-group-time wn-fixed">{formatMailTime(group.newestAt)}</span>}
               <span className="mail-group-tools">
                 {unread > 0 && (
                   <button
                     type="button"
-                    className="mail-group-icon"
+                    className="btn btn-icon btn-sm mail-group-icon"
                     data-testid="mail-group-mark"
                     aria-label={markLabel(markable)}
                     title={markTitle}
@@ -282,7 +215,7 @@ export function MailGroupLine({
                 <button
                   ref={moreRef}
                   type="button"
-                  className="mail-group-icon"
+                  className="btn btn-icon btn-sm mail-group-icon"
                   data-testid="mail-group-more"
                   aria-label={`${GROUP_ACTIONS_ARIA}: ${group.label}`}
                   aria-haspopup="menu"
@@ -362,6 +295,7 @@ function GroupRows({
   // person asked to see all of it. A failed page stops the chain: it reads again by itself while the
   // link is down (`retrying`), and a failure that lasts shows its reason and Retry.
   const more = !!page.nextBefore && page.loaded && !page.olderLoading && !page.error && !page.retrying;
+  const skipWarning = usePreviewSkipsWarning();
   useEffect(() => {
     if (more) void loadGroupPage(scope, group.id, '', 'older', true);
   }, [more, rows.length, scope, group.id]);
@@ -383,18 +317,23 @@ function GroupRows({
         />
       )}
       {rows.map((message) => (
-        <MailKidRow
+        <MailRowView
           key={`${message.accountId} ${message.messageId}`}
+          kid
           message={message}
           selected={isOpenRow(snapshot, message)}
           openMenu={menu.open}
           menuOpen={menu.openPair === pairKey(message.accountId, message.messageId)}
+          refused={snapshot.flagFailed[pairKey(message.accountId, message.messageId)]}
+          skipWarning={skipWarning}
           accounts={accounts}
         />
       ))}
       {page.olderLoading && <LoadingState size="row" title="Loading older mail…" testId="mail-group-loading-more" />}
+      {/* A group whose mail was all read stays drawn while the pointer is on the list: nothing to
+          mark, and with nothing to unsubscribe from either, no footer line at all. */}
+      {(unread > 0 || group.unsubscribable > 0) && (
       <p className="mail-group-foot">
-        {/* A group whose mail was all read stays drawn while the pointer is on the list; nothing to mark. */}
         {unread > 0 && (
           <button
             type="button"
@@ -420,6 +359,7 @@ function GroupRows({
           </button>
         )}
       </p>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { ContextMenu, useContextMenu } from '@/components/common/ContextMenu';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import type { MailDraftDto } from '@/api/mail';
 import { formatMailTime } from '../mail-format';
+import { isRowPress } from '../mail-list-nav';
 import { draftRowMenuItems } from '../mail-draft-context-items';
 import { openMailDraft } from './compose-actions';
 import { discardMailDraftRow } from './compose-drafts';
@@ -34,8 +35,11 @@ export function MailDraftsList({ drafts, openDraftId, loading }: Props) {
   return (
     <>
       {drafts.map((draft) => (
-        <button
-          type="button"
+        /* The same element as a message row (MailMessageRow says why it is not a `<button>`), so the
+           one row rule in mail.css draws both; Enter and Space are what a button gave for free. */
+        <div
+          role="button"
+          tabIndex={0}
           key={draft.draftId}
           className={`mail-row mail-draft-row${draft.draftId === openDraftId ? ' selected' : ''}`}
           data-testid="mail-draft-row"
@@ -43,6 +47,11 @@ export function MailDraftsList({ drafts, openDraftId, loading }: Props) {
           data-state={draft.state}
           data-ctx-open={menu.state?.payload.draftId === draft.draftId ? 'true' : undefined}
           onClick={() => { void openMailDraft(draft); }}
+          onKeyDown={(event) => {
+            if (!isRowPress(event)) return;
+            event.preventDefault();
+            void openMailDraft(draft);
+          }}
           onContextMenu={(event) => { menu.open(event, draft); }}
         >
           <span className="mail-row-top">
@@ -60,7 +69,7 @@ export function MailDraftsList({ drafts, openDraftId, loading }: Props) {
           <span className="mail-row-snippet">
             {draft.error || firstLine(draft.bodyMarkdown) || 'Nothing written yet'}{/* empty-state-ok: a field fallback inside a row */}
           </span>
-        </button>
+        </div>
       ))}
       {menu.state && (
         <ContextMenu

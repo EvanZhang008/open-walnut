@@ -818,6 +818,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When a task syncs to a service others read (one whose check is on in Settings > Task providers), a code, a password or a key in its notes or its summary goes out as •••. Your notes in Walnut keep every word, and a hidden line that comes back from the service never replaces yours. A service only you read gets them as written. Off: notes and summaries go out as written.',
     default: false,
   },
+  {
+    id: 'mail_preview_skips_warning',
+    name: 'Mail previews skip the outside-sender warning',
+    summary: 'A mail\'s preview starts at its own words, not at a "this came from outside" warning.',
+    description: 'In the Mail list, a preview that begins with the warning some organizations add to mail from outside ("CAUTION: This email originated from outside...") shows the message\'s own first words instead. The message is not changed: the reader still shows the warning.',
+    default: false,
+  },
 ] as const;
 
 /**

@@ -225,7 +225,7 @@
 
 .mail-inline-error {
   margin: 0;
-  padding: 8px 12px;
+  padding: 8px 16px 8px 28px;
   font-size: var(--font-size-sm);
   color: var(--error);
 }
@@ -387,20 +387,39 @@
 
 /* ── the folder header ── */
 
-/* A narrow list moves the counts and controls to a second line rather than break the name's word
-   ("ALL INBOX / ES" at the 260px list, 2026-11-21 review). */
+/* One line per head; a narrow list moves the counts and controls under the name rather than break
+   its word ("ALL INBOX / ES" at the 260px list, 2026-11-21 review). Every head and every row of
+   the list starts on one text edge, 28px from the pane (the rows' gutter holds the unread dot),
+   and ends 16px from it.
+
+   A SECTION of the list (Sorted into groups, Important, a half of the merged Drafts) is a quiet
+   label in sentence case; the list's own head (.mail-list-head) is the pane's title. Neither is
+   in capitals (2026-12-08, the user, of four stacked lines of tracked capitals and counts: "so
+   messy ... think about how iOS does it, or the mail client on the Mac"). */
 .mail-list-section {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  gap: 4px 8px;
   margin: 0;
-  padding: 9px 12px 5px;
+  padding: 8px 16px 4px 28px;
+  /* The size and tone of the folder column's own section labels (.mail-smart-head), its neighbour. */
   font-size: var(--font-size-xs);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--fg-muted);
+  font-weight: 600;
+  color: var(--fg-secondary);
 }
+
+/* The list's head: its name is the pane title (page-head.css .pane-title), the rest of the line is
+   regular weight. */
+.mail-list-head {
+  padding-top: 12px;
+  font-weight: 400;
+}
+
+/* The folder's size, a quiet count right after its name: `Inbox  103 total`. */
+.mail-list-head > .mail-list-section-count::before { content: none; }
+.mail-list-head > .mail-list-section-name { flex: 0 1 auto; }
+.mail-list-head > .mail-list-section-scope { margin: 0 auto 0 -4px; }
 
 /* .wn-title: the folder's name wraps rather than cut (text-fit.css), between words only: never
    narrower than its longest word, so the items after it move under it first. */
@@ -408,15 +427,24 @@
   min-width: auto;
   overflow-wrap: break-word;
 }
-.mail-list-section-name {
-  font-weight: 700;
-  color: var(--fg-secondary);
-}
 
 .mail-list-section-count {
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
 }
+
+/* The head's controls (the unread chip, the view key, the sorting words) are one group at the
+   line's end (its auto margin): on a narrow list they move under the name together, to that line's
+   end, never the view key alone; the name stays at the line's start. */
+.mail-list-head-tools {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.mail-list-head-tools:empty { display: none; }
 
 .mail-list-section-count::before {
   content: '·';
@@ -424,22 +452,11 @@
   opacity: 0.7;
 }
 
-.mail-list-section-unread {
-  margin-left: auto;
-  flex: 0 0 auto;
-  color: var(--accent);
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
 /* The unread count, as the control it should always have been: a filter chip (the shared Chip),
-   at the end of the heading line. The heading's capitals and tracking are not the chip's. */
+   at the end of the heading line. */
 .mail-unread-chip {
   margin-left: auto;
   flex: 0 0 auto;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 /* A sentence, an optional second line from the provider, and the button that answers them. A COLUMN
@@ -470,20 +487,16 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 8px 12px 5px;
+  padding: 8px 16px 4px 28px;
   background: var(--bg);
-  border-bottom: 1px solid var(--border);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--fg-muted);
+  font-weight: 600;
+  color: var(--fg-secondary);
 }
 
-.mail-rows-group-name { font-weight: 700; color: var(--fg-secondary); }
-
 .mail-rows-group-count {
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
 }
 
 .mail-rows-group-count::before {
@@ -494,7 +507,7 @@
 
 .mail-search-meta {
   margin: 0;
-  padding: 6px 12px;
+  padding: 6px 16px 6px 28px;
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
   border-bottom: 1px solid var(--border);
@@ -512,23 +525,45 @@
   scrollbar-gutter: stable;
 }
 
-/* One row is three lines with a tight rhythm: who, what, and the first words of it. The 2px accent
-   bar of a selected row is an INSET SHADOW rather than a border, so the row's height and the text's
-   left edge never move when the selection lands on it. */
+/* One mail, in every list (2026-12-08, the user: "think about how iOS does it, or the mail client on
+   the Mac"): who and when, then the subject, then the first words of the mail, stacked on one text
+   edge. The unread dot sits in the 16px gutter left of that edge, so a read row and an unread one
+   start their words at the same place. The row is an inset rounded line: 8px from the pane on each
+   side, 2px from the next row, so the tints of a hovered row and the selected one never touch. */
 .mail-row {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  width: 100%;
   min-width: 0;
-  padding: 10px 12px;
+  margin: 0 8px 2px;
+  padding: 8px 8px 8px 20px;
   border: none;
-  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   background: none;
   text-align: left;
   cursor: pointer;
   transition: background 0.12s ease;
 }
+
+/* Every line after the subject (the preview, where the mail went, a refused flag) sits 2px under
+   the line before it; the name and the subject are one block. */
+.mail-row > :nth-child(n+3) { margin-top: 2px; }
+
+/* The hairline between two rows: in the 2px between them, from the text edge to the row's end. Not
+   drawn under the list's last row, nor beside a row that wears a tint or a ring (it would cut the
+   rounded corner). */
+.mail-row::after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  right: 8px;
+  bottom: -1px;
+  height: 1px;
+  background: var(--border);
+}
+.mail-row:not(:has(+ .mail-row))::after,
+.mail-row:is(:hover, :focus-visible, .selected, [data-ctx-open])::after,
+.mail-row:has(+ .mail-row:is(:hover, :focus-visible, .selected, [data-ctx-open]))::after { display: none; }
 
 .mail-row:hover { background: var(--bg-hover); }
 
@@ -542,30 +577,38 @@
   background: var(--accent-subtle);
 }
 
-/* Who and when: the name is .wn-title (wraps, never cut), the account mark and time .wn-fixed. */
+/* Who and when: the name is .wn-title (wraps, never cut), the account mark and time .wn-fixed.
+   The row's lines step evenly: 20px for the name, 20px for the subject, then the 16px preview 2px
+   under it. Every part of this line sits in the name's first 20px, not on its baseline (a baseline
+   made the line 21px and left the name further from the subject than the subject from the preview). */
 .mail-row-top {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
+  line-height: 20px;
 }
 
 /* Unread, as a dot rather than only as weight: a bold name next to another bold name is a
-   comparison, a dot is a fact. */
+   comparison, a dot is a fact. In the gutter, on the middle of the first line (8px of padding and
+   half of its 20px, less half the dot). */
 .mail-row-dot {
-  flex: 0 0 auto;
+  position: absolute;
+  left: 9px;
+  top: 15px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  transform: translateY(-1px);
 }
 
+/* The sender is the heaviest line of every row, read or not: it is the column the eye scans. */
 .mail-row-from {
   flex: 1;
   min-width: 0;
   font-size: var(--font-size-md);
-  color: var(--fg-secondary);
+  font-weight: 600;
+  color: var(--fg);
 }
 
 .mail-row-time {
@@ -583,6 +626,7 @@
   gap: 6px;
   min-width: 0;
   font-size: var(--font-size-md);
+  line-height: 20px;
   color: var(--fg);
 }
 
@@ -594,14 +638,18 @@
 
 .mail-row-clip { flex: 0 0 auto; color: var(--fg-muted); display: inline-flex; }
 
+/* The first words of the mail: secondary text, and the one text of a row that cuts. Two lines; one
+   under an open group, whose mail is the kind that can wait (mail-groups.css). */
 .mail-row-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   min-width: 0;
   font-size: var(--font-size-sm);
-  line-height: 1.4;
+  line-height: 16px;
   color: var(--fg-muted);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* In a merged list this slot carries the ACCOUNT's short name, at the right end of the title row. It
@@ -635,6 +683,8 @@
   line-height: 14px;
   text-align: center;
   color: var(--fg-secondary);
+  /* On the middle of the name's 20px line. */
+  margin-top: 2px;
 }
 
 /* Four tones, by the account's place in the pane's own list: an initial alone cannot tell two accounts
@@ -648,10 +698,9 @@
    Quieter than the name, because the name is the thing being scanned for. */
 .mail-row-to { color: var(--fg-muted); font-weight: 400; }
 
-/* Unread is the one thing a list must never be subtle about: the SENDER carries the weight (that
-   is the column the eye scans) and the subject stays readable rather than shouting too. */
-.mail-row.unread .mail-row-from { font-weight: 700; color: var(--fg); }
-.mail-row.unread .mail-row-subject { font-weight: 600; color: var(--fg); }
+/* Unread is the one thing a list must never be subtle about: the dot says it, and the SENDER (the
+   column the eye scans) is a step heavier; the subject stays readable rather than shouting too. */
+.mail-row.unread .mail-row-from { font-weight: 700; }
 
 /* The row a context menu is open on. A full RING, deliberately not the selected row's
    `inset 2px 0 0 var(--accent)` left bar: a right-click must not look like a selection, because the
@@ -672,6 +721,8 @@
   background: var(--bg-hover);
   border-radius: var(--radius-xs); /* shape: a mail row or mailbox row with its menu open, a row not a key */
 }
+/* A mail row keeps its own corner under the ring (the list row's 8px). */
+.mail-row[data-ctx-open] { border-radius: var(--radius-sm); }
 
 /* BOTH at once. Two rules setting `box-shadow` at equal specificity meant the later one won outright, so
    right-clicking the row you were reading REPLACED its selection bar with the ring: the row stopped
@@ -1106,7 +1157,6 @@
    62,972 over a list that can page to about four thousand is a number nobody can act on. */
 .mail-list-section-scope {
   flex: 0 0 auto;
-  letter-spacing: 0.05em;
 }
 
 /* The line under the list header: an account of this merged list has stopped syncing, or the mailbox's
@@ -1142,7 +1192,7 @@
   align-items: baseline;
   gap: 4px 8px;
   margin: 0;
-  padding: 0 12px 6px;
+  padding: 0 16px 6px 28px;
   font-size: var(--font-size-xs);
   line-height: 1.45;
   color: var(--fg-muted);

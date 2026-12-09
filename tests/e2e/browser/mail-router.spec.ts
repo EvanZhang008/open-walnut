@@ -100,15 +100,20 @@ for (const status of ['task', 'vp', 'legacy', 'not_routed', 'failed', 'unknown',
     await expect(row).toBeVisible();
     const route = row.getByTestId('mail-row-route');
     const expected = ['task', 'vp', 'legacy'].includes(status) ? 'routed' : status;
-    await expect(route).toHaveAttribute('data-route-status', expected);
-    const words = (await route.textContent())!.replace(/\s+/g, ' ').trim();
+    // A mail the router left where it is carries no line on its row (2026-12-08: a grey "Not routed"
+    // under every mail read as mess); the reader says it, with the reason.
+    const quiet = status === 'not_routed';
+    if (quiet) await expect(route).toHaveCount(0);
+    else await expect(route).toHaveAttribute('data-route-status', expected);
+    const words = quiet ? '' : (await route.textContent())!.replace(/\s+/g, ' ').trim();
     const detail = route.locator('.mail-route-detail');
     if (await detail.count()) {
       await expect(detail).toBeVisible();
       expect((await detail.boundingBox())!.width).toBeGreaterThan(40);
     }
     await row.click();
-    await expect(page.getByTestId('mail-reader-route')).toHaveText(words);
+    if (quiet) await expect(page.getByTestId('mail-reader-route')).toHaveAttribute('data-route-status', expected);
+    else await expect(page.getByTestId('mail-reader-route')).toHaveText(words);
     // The first layer: which router processed it, above its decision (a receipt after the fact was recorded).
     const by = page.getByTestId('mail-reader-route-by');
     await expect(by).toContainText(`${status === 'legacy' ? 'Recorded by' : 'Reviewed by'} ${status === 'legacy' ? 'the Personal router' : 'Personal mail router'}`);
@@ -137,7 +142,7 @@ for (const status of ['task', 'vp', 'legacy', 'not_routed', 'failed', 'unknown',
   });
 }
 
-test('a mail with no receipt says on its row and in the reader that it was not routed and why, and scrolling and reload keep rows usable', async ({ page }) => {
+test('a mail with no receipt carries no line on its row, the reader says it was not routed and why, and scrolling and reload keep rows usable', async ({ page }) => {
   await enterMail(page);
   const item = fixture.routerRows.unassigned[0]!;
   const row = rowOf(page, item);
@@ -145,16 +150,12 @@ test('a mail with no receipt says on its row and in the reader that it was not r
   await expect(row).toBeVisible();
   // No router has it, so nothing was decided: it was not processed, and the line has no first layer.
   const notRouted = /^Not processed · No (area chosen for this message|router reads this account)$/;
-  const rowLine = row.getByTestId('mail-row-route');
-  await expect(rowLine).toHaveAttribute('data-route-status', 'none');
-  await expect(rowLine).toHaveText(notRouted);
-  // One line on the row: no taller than the line height of its text.
-  expect((await rowLine.boundingBox())!.height).toBeLessThan(22);
+  // The row is the mail alone: who, what, its first words.
+  await expect(row.getByTestId('mail-row-route')).toHaveCount(0);
   await row.click({ position: { x: 14, y: 12 } });
   const reader = page.getByTestId('mail-reader-route');
   await expect(reader).toHaveAttribute('data-route-status', 'none');
   await expect(reader).toHaveText(notRouted);
-  expect((await reader.textContent())?.trim()).toBe((await rowLine.textContent())?.trim());
   await expect(page.getByTestId('mail-reader-route-by')).toHaveCount(0);
   await page.setViewportSize({ width: 900, height: 760 });
   await page.mouse.wheel(0, 500);
@@ -348,10 +349,12 @@ test('an item its area router has not decided yet says so, never routed, across 
     await enterMail(page);
     const item = fixture.routerRows.queued;
     await openItem(page, item);
-    // The row and the reader head say the same thing: queued for the area, nothing routed yet, and no area to choose.
+    // The reader head says it: queued for the area, nothing routed yet, and no area to choose. Its
+    // router is paused, which is the person's to fix, so the row says that too (a row waiting for a
+    // running router carries no line: tests/web/mail-route-model.test.ts).
     await expect(page.getByTestId('mail-reader-route')).toContainText('Queued for Personal');
     await expect(page.getByTestId('mail-reader-route')).not.toContainText(/No router has seen this|Routed to/);
-    await expect(rowOf(page, item).getByTestId('mail-row-route')).toContainText('Queued for Personal');
+    await expect(rowOf(page, item).getByTestId('mail-row-route')).toContainText('Its router is paused');
     await expect(page.getByTestId('mail-router-choose')).toHaveCount(0);
     await prefetch.settled();
     await page.reload();
@@ -394,7 +397,8 @@ test('a group read to zero under the pointer keeps its receipt row until the poi
   // A receipt row sorted into a group other than Important (unread for the lookup only).
   let item: MailItem | undefined;
   let groupId = '';
-  for (const status of ['task', 'vp', 'legacy', 'failed', 'not_routed', 'unknown', 'routing']) {
+  // A receipt its ROW draws (a mail the router left where it is carries no line there).
+  for (const status of ['task', 'vp', 'legacy', 'failed', 'unknown', 'routing']) {
     const candidate = fixture.routerRows.rows.find((one) => one.status === status);
     if (!candidate) continue;
     await setRead(candidate, false);
@@ -454,7 +458,7 @@ test('a group read to zero under the pointer keeps its receipt row until the poi
   // Pressed near its left edge: the row's middle can be its route link, which opens the task instead.
   await kid.click({ position: { x: 14, y: 12 } });
   await expect(group).toBeVisible();
-  await expect(group.getByTestId('mail-group-unread')).toHaveText('0');
+  await expect(group.getByTestId('mail-group-unread')).toHaveCount(0);
   await expect(kid).toBeVisible();
   await expect(kid).toHaveAttribute('data-unread', 'false');
   await expect(route).toHaveAttribute('data-route-status', routeStatus);

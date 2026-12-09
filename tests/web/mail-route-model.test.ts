@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COVERAGE_REASON, mailRouteAction, mailRouteView, outgoingKind, outgoingRouteView, routerPathOf, showsRouteLine } from '../../web/src/apps/mail/mail-route-model.js';
+import { COVERAGE_REASON, mailRouteAction, mailRouteView, outgoingKind, outgoingRouteView, routerPathOf, rowShowsRoute, showsRouteLine } from '../../web/src/apps/mail/mail-route-model.js';
 import type { MailRouteDto } from '../../web/src/api/mail.js';
 const route = (extra: Partial<MailRouteDto>): MailRouteDto => ({ areaId: 'personal', status: 'routed', reason: 'Existing owner', at: 1, ...extra });
 describe('one mail route line', () => {
@@ -97,11 +97,17 @@ describe('a message its area router has not decided yet', () => {
   it('reads the same on a row and in the reader head, with no area form anywhere', () => {
     const area = { id: 'work', name: 'Work' };
     const lineOf = (html: string) => html.match(/data-route-status="([^"]+)"[\s\S]*?class="mail-route-lead">([^<]*)/)!.slice(1);
-    const rowHtml = inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row', routingArea: area }));
-    const readerHtml = inRouter(createElement(MailRouteLine, { route: undefined, surface: 'reader', routingArea: area }));
-    expect(lineOf(rowHtml)).toEqual(['queued', 'Queued for']);
-    expect(lineOf(readerHtml)).toEqual(['queued', 'Queued for']);
-    for (const html of [rowHtml, readerHtml]) expect(html).not.toMatch(/No router has seen this|mail-router-choose|mail-router-form|mail-router-confirmed/);
+    // A state both surfaces draw: the same status and the same words.
+    const failed = route({ status: 'failed', error: 'Timeout' });
+    const rowHtml = inRouter(createElement(MailRouteLine, { route: failed, surface: 'row', routingArea: area }));
+    const readerHtml = inRouter(createElement(MailRouteLine, { route: failed, surface: 'reader', routingArea: area }));
+    expect(lineOf(rowHtml)).toEqual(['failed', 'Routing failed']);
+    expect(lineOf(readerHtml)).toEqual(['failed', 'Routing failed']);
+    // A queued mail: the reader says so, the row carries no line.
+    const queuedReader = inRouter(createElement(MailRouteLine, { route: undefined, surface: 'reader', routingArea: area }));
+    expect(lineOf(queuedReader)).toEqual(['queued', 'Queued for']);
+    expect(inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row', routingArea: area }))).toBe('');
+    for (const html of [rowHtml, readerHtml, queuedReader]) expect(html).not.toMatch(/No router has seen this|mail-router-choose|mail-router-form|mail-router-confirmed/);
   });
 
   it('whose router is paused says so instead of pending', () => {
@@ -113,30 +119,62 @@ describe('a message its area router has not decided yet', () => {
 });
 
 describe('the route line on every surface', () => {
-  it('every row says where its message went or why not: a row with no record names the reason the reader names', () => {
+  it('the reader says where a message went or why not; a row with no record carries no line', () => {
     for (const routingCoverage of ['no_router', 'unassigned'] as const) {
-      const row = inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row', routingCoverage }));
       const reader = inRouter(createElement(MailRouteLine, { route: undefined, surface: 'reader', routingCoverage }));
-      for (const html of [row, reader]) {
-        expect(html).toContain('data-route-status="none"');
-        // No router has it, so nothing was decided: the line says it was not processed, never a decision.
-        expect(html).toContain('Not processed');
-        expect(html).not.toContain('Not routed');
-        expect(html).toContain(COVERAGE_REASON[routingCoverage]);
-        expect(html).not.toContain('route-action');
-      }
+      expect(reader).toContain('data-route-status="none"');
+      // No router has it, so nothing was decided: the line says it was not processed, never a decision.
+      expect(reader).toContain('Not processed');
+      expect(reader).not.toContain('Not routed');
+      expect(reader).toContain(COVERAGE_REASON[routingCoverage]);
+      expect(reader).not.toContain('route-action');
+      expect(inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row', routingCoverage }))).toBe('');
     }
-    // An older server names no reason: the line still shows, and says only that no router saw it.
-    expect(inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row' }))).toContain('No router has seen this');
+    // An older server names no reason: the reader says only that no router saw it, the row nothing.
+    expect(inRouter(createElement(MailRouteLine, { route: undefined, surface: 'reader' }))).toContain('No router has seen this');
+    expect(inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row' }))).toBe('');
+    // A record that cannot be read is a problem, so the row says it.
     expect(inRouter(createElement(MailRouteLine, { route: undefined, unavailable: true, surface: 'row' }))).toContain('Routing record unavailable');
     expect(mailRouteView(undefined, false, null, 'bogus' as never).text).toBe('No router has seen this');
+  });
+
+  // 2026-12-08, the user, of an inbox whose every row ended in a grey "Not processed" or "Not routed":
+  // "so messy". A row carries the line when the mail went somewhere or something is wrong.
+  it('a row draws the line for where the mail went and for what is wrong, and for nothing else', () => {
+    const target = { id: 't1', title: 'Dock slot', kind: 'task' as const, available: true };
+    const drawn = (props: Record<string, unknown>) => inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row', ...props } as never));
+    expect(drawn({ route: route({ status: 'routed', taskId: 't1', target }) })).toContain('Routed to');
+    expect(drawn({ route: route({ status: 'not_routed', letterId: 'lt-1' } as Partial<MailRouteDto>) })).toContain('Letter to you');
+    expect(drawn({ route: route({ status: 'failed', error: 'Timeout' }) })).toContain('Routing failed');
+    expect(drawn({ route: route({ status: 'routing' }) })).toContain('Delivery not confirmed');
+    expect(drawn({ route: route({ status: 'unknown' }) })).toContain('Routing state unknown');
+    expect(drawn({ route: route({ status: 'not_routed', reason: 'Newsletter' }) })).toBe('');
+    expect(drawn({ routingArea: { id: 'work', name: 'Work' } })).toBe('');
+    // Waiting for a router that is paused is the person's to fix, so the row says it.
+    expect(drawn({ routingArea: { id: 'work', name: 'Work', paused: true } })).toContain('Its router is paused');
+    expect(drawn({ outgoing: 'sent' })).toBe('');
+    expect(drawn({ outgoing: 'draft' })).toBe('');
+    // The rule itself, for every status a view can hold: a new status draws nothing until it is named here.
+    const shown = (['none', 'queued', 'routing', 'routed', 'not_routed', 'failed', 'unknown'] as const)
+      .filter((status) => rowShowsRoute({ status, link: null }));
+    expect(shown).toEqual(['routing', 'routed', 'failed', 'unknown']);
+    expect(rowShowsRoute({ status: 'not_routed', link: { kind: 'letter', id: 'lt-1' } })).toBe(true);
+    expect(rowShowsRoute({ status: 'queued', link: null }, { paused: true })).toBe(true);
+    expect(rowShowsRoute({ status: 'queued', link: null }, { paused: false })).toBe(false);
+    // The states the reader offers a next step for are states a row shows.
+    for (const status of ['routing', 'failed', 'unknown', 'queued'] as const) {
+      const area = { id: 'work', paused: true };
+      expect(mailRouteAction({ status }, null, area) !== null, status).toBe(true);
+      expect(rowShowsRoute({ status, link: null }, area), status).toBe(true);
+    }
   });
 
   it('every incoming mail row renderer draws the shared routing receipt', () => {
     const files = fs.readdirSync(path.join(ROOT, 'web/src/apps/mail')).filter((name) => name.endsWith('.tsx'));
     const renderers = files.map((name) => ({ name, source: code(`web/src/apps/mail/${name}`) }))
       .filter(({ source }) => source.includes('data-testid="mail-row"'));
-    expect(renderers.length).toBeGreaterThanOrEqual(2);
+    // ONE row for every mail list (a group's mail included): a second renderer is a second look.
+    expect(renderers.map(({ name }) => name)).toEqual(['MailMessageRow.tsx']);
     for (const { name, source } of renderers) {
       expect(source, name).toContain('<MailRouteLine');
       expect(source, name).toContain('showsRouteLine(message');
@@ -150,7 +188,8 @@ describe('the route line on every surface', () => {
   it('every surface that draws the line hands it the message\'s area and coverage', () => {
     const files = fs.readdirSync(path.join(ROOT, 'web/src/apps/mail')).filter((name) => name.endsWith('.tsx') && name !== 'MailRouteLine.tsx');
     const users = files.filter((name) => code(`web/src/apps/mail/${name}`).includes('<MailRouteLine'));
-    expect(users.length).toBeGreaterThanOrEqual(3);
+    // The row and the reader head.
+    expect(users.length).toBeGreaterThanOrEqual(2);
     for (const name of users) {
       // A line for the person's own outgoing mail has no route to describe, so it takes none of them.
       const calls = (code(`web/src/apps/mail/${name}`).match(/<MailRouteLine[^>]*\/>/g) ?? []).filter((call) => !call.includes('outgoing={'));

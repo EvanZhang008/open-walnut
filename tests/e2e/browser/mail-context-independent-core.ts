@@ -172,7 +172,8 @@ export function registerIndependentGeometry(engine: 'chromium' | 'webkit'): void
       await expect(page.locator('.mail-row').first()).toBeVisible({ timeout: 30_000 })
       await page.waitForTimeout(700)
       const point = await page.evaluate(() => {
-        const x = window.innerWidth - 8
+        // 20px in: a row is an inset rounded line that ends 8px from the pane.
+        const x = window.innerWidth - 20
         for (let y = window.innerHeight - 8; y > window.innerHeight - 220; y -= 2) {
           const node = document.elementFromPoint(x, y) as HTMLElement | null
           if (node?.closest('[data-testid="mail-row"]')) return { x, y, above: window.innerHeight - y }

@@ -83,11 +83,11 @@ test.describe('the model answering', () => {
       expect(cut).toBe(false)
       expect(height).toBeLessThanOrEqual(56 + (lines - 1) * 16)
     }
-    // Open, a line keeps only the model's words: its rows already show the newest subject (2026-11-22).
+    // Open, a line is its name and its count: its rows already say the subjects, the senders and the
+    // newest time (2026-12-08); the summary and the time are a closed line's.
     for (const group of groups.groups) {
-      const summary = groupLine(page, group.id).getByTestId('mail-group-summary')
-      if (group.summaryBy === 'ai') await expect(summary).toHaveText(group.summary)
-      else await expect(summary).toHaveCount(0)
+      await expect(groupLine(page, group.id).getByTestId('mail-group-summary')).toHaveCount(0)
+      await expect(groupLine(page, group.id).locator('.mail-group-time')).toHaveCount(0)
     }
     const first = groupLine(page, ids[0]!)
     await expect(first.getByTestId('mail-group-mark')).toBeHidden()
@@ -95,10 +95,17 @@ test.describe('the model answering', () => {
     await expect(first.getByTestId('mail-group-mark')).toBeVisible()
     await expect(first.getByTestId('mail-group-more')).toBeVisible()
     await expect(first.locator('.mail-group-time')).toBeHidden()
-    // The header: every unread mail in the view, and the view menu on the same line.
+    // The header: every unread mail in the view, and the view menu on the same line. The inbox's
+    // badge in the folder column counts Important's alone, and the list shows that same number as
+    // the count beside the word Important (2026-12-08: a header reading one number beside a badge
+    // reading another, with nothing on the page that tied them).
     const unread = groups.important.unread + groups.groups.reduce((sum: number, one: { unread: number }) => sum + one.unread, 0)
     expect(unread).toBe(groups.cachedUnread)
-    await expect(page.getByTestId('mail-grouped-unread')).toHaveText(`${unread.toLocaleString()} unread in all`)
+    await expect(page.getByTestId('mail-grouped-unread')).toHaveText(`${unread.toLocaleString()} unread`)
+    const badge = page.locator('[data-testid="mail-smart-unread"][data-mode="grouped"]')
+    await expect(badge).toHaveText(groups.important.unread.toLocaleString())
+    await expect(page.getByTestId('mail-important-unread')).toHaveText((await badge.textContent())!)
+    await expect(page.getByTestId('mail-important-unread')).toBeVisible()
     await expect(page.getByTestId('mail-view-menu')).toHaveText('Grouped')
     await expect(page.getByTestId('mail-grouped-sorting')).toHaveCount(0)
     await expect(page.getByTestId('mail-grouped-no-ai')).toHaveCount(0)
@@ -107,7 +114,7 @@ test.describe('the model answering', () => {
     expect(important.some((one: { flags: string[] }) => one.flags.includes('\\Seen'))).toBe(true)
     const shown = await page.locator('.mail-important [data-testid="mail-row"]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-message-id')))
     expect(shown.slice(0, 10)).toEqual(important.slice(0, 10).map((one: { messageId: string }) => one.messageId))
-    await expect(page.getByTestId('mail-important-unread')).toHaveText(`${groups.important.unread} unread`)
+    await expect(page.getByTestId('mail-important-unread')).toHaveAttribute('aria-label', `${groups.important.unread} unread`)
     // Rows carry no per-mail why line any more.
     await expect(page.getByTestId('mail-why-line')).toHaveCount(0)
     await page.mouse.move(0, 0)
@@ -169,6 +176,61 @@ test.describe('the model answering', () => {
     ...(id.startsWith('u:') || (id.startsWith('s:') && id !== 's:unknown') ? ['Keep out of Inbox\u2026'] : []),
   ]
 
+  // 2026-12-08, the user, of a grouped inbox whose mail was a sender and a subject side by side with a
+  // grey state line under each: "so messy ... think about how iOS does it, or the mail client on the
+  // Mac". ONE row for every list: who and when, the subject, its first words, on the list's one edge.
+  test('one row in every list: sender, subject and preview stacked on the one text edge, no state line', async ({ page }) => {
+    await openGrouped(page, fixture)
+    const measure = () => page.evaluate(() => {
+      const x = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().left) : null)
+      const rows = [...document.querySelectorAll('[data-testid="mail-row"]')].slice(0, 60).map((row) => {
+        const from = row.querySelector('.mail-row-from')!
+        const subject = row.querySelector('.mail-row-subject-text')!
+        const snippet = row.querySelector('.mail-row-snippet') as HTMLElement | null
+        return {
+          kid: row.getAttribute('data-kid') === 'true',
+          edges: [x(from), x(subject), ...(snippet ? [x(snippet)] : [])],
+          stacked: from.getBoundingClientRect().bottom <= subject.getBoundingClientRect().top + 1
+            && (!snippet || subject.getBoundingClientRect().bottom <= snippet.getBoundingClientRect().top + 1),
+          previewLines: snippet ? Math.round(snippet.getBoundingClientRect().height / parseFloat(getComputedStyle(snippet).lineHeight)) : 0,
+          routeLines: row.querySelectorAll('[data-testid="mail-row-route"]').length,
+        }
+      })
+      const labels = [...document.querySelectorAll('[data-testid="mail-not-important-head"] .mail-list-section-name, [data-testid="mail-important-head"] .mail-list-section-name, [data-testid="mail-group-name"]')].map(x)
+      const head = document.querySelector('[data-testid="mail-list-section"] .mail-list-section-name')!
+      return { head: x(head), headCase: getComputedStyle(head).textTransform, rows, labels }
+    })
+    const check = (list: Awaited<ReturnType<typeof measure>>, where: string) => {
+      expect(list.headCase, where).toBe('none')
+      for (const row of list.rows) {
+        expect(row.edges.every((edge) => edge === list.head), `${where}: ${JSON.stringify(row.edges)} on the head's edge ${list.head}`).toBe(true)
+        expect(row.stacked, where).toBe(true)
+        expect(row.previewLines, where).toBeLessThanOrEqual(row.kid ? 1 : 2)
+        // This fixture has no router, so no mail went anywhere: no row carries a state line.
+        expect(row.routeLines, where).toBe(0)
+      }
+      for (const edge of list.labels) expect(edge, where).toBe(list.head)
+    }
+    const grouped = await measure()
+    expect(grouped.rows.some((row) => row.kid)).toBe(true)
+    expect(grouped.rows.some((row) => !row.kid)).toBe(true)
+    expect(grouped.labels.length).toBeGreaterThan(2)
+    check(grouped, 'grouped')
+    // The same row and the same head in the plain list.
+    await pickView(page, 'All mail')
+    try {
+      await expect(page.getByTestId('mail-grouped')).toHaveCount(0)
+      await expect(page.getByTestId('mail-row').first()).toBeVisible()
+      const plain = await measure()
+      expect(plain.rows.length).toBeGreaterThan(5)
+      expect(plain.rows.some((row) => row.kid)).toBe(false)
+      check(plain, 'all mail')
+    } finally {
+      await pickView(page, 'Grouped')
+      await expect(page.getByTestId('mail-grouped')).toBeVisible()
+    }
+  })
+
   test('the group menu says its actions, the unread count and nothing else', async ({ page }) => {
     await openGrouped(page, fixture)
     const groups = await getGroups(fixture, ALL_INBOXES)
@@ -214,14 +276,15 @@ test.describe('the model answering', () => {
     await expect(sortLine).toContainText(`In ${several.label}`)
     await expect(sortLine.getByTestId('mail-reader-sort-fix')).toHaveText('Change group')
     await shoot(page, SHOTS, 'reader-sort-line')
-    // A group whose one unread gets read: it shows 0 while open, and leaves once closed.
+    // A count is the neutral `.badge.badge-count` at any number, never the red alert one.
+    await expect(groupLine(page, several.id).getByTestId('mail-group-unread')).toHaveClass(/\bbadge-count\b/)
+    await expect(groupLine(page, several.id).getByTestId('mail-group-unread')).not.toHaveClass(/\bbadge-alert\b/)
+    // A group whose one unread gets read stays while open, with no count (never a 0), and leaves once closed.
     const lone = await openGroupLine(page, single.id)
     await lone.locator('[data-testid="mail-row"]').first().click()
     const line = groupLine(page, single.id)
-    await expect(line.getByTestId('mail-group-unread')).toHaveText('0')
-    // A count is the neutral `.badge.badge-count` at any number, never the red alert one.
-    await expect(line.getByTestId('mail-group-unread')).toHaveClass(/\bbadge-count\b/)
-    await expect(line.getByTestId('mail-group-unread')).not.toHaveClass(/\bbadge-alert\b/)
+    await expect(line).toHaveAttribute('data-unread', '0')
+    await expect(line.getByTestId('mail-group-unread')).toHaveCount(0)
     await expect(lone.locator('[data-testid="mail-row"]')).toHaveCount(1)
     // Nothing to mark at zero: no check button, no footer action, no menu item.
     await line.hover()
@@ -353,7 +416,7 @@ test.describe('the model answering', () => {
       .toEqual([false, true])
     expect((await flags(fixture, accountId, messageId)).seen).toBe(true)
     await expect(row).toHaveAttribute('data-unread', 'false')
-    await expect(head).toHaveText(`${start - 1} unread`)
+    await expect(head).toHaveText(String(start - 1))
     await expect(badge).toHaveText(String(start - 1))
   })
 
@@ -375,10 +438,10 @@ test.describe('the model answering', () => {
     const row = page.locator(`.mail-important [data-testid="mail-row"][data-message-id="${messageId}"]`)
     // Read at once, while the server has not answered yet.
     await expect(row).toHaveAttribute('data-unread', 'false', { timeout: 300 })
-    await expect(head).toHaveText(`${start - 1} unread`)
+    await expect(head).toHaveText(String(start - 1))
     // The refusal is an answer: back to unread, and no retry.
     await expect(row).toHaveAttribute('data-unread', 'true', { timeout: 10_000 })
-    await expect(head).toHaveText(`${start} unread`)
+    await expect(head).toHaveText(String(start))
     await page.waitForTimeout(3_000)
     expect(posts).toBe(1)
     await page.unroute('**/api/plugins/mail/messages/**/read')

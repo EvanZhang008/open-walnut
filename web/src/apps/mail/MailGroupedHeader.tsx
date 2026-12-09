@@ -1,5 +1,9 @@
 /**
- * The grouped list's header, one line: `INBOX  19 unread  Grouped ▾`.
+ * The grouped list's header, one line: `Inbox  6 unread  Grouped ▾`.
+ *
+ * The count is every unread mail of the view (Important's and the groups'), which is what the
+ * chip keeps on screen while it is pressed. The inbox's badge in the folder column counts
+ * Important's alone, and that number stands beside the word Important in the list.
  *
  * While the model is still sorting new mail the count gives way to `Sorting 3 new` (that mail waits in
  * Important until it is sorted, so the reader is told why Important looks full); when the model is not
@@ -17,7 +21,7 @@ import { useGroupedBadge } from './mail-groups-live';
 import { writeGroupedPref } from './mail-grouped-pref';
 import {
   ALL_MAIL, GROUPED, SORTED_WITHOUT_AI, SORTED_WITHOUT_AI_TITLE, SORTING_TITLE, UNREAD_ONLY, VIEW_MENU_ARIA,
-  sortingText, totalUnreadWord,
+  sortingText, unreadWord,
 } from './mail-groups-copy';
 
 function choose(on: boolean): void {
@@ -98,8 +102,10 @@ export function MailGroupedHeader({ name, unread, explain, ai, unreadOnly, onUnr
 }) {
   const sorting = ai?.state === 'on' && ai.pending > 0;
   return (
-    <p className="mail-list-section mail-grouped-head" data-testid="mail-list-section">
-      <span className="mail-list-section-name wn-title">{name}</span>
+    <p className="mail-list-section mail-list-head mail-grouped-head" data-testid="mail-list-section">
+      <span className="mail-list-section-name pane-title wn-title">{name}</span>
+      {/* The controls move under the name as one line on a narrow list, never one of them alone. */}
+      <span className="mail-list-head-tools">
       {sorting ? (
         <span className="mail-grouped-sorting" data-testid="mail-grouped-sorting" title={`${SORTING_TITLE}\n${explain}`} aria-live="polite">
           <span className="mail-grouped-spin" aria-hidden="true" />
@@ -109,7 +115,7 @@ export function MailGroupedHeader({ name, unread, explain, ai, unreadOnly, onUnr
         // The same control as All mail's unread count (MailMessageList): a filter chip, on while
         // only unread mail shows; kept while it is on, so the way out never goes.
         <Chip pressed={unreadOnly} className="mail-unread-chip mail-grouped-unread wn-fixed" data-testid="mail-grouped-unread"
-          title={explain} onClick={() => onUnreadOnly(!unreadOnly)}>{totalUnreadWord(unread)}</Chip>
+          title={explain} onClick={() => onUnreadOnly(!unreadOnly)}>{unreadWord(unread)}</Chip>
       ) : null}
       {ai?.state === 'down' && (
         <span className="mail-grouped-no-ai" data-testid="mail-grouped-no-ai" title={SORTED_WITHOUT_AI_TITLE}>
@@ -117,6 +123,7 @@ export function MailGroupedHeader({ name, unread, explain, ai, unreadOnly, onUnr
         </span>
       )}
       <MailViewMenu grouped unreadOnly={unreadOnly} onUnreadOnly={onUnreadOnly} />
+      </span>
     </p>
   );
 }
