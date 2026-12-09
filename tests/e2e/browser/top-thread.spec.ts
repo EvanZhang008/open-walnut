@@ -22,7 +22,7 @@
  *     Show all landed mid-card, the title out of sight, once wholly above the view).
  *  4. A task with Threads on and a letter to answer, in a Home column: the letter (not a thread)
  *     still shows in the strip, the thread under it. The switch off: today's strip alone.
- *  5. With threads_layers on, a card above the chat whose thread hangs under another carries "Part of
+ *  5. With threads_layers on, a card above the chat whose thread hangs under another carries "Parent:
  *     <parent>"; the parent is no card for him, and the Threads pane is closed: a click on the title
  *     opens the pane on the parent's card, in view and marked (as the chat's thread line does).
  * The fixture is shared: this file makes its own project, tasks and letter, and puts the flags back.
@@ -35,6 +35,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
 import { fadedOverFirstLine } from './top-word-fade'
+import { PARENT_LABEL } from '../../../src/core/org/thread-card-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -50,7 +51,7 @@ const REPLY = `Ship it on Monday ${STAMP}`
  * Threads list of org-threads.spec.ts to its groups mid-test (review round 3: the pair failed).
  */
 const PAGE_FLAGS = ['top_thread', 'action_needed_everywhere'] as const
-/** The hold on threads_layers the Part of test takes (server-flags.ts): the server's move route reads it, and specs beside this one hold it too. */
+/** The hold on threads_layers the Parent line test takes (server-flags.ts): the server's move route reads it, and specs beside this one hold it too. */
 let releaseLayers: RestoreServerFlags | undefined
 let cwd = ''
 
@@ -420,7 +421,7 @@ test('a task with Threads on: its letter still shows above its thread; the switc
   await keepVideo(page, 'task')
 })
 
-test('a branch card above the chat: its "Part of" title opens the closed Threads pane on the parent\'s card', async ({ page, request }) => {
+test('a branch card above the chat: its "Parent:" title opens the closed Threads pane on the parent\'s card', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await pinPageFlags(page, PAGE_FLAGS)
@@ -447,7 +448,7 @@ test('a branch card above the chat: its "Part of" title opens the closed Threads
   }
   await expect(top).toHaveAttribute('data-thread-id', branch)
   const line = top.getByTestId('org-thread-parent-line')
-  await expect(line).toHaveText(`Part of ${parentTitle}`)
+  await expect(line).toHaveText(`${PARENT_LABEL}: ${parentTitle}`)
   await shot(page, '10-part-of', page.getByTestId('org-detail'))
   // The parent is no card on the top: the click opens the Threads pane, on the parent's card, in view and marked.
   await line.getByTestId('org-thread-parent-link').click()

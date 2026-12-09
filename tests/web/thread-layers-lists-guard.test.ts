@@ -1,7 +1,7 @@
 /**
  * Guard: no list draws a thread inside another thread's card (experiment threads_layers, 2026-12-03,
  * the user: the layered display was too complicated; every thread is its own card, and a thread under
- * another carries one line, "Part of <parent title>", the title a link). Before, a parent thread was
+ * another carries one line, "Parent: <parent title>", the title a button). Before, a parent thread was
  * one card whose branches were rows inside it (and opened as cards inside it), drawn by one function
  * every list went through; this is the guard of the class that came back the other way: a list, or
  * a card, drawing cards in cards.

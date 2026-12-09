@@ -2,7 +2,8 @@
  * What a thread's card says of the thread it hangs under (experiment threads_layers; the store's half
  * is thread-layers.ts). Nothing is nested (2026-12-03, the user: the layered display was too
  * complicated; every thread is its own card, as with the experiment off): a thread under another
- * carries one quiet line, "Part of <parent title>", the title a link to the parent's own card, and
+ * carries one quiet line, "Parent: <parent title>" (PARENT_LABEL), the title a button that takes him to
+ * the parent's own card, or for a parent that is no thread here to another card under it, and
  * nothing else of the parent. One function reads the node's threads into those lines
  * (`parentLines`), so the web's Threads, the chat's top card, the card menu and the tests read the
  * same answer. A parent is one level: the root of the chain a thread hangs under (rule 1), a named
@@ -10,6 +11,7 @@
  *
  * Browser-safe and pure: the web reads it through @open-walnut/thread-groups.
  */
+import { NO_OTHER_UNDER_PARENT } from './thread-card-words.js';
 
 export const PARENT_ID_RE = /^tp-[a-f0-9]{6,32}$/;
 const THREAD_ID = /^th-[a-f0-9]{6,32}$/;
@@ -149,8 +151,14 @@ export interface ParentLine {
   title: string;
   /** Only a name Walnut or a session gave sibling threads: it has no card to go to. */
   named: boolean;
-  /** The parent is drawn as a card in this node's list (not a thread of a task below, not a merged record), so the title can take him to it: a link never ends nowhere. */
-  linkable: boolean;
+  /** The parent is a thread this node holds (drawn or folded, closed too; not a thread of a task below, not a merged record): the title takes him to its card. */
+  held: boolean;
+  /**
+   * The ids of the OTHER cards under the same parent, in the list's order: where the title goes when the
+   * parent is no thread here (a named parent, one that moved away), the next one on each click. The
+   * title is never a dead end: with none here it is disabled and says so.
+   */
+  siblings: string[];
   /** Walnut put the thread there by itself (`via` walnut): the line offers a one-click Take out. */
   walnut: boolean;
 }
@@ -165,12 +173,32 @@ export function parentLines<T extends LayerThread>(all: readonly T[], walnutOn: 
   const cards = new Set(drawn.filter((t) => !t.owner && !(t.closed && t.mergedInto)).map((t) => t.id));
   const parents = threadParents(drawn);
   const out = new Map<string, ParentLine>();
+  // The cards under each parent, in the list's order.
+  const under = new Map<string, string[]>();
+  for (const t of drawn) {
+    const p = parents.get(t.id);
+    if (p && cards.has(t.id)) under.set(p.id, [...(under.get(p.id) ?? []), t.id]);
+  }
   for (const t of drawn) {
     const p = parents.get(t.id);
     if (!p) continue;
-    out.set(t.id, { ...p, linkable: !p.named && cards.has(p.id), walnut: !!t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut' });
+    out.set(t.id, { ...p, held: !p.named && cards.has(p.id), siblings: (under.get(p.id) ?? []).filter((id) => id !== t.id), walnut: !!t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut' });
   }
   return out;
+}
+
+/** Where a click on a parent line's title goes (`parentTarget`): a card's id, or nowhere with why. */
+export type ParentTarget = { to: string; goes: 'parent' | 'sibling' } | { to: undefined; why: string };
+
+/**
+ * Where the `click`-th click (from 0) on a parent line's title goes: the parent's own card when the node
+ * holds it; else the other cards under that parent, one per click, round again; with none, nowhere, and
+ * the title says why (it is never plain text, and never a button that does nothing silently). Pure.
+ */
+export function parentTarget(line: Pick<ParentLine, 'id' | 'held' | 'siblings'>, click: number): ParentTarget {
+  if (line.held) return { to: line.id, goes: 'parent' };
+  if (!line.siblings.length) return { to: undefined, why: NO_OTHER_UNDER_PARENT };
+  return { to: line.siblings[click % line.siblings.length]!, goes: 'sibling' };
 }
 
 /**

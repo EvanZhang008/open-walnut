@@ -1,7 +1,7 @@
 /**
  * Move a thread under a parent or take it out (experiment threads_layers), from the card menu or the
  * card's own one-click Take out of a placement of Walnut's: one write of `branch_of` (the route
- * records him as `by`). The card stays where it is and its "Part of ..." line changes, so he sees it
+ * records him as `by`). The card stays where it is and its "Parent: ..." line changes, so he sees it
  * happen and no toast says it again (the toast rule, standard.md "Toasts"); its Undo stays on mod+z,
  * pushed with `result: 'visible'` (web/src/undo/TaskUndoContext.tsx). The Undo puts the old relation
  * back exactly: the same parent, a named parent's name when nothing else carries it now, and who hung

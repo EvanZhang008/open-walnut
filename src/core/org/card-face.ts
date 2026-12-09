@@ -6,7 +6,7 @@
  *   - his own messages, which the card draws as rows while threads_reply_is_card is in force
  *     (thread-reply-entries.tsx: an entry's messages, a holding row, and the "You asked" line), so
  *     "your two sentences" can be placed;
- *   - the thread it hangs under, one line "Part of <title>" (ThreadParentLine.tsx), "Asks again about
+ *   - the thread it hangs under, one line "Parent: <title>" (ThreadParentLine.tsx), "Asks again about
  *     <title>" (a follow-up), and "Moved here from <title>" (each a title only a list of threads or the
  *     thread itself gives).
  * One builder for every door: the answered card's face (card-full.ts answeredFace, which every door's read

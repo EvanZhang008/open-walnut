@@ -1,11 +1,10 @@
 /*
  * Threads under a parent (experiment threads_layers): nothing is nested, every thread is its own
- * card. A thread under another carries one quiet line, "Part of <parent title>", the title a link to
- * the parent's own card (ThreadParentLine.tsx), and the ⋯ menu's Move under / Take out.
+ * card. A thread under another carries one quiet line, "Parent: <parent title>", the title a button to
+ * the parent's own card, or another card under it (ThreadParentLine.tsx), and the ⋯ menu's Move under / Take out.
  */
-/* Plain flowing text under the card's title: the parent's title is the only name of where the link goes, so it is never cut; a long one wraps inside the card, and the Walnut suffix follows it. */
+/* Plain flowing text under the card's title: the parent's title is the only name of where the button goes, so it is never cut; a long one wraps inside the card, and the Walnut suffix follows it. */
 .org-thread-parent-line { margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
-.org-thread-parent-name { color: var(--fg-secondary); }
 .btn-link.btn-link-inline.org-thread-parent-title, .org-thread-parent-by .btn-link.btn-link-inline { display: inline; }
 
 /* The ⋯ of Move under / Take out, at the end of a card's tools. */

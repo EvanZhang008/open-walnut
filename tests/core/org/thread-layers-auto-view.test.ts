@@ -1,7 +1,7 @@
 /**
  * Walnut's own placements under parents follow its switch at view time, and real use is watched by
  * three log rows (experiment threads_layers_auto, 2026-12-02 before it is turned on):
- *   - off, a placement of Walnut's (`via` walnut) is not drawn: its card carries no "Part of" line; on,
+ *   - off, a placement of Walnut's (`via` walnut) is not drawn: its card carries no "Parent:" line; on,
  *     it carries one again; nothing is rewritten, his take-out stays final, a session's, his own and a
  *     split's placements are drawn whatever the switch (thread-layers-view.ts branchesDrawn);
  *   - each read logs the parent it placed threads under (thread ids in full) or one row of counts
@@ -56,10 +56,10 @@ describe('Walnut\'s placements are drawn only while its switch is on', () => {
     expect(parents.get(latch.id)?.id).toBe(gate.id)
     expect(JSON.stringify(all)).toBe(before)
     expect(off.find((t) => t.id === refused.id)?.branchRefused).toEqual(refused.branchRefused)
-    // The lines of the cards: only the session's and his own placements say "Part of"; the rest of Walnut's say nothing.
+    // The lines of the cards: only the session's and his own placements say "Parent:"; the rest of Walnut's say nothing.
     const lines = parentLines(all, false)
     expect([...lines.keys()].sort()).toEqual([edging.id, latch.id].sort())
-    expect(lines.get(edging.id)).toMatchObject({ id: beds.id, title: beds.title, walnut: false, linkable: true })
+    expect(lines.get(edging.id)).toMatchObject({ id: beds.id, title: beds.title, walnut: false, held: true })
   })
 
   it('on: the same threads carry their line again, at once; the same array is drawn', () => {

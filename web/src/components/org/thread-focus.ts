@@ -17,7 +17,7 @@ let tick = 0;
 
 /**
  * The one destination marked now (2026-12-02 review: two jumps in a row left two outlines). Every
- * jump starts a new one (a thread line's ask, a card's "Part of" link: askThreadFocus); the mark of
+ * jump starts a new one (a thread line's ask, a card's parent button: askThreadFocus); the mark of
  * the one before goes at once, in every view (useFocusedThread drops its own).
  */
 let destination = 0;

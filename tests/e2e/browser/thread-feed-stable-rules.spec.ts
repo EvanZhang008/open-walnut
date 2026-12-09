@@ -12,7 +12,7 @@
  *  - R5: his return to the window lands what waits;
  *  - two cards waiting in two sections: two dots;
  *  - a waiting card closed from another screen before it lands: its dot goes, nothing moves;
- *  - a jump to a waiting card (a card's "Part of" link to it): it lands and comes into view.
+ *  - a jump to a waiting card (a card's parent button to it): it lands and comes into view.
  * STILLS_OUT=<dir>: stills of R1 and R3 (the dot at its place, the dot at the top edge). Never production.
  */
 import fs from 'node:fs'
@@ -257,7 +257,7 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   expect(await moved).toBeLessThanOrEqual(TOLERANCE)
   expect(await page.locator(sel(box, d)).count()).toBe(0)
   // A jump to a waiting card: his card in view (the one landed above) becomes part of it (the node files it under the new one), and his
-  // click on its "Part of" link asks the list for the waiting card: it lands and comes into view.
+  // click on its parent button asks the list for the waiting card: it lands and comes into view.
   await toOpenEnd(page, box)
   const e = await nodeThread(request, node, 'answered')
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${e}"]`)).toHaveCount(1, { timeout: 15_000 })

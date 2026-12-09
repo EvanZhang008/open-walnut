@@ -4,6 +4,7 @@
  * of its own (card-ask.ts), never a line of these.
  */
 import { WHOLE_RULE_LINES } from './card-whole.js';
+import { PARENT_LABEL } from './thread-card-words.js';
 /**
  * The gaps a card leaves for a reader who never saw the chat. Measured 2026-12-01 on the fast model:
  *   - the invented set (tests/helpers/card-full-cases.ts: 27 cards, 10 runs each): 5 wrong verdicts of
@@ -43,7 +44,7 @@ import { WHOLE_RULE_LINES } from './card-whole.js';
  * 2026-12-03: "your two sentences" were his own rows on the card; a short name was spelled out in its parent's
  * title. One sentence in both kinds of rule (card-face.ts adds the parts to both kinds of face).
  */
-const PARTS_LINE = 'On the card too: "His messages" (his own), "Part of" (its parent thread), "Asks again about" (the thread it follows up), "Moved here from" (its source).';
+const PARTS_LINE = `On the card too: "His messages" (his own), "${PARENT_LABEL}" (its parent thread), "Asks again about" (the thread it follows up), "Moved here from" (its source).`;
 const COUNT_GAP = [
   'Also a gap: a count or a bare identifier of things he tracks, acts on, decides about or waits for (reviews, tickets, tasks,',
   'approvals, options, comments he must answer: "2 still wait for approval", "3 more to review", a review, ticket, cluster or task',

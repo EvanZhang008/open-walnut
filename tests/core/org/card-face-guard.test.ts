@@ -23,6 +23,7 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { PARENT_LABEL } from '../../../src/core/org/thread-card-words.js'
 
 const REPO = path.resolve(__dirname, '../../..')
 const read = (p: string) => fs.readFileSync(path.join(REPO, p), 'utf8')
@@ -56,7 +57,7 @@ const CARRIED: Record<string, string> = {
   't.opener': 'Summary:',
   't.follows': 'Asks again about: ',
   't.movedFrom': 'Moved here from: ',
-  'line.title': 'Part of: ',
+  'line.title': 'Parent: ',
   'm.text': 'His messages (rows on the card):',
   'm.about': 'His messages (rows on the card):',
   'h.messages': 'His messages (rows on the card):',
@@ -78,7 +79,7 @@ const CANNOT_EXPLAIN = new Set([
   'm.id', 'm.via', 'm.images', 'm.at', 'm.delivery', 'justSent.id',
   // `e.ackId`: read by thread-card-ack.ts entryAckDrawn and ackSeenOfEntry, the one rule of the Acknowledge.
   'e.kind', 'e.at', 'e.key', 'e.described', 'e.exchange',
-  'h.n', 'line.id', 'line.walnut', 'line.linkable',
+  'h.n', 'line.id', 'line.walnut',
 ])
 
 /**
@@ -180,7 +181,8 @@ describe('what the web card draws of a thread is in the face the card read, or c
   })
 
   it('each carried field names a part that cardFaceText writes, and the face built from a thread with that field holds its words', () => {
-    const whole = read('src/core/org/card-whole.ts')
+    // The parent's label is written once (thread-card-words.ts), read into the text by name.
+    const whole = read('src/core/org/card-whole.ts').replaceAll('${PARENT_LABEL}', PARENT_LABEL)
     expect(Object.keys(CASES).sort(), 'a carried field needs a case that fills it').toEqual(Object.keys(CARRIED).sort())
     for (const [field, label] of Object.entries(CARRIED)) {
       expect(whole, `${field}: ${label}`).toContain(label.replace(/\n/g, '\\n'))

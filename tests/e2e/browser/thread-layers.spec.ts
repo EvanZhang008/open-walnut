@@ -2,7 +2,7 @@
  * Threads under a parent (experiment threads_layers; core/org/thread-layers-view.ts `parentLines`,
  * web/src/components/org/ThreadParentLine.tsx). Nothing is nested (2026-12-03): every thread is its
  * own card in the list its own state gives it, and a thread under another carries one quiet line,
- * "Part of <parent title>", the title a link to the parent's card. Real clicks only after the first
+ * "Parent: <parent title>", the title a button to the parent's card. Real clicks only after the first
  * load, in a node's grouped Threads (brief_off, the view the user runs, with his switches:
  * every_experiment and the Done group on, so the first group reads "For your information"), at 1440x900 and at
  * 800 wide:
@@ -31,6 +31,7 @@ import { loadHome } from './draft-helpers'
 import { pinPageFlags, type PageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { PARENT_LABEL } from '../../../src/core/org/thread-card-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -265,12 +266,12 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect(page.locator('[data-testid="org-thread-parent"], [data-testid="org-thread-branch"], [data-testid="org-thread-branch-card"]')).toHaveCount(0)
 
   // Each branch card carries the line; the parent's own card and a plain thread carry none.
-  for (const id of [NEEDS, ...RESULTS, ...WORKING]) await expect(lineOf(page, id)).toHaveText(`Part of ${P_TITLE}`)
+  for (const id of [NEEDS, ...RESULTS, ...WORKING]) await expect(lineOf(page, id)).toHaveText(`${PARENT_LABEL}: ${P_TITLE}`)
   await expect(lineOf(page, P)).toHaveCount(0)
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
-  // A named parent has no card: its name is plain text, not a link.
-  await expect(lineOf(page, VAN)).toHaveText('Part of Office move')
-  await expect(lineOf(page, VAN).getByTestId('org-thread-parent-link')).toHaveCount(0)
+  // A named parent has no card: its name is still a button, and it goes to the other card under that name (thread-parent-line.spec.ts).
+  await expect(lineOf(page, VAN)).toHaveText(`${PARENT_LABEL}: Office move`)
+  await expect(lineOf(page, VAN).getByTestId('org-thread-parent-link')).toBeEnabled()
   await card(page, RESULTS[0]).scrollIntoViewIfNeeded()
   await viewShot(page, 'cards')
 
@@ -305,7 +306,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   // Move under... from the card menu: the card stays in its group, its line says where it hangs, and no toast says it again.
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await menuPick(page, PLAIN, 'Office move')
-  await expect(lineOf(page, PLAIN)).toHaveText('Part of Office move')
+  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   expect(await cardsIn(page, 'read')).toContain(PLAIN)
   await expect(page.getByText('Moved under')).toHaveCount(0)
@@ -314,7 +315,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   await menuPick(page, PLAIN, 'Office move')
-  await expect(lineOf(page, PLAIN)).toHaveText('Part of Office move')
+  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   await menuPick(page, PLAIN, 'Take out')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
@@ -322,7 +323,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   expect(await cardsIn(page, 'read')).toContain(PLAIN)
   // mod+z takes the Take out back: the line returns under its named parent, and the card did not move.
   await page.keyboard.press('ControlOrMeta+z')
-  await expect(lineOf(page, PLAIN)).toHaveText('Part of Office move')
+  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   expect(await cardsIn(page, 'read')).toContain(PLAIN)
   await menuPick(page, PLAIN, 'Take out')
@@ -341,7 +342,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect(page.getByTestId('org-thread-layer-menu-btn')).toHaveCount(0)
   expect((await stored(request, lead)).find((t) => t.id === DESKS)?.branchOf?.id).toBe(NAMED)
   await flags.set({ threads_layers: true })
-  await expect(lineOf(page, VAN)).toHaveText('Part of Office move')
+  await expect(lineOf(page, VAN)).toHaveText(`${PARENT_LABEL}: Office move`)
   expect(errors).toEqual([])
 }
 
@@ -392,7 +393,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await loadHome(page)
       await openLead(page, PROJECTS.long)
       expect(LONG_TITLE.length).toBe(90)
-      await expect(lineOf(page, LONG_B)).toHaveText(`Part of ${LONG_TITLE}`)
+      await expect(lineOf(page, LONG_B)).toHaveText(`${PARENT_LABEL}: ${LONG_TITLE}`)
       // The 90-character title wraps inside the card at either width; a short one stays on its one line.
       await expectWholeLine(page, LONG_B, LONG_TITLE, true)
       await expectWholeLine(page, NEEDS, P_TITLE, false)
@@ -412,13 +413,13 @@ test('the flat layout (the Brief on): the title takes him to the parent\'s card 
   await expect(page.getByTestId('org-thread-list-snoozed')).toHaveCount(0)
   await expect(big).toHaveCount(0)
   const needsCard = page.getByTestId('org-thread-list').locator(`[data-testid="org-thread"][data-thread-id="${NEEDS}"]`)
-  await expect(needsCard.getByTestId('org-thread-parent-line')).toHaveText(`Part of ${P_TITLE}`)
+  await expect(needsCard.getByTestId('org-thread-parent-line')).toHaveText(`${PARENT_LABEL}: ${P_TITLE}`)
   await needsCard.getByTestId('org-thread-parent-link').click()
   await expect(page.getByTestId('org-thread-list-snoozed').locator(`[data-testid="org-thread"][data-thread-id="${P}"]`)).toBeVisible()
   await expect(big).toHaveAttribute('data-focused', 'true')
   await expect(big).toBeInViewport()
   // Its branch in the same list is its own card too, with the line.
-  await expect(card(page, WORKING[0]).getByTestId('org-thread-parent-line')).toHaveText(`Part of ${P_TITLE}`)
+  await expect(card(page, WORKING[0]).getByTestId('org-thread-parent-line')).toHaveText(`${PARENT_LABEL}: ${P_TITLE}`)
   expect(await page.locator('[data-testid="org-thread"] [data-testid="org-thread"]').count()).toBe(0)
   await viewShot(page, 'flat-reveal')
 })
@@ -475,7 +476,7 @@ test('with the close motion on, Move under and Take out change a line and play n
   }
   await leaving.act('Move under')
   await menuPick(page, PLAIN, 'Office move')
-  await expect(lineOf(page, PLAIN)).toHaveText('Part of Office move')
+  await expect(lineOf(page, PLAIN)).toHaveText(`${PARENT_LABEL}: Office move`)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   await page.waitForTimeout(800)
   await rested()

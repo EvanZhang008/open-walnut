@@ -23,6 +23,7 @@ import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { emptyThreads, openThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { WRITE_CASES } from '../../helpers/card-full-cases.js'
+import { PARENT_LABEL } from '../../../src/core/org/thread-card-words.js'
 
 const AT = '2026-12-01T10:00:00.000Z'
 const TASK = 'orchard-task'
@@ -130,13 +131,13 @@ describe('the thread a card hangs under, asks again about or moved from is in th
     return (await readThreads(TASK)).threads.find((t) => t.id === ids.child)!
   }
 
-  it('a branch card reads with its parent\'s title, as the card draws "Part of <title>"', async () => {
+  it('a branch card reads with its parent\'s title, as the card draws "Parent: <title>"', async () => {
     let parentId = ''
     const t = await seeded((_c, p) => { parentId = p.id; return { branchOf: { id: p.id, by: 'agent', at: at(2), via: 'said' } } })
     expect(parentId).toBeTruthy()
     await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })
     expect(inputs).toHaveLength(1)
-    expect(inputs[0]).toContain('Part of: Orchard irrigation project')
+    expect(inputs[0]).toContain(`${PARENT_LABEL}: Orchard irrigation project`)
     expect(inputs[0]).toContain(FULL_ANSWERED_RULES)
   })
 
@@ -144,7 +145,7 @@ describe('the thread a card hangs under, asks again about or moved from is in th
     setExperimentConfigReader(async () => ({ experimental: { threads_card_full: true, threads_card_whole: true, threads_layers: false } }))
     const t = await seeded((_c, p) => ({ branchOf: { id: p.id, by: 'agent', at: at(2), via: 'said' } }))
     await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })
-    expect(cardOf(inputs[0]!)).not.toContain('Part of:')
+    expect(cardOf(inputs[0]!)).not.toContain(`${PARENT_LABEL}:`)
   })
 
   it('the thread it asks again about, and where it moved from', async () => {
@@ -174,10 +175,10 @@ describe('a card that asks him is read with the same parts', () => {
     return { child: all.find((t) => t.id === ids)!, all }
   }
 
-  it('the face of a branch card has "Part of" and "Asks again about", from the one builder', async () => {
+  it('the face of a branch card has "Parent" and "Asks again about", from the one builder', async () => {
     const { child } = await branch()
     const text = cardFaceText(await askFaceFor(TASK, child))
-    expect(text).toContain('Part of: Orchard irrigation project')
+    expect(text).toContain(`${PARENT_LABEL}: Orchard irrigation project`)
     expect(text).toContain('Asks again about: Orchard irrigation project')
     expect(text).toContain('Summary:\nWhich build, AB or CD?')
   })
@@ -222,7 +223,7 @@ describe('the card\'s own words never lose to the extras', () => {
     expect(text.length).toBeLessThanOrEqual(6_000)
     expect(text).toContain('- [Build AB] the 2 inch pump')
     expect(text).toContain('- [Build CD] the 3 inch pump')
-    expect(text.indexOf('Buttons:')).toBeLessThan(text.indexOf('Part of:'))
+    expect(text.indexOf('Buttons:')).toBeLessThan(text.indexOf(`${PARENT_LABEL}:`))
     expect(text.indexOf('Summary:')).toBeLessThan(text.indexOf('His messages'))
     // With none of the extras the text is the old one.
     expect(cardFaceText(threadFace({ title: 'T', reply: 'S' }))).toBe('Title: T\nSummary:\nS')

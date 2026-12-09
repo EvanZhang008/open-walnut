@@ -1,7 +1,7 @@
 /**
  * A thread Walnut put under a parent by itself (experiment threads_layers_auto; `via` walnut,
  * web/src/components/org/ThreadParentLine.tsx) says so on the same quiet line that names its parent,
- * "Part of <parent> · put here by Walnut · Take out", with a one-click Take out (2026-12-03: nothing
+ * "Parent: <parent> · put here by Walnut · Take out", with a one-click Take out (2026-12-03: nothing
  * is nested, every thread is its own card):
  *  - only Walnut's placements say "put here by Walnut" and offer Take out; the line of one a session
  *    named shows the parent alone;
@@ -23,6 +23,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { PARENT_LABEL } from '../../../src/core/org/thread-card-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -110,7 +111,7 @@ async function openLead(page: Page): Promise<void> {
 
 const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`).first()
 const lineOf = (page: Page, id: string) => card(page, id).getByTestId('org-thread-parent-line')
-const PLACED = /^Part of Service the road bike\s+\u00b7\s+put here by Walnut\s+\u00b7\s+Take out$/
+const PLACED = new RegExp(`^${PARENT_LABEL}: Service the road bike\\s+\\u00b7\\s+put here by Walnut\\s+\\u00b7\\s+Take out$`)
 /** The ids of the cards the For your information group draws, in order. */
 const readIds = (page: Page) => page.locator('section[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
 
@@ -149,7 +150,7 @@ test('the switch off drops Walnut\'s lines at once; on again, they are back', as
   await expect(lineOf(page, ROUTE)).toHaveCount(0)
   await expect(card(page, TYRE)).toBeVisible()
   await expect(card(page, CHAIN)).toBeVisible()
-  await expect(lineOf(page, BRAKES)).toHaveText('Part of Service the road bike')
+  await expect(lineOf(page, BRAKES)).toHaveText(`${PARENT_LABEL}: Service the road bike`)
   expect(await kept()).toBe(before)
   // On again: the lines are back, as they were.
   await flags.set({ threads_layers_auto: true })
@@ -168,7 +169,7 @@ test('a thread Walnut placed: the line says so, Take out is one click and the ca
   // Only Walnut's placements say so and offer Take out; the session's line names the parent alone.
   await expect(lineOf(page, TYRE)).toHaveText(PLACED)
   await expect(lineOf(page, CHAIN)).toHaveText(PLACED)
-  await expect(lineOf(page, BRAKES)).toHaveText('Part of Service the road bike')
+  await expect(lineOf(page, BRAKES)).toHaveText(`${PARENT_LABEL}: Service the road bike`)
   await expect(lineOf(page, BRAKES).getByTestId('org-thread-parent-takeout')).toHaveCount(0)
   fs.mkdirSync(SHOTS, { recursive: true })
   await card(page, TYRE).screenshot({ path: `${SHOTS}/walnut-line.png` })
@@ -201,7 +202,7 @@ test('a branch whose parent he closed says it too, and takes out in one click', 
   await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
-  await expect(lineOf(page, ROUTE)).toHaveText(/^Part of Plan the spring tour\s+\u00b7\s+put here by Walnut\s+\u00b7\s+Take out$/)
+  await expect(lineOf(page, ROUTE)).toHaveText(new RegExp(`^${PARENT_LABEL}: Plan the spring tour\\s+\\u00b7\\s+put here by Walnut\\s+\\u00b7\\s+Take out$`))
   await lineOf(page, ROUTE).getByTestId('org-thread-parent-takeout').click()
   await expect(lineOf(page, ROUTE)).toHaveCount(0)
   await expect(card(page, ROUTE)).toBeVisible()

@@ -77,6 +77,7 @@ const FACE_MAX = 6_000;
 /** The call's budget on a direct API, and its hard cap on every channel: a write waits on it (measured 2026-11-30: median 2.9 s, 9 in 10 under 4.6 s). */
 export const WHOLE_DIRECT_MS = 7_000;
 import { WHOLE_CAP_MS } from './reply-card-wait.js';
+import { PARENT_LABEL } from './thread-card-words.js';
 export { WHOLE_CAP_MS };
 /** Room for the model's own thinking before its one line (as same-ask-meaning.ts measured). */
 const WHOLE_MAX_TOKENS = 1024;
@@ -96,7 +97,7 @@ export function cardFaceText(face: CardFace): string {
   const earlier = (face.earlier ?? '').trim();
   if (earlier) parts.push(`Earlier (older words, written before the summary):\n${earlier}`);
   // After the card's own words, so the cut below takes their tail and never a button (2026-12-03 review).
-  if (one(face.partOf)) parts.push(`Part of: ${one(face.partOf)}`);
+  if (one(face.partOf)) parts.push(`${PARENT_LABEL}: ${one(face.partOf)}`);
   if (one(face.asksAgainAbout)) parts.push(`Asks again about: ${one(face.asksAgainAbout)}`);
   if (one(face.movedFrom)) parts.push(`Moved here from: ${one(face.movedFrom)}`);
   const rows = (face.hisRows ?? []).map(one).filter(Boolean);

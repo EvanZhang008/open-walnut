@@ -77,7 +77,7 @@ const OTHER_LOOKS: Record<string, { file: string; attr: string; also?: string; w
 }
 /** Elements with a thread kind's test id and a thread's id that are no look of a thread in a list. */
 const NOT_LOOKS: Record<string, string> = {
-  'org-thread-parent-line': 'the "Part of" line inside a card, naming its parent: it goes with the card',
+  'org-thread-parent-line': 'the "Parent:" line inside a card, naming its parent: it goes with the card',
 }
 const drawing = (tag: string) => FILES.filter((f) => new RegExp(`<${tag}[\\s/>]`).test(codeOf(f)))
 

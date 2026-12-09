@@ -4,7 +4,7 @@
  * parents first, then the newest (the one it hangs under checked), and "Take out" takes it out of its
  * parent. The list is its own portalled flyout of at most 8 rows with a filter box (OptionPickerFlyout,
  * as the project picker does), never rows inside the menu: a node has dozens of threads. Each pick is
- * one write (useThreadLayerMove.ts); the card stays and its "Part of ..." line changes (ThreadParentLine.tsx). The shared ContextMenu hung under its button
+ * one write (useThreadLayerMove.ts); the card stays and its "Parent: ..." line changes (ThreadParentLine.tsx). The shared ContextMenu hung under its button
  * (placed by useMenuPlacement, portalled), as NoteProtectMenu is. Drawn only inside a list that
  * provides the layers (thread-layers-context.ts) and for the node's own threads.
  */

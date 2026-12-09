@@ -462,7 +462,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_layers',
     name: 'Say which thread a thread belongs to',
-    description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Part of <parent title>", the title a link to the parent\'s card (a folded group it sits in opens first). Nothing is nested and nothing else of the parent shows. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
+    description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Parent: <parent title>", the title a button to the parent\'s card (a folded group it sits in opens first; a parent that is only a name goes to another card under it). Nothing is nested and nothing else of the parent shows. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
     summary: 'A thread under another says so in one quiet line; its parent title is a link. Nothing is nested.',
     default: false,
     ownSwitchOnly: true,
@@ -470,7 +470,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_layers_auto',
     name: 'Walnut puts threads of one matter under one parent',
-    description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Part of" line and has a one-click "Take out"; a thread you take out is never placed by Walnut again, and a thread an agent or you placed is never moved by it. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents and you put threads under a parent. "Every experiment on" does not turn this on: a model\'s reading changes your cards, so it keeps its own switch.',
+    description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Parent:" line and has a one-click "Take out"; a thread you take out is never placed by Walnut again, and a thread an agent or you placed is never moved by it. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents and you put threads under a parent. "Every experiment on" does not turn this on: a model\'s reading changes your cards, so it keeps its own switch.',
     summary: 'Walnut reads new and existing threads and puts the ones of one matter under one parent; one click takes one out.',
     default: false,
     ownSwitchOnly: true,
