@@ -5,27 +5,32 @@
  * fixture specs (one at a time, about 70 minutes) all fell in shard 16, which ran out of time on
  * every run with 112 tests never finished, and six other shards ran over too. Pins that every spec
  * the main config runs is in exactly one leg, each in the group playwright.config.ts gives it,
- * that no leg's plan is longer than its budget, and that ci.yml runs the planned lists.
+ * that no leg's plan is longer than its budget, and that ci.yml runs the planned lists, as many
+ * as the plan asks for (2026-12-08: a fixed matrix of 26 went red when new specs outgrew it).
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import {
-  DEFAULT_SECONDS_PER_TEST, LEG_BUDGET_SECONDS, TEST_DIR, WALL_FACTOR, WORKERS, compareWithList, deal, fileArg, listedFiles, legSeconds, plan, readTimes, specFiles, timesFromReports, weigh,
+  DEFAULT_SECONDS_PER_TEST, LEG_BUDGET_SECONDS, MAX_LEGS, TEST_DIR, WALL_FACTOR, WORKERS, compareWithList, deal, fileArg, listedFiles, legSeconds, legsNeeded, plan, readTimes, specFiles, timesFromReports, weigh,
 } from '../../scripts/browser-legs.mjs'
 import { HOST_FIXTURE_CALL, SIGN_IN_CALL, specsCalling } from '../e2e/browser/one-at-a-time-specs'
 import { sideConfigSpecs } from '../e2e/browser/side-config-specs'
+import { localImports } from '../helpers/script-imports'
 
 const ROOT = path.resolve(__dirname, '../..')
 const DIR = path.join(ROOT, TEST_DIR)
-type Step = { run?: string; name?: string; uses?: string; with?: Record<string, string> }
+type Step = { run?: string; name?: string; id?: string; uses?: string; with?: Record<string, string>; env?: Record<string, string> }
 const ci = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
-  jobs: Record<string, { name?: string; strategy?: { matrix?: { shard?: number[] } }; steps: Step[] }>
+  jobs: Record<string, { name?: string; needs?: string | string[]; outputs?: Record<string, string>; strategy?: { matrix?: { shard?: unknown } }; steps: Step[] }>
 }
-const LEGS = ci.jobs.browser!.strategy!.matrix!.shard!.length
+/** The legs CI runs: the plan's own count, which ci.yml reads from job browser-legs on every run. */
+const LEGS = legsNeeded().legs as number
+const CLI = path.join(ROOT, 'scripts/browser-legs.mjs')
+const needsOf = (job: string) => [ci.jobs[job]!.needs ?? []].flat()
 type Spec = { file: string; group: 'host' | 'signIn' | 'parallel'; tests: number }
 
 describe('specFiles: the specs the main config runs, in its groups', () => {
@@ -100,8 +105,13 @@ describe('the plan for ci.yml\'s browser legs', () => {
     }
   })
 
-  it('keeps every leg inside its budget: add a leg to the matrix when one outgrows it', () => {
+  it('keeps every leg inside its budget: the plan adds a leg when one outgrows it', () => {
+    expect(LEGS, `not even ${MAX_LEGS} browser legs fit the budget: raise MAX_LEGS with the browser job's max-parallel for a pull request`).not.toBeNull()
+    expect(LEGS).toBeLessThanOrEqual(MAX_LEGS)
+    // The fewest that fit: one leg fewer runs over (or leaves a leg empty).
+    if (LEGS > 1) expect(legsNeeded(ROOT, LEGS - 1).legs).toBeNull()
     const longest = Math.max(...legs.map((l) => l.seconds))
+    expect(legsNeeded().seconds).toBe(longest)
     expect(longest, `the longest browser leg is planned at ${Math.round(longest / 60)} min`).toBeLessThanOrEqual(LEG_BUDGET_SECONDS)
     // The run's own limit (ci.yml, --global-timeout of 45 minutes) leaves room for a slow leg:
     // leg 1 of run 46327693909 needed about 1.55 times its plan.
@@ -167,6 +177,34 @@ describe('timesFromReports', () => {
   })
 })
 
+describe('legs and matrix: the count CI reads', () => {
+  const cli = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' })
+
+  it('prints the planned count, and the same count as the matrix list', () => {
+    expect(cli('legs').stdout).toBe(`${LEGS}\n`)
+    expect(JSON.parse(cli('matrix').stdout)).toEqual(Array.from({ length: LEGS }, (_, i) => i + 1))
+  })
+
+  it('fails loudly, with nothing on stdout, when not even the most legs fit', () => {
+    for (const mode of ['legs', 'matrix']) {
+      const r = cli(mode, '--max', '1')
+      expect(r.status, mode).toBe(1)
+      expect(r.stdout, mode).toBe('')
+      expect(r.stderr, mode).toMatch(/^::error::even 1 browser legs plan the longest at \d+ min, over the 28 min budget/)
+    }
+  })
+
+  it('needs no install: the planner imports only node: modules and files under tests/e2e/browser/', () => {
+    const files = ['scripts/browser-legs.mjs', ...localImports('scripts/browser-legs.mjs')]
+    for (const f of files) {
+      for (const m of fs.readFileSync(path.join(ROOT, f), 'utf8').matchAll(/^import\s[^'"]*['"]([^'"]+)['"]/gm)) {
+        expect(m[1]!.startsWith('node:') || m[1]!.startsWith('.'), `${f}: ${m[1]}`).toBe(true)
+      }
+    }
+    expect(files.filter((f) => f !== 'scripts/browser-legs.mjs' && !f.startsWith(`${TEST_DIR}/`))).toEqual([])
+  })
+})
+
 describe('ci.yml runs the planned legs', () => {
   const job = ci.jobs.browser!
   const run = job.steps.find((s) => s.run?.includes('bun x playwright test'))!.run!
@@ -181,10 +219,29 @@ describe('ci.yml runs the planned legs', () => {
     expect(job.name).toBe('Report (browser ${{ matrix.shard }}/${{ strategy.job-total }})')
   })
 
-  it('the baseline names a missing report among as many legs as the matrix has', () => {
-    const judge = ci.jobs['browser-baseline']!.steps.find((s) => s.run?.includes('browser-baseline.mjs check'))!.run!
-    expect(judge).toContain(`of ${LEGS}`)
-    expect(judge).toContain(`$(seq 1 ${LEGS})`)
+  it('takes its matrix from job browser-legs, which runs the planner\'s own commands', () => {
+    expect(job.strategy!.matrix!.shard).toBe('${{ fromJson(needs.browser-legs.outputs.shards) }}')
+    expect(needsOf('browser').sort()).toEqual(['browser-legs', 'build'])
+    const planJob = ci.jobs['browser-legs']!
+    expect(planJob.outputs).toEqual({ legs: '${{ steps.plan.outputs.legs }}', shards: '${{ steps.plan.outputs.shards }}' })
+    const step = planJob.steps.find((s) => s.id === 'plan')!
+    expect(step.run).toContain('legs=$(bun scripts/browser-legs.mjs legs)\n')
+    expect(step.run).toContain('shards=$(bun scripts/browser-legs.mjs matrix)\n')
+    expect(step.run).toContain('echo "legs=$legs" >> "$GITHUB_OUTPUT"')
+    expect(step.run).toContain('echo "shards=$shards" >> "$GITHUB_OUTPUT"')
+    // No install: the planner needs none (above), and the job stays a few seconds long.
+    expect(planJob.steps.some((s) => s.run?.includes('bun install'))).toBe(false)
+  })
+
+  it('the baseline names a missing report among as many legs as the plan has', () => {
+    expect(needsOf('browser-baseline')).toContain('browser-legs')
+    const step = ci.jobs['browser-baseline']!.steps.find((s) => s.run?.includes('browser-baseline.mjs check'))!
+    const judge = step.run!
+    expect(step.env?.BROWSER_LEGS).toBe('${{ needs.browser-legs.outputs.legs }}')
+    expect(judge).toContain('of $BROWSER_LEGS')
+    expect(judge).toContain('$(seq 1 "$BROWSER_LEGS")')
+    // The count comes from the plan, never a number written here.
+    for (const line of judge.split('\n').filter((l) => !l.trim().startsWith('#'))) expect(line).not.toMatch(/\bof \d+\b|seq 1 \d/)
   })
 
   it('records the legs\' times before the rerun, as an artifact to commit', () => {
@@ -198,7 +255,9 @@ describe('ci.yml runs the planned legs', () => {
   it('the Node side job (CI OK needs it) checks the split against Playwright\'s own list, and blocks', () => {
     const steps = ci.jobs['node-side']!.steps
     const list = steps.findIndex((x) => x.run === 'bun x playwright test --list --project=chromium --project=chromium-host-fixture --reporter=json > "$RUNNER_TEMP/browser-list.json"')
-    const check = steps.findIndex((x) => x.run === `bun scripts/browser-legs.mjs check "$RUNNER_TEMP/browser-list.json" ${LEGS}`)
+    // As many legs as the plan: the same command job browser-legs runs, so a plan that fits in no
+    // allowed count also blocks CI OK through this job.
+    const check = steps.findIndex((x) => x.run === 'legs=$(bun scripts/browser-legs.mjs legs)\nbun scripts/browser-legs.mjs check "$RUNNER_TEMP/browser-list.json" "$legs"\n')
     expect(list).toBeGreaterThan(-1)
     expect(check).toBeGreaterThan(list)
     // The same projects the legs run.

@@ -24,6 +24,12 @@
  *   bun scripts/browser-legs.mjs files <leg> <legs>     the leg's spec files, one per line, as
  *                                                       tests/e2e/browser/<file> (exit 1 if none)
  *   bun scripts/browser-legs.mjs plan <legs>            the whole split as JSON
+ *   bun scripts/browser-legs.mjs legs                   how many legs CI runs: the fewest whose
+ *                                                       longest planned leg fits LEG_BUDGET_SECONDS
+ *                                                       (exit 1 with an ::error line when not even
+ *                                                       MAX_LEGS do)
+ *   bun scripts/browser-legs.mjs matrix                 the same count as ci.yml's matrix list,
+ *                                                       [1, ..., legs] in JSON
  *   bun scripts/browser-legs.mjs check <list.json> <legs>
  *       fails unless the spec files of `playwright test --list --reporter=json` (the projects CI
  *       runs) are exactly the ones the split deals, and the split of <legs> can be made
@@ -66,6 +72,14 @@ export const WALL_FACTOR = 1.2
  * 28 minutes leaves 60% for that.
  */
 export const LEG_BUDGET_SECONDS = 28 * 60
+/**
+ * The most legs `legs` may plan. A pull request runs every browser leg at once (ci.yml's
+ * max-parallel gives it 32, and tests/scripts/ci-runner-share.test.ts holds a pull request at
+ * full width), so more legs than that would wait for each other there; on main they run four at
+ * a time (CI_RUNNER_SHARE) whatever the count. A plan that needs more fails instead of running
+ * a leg over its budget: then the cap and the PR's max-parallel rise together.
+ */
+export const MAX_LEGS = 32
 
 const TEST_CALL = /^\s*test(?:\.(?:only|fixme|fail|slow))?\(\s*['"`]/gm
 
@@ -117,9 +131,30 @@ export function deal(specs, legs, workers = WORKERS) {
   return out
 }
 
-export function plan(legs, root = ROOT) {
+function weighed(root) {
   const times = readTimes(root)
-  return deal(specFiles(root).map((s) => ({ ...s, seconds: weigh(s, times) })), legs)
+  return specFiles(root).map((s) => ({ ...s, seconds: weigh(s, times) }))
+}
+
+export function plan(legs, root = ROOT) {
+  return deal(weighed(root), legs)
+}
+
+/**
+ * The fewest legs whose longest planned leg fits LEG_BUDGET_SECONDS, none empty, up to `max`:
+ * `{ legs, seconds }` (seconds: the longest leg), or `{ legs: null, seconds }` with the longest
+ * leg of `max` legs when not even those fit. CI reads its matrix from this on every run
+ * (ci.yml, job browser-legs), so a new spec adds a leg instead of running one over.
+ */
+export function legsNeeded(root = ROOT, max = MAX_LEGS) {
+  const specs = weighed(root)
+  let seconds = Infinity
+  for (let n = 1; n <= max; n++) {
+    const split = deal(specs, n)
+    seconds = Math.max(...split.map((l) => l.seconds))
+    if (seconds <= LEG_BUDGET_SECONDS && split.every((l) => l.files.length)) return { legs: n, seconds }
+  }
+  return { legs: null, seconds }
 }
 
 /**
@@ -203,6 +238,20 @@ function main(argv) {
     process.stdout.write(files.map((f) => `${fileArg(f)}\n`).join(''))
     return
   }
+  if (mode === 'legs' || mode === 'matrix') {
+    // --max <n> stands in for MAX_LEGS (the tests' way to reach the failure).
+    const at = rest.indexOf('--max')
+    const max = at >= 0 ? Number(rest[at + 1]) : MAX_LEGS
+    if (!Number.isInteger(max) || max < 1) { process.stderr.write(`usage: browser-legs.mjs ${mode} [--max <legs>]\n`); process.exit(2) }
+    const { legs, seconds } = legsNeeded(ROOT, max)
+    if (legs === null) {
+      // On stderr: CI reads stdout into the matrix, and GitHub reads ::error from either stream.
+      process.stderr.write(`::error::even ${max} browser legs plan the longest at ${Math.round(seconds / 60)} min, over the ${LEG_BUDGET_SECONDS / 60} min budget (scripts/browser-legs.mjs MAX_LEGS): raise MAX_LEGS with the browser job's max-parallel for a pull request\n`)
+      process.exit(1)
+    }
+    process.stdout.write(mode === 'legs' ? `${legs}\n` : `${JSON.stringify(Array.from({ length: legs }, (_, i) => i + 1))}\n`)
+    return
+  }
   if (mode === 'check') {
     const [list, legs] = [rest[0], Number(rest[1])]
     if (!list || !Number.isInteger(legs) || legs < 1) { process.stderr.write('usage: browser-legs.mjs check <list.json> <legs>\n'); process.exit(2) }
@@ -231,7 +280,7 @@ function main(argv) {
     process.stdout.write(`recorded ${Object.keys(fresh).length} spec files from ${reports.length} reports into ${out}\n`)
     return
   }
-  process.stderr.write('usage: browser-legs.mjs files <leg> <legs> | plan <legs> | check <list.json> <legs> | record [--out <file>] <reports>...\n')
+  process.stderr.write('usage: browser-legs.mjs files <leg> <legs> | plan <legs> | legs | matrix [--max <legs>] | check <list.json> <legs> | record [--out <file>] <reports>...\n')
   process.exit(2)
 }
 

@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
+import { MAX_LEGS } from '../../scripts/browser-legs.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const raw = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')
@@ -23,12 +24,23 @@ const jobs: Record<string, Job> = Object.fromEntries(Object.entries(doc.jobs).fl
   return Object.entries(called.jobs).map(([k, j]) => [`${name}/${k}`, j])
 }))
 
+/**
+ * An axis a job reads from another job's output, and the most legs it can hold: the browser legs
+ * are as many as scripts/browser-legs.mjs plans, at most MAX_LEGS. An axis read from an output
+ * not named here fails the count, so a new one is judged at its widest too.
+ */
+const PLANNED_AXES: Record<string, number> = { '${{ fromJson(needs.browser-legs.outputs.shards) }}': MAX_LEGS }
+const axisLength = (v: unknown): number => {
+  if (Array.isArray(v)) return v.length
+  if (typeof v === 'string' && v in PLANNED_AXES) return PLANNED_AXES[v]!
+  throw new Error(`a matrix axis of unknown width: ${String(v)} (name its widest in PLANNED_AXES)`)
+}
 /** The legs a job's matrix makes: the product of its axes, or its include list. */
 function legs(job: Job): number {
   const m = job.strategy?.matrix
   if (!m) return 1
-  const axes = Object.entries(m).filter(([k, v]) => k !== 'include' && k !== 'exclude' && Array.isArray(v)) as [string, unknown[]][]
-  const product = axes.reduce((n, [, v]) => n * v.length, axes.length ? 1 : 0)
+  const axes = Object.entries(m).filter(([k]) => k !== 'include' && k !== 'exclude')
+  const product = axes.reduce((n, [, v]) => n * axisLength(v), axes.length ? 1 : 0)
   return Math.max(product, (m.include ?? []).length)
 }
 /**

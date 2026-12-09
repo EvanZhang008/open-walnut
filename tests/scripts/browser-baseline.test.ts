@@ -370,7 +370,8 @@ describe('the committed list and CI', () => {
 
   it('CI judges the browser reports with it, in a step whose exit code survives the tee', () => {
     const job = baselineJob()
-    expect(job.needs).toBe('browser')
+    // And the plan, whose count of legs it judges against (tests/scripts/browser-legs.test.ts).
+    expect(job.needs).toEqual(['browser-legs', 'browser'])
     expect(job.steps.find((s) => s.uses?.startsWith('actions/download-artifact'))?.with?.pattern).toBe('browser-report-*')
     const checks = job.steps.filter((s) => s.run?.includes('bun scripts/browser-baseline.mjs check'))
     expect(checks).toHaveLength(2)
@@ -412,14 +413,18 @@ describe('the committed list and CI', () => {
 
   it('CI names each browser shard that wrote no report, by the file its upload names', () => {
     const doc = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
-      jobs: Record<string, { strategy?: { matrix?: { shard?: number[] } }; steps: { uses?: string; with?: Record<string, unknown>; run?: string }[] }>
+      jobs: Record<string, { strategy?: { matrix?: { shard?: unknown } }; steps: { uses?: string; with?: Record<string, unknown>; run?: string; env?: Record<string, string> }[] }>
     }
-    const shards = doc.jobs.browser!.strategy!.matrix!.shard!
+    // The legs are as many as job browser-legs plans (tests/scripts/browser-legs.test.ts), and the
+    // judge counts to the same number.
+    expect(doc.jobs.browser!.strategy!.matrix!.shard).toBe('${{ fromJson(needs.browser-legs.outputs.shards) }}')
     const upload = doc.jobs.browser!.steps.find((s) => s.uses?.startsWith('actions/upload-artifact'))!
     expect(String(upload.with?.path)).toMatch(/\/browser-\$\{\{ matrix\.shard \}\}\.json$/)
-    const judge = doc.jobs['browser-baseline']!.steps.find((s) => s.run?.includes('bun scripts/browser-baseline.mjs check'))!.run!
+    const step = doc.jobs['browser-baseline']!.steps.find((s) => s.run?.includes('bun scripts/browser-baseline.mjs check'))!
+    const judge = step.run!
+    expect(step.env?.BROWSER_LEGS).toBe('${{ needs.browser-legs.outputs.legs }}')
     // 2026-11-01: "only 15 of 16" with no number; the missing one was found by reading 16 logs.
-    expect(judge).toContain(`$(seq 1 ${shards.length})`)
+    expect(judge).toContain('$(seq 1 "$BROWSER_LEGS")')
     expect(judge).toContain('"$RUNNER_TEMP/browser-reports/browser-$i.json"')
     expect(judge).toMatch(/no report from shard\$missing/)
   })

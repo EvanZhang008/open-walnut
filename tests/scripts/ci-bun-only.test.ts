@@ -47,6 +47,8 @@ const KEEPS_NODE: Record<string, Record<string, string>> = {
 const NO_RUNTIME: Record<string, string[]> = { 'ci.yml': ['ci-ok', 'ios', 'ios-build', 'ask-ci-start'] }
 /** Jobs that call another workflow, with no steps of their own (binary-matrix.yml is judged in its own right). */
 const CALLS: Record<string, string[]> = { 'ci.yml': ['binary-matrix'] }
+/** Jobs that run a bun script with no install (browser-legs: its imports are node: modules only, tests/scripts/browser-legs.test.ts). */
+const BUN_NO_INSTALL: Record<string, string[]> = { 'ci.yml': ['browser-legs'] }
 
 /**
  * A run line that starts Node or one of its tools as a command: after a separator,
@@ -73,7 +75,7 @@ describe('CI jobs that build or test run on bun alone', () => {
   for (const [file, jobs] of Object.entries(NODE_FREE)) {
     const doc = workflow(file)
     it(`${file}: every job is classified`, () => {
-      const known = [...jobs, ...Object.keys(KEEPS_NODE[file] ?? {}), ...(NO_RUNTIME[file] ?? []), ...(CALLS[file] ?? [])].sort()
+      const known = [...jobs, ...Object.keys(KEEPS_NODE[file] ?? {}), ...(NO_RUNTIME[file] ?? []), ...(CALLS[file] ?? []), ...(BUN_NO_INSTALL[file] ?? [])].sort()
       expect(Object.keys(doc.jobs).sort(), `a new job in ${file} must be listed here: Node-free, or keeping Node for a reason`).toEqual(known)
     })
     for (const name of jobs) {
@@ -106,6 +108,21 @@ describe('CI jobs that build or test run on bun alone', () => {
       })
     }
   }
+
+  it('the jobs that need no install run bun alone: setup-bun, no setup-node, no install, no Node command', () => {
+    for (const [file, jobs] of Object.entries(BUN_NO_INSTALL)) {
+      const doc = workflow(file)
+      for (const name of jobs) {
+        const steps = doc.jobs[name]?.steps ?? []
+        expect(steps.some((s) => s.uses?.startsWith('oven-sh/setup-bun')), `${file} ${name}`).toBe(true)
+        expect(steps.some((s) => s.uses?.startsWith('actions/setup-node')), `${file} ${name}`).toBe(false)
+        for (const line of steps.flatMap((s) => (s.run ?? '').split('\n'))) {
+          expect(line, `${file} ${name}`).not.toMatch(/\bbun (install|i|add)\b/)
+          expect(line, `${file} ${name}`).not.toMatch(NODE_COMMAND)
+        }
+      }
+    }
+  })
 
   it('the jobs that keep Node really install it (else they belong in the Node-free list)', () => {
     for (const [file, jobs] of Object.entries(KEEPS_NODE)) {

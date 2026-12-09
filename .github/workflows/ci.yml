@@ -118,9 +118,13 @@ jobs:
       # The browser legs' split (scripts/browser-legs.mjs): every leg asks it for its files, so a
       # split that cannot be made would leave every leg with no report, and a spec the split does
       # not know (or one Playwright does not run) would never run or run nowhere; here both block.
+      # As many legs as job browser-legs plans: the same command on the same commit, run here so
+      # a plan that fits in no allowed count of legs blocks CI OK.
       - name: browser legs split
         if: matrix.shard == 1
-        run: bun scripts/browser-legs.mjs check "$RUNNER_TEMP/browser-list.json" 26
+        run: |
+          legs=$(bun scripts/browser-legs.mjs legs)
+          bun scripts/browser-legs.mjs check "$RUNNER_TEMP/browser-list.json" "$legs"
       - if: matrix.shard == 1
         run: bun run test:plugin-packages
       - if: matrix.shard == 1
@@ -800,9 +804,9 @@ jobs:
 
   # ── The browser suite ───────────────────────────────────────────────────────
   # The Playwright specs drive the real SPA against a fixture server with a mock
-  # CLI (tests/e2e/browser/). Twenty-six legs, one retry. Each leg runs the spec files
-  # scripts/browser-legs.mjs deals it by the time each took on CI
-  # (tests/e2e/browser/ci-spec-times.json), about 28 minutes a leg (twenty legs of about 32
+  # CLI (tests/e2e/browser/). As many legs as job browser-legs plans, one retry. Each leg runs
+  # the spec files scripts/browser-legs.mjs deals it by the time each took on CI
+  # (tests/e2e/browser/ci-spec-times.json), at most 28 minutes a leg (twenty legs of about 32
   # ran leg 1 out of its 45 on 2026-11-30, run 46327693909: 48 tests never ran; twenty-four
   # planned at 27 on stale times ran two legs to 45 and 47 on 2026-12-06, run 47703518419,
   # 7 tests never ran there): Playwright's
@@ -814,17 +818,50 @@ jobs:
   # tests/setup/known-failures-browser.json.
   # The runner is the one part of the pipeline on Node; every server it starts
   # runs on bun (tests/helpers/bun-runtime.ts).
+  #
+  # How many legs: the fewest whose longest planned leg fits the planner's 28 minutes
+  # (scripts/browser-legs.mjs legs, at most MAX_LEGS), read on every run. A fixed list went red
+  # whenever new specs outgrew it (2026-12-08: 26 legs planned the longest at 1,771 s on CI's own
+  # times, 28 fit). A plan that fits in no allowed count fails here, and in the Node side job.
+  browser-legs:
+    name: Browser legs plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      legs: ${{ steps.plan.outputs.legs }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      # The planner reads only itself and tests/e2e/browser/, and imports only node: modules
+      # (tests/scripts/browser-legs.test.ts): no install.
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/browser-legs.mjs
+            tests/e2e/browser/
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Plan the legs
+        id: plan
+        run: |
+          legs=$(bun scripts/browser-legs.mjs legs)
+          shards=$(bun scripts/browser-legs.mjs matrix)
+          echo "legs=$legs" >> "$GITHUB_OUTPUT"
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          echo "browser legs: $legs" | tee -a "$GITHUB_STEP_SUMMARY"
+
   browser:
     name: Report (browser ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
-    needs: build
+    needs: [build, browser-legs]
     timeout-minutes: 60
     strategy:
       # On main, at most 4 legs at a time (CI_RUNNER_SHARE above).
       max-parallel: ${{ github.event_name != 'pull_request' && 4 || 32 }}
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+        shard: ${{ fromJson(needs.browser-legs.outputs.shards) }}
     steps:
       # The test run's budget is counted from here, not from its own start: on
       # 2026-10-23 installing the browsers took 14 min instead of 20 s, a run
@@ -904,7 +941,7 @@ jobs:
   browser-baseline:
     name: Browser baseline
     runs-on: ubuntu-24.04
-    needs: browser
+    needs: [browser-legs, browser]
     if: ${{ !cancelled() }}
     timeout-minutes: 45
     steps:
@@ -954,15 +991,17 @@ jobs:
         # Its red is judged again below once the new failures ran alone.
         continue-on-error: true
         shell: bash
+        env:
+          BROWSER_LEGS: ${{ needs.browser-legs.outputs.legs }}
         run: |
           mkdir -p "$RUNNER_TEMP/browser-reports"
           n=$(find "$RUNNER_TEMP/browser-reports" -name '*.json' | wc -l)
-          echo "browser reports: $n of 26"
+          echo "browser reports: $n of $BROWSER_LEGS"
           [ "$n" -gt 0 ] || { echo "::warning::no browser shard wrote a report: nothing to judge" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
           # Name the legs: "15 of 16" alone sent a reader through 16 job logs (2026-11-01: shard 5,
           # whose report outgrew the longest string the JSON reporter can write).
-          missing=$(for i in $(seq 1 26); do [ -f "$RUNNER_TEMP/browser-reports/browser-$i.json" ] || printf ' %s' "$i"; done)
-          [ -z "$missing" ] || echo "::warning::only $n of 26 browser shards wrote a report (no report from shard$missing); the tests of those shards are not judged" | tee -a "$GITHUB_STEP_SUMMARY"
+          missing=$(for i in $(seq 1 "$BROWSER_LEGS"); do [ -f "$RUNNER_TEMP/browser-reports/browser-$i.json" ] || printf ' %s' "$i"; done)
+          [ -z "$missing" ] || echo "::warning::only $n of $BROWSER_LEGS browser shards wrote a report (no report from shard$missing); the tests of those shards are not judged" | tee -a "$GITHUB_STEP_SUMMARY"
           bun scripts/browser-baseline.mjs check "$RUNNER_TEMP/browser-reports" | tee -a "$GITHUB_STEP_SUMMARY"
       # The new failures' locations; none when the suite did not run cleanly or when
       # more than RECHECK_MAX (scripts/browser-baseline.mjs) are new, a real break.
@@ -1365,7 +1404,7 @@ jobs:
   ask-ci-start:
     name: Ask CI start
     runs-on: ubuntu-24.04
-    needs: [build, node-side, test, test-heavy, test-e2e, onboarding, remote-host, rehearsal, field, live, old-node, archive-targets, browser, browser-baseline, ios-build, ios, binary-matrix, ci-ok]
+    needs: [build, node-side, test, test-heavy, test-e2e, onboarding, remote-host, rehearsal, field, live, old-node, archive-targets, browser-legs, browser, browser-baseline, ios-build, ios, binary-matrix, ci-ok]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     continue-on-error: true
     timeout-minutes: 5
