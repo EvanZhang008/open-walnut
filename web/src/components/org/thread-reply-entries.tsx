@@ -157,6 +157,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           // and its row stays. On its own line, so the footer's time never wraps beside it.
           const holdAck = holdAckOf(h);
           const ackId = h.messages[h.messages.length - 1]?.id;
+          const waits = !handed && stillWaits(t, h);
           return (
             <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
@@ -166,7 +167,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
                 {/* One footer line for every held row: who has it (handed on) or that it still waits (stillWaits),
                     "working on it" only on a card at work (a waiting card's word says who has it: U1), then the
                     time; a row the node's later result answered shows its time alone. */}
-                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <><HandedTo ids={handed} tasks={tasks} /> · </> : stillWaits(t, h) ? <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">{STILL_WAITING} for its answer</span>{t.state === 'working' ? ' · working on it' : ''} · </> : null}{when(h.answer!.at, now)}</span>
+                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <HandedTo ids={handed} tasks={tasks} /> : waits ? <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">{STILL_WAITING} for its answer</span>{t.state === 'working' ? ' · working on it' : ''}</> : null}{handed || waits ? ' · ' : ''}{when(h.answer!.at, now)}</span>
               </div>
               {holdAck && ackId && (
                 <div className="org-thread-entry-ackline">
