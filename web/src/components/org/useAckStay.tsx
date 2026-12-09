@@ -26,7 +26,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, pressFiled, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
@@ -43,6 +43,9 @@ export interface DrawnAck { id: string; at: string }
  * card whole only when nothing else on it waits for him (ack-stay.ts othersWait). None outside a list.
  */
 export const AckStayDrawnContext = createContext<((threadId: string, acks: readonly DrawnAck[] | null, was?: readonly DrawnAck[]) => void) | null>(null);
+
+/** His Undo of the press that greyed a card (`ackId` none) or one of its boxes, in a list that greys (none outside one). */
+export const AckUndoContext = createContext<((threadId: string, ackId?: string) => void) | null>(null);
 
 export { LATE_MS, armDeadline } from './stay-clock';
 
@@ -123,12 +126,18 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     let moved = false;
     let owed = false;
     const onSkipped = (s: Parameters<NonNullable<WriteOpts['skipped']>>[0]) => { none = s.length >= seen.length; opts?.skipped?.(s); };
-    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, given.threads ?? undefined); owed = !!t && unreadAnswerLeft(t); opts?.saved?.(t); };
-    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : opts;
+    // The server's record of this press (OrgThread.ackUndo): what its Undo names (ack-stay.ts pressFiled).
+    let filed: FiledPress | undefined;
+    const named = patch.ack_answers?.map((a) => a.id) ?? (patch.ack_answer !== undefined ? [patch.ack_answer] : []);
+    const onFiled = (t: OrgThread | undefined) => { filed = filedPress(t, named); };
+    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, given.threads ?? undefined); owed = !!t && unreadAnswerLeft(t); onFiled(t); opts?.saved?.(t); };
+    const keep = (t: OrgThread | undefined) => { onFiled(t); opts?.saved?.(t); };
+    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : opts;
     const ok = await given.update(threadId, patch, whole || boxes ? undefined : card, told);
     if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
     else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
     else if (oneBox && moved && !none) setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
+    if (ok && filed && (whole || boxes)) { const p = filed; setHeld((h) => ({ key: h.key, m: pressFiled(h.m, threadId, p) })); }
     return ok;
   }, [given.update, given.threads]);
 
@@ -176,9 +185,34 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     return (ok, saved, why) => { if (!ok) undo?.(); settle(ok, saved, why); };
   }, [given.leave, hold]);
 
+  // His Undo on a greyed card or box: the server takes back that one press (thread-ack-undo.ts); only
+  // once it answered does the grey go (undoStay), the row drawn as the server returned it, so nothing
+  // flashes as read or gone meanwhile. A write that did not go keeps the grey, its failure said there.
+  const undoing = useRef(new Set<string>());
+  const undo = useLeanCallback(async (threadId: string, ackId?: string): Promise<void> => {
+    const press = undoOf(latest.current, threadId, ackId);
+    const key = `${threadId}\n${ackId ?? ''}`;
+    if (!press || undoing.current.has(key)) return;
+    undoing.current.add(key);
+    try {
+      const ok = await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, ackId !== undefined ? { box: ackId } : undefined);
+      if (ok) setHeld((h) => ({ key: h.key, m: undoStay(h.m, threadId, press) }));
+    } finally { undoing.current.delete(key); }
+  }, [given.update]);
+  const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
+
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave]);
-  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}>{tree}</AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
+  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckUndoContext.Provider value={undoKey}>{tree}</AckUndoContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
+}
+
+/**
+ * The server's record of the press that named `boxes` (none: the card's own), on the row it returned:
+ * its last record, when it names exactly those boxes. Pure.
+ */
+export function filedPress(t: OrgThread | undefined, boxes: readonly string[]): FiledPress | undefined {
+  const r = t?.ackUndo?.at(-1);
+  return r && r.boxes.length === boxes.length && r.boxes.every((b) => boxes.includes(b)) ? { at: r.at, boxes: r.boxes } : undefined;
 }
 
 /** His acts on a card's decision that hold it greyed for the stay (stayChose). */
@@ -284,9 +318,11 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
+  const undo = useContext(AckUndoContext);
+  const can = on && !!undo && !!undoOf(m, threadId, ackId);
   return {
     attrs: on ? { 'data-ack-stay-box': '', 'data-ack-until': String(m.deadline) } : {},
-    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} />,
+    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
     on,
   };
 }
@@ -321,7 +357,8 @@ function quietControls(card: HTMLElement): () => void {
     el.setAttribute('aria-disabled', 'true');
   }
   const refuse = (e: Event) => {
-    if (!(e.target instanceof Element) || !e.target.closest(CONTROLS)) return;
+    // The stay's own label (its Undo) is the one thing in it that works.
+    if (!(e.target instanceof Element) || !e.target.closest(CONTROLS) || e.target.closest('.thread-ack-stay-label')) return;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -341,7 +378,9 @@ function quietControls(card: HTMLElement): () => void {
  * take no focus and no click (quietControls). Null for any other card.
  */
 export function AckStayLabel({ m, threadId }: { m: AckStays; threadId: string }) {
-  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} />;
+  const undo = useContext(AckUndoContext);
+  const can = !!undo && !!undoOf(m, threadId);
+  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /**
@@ -361,15 +400,23 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * start, or at its end over the hidden Acknowledge), so it moves with the row when the list is
  * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile.
  */
-function StayLabel({ on, scope, place, word = ACK_WORD }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string }) {
+function StayLabel({ on, scope, place, word = ACK_WORD, undo }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string; undo?: () => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const host = ref.current?.closest<HTMLElement>(scope);
     return host ? quietControls(host) : undefined;
   }, [on, scope]);
   if (!on) return null;
-  return <span ref={ref} className={`thread-ack-stay-label is-${place}`} data-testid="thread-ack-stay-label" role="status">{ICON_CHECK}{word}</span>;
+  const label = <span ref={undo ? undefined : ref} className={`thread-ack-stay-label is-${place}`} data-testid="thread-ack-stay-label" role="status">{ICON_CHECK}{word}</span>;
+  if (!undo) return label;
+  // His Undo of the press that greyed it, beside the word, on the side away from the row's edge: the one
+  // key in it that works (quietControls lets the label's own through). The word keeps its place.
+  const key = <button type="button" className="thread-ack-stay-undo" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button>;
+  return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{key}{label}</> : <>{label}{key}</>}</span>;
 }
+
+/** The words of the Undo key on a greyed card or box. English UI text. */
+export const UNDO_WORD = 'Undo';
 
 /** A box row's "Acknowledged", for the place of its Acknowledge further in (BoxStaySlot). */
 export const BoxStayLabelContext = createContext<ReactNode>(null);

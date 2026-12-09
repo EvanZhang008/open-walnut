@@ -22,7 +22,7 @@ import type { OrgThreadPatch } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 
 /** The control a write came from: his words (LeaveHow) or one of the card's own. */
-export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'move' | 'split' | 'other';
+export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'move' | 'split' | 'undo' | 'other';
 
 /** A write of his on a thread that did not go: which control, why in plain words, and the box it was (a box's own Acknowledge). */
 export interface WriteFailure { how: WriteHow; why: string; box?: string }
@@ -53,7 +53,8 @@ export function failureWords(err: unknown): string {
  * naming one entry was filed on a box no surface drew). Pure.
  */
 export function failureOfPatch(patch: OrgThreadPatch, why: string, box?: string): WriteFailure {
-  const how: WriteHow = patch.close === 'dropped' ? 'drop'
+  const how: WriteHow = patch.unack ? 'undo'
+    : patch.close === 'dropped' ? 'drop'
     : patch.close || patch.ack_answers || patch.ack_answer ? 'ack'
     : patch.snooze !== undefined ? 'snooze'
     : patch.watch !== undefined || patch.watch_at !== undefined ? 'watch'

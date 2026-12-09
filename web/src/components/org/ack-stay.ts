@@ -69,8 +69,13 @@ export const ACK_STAY_MS = 300_000;
  * answers (boxPressAnswered), which says whether the card is read (it greys whole) or not; meanwhile
  * the card is drawn as it stood at that press (`pending.row`: the list's own row already reads his press
  * as taken, and `row` is the card at his first press on it; `pending.kept`: kept before this press).
+ * `taken`: his presses on it the server filed, each its time and the boxes it named (none: the card's
+ * own), oldest first: what its Undo names (undoOf).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[] }
+
+/** One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named. */
+export interface FiledPress { at: string; boxes: readonly string[] }
 
 /** The decision's own box among a card's boxes (thread-decision-box.tsx `data-entry`). */
 export const DECISION_BOX = 'decision';
@@ -303,6 +308,39 @@ export function refusePress(m: AckStays, id: string, ackIds?: readonly string[])
   const presses = new Map(m.presses);
   presses.delete(pressKey(id, ackIds));
   return { stays, presses, deadline: presses.size ? Math.max(...presses.values()) : m.deadline };
+}
+
+/** The server filed his press on `id` (`press`, its own record of it): its Undo can name it now. Pure. */
+export function pressFiled(m: AckStays, id: string, press: FiledPress): AckStays {
+  const s = m.stays.get(id);
+  if (!s || s.taken?.some((p) => p.at === press.at)) return m;
+  return { ...m, stays: new Map(m.stays).set(id, { ...s, taken: [...(s.taken ?? []), press] }) };
+}
+
+/**
+ * The press the Undo on the card `id` (`ackId` none) or on its box `ackId` takes back: the last filed
+ * press that greyed it. None for his choice on a decision (stayChose), his words from a box's field
+ * (stayFollowed), a press still out (stayLastBox) or one the server never filed. Pure.
+ */
+export function undoOf(m: AckStays, id: string, ackId?: string): FiledPress | undefined {
+  const s = m.stays.get(id);
+  if (!s?.taken?.length || s.pending) return undefined;
+  if (ackId === undefined) return s.whole && !s.word ? s.taken.at(-1) : undefined;
+  if (s.whole || !s.boxes.has(ackId) || ackId === DECISION_BOX || s.followed?.has(ackId)) return undefined;
+  return [...s.taken].reverse().find((p) => p.boxes.includes(ackId));
+}
+
+/**
+ * His Undo of `press` on `id` went: what that press greyed is live again (refusePress, as for a press
+ * that did not go), the card's whole grey if it greyed the card, then the boxes it named; boxes greyed
+ * by his earlier presses stay greyed. Pure.
+ */
+export function undoStay(m: AckStays, id: string, press: FiledPress): AckStays {
+  const s = m.stays.get(id);
+  if (!s) return m;
+  const rest = { ...m, stays: new Map(m.stays).set(id, { ...s, taken: (s.taken ?? []).filter((p) => p.at !== press.at) }) };
+  const card = s.whole ? refusePress(rest, id) : rest;
+  return press.boxes.length && card.stays.has(id) ? refusePress(card, id, press.boxes) : card;
 }
 
 /**

@@ -93,6 +93,45 @@
 .thread-ack-stay-label.is-end { right: 0; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label * { color: inherit !important; }
 
+/* With his Undo (useAckStay.tsx StayLabel): the label is a slot placed as the label is, holding the
+   word's own pill where it stood and, on the side away from the row's edge, one grey round key
+   (standard: the card's Action key, at the label's height). The key is the one control in the greyed
+   card or box that takes the pointer and the keyboard. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot {
+  gap: 6px;
+  padding: 0;
+  min-height: 0;
+  background-color: transparent !important;
+}
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot > .thread-ack-stay-label {
+  position: static;
+  transform: none;
+}
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo {
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-secondary) !important;
+  color: var(--fg) !important;
+  font: inherit;
+  font-weight: 500;
+}
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo:hover {
+  background-color: color-mix(in srgb, var(--fg) 8%, var(--bg-secondary)) !important;
+}
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* An Undo that did not go says so where the card's own failure line is, in the row the stay hides. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-write-failed[data-how="undo"] { visibility: visible; }
+
 /* On the group's head: how many he acknowledged there, and the ring with the time left. */
 .thread-ack-stay-head {
   display: inline-flex;

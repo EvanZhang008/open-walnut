@@ -1,0 +1,97 @@
+/**
+ * The Undo on a card or box greyed by his Acknowledge (web/src/components/org/ack-stay.ts pressFiled,
+ * undoOf, undoStay; useAckStay.tsx filedPress): it names the press the server filed, and taking it
+ * back makes live exactly what that press greyed. His choice, his words from a box and a press still
+ * out get none. Invented garden data.
+ */
+import { describe, expect, it } from 'vitest'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, cardGreyed, pressFiled, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
+import { filedPress } from '../../web/src/components/org/useAckStay'
+import { ACK_UNDO_MS } from '../../src/core/org/thread-ack-undo'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const T0 = Date.parse('2026-12-09T09:00:00.000Z')
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const A = 'tm-0000a1'
+const B = 'tm-0000b2'
+const CARD = {
+  id: 'th-pond00000001', title: 'Pond pump', state: 'answered', createdAt: iso(-30), updatedAt: iso(-5),
+  messages: [
+    { id: A, at: iso(-10), text: 'Is the pump on?', via: 'chat', answer: { text: 'It runs.', at: iso(-6) } },
+    { id: B, at: iso(-9), text: 'And the filter?', via: 'chat', answer: { text: 'Clean.', at: iso(-5) } },
+  ],
+} as unknown as OrgThread
+const ID = CARD.id
+
+describe('what the Undo names', () => {
+  it('nothing until the server filed the press', () => {
+    const m = stayBoxes(NO_STAYS, CARD, [A], T0)
+    expect(undoOf(m, ID, A)).toBeUndefined()
+    expect(undoOf(pressFiled(m, ID, { at: iso(1), boxes: [A] }), ID, A)).toEqual({ at: iso(1), boxes: [A] })
+  })
+
+  it('on a box: the last press that named it; on the card: the press that greyed it whole', () => {
+    let m = pressFiled(stayBoxes(NO_STAYS, CARD, [A], T0), ID, { at: iso(1), boxes: [A] })
+    m = pressFiled(stayAcked(m, CARD, T0 + 1000), ID, { at: iso(2), boxes: [] })
+    expect(undoOf(m, ID)).toEqual({ at: iso(2), boxes: [] })
+    // A box of a card greyed whole has no Undo of its own (one grey, one key).
+    expect(undoOf(m, ID, A)).toBeUndefined()
+  })
+
+  it('none for his choice, his words from a box, or a press on the last box still out', () => {
+    const chose = pressFiled(stayChose(NO_STAYS, CARD, T0, 'Chose Yes', false), ID, { at: iso(1), boxes: [] })
+    expect(undoOf(chose, ID)).toBeUndefined()
+    const kept = pressFiled(stayChose(NO_STAYS, CARD, T0, 'Chose Yes', true), ID, { at: iso(1), boxes: [DECISION_BOX] })
+    expect(undoOf(kept, ID, DECISION_BOX)).toBeUndefined()
+    const said = pressFiled(stayFollowed(NO_STAYS, CARD, A, T0, false), ID, { at: iso(1), boxes: [A] })
+    expect(undoOf(said, ID, A)).toBeUndefined()
+    const out = pressFiled(stayLastBox(NO_STAYS, CARD, B, T0), ID, { at: iso(1), boxes: [B] })
+    expect(undoOf(out, ID, B)).toBeUndefined()
+  })
+
+  it('the press as the server recorded it, only when it names the boxes sent', () => {
+    const saved = { ...CARD, ackUndo: [{ at: iso(1), boxes: [A] }, { at: iso(2), boxes: [A, B] }] }
+    expect(filedPress(saved, [B, A])).toEqual({ at: iso(2), boxes: [A, B] })
+    expect(filedPress(saved, [A])).toBeUndefined()
+    expect(filedPress(CARD, [])).toBeUndefined()
+  })
+
+  it('the server keeps a press longer than the stay shows it', () => {
+    expect(ACK_UNDO_MS).toBeGreaterThan(ACK_STAY_MS)
+  })
+})
+
+describe('taken back', () => {
+  it('one box: live again, a box of an earlier press stays greyed', () => {
+    let m = pressFiled(stayBoxes(NO_STAYS, CARD, [A], T0), ID, { at: iso(1), boxes: [A] })
+    m = pressFiled(stayBoxes(m, CARD, [B], T0 + 1000), ID, { at: iso(2), boxes: [B] })
+    const back = undoStay(m, ID, undoOf(m, ID, B)!)
+    expect(boxGreyed(back, ID, B)).toBe(false)
+    expect(boxGreyed(back, ID, A)).toBe(true)
+    expect(undoOf(back, ID, B)).toBeUndefined()
+  })
+
+  it('n replies in one press: every box it named is live', () => {
+    const m = pressFiled(stayBoxes(NO_STAYS, CARD, [A, B], T0), ID, { at: iso(1), boxes: [A, B] })
+    const back = undoStay(m, ID, undoOf(m, ID, A)!)
+    expect(back.stays.has(ID)).toBe(false)
+  })
+
+  it('the card: live again, out of the set, its time taken back', () => {
+    const m = pressFiled(stayAcked(NO_STAYS, CARD, T0), ID, { at: iso(1), boxes: [] })
+    const back = undoStay(m, ID, undoOf(m, ID)!)
+    expect(cardGreyed(back, ID)).toBe(false)
+    expect(back.stays.size).toBe(0)
+  })
+
+  it('the press on its last box that greyed the card: the card and that box live, the earlier box greyed', () => {
+    let m = pressFiled(stayBoxes(NO_STAYS, CARD, [A], T0), ID, { at: iso(1), boxes: [A] })
+    m = boxPressAnswered(stayLastBox(m, CARD, B, T0 + 1000), ID, true, T0 + 1500)
+    m = pressFiled(m, ID, { at: iso(2), boxes: [B] })
+    expect(cardGreyed(m, ID)).toBe(true)
+    const back = undoStay(m, ID, undoOf(m, ID)!)
+    expect(cardGreyed(back, ID)).toBe(false)
+    expect(boxGreyed(back, ID, B)).toBe(false)
+    expect(boxGreyed(back, ID, A)).toBe(true)
+  })
+})

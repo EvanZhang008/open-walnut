@@ -402,6 +402,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // Saved: part of the list now, nothing draws back while the read is out. An Acknowledge the server kept
       // open (its work still runs: ack_means_known), or read nothing of (`skipped`), is drawn as it answered.
       const kept = (patch.close || patch.ack_answers) && saved && !saved.closed && saved.id === threadId ? saved : null;
+      // His Undo of a press: the row is the server's as it answered, every field the press had set taken back (ack-stay.ts undoStay).
+      const undone = patch.unack && saved && saved.id === threadId ? saved : null;
       if (skipped) opts?.skipped?.(skipped);
       opts?.saved?.(saved);
       // Nothing it named was read (filed anew since he saw it): the card is his again, the reason on its box.
@@ -409,7 +411,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       if (opts?.held && predicted && !readNone && !kept) mark = markLeft(taskId, threadId, predicted, view, card);
       if (mark && readNone) dropLeft(node, threadId, mark);
       if (mark && readNone && !opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, CHANGED_WORDS, opts?.box)); notifyLeft(); }
-      if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!)) : t));
+      if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (undone ?? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!))) : t));
       done();
       redraw(taskId);
       void load('write');

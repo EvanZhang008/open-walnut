@@ -383,8 +383,15 @@ and the cards below glide once; at once with Reduce Motion, and at once with no 
 was passed while the page was hidden). The write goes to the server at his click as before; the
 greyed card is only the list's picture of it, so another node, a reload or news on that thread (a
 new answer, a message of his, a reopen) ends it, and a refused write ends it and takes back the time
-its press added. The card above a chat and a task row's card keep the close above. There is no Undo:
-no action puts an acknowledged card back with its answers unread (a Reopen keeps the read receipts).
+its press added. The card above a chat and a task row's card keep the close above. While a box or a
+card greyed by his Acknowledge stays (one box, "Acknowledge n replies", the card's own), it shows one
+grey Undo key beside "Acknowledged" (2026-12-09), the only control in it that works: the server takes
+back that one press (`unack: { at, boxes }`, `src/core/org/thread-ack-undo.ts`), restoring every field
+and read mark the press changed, from the record each press of his leaves on the thread (`ackUndo`, 15
+minutes, at most 8), only where it still stands as the press left it, so the node's writes since stay,
+an earlier press stays read, and a second Undo changes nothing; a press that closed the thread or sent
+it to Acknowledged opens it again as it was, and a node told of it hears that he took it back. The grey
+ends once the server answered. His choice on a decision and his words from a box get no Undo.
 A box of a card he acknowledges while the card stays for him (two unread answers, one pressed; the
 card without boxes: an entry or a holding row) stays the same way: the card is drawn live, with what
 he read since his first press on it undone, so that box stays greyed in it ("Acknowledged" in its

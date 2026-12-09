@@ -54,6 +54,8 @@ export interface OrgThreadMove {
 
 export interface OrgThread {
   id: string;
+  /** His presses on it still in reach of their Undo, oldest first (core/org/thread-ack-undo.ts): each its time and the boxes it named. */
+  ackUndo?: Array<{ at: string; boxes: string[] }>;
   title: string;
   titled?: boolean;
   ask?: string;
@@ -181,6 +183,8 @@ export interface OrgThreadPatch {
   ack_answers?: Array<{ id: string; at: string }>;
   /** With ack_answers naming his one box: an entry filed anew since is taken, reads nothing and is named in the answer's `skipped`. */
   ack_skip_stale?: boolean;
+  /** His Undo of one press of his: its time and the boxes it named (left out: the card's own); goes alone. */
+  unack?: { at: string; boxes?: string[] };
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;
