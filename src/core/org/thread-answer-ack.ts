@@ -137,8 +137,10 @@ export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: s
     const post = !e && kind === 'description' && s.at !== undefined && s.at === summaryAt(t) ? entries.find((x) => x.kind === 'opener' && x.described) : undefined;
     if (post) { read.opener = post.at; continue; }
     if (!e) { refused.push({ id: s.id, code: 'already_read', message: `The ${kind}${where} is not on his card now (read already, or gone): nothing is left to acknowledge on it.` }); continue; }
-    if (s.at !== e.at) { refused.push({ id: s.id, code: 'thread_changed', message: `The ${kind}${where} changed after he saw it (${s.at ? `he saw the one of ${s.at}` : 'his click named no time'}, it is now the one of ${e.at}): it stays on his card for him to read.` }); continue; }
-    read[kind] = e.kind === kind ? e.at : e.previous!.at;
+    // The time his box of it draws: the entry's own, or the replaced description's (its `previous`).
+    const drawnAt = e.kind === kind ? e.at : e.previous!.at;
+    if (s.at !== drawnAt) { refused.push({ id: s.id, code: 'thread_changed', message: `The ${kind}${where} changed after he saw it (${s.at ? `he saw the one of ${s.at}` : 'his click named no time'}, it is now the one of ${drawnAt}): it stays on his card for him to read.` }); continue; }
+    read[kind] = drawnAt;
   }
   return { read, refused };
 }
@@ -148,8 +150,8 @@ function previousEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[]
   return entries.find((e) => !!e.previous && (at === undefined || e.previous.at === at));
 }
 
-/** The refusals his own press on one box is taken with, reading nothing (ackAnswersOn `own`). */
-const OWN_PRESS_TAKEN: ReadonlySet<AckRefusal> = new Set<AckRefusal>(['thread_changed', 'already_read']);
+/** The refusals his own press on one box is taken with, reading nothing (ackAnswersOn `own`); each a way a press is answered that the Undo guard walks (tests/web/ack-undo-box-kinds.test.ts). */
+export const OWN_PRESS_TAKEN: ReadonlySet<AckRefusal> = new Set<AckRefusal>(['thread_changed', 'already_read']);
 
 /**
  * `t` with each answer in `seen` read at `at`, exactly those: one already read, filed anew since he

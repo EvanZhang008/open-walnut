@@ -19,6 +19,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { framesOfCard, heldPlace } from './thread-leave-stay-helpers'
 import { ACK_WORD, UNDO_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -28,10 +29,12 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 // adds ack_means_known pins eight, the page limit.
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_leave_at_once', 'threads_card_boxes', 'threads_ack_stays']
 const SHOTS = 'test-results/ackundo-shots'
+/** The server's switches its read of a boxed card needs, each on in production: so it reads the card as the page draws it. */
+const CARD_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_card', 'threads_one_matter']
 const RAIL = '[data-testid="org-rail"]'
 const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
-const TOPICS = ['pea netting', 'leek bed', 'cold frame', 'water butt']
+const TOPICS = ['pea netting', 'leek bed', 'cold frame', 'water butt', 'compost bay']
 const node = { project: `Allotment undo ${STAMP}`, lead: '', ids: [] as string[] }
 const made: string[] = []
 /** The switches the server itself acts on here (a press is recorded only while greyed cards stay), held for the run (server-flags.ts): the stay on, Acknowledged off until the last walk. */
@@ -57,7 +60,14 @@ test.beforeAll(async ({ request }) => {
   made.push(node.lead)
   const threads = TOPICS.map((topic, n) => ({
     id: `th-${`a7f${n}`.padStart(12, '0')}`, title: `The ${topic} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60 + n), updatedAt: at(2 + n),
-    messages: n === 0
+    // The node's own first post, unread, the card's first box with its own Acknowledge; two answers below it.
+    ...(n === 4 ? { by: 'task:spec-node', opener: { text: `The ${topic} needs turning before the frost.`, at: at(50), from: 'node', by: 'task:spec-node' } } : {}),
+    messages: n === 4
+      ? [
+        { id: `tm-0000a7e${n}1`, at: at(45), text: 'How full is it?', via: 'chat', readsNothing: true, answer: { text: `The ${topic} is two thirds full.`, at: at(20) } },
+        { id: `tm-0000a7e${n}2`, at: at(44), text: 'Is it warm inside?', via: 'chat', readsNothing: true, answer: { text: `The ${topic} is warm in the middle, cold at the edges.`, at: at(2) } },
+      ]
+      : n === 0
       // Two unread answers, one box each with its own Acknowledge (both asked before either answer).
       ? [
         { id: 'tm-0000a7d0', at: at(40), text: `Is the ${topic} up?`, via: 'chat', readsNothing: true, answer: { text: `The ${topic} is up along the north row.`, at: at(38) } },
@@ -146,6 +156,62 @@ test('Undo on a box he acknowledged: unread again, and still unread after a relo
   expect(await boxIds(again), 'both boxes unread after a reload').toEqual(boxes)
   await still(page, again, '3-box-after-reload')
   expect(errors).toEqual([])
+})
+
+/** The card's top and height now. */
+async function placeOf(card: Locator): Promise<{ top: number; height: number }> {
+  const b = (await card.boundingBox())!
+  return { top: b.y, height: b.height }
+}
+
+/**
+ * His Acknowledge of the card's opening box (the node's own first post), then its Undo, on the card
+ * `sel` names: the box greys with its Undo, and the Undo puts it back unread, first, with its own
+ * Acknowledge, the card's top and height as before the press on every frame.
+ */
+async function openerUndo(page: Page, id: string, sel: string, shots: string): Promise<void> {
+  const card = page.locator(sel)
+  await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+  const ids = await boxIds(card)
+  expect(ids[0], 'the opener is the card\'s first box, with its own Acknowledge').toBe('opener')
+  // Its still first (a screenshot may scroll it into view), then its place, read at rest.
+  await still(page, card, `${shots}-0-before`)
+  await framesDrawn(page, 6)
+  const before = await placeOf(card)
+  await answered(page, id, () => boxAck(card, 'opener').click())
+  const opener = card.locator('[data-testid="org-thread-entry"][data-ack-id="opener"]')
+  await expect(opener).toHaveAttribute('data-ack-stay-box', '')
+  const undo = opener.getByTestId('thread-ack-stay-undo')
+  await expect(undo).toHaveText(UNDO_WORD)
+  heldPlace('greyed, its Undo shown', before, await framesOfCard(page, sel, 500), 0)
+  await answered(page, id, () => undo.click())
+  const after = await framesOfCard(page, sel)
+  heldPlace('two seconds after his Undo', before, after, 0)
+  await expect(opener).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(boxAck(card, 'opener'), 'its Acknowledge is back').toBeVisible()
+  expect(await boxIds(card), 'every box as before his press').toEqual(ids)
+  await still(page, card, `${shots}-2-opener-after-undo`)
+}
+
+test('Undo on the card\'s opening box: back unread, first, with its Acknowledge, nothing moved', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  // The server reads the card as the page does (his messages after the opener read nothing on it).
+  const release = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries(CARD_FLAGS.map((f) => [f, true])))
+  try {
+  await openLead(page)
+  const id = node.ids[4]!
+  const card = page.locator(cardSel(id))
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await openerUndo(page, id, cardSel(id), '8-rail')
+  // Stored: a reload draws the opener unread, its Acknowledge there.
+  await openLead(page, false)
+  const again = page.locator(cardSel(id))
+  if (await again.getByTestId('org-thread-folded').count()) await again.getByTestId('org-thread-show').click()
+  await expect(boxAck(again, 'opener')).toBeVisible()
+  expect(errors).toEqual([])
+  } finally { await release(request) }
 })
 
 test('Undo on a card he acknowledged whole: back in its group, at the same place', async ({ page }) => {
