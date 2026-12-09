@@ -271,118 +271,118 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     );
   }
   return (
-  <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
-    {bar}
-    {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
-    {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
-    {watching?.(go)}
-    {pending && <section className="org-request-group is-pending" data-testid="org-request-pending"><ul className="org-request-threads">{pending}</ul></section>}
-    {empty && <EmptyState size="section" title="No requests yet" hint={`What you ask ${name} shows here.`} testId="org-requests-empty" />}
-    {REQUEST_GROUPS.map((g) => (
-      <Fragment key={g}>
-        {groups[g].length > 0 && (
-        <section className={`org-request-group is-${g}`} data-testid="org-request-group" data-group={g}>
-          <h4 className="org-request-group-head">
-            {g === 'done'
-              ? <DisclosureButton expanded={doneUnfolded} data-testid="org-request-done-toggle" trailing={<span className="org-request-count">{countWords(counts[g])}</span>} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]}</DisclosureButton>
-              : <>{g === 'needs' && counts.needs > 0 && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count" data-testid="org-request-count">{countWords(counts[g])}</span>{counts[g] === 0 && stay.until && <span className="org-request-count org-request-stay-note" data-testid="org-request-stay-note">{STAY_NOTE}</span>}</>}
-          </h4>
-          {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={go} />}
-        </section>
-        )}
-        {/* The old cards come where they belong by what they ask of him (oldCardsAfter): first screen what needs him. */}
-        {g === oldAt && oldCards?.node}
-      </Fragment>
-    ))}
-    {snoozed.length > 0 && (
-      <section className="org-request-group is-snoozed" data-testid="org-request-group" data-group="snoozed">
-        <h4 className="org-request-group-head">
-          <DisclosureButton expanded={snoozedUnfolded} data-testid="org-request-snoozed-toggle" trailing={<span className="org-request-count">{snoozed.length} {snoozed.length === 1 ? 'thread' : 'threads'}</span>} onClick={() => setSnoozedUnfolded((v) => !v)}>Snoozed</DisclosureButton>
-        </h4>
-        {snoozedUnfolded && (
-          <ul className="org-request-threads">
-            {snoozed.map((t) => (
-              <li key={t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={t.id} data-snoozed="true">
-                <ThreadHeader t={t} elsewhere={0} onOpen={() => go(t.id)} state={state} />
-                <SnoozedUntil until={t.snoozed!.until} now={now} />
-                <div className="ask-card-answer org-request-keys"><ThreadTools t={t} snoozed state={state} watched={watchedNow(t)} /></div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    )}
-  </div>
-);
-}
-
-/**
- * The page opened at its header ("All threads" and the title in sight), or at request `no` when he
- * named one: brought to the top of its view (never left scrolled where the list was), the focus on
- * the title or the request's number without a second scroll.
- */
-function showOnPage(root: HTMLElement | null, no: number | null): void {
-  const at = no !== null ? root?.querySelector<HTMLElement>(`[data-testid=org-request][data-no="${no}"]`) : null;
-  const el = at ?? root?.querySelector<HTMLElement>('.org-request-page-head');
-  if (!el) return;
-  // A scroll done for him: the list's keeper is told first, so its reading hold never puts the old place back (scroll-jump.ts).
-  jumpTo(el, { block: 'start' });
-  (at ? at.querySelector<HTMLElement>('[data-testid=org-request-no]') ?? at : root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]') ?? el).focus({ preventScroll: true });
-}
-
-/**
- * His Undo of the press that greyed `names` of request `e`, by the record the page kept of THAT press
- * (useRequestStay.ts `file`; main's 11502480fb and 57f0e56b20): the server's record of his
- * Acknowledge, taken back as main's Undo does (`unack`); the page's own of a press the server read
- * nothing of, put back with no write; his Snooze, taken back by Unsnooze. Once it went, the grey comes
- * off (`release`). So every greyed card of a press that can be taken back has its Undo, a request
- * from before the numbers too, and never takes back another press of the same boxes. From the press
- * on, before the server answered it too (useRequestStay.ts `waiting`).
- */
-function undoOfPress(state: OrgThreadsState, e: RequestEntry, names: readonly string[], stay: RequestStay): (() => void) | undefined {
-  const rec = stay.record(e.key, names);
-  if (!rec) return undefined;
-  // Pressed before the server answered his press: written on that answer, once (a press that did not go
-  // takes its own grey off); the grey comes off when the Undo went, as any Undo's, a refusal said on the card.
-  // A refused Undo can be given again, from this record or the filed one that replaced it on the card.
-  if ('waiting' in rec) return () => {
-    if (UNDONE.has(rec)) return;
-    UNDONE.add(rec);
-    void rec.waiting.then(async (filed) => {
-      if (!filed || UNDONE.has(filed)) return;
-      UNDONE.add(filed);
-      if (await takeBack(state, e, filed)) stay.release(e.key, names);
-      else { UNDONE.delete(filed); UNDONE.delete(rec); }
-    });
-  };
-  return () => {
-    if (UNDONE.has(rec)) return;
-    UNDONE.add(rec);
-    void takeBack(state, e, rec).then((ok) => { if (ok) stay.release(e.key, names); else UNDONE.delete(rec); });
-  };
-}
-
-/** The presses whose Undo is on its way (given before the server answered the press, or a second click): each is written once. */
-const UNDONE = new WeakSet<object>();
-
-/** The write that takes back one filed press: his Acknowledge on the server (`unack`), his Snooze, or nothing for a press the server read nothing of. */
-function takeBack(state: OrgThreadsState, e: RequestEntry, rec: FiledRecord): Promise<boolean> {
-  if ('snooze' in rec) return rec.take();
-  if (rec.local) return Promise.resolve(true);
-  return state.update(e.t.id, { unack: { at: rec.at, boxes: [...rec.boxes] } });
-}
-
-function GroupThreads({ groups, g, name, now, stay, acts, owner, onOpen }: { groups: RequestGroups; g: keyof RequestGroups; name: string; now: number; stay: ReturnType<typeof useRequestStay>; acts: RequestActs; owner: Task | undefined; onOpen: (id: string) => void }) {
-  return (
-    <ul className="org-request-threads">
-      {groups[g].map((row) => (
-        <li key={row.t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={row.t.id}>
-          <ThreadHeader t={row.t} elsewhere={row.elsewhere} onOpen={() => onOpen(row.t.id)} state={acts.state} tree={acts.tree} />
-          <ThreadWriteFailure t={row.t} state={acts.state} />
-          {row.requests.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} />)}
-        </li>
+    <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
+      {bar}
+      {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
+      {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
+      {watching?.(go)}
+      {pending && <section className="org-request-group is-pending" data-testid="org-request-pending"><ul className="org-request-threads">{pending}</ul></section>}
+      {empty && <EmptyState size="section" title="No requests yet" hint={`What you ask ${name} shows here.`} testId="org-requests-empty" />}
+      {REQUEST_GROUPS.map((g) => (
+        <Fragment key={g}>
+          {groups[g].length > 0 && (
+          <section className={`org-request-group is-${g}`} data-testid="org-request-group" data-group={g}>
+            <h4 className="org-request-group-head">
+              {g === 'done'
+                ? <DisclosureButton expanded={doneUnfolded} data-testid="org-request-done-toggle" trailing={<span className="org-request-count">{countWords(counts[g])}</span>} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]}</DisclosureButton>
+                : <>{g === 'needs' && counts.needs > 0 && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count" data-testid="org-request-count">{countWords(counts[g])}</span>{counts[g] === 0 && stay.until && <span className="org-request-count org-request-stay-note" data-testid="org-request-stay-note">{STAY_NOTE}</span>}</>}
+            </h4>
+            {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={go} />}
+          </section>
+          )}
+          {/* The old cards come where they belong by what they ask of him (oldCardsAfter): first screen what needs him. */}
+          {g === oldAt && oldCards?.node}
+        </Fragment>
       ))}
-    </ul>
+      {snoozed.length > 0 && (
+        <section className="org-request-group is-snoozed" data-testid="org-request-group" data-group="snoozed">
+          <h4 className="org-request-group-head">
+            <DisclosureButton expanded={snoozedUnfolded} data-testid="org-request-snoozed-toggle" trailing={<span className="org-request-count">{snoozed.length} {snoozed.length === 1 ? 'thread' : 'threads'}</span>} onClick={() => setSnoozedUnfolded((v) => !v)}>Snoozed</DisclosureButton>
+          </h4>
+          {snoozedUnfolded && (
+            <ul className="org-request-threads">
+              {snoozed.map((t) => (
+                <li key={t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={t.id} data-snoozed="true">
+                  <ThreadHeader t={t} elsewhere={0} onOpen={() => go(t.id)} state={state} />
+                  <SnoozedUntil until={t.snoozed!.until} now={now} />
+                  <div className="ask-card-answer org-request-keys"><ThreadTools t={t} snoozed state={state} watched={watchedNow(t)} /></div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  );
+  }
+
+  /**
+   * The page opened at its header ("All threads" and the title in sight), or at request `no` when he
+   * named one: brought to the top of its view (never left scrolled where the list was), the focus on
+   * the title or the request's number without a second scroll.
+   */
+  function showOnPage(root: HTMLElement | null, no: number | null): void {
+    const at = no !== null ? root?.querySelector<HTMLElement>(`[data-testid=org-request][data-no="${no}"]`) : null;
+    const el = at ?? root?.querySelector<HTMLElement>('.org-request-page-head');
+    if (!el) return;
+    // A scroll done for him: the list's keeper is told first, so its reading hold never puts the old place back (scroll-jump.ts).
+    jumpTo(el, { block: 'start' });
+    (at ? at.querySelector<HTMLElement>('[data-testid=org-request-no]') ?? at : root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]') ?? el).focus({ preventScroll: true });
+  }
+
+  /**
+   * His Undo of the press that greyed `names` of request `e`, by the record the page kept of THAT press
+   * (useRequestStay.ts `file`; main's 11502480fb and 57f0e56b20): the server's record of his
+   * Acknowledge, taken back as main's Undo does (`unack`); the page's own of a press the server read
+   * nothing of, put back with no write; his Snooze, taken back by Unsnooze. Once it went, the grey comes
+   * off (`release`). So every greyed card of a press that can be taken back has its Undo, a request
+   * from before the numbers too, and never takes back another press of the same boxes. From the press
+   * on, before the server answered it too (useRequestStay.ts `waiting`).
+   */
+  function undoOfPress(state: OrgThreadsState, e: RequestEntry, names: readonly string[], stay: RequestStay): (() => void) | undefined {
+    const rec = stay.record(e.key, names);
+    if (!rec) return undefined;
+    // Pressed before the server answered his press: written on that answer, once (a press that did not go
+    // takes its own grey off); the grey comes off when the Undo went, as any Undo's, a refusal said on the card.
+    // A refused Undo can be given again, from this record or the filed one that replaced it on the card.
+    if ('waiting' in rec) return () => {
+      if (UNDONE.has(rec)) return;
+      UNDONE.add(rec);
+      void rec.waiting.then(async (filed) => {
+        if (!filed || UNDONE.has(filed)) return;
+        UNDONE.add(filed);
+        if (await takeBack(state, e, filed)) stay.release(e.key, names);
+        else { UNDONE.delete(filed); UNDONE.delete(rec); }
+      });
+    };
+    return () => {
+      if (UNDONE.has(rec)) return;
+      UNDONE.add(rec);
+      void takeBack(state, e, rec).then((ok) => { if (ok) stay.release(e.key, names); else UNDONE.delete(rec); });
+    };
+  }
+
+  /** The presses whose Undo is on its way (given before the server answered the press, or a second click): each is written once. */
+  const UNDONE = new WeakSet<object>();
+
+  /** The write that takes back one filed press: his Acknowledge on the server (`unack`), his Snooze, or nothing for a press the server read nothing of. */
+  function takeBack(state: OrgThreadsState, e: RequestEntry, rec: FiledRecord): Promise<boolean> {
+    if ('snooze' in rec) return rec.take();
+    if (rec.local) return Promise.resolve(true);
+    return state.update(e.t.id, { unack: { at: rec.at, boxes: [...rec.boxes] } });
+  }
+
+  function GroupThreads({ groups, g, name, now, stay, acts, owner, onOpen }: { groups: RequestGroups; g: keyof RequestGroups; name: string; now: number; stay: ReturnType<typeof useRequestStay>; acts: RequestActs; owner: Task | undefined; onOpen: (id: string) => void }) {
+    return (
+      <ul className="org-request-threads">
+        {groups[g].map((row) => (
+          <li key={row.t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={row.t.id}>
+            <ThreadHeader t={row.t} elsewhere={row.elsewhere} onOpen={() => onOpen(row.t.id)} state={acts.state} tree={acts.tree} />
+            <ThreadWriteFailure t={row.t} state={acts.state} />
+            {row.requests.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} />)}
+          </li>
+        ))}
+      </ul>
   );
 }
 
