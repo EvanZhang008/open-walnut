@@ -125,17 +125,19 @@ struct OrgThreadEntryRow: View {
             if acknowledges, boxStayed {
                 HStack {
                     Spacer(minLength: 0)
-                    OrgAckStayKeyRoom()
+                    OrgAckStayKeyRoom(ackId: entry.ackId)
                 }
             } else if acknowledges, let edit = OrgThreadEntries.ackEdit(entry) {
                 HStack {
                     Spacer(minLength: 0)
-                    Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
-                        .buttonStyle(.walnut(.secondary, size: .small))
-                        .disabled(busy)
-                        .accessibilityLabel("Acknowledge this answer")
-                        .accessibilityIdentifier("org.thread.entry.ack")
-                        .modifier(OrgAckStayHidden())
+                    OrgAckKeySlot {
+                        Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
+                            .buttonStyle(.walnut(.secondary, size: .small))
+                            .disabled(busy)
+                            .accessibilityLabel("Acknowledge this answer")
+                            .accessibilityIdentifier("org.thread.entry.ack")
+                            .modifier(OrgAckStayHidden())
+                    }
                 }
             }
             if let p = entry.previous { OrgThreadEntryNote(title: "Previous summary", text: p.text, source: OrgThreadModel.summarySource(thread)) }

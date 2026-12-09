@@ -32,6 +32,9 @@ final class OrgThreadsStore {
     /// he reads why wherever the list is scrolled (2026-12-01, the user: a card he acts on leaves at
     /// once, and a write that fails brings it back with the error). Cleared by its next change.
     private(set) var refusedThreadId: String?
+    /// What that card says instead of `refusedWords` (nil: those): "Too late to undo." for an Undo
+    /// whose press can no longer be taken back.
+    private(set) var refusedWhy: String?
     /// How many threads his view shows by the server's count in the last read (nil: an older
     /// server that sends none).
     private(set) var shownCount: Int?
@@ -75,6 +78,7 @@ final class OrgThreadsStore {
     init(taskId: String, threads: [OrgThread]? = nil, cache: OrgThreadsCache? = .shared,
          read: (() async throws -> OrgThreadsRead)? = nil,
          write: ((String, OrgThreadEdit) async throws -> Void)? = nil,
+         answered: ((String, OrgThreadEdit) async throws -> OrgThreadWriteAnswer)? = nil,
          tasks: (@MainActor () -> TasksStore?)? = nil, signals: FeedSignals? = nil,
          askRead: (@MainActor () async -> Void)? = nil) {
         self.taskId = taskId
@@ -84,8 +88,18 @@ final class OrgThreadsStore {
         self.threads = threads
         self.cache = cache
         self.read = read ?? { try await WalnutAPI().orgThreads(taskId: taskId) }
-        self.write = write ?? { threadId, edit in
-            try await WalnutAPI().editOrgThread(taskId: taskId, threadId: threadId, edit)
+        // `answered` reads what the write answers (the thread after it, its press records); `write` alone answers nothing.
+        if let answered {
+            self.write = answered
+        } else if let write {
+            self.write = { threadId, edit in
+                try await write(threadId, edit)
+                return OrgThreadWriteAnswer()
+            }
+        } else {
+            self.write = { threadId, edit in
+                try await WalnutAPI().editOrgThread(taskId: taskId, threadId: threadId, edit)
+            }
         }
         self.tasksStore = tasks ?? { TasksStore.shared }
         if threads == nil, let entry = cache?.cached(taskId) { take(entry) }
@@ -94,7 +108,7 @@ final class OrgThreadsStore {
 
     @ObservationIgnored private let cache: OrgThreadsCache?
     @ObservationIgnored private let read: () async throws -> OrgThreadsRead
-    @ObservationIgnored private let write: (String, OrgThreadEdit) async throws -> Void
+    @ObservationIgnored private let write: (String, OrgThreadEdit) async throws -> OrgThreadWriteAnswer
     @ObservationIgnored private let tasksStore: @MainActor () -> TasksStore?
     /// The waiting asks the page's cards show (OrgThreadApprovals, from ApprovalCenter): read
     /// again on every refresh. A seam for WalnutTests.
@@ -431,14 +445,17 @@ final class OrgThreadsStore {
     /// One action on a thread: the card and the node's count change on the tap, the write goes,
     /// and the threads are read again. A refusal puts the thread and the count back and says so.
     /// True when the server took it (the threads read again since).
+    /// `filed`: what the write answered, told before the threads are read again (an Acknowledge's
+    /// record, for its Undo).
     @discardableResult
-    func edit(_ threadId: String, _ edit: OrgThreadEdit) async -> Bool {
+    func edit(_ threadId: String, _ edit: OrgThreadEdit, filed: ((OrgThreadWriteAnswer) -> Void)? = nil) async -> Bool {
         let change = begin(threadId, .edit(edit))
-        if refusedThreadId == threadId { refusedThreadId = nil }
+        if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = predictNode()
         if OrgThreadModel.tellsWhereItWent(after: edit) { tellWhereItWent(threadId) }
         do {
-            try await write(threadId, edit)
+            let answer = try await write(threadId, edit)
+            filed?(answer)
             settle(change, saved: true)
             error = nil
             await load()
@@ -451,8 +468,49 @@ final class OrgThreadsStore {
             // Said after the read, which clears a read's own error: the refusal stays on the page.
             self.error = Self.refusedWords
             refusedThreadId = threadId
+            refusedWhy = nil
             return false
         }
+    }
+
+    /// How his Undo went: done (the thread drawn as the server returned it), gone (`undo_gone`: that
+    /// press can no longer be taken back), or not sent.
+    enum UndoOutcome: Equatable { case done, gone, failed }
+
+    /// His Undo of one press (`unack`): nothing is guessed while it goes; done, the thread is drawn as
+    /// the answer returned it and the outcome told at once, the list read again after. Refused, the card says why ("Too late to undo." for
+    /// `undo_gone`).
+    func undo(_ threadId: String, at: String, boxes: [String]) async -> UndoOutcome {
+        if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
+        do {
+            let answer = try await write(threadId, .unack(at: at, boxes: boxes))
+            if let t = answer.thread, var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }) {
+                // The fields a list read adds for his view, kept until the next read brings the server's own.
+                var drawn = t
+                drawn.shown = t.shown ?? list[i].shown
+                drawn.counted = t.counted ?? list[i].counted
+                list[i] = drawn
+                readThreads = list
+                redraw()
+            }
+            error = nil
+            // Done on the answer: the press's grey ends now, drawn from the thread the server returned;
+            // the list is read again after, never waited for.
+            Task { await self.load() }
+            return .done
+        } catch {
+            let gone = Self.undoGone(error)
+            AppLog.warn("org", "thread undo refused", ["taskId": taskId, "threadId": threadId, "gone": gone ? "1" : "0", "error": error.localizedDescription])
+            refusedThreadId = threadId
+            refusedWhy = gone ? OrgAckStay.tooLateWords : nil
+            return gone ? .gone : .failed
+        }
+    }
+
+    /// The refusal of an Undo whose press has no record left (server threads-store.ts `undo_gone`). Pure.
+    nonisolated static func undoGone(_ error: Error) -> Bool {
+        guard let api = error as? APIError, case .server(_, let code, _, _, _) = api else { return false }
+        return code == "undo_gone"
     }
 
     /// What a refused change says, short: the card is back where it was.
@@ -523,7 +581,7 @@ final class OrgThreadsStore {
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
         let change = box == nil ? begin(threadId, .followUp) : nil
-        if refusedThreadId == threadId { refusedThreadId = nil }
+        if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = box == nil ? predictNode() : {}
         let draftKey = box.map { OrgThreadFollowUpDraft.boxKey(nodeId: taskId, threadId: threadId, box: $0.key) }
             ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
@@ -553,7 +611,7 @@ final class OrgThreadsStore {
             if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread follow-up failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
-            if marksCard { refusedThreadId = threadId }
+            if marksCard { refusedThreadId = threadId; refusedWhy = nil }
             return .notSent(Self.notSentWords(error))
         }
         followUpSentAt[threadId] = Date()

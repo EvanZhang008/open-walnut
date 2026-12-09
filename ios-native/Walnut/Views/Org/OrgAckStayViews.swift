@@ -57,8 +57,12 @@ struct OrgPieSlice: Shape {
 struct OrgAckStayPill: View {
     /// "Acknowledged", or "Followed up" on a box his Follow up from its own field read.
     var word = "Acknowledged"
+    /// The check alone, its word read only by a screen reader: beside an Undo key at the largest text
+    /// sizes, where the two whole would not fit the line's room (`OrgAckKeySlot`).
+    var compact = false
     var body: some View {
         Label(word, systemImage: "checkmark")
+            .labelStyle(OrgAckPillLabelStyle(compact: compact))
             .font(.footnote.weight(.medium))
             .foregroundStyle(Theme.secondaryOnCard)
             .padding(.horizontal, 10)
@@ -68,6 +72,15 @@ struct OrgAckStayPill: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(word)
             .accessibilityIdentifier("org.thread.acked")
+    }
+}
+
+/// The pill's label: the check and its word, or the check alone (`OrgAckStayPill.compact`).
+struct OrgAckPillLabelStyle: LabelStyle {
+    let compact: Bool
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        if compact { configuration.icon } else { Label(configuration) }
     }
 }
 
@@ -102,6 +115,26 @@ extension EnvironmentValues {
     /// The card the reader's focus goes to after his Acknowledge greyed the card before it whole:
     /// `"<thread id>#<n>"`, a fresh `n` per press.
     @Entry var orgAckFocusCard: String? = nil
+    /// The greyed boxes of this card whose greying press his Undo can take back (`OrgAckStayUndo`),
+    /// and the Undo itself (the box's ack id; nil: the card's).
+    @Entry var orgAckUndoBoxes: Set<String> = []
+    @Entry var orgAckUndo: ((String?) -> Void)? = nil
+    /// The box his Undo just put back live, for the reader's focus to go to its Acknowledge:
+    /// `"<thread id>\n<ack id>#<n>"`, a fresh `n` per Undo.
+    @Entry var orgAckRestoreFocus: String? = nil
+}
+
+/// The Undo beside the word of a card or box his Acknowledge greyed: the phone's one small grey key
+/// (the button family's secondary small, as Reopen), the one control of the greyed card that works.
+struct OrgAckUndoKey: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { Text(OrgAckStay.undoWord).lineLimit(1) }
+            .buttonStyle(.walnut(.secondary, size: .small))
+            .accessibilityLabel(OrgAckStay.undoWord)
+            .accessibilityHint("Takes back this Acknowledge")
+            .accessibilityIdentifier("org.thread.ackUndo")
+    }
 }
 
 /// The reader's focus on a box's Acknowledge (`OrgThreadBoxStack`): after his press on one box it
@@ -139,18 +172,56 @@ struct OrgAckStayBoxLook: ViewModifier {
     }
 }
 
-/// "Acknowledged" where a greyed box's Acknowledge stood, in that key's room: the key itself is
-/// drawn hidden (no tap, nothing a reader or a test finds) so the box keeps its height.
+/// "Acknowledged" where a greyed box's Acknowledge stood, in that key's room (`OrgAckKeySlot`), so
+/// the box keeps its height.
 struct OrgAckStayKeyRoom: View {
     var word = "Acknowledged"
+    /// The box's ack id: its Undo key, beside the word, when his Undo can take back the press that greyed it.
+    var ackId: String? = nil
+    @Environment(\.orgAckUndoBoxes) private var undoBoxes
+    @Environment(\.orgAckUndo) private var undo
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        OrgAckKeySlot {
+            HStack(spacing: 8) {
+                if let ackId, let undo, undoBoxes.contains(ackId) {
+                    OrgAckUndoKey { undo(ackId) }.fixedSize()
+                    OrgAckStayPill(word: word, compact: OrgAckStay.compactPill(typeSize)).fixedSize()
+                } else {
+                    OrgAckStayPill(word: word)
+                }
+            }
+        }
+    }
+}
+
+/// The room a box's key takes in its last line, the same live and greyed: the widest of what it can
+/// draw there (its Acknowledge; with threads_ack_stays on, the Undo key beside "Acknowledged"), each
+/// drawn hidden (no tap, nothing a reader or a test finds). So the line beside it (the box's time)
+/// never wraps again when he presses the key or the Undo comes, and the box keeps its height at any
+/// text size (2026-12-09 review: Undo and the word side by side were wider than the key's room).
+struct OrgAckKeySlot<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         ZStack(alignment: .trailing) {
             Button {} label: { Text("Acknowledge").lineLimit(1) }
                 .buttonStyle(.walnut(.secondary, size: .small))
                 .hidden()
                 .accessibilityHidden(true)
-            OrgAckStayPill(word: word)
+            if OrgAckStay.inForce(ServerClientSettings.shared.isOn) {
+                HStack(spacing: 8) {
+                    OrgAckUndoKey {}.fixedSize()
+                    OrgAckStayPill(compact: OrgAckStay.compactPill(typeSize)).fixedSize()
+                }
+                .hidden()
+                .accessibilityHidden(true)
+            }
+            content
         }
+        // Its own width whole, never squeezed by the line beside it: the key's word is never cut.
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 

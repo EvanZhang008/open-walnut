@@ -92,6 +92,9 @@ extension OrgThreadModel {
             t.updatedAt = at
             t.shown = nil
             t.counted = nil
+        case .edit(.unack):
+            // His Undo is never guessed: the card is drawn as the server's answer returns it.
+            return thread
         case .edit(.snooze(let until)):
             t.snoozed = nil
             if until.isEmpty {

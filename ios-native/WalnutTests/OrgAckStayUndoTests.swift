@@ -1,0 +1,223 @@
+import XCTest
+@testable import Walnut
+
+/// His Undo on a card or box greyed by his Acknowledge (2026-12-08: what he acknowledged can be put
+/// back; the web's slice 1, `web/src/components/org/ack-stay.ts` and `useAckStay.tsx` filedPress):
+/// the record of each press is the last one its write answered, naming exactly what it sent; the
+/// Undo ends the stay for that press only; a press the server no longer holds keeps its grey with no
+/// Undo key; nothing offers an Undo the web does not.
+@MainActor
+final class OrgAckStayUndoTests: XCTestCase {
+    private typealias S = OrgAckStay.Stays
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private var hold: TimeInterval { OrgAckStay.holdSeconds }
+
+    /// Two answers on one card, each its own box.
+    private func twoAnswers(_ id: String = "th-u1") throws -> OrgThread {
+        try JSONDecoder().decode(OrgThread.self, from: Data("""
+        {"id":"\(id)","title":"Seedling light","state":"answered","createdAt":"2026-12-09T09:00:00.000Z","updatedAt":"2026-12-09T09:06:00.000Z",
+         "messages":[{"id":"tm-1","at":"2026-12-09T09:00:00.000Z","text":"More light?","via":"chat","answer":{"text":"A grow lamp.","at":"2026-12-09T09:01:00.000Z"}},
+                     {"id":"tm-2","at":"2026-12-09T09:05:00.000Z","text":"Which lamp?","via":"chat","answer":{"text":"The tall one.","at":"2026-12-09T09:06:00.000Z"}}]}
+        """.utf8))
+    }
+
+    private func rec(_ at: String, _ boxes: [String]) -> OrgThreadAckPress { .init(at: at, boxes: boxes) }
+
+    func testThePressRecordIsTheLastOneNamingExactlyWhatItSent() {
+        let a = rec("2026-12-09T09:10:00.000Z", ["tm-1"]), b = rec("2026-12-09T09:11:00.000Z", ["tm-2", "tm-1"])
+        XCTAssertEqual(OrgAckStay.filedPress([a, b], boxes: ["tm-1", "tm-2"]), b, "the same boxes in another order are the same press")
+        XCTAssertNil(OrgAckStay.filedPress([b, a], boxes: ["tm-1", "tm-2"]), "an earlier record was taken for this press")
+        XCTAssertNil(OrgAckStay.filedPress([a], boxes: ["tm-2"]))
+        XCTAssertNil(OrgAckStay.filedPress([], boxes: []), "an older server's answer (no records) offered an Undo")
+        XCTAssertEqual(OrgAckStay.filedPress([rec("2026-12-09T09:12:00.000Z", [])], boxes: []), rec("2026-12-09T09:12:00.000Z", []),
+                       "the card's own Acknowledge (no boxes) found no record")
+    }
+
+    func testABoxUndoEndsThatPressOnlyAndTakesItsTimeBack() throws {
+        let row = try twoAnswers()
+        var s = S()
+        let k1 = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-1"], at: t0))
+        s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: k1)
+        let k2 = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-2"], at: t0.addingTimeInterval(30)))
+        XCTAssertNil(s.undoOf(row.id, box: "tm-2"), "a press not filed yet offered an Undo")
+        s.pressFiled(row.id, rec("2026-12-09T09:10:30.000Z", ["tm-2"]), key: k2)
+        XCTAssertEqual(s.undoBoxes(row.id), ["tm-1", "tm-2"])
+        XCTAssertNil(s.undoOf(row.id), "a card greyed by boxes only offered the card's Undo")
+        let press = try XCTUnwrap(s.undoOf(row.id, box: "tm-2"))
+        XCTAssertEqual(press.at, "2026-12-09T09:10:30.000Z")
+        s.beginUndo(row.id)
+        XCTAssertTrue(s.isUndoing(row.id))
+        // While it goes, a read that shows the box unread changes nothing.
+        var unread = row
+        unread.messages[1].answer = .init(text: "The tall one.", at: "2026-12-09T09:06:00.000Z")
+        s.settle([unread])
+        XCTAssertEqual(s.greyedBoxes(row.id), ["tm-1", "tm-2"])
+        s.undone(row.id, press)
+        XCTAssertEqual(s.greyedBoxes(row.id), ["tm-1"], "the Undo did not end that press only")
+        XCTAssertEqual(s.undoBoxes(row.id), ["tm-1"])
+        XCTAssertFalse(s.isUndoing(row.id))
+        XCTAssertEqual(s.end, t0.addingTimeInterval(hold), "the time the undone press added was not taken back")
+    }
+
+    func testACardUndoEndsItsWholeGreyAndTheBoxesGreyedBeforeStay() throws {
+        let row = try twoAnswers()
+        var s = S()
+        let kb = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-1"], at: t0))
+        s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: kb)
+        let kc = s.press(row, place: "open", read: ["tm-2"], at: t0.addingTimeInterval(20))
+        var closed = row
+        closed.closed = .init(how: "acked", at: "2026-12-09T09:10:20.000Z", by: "human")
+        s.landed(row.id, press: kc, live: closed, place: "closed")
+        s.pressFiled(row.id, rec("2026-12-09T09:10:20.000Z", ["tm-2"]), key: kc)
+        XCTAssertTrue(s.greyed(row.id))
+        let press = try XCTUnwrap(s.undoOf(row.id), "the card greyed whole offers no Undo")
+        XCTAssertEqual(s.undoBoxes(row.id), [], "a card greyed whole drew a box's Undo too")
+        s.beginUndo(row.id)
+        // The server's answer puts the card back where it stood: no reopen ends the stay meanwhile.
+        s.settle([row]) { _ in "open" }
+        XCTAssertTrue(s.greyed(row.id), "a read while the Undo was out ended the whole stay")
+        s.undone(row.id, press)
+        XCTAssertFalse(s.greyed(row.id), "the card is still greyed whole after its Undo")
+        XCTAssertEqual(s.greyedBoxes(row.id), ["tm-1"], "the box greyed by an earlier press did not stay greyed")
+        XCTAssertEqual(s.end, t0.addingTimeInterval(hold))
+    }
+
+    func testAPressTheServerNoLongerHoldsKeepsItsGreyWithNoUndo() throws {
+        let row = try twoAnswers()
+        var s = S()
+        let k = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-1"], at: t0))
+        s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: k)
+        let press = try XCTUnwrap(s.undoOf(row.id, box: "tm-1"))
+        s.beginUndo(row.id)
+        s.pressGone(row.id, press)
+        XCTAssertEqual(s.greyedBoxes(row.id), ["tm-1"], "the grey went with the refused Undo")
+        XCTAssertNil(s.undoOf(row.id, box: "tm-1"), "the Undo key stayed for a press the server no longer holds")
+        XCTAssertFalse(s.isUndoing(row.id))
+        // An Undo that did not go at all keeps both.
+        var t = S()
+        let kt = try XCTUnwrap(t.pressBoxes(row, ids: ["tm-1"], at: t0))
+        t.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: kt)
+        t.beginUndo(row.id)
+        t.undoFailed(row.id)
+        XCTAssertNotNil(t.undoOf(row.id, box: "tm-1"))
+        // The stay ended: no Undo.
+        t.release([row.id])
+        XCTAssertNil(t.undoOf(row.id, box: "tm-1"))
+    }
+
+    func testNoUndoForHisChoiceHisWordsOrAPressStillOut() throws {
+        let row = try twoAnswers()
+        var s = S()
+        let kc = s.choose(row, word: OrgAckStay.choseWord("Sage green"), owed: false, at: t0)
+        s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", []), key: kc)
+        XCTAssertNil(s.undoOf(row.id), "a card greyed by his choice offered an Undo")
+        var t = S()
+        let kf = try XCTUnwrap(t.pressFollowed(row, id: "tm-1", last: false, at: t0))
+        t.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: kf)
+        XCTAssertNil(t.undoOf(row.id, box: "tm-1"), "a box his words greyed offered an Undo")
+        var u = S()
+        let kw = u.press(row, at: t0)
+        u.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", []), key: kw)
+        XCTAssertNil(u.undoOf(row.id), "a whole press still on its way offered an Undo")
+        var v = S()
+        let ko = v.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0)
+        v.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", [OrgAckStay.decisionBox]), key: ko)
+        XCTAssertNil(v.undoOf(row.id, box: OrgAckStay.decisionBox), "the decision box offered an Undo")
+    }
+
+    func testHisChoiceAfterABoxPressKeepsThatBoxsUndoAndAnUndoOnItsWay() throws {
+        let row = try twoAnswers()
+        var s = S()
+        let k = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-1"], at: t0))
+        s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: k)
+        s.beginUndo(row.id)
+        // He picks an option while the other box still waits: the decision box greys, the card stays.
+        s.choose(row, word: OrgAckStay.choseWord("Sage green"), owed: true, at: t0.addingTimeInterval(10))
+        XCTAssertNotNil(s.undoOf(row.id, box: "tm-1"), "his choice took the Undo of the box he acknowledged before it")
+        XCTAssertTrue(s.isUndoing(row.id), "his choice dropped the guard of the Undo on its way")
+        let press = try XCTUnwrap(s.undoOf(row.id, box: "tm-1"))
+        s.undone(row.id, press)
+        XCTAssertEqual(s.greyedBoxes(row.id), [OrgAckStay.decisionBox], "the Undo did not put the box back live under his choice")
+        XCTAssertTrue(s.heldByChoice(row.id), "the Undo of a box took his choice too")
+    }
+
+    func testARefusedChoiceKeepsWhatHappenedToItsBoxesMeanwhile() throws {
+        let row = try twoAnswers()
+        // The Undo of a box came back before the choice's refusal: that box stays live, nothing waits on an Undo.
+        var s = S()
+        let k = try XCTUnwrap(s.pressBoxes(row, ids: ["tm-1"], at: t0))
+        s.pressFiled(row.id, rec("2026-12-09T09:10:00.000Z", ["tm-1"]), key: k)
+        s.beginUndo(row.id)
+        let was = s.stays[row.id]
+        let kc = s.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0.addingTimeInterval(10))
+        s.undone(row.id, try XCTUnwrap(s.undoOf(row.id, box: "tm-1")))
+        s.refuseChoice(row.id, was: was, press: kc)
+        XCTAssertFalse(s.isUndoing(row.id), "the refused choice brought back an Undo that had come back already")
+        XCTAssertTrue(s.isEmpty, "the refused choice greyed again the box his Undo had put back")
+        // A box he acknowledged under his choice keeps its Undo when the choice is refused.
+        var t = S()
+        let kt = t.choose(row, word: OrgAckStay.repliedWord, owed: true, at: t0)
+        let kb = try XCTUnwrap(t.pressBoxes(row, ids: ["tm-2"], at: t0.addingTimeInterval(5)))
+        t.pressFiled(row.id, rec("2026-12-09T09:10:05.000Z", ["tm-2"]), key: kb)
+        t.refuseChoice(row.id, was: nil, press: kt)
+        XCTAssertEqual(t.greyedBoxes(row.id), ["tm-2"])
+        XCTAssertNotNil(t.undoOf(row.id, box: "tm-2"), "the refused choice took the Undo of a box pressed under it")
+    }
+
+    func testTheUnackPatchAndTheAnswerAsTheServerSendsThem() throws {
+        let body = try JSONEncoder().encode(OrgThreadEdit.unack(at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"]).body)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json.keys.sorted(), ["unack"], "unack goes alone")
+        let unack = try XCTUnwrap(json["unack"] as? [String: Any])
+        XCTAssertEqual(unack["at"] as? String, "2026-12-09T09:10:00.000Z")
+        XCTAssertEqual(unack["boxes"] as? [String], ["tm-1"])
+        // The write's answer: the thread with its records; one record of another shape is dropped, not the thread.
+        let answer = try JSONDecoder().decode(OrgThreadWriteAnswer.self, from: Data("""
+        {"task_id":"t-1","thread":{"id":"th-u1","title":"Seedling light","state":"answered","createdAt":"2026-12-09T09:00:00.000Z",
+         "updatedAt":"2026-12-09T09:06:00.000Z","messages":[],
+         "ackUndo":[{"at":"2026-12-09T09:10:00.000Z","boxes":["tm-1"]},{"at":7},{"at":"2026-12-09T09:11:00.000Z","boxes":[]}]}}
+        """.utf8))
+        XCTAssertEqual(answer.thread?.id, "th-u1")
+        XCTAssertEqual(answer.ackUndo, [rec("2026-12-09T09:10:00.000Z", ["tm-1"]), rec("2026-12-09T09:11:00.000Z", [])])
+        XCTAssertEqual(answer.thread?.ackUndo?.records.count, 2)
+        // A thread this build cannot read whole still gives its records; an older server's answer none.
+        let partial = try JSONDecoder().decode(OrgThreadWriteAnswer.self, from: Data(#"{"thread":{"id":"th-u1","ackUndo":[{"at":"2026-12-09T09:10:00.000Z","boxes":["tm-1"]}]}}"#.utf8))
+        XCTAssertNil(partial.thread)
+        XCTAssertEqual(partial.ackUndo.count, 1)
+        XCTAssertEqual(try JSONDecoder().decode(OrgThreadWriteAnswer.self, from: Data(#"{"ok":true}"#.utf8)).ackUndo, [])
+    }
+
+    func testTheStoresUndoSaysTooLateForAPressTheServerNoLongerHolds() async throws {
+        let row = try twoAnswers("th-u9")
+        var answered = OrgThreadWriteAnswer()
+        var refusal: Error?
+        var sent: [OrgThreadEdit] = []
+        let store = OrgThreadsStore(taskId: "node-undo", threads: [row], cache: nil,
+                                    read: { OrgThreadsRead(threads: [row], shownCount: 1, closedCount: 0) },
+                                    answered: { _, edit in
+                                        sent.append(edit)
+                                        if let refusal { throw refusal }
+                                        return answered
+                                    })
+        refusal = APIError.server(status: 409, code: "undo_gone", message: "Too late to undo: ...", serverHash: nil, serverContent: nil)
+        let gone = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
+        XCTAssertEqual(gone, .gone)
+        XCTAssertEqual(sent, [.unack(at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])])
+        XCTAssertEqual(store.refusedThreadId, row.id)
+        XCTAssertEqual(store.refusedWhy, "Too late to undo.")
+        refusal = APIError.server(status: 500, code: "http_error", message: "boom", serverHash: nil, serverContent: nil)
+        let failed = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
+        XCTAssertEqual(failed, .failed)
+        XCTAssertNil(store.refusedWhy, "another refusal said it was too late")
+        refusal = nil
+        var back = row
+        back.state = "needs"
+        answered = OrgThreadWriteAnswer(thread: back)
+        let done = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
+        XCTAssertEqual(done, .done)
+        XCTAssertNil(store.refusedThreadId)
+        // Told on the answer, the thread drawn as the server returned it, before the list is read again
+        // (this read still brings the old copy).
+        XCTAssertEqual(store.threads?.first?.state, "needs", "the Undo was told after a list read, not on the server's answer")
+    }
+}

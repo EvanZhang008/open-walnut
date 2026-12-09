@@ -133,11 +133,17 @@ enum OrgAckStay {
         var word: String? = nil
         /// The press key of the choice that made this stay: a refusal of an older choice never undoes a newer one.
         var choiceKey: String? = nil
+        /// His presses on it the server filed (its `ackUndo` record of each), oldest first: what its
+        /// Undo takes back (OrgAckStayUndo.swift).
+        var taken: [FiledPress] = []
+        /// His Undo of one of them is on its way: the list's reads leave the stay as it is until it answers.
+        var undoing = false
     }
 
     /// The greyed cards and boxes of one list, and the presses that set its timer.
     struct Stays: Equatable {
-        private(set) var stays: [String: Stay] = [:]
+        /// Set here and by the Undo's own steps (OrgAckStayUndo.swift), never by the page.
+        var stays: [String: Stay] = [:]
         /// Each press that counted, by its own key (`"<thread id>\n#<n>"`, one per press): kept after
         /// news takes its card back (it still counted), dropped when that press's write is refused.
         private(set) var presses: [String: Date] = [:]
@@ -231,6 +237,9 @@ enum OrgAckStay {
             // The boxes he greyed before it stay greyed as he saw them (`row` draws them so).
             s.boxes = was?.boxes ?? []
             s.followed = was?.followed ?? []
+            // His presses filed before it keep their Undo, and an Undo on its way its guard (web stayChose keeps `was`).
+            s.taken = was?.taken ?? []
+            s.undoing = was?.undoing ?? false
             if owed { s.boxes.insert(OrgAckStay.decisionBox); s.kept = true }
             s.word = word
             let key = counted(row.id, at: at)
@@ -240,22 +249,29 @@ enum OrgAckStay {
         }
 
         /// His choice on `id` (`choose`, press `key`) was refused: the stay is put back as it was
-        /// before it (`was`; none: the card is live again), the boxes greyed since kept, and the time
-        /// the choice added is taken back (web refuseChoice).
+        /// before it (`was`; none: the card is live again), and the time the choice added is taken
+        /// back (web refuseChoice). What happened to its boxes meanwhile is read from the stay as it
+        /// is now, never from `was`: the boxes greyed since kept, one an Undo put back live staying
+        /// live, the filed presses and an Undo on its way kept as they are now.
         mutating func refuseChoice(_ id: String, was: Stay?, press key: String) {
             presses[key] = nil
             // Only the stay this very choice made is undone (a later choice's stay holds its own key).
             if let s = stays[id], s.word != nil, s.choiceKey == key {
-                let since = s.boxes.subtracting([OrgAckStay.decisionBox])
+                let now = s.boxes.subtracting([OrgAckStay.decisionBox])
                 if var w = was {
-                    w.boxes.formUnion(since)
-                    w.followed.formUnion(s.followed)
-                    stays[id] = w
-                } else if since.isEmpty {
+                    w.boxes = now
+                    w.followed = s.followed
+                    w.taken = s.taken
+                    w.undoing = s.undoing
+                    stays[id] = w.whole || !w.boxes.isEmpty ? w : nil
+                } else if now.isEmpty {
                     stays[id] = nil
                 } else {
-                    stays[id] = Stay(row: s.row, base: s.base, place: nil, pressed: s.pressed, whole: false,
-                                     boxes: since, followed: s.followed.intersection(since))
+                    var back = Stay(row: s.row, base: s.base, place: nil, pressed: s.pressed, whole: false,
+                                    boxes: now, followed: s.followed.intersection(now))
+                    back.taken = s.taken
+                    back.undoing = s.undoing
+                    stays[id] = back
                 }
             }
             if stays.isEmpty { presses = [:] }
@@ -382,6 +398,8 @@ enum OrgAckStay {
         mutating func settle(_ live: [OrgThread], place: (String) -> String? = { _ in nil },
                              listed: (OrgThread) -> Bool = { $0.shown == true }) {
             for (id, var s) in stays {
+                // His Undo is out: its answer ends the stay for that press (`undone`), never a read meanwhile.
+                if s.undoing { continue }
                 let found = live.first(where: { $0.id == id })
                 // Held by his choice: only something newer for him ends it, never what the server files of
                 // it (his words, the answers before them read, its state, its group, its row gone).

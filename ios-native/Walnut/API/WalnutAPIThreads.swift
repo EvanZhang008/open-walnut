@@ -183,6 +183,11 @@ struct OrgThread: Codable, Equatable, Identifiable {
     struct AckPlaced: Codable, Equatable { let to: String; let by: String; let at: String; var why: String? = nil }
     var ackPlaced: AckPlaced? = nil
     var awaits: Awaits? = nil
+    /// His presses on it the server can still take back (additive, 2026-12-09; server
+    /// thread-ack-undo.ts recordsShown): each press's time and the boxes it named (none: the card's
+    /// own Acknowledge), oldest first, at most 8, each under 15 minutes old. Absent from an older
+    /// server: no Undo is offered.
+    var ackUndo: OrgThreadAckUndos? = nil
     /// The threads merged into this one, newest last (additive; server threads-model.ts `was`): the
     /// Threads only page flies a merged row into this one's.
     var was: [String]? = nil
@@ -302,6 +307,9 @@ enum OrgThreadEdit: Equatable {
     /// "Acknowledge all": exactly the entries the card drew, each his message (`tm-`) or the node's
     /// own entry ("opener", "description") with its time as drawn (`ack_answers`).
     case ackAnswers([OrgThreadAckSeen])
+    /// His Undo of one press the server filed (`ackUndo`): its time and the boxes it named ([]: the
+    /// card's own Acknowledge). It goes alone; `409 undo_gone` when that press can no longer be taken back.
+    case unack(at: String, boxes: [String])
 
     var body: [String: AnyEncodable] {
         switch self {
@@ -318,12 +326,52 @@ enum OrgThreadEdit: Equatable {
         case .ackAnswer(let id, let at): return ["ack_answer": AnyEncodable(id), "ack_answer_at": AnyEncodable(at)]
         case .ackHeld(let id, let at): return Self.ackAnswersBody([OrgThreadAckSeen(id: id, at: at)])
         case .ackAnswers(let seen): return Self.ackAnswersBody(seen)
+        case .unack(let at, let boxes): return ["unack": AnyEncodable(OrgThreadAckPress(at: at, boxes: boxes))]
         }
     }
 
     /// `ack_answers` as the server reads it (core/org/thread-answer-ack.ts parseAckAnswers): each `{ id, at }`.
     private static func ackAnswersBody(_ seen: [OrgThreadAckSeen]) -> [String: AnyEncodable] {
         ["ack_answers": AnyEncodable(seen.map { ["id": $0.id, "at": $0.at] })]
+    }
+}
+
+/// One press of his as the server filed it (`OrgThread.ackUndo`): its time and the boxes it named.
+struct OrgThreadAckPress: Codable, Equatable {
+    let at: String
+    let boxes: [String]
+}
+
+/// A thread's `ackUndo`, read leniently: a record of another shape is dropped, never the thread.
+struct OrgThreadAckUndos: Codable, Equatable {
+    var records: [OrgThreadAckPress]
+    init(_ records: [OrgThreadAckPress]) { self.records = records }
+    init(from decoder: Decoder) throws {
+        struct Lenient: Decodable {
+            let press: OrgThreadAckPress?
+            init(from decoder: Decoder) throws { press = try? OrgThreadAckPress(from: decoder) }
+        }
+        records = ((try? decoder.singleValueContainer().decode([Lenient].self)) ?? []).compactMap(\.press)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(records)
+    }
+}
+
+/// What a thread write answers (`PATCH /tasks/:id/threads/:thread`): the thread as stored after it,
+/// read only when it decodes (nil otherwise: the next list read draws it), and its press records.
+struct OrgThreadWriteAnswer: Decodable {
+    var thread: OrgThread?
+    var ackUndo: [OrgThreadAckPress]
+    private enum CodingKeys: String, CodingKey { case thread }
+    private struct Records: Decodable { var ackUndo: OrgThreadAckUndos? }
+    init(thread: OrgThread? = nil, ackUndo: [OrgThreadAckPress] = []) { self.thread = thread; self.ackUndo = ackUndo }
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        thread = (try? c?.decodeIfPresent(OrgThread.self, forKey: .thread)) ?? nil
+        // The records alone, so a thread this build cannot read whole still offers its Undo.
+        ackUndo = ((try? c?.decodeIfPresent(Records.self, forKey: .thread)) ?? nil)?.ackUndo?.records ?? []
     }
 }
 
@@ -432,9 +480,10 @@ extension WalnutAPI {
     static let threadAnswerMax = 200
     static let closedThreadAnswerMax = 120
 
-    func editOrgThread(taskId: String, threadId: String, _ edit: OrgThreadEdit) async throws {
-        struct Ack: Decodable {}
-        let _: Ack = try await send("PATCH", "/tasks/\(escape(taskId))/threads/\(escape(threadId))", body: edit.body)
+    /// The write, and what it answers (the thread as stored after it, its press records).
+    @discardableResult
+    func editOrgThread(taskId: String, threadId: String, _ edit: OrgThreadEdit) async throws -> OrgThreadWriteAnswer {
+        try await send("PATCH", "/tasks/\(escape(taskId))/threads/\(escape(threadId))", body: edit.body)
     }
 
     /// Before a Follow up goes out: the message with `messageId` is his reply in this thread. The

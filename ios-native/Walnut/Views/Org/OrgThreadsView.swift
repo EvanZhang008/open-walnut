@@ -124,6 +124,8 @@ struct OrgThreadsView: View {
     /// Where the reader's focus goes after a press greys a card whole (`orgAckFocusCard`).
     @State private var ackFocusCard: String?
     @State private var ackFocusCount = 0
+    /// Where the reader's focus goes after his Undo put a box back live: `"<thread id>\n<ack id>#<n>"`.
+    @State private var ackRestoreFocus: String?
     @Environment(\.scenePhase) private var scenePhase
     /// A list that never jumps (threads_feed_stable): each group by when its cards entered it, kept
     /// as drawn for the visit, a new card waiting behind a dot where it would push what he sees, and
@@ -422,6 +424,7 @@ struct OrgThreadsView: View {
                 for id in Set(leaves.leaves.keys).subtracting(before) { lastActs[id] = nil }
             }
             .environment(\.orgAckFocusCard, ackFocusCard)
+            .environment(\.orgAckRestoreFocus, ackRestoreFocus)
             // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
             // draws it as the list holds it (`OrgAckStay.Stays.settle`).
             .onChange(of: ackStaysOn ? store.threads ?? [] : []) { _, threads in
@@ -497,6 +500,7 @@ struct OrgThreadsView: View {
             highlightFocus: highlight?.threadId == t.id ? highlight : nil,
             testMarked: testMark?.threadId == t.id,
             refused: store.refusedThreadId == t.id,
+            refusedWords: store.refusedThreadId == t.id ? store.refusedWhy ?? OrgThreadsStore.refusedWords : OrgThreadsStore.refusedWords,
             parent: parent,
             onOpenParent: parent.flatMap { p in OrgThreadLayers.target(p, click: 0) == nil ? nil : { openParent(t, p) } },
             onTakeOut: parent.flatMap { p in p.walnut ? { move(t, under: nil) } : nil },
@@ -509,6 +513,9 @@ struct OrgThreadsView: View {
             ackFollowedBoxes: ackStaysOn && !stayed ? ackStays.followedBoxes(t.id) : [],
             ackChoseWord: ackStaysOn ? ackStays.choseWord(t.id) : nil,
             ackChoseBoxWord: ackStaysOn ? ackStays.choseWord(t.id, box: true) : nil,
+            ackUndoCard: ackStaysOn && stayed && ackStays.undoOf(t.id) != nil,
+            ackUndoBoxes: ackStaysOn && !stayed ? ackStays.undoBoxes(t.id) : [],
+            onAckUndo: { undoPress(t, box: $0) },
             onEdit: { sendEdit(t, $0, card: false, leaving: leaving, stayed: stayed) },
             onCardAck: { sendEdit(t, $0, card: true, leaving: leaving, stayed: stayed) },
             onOpenTask: { cover.wrappedValue = .task($0) },
@@ -578,13 +585,43 @@ struct OrgThreadsView: View {
         // its group, else the boxes it read grey in it (`OrgAckStay`).
         let press = ackStaysOn && OrgAckStay.isAcknowledge(edit) ? pressStay(t, edit, card: card) : nil
         Task {
-            let ok = await store.edit(t.id, edit)
+            var answer: OrgThreadWriteAnswer?
+            let ok = await store.edit(t.id, edit) { answer = $0 }
             guard let press, let key = press.key else { return }
             // That very press: refused, its grey goes (the rest stays); taken, the server's
             // word on where the card stands settles whole or boxes.
             if !ok { ackStays.refuse(t.id, boxes: press.whole ? nil : press.ids, press: key); return }
             let threads = store.threads ?? []
             ackStays.landed(t.id, press: key, live: threads.first { $0.id == t.id }, place: placeOf(threads)(t.id))
+            // The server's record of this very press (the last one, naming exactly what it sent): its Undo.
+            if let record = answer.flatMap({ OrgAckStay.filedPress($0.ackUndo, boxes: press.ids) }) {
+                ackStays.pressFiled(t.id, record, key: key)
+            }
+        }
+    }
+
+    /// His Undo on card `t` (`box` nil) or on its box `box`: the last filed press that greyed it goes
+    /// back to the server (`unack`). The grey stays until it answers; done, the thread is drawn as the
+    /// server returned it and that press's grey ends (the card's, then the boxes it named); refused as
+    /// too late, the grey stays with no Undo for that press and the card says so.
+    private func undoPress(_ t: OrgThread, box: String?) {
+        guard let press = ackStays.undoOf(t.id, box: box), !ackStays.isUndoing(t.id) else { return }
+        ackStays.beginUndo(t.id)
+        Task {
+            let outcome = await store.undo(t.id, at: press.at, boxes: press.boxes)
+            switch outcome {
+            case .done:
+                ackStays.undone(t.id, press)
+                // The reader's focus goes to what is live again: the box's Acknowledge, else the card's head.
+                ackFocusCount += 1
+                if let box { ackRestoreFocus = "\(t.id)\n\(box)#\(ackFocusCount)" } else { ackFocusCard = "\(t.id)#\(ackFocusCount)" }
+            case .gone: ackStays.pressGone(t.id, press)
+            case .failed: ackStays.undoFailed(t.id)
+            }
+            // Refused: the card's line says why, and a screen reader hears it where the focus is.
+            if outcome != .done {
+                AccessibilityNotification.Announcement(store.refusedWhy ?? OrgThreadsStore.refusedWords).post()
+            }
         }
     }
 
@@ -1292,6 +1329,8 @@ struct OrgThreadCard: View {
     var testMarked = false
     /// Its last change was refused: back where it was, the card says why (`OrgThreadsStore.refusedThreadId`).
     var refused = false
+    /// What it says then.
+    var refusedWords = OrgThreadsStore.refusedWords
     /// The thread it hangs under (threads_layers): one line under its title, the parent's title,
     /// tapped to bring the parent's card into view (nil for a named parent, which has no card).
     var parent: OrgThreadLayers.Parent? = nil
@@ -1315,6 +1354,11 @@ struct OrgThreadCard: View {
     var ackChoseWord: String? = nil
     /// His choice greyed only its decision box (another box still waits for him): what that box says.
     var ackChoseBoxWord: String? = nil
+    /// His Undo can take back the press that greyed it whole (`OrgAckStayUndo`), and the boxes whose
+    /// greying press it can take back; `onAckUndo` sends it (nil box: the card's).
+    var ackUndoCard = false
+    var ackUndoBoxes: Set<String> = []
+    var onAckUndo: (String?) -> Void = { _ in }
 
     /// A thread card's corners, which every card of the list wears (a parent's card, a message on
     /// its way to its thread), so they read as one family.
@@ -1553,7 +1597,7 @@ struct OrgThreadCard: View {
                     .overlay(alignment: .topLeading) { if let w = choseWhereChoices { OrgAckStayPill(word: w) } }
             }
             if refused {
-                Label(OrgThreadsStore.refusedWords, systemImage: "exclamationmark.circle")
+                Label(refusedWords, systemImage: "exclamationmark.circle")
                     .font(.footnote)
                     .foregroundStyle(Theme.needsText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1572,10 +1616,18 @@ struct OrgThreadCard: View {
                 .overlay(alignment: .leading) {
                     // His choice says its word where the choices were; with none drawn, here.
                     if choseWhereChoices == nil, let w = ackChoseWord ?? ackChoseBoxWord { OrgAckStayPill(word: w) }
-                    else if ackStayed && choseWhereChoices == nil { OrgAckStayPill() }
+                    else if ackStayed && choseWhereChoices == nil {
+                        HStack(spacing: 8) {
+                            OrgAckStayPill()
+                            if ackUndoCard { OrgAckUndoKey { onAckUndo(nil) } }
+                        }
+                    }
                 }
         }
         .environment(\.orgAckStayed, ackStayed)
+        // A greyed box's Undo key (OrgAckStayKeyRoom reads these).
+        .environment(\.orgAckUndoBoxes, ackUndoBoxes)
+        .environment(\.orgAckUndo, onAckUndo)
         // Greyed: every word at 68 % over the grey ground, the quieter ones in the card's darker
         // secondary (4.5:1 on it), no colour.
         .modifier(OrgAckStayInk(on: ackStayed))

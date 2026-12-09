@@ -10,6 +10,7 @@ import SwiftUI
 /// that entry its head line (2026-12-06: one thing is one box). Which boxes is `OrgThreadBoxes`.
 struct OrgThreadBoxStack: View {
     @Environment(\.orgAckStayed) private var stayed
+    @Environment(\.orgAckRestoreFocus) private var restoreFocus
     let thread: OrgThread
     let boxes: OrgThreadBoxes.Boxes
     let name: String
@@ -104,6 +105,13 @@ struct OrgThreadBoxStack: View {
         case .own(let key, _)? where key == row.key: return live
         default: return nil
         }
+    }
+
+    /// The ack id of the box `key` (`orgAckRestoreFocus`) names on card `thread`, nil for another card. Pure.
+    static func restoredBox(_ key: String, thread: String) -> String? {
+        let parts = key.split(separator: "\n", maxSplits: 1).map(String.init)
+        guard parts.count == 2, parts[0] == thread, let hash = parts[1].lastIndex(of: "#") else { return nil }
+        return String(parts[1][..<hash])
     }
 
     /// A box greyed alone (`pressed`, its stay key; the decision box greyed by his choice among them,
@@ -218,6 +226,12 @@ struct OrgThreadBoxStack: View {
         // A box inside a card has its title above it already: its grey box says the word alone.
         .onChange(of: inputKeys) { _, _ in placeFieldFocus() }
         .onChange(of: afterSendCount) { _, _ in placeFieldFocus() }
+        // His Undo put a box of this card back live: the focus goes to its Acknowledge.
+        .onChange(of: restoreFocus) { _, key in
+            guard let key, let box = Self.restoredBox(key, thread: thread.id),
+                  let row = openList.first(where: { $0.ack?.id == box }) else { return }
+            keyFocus = row.key
+        }
         .onChange(of: stayedBoxes) { old, new in
             // Not for one his Follow up greyed: the focus stays in a field (a second tap must not
             // acknowledge a box he may not have read).
@@ -361,15 +375,17 @@ struct OrgThreadBoxRow: View {
                     if !earlier, live == nil, boxStayed {
                         // Greyed after his Acknowledge of this box alone: the word in its key's place,
                         // in the key's room (the card keeps its height).
-                        (boxFollowed ? OrgAckStayKeyRoom(word: OrgLeaveMotion.followedWord) : OrgAckStayKeyRoom())
+                        (boxFollowed ? OrgAckStayKeyRoom(word: OrgLeaveMotion.followedWord) : OrgAckStayKeyRoom(ackId: box.ack?.id))
                     } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
-                        Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
-                            .buttonStyle(.walnut(.secondary, size: .small))
-                            .disabled(busy)
-                            .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
-                            .accessibilityIdentifier("org.thread.box.ack")
-                            .modifier(OrgAckFocus(focus: focus, key: box.key))
-                            .modifier(OrgAckStayHidden())
+                        OrgAckKeySlot {
+                            Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
+                                .buttonStyle(.walnut(.secondary, size: .small))
+                                .disabled(busy)
+                                .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
+                                .accessibilityIdentifier("org.thread.box.ack")
+                                .modifier(OrgAckFocus(focus: focus, key: box.key))
+                                .modifier(OrgAckStayHidden())
+                        }
                     }
                 }
                 .frame(minHeight: 28)
