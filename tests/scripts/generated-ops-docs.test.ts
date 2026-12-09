@@ -18,8 +18,8 @@ describe('generated operations docs', () => {
     const catalog = generateOpsCatalog();
     for (const op of listOps()) expect(catalog).toContain(`\`${op.name}\``);
     // A union of a string and an enum list keeps both members (search takes types either way since 2026-11-21).
-    expect(catalog).toContain('types? (string\\|array<task\\|memory\\|session>)');
-    expect(catalog).toContain('a comma-separated string (default: all three)');
+    expect(catalog).toContain('types? (string\\|array<task\\|memory\\|session\\|thread>)');
+    expect(catalog).toContain('a comma-separated string (default: task, memory and session;');
     expect(catalog).toContain('array<string>');
   });
 

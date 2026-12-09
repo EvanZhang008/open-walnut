@@ -213,7 +213,7 @@ An op marked `MCP for <roles> only` is an MCP tool only in those sessions (a tas
 
 | Op | What | Args |
 |---|---|---|
-| `search` | Search Walnut (read) | q (string): Search query; types? (string\|array<task\|memory\|session>): Which of task, memory, session: a list, or a comma-separated string (default: all three); limit? (integer): Max results (default 20) (more reads as 100) |
+| `search` | Search Walnut (read) | q (string): Search query; types? (string\|array<task\|memory\|session\|thread>): Which of task, memory, session, thread: a list, or a comma-separated string (default: task, memory and session; thread rows, one per request of a thread, only when asked); limit? (integer): Max results (default 20) (more reads as 100) |
 | `project_list` | List Walnut projects (read) | name? (string): One project in full, by name (case-insensitive); "Inbox" for the Inbox counts; detail? (boolean): Every project in full: source, order, favorite, settings and summary (large) |
 | `project_create` | Create a Walnut project (write, primary-only, CLI only) | name (string): Project name; source? (string): "local" (default) or a sync service id from project_list; user_words? (string): For a service other people can see (audience "shared"): what the user said asking for this project there, quoted |
 | `walnut_status` | Walnut server status (read) | (none) |
