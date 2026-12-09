@@ -3060,7 +3060,7 @@ export class DaemonConnection {
           // (host-slice-unbound-v1); leader.configure binds the session socket first.
           // A daemon that refuses leader.configure takes the copy bound, on the session link, as before.
           const unbound = !!sliceGz && this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch((err) => {
-            log.session.warn('DaemonConnection: leader.configure failed; the copy goes bound', { host: this.hostKey, error: err instanceof Error ? err.message : String(err) })
+            log.session.warn('DaemonConnection: leader.configure failed; the copy goes bound', { host: this.hostKey, ...linkFailureFields(err) })
             return false
           })
           const reply = await this.send('host.slice', sliceGz ? { sliceGz, ...(unbound ? { bind: false } : {}) } : { slice: slice as unknown as Record<string, unknown> })

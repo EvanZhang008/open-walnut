@@ -164,7 +164,8 @@ export function outageRepeatOf(
     return cause ? toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}\u0000${sameCause}`, cause, now) : null;
   }
   // A warn about work a host link failed (linkFailureFields): one outage per host, whatever the kind.
-  if (level === 'warn' && isLinkFailureKind(meta?.linkDown)) {
+  // The Mac's own daemon dialled by URL (`direct:<ws url>`) is local: its failure is no host outage.
+  if (level === 'warn' && isLinkFailureKind(meta?.linkDown) && !hostHint?.startsWith('direct:')) {
     const cause = linkCauseKey(hostHint);
     if (cause && ownWakeExplains(now)) return OWN_WAKE;
     if (cause) return toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}`, cause, now);

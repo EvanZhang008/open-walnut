@@ -85,6 +85,10 @@ describe('a push retried on every change while its host link is down', () => {
     for (let i = 0; i < 3; i++) createSubsystemLogger('session').warn(MESSAGE, { host: '__local__', ...linkFailureFields(lost) });
     expect(tapped).toHaveLength(3);
     tapped.length = 0;
+    // The Mac's own daemon dialled by its URL is local too.
+    for (let i = 0; i < 3; i++) createSubsystemLogger('session').warn(MESSAGE, { host: 'direct:ws://127.0.0.1:7777', ...linkFailureFields(lost) });
+    expect(tapped).toHaveLength(3);
+    tapped.length = 0;
     for (let i = 0; i < 3; i++) createSubsystemLogger('web').error('some push failed', { host: 'devbox', ...linkFailureFields(incidentErrors('devbox', i)[0]) });
     expect(tapped).toHaveLength(3);
   });
@@ -97,7 +101,7 @@ describe('every push failure warn that names a host carries its link failure for
     ['trigger push failed', 'the import of the daemon module failed; no command crossed a link'],
     ['plugin push failed', 'one copy a plugin asked for, never retried on change; its error is the copy\'s own sentence'],
   ]);
-  const PUSH_FAILED = /\bpush\b.*\bfailed\b/i;
+  const PUSH_FAILED = /\b(?:push\b.*\bfailed|leader\.configure failed)\b/i;
 
   function sourceFiles(dir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -128,7 +132,8 @@ describe('every push failure warn that names a host carries its link failure for
       const call = /\.warn\(/g;
       for (let m = call.exec(text); m; m = call.exec(text)) {
         const args = callArgs(text, m.index + m[0].length - 1);
-        const head = args.split('{')[0];
+        // The message: the string literals before the meta object (`${` inside a template is not its start).
+        const head = args.split(/,\s*\{/)[0];
         const messages = [...head.matchAll(/(['"`])((?:(?!\1).)*)\1/g)].map((x) => x[2]).filter((x) => PUSH_FAILED.test(x) && !NOT_A_HOST_LINK.has(x));
         if (messages.length === 0) continue;
         // A warn naming no host has no outage to fold into.
@@ -139,7 +144,7 @@ describe('every push failure warn that names a host carries its link failure for
       }
     }
     expect(missing, 'a push failure warn with a host: log its error with ...linkFailureFields(err)').toEqual([]);
-    for (const known of ['routine spawn template push failed', 'host slice push failed', 'triggers push failed', 'daemon hooks push failed', 'bridge config push failed']) {
+    for (const known of ['routine spawn template push failed', 'host slice push failed', 'triggers push failed', 'daemon hooks push failed', 'bridge config push failed', 'leader.configure failed; the copy goes bound']) {
       expect(found.some((f) => f.includes(known))).toBe(true);
     }
     for (const message of NOT_A_HOST_LINK.keys()) {
