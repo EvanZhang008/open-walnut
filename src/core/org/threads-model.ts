@@ -649,17 +649,39 @@ export class ThreadError extends Error {
   }
 }
 
+/** The keys of a patch that only acknowledge: a patch of nothing else carries nothing but its Acknowledge. */
+const ACK_ONLY_KEYS: ReadonlySet<string> = new Set(['ack_answer', 'ack_answer_at', 'ack_answers', 'ack_skip_stale', 'user_words']);
+/** The patch carries something besides its Acknowledge (a state, a reply, a close...). Pure. */
+export function patchCarriesMore(patch: object): boolean {
+  return Object.entries(patch).some(([k, v]) => v !== undefined && !ACK_ONLY_KEYS.has(k));
+}
+
 /**
- * The answers a write acknowledges (ackSeenOf), as `by` may read them: holding words with real words
- * (heldForHisAct) are his own to read, so a node's or an agent's write leaves them out, and one that
- * names only such words is refused. His own press (`human`) reads what it names. The ONE reading of
- * it for both places a write reads ack_answers (updateThread, threads-store.ts ackLastIsClose).
+ * What a write by `by` names in ack_answers that it may not read: holding words with real words
+ * (heldForHisAct) are his own to read, so a node's or an agent's write leaves them out, each told as
+ * `he_has_it` (the store's `door.told`, the op's "Not read"). His own press (`human`) names none. Pure.
  */
-export function ackSeenFor(t: Pick<OrgThread, 'id' | 'messages'>, patch: Pick<ThreadPatch, 'ack_answer' | 'ack_answer_at' | 'ack_answers'>, by: ThreadWriter): AckSeen[] | null {
+export function heldNamedOf(t: Pick<OrgThread, 'messages'>, patch: Pick<ThreadPatch, 'ack_answer' | 'ack_answer_at' | 'ack_answers'>, by: ThreadWriter): Array<{ id: string; code: 'he_has_it' }> {
+  if (by === 'human') return [];
+  return (ackSeenOf(patch) ?? []).filter((s) => heldForHisAct(t.messages.find((m) => m.id === s.id)?.answer)).map((s) => ({ id: s.id, code: 'he_has_it' as const }));
+}
+
+/**
+ * The answers a write acknowledges (ackSeenOf), as `by` may read them: the ones heldNamedOf names are
+ * left out. A write that names only such words is refused (409 he_has_it) when it carries nothing
+ * else (`more`, patchCarriesMore); with a state or a reply beside it the rest of the write goes on and
+ * its Acknowledge reads nothing (null). His own press (`human`) reads what it names. The ONE reading
+ * of it for both places a write reads ack_answers (updateThread, threads-store.ts ackLastIsClose).
+ */
+export function ackSeenFor(t: Pick<OrgThread, 'id' | 'messages'>, patch: Pick<ThreadPatch, 'ack_answer' | 'ack_answer_at' | 'ack_answers'>, by: ThreadWriter, more = patchCarriesMore(patch)): AckSeen[] | null {
   const named = ackSeenOf(patch);
   if (!named || by === 'human') return named;
-  const seen = named.filter((s) => !heldForHisAct(t.messages.find((m) => m.id === s.id)?.answer));
-  if (named.length && !seen.length) throw new ThreadError('he_has_it', 409, `Thread ${t.id}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);
+  const held = new Set(heldNamedOf(t, patch, by).map((s) => s.id));
+  const seen = named.filter((s) => !held.has(s.id));
+  if (named.length && !seen.length) {
+    if (more) return null;
+    throw new ThreadError('he_has_it', 409, `Thread ${t.id}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);
+  }
   return seen;
 }
 
@@ -1438,9 +1460,10 @@ function preserveReaction(t: OrgThread): OrgThread {
   const at = t.messages.reduce((last, m) => readsWhatCameBefore(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
   let next = at ? recordReaction(t, at) : t;
   // Legacy marks lack per-message receipts; new marks already carry their exact checked prefix.
+  // Holding words with real words (heldForHisAct) are never read by a mark, his own act on their box only.
   if (t.known && !t.messages.some((m) => m.readAt) && !t.reactedAt) {
     const through = t.messages.findIndex((m) => m.id === t.known!.through);
-    next = { ...next, messages: next.messages.map((m, i) => i <= through && m.answer
+    next = { ...next, messages: next.messages.map((m, i) => i <= through && m.answer && !heldForHisAct(m.answer)
       && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: m.readAt && m.readAt > (t.known!.at ?? seenFrom(m.answer)) ? m.readAt : t.known!.at ?? seenFrom(m.answer) } : m) };
   }
   return next;

@@ -26,7 +26,7 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
@@ -760,19 +760,22 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
  * lock, so the write decides again from the card as it is then (thread-answer-ack.ts ackPatchNow):
  * the close, and the card back to working while it still owes him an answer.
  */
-async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string, by: ThreadWriter): Promise<AckPlan | null> {
+async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string, by: ThreadWriter, more: boolean): Promise<AckPlan | null> {
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
   if (!cur) return null;
-  // Holding words with real words are his own to read: a node's write leaves them out (ackSeenFor).
-  const seen = ackSeenFor(cur, rest, by);
-  if (!seen) return null;
+  // Holding words with real words are his own to read: a node's write leaves them out, told as
+  // skipped (heldNamedOf); naming only them is refused unless the write carries more (ackSeenFor).
+  const held = heldNamedOf(cur, rest, by);
+  const seen = ackSeenFor(cur, rest, by, more);
+  if (!seen) return held.length ? { seen: [], fields: {}, closes: false, skipped: held, none: true } : null;
   const own = ownBoxPress(by, rest);
   // How the press is read is decided here; nothing of it is written.
   delete rest.ack_skip_stale;
   const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads), own);
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
-  const skipped = acked.skipped.length ? { skipped: acked.skipped } : {};
+  const told = [...held, ...acked.skipped];
+  const skipped = told.length ? { skipped: told } : {};
   // His press read nothing (its one entry filed anew since he saw it): nothing of it is written (patchThread).
   if (acked.none) return { seen, fields: {}, closes: false, own, ...skipped, none: true };
   const fields = { ...(rest.ack_answer !== undefined ? { ack_answer: rest.ack_answer } : {}), ...(rest.ack_answer_at !== undefined ? { ack_answer_at: rest.ack_answer_at } : {}), ...(rest.ack_answers !== undefined ? { ack_answers: rest.ack_answers } : {}) };
@@ -827,15 +830,17 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const pressSeen = by === 'human' && rest.close === 'acked' && replyIsCardNow() ? await owedAckKeepsCard(taskId, id, rest) : null;
   // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
   // Acknowledge of the card, through that path below (and a node's, through every close check).
-  let ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined ? await ackLastIsClose(taskId, id, rest, at, by) : null;
+  // The write carries more than its Acknowledge (a state, a reply, a place...): what it may not read is skipped, the rest goes on.
+  const carriesMore = () => patchCarriesMore(rest) || ownerId !== undefined || place !== undefined || placeWhy !== undefined || branchTo !== undefined || branchWas !== undefined || branchName !== undefined;
+  let ackPlan = rest.ack_answer !== undefined || rest.ack_answers !== undefined ? await ackLastIsClose(taskId, id, rest, at, by, carriesMore()) : null;
   if (ackPlan?.skipped?.length) door.told?.(ackPlan.skipped);
-  // His press that reads nothing (its one entry filed anew since he saw it) writes nothing: no change,
-  // no `updatedAt`, no event, the card as it is with what was skipped. Anything else in the patch goes on.
+  // A press that reads nothing (its one entry filed anew since he saw it; a node's naming only holding
+  // words he has to read) writes nothing of it: with nothing else in the patch, no change, no
+  // `updatedAt`, no event, the card as it is with what was skipped. Anything else in the patch goes on.
   if (ackPlan?.none) {
-    delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers;
+    delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; delete rest.ack_skip_stale;
     ackPlan = null;
-    const more = Object.keys(rest).some((k) => k !== 'user_words') || ownerId !== undefined || place !== undefined || placeWhy !== undefined || branchTo !== undefined || branchWas !== undefined || branchName !== undefined;
-    const now = more ? undefined : (await readThreads(taskId)).threads.find((t) => t.id === id);
+    const now = carriesMore() ? undefined : (await readThreads(taskId)).threads.find((t) => t.id === id);
     if (now) return now;
   }
   let owner: ThreadAskOwner | null | undefined;

@@ -16,7 +16,7 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { answerForHim, cardView, exchangesOf, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, heldForHisAct, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -271,7 +271,8 @@ export interface AckFields { ack_answer?: string; ack_answer_at?: string; ack_an
 
 /** What the store decided from the card read before the write's lock (threads-store.ts ackLastIsClose): the answers named, as sent, and whether they are the card's close. */
 /** `own`: his own one-box press (ownBoxPress); `skipped`: what the press named that is not read; `none`: it reads nothing. */
-export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal }>; none?: boolean }
+/** `skipped`: what the press named that was not read, and why (`he_has_it`: holding words only his own act reads, threads-model.ts heldNamedOf). */
+export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal | 'he_has_it' }>; none?: boolean }
 
 /**
  * The patch of his press as the card is under the write's lock (threads-store.ts patchThread). The
@@ -369,9 +370,10 @@ export function cardSeenOf<M extends ViewMessage>(card: CardView<M>): AckSeen[] 
  * A known mark written before answers carried their own read time stands for them only while no
  * message has one (thread-view.ts exchangesOf `marked`): the answers it covers get their read time
  * first, so one answer read now never makes the others news again (threads-model.ts preserveReaction).
+ * Holding words with real words (heldForHisAct) are never read by a mark, his own act on their box only.
  */
 function legacyReadMarks<M extends ViewMessage>(t: ViewThread<M>): M[] {
   if (!t.known || t.reactedAt || t.messages.some((m) => m.readAt)) return t.messages;
   const through = t.messages.findIndex((m) => m.id === t.known!.through);
-  return t.messages.map((m, i) => (i <= through && m.answer && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: t.known!.at ?? seenFrom(m.answer) } : m));
+  return t.messages.map((m, i) => (i <= through && m.answer && !heldForHisAct(m.answer) && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: t.known!.at ?? seenFrom(m.answer) } : m));
 }

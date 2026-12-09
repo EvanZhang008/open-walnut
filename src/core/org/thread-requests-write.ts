@@ -19,7 +19,7 @@
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
 import { movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { exchangesOf } from './thread-view.js';
+import { exchangesOf, heldForHisAct } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { answerMark, answerReply, actSettlesDecision, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
@@ -289,7 +289,9 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       e.setMessage(i, { reactsTo: { req: Number(key.slice(at + 1)), ...(node ? { reqNode: node } : {}) } });
       if (!acting(e) || curMsgs.has(m.id)) return;
       if (r.how === 'choice') actOnAsk(e, m.answers!.ask_id, m.at);
-      else stampRequest(e, key, m.at, m.at, 'reaction');
+      // His "ok, thanks" typed in that box acts on it; one anywhere else never acts on holding words
+      // with real words, which only his own act on their box reads (heldReply; the read mark: recordReaction).
+      else stampRequest(e, key, m.at, m.at, 'reaction', m.re && boxKey(e, m.re) === key ? undefined : (x) => !heldReply(x));
     });
   }
 }
@@ -359,13 +361,19 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct): v
  * one answer covers, so an act on it stamps the request of every message there, as its read mark marks
  * every one of them (thread-answer-ack.ts ackAnswerOn), never only the named message's.
  */
-function exchangeKeys(e: Edit, box: string): string[] {
-  const named = e.msgs.find((x) => x.id === box);
-  const a = named?.answer;
-  const ids = a ? e.msgs.filter((x) => x.answer?.at === a.at && x.answer?.text === a.text).map((x) => x.id) : [box];
+export function exchangeKeys(e: Edit, box: string): string[] {
+  // The one grouping (exchangesOf), so a message of his it folds into the exchange is stamped too; a
+  // box with no answer yet is its own message.
+  const x = exchangesOf(e.t).find((y) => y.answer && y.messages.some((m) => m.id === box));
+  const ids = x ? x.messages.map((m) => m.id) : [box];
   const keys = new Set<string>();
   for (const id of ids) { const key = boxKey(e, id); if (key) keys.add(key); }
   return [...keys];
+}
+
+/** A reply of holding words with real words (thread-answer-facts.ts heldForHisAct), read from what the reply keeps. Pure but for the switch. */
+function heldReply(r: ThreadReply): boolean {
+  return r.from === 'answer' && heldForHisAct({ interim: r.kind === 'working' || r.kind === 'update', text: r.text, at: r.at, filedAt: r.filedAt });
 }
 
 /**

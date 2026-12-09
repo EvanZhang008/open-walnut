@@ -132,6 +132,16 @@ describe('holding words he can read get their own Acknowledge', () => {
     expect(boxes(after)).toEqual([{ kind: 'holding', messages: [q.id], ack: q.id }])
   }, 30_000)
 
+  it("the node's write naming only those words with a state beside it: the state is written, the words are told as skipped and stay unread", async () => {
+    const q = (await listed(beds)).messages[0]!
+    const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${beds}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ state: 'working', ack_answers: [{ id: q.id, at: q.answer!.at }] }) })
+    expect(res.status, await res.clone().text()).toBe(200)
+    expect(((await res.json()) as { skipped?: unknown }).skipped).toEqual([{ id: q.id, code: 'he_has_it' }])
+    const after = await listed(beds)
+    expect(after.messages[0]!.readAt).toBeUndefined()
+    expect(boxes(after)).toEqual([{ kind: 'holding', messages: [q.id], ack: q.id }])
+  }, 30_000)
+
   it('his Acknowledge reads the words: Working, not closed, no Acknowledge left; the final answer is his to read again', async () => {
     const t = await listed(beds)
     const q = t.messages[0]!

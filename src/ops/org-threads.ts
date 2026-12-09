@@ -315,7 +315,7 @@ type CardRead = { card_note?: string; card_whole?: true }
 type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; title_kept?: string; skipped?: Array<{ id: string; code: string }> } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
-const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code})`).join(', ')}.` : null)
+const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code === 'he_has_it' ? 'holding words with real words: only his own Acknowledge or reply on his card reads them' : s.code})`).join(', ')}.` : null)
 
 /** What the op says next: what the card leaves unsaid first; a card read whole is never asked to be cut short. */
 const cardNext = (body: CardRead, long: string | null): string | null => body.card_note ?? (body.card_whole ? null : long)
