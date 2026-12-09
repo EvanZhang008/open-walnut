@@ -65,8 +65,8 @@ async function typeIntoChat(text: string): Promise<string> {
 }
 
 let n = 0
-/** Rows as the CLI writes them; the next write's time comes after them. */
-async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<void> {
+/** Rows as the CLI writes them; the next write's time comes after them. Answers the assistant rows' message ids. */
+async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<string[]> {
   const lines = rows.map((r) => {
     n += 1
     return {
@@ -81,6 +81,7 @@ async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string 
   await fs.appendFile(path.join(dir, `${SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
   // The next write's time comes after every row written.
   await new Promise((r) => setTimeout(r, 5))
+  return lines.flatMap((l) => ('id' in l.message ? [l.message.id] : []))
 }
 
 const peerNote = (text: string) => `<walnut-message from-task="peer-1" kind="message">${text}</walnut-message>`
@@ -196,11 +197,12 @@ describe('a reply linked to the threads its turn wrote', () => {
   it('a card line in the turn\'s last words, its end heard after his next message: that turn\'s reply is linked', async () => {
     await writeChat([{ type: 'user', text: peerNote('The hinge task finished.') }])
     const reply = `The shed door is fixed with new hinges.\n<walnut-card thread="${shed}" state="answered" summary="New hinges are on."/>`
-    await writeChat([{ type: 'assistant', text: reply }])
+    const replyIds = await writeChat([{ type: 'assistant', text: reply }])
     const endedAt = new Date().toISOString()
     await new Promise((r) => setTimeout(r, 5))
     await writeChat([{ type: 'user', text: peerNote('Another note.') }, { type: 'assistant', text: 'Got the other note.' }])
-    const out = await applyReplyCards({ task: await getTask(leadId) as Task, sessionId: SID, reply, endedAt })
+    // The turn's end names the messages it streamed (session-hooks builtins): the mark names its reply row.
+    const out = await applyReplyCards({ task: await getTask(leadId) as Task, sessionId: SID, reply, replyIds, endedAt })
     expect(out.applied, JSON.stringify(out.refused)).toContain(shed)
     const rows = await webRows()
     expect(wroteOf(rows, 'fixed with new hinges')).toEqual([shed])
