@@ -7,8 +7,10 @@
  *   so a reload or another page and back finds the search as he left it. All agents is off each time
  *   the field opens.
  * - The request is the live thread search (api/thread-search.ts), its scope the view's own
- *   (`within=`) unless All agents is on, after Home's pause (SEARCH_DEBOUNCE_MS). A failed one is
- *   said in place with a Retry.
+ *   (`within=`) unless All agents is on, after Home's pause (SEARCH_DEBOUNCE_MS). The last answer
+ *   stays drawn until the next one comes (no "Searching" between keystrokes; the field's ring says a
+ *   request runs). A failed one is said in place with a Retry. With All agents off only the rows the
+ *   view lists are kept (keepListedHere: a server that ignores the scope answers every agent's).
  * - A hit listed in this view opens its card here (open-thread.ts `here`): the hits step aside, the
  *   words stay, and Back to results (or more typing) brings them back. Emptying the field gives back
  *   the list where he left it (its scroll place, saved when the words came).
@@ -23,7 +25,7 @@ import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
-import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, threadsViewScope } from './threads-view-search';
+import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsViewScope } from './threads-view-search';
 
 export interface ThreadsViewSearch {
   /** The experiment is on: the key is drawn. */
@@ -36,8 +38,12 @@ export interface ThreadsViewSearch {
   showHits: boolean;
   /** A hit's card is on show, the words kept: Back to results is offered. */
   fromHit: boolean;
-  /** null while the request runs. */
+  /** The last answer (kept while the next request runs); null before the first, or after a failure. */
   answer: ThreadSearchAnswer | null;
+  /** The words `answer` answers (the field may hold newer ones while their request runs). */
+  answerQuery: string;
+  /** A request for what the field holds now is still running. */
+  busy: boolean;
   failed: boolean;
   keyRef: RefObject<HTMLButtonElement | null>;
   fieldRef: RefObject<HTMLInputElement | null>;
@@ -59,7 +65,8 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const node = nodeId ?? '';
   const on = useExperimental('threads_search') && !!node;
   const [kept, setKept] = usePageViewOf('org', 'threads.search', node, THREADS_SEARCH_CLOSED, isThreadsSearchKept);
-  const [answer, setAnswer] = useState<ThreadSearchAnswer | null>(null);
+  /** The last answer, the view and the request it answers (another view's never shows here). */
+  const [got, setGot] = useState<{ node: string; key: string; q: string; answer: ThreadSearchAnswer } | null>(null);
   const [failed, setFailed] = useState(false);
   const [hitCard, setHitCard] = useState<string | null>(null);
   const [retries, setRetries] = useState(0);
@@ -68,40 +75,52 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const hostRef = useRef<HTMLDivElement | null>(null);
   const savedScroll = useRef<number | null>(null);
   const openThread = useOpenThread();
+  /** The list as it is now, for the answer that lands after it changed. */
+  const threadsNow = useRef(threads);
+  threadsNow.current = threads;
 
   const open = on && kept.open;
   const q = open ? kept.q.trim() : '';
   const scope = threadsViewScope(node, threads);
   const scopeKey = scope.join(',');
   const within = kept.all ? '' : scopeKey;
+  /** The request the field asks for now. */
+  const askKey = `${q}\u0000${within}\u0000${retries}`;
 
-  // The request: after Home's pause, its scope the view's own unless All agents is on.
+  // The request: after Home's pause, its scope the view's own unless All agents is on. Nothing is
+  // cleared as it starts: the last answer stays until this one lands.
   useEffect(() => {
-    setAnswer(null);
-    setFailed(false);
     if (!q) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       searchThreadRows(q, { signal: controller.signal, ...(within ? { within: within.split(',') } : {}) }).then((a) => {
-        if (!controller.signal.aborted) setAnswer(a);
+        if (controller.signal.aborted) return;
+        setGot({ node, key: askKey, q, answer: within ? keepListedHere(a, node, threadsNow.current) : a });
+        setFailed(false);
       }, (err: unknown) => {
         if (controller.signal.aborted) return;
         log.warn('threads', 'threads view search failed', { node, error: err instanceof Error ? err.message : String(err) });
+        setGot(null);
         setFailed(true);
       });
     }, SEARCH_DEBOUNCE_MS);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [q, within, retries, node]);
+  }, [q, within, retries, node, askKey]);
 
+  const answer = got && got.node === node ? got.answer : null;
+  const answerQuery = answer ? got!.q : q;
+  const busy = !!q && !failed && got?.key !== askKey;
   const showHits = open && !!q && hitCard === null;
 
   // The list under the hits is out of reach while they cover it (keyboard and screen reader alike).
+  // Only while the experiment is on: off, nothing of the search touches the list.
   useEffect(() => {
+    if (!on) return;
     const scroller = scrollerOf(hostRef.current);
     if (!scroller) return;
     scroller.inert = showHits;
     return () => { scroller.inert = false; };
-  }, [showHits]);
+  }, [on, showHits]);
 
   /** The words came (save where the list was) or went (give it back there). */
   const noteWords = (had: boolean, has: boolean) => {
@@ -126,6 +145,9 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const close = useLeanCallback(() => {
     noteWords(!!kept.q.trim(), false);
     setHitCard(null);
+    // Opened again, the field starts from nothing: no answer of the last visit shows under new words.
+    setGot(null);
+    setFailed(false);
     setKept(THREADS_SEARCH_CLOSED);
     requestAnimationFrame(() => keyRef.current?.focus());
   }, [kept.q, setKept]);
@@ -160,6 +182,6 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
 
   return {
     on, open, query: open ? kept.q : '', allAgents: open && kept.all, showHits, fromHit: open && !!q && hitCard !== null,
-    answer, failed, keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit, backToHits,
+    answer, answerQuery, busy, failed, keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit, backToHits,
   };
 }

@@ -40,7 +40,10 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
     if (search.query) search.setQuery('');
     else search.close();
   };
-  const count = search.answer && search.query.trim() ? foundThreadsLabel(search.answer.rows.length, search.answer.more) : null;
+  // The count's place is kept while the field holds words (empty until the first answer), and it is
+  // as wide as its longest text ("20+"): the field's width never moves while he types.
+  const words = !!search.query.trim();
+  const count = search.answer ? foundThreadsLabel(search.answer.rows.length, search.answer.more) : '';
   return (
     <div className="threads-search-row" data-testid="threads-search-row">
       <SearchField small fieldClassName="threads-search-field" data-no-draft="search"
@@ -54,13 +57,13 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
         value={search.query}
         setText={search.setQuery}
         onKeyDown={onKeyDown}
-        busy={!!search.query.trim() && search.answer === null && !search.failed}
+        busy={search.busy}
         showClear
         clearLabel={search.query ? 'Clear search (Esc)' : 'Close search (Esc)'}
         clearTestId="threads-search-clear"
         onClear={() => (search.query ? search.setQuery('') : search.close())}
       />
-      {count !== null && <span className="threads-search-count" data-testid="threads-search-count" aria-live="polite">{count}</span>}
+      {words && <span className="threads-search-count" data-testid="threads-search-count" aria-live="polite">{count}</span>}
       <button type="button" className="btn btn-round" aria-pressed={search.allAgents} data-testid="threads-search-all"
         title="Search the threads of every agent" onClick={() => search.setAllAgents(!search.allAgents)}>
         <span>All agents</span>
@@ -74,14 +77,16 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
   );
 }
 
-/** Wraps the view's own scroller (its first child); the hits cover it while the field holds words. */
+/** Wraps the view's own scroller (its first child); the hits cover it while the field holds words.
+ *  With the experiment off it is not there at all: the view's scroller sits where it always did. */
 export function ThreadsSearchHost({ search, children }: { search: ThreadsViewSearch; children: ReactNode }) {
+  if (!search.on) return <>{children}</>;
   return (
     <div className="threads-search-host" ref={search.hostRef}>
       {children}
       {search.showHits && (
         <div className="threads-search-layer" data-testid="threads-search-layer">
-          <ThreadSearchRows rows={search.answer?.rows ?? null} more={search.answer?.more ?? false} query={search.query}
+          <ThreadSearchRows rows={search.answer?.rows ?? null} more={search.answer?.more ?? false} query={search.answerQuery}
             failed={search.failed} onRetry={search.retry} onOpen={search.openHit} onClearSearch={() => search.setQuery('')} />
         </div>
       )}

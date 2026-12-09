@@ -13,6 +13,9 @@
 .threads-search-field { flex: 1 1 auto; min-width: 0; }
 .threads-search-count {
   flex-shrink: 0;
+  /* As wide as "20+" from the first keystroke: the field beside it never changes width. */
+  min-width: 3ch;
+  text-align: end;
   font-size: var(--font-size-xs);
   color: var(--fg-secondary);
   font-variant-numeric: tabular-nums;
