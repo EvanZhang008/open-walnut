@@ -21,6 +21,7 @@
 import type { ReadableVersion } from './thread-readable.js';
 import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
+import { REPLY_NAME } from './box-ref.js';
 
 /** What a reply is: holding words, news while the work goes on, the result, or a decision for him. */
 export const REPLY_KINDS = ['working', 'update', 'answer', 'ask'] as const;
@@ -416,7 +417,6 @@ export function requestCounts(t: RequestThread): Record<RequestStatus, number> {
 
 /** At most this many replies one Acknowledge names by name (threads_request_view). */
 export const ACK_REPLIES_MAX = 50;
-const REPLY_NAME = /^[A-Z]{1,4}\d{1,4}$/;
 
 /**
  * `ack_replies` as sent by the new Threads screen, or null when it is not one: 1 to ACK_REPLIES_MAX

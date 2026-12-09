@@ -44,6 +44,7 @@ export interface DirectContext {
   /** With it, the box of its card it was typed in (core/org/box-ref.ts): journaled too. */
   threadRe?: string
   threadReAt?: string
+  threadReplies?: string
   /** The words are the person's own (send-sent-by.ts routeIsPerson): only then journaled. */
   person?: boolean
   /** Hold this send (cloud-session-send.ts); false = it could not be stored. */

@@ -4203,7 +4203,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
-    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown }
+    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown }
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4251,7 +4251,7 @@ export class DaemonConnection {
   /** The decision for one valid relayed message (the caller holds its lock and answers errors). */
   private async enqueueRelayedMessage(
     relayId: number, sessionId: string, message: string, messageId: string, stopFence: string | null,
-    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown } = {},
+    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown } = {},
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
     const fate = await (await mobileRelayLedger()).relayFate(messageId)

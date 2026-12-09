@@ -1421,7 +1421,7 @@ function v2Scope(record: V2Record): { sessionId?: string; taskId?: string } {
  * is logged by ids and never fails or holds the record. The host delivers only to a session it
  * holds, which its own journal named before this record, so the session is known here.
  */
-async function fileHostDelivery(sessionId: string, record: { messageId: string; at: number; words?: string; threadId?: string; threadRe?: unknown; threadReAt?: unknown }, offset: number): Promise<void> {
+async function fileHostDelivery(sessionId: string, record: { messageId: string; at: number; words?: string; threadId?: string; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown }, offset: number): Promise<void> {
   const ids = { sessionId, messageId: record.messageId, chars: (record.words ?? '').length };
   try {
     const { followUpThreadOf } = await import('./org/thread-follow-up-intent.js');

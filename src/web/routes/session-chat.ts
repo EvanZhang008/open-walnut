@@ -293,7 +293,7 @@ export function registerSessionChatRpc(): void {
     // (ws/rpc-caller.ts): the one judgment every arrival makes (core/org/follow-up-answer.ts).
     // Before the retry branch: a Retry or a resend after a lost receipt finds the same answer.
     const namedThread = followUpThreadOf(data.threadId)
-    const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt) : undefined
+    const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies) : undefined
     const answer = record?.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
         taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { inBox: true } : {}),

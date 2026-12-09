@@ -4188,7 +4188,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
-  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown } = {}): Promise<GatewayResult> {
+  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown } = {}): Promise<GatewayResult> {
     try {
       if (!slices.get(home)) return fail('not_found', 'this host holds no copy for that Walnut')
       if (!sessionOf(home, sid)) return fail('not_found', 'no session of that Walnut with that id on this host')

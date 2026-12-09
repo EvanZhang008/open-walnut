@@ -53,7 +53,7 @@ export interface SessionSendOptions {
   /** Sent from this thread's Follow up on an Org node's Threads: the message is filed under it. */
   threadId?: string;
   /** With `threadId`: the box of its card he typed it in (threads_box_input; core/org/thread-box-follow-up.ts BoxRef). */
-  threadBox?: { re: string; at?: string };
+  threadBox?: { re: string; at?: string; replies?: string[] };
   /** The RPC refused it: its error's words (a box send says why on its "Not sent" line, thread-follow-up-send.ts). */
   onRefused?: (reason: string) => void;
   /** The composer draft the words came from. Kept on the bubble: a Retry accepted after a failed
@@ -514,7 +514,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.hints ? { hints: opts.hints } : {}),
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
         ...(opts?.threadId ? { threadId: opts.threadId } : {}),
-        ...(opts?.threadId && opts.threadBox ? { threadRe: opts.threadBox.re, ...(opts.threadBox.at !== undefined ? { threadReAt: opts.threadBox.at } : {}) } : {}),
+        ...(opts?.threadId && opts.threadBox ? { threadRe: opts.threadBox.re, ...(opts.threadBox.at !== undefined ? { threadReAt: opts.threadBox.at } : {}), ...(opts.threadBox.replies?.length ? { threadReplies: opts.threadBox.replies.join(',') } : {}) } : {}),
         ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.

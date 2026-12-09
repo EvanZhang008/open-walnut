@@ -27,8 +27,12 @@ import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-
 import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks, readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
-import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
+import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
+import { boxOfWire } from '../../../src/core/org/box-ref.js'
+import { forgetBoxInput } from '../../../src/core/org/box-input-switch.js'
+import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 
 let NODE = 'node-requests'
 let n = 0
@@ -102,6 +106,43 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Yes, folded in the shed.', at: ago(29) }]]))
     await store.patchThread(NODE, q1.thread.id, { ack_answer: q1.message.id, ack_answer_at: ago(29) }, 'human').catch(() => null)
     await expect(store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: 1, name: 'A9' }] }, 'node-lead')).rejects.toThrow(/None of the replies named in ack_replies is unread/)
+  })
+
+  it.each([['off', false], ['on', true]] as const)('a Reply from one card of the new Threads screen names its reply: filed after that request with its box, that reply alone read, a newer one of the request still his (threads_box_input %s)', async (_, boxInput) => {
+    setExperimentConfigReader(async () => ({ experimental: { threads_box_input: boxInput } }))
+    forgetBoxInput()
+    // #1 is his two lines in a row: A1 answers the first, A2 the second, both unread.
+    const a1 = { text: 'Morden Blush and William Baffin take clay.', at: ago(40) }
+    const a2 = { text: 'Plant them 60 cm apart.', at: ago(20) }
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [...cur.threads, {
+      id: 'th-a1b2c3d4e5f6', title: 'Rose bed', titled: true, state: 'answered', tno: 1, createdAt: ago(60), updatedAt: ago(20), by: 'agent',
+      messages: [
+        { id: 'tm-a1b2c301', at: ago(60), text: 'Which roses survive clay soil?', via: 'chat', readsNothing: true, req: 1, round: 'A', answer: a1, answerFiled: answerMark(a1),
+          replies: [
+            { name: 'A1', at: a1.at, filedAt: a1.at, kind: 'answer', text: a1.text, from: 'answer' },
+            { name: 'A2', at: a2.at, filedAt: a2.at, kind: 'answer', text: a2.text, from: 'answer' },
+          ] },
+        { id: 'tm-a1b2c302', at: ago(59), text: 'And how far apart?', via: 'chat', readsNothing: true, req: 1, answer: a2, answerFiled: answerMark(a2) },
+      ],
+    } as never] }, out: null }))
+    let t = await read('th-a1b2c3d4e5f6')
+    expect(requestsOf(t).map((r) => [r.no, r.status, r.replies.map((x) => x.name)])).toEqual([[1, 'fyi', ['A1', 'A2']]])
+    // His Reply on A1, as the web sends it (core/org/box-ref.ts: threadRe his last line of #1, threadReplies), through the capture every send takes.
+    const box = boxOfWire({ threadRe: 'tm-a1b2c302', threadReplies: 'A1' })
+    expect(box).toEqual({ re: 'tm-a1b2c302', replies: ['A1'] })
+    const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Do the climbers need the same compost?', inChat: true, threadId: t.id, box: box! })
+    await cap!.commit({ told: false })
+    t = await read('th-a1b2c3d4e5f6')
+    const sent = t.messages.find((m) => m.text === 'Do the climbers need the same compost?')!
+    expect(sent, 'his words name the request they follow, whatever the switch').toMatchObject({ re: 'tm-a1b2c302', reReplies: ['A1'] })
+    const reqs = requestsOf(t)
+    expect(reqs.find((r) => r.no === 1)!.replies.map((x) => [x.name, x.acted?.how ?? null])).toEqual([['A1', 'reply'], ['A2', null]])
+    expect(reqs.find((r) => r.no === 1)!.status, 'A2 still waits on him').toBe('fyi')
+    // The old marks follow, as his Acknowledge of A1 by name reads them: A1's answer read, A2's still unread.
+    expect(t.messages[0]!.readAt).toBeTruthy()
+    expect(t.messages[1]!.readAt).toBeUndefined()
+    setExperimentConfigReader(async () => ({ experimental: {} }))
+    forgetBoxInput()
   })
 
   it('a split keeps the request\'s number and its reply', async () => {

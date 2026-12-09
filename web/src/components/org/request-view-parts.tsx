@@ -10,7 +10,7 @@ import type { OnFollowUp } from './thread-follow-up-send';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { StayLabel } from './useAckStay';
-import { ackSeenOf, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
+import { ackSeenOf, namesOf, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
 import type { RequestStay } from './useRequestStay';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 
@@ -48,8 +48,8 @@ export async function pressed(undo: () => void, write: Promise<boolean>): Promis
 
 /**
  * The box his words from card `c` name (thread-follow-up-send.ts ThreadBox `re`): his last message of
- * the request, or the first post for a request the node opened. The server reads that request's
- * replies said by then (thread-requests-write.ts boxReplies) and files his words as the next round.
+ * the request, or the first post for a request the node opened: the request the server files his
+ * words under (thread-requests-write.ts boxReplies).
  */
 export function replyRe(e: RequestEntry): string | null {
   const mine = e.r.messageIds;
@@ -58,15 +58,19 @@ export function replyRe(e: RequestEntry): string | null {
 }
 
 /**
- * His words sent from a card. From one card (`c`): to that card's request (its box, `re`), the card
- * read as its Acknowledge reads it (useLeaveCard.ts boxWords), so a Reply on A1 never leaves A1 unread
- * and his words on one request never move another. Else (his follow-up on a request, the decision's
- * own field) as every card sends them (useLeaveCard.ts words).
+ * His words sent from a card. From one card (`c`): to that card's request (its box, `re`) naming the
+ * card's replies (`replies`), so the server files them under that request whatever threads_box_input
+ * says and reads those replies alone (thread-requests-write.ts boxReplies): a Reply on A1 never
+ * leaves A1 unread, never reads A2, and his words on one request never move another. A request of a
+ * thread from before the numbers is read as its Acknowledge reads it (useLeaveCard.ts boxWords).
+ * Else (his follow-up on a request, the decision's own field) as every card sends them
+ * (useLeaveCard.ts words).
  */
 export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[]): Promise<boolean> {
   const re = c ? replyRe(e) : null;
   const go = acts.onFollowUp;
-  const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re }) : go(e.t.id, text, images));
+  const replies = c && e.r.no !== undefined ? namesOf(c) : [];
+  const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re, ...(replies.length ? { replies: [...replies] } : {}) }) : go(e.t.id, text, images));
   if (!c || !re) return leave.words(c ? 'reply' : 'follow-up', text, send);
   const seen = c.kind === 'decision' || e.r.no !== undefined ? null : ackSeenOf(e, c, acts.entries(e.t));
   return leave.boxWords({ re, seen }, text, send);

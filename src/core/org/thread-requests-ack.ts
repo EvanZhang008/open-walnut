@@ -53,3 +53,15 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
     return one.ok ? { n, box, reply: x, seen: { id: m.id, at: x.at }, ...(held ? { held } : {}) } : { n, box, reply: x, code: one.code, ...(held ? { held } : {}) };
   });
 }
+
+/**
+ * His Reply from one card of the new Threads screen (BoxRef.replies): the old entries that hold the
+ * words of the replies `names` of the request box `re` names (his message there, or `opener` for the
+ * first post's request), each unread now, read as his Acknowledge of those replies reads them
+ * (namedRepliesRead), so the phone and the counts follow. Pure.
+ */
+export function replyBoxSeen(t: OrgThread, re: string, names: readonly string[], shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
+  const r = requestsOf(t as unknown as RequestThread).find((q) => q.no !== undefined && (re === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(re)));
+  if (!r || r.no === undefined) return [];
+  return namedRepliesRead(t, names.map((name) => ({ req: r.no!, ...(r.node ? { node: r.node } : {}), name })), shared).flatMap((x) => (x.seen ? [x.seen] : []));
+}

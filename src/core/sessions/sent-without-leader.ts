@@ -48,6 +48,7 @@ export interface SentWithoutLeader {
   /** With it, the box of its card it was typed in (org/box-ref.ts): filed with that box, so it reads nothing more. */
   threadRe?: string
   threadReAt?: string
+  threadReplies?: string
   /** When the phone's send reached the companion (ms, this box's clock). */
   madeAt: number
   /** Which way it went: the host's direct path, or the host that judges the session. */

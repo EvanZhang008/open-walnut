@@ -10,8 +10,12 @@ import type { ImageAttachment } from '@/api/chat';
 import type { SessionSendOptions } from '@/hooks/useSessionSend';
 import { SERVER_UPDATING, serverTakes, THREAD_BOX_CAP } from '@/utils/server-sends';
 
-/** The box a Follow up was typed in: its ack id, and the time its Acknowledge drew (none: it drew none). */
-export interface ThreadBox { re: string; at?: string }
+/**
+ * The box a Follow up was typed in: its ack id, and the time its Acknowledge drew (none: it drew
+ * none). `replies`: a Reply from one card of the new Threads screen names the replies it answers
+ * (["A1"], or a fold's names): filed under their request, those alone read (core/org/box-ref.ts BoxRef.replies).
+ */
+export interface ThreadBox { re: string; at?: string; replies?: string[] }
 
 /** Send a message filed under a thread (from one of its boxes: `box`); null when the node has no chat yet. */
 export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>) | null;

@@ -30,40 +30,63 @@ export function boxHopRefusal(hostName: string): string {
   return `Not sent: ${hostName} is updating Walnut. Try again in a minute.`;
 }
 
-/** The box a send names, as it came: `re` its id, `at` the time its Acknowledge drew (none: it drew none). */
-export interface BoxRef { re: string; at?: string }
+/**
+ * The box a send names, as it came: `re` its id, `at` the time its Acknowledge drew (none: it drew
+ * none). `replies`: the replies of that box's request his words answer (a Reply from one card of the
+ * new Threads screen, threads_request_view: ["A1"], or the names a fold holds): the box is kept
+ * whatever threads_box_input says, and only those replies are read (threads-model.ts fileMessage,
+ * thread-requests-write.ts boxReplies). On the wire one field, the names joined by commas. Additive:
+ * a hop or a server that does not know it files the send as before.
+ */
+export interface BoxRef { re: string; at?: string; replies?: string[] }
 
 /** The node's own boxes, named by kind (thread-card-boxes-model.ts: the opener's and the summary's ack id). */
 export const BOX_NODE_RE: ReadonlySet<string> = new Set(['opener', 'description']);
 const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
+/** A reply's name in its request (thread-requests.ts): its round letter and its place, "A1". */
+export const REPLY_NAME = /^[A-Z]{1,4}\d{1,4}$/;
+/** At most this many reply names one box send names (a fold holds a few; ACK_REPLIES_MAX bounds an Acknowledge). */
+const BOX_REPLIES_MAX = 50;
+
+/** The reply names a wire field holds ("A1,A2"), or none when it holds anything else. Pure. */
+function replyNamesOf(v: unknown): string[] | undefined {
+  if (typeof v !== 'string' || v.length > BOX_REPLIES_MAX * 10) return undefined;
+  const names = [...new Set(v.split(','))];
+  return names.length <= BOX_REPLIES_MAX && names.every((n) => REPLY_NAME.test(n)) ? names : undefined;
+}
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
 /**
- * A send's box as sent (`threadRe`, `threadReAt`), or none: an id of his message (tm-...) or a node
- * box's kind; a time only as an ISO time, or "" for a node box drawn with no time. Anything else is
- * ignored, never refused (the send still goes). Pure.
+ * A send's box as sent (`threadRe`, `threadReAt`, `threadReplies`), or none: an id of his
+ * message (tm-...) or a node box's kind; a time only as an ISO time, or "" for a node box drawn with
+ * no time; replies only as reply names joined by commas (REPLY_NAME). Anything else is ignored, never
+ * refused (the send still goes). Pure.
  */
-export function boxRefOf(re: unknown, at: unknown): BoxRef | undefined {
+export function boxRefOf(re: unknown, at: unknown, replies?: unknown): BoxRef | undefined {
   if (typeof re !== 'string' || !(MESSAGE_ID.test(re) || BOX_NODE_RE.has(re))) return undefined;
   const time = ISO(at) || (at === '' && BOX_NODE_RE.has(re)) ? { at: at as string } : {};
-  return { re, ...time };
+  const names = replyNamesOf(replies);
+  return { re, ...time, ...(names ? { replies: names } : {}) };
 }
 
 /** A box as a frame or a record carries it. */
-export interface BoxWire { threadRe?: string; threadReAt?: string }
+export interface BoxWire { threadRe?: string; threadReAt?: string; threadReplies?: string }
 
-/** `b` as the wire's two fields ({} for none). Pure. */
+/** `b` as the wire's fields ({} for none). Pure. */
 export function boxWire(b: BoxRef | undefined): BoxWire {
-  return b ? { threadRe: b.re, ...(b.at !== undefined ? { threadReAt: b.at } : {}) } : {};
+  return b ? { threadRe: b.re, ...(b.at !== undefined ? { threadReAt: b.at } : {}), ...(b.replies?.length ? { threadReplies: b.replies.join(',') } : {}) } : {};
 }
 
+/** What a frame or a record carries a box in. */
+export type BoxWireIn = { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown } | null | undefined;
+
 /** The box a frame or a record carries, checked (boxRefOf). Pure. */
-export function boxOfWire(x: { threadRe?: unknown; threadReAt?: unknown } | null | undefined): BoxRef | undefined {
-  return x ? boxRefOf(x.threadRe, x.threadReAt) : undefined;
+export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
+  return x ? boxRefOf(x.threadRe, x.threadReAt, x.threadReplies) : undefined;
 }
 
 /** The box a frame or a record carries as a send's option (hints/hint-send.ts threadBox), {} for none. Pure. */
-export function threadBoxOf(x: { threadRe?: unknown; threadReAt?: unknown } | null | undefined): { threadBox?: BoxRef } {
+export function threadBoxOf(x: BoxWireIn): { threadBox?: BoxRef } {
   const b = boxOfWire(x);
   return b ? { threadBox: b } : {};
 }

@@ -56,15 +56,17 @@ export function namesBoxOf(t: BoxHost, re: string | undefined): boolean {
 }
 
 /**
- * `t` (holding his new message already) once his Follow up from the box `seen` names is filed: that
- * box read as its Acknowledge reads it (ackAnswersOn; refused: nothing read), and the node's turn
+ * `t` (holding his new message already) once his Follow up from the box `seen` names is filed (or the
+ * entries `seen` lists): that box read as its Acknowledge reads it (ackAnswersOn; refused: nothing read), and the node's turn
  * again only when no unread box is left (`turnStates`: the states his message hands back to the node).
  * `shared`: the answers one reply gave to this and another thread. Pure.
  */
-export function boxFollowUpOn<T extends ViewThread & { state?: string; entriesRead?: ViewThread['entriesRead'] }>(t: T, seen: AckSeen | null, at: string, shared: ReadonlySet<string>, turnStates: ReadonlySet<string> = TURN_STATES): T {
+export function boxFollowUpOn<T extends ViewThread & { state?: string; entriesRead?: ViewThread['entriesRead'] }>(t: T, seen: AckSeen | readonly AckSeen[] | null, at: string, shared: ReadonlySet<string>, turnStates: ReadonlySet<string> = TURN_STATES): T {
   let next = t;
-  if (seen) {
-    const read = ackAnswersOn(t, [seen], at, shared);
+  // One box's Acknowledge, or the entries of the replies a Reply on the new Threads screen named (thread-requests-ack.ts replyBoxSeen).
+  const list: readonly AckSeen[] = !seen ? [] : 'id' in seen ? [seen] : seen;
+  if (list.length) {
+    const read = ackAnswersOn(t, list, at, shared);
     if (read.ok) next = { ...t, messages: read.messages, ...(read.entriesRead ? { entriesRead: read.entriesRead } : {}) };
   }
   const left = (cardView(next, shared, { reply: true }).entries ?? []).length > 0;
@@ -120,11 +122,11 @@ export function cut(text: string): string {
 }
 
 /**
- * `t` with every message's `re` that names no box of `t` taken off, and a node box's `re` on a
+ * `t` with every message's `re` (and the replies it names, `reReplies`) that names no box of `t` taken off, and a node box's `re` on a
  * message a merge brought from another thread (`mergedFrom`: its opener and summary were that
  * one's): never a dangling id (threads-model.ts normalizeThread). `t` itself when none is. Pure.
  */
-export function withLiveRe<M extends { id: string; re?: string; mergedFrom?: string; inBox?: true; notLive?: true; readsNothing?: boolean }, T extends { messages: M[]; opener?: unknown; reply?: string }>(t: T): T {
+export function withLiveRe<M extends { id: string; re?: string; reReplies?: string[]; mergedFrom?: string; inBox?: true; notLive?: true; readsNothing?: boolean }, T extends { messages: M[]; opener?: unknown; reply?: string }>(t: T): T {
   if (!t.messages.some((m) => m.re !== undefined)) return t;
   let changed = false;
   const messages = t.messages.map((m) => {
@@ -133,7 +135,7 @@ export function withLiveRe<M extends { id: string; re?: string; mergedFrom?: str
     if (live) return m;
     changed = true;
     // The box is gone, the message stays typed in one: it reads nothing (reads-nothing.ts typedInBox), here and on the release before (notLive).
-    const { re: _re, ...rest } = m;
+    const { re: _re, reReplies: _replies, ...rest } = m;
     return { ...rest, inBox: true, notLive: true, readsNothing: true } as M;
   });
   return changed ? { ...t, messages } : t;

@@ -120,6 +120,7 @@ export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
 export type { ThreadVia };
 import { validAckUndo, type AckUndo, type AckUndoTarget } from './thread-ack-undo.js';
+import { replyBoxSeen } from './thread-requests-ack.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
 
@@ -208,6 +209,13 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * while it names a box of its thread (withLiveRe). Additive: an older build keeps it.
    */
   re?: string;
+  /**
+   * With `re`: the replies of that box's request his words answer (a Reply from one card of the new
+   * Threads screen, threads_request_view: ["A1"], or the names of a fold). The filing read those
+   * replies alone, in the request layer (thread-requests-write.ts boxReplies) and their old entries
+   * (thread-requests-ack.ts replyBoxSeen). Additive: an older build keeps it.
+   */
+  reReplies?: string[];
   /**
    * Typed in one box of the card, the box kept (`re`) or not (refused at the send, gone since): it
    * never reads more than that box (reads-nothing.ts typedInBox). Set on every box follow-up beside
@@ -1214,6 +1222,8 @@ export interface FileMessageInput {
   reAt?: string;
   /** With `re`: the switch (threads_box_input) is off where it was filed: the box is refused, the mark kept. */
   boxOff?: true;
+  /** With `re`: the replies of that box's request his words answer (ThreadMessage.reReplies); the box is kept whatever threads_box_input says. */
+  reReplies?: string[];
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1367,7 +1377,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // on a live filing. Every refusal (BOX_REFUSALS, tests/core/org/thread-box-lost-guard.test.ts) keeps the marks above.
   const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : undefined;
   if (box) message.re = box;
-  const boxSeen = box && input.reAt !== undefined && !input.notLive && !input.filedLate ? { id: box, at: input.reAt } : null;
+  if (box && input.reReplies?.length) message.reReplies = input.reReplies;
+  // A Reply from one card of the new Threads screen reads those replies' old entries alone; any other box what its Acknowledge drew.
+  const live = !input.notLive && !input.filedLate;
+  const boxSeen = !box || !live ? null
+    : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
+    : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {

@@ -140,6 +140,7 @@ export interface QueuedSessionSend {
   /** With it, the box of its card it was typed in (org/box-ref.ts): the sweep's relay and a direct delivery's record carry it. */
   threadRe?: string;
   threadReAt?: string;
+  threadReplies?: string;
   /**
    * The route judged the words the person's own (core/sessions/send-sent-by.ts routeIsPerson): only
    * then does a direct delivery of the row save them for the leader's Threads. Rows from older
@@ -161,6 +162,7 @@ export interface BankOptions {
   threadId?: string;
   threadRe?: string;
   threadReAt?: string;
+  threadReplies?: string;
   person?: true;
 }
 

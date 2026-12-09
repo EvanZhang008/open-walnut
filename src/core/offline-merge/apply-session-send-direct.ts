@@ -26,7 +26,7 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const thread = followUpThreadOf(threadId);
   // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
   const { boxOfWire } = await import('../org/box-ref.js');
-  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown }) : undefined;
+  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown }) : undefined;
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   const { fileDeliveredSend } = await import('../org/delivered-send-filing.js');
   // Pictures the host saved beside the words (the host route: sent-without-leader.ts `pictures`).

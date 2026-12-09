@@ -402,9 +402,18 @@ function boxKey(e: Edit, box: string): string | null {
   return m?.req !== undefined ? requestKey(m.req, m.reqNode) : m?.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
 }
 
-/** His new requests typed in a box: each reads that box (and opens the next round). */
+/**
+ * His new words typed in a box: each reads that box. A Reply from one card of the new Threads screen
+ * (`reReplies`) reads those replies of the box's request and nothing else (a newer reply of the same
+ * request stays his to read); any other box every reply of its request said by then.
+ */
 function boxReplies(e: Edit, curMsgs: ReadonlySet<string>): void {
-  for (const m of e.msgs) if (!curMsgs.has(m.id) && !m.reactsTo && m.re) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply');
+  for (const m of e.msgs) {
+    if (curMsgs.has(m.id) || m.reactsTo || !m.re) continue;
+    if (!m.reReplies?.length) { actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply'); continue; }
+    const key = boxKey(e, m.re);
+    if (key) actOnNamedKey(e, key, new Set(m.reReplies), m.at, 'reply');
+  }
 }
 
 /** His choice in words picked this stored decision reply: it is answered. */
@@ -470,18 +479,21 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct): v
 function actOnNamed(e: Edit, named: readonly NamedReply[], at: string): void {
   const byKey = new Map<string, Set<string>>();
   for (const n of named) { const k = requestKey(n.req, n.node); (byKey.get(k) ?? byKey.set(k, new Set()).get(k)!).add(n.name); }
-  for (const [key, names] of byKey) {
-    const head = e.head(key);
-    const replies = head?.replies();
-    if (!head || !replies?.length) continue;
-    let changed = false;
-    const next = replies.map((r) => {
-      if (!names.has(r.name) || r.acted || r.kind === 'ask') return r;
-      changed = true;
-      return { ...r, acted: { at, how: 'ack' as const } };
-    });
-    if (changed) head.set({ replies: next });
-  }
+  for (const [key, names] of byKey) actOnNamedKey(e, key, names, at, 'ack');
+}
+
+/** Mark the replies of request `key` named `names` acted on (`how`), each one not acted on yet; never a decision. */
+function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: string, how: 'ack' | 'reply'): void {
+  const head = e.head(key);
+  const replies = head?.replies();
+  if (!head || !replies?.length) return;
+  let changed = false;
+  const next = replies.map((r) => {
+    if (!names.has(r.name) || r.acted || r.kind === 'ask') return r;
+    changed = true;
+    return { ...r, acted: { at, how } };
+  });
+  if (changed) head.set({ replies: next });
 }
 
 /**

@@ -134,8 +134,11 @@ type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
  * refuses the box and keeps the mark. Every filing a box send can reach spreads it
  * (tests/core/org/thread-box-lost-guard.test.ts).
  */
-async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff'>> {
+async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies'>> {
   if (!input.threadId || !input.box) return {};
+  // A Reply from one card of the new Threads screen (BoxRef.replies) names its request and its replies
+  // itself: kept whatever threads_box_input says, those replies alone read (threads-model.ts fileMessage).
+  if (input.box.replies?.length) return { re: input.box.re, reReplies: input.box.replies };
   const on = await boxInputOn();
   return { re: input.box.re, ...(on && !input.fileOnly && input.box.at !== undefined ? { reAt: input.box.at } : {}), ...(on ? {} : { boxOff: true as const }) };
 }
