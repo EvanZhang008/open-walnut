@@ -16,6 +16,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { ACK_WORD, UNDO_WORD } from '../../../web/src/components/org/stay-words'
@@ -33,9 +34,10 @@ const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const TOPICS = ['pea netting', 'leek bed', 'cold frame', 'water butt']
 const node = { project: `Allotment undo ${STAMP}`, lead: '', ids: [] as string[] }
 const made: string[] = []
-/** The server's own switches this spec turns on (a press is recorded only while greyed cards stay), and what they were. */
-const SERVER_ON = ['threads_ack_stays', 'ack_means_known'] as const
-const serverWas: Record<string, boolean> = {}
+/** The switches the server itself acts on here (a press is recorded only while greyed cards stay), held for the run (server-flags.ts): the stay on, Acknowledged off until the last walk. */
+let walnutHomeOfRun = ''
+let releaseStays: RestoreServerFlags | undefined
+let releaseKnown: RestoreServerFlags | undefined
 /** A caller the server cannot place reads as an agent: the node's own write, as its session's would be. */
 const AGENT = { 'x-walnut-caller-sid': `spec-agent-${STAMP}` }
 
@@ -44,10 +46,10 @@ test.setTimeout(240_000)
 
 test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
-  const cfg = await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }
-  for (const k of SERVER_ON) serverWas[k] = cfg.config?.experimental?.[k] === true
-  await send(request, 'put', '/api/config', { experimental: { threads_ack_stays: true, ack_means_known: false } })
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  walnutHomeOfRun = walnutHome
+  releaseStays = await holdServerFlags(request, walnutHome, { threads_ack_stays: true })
+  releaseKnown = await holdServerFlags(request, walnutHome, { ack_means_known: false })
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Plot undo ${STAMP}`, project: node.project, source: 'local' })).task.id)
@@ -70,7 +72,8 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  await send(request, 'put', '/api/config', { experimental: serverWas })
+  await releaseKnown?.(request)
+  await releaseStays?.(request)
   for (const id of made) await removeTask(request, id)
 })
 
@@ -179,7 +182,9 @@ test('Undo on a card he acknowledged whole: back in its group, at the same place
 test('Undo on a card he acknowledged that the node then placed closed: open again, in its group', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await send(request, 'put', '/api/config', { experimental: { ack_means_known: true } })
+  // This walk needs Acknowledged on: it lets the run's hold of it off go, and holds it on to its end.
+  await releaseKnown?.(request)
+  releaseKnown = await holdServerFlags(request, walnutHomeOfRun, { ack_means_known: true })
   try {
     await openLead(page, true, ['ack_means_known'])
     const id = node.ids[3]!
@@ -212,6 +217,7 @@ test('Undo on a card he acknowledged that the node then placed closed: open agai
     expect(stored.thread.ackedAt ?? null).toBeNull()
     expect(errors).toEqual([])
   } finally {
-    await send(request, 'put', '/api/config', { experimental: { ack_means_known: false } })
+    await releaseKnown?.(request)
+    releaseKnown = undefined
   }
 })
