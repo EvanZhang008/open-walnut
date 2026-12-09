@@ -49,7 +49,7 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   helpers. A holder with another pid is a holder gone: an ABORT;
  *   other-work      outside the holders' trees, a Walnut-shaped process of a kind otherWorkKind recognises by its own command
  *                   line (another task's host_exec job, this run's own, an ssh control master, the pipeline tool's trunk-follow,
- *                   a Walnut CLI call, a Walnut terminal session), or below one, or a tool of macOS that reads only (systemToolOf: run 0a66ee's
+ *                   a Walnut CLI call, a Walnut terminal session), or below one, or a macOS tool with no write or run option (systemToolOf: run 0a66ee's
  *                   find of a LaunchAgent; the process only, not what runs below it), or a Claude Code process outside them (its own
  *                   program: run c7a0ba's ugrep whose arguments named open-walnut), or one below the person's own Claude session
  *                   (`sessions`). Logged only, and the Mac judge names each in a NOTE. Any other Walnut-shaped process stays
@@ -128,22 +128,30 @@ export function otherWorkKind(cmd: string, runTask?: string): string | null {
 }
 
 /**
- * A tool of macOS itself that reads only, by its own program (a sealed system folder and one of these names): another program's
- * step, never the production, whose programs are none of these (PRODUCTION_SHAPES). The snapshot lists one when an argument names a
- * Walnut path (run 0a66ee: the person's own LaunchAgent ran /usr/bin/find over ~/.local/state/open-walnut/tasks, and its exit
- * ABORTed the run). Only tools with no option that writes a file or runs a program are named (review r1: awk, sort -o, uniq's
- * output, diff -l, file -C are not), and find only with none of its acting primaries (-delete, -exec, -ok, -fprint, -fls ...).
+ * A tool of macOS itself with no option that writes a file or runs a program, by its own program (a sealed system folder and one of
+ * these names): another program's step, never the production, whose programs are none of these (PRODUCTION_SHAPES). The snapshot
+ * lists one when an argument names a Walnut path (run 0a66ee: the person's own LaunchAgent ran /usr/bin/find over
+ * ~/.local/state/open-walnut/tasks, and its exit ABORTed the run). Not named: awk, sort -o, uniq's output, diff -l, file -C (review
+ * r1), mdls -plist (r2); find only with none of its acting primaries (-delete, -exec, -ok, -fprint, -fls ...) in its whole command (a
+ * command the snapshot cut, SNAPSHOT_CUT, is not known whole: no tool); none with --libxo (its encoder loads a library). A shell's
+ * redirection is the shell's, not the tool's: this proves nothing about files (written-since.sh reads those).
+ * Its program must be the one lsof read: one equal to its first command word may be that word itself (lsof read nothing: the process
+ * was gone, or the word was set to look like a tool), and stays a change. pgrep and pkill may be one file; pkill only signals, and a
+ * holder it ended is a change of its own.
  * Shells, interpreters and runners of other programs are none. Only the process itself is let through, never what runs below it.
- * Its program is read from lsof; a process gone before lsof read it has its bare command word as program and stays a change.
  */
 const SYSTEM_TOOL_FOLDER = /^\/(?:usr\/bin|bin|usr\/sbin|sbin)\/([^/]+)$/
-export const SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(['find', 'grep', 'egrep', 'fgrep', 'du', 'df', 'ls', 'stat', 'wc', 'head', 'tail', 'cat', 'cut', 'tr', 'mdfind', 'mdls', 'lsof', 'ps', 'pgrep', 'md5', 'cmp', 'readlink'])
+export const SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(['find', 'grep', 'egrep', 'fgrep', 'du', 'df', 'ls', 'stat', 'wc', 'head', 'tail', 'cat', 'cut', 'tr', 'mdfind', 'lsof', 'ps', 'pgrep', 'md5', 'cmp', 'readlink'])
 /** find's primaries that write, delete or run a program. */
 const FIND_ACTS = /(?:^|\s)-(?:delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)(?:\s|$)/
-/** The name of a tool of macOS that reads only (SYSTEM_TOOL_NAMES) a process runs as its own program, else null. */
+/** The mark mac-judge.ts snapshotFromRows ends a cut command with (SNAPSHOT_CUT; here to keep this file free of that import). */
+const CUT_MARK = / <cut>$/
+/** The name of a tool of macOS with no write or run option (SYSTEM_TOOL_NAMES) a process runs as its own program, else null. */
 export const systemToolOf = (p: { program: string; cmd: string }): string | null => {
   const m = SYSTEM_TOOL_FOLDER.exec(p.program)
   if (!m || !SYSTEM_TOOL_NAMES.has(m[1]!)) return null
+  if (p.program === p.cmd.split(' ')[0]) return null
+  if (CUT_MARK.test(p.cmd) || /(?:^|\s)--libxo/.test(p.cmd)) return null
   if (m[1] === 'find' && FIND_ACTS.test(p.cmd)) return null
   return m[1]!
 }

@@ -284,6 +284,10 @@ export const kindOf = (cmd: string): 'turn' | 'service' | null => (/claude|acp/.
  * real/snapshot.sh's output for these rows: this account's Walnut-shaped processes that are not the rehearsal's (under
  * `root`, or `also`, by cwd or program), one line each: `<pid> <start> <parents or -> <program or -> <kind> <command>`.
  */
+/** A snapshot line's command: whole up to SNAPSHOT_CMD_MAX letters (a janitor's find runs to 500, review r2 #1), else cut and marked SNAPSHOT_CUT. */
+export const SNAPSHOT_CMD_MAX = 2000
+export const SNAPSHOT_CUT = ' <cut>'
+const snapshotCmd = (cmd: string) => { const c = cmd.replace(/\n/g, ' '); return c.length > SNAPSHOT_CMD_MAX ? `${c.slice(0, SNAPSHOT_CMD_MAX)}${SNAPSHOT_CUT}` : c }
 export function snapshotFromRows(rows: ProcRow[], o: { uid: number; selfPid: number; root?: string; also?: string[]; paths?: Map<number, { cwd?: string; exe?: string }>; ownPids?: readonly number[] }): string {
   const byPid = new Map(rows.map((r) => [r.pid, r]))
   const own = new Set(o.ownPids ?? [])
@@ -302,7 +306,7 @@ export function snapshotFromRows(rows: ProcRow[], o: { uid: number; selfPid: num
     for (let a = r.ppid; a > 1 && byPid.has(a) && !chain.includes(a); a = byPid.get(a)!.ppid) chain.push(a)
     if (!chain.length && r.ppid > 1) chain.push(r.ppid)
     const prog = (e?.exe ?? r.cmd.split(' ')[0] ?? '').replace(/ /g, '?')
-    lines.push({ pid: r.pid, line: `${r.pid} ${r.start} ${chain.join(',') || '-'} ${prog || '-'} ${kind} ${r.cmd.replace(/\n/g, ' ').slice(0, 300)}` })
+    lines.push({ pid: r.pid, line: `${r.pid} ${r.start} ${chain.join(',') || '-'} ${prog || '-'} ${kind} ${snapshotCmd(r.cmd)}` })
   }
   return lines.sort((a, b) => a.pid - b.pid).map((l) => l.line).join('\n') + (lines.length ? '\n' : '')
 }

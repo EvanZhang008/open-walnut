@@ -4,14 +4,15 @@
  * snapshot listed it; outside the port holders' trees and of no kind of other work, it fell to `service`, and its exit was taken for a
  * change of the production. The production itself (the holder of 3456, its chain, Walnut.app) was the same throughout.
  *
- * The rule: a tool of macOS that reads only (production-watch.ts systemToolOf: a sealed system folder and a tool's name) outside the
+ * The rule: a macOS tool with no write or run option (production-watch.ts systemToolOf: a sealed system folder and a tool's name) outside the
  * production's trees is other work, logged only; the process only, never what runs below it. Shells, runners and any other program
  * stay a change. The rows are the c7a0ba fixture (made up, personal paths replaced) plus the janitor's rows, with made-up pids.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { productionVerdict } from '../../scripts/leader-switch/mac-judge.js'
+import { productionVerdict, snapshotFromRows, SNAPSHOT_CMD_MAX, SNAPSHOT_CUT } from '../../scripts/leader-switch/mac-judge.js'
+import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { describeOtherWork } from '../../scripts/leader-switch/mac-other-work.js'
 import { classifyProcs, parseSnapshot, SYSTEM_TOOL_NAMES, systemToolOf } from '../../scripts/leader-switch/production-watch.js'
 
@@ -69,7 +70,7 @@ describe('the production of run 0a66ee: a read-only macOS tool outside the produ
   })
   it('the NOTE names it as a read-only tool of macOS and what ran it', () => {
     const procs = parseSnapshot(withRows(FIND))
-    expect(describeOtherWork(procs.find((p) => p.pid === 86123)!, procs, TASK)).toBe('a macOS tool that reads only (find), its parent pid 85111')
+    expect(describeOtherWork(procs.find((p) => p.pid === 86123)!, procs, TASK)).toBe('a macOS tool with no write or run option (find), its parent pid 85111')
   })
   it('a find with an acting primary (-delete, -exec, -ok, -fprint, -fls) is still an ABORT; one that only prints passes', () => {
     for (const act of ['-delete', '-exec rm {} ;', '-execdir rm {} +', '-ok rm {} ;', '-okdir rm {} ;', '-fprint /tmp/x', '-fprint0 /tmp/x', '-fprintf /tmp/x %p', '-fls /tmp/x']) {
@@ -80,14 +81,43 @@ describe('the production of run 0a66ee: a read-only macOS tool outside the produ
     }
     expect(systemToolOf({ program: '/usr/bin/find', cmd: 'find /Users/sam/.local/state/open-walnut -name x-delete -print' })).toBe('find')
   })
+  it('the snapshot keeps a long command whole (the janitor\'s own find runs to about 500 letters), so an acting primary at its end is seen', () => {
+    const tail = Array.from({ length: 30 }, (_, i) => `-o -name pattern${i}*`).join(' ')
+    const lsof = new Map([[86123, { exe: '/usr/bin/find' }]])
+    const rows = (act: string) => parsePs(`  86123  85111 Wed Dec  9 11:07:36 2026   503 ??       find /Users/sam/.local/state/open-walnut/tasks -mindepth 2 ( -name .git ${tail} ) ${act}`)
+    const lineOf = (act: string) => snapshotFromRows(rows(act), { uid: 503, selfPid: -1, paths: lsof }).split('\n').find((l) => l.startsWith('86123 '))!
+    expect(lineOf('-print').length).toBeGreaterThan(300)
+    const v = (act: string) => verdict(withRows(lineOf(act)), withRows())
+    expect(v('-print').kind).toBe('same')
+    expect(v('-mtime +7 -delete').kind).toBe('abort')
+    expect(changedPids(v('-mtime +7 -delete'))).toEqual(['-86123'])
+  })
+  it('a command the snapshot cut (longer than SNAPSHOT_CMD_MAX) is no tool: its end is not known', () => {
+    const long = `find /Users/sam/.local/state/open-walnut ${'-o -name x '.repeat(Math.ceil(SNAPSHOT_CMD_MAX / 11))}-print`
+    const line = snapshotFromRows(parsePs(`  90004  85111 Wed Dec  9 11:07:36 2026   503 ??       ${long}`), { uid: 503, selfPid: -1, paths: new Map([[90004, { exe: '/usr/bin/find' }]]) }).split('\n').find((l) => l.startsWith('90004 '))!
+    expect(line.endsWith(SNAPSHOT_CUT)).toBe(true)
+    expect(verdict(withRows(line), withRows()).kind).toBe('abort')
+    // The mark production-watch.ts reads is the one the snapshot writes.
+    expect(systemToolOf({ program: '/usr/bin/find', cmd: `find /x -print${SNAPSHOT_CUT}` })).toBeNull()
+  })
+  it('a program lsof did not read (the same as its first command word, a full path) is no tool; nor one with --libxo', () => {
+    const v = verdict(withRows('90005 1796843300 85111 /usr/bin/grep service /usr/bin/grep x /Users/sam/.local/state/open-walnut'), withRows())
+    expect(v.kind).toBe('abort')
+    expect(systemToolOf({ program: '/usr/bin/grep', cmd: 'grep x /y' })).toBe('grep')
+    for (const cmd of ['ls --libxo json /y', 'ls --libxo=encoder=../x /y', 'ls --libxo:W /y']) expect(systemToolOf({ program: '/bin/ls', cmd }), cmd).toBeNull()
+  })
+  it('the NOTE names a tool below the person\'s own Claude session by the session', () => {
+    const procs = parseSnapshot(withRows(FIND.replace(' 85111 ', ' 24676 ')))
+    expect(describeOtherWork(procs.find((p) => p.pid === 86123)!, procs, TASK, undefined, new Set([24676]))).toBe('below the person\'s own Claude session (pid 24676)')
+  })
   it('ratchet: the list of tools is exactly this one (a new name is a reviewed change of this test)', () => {
-    expect([...SYSTEM_TOOL_NAMES].sort()).toEqual(['cat', 'cmp', 'cut', 'df', 'du', 'egrep', 'fgrep', 'find', 'grep', 'head', 'ls', 'lsof', 'md5', 'mdfind', 'mdls', 'pgrep', 'ps', 'readlink', 'stat', 'tail', 'tr', 'wc'])
+    expect([...SYSTEM_TOOL_NAMES].sort()).toEqual(['cat', 'cmp', 'cut', 'df', 'du', 'egrep', 'fgrep', 'find', 'grep', 'head', 'ls', 'lsof', 'md5', 'mdfind', 'pgrep', 'ps', 'readlink', 'stat', 'tail', 'tr', 'wc'])
   })
   it('ratchet: no shell, interpreter, editor or runner of other programs is ever such a tool, in any system folder', () => {
     const runners = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'tcsh', 'csh', 'env', 'xargs', 'nohup', 'sudo', 'su', 'login', 'nice', 'time', 'caffeinate', 'script',
       'osascript', 'perl', 'python3', 'ruby', 'php', 'tclsh', 'expect', 'launchctl', 'open', 'arch', 'ssh', 'scp', 'sftp', 'rsync', 'curl', 'git', 'make', 'install',
       'rm', 'mv', 'cp', 'ln', 'tee', 'touch', 'sed', 'tar', 'ditto', 'chmod', 'chown', 'kill', 'killall', 'pkill', 'defaults', 'plutil', 'sqlite3', 'codesign', 'security',
-      'awk', 'nawk', 'sort', 'uniq', 'diff', 'file', 'sandbox-exec', 'less', 'more', 'ed', 'dc', 'bc', 'vi', 'vim', 'screen', 'tmux', 'at', 'crontab', 'patch', 'say', 'afplay', 'shasum', 'sleep', 'date']
+      'awk', 'nawk', 'sort', 'uniq', 'diff', 'file', 'sandbox-exec', 'less', 'more', 'ed', 'dc', 'bc', 'vi', 'vim', 'screen', 'tmux', 'at', 'crontab', 'patch', 'say', 'afplay', 'shasum', 'sleep', 'date', 'mdls']
     for (const folder of ['/bin', '/usr/bin', '/sbin', '/usr/sbin']) for (const r of runners) expect(systemToolOf({ program: `${folder}/${r}`, cmd: r }), `${folder}/${r}`).toBeNull()
     expect(systemToolOf({ program: '/usr/bin/find', cmd: 'find /x -print' })).toBe('find')
   })

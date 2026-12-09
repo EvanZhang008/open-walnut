@@ -13,7 +13,7 @@ export function productionPids(...gates: Array<Pick<GateFacts, 'listeners'>>): S
 
 /**
  * What a process of other work is (for the NOTE that names it): its own kind (otherWorkKind), the kind of the nearest process above
- * it that has one (`procs`: the snapshot it is in), Claude Code's own program, a macOS tool that reads only (systemToolOf), or the
+ * it that has one (`procs`: the snapshot it is in), Claude Code's own program, a macOS tool with no write or run option (systemToolOf), or the
  * person's Claude session above it (`sessions`).
  * A child of the production server (`holders`: the pids holding a production port; classifyProcs `production-child`) is named by the
  * holder above it, with its own kind when it has one (this run's own S2 to S7 jobs, a Walnut CLI call).
@@ -28,10 +28,10 @@ export function describeOtherWork(p: { cmd: string; chain: number[]; program?: s
   if (own) return own
   if (p.program && /\/claude\/versions\/[^/]+$/.test(p.program)) return `Claude Code's own program (${(p.cmd.split(' ')[0] ?? '').slice(0, 40)})`
   for (const a of p.chain) { const up = procs.find((x) => x.pid === a); const k = up ? otherWorkKind(up.cmd, runTask) : null; if (k) return `below ${k} (pid ${a})` }
-  const tool = p.program ? systemToolOf({ program: p.program, cmd: p.cmd }) : null
-  if (tool) return `a macOS tool that reads only (${tool})${p.chain.length ? `, its parent pid ${p.chain[0]}` : ''}`
   const s = sessions ? p.chain.find((a) => sessions.has(a)) : undefined
   if (s !== undefined) return `below the person's own Claude session (pid ${s})`
+  const tool = p.program ? systemToolOf({ program: p.program, cmd: p.cmd }) : null
+  if (tool) return `a macOS tool with no write or run option (${tool})${p.chain.length ? `, its parent pid ${p.chain[0]}` : ''}`
   return 'below a process of other work'
 }
 
