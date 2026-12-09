@@ -55,6 +55,10 @@ describe('every Home row view draws the limit', () => {
     'web/src/components/tasks/StatusSections.tsx': /<LimitLine line=\{limitOwn\} /,
     'web/src/components/tasks/FocusSatelliteCards.tsx': /<TaskLimitPill task=\{task\} \/>/,
   }
+  // Rows in the task row look that draw no task, so no task limit, each with why.
+  const NOT_TASK_ROWS: Record<string, string> = {
+    'web/src/components/tasks/ThreadSearchRows.tsx': 'thread hits under the Threads search filter: a thread has no usage limit',
+  }
   it('each one shows it', () => {
     for (const [file, shows] of Object.entries(RENDERERS)) {
       expect(shows.test(fs.readFileSync(path.join(ROOT, file), 'utf8')), file).toBe(true)
@@ -65,6 +69,6 @@ describe('every Home row view draws the limit', () => {
     const drawers = fs.readdirSync(dir).filter((f) => /\.tsx$/.test(f))
       .filter((f) => /className=\{?[`"'](?:todo-item-title|todo-pinned-title|todo-pinned-card status-section-card)\b/.test(fs.readFileSync(path.join(dir, f), 'utf8')))
       .map((f) => `web/src/components/tasks/${f}`)
-    expect(drawers.filter((f) => !(f in RENDERERS)), 'a new Home row renderer: show the limit there (limit-row.tsx) and list it').toEqual([])
+    expect(drawers.filter((f) => !(f in RENDERERS) && !(f in NOT_TASK_ROWS)), 'a new Home row renderer: show the limit there (limit-row.tsx) and list it').toEqual([])
   })
 })

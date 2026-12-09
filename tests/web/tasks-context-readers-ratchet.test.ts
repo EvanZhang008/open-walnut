@@ -26,6 +26,8 @@ const READERS = new Set([
   'components/common/OperationErrorBridge.tsx', 'components/dock/FocusDock.tsx', 'components/layout/PageSideBar.tsx',
   'components/layout/ScratchpadHost.tsx', 'components/notes/slash-commands/SlashCommandPortal.tsx',
   'components/org/OrgAlertSnooze.tsx', 'components/org/OrgTaskRail.tsx',
+  // The agents' names of the thread search hits (threads_search), one lookup for every row.
+  'components/tasks/ThreadSearchRows.tsx',
   'components/sessions/AppTaskbar.tsx', 'components/sessions/DraftSessionPanel.tsx', 'components/sessions/EditableSessionTitle.tsx',
   'components/sessions/SessionThreadsPane.tsx', 'components/sessions/ThreadsOnlyView.tsx', 'components/sessions/TaskQuickActions.tsx',
   'components/settings/sections/TriageRoutingRules.tsx',

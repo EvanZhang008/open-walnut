@@ -56,7 +56,7 @@ export function ThreadSearchRows({ rows, query }: { rows: readonly ThreadHitRow[
               <span className="todo-item-title wn-title">{r.title}</span>
               {(where || state) && (
                 <div className="todo-search-meta-row">
-                  {where && <span className="todo-search-context-pill" title={where}>{where}</span>}
+                  {where && <span className="todo-search-context-pill">{where}</span>}
                   {where && state && <span className="todo-search-context-pill thread-search-sep" aria-hidden="true">{THREAD_META_SEP}</span>}
                   {state && <span className="todo-search-context-pill thread-search-state">{state}</span>}
                 </div>

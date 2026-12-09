@@ -18,6 +18,7 @@ const WEB_SRC = path.resolve(__dirname, '../../web/src')
 const NOT_A_ROW: Record<string, string> = {
   'drag-overlay-item': 'the ghost a list row drags, gone when the drag ends',
   activeDragPinnedTask: 'the ghost a card drags, gone when the drag ends',
+  'data-thread-hit': 'a thread hit under the Threads search filter (ThreadSearchRows.tsx): a thread, not a task, so no rename',
 }
 
 function sourceFiles(dir: string): string[] {

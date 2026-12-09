@@ -54,7 +54,9 @@ const ROW_FILES = [
 const TASK_TITLE_CLASS = /(?:^|[\s`'"])(todo-item-title|todo-pinned-title|todo-detail-title|tp-row-title|task-card-title|phone-needs-you-title|status-card-title|home-board-title|home-board-drag-preview|home-board-parent|tdp-dep-title|tdp-dep-result|leader-sub-title|adopt-worker-title|adopt-worker-row-title)(?![-\w])/
 
 /** `file|expression` → why that raw `.title` render is not a task title. A stale entry fails. */
-const ALLOWED: Record<string, string> = {}
+const ALLOWED: Record<string, string> = {
+  'web/src/components/tasks/ThreadSearchRows.tsx|r.title': 'a thread hit\'s own title (the thread, not a task), in the search row look',
+}
 
 /** Attributes that carry data, not text on screen. */
 const DATA_ATTRS = new Set(['key', 'value', 'defaultValue', 'className', 'id', 'ref'])
