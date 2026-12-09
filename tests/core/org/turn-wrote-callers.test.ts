@@ -6,7 +6,8 @@
  * from the source: a new writer, a new caller, or one more unwrapped call in a listed file fails here.
  * A wrap elsewhere in the same handler does not count: only the call's own line does, or a thunk on
  * its own line (`const write = () => patchThread(...)`, the shape tests/web/org-thread-text-source.test.ts
- * reads) that the file passes to writtenByTurn by name (`writtenByTurn(<turn>, write)`).
+ * reads) passed to writtenByTurn by name (`writtenByTurn(<turn>, write)`) after it and before the next
+ * thunk of that name. A wrap whose turn is `null` or `undefined` is no wrap.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -109,21 +110,33 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
+/** `writtenByTurn(` with a turn that is not a bare `null` or `undefined`. */
+const WRAP = String.raw`writtenByTurn\((?!\s*(?:null|undefined)\s*,)`
+
+/** Is the thunk on line `at` passed to writtenByTurn by name after it, before the next thunk of that name? */
+function thunkWrapped(lines: readonly string[], at: number, name: string): boolean {
+  const again = new RegExp(`^\\s*(?:const|let|var) ${name}\\b`)
+  const wrap = new RegExp(`${WRAP}[^\\n]*,\\s*${name}\\)`)
+  for (let j = at + 1; j < lines.length && !again.test(lines[j]!); j++) if (wrap.test(lines[j]!)) return true
+  return false
+}
+
 /** `<file> <writer>` → calls on lines that do not run it inside writtenByTurn. Pure over the texts given. */
 function unwrappedCalls(files: ReadonlyArray<{ rel: string; text: string }>, names: readonly string[]): Map<string, number> {
-  const res = names.map((w) => ({ w, head: `${w}(`, call: new RegExp(`(?<![\\w$])${w}\\(`), def: new RegExp(`function ${w}\\(`), wrap: new RegExp(`writtenByTurn\\(.*=>\\s*(?:[\\w.()' /-]+\\.)?${w}\\(`) }))
+  const res = names.map((w) => ({ w, head: `${w}(`, call: new RegExp(`(?<![\\w$])${w}\\(`), def: new RegExp(`function ${w}\\(`), wrap: new RegExp(`${WRAP}.*=>\\s*(?:[\\w.()' /-]+\\.)?${w}\\(`) }))
   const out = new Map<string, number>()
   for (const { rel, text } of files) {
     if (rel === STORE) continue
-    for (const line of text.split('\n')) {
-      if (!line.includes('(') || /^\s*(\*|\/\/|import\b)/.test(line)) continue
+    const lines = text.split('\n')
+    lines.forEach((line, at) => {
+      if (!line.includes('(') || /^\s*(\*|\/\/|import\b)/.test(line)) return
       for (const r of res) {
         if (!line.includes(r.head) || !r.call.test(line) || r.def.test(line) || r.wrap.test(line)) continue
         const thunk = new RegExp(`^\\s*const (\\w+) = \\(\\) => (?:[\\w.]+\\.)?${r.w}\\(`).exec(line)?.[1]
-        if (thunk && new RegExp(`writtenByTurn\\([^\\n]*,\\s*${thunk}\\)`).test(text)) continue
+        if (thunk && thunkWrapped(lines, at, thunk)) continue
         out.set(`${rel} ${r.w}`, (out.get(`${rel} ${r.w}`) ?? 0) + 1)
       }
-    }
+    })
   }
   return out
 }
@@ -170,5 +183,33 @@ describe('every caller of a thread writer is seen by the link', () => {
     const got = unwrappedCalls([{ rel: 'src/web/routes/new-door.ts', text: handler }], names)
     // A thunk passed to writtenByTurn by name is wrapped; one never passed to it is not.
     expect([...got]).toEqual([['src/web/routes/new-door.ts patchThread', 1], ['src/web/routes/new-door.ts openNodeThread', 1], ['src/web/routes/new-door.ts splitThread', 1]])
+  })
+
+  it('a thunk counts as wrapped only by a wrap after it and before the next thunk of its name, and never by a null turn', () => {
+    const handler = [
+      "router.patch('/a', async () => {",
+      '  const write = () => patchThread(id, t, p, by)',
+      '  await writtenByTurn(opTurn(source, op), write)',
+      '})',
+      "router.patch('/b', async () => {",
+      '  const write = () => patchThread(id, t, p, by)',
+      '  await write()',
+      '})',
+      "router.post('/c', async () => {",
+      '  await writtenByTurn(turn, late)',
+      '  const late = () => mergeThread(id, t, by)',
+      '  const none = () => splitThread(id, t, m, by)',
+      '  await writtenByTurn(null, none)',
+      '  await writtenByTurn(undefined, () => openNodeThread(id, input, by))',
+      '})',
+    ].join('\n')
+    const got = unwrappedCalls([{ rel: 'src/web/routes/reused-door.ts', text: handler }], names)
+    // The first `write` is wrapped; the second, the late one, the null-turn one and the undefined-turn one are not.
+    expect(Object.fromEntries(got)).toEqual({
+      'src/web/routes/reused-door.ts patchThread': 1,
+      'src/web/routes/reused-door.ts mergeThread': 1,
+      'src/web/routes/reused-door.ts splitThread': 1,
+      'src/web/routes/reused-door.ts openNodeThread': 1,
+    })
   })
 })
