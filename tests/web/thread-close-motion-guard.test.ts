@@ -277,8 +277,14 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // it plays (patchLeaves) and draw no row of their own; the box's rows are thread-card-boxes.tsx's.
     const PREDICT_ONLY = ['web/src/components/org/useAckStay.tsx', 'web/src/components/org/useLeaveCard.ts']
     for (const f of PREDICT_ONLY) expect(threadElements(codeOf(f)), f).toEqual([])
+    // The new Threads screen (threads_request_view) plays no close motion: a request written before numbers
+    // sends its one answer's read built here, and its card greys in place for the screen's stay
+    // (useRequestStay.ts). Checked: the model draws no row, and the screen runs no motion.
+    const GREYS_IN_PLACE = ['web/src/components/org/request-view-model.ts']
+    for (const f of GREYS_IN_PLACE) expect(threadElements(codeOf(f)), f).toEqual([])
+    expect(codeOf('web/src/components/org/OrgRequestView.tsx')).not.toMatch(/\buseLeaveMotion\(/)
     const listed = /\backAnswersPatch\(\[/
-    const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f))
+    const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f) && !GREYS_IN_PLACE.includes(f))
     expect(FILES.filter((f) => PREDICT_ONLY.includes(f) && listed.test(codeOf(f)))).toEqual(PREDICT_ONLY)
     expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-card-boxes.tsx', 'web/src/components/org/thread-reply-entries.tsx'])
     for (const f of files) {

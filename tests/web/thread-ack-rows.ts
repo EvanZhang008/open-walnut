@@ -95,6 +95,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     ThreadOriginFilter: view('the filter by where a thread came from'),
     OrgThreadsByState: view('the list by state'),
     OrgThreadsFlat: view('the flat list (OrgThreadsFlat.tsx), drawn while the groups are off'),
+    OrgRequestView: view('the new Threads screen (threads_request_view, OrgRequestView.tsx): drawn by its switch, never by an acknowledge; it greys its own cards in place and plays no close motion'),
+    OrgThreadsCards: view('the cards as before, drawn while threads_request_view is off'),
   },
   'web/src/components/org/OrgThreadsFlat.tsx': {
     'org-threads-empty': row('the empty line of the flat list, drawn as the last open card goes'),

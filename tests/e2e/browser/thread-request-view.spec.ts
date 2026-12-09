@@ -147,6 +147,16 @@ test('on: requests by status under their threads; an Acknowledge or a choice gre
   await expect(group('needs').locator('[data-testid="org-request"][data-no="58"]')).toHaveCount(1)
   await expect(group('fyi').locator('[data-testid="org-request"][data-no="57"]')).toHaveCount(1)
   await expect(group('fyi').locator(`[data-testid="org-request-thread"][data-thread-id="${ROSES}"] [data-testid="org-request-elsewhere"]`)).toHaveText('1 request in another group')
+  // Needs you is marked red, as every Needs you mark.
+  const [dotColor, red] = await group('needs').locator('.org-request-dot .wn-dot').evaluate((el) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--error)'
+    document.body.append(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return [getComputedStyle(el).backgroundColor, c]
+  })
+  expect(dotColor, 'the Needs you dot is red').toBe(red)
   // "OK, on it" makes no card: #60 is In progress with one quiet line.
   await expect(group('working').locator('[data-testid="org-request"][data-no="60"] [data-testid="org-request-card"]')).toHaveCount(0)
   await expect(group('working').locator('[data-testid="org-request"][data-no="60"] [data-testid="org-request-holding"]')).toContainText('OK, on it.')
@@ -174,7 +184,7 @@ test('on: requests by status under their threads; an Acknowledge or a choice gre
   const before = (await boxOf(a1))!
   await a1.getByTestId('org-request-ack').click()
   await expect(a1).toHaveAttribute('data-ack-stay', '')
-  await expect(a1.getByTestId('org-request-stay-label')).toHaveText('Acknowledged')
+  await expect(a1.getByTestId('thread-ack-stay-label')).toHaveText('Acknowledged')
   await expect.poll(() => repliesOf(request, ROSES, 57), { timeout: 30_000 }).toEqual([['A1', 'ack'], ['A2', null]])
   for (const wait of [300, 1500]) {
     await page.waitForTimeout(wait)
@@ -191,7 +201,7 @@ test('on: requests by status under their threads; an Acknowledge or a choice gre
   const dBefore = (await boxOf(decision))!
   await decision.getByTestId('org-answer-option').filter({ hasText: '180 litres' }).click()
   await expect(decision).toHaveAttribute('data-ack-stay', '')
-  await expect(decision.getByTestId('org-request-stay-label')).toHaveText(choseWord('180 litres'))
+  await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('180 litres'))
   await page.waitForTimeout(1500)
   const dNow = (await boxOf(decision))!
   expect(Math.abs(dNow.top - dBefore.top), 'the decision keeps its top').toBeLessThanOrEqual(1)
@@ -201,7 +211,7 @@ test('on: requests by status under their threads; an Acknowledge or a choice gre
   await group('fyi').locator(`[data-testid="org-request-thread"][data-thread-id="${ROSES}"] [data-testid="org-request-thread-open"]`).click()
   const pageView = rail.locator('[data-testid="org-requests"][data-view="thread"]')
   await expect(pageView).toHaveAttribute('data-thread-id', ROSES)
-  // In order, #57 then #58 (his choice may be filed as a round of its own after them).
+  // In order, #57 then #58; his choice is an act on #58, never a request of its own.
   await expect(pageView.getByTestId('org-request').nth(0)).toHaveAttribute('data-no', '57')
   await expect(pageView.getByTestId('org-request').nth(1)).toHaveAttribute('data-no', '58')
   await expect(pageView.getByTestId('org-request-status').nth(0)).toHaveText('For your information')
@@ -216,6 +226,9 @@ test('on: requests by status under their threads; an Acknowledge or a choice gre
   await expect(view.locator('[data-ack-stay]')).toHaveCount(0, { timeout: 15_000 })
   await expect(group('fyi').locator('[data-testid="org-request"][data-no="57"] [data-testid="org-request-card"]')).toHaveCount(1)
   await expect(group('fyi').locator('[data-testid="org-request"][data-no="57"] [data-testid="org-request-card"]')).toHaveAttribute('data-name', 'A2')
+  // His choice settled #58 and filed no request (2026-12-09: "180 litres" was filed as #61).
+  await expect(group('needs').locator('[data-testid="org-request"][data-no="58"]')).toHaveCount(0)
+  expect(await view.getByTestId('org-request').evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.no)).filter((no) => no > 60))).toEqual([])
   await pause(page)
   await still(page, '6-after-stay')
 })

@@ -19,17 +19,20 @@
  */
 import { requestKey, requestsOf, type RequestStatus, type RequestThread, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
 import { wordsMark, type ReadableVersion } from '../../../../src/core/org/thread-readable';
-import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
+import { ackAnswersPatch } from './thread-card-ack';
 import type { CardEntry } from '../../../../src/core/org/thread-card-entries';
+import { FOR_INFO_LABEL, THREAD_GROUP_LABELS } from '@open-walnut/thread-groups';
 
 /** The groups, in the order the list draws them. */
 export const REQUEST_GROUPS: readonly RequestStatus[] = ['needs', 'fyi', 'working', 'done'];
 
+/** The groups' words: the thread groups' own (thread-groups.ts), so a word lives in one place; a finished request reads the finished group's Done. */
 export const REQUEST_GROUP_LABEL: Record<RequestStatus, string> = {
-  needs: 'Needs you',
-  fyi: 'For your information',
+  needs: THREAD_GROUP_LABELS.needs,
+  fyi: FOR_INFO_LABEL,
   working: 'In progress',
-  done: 'Done',
+  done: THREAD_GROUP_LABELS.finished,
 };
 
 /** Unread cards of one request left this long fold into one card A(1,2,3). */
@@ -268,19 +271,21 @@ export function readByAck(r: ThreadRequestView, c: ReplyCard): string[] {
   return r.replies.filter((y) => !y.acted && y.kind !== 'ask' && y.at <= x.at).map((y) => y.name);
 }
 
-/** What one Acknowledge sends (OrgThreadPatch): the replies by name, or for a request not numbered yet the old entry. */
-export type AckPatch = { ack_replies: Array<{ req: number; node?: string; name: string }> } | { ack_answers: AckSeen[]; ack_skip_stale: true };
+/** What one Acknowledge sends: the replies by name, or for a request not numbered yet the old entry. */
+export type AckPatch = OrgThreadPatch;
 
 /**
  * The patch his Acknowledge of these replies sends. A numbered request names its replies
  * (threads-store.ts pressActs `replies`): exactly those are read, whatever the old read marks say (his
- * later message reads an answer there, so the old entry is often gone while the reply is unread). A
- * request not numbered yet (written before threads_requests) names the entry of the server's card
- * that holds its words (`legacy`, ackSeenOf), else nothing can be sent. Pure.
+ * later message reads an answer there, so the old entry is often gone while the reply is unread), and
+ * the server reads the old entries that hold the same words in the same write (thread-requests-ack.ts),
+ * so the phone and the counts follow. A request not numbered yet (written before threads_requests)
+ * names the entry of the server's card that holds its words (`legacy`, ackSeenOf), built by the one
+ * builder of a read of answers (thread-card-ack.ts ackAnswersPatch), else nothing can be sent. Pure.
  */
 export function ackPatchOf(e: Pick<RequestEntry, 'r'>, names: readonly string[], legacy: AckSeen | null): AckPatch | null {
   if (e.r.no !== undefined && names.length) return { ack_replies: names.map((name) => ({ req: e.r.no!, ...(e.r.node ? { node: e.r.node } : {}), name })) };
-  return legacy ? { ack_answers: [legacy], ack_skip_stale: true } : null;
+  return legacy ? { ...ackAnswersPatch([legacy]), ack_skip_stale: true } : null;
 }
 
 /** "Acknowledge n replies": the unread cards he can read here (not a decision), the names it reads and what it sends. Pure. */

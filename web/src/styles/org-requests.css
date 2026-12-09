@@ -20,17 +20,8 @@
   color: var(--fg);
 }
 .org-request-count { font-weight: 400; color: var(--fg-muted); }
-.org-request-group-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
+/* Needs you is red, as every Needs you mark (notice-card.css [data-tone='error'] > .wn-dot). */
+.org-request-dot { display: inline-flex; align-items: center; }
 .org-request-threads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .org-request-thread {
   display: flex;
@@ -43,30 +34,12 @@
   min-width: 0;
 }
 .org-request-thread-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.org-request-thread-title {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--fg);
-  text-align: left;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.org-request-thread-title:hover { text-decoration: underline; }
+/* The thread's title opens its page: a link key (buttons.css .btn-link) that wraps, never cut. */
+.org-request-thread-title { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .org-request { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .org-request + .org-request { padding-top: 12px; border-top: 1px solid var(--border); }
 .org-request-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--font-size-xs); color: var(--fg-muted); }
 .org-request-head .org-request-link { margin-left: auto; }
-.org-request-status {
-  padding: 0 8px;
-  border-radius: var(--radius-full);
-  background: var(--bg-secondary);
-  color: var(--fg-secondary);
-  font-size: var(--font-size-xs);
-}
 /* His words: whole, never cut, on a quiet ground of their own (not a card: nothing to press). */
 .org-request-words {
   padding: 8px 12px;
@@ -84,32 +57,19 @@
 .org-request-from { margin: 0; font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .org-request-note { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
 .org-request-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.org-request-card { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.org-request-card { position: relative; min-width: 0; }
+li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-name { font-weight: 600; }
 .org-request-earlier { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-xs); }
 .org-request-earlier-list { margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 4px; color: var(--fg-secondary); }
-.org-request-question { margin: 0; font-weight: 600; font-size: var(--font-size-sm); }
+.org-request-question { font-weight: 600; }
+.org-request-slot { list-style: none; min-width: 0; }
 .org-request-foot { justify-content: flex-end; }
 .org-request-read { display: flex; flex-direction: column; gap: 8px; }
 .org-request-page-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .org-request-page-title { margin: 0; font-size: var(--font-size-md); overflow-wrap: anywhere; }
 .org-request-page-counts { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
 
-/* Greyed in place: ground and words set on their own (never one see-through layer), so the words
-   still read; its keys give their room to the label, so nothing moves. */
-.org-request-card[data-ack-stay] {
-  --request-stay-ground: color-mix(in srgb, var(--fg) 9%, var(--bg));
-  --request-stay-words: color-mix(in srgb, var(--fg) 68%, var(--request-stay-ground));
-  background: var(--request-stay-ground) !important;
-  border-color: transparent !important;
-}
-.org-request-card[data-ack-stay] * { color: var(--request-stay-words) !important; }
-.org-request-card[data-ack-stay] img { opacity: 0.55; }
-.org-request-card[data-ack-stay] :is(.ask-card-answer, .org-request-earlier) { visibility: hidden; }
-.org-request-stay-label {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-}
+/* Greyed in place: the look of every greyed box (thread-ack-stay.css [data-ack-stay-box]), its size
+   kept. What he could do on it gives its room to the label (useAckStay.tsx StayLabel), so nothing moves. */
+.org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label), .org-request-earlier-toggle, .ask-card-close) { visibility: hidden; }

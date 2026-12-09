@@ -423,8 +423,9 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * foot where its Acknowledge is) and placed there by the layout (thread-ack-stay.css: at the row's
  * start, or at its end over the hidden Acknowledge), so it moves with the row when the list is
  * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile.
+ * The new Threads screen's greyed reply cards say theirs with it too (request-view-cards.tsx).
  */
-function StayLabel({ on, scope, place, word = ACK_WORD, undo }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string; undo?: () => void }) {
+export function StayLabel({ on, scope, place, word = ACK_WORD, undo }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string; undo?: () => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const host = ref.current?.closest<HTMLElement>(scope);

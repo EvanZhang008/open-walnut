@@ -40,3 +40,14 @@ export function showsAcknowledge(t: CardKeysInput): boolean {
 export function entryAcks(t: CardKeysInput, x: { entries: number; holding: number; needs: boolean }): boolean {
   return !t.closed && (x.entries > 1 || x.needs || x.holding > 0 || !showsAcknowledge(t));
 }
+
+/**
+ * A reply card's own Acknowledge on the new Threads screen (threads_request_view): its result is in
+ * for its request (an answer or an update, never holding words or a decision, which only a choice
+ * answers), he has not read it, and the thread is open. A request has a status of its own, so this
+ * reads the reply, never the thread's state: one thread can hold a request Done and one still at work
+ * (the design of 2026-12-08: each reply card has its own Acknowledge). Pure.
+ */
+export function replyAcks(t: Pick<CardKeysInput, 'closed'>, reply: { kind: string; unread: boolean }): boolean {
+  return !t.closed && (reply.kind === 'answer' || reply.kind === 'update') && reply.unread;
+}

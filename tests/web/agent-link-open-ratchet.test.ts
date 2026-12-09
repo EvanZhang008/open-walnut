@@ -70,6 +70,7 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/sessions/StreamingBlockView.tsx': 'hook',
   'components/org/OrgThreads.tsx': 'hook',
   'components/org/thread-card-text.tsx': 'hook',
+  'components/org/request-view-cards.tsx': 'renderer', // the new Threads screen (threads_request_view): its words through AgentText and thread-card-text's Answer, mounted in OrgThreads
   // The reply-is-card description (threads_reply_is_card): AgentText opens its paths from its writer.
   'components/org/thread-reply-card.tsx': 'renderer',
   // A task's thread listed above it (threads_pop_up): AgentText opens the summary's paths from its writer.

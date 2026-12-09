@@ -14,7 +14,6 @@
  */
 import { useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
-import type { ImageAttachment } from '@/api/chat';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { cardView, replyIsCardIn, sharedAnswers } from '@open-walnut/thread-view';
@@ -23,10 +22,11 @@ import { usePageView } from '@/utils/view-memory';
 import { LoadingState } from '@/components/common/EmptyState';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-card-answer';
-import { ACK_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import { useRequestStay } from './useRequestStay';
 import { entriesOf, groupCounts, requestGroups, REQUEST_GROUPS, REQUEST_GROUP_LABEL, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
-import { RequestBlock, ThreadHeader, type RequestActs } from './request-view-cards';
+import { DisclosureButton } from '@/components/controls';
+import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
+import '@/styles/notice-card.css';
 import '@/styles/org-requests.css';
 
 const PAGE = 'threads-requests';
@@ -63,29 +63,11 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven }
       return memo.get(t);
     };
   }, [shared, replyCard]);
-  const acts = useMemo<RequestActs>(() => {
-    const send = async (e: RequestEntry, text: string, images?: ImageAttachment[]) => (onFollowUp ? onFollowUp(e.t.id, text, images).catch(() => false) : false);
-    return {
-      canSend: !!onFollowUp,
-      entries: entriesFor,
-      ack: (e, patch, names) => {
-        const undo = stay.press(groups, e.key, names, ACK_WORD);
-        void state.update(e.t.id, patch, undefined, { held: true }).then((ok) => { if (!ok) undo(); });
-      },
-      choose: async (e, name, label) => {
-        const undo = stay.press(groups, e.key, [name], choseWord(label));
-        const ok = await send(e, label);
-        if (!ok) undo();
-        return ok;
-      },
-      reply: async (e, names, text, images) => {
-        const undo = names.length ? stay.press(groups, e.key, names, REPLIED_WORD) : () => {};
-        const ok = await send(e, text, images);
-        if (!ok) undo();
-        return ok;
-      },
-    };
-  }, [onFollowUp, state, stay, groups, entriesFor]);
+  // Each control writes through the one way a card's control writes (useLeaveCard.ts, request-view-cards.tsx); the page greys it.
+  const acts = useMemo<RequestActs>(() => ({
+    state, onFollowUp, canSend: !!onFollowUp, entries: entriesFor,
+    press: (e, names, word) => stay.press(groups, e.key, names, word),
+  }), [onFollowUp, state, stay, groups, entriesFor]);
 
   const open = threadId ? (all ?? []).find((t) => t.id === threadId) : undefined;
   if (all === null) return <div className="org-requests" data-testid="org-requests">{state.error ? <p className="org-thread-error">{state.error}</p> : <LoadingState size="section" title="Loading threads…" />}</div>;
@@ -98,6 +80,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven }
           <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => setThreadId('')}>{'←'} All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title">{tno ? `T${tno} ` : ''}{open.title}</h3>
           <p className="org-request-page-counts" data-testid="org-request-page-counts">{pageCounts(entries)}</p>
+          <ThreadWriteFailure t={open} state={state} />
         </header>
         {entries.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} page />)}
         {!entries.length && <p className="org-request-note">Nothing in this thread yet.</p>}
@@ -113,8 +96,8 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven }
         <section key={g} className={`org-request-group is-${g}`} data-testid="org-request-group" data-group={g}>
           <h4 className="org-request-group-head">
             {g === 'done'
-              ? <button type="button" className="org-request-group-toggle" data-testid="org-request-done-toggle" aria-expanded={doneUnfolded} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]} <span className="org-request-count">{countWords(counts[g])}</span> <span aria-hidden="true">{doneUnfolded ? '▾' : '▸'}</span></button>
-              : <>{g === 'needs' && <span className="wn-dot" aria-hidden="true" />}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count">{countWords(counts[g])}</span></>}
+              ? <DisclosureButton expanded={doneUnfolded} data-testid="org-request-done-toggle" trailing={<span className="org-request-count">{countWords(counts[g])}</span>} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]}</DisclosureButton>
+              : <>{g === 'needs' && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count">{countWords(counts[g])}</span></>}
           </h4>
           {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={setThreadId} />}
         </section>
@@ -129,6 +112,7 @@ function GroupThreads({ groups, g, name, now, stay, acts, owner, onOpen }: { gro
       {groups[g].map((row) => (
         <li key={row.t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={row.t.id}>
           <ThreadHeader t={row.t} elsewhere={row.elsewhere} onOpen={() => onOpen(row.t.id)} />
+          <ThreadWriteFailure t={row.t} state={acts.state} />
           {row.requests.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} />)}
         </li>
       ))}

@@ -155,6 +155,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
   // The same greyed card's actions rows: the stuck row itself stays painted (it lies over the card's words), the keys and field a row holds are hidden.
   'web/src/styles/org-threads.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label)': CONTROL,
+  // A reply card greyed in place on the new Threads screen (threads_request_view): its keys, its field and its Earlier key, hidden with their room kept (its words and the Earlier list stay painted).
+  'web/src/styles/org-requests.css :: .org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label), .org-request-earlier-toggle, .ask-card-close)': CONTROL,
   // The card's "Acknowledge n replies" while its boxes grey one by one and fewer than two are left: the key's room, kept hidden so nothing moves (CardAckAll.tsx).
   'web/src/components/org/CardAckAll.tsx :: inline (1)': CONTROL,
   // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.
