@@ -90,8 +90,22 @@ export async function holdBelowNotice(leaderSid: string, item: { messageId: stri
 }
 
 /**
- * His new words on `owner`'s threads (thread-below-heard.ts), held for the session of each leader
- * above it that keeps Threads and is open, one batched notice a session. Never the owner itself.
+ * The one leader told of his words on a task's threads: the nearest of `viewerIds` (nearest first:
+ * the parent tasks, then the node, its VP and Main) whose session `sessionOf` finds. Only that one:
+ * telling every leader up to Main woke Main and the VPs about every reply anywhere, each turn only an
+ * acknowledgement (2026-12-09, Mac log: 10 lone wakes each in three hours). Pure but for `sessionOf`.
+ */
+export async function nearestLeader(viewerIds: readonly string[], sessionOf: (id: string) => Promise<string | null>): Promise<{ id: string; sid: string } | null> {
+  for (const id of viewerIds) {
+    const sid = await sessionOf(id);
+    if (sid) return { id, sid };
+  }
+  return null;
+}
+
+/**
+ * His new words on `owner`'s threads (thread-below-heard.ts), held for the session of the nearest
+ * leader above it that keeps Threads and is open (nearestLeader), one batched notice. Never the owner itself.
  */
 export async function tellBelow(owner: string, words: readonly HeardWords[]): Promise<number> {
   if (!words.length) return 0;
@@ -108,17 +122,17 @@ export async function tellBelow(owner: string, words: readonly HeardWords[]): Pr
   const byId = new Map(all.map((t) => [t.id, t] as const));
   const rule = belowRuleOf((await getConfig()).org);
   const name = orgDisplayTitle(ownerTask);
-  let held = 0;
-  for (const id of await viewerIdsOf(owner, all)) {
+  const leader = await nearestLeader(await viewerIdsOf(owner, all), async (id) => {
     const v = byId.get(id);
-    if (!v || id === owner || !keepsThreads(v) || !openTask(v)) continue;
-    const s = await leadSession(id).catch(() => null);
-    if (!s) continue;
-    for (const w of words) {
-      if (now - (Date.parse(w.at) || now) > BELOW_LATE_MS) continue;
-      if (await holdBelowNotice(s.claudeSessionId, { messageId: w.messageId, at: Date.parse(w.at) || Date.now(), taskId: owner, taskTitle: name, threadId: w.threadId, threadTitle: w.threadTitle, words: w.words, rule })) held++;
-    }
+    if (!v || id === owner || !keepsThreads(v) || !openTask(v)) return null;
+    return (await leadSession(id).catch(() => null))?.claudeSessionId ?? null;
+  });
+  if (!leader) return 0;
+  let held = 0;
+  for (const w of words) {
+    if (now - (Date.parse(w.at) || now) > BELOW_LATE_MS) continue;
+    if (await holdBelowNotice(leader.sid, { messageId: w.messageId, at: Date.parse(w.at) || Date.now(), taskId: owner, taskTitle: name, threadId: w.threadId, threadTitle: w.threadTitle, words: w.words, rule })) held++;
   }
-  if (held) log.task.info('threads below: his words held for the leaders above', { owner, messages: words.length, held });
+  if (held) log.task.info('threads below: his words held for the nearest leader', { owner, leader: leader.id, messages: words.length, held });
   return held;
 }

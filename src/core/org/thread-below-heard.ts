@@ -1,6 +1,6 @@
 /**
- * His new words a write filed on a node's threads (experiment threads_below): what the leaders above
- * that node are told, batched (thread-below-notice.ts tellBelow). Read at the one threads write
+ * His new words a write filed on a node's threads (experiment threads_below): what the nearest leader
+ * above that node is told, batched (thread-below-notice.ts tellBelow). Read at the one threads write
  * (threads-store.ts mutateThreads), so every way he writes on a thread counts the moment it is filed:
  * his chat filed under it, a post on the node's own Threads, a reply from a card above, a follow-up,
  * a letter answer (review of stage 1b, finding 2). Not his: a reply an agent wrote on a card
