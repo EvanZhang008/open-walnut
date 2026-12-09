@@ -37,8 +37,8 @@ const NAMED: Record<string, { n: number; does: string; re: RegExp }> = {
   // Keeps it on a hop to the node a thread moved to (without the session's turn end: another node's).
   'src/core/org/threads-store.ts': { n: 3, does: 'keeps it on a move hop', re: /\.\.\.\(filedLate \? \{ filedLate: \{\} \} : \{\}\)/ },
   // Reads it: only a filing that says so is judged late; and a Follow up filed so is not live (no receipt on its card: reads-nothing.ts sentLive),
-  // nor does its box read what it showed (threads_box_input: boxSeen).
-  'src/core/org/threads-model.ts': { n: 5, does: 'reads it', re: /const late = \(t: OrgThread\): boolean => !!input\.filedLate && isLateFor\([\s\S]*?input\.via === 'follow-up' && \(input\.notLive \|\| input\.filedLate\)/ },
+  // nor does its box read what it showed (threads_box_input: boxSeen), nor his choice the decision's box (threads_choice_reads_box: choiceSeen).
+  'src/core/org/threads-model.ts': { n: 6, does: 'reads it', re: /const late = \(t: OrgThread\): boolean => !!input\.filedLate && isLateFor\([\s\S]*?input\.via === 'follow-up' && \(input\.notLive \|\| input\.filedLate\)/ },
 }
 
 describe('only a filing after the fact is judged late', () => {

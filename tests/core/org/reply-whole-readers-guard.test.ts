@@ -92,6 +92,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
+  'src/core/org/choice-reads.ts descriptionOf': [1, 'the decision\'s own words when no unread entry holds them (decisionWordsOf): the description\'s head, the one pick the card and the server\'s read of his choice share'],
   'src/core/org/thread-box-follow-up.ts descriptionOf': [1, 'the few words of the summary box a box\'s Follow up follows, for the node\'s note (boxQuestionOf, cut)'],
   'src/core/org/thread-merge-carry.ts descriptionOf': [1, 'a merge keeps the part whole of the card on top, beside the note the other card\'s words go into'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
