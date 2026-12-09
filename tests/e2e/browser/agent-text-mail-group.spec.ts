@@ -64,6 +64,9 @@ test('a path in a group summary opens the file; the group line stays as it was',
   const link = words.locator(`a.file-link[data-file-path="${files.picture}"]`)
   await expect(link).toBeVisible()
   const expanded = await line.getAttribute('aria-expanded')
+  // An open group reads its pages one after another (MailGroupLine.tsx), so its rows grow until
+  // every page is in: count them once no group is still reading (aria-busy), never mid-chain.
+  await expect(page.locator('[data-testid="mail-group-kids"][aria-busy="true"]')).toHaveCount(0, { timeout: 60_000 })
   const openGroups = await page.locator('[data-testid="mail-group"] [data-testid="mail-row"]').count()
   const untouched = async () => {
     await page.waitForTimeout(400)

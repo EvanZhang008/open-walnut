@@ -299,8 +299,10 @@ function GroupRows({
   useEffect(() => {
     if (more) void loadGroupPage(scope, group.id, '', 'older', true);
   }, [more, rows.length, scope, group.id]);
+  // Busy while a page is still on its way, the first or the next older one: the rows grow until then.
+  const busy = (!page.loaded && page.loading) || page.olderLoading || more;
   return (
-    <div className="mail-group-kids" data-testid="mail-group-kids">
+    <div className="mail-group-kids" data-testid="mail-group-kids" aria-busy={busy || undefined}>
       {!page.loaded && page.loading && <LoadingState size="row" title="Loading this group…" />}
       {page.retrying && <LoadingState size="row" title={RETRYING_LINE} testId="mail-load-retrying" />}
       {page.error && (
