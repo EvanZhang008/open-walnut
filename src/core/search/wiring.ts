@@ -89,8 +89,6 @@ export const SEARCH_V2_KIND_WEIGHTS = {
   session: { weight: 0.9, passages: { overflow: 'tail' as const } },
   note: { weight: 1.0 },
   skill: { weight: 1.0 },
-  // A request of a thread (experiment threads_search, thread-docs.ts): his words and the replies.
-  thread: { weight: 0.9 },
 } as const;
 
 export function isSearchV2Enabled(): boolean {
@@ -347,9 +345,15 @@ export interface SearchV2Hit extends ScoredHit {
  *  rescore (degrades to keyword order), plus raw doc text for snippets. */
 export async function searchV2Lane(
   query: string,
-  options: { kinds?: string[]; limit?: number; semanticDeadlineMs?: number; onSemantic?: (state: string) => void } = {},
+  options: SearchLaneOptions = {},
 ): Promise<SearchV2Hit[]> {
-  const index = getSearchV2Index();
+  return searchLaneOn(getSearchV2Index(), query, options);
+}
+
+export interface SearchLaneOptions { kinds?: string[]; limit?: number; semanticDeadlineMs?: number; onSemantic?: (state: string) => void }
+
+/** The hybrid lane on one index: the shared one, or the thread index (thread-search-index.ts). */
+export async function searchLaneOn(index: SearchIndex, query: string, options: SearchLaneOptions = {}): Promise<SearchV2Hit[]> {
   const hits = await index.searchSemantic(query, {
     kinds: options.kinds,
     limit: options.limit,
@@ -867,8 +871,9 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
     interest: ['session:started', 'session:content-updated', 'session:deleted', 'session:result', 'session:error'],
   });
 
-  // Threads (experiment threads_search): a node's sync after each write of its threads.
-  const threads = startThreadIndexing(index, (doc) => upsertDoc(index, doc), bus);
+  // Threads (experiment threads_search): a node's sync after each write of its threads, into the
+  // thread index (thread-search-index.ts), never this one; the sweep clears any this one holds.
+  const threads = startThreadIndexing(index, bus);
   const sweepThreads = (force: boolean) => threads.sweep(force).then((c) => {
     if (c.written || c.removed) log.memory.info('search-v2 thread sweep', { ...c, force });
   });
@@ -1081,8 +1086,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
             log.memory.info('search-v2 file sweep', swept);
           }
         }
-        // An index written before threads were searched (or while the switch was off) takes them
-        // now; with the switch off, any it holds go.
+        // The thread index takes every thread now (switch on) or is deleted (off).
         await sweepThreads(true);
       } catch (err) {
         backfillState.error = err instanceof Error ? err.message : String(err);

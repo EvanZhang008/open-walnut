@@ -67,14 +67,29 @@ describe('every threads write reaches the search index', () => {
     }
   })
 
-  it('the search wiring listens to every write and sweeps at start', () => {
+  it('the search wiring listens to every write and sweeps at start, into the thread index alone', () => {
     const wiring = read('src/core/search/wiring.ts')
-    expect(wiring).toMatch(/startThreadIndexing\(index, \(doc\) => upsertDoc\(index, doc\), bus\)/)
+    expect(wiring).toMatch(/startThreadIndexing\(index, bus\)/)
     expect(wiring).toMatch(/await sweepThreads\(true\)/)
     expect(wiring).toMatch(/threads\.stop\(\)/)
     const indexing = read('src/core/search/thread-index.ts')
     expect(indexing).toMatch(/onThreadsWritten\(\(node\) => queue\.enqueue\(node, 'sync'\)\)/)
-    // The full build carries threads too, so a rebuild keeps them.
-    expect(read('src/core/search/build.ts')).toMatch(/iterateThreadDocs\(\)/)
+    // Every write of a thread document goes to the thread index, and every sweep clears the shared one.
+    expect(indexing).toMatch(/const index = getThreadSearchIndex\(\);\n\s+const c = await syncThreadNodes\(index,/)
+    expect(indexing).toMatch(/const index = getThreadSearchIndex\(\);\n\s+const c = await sweepThreadDocs\(index,/)
+    expect(indexing).toMatch(/await purgeSharedThreadDocs\(shared\)/)
+    // The full build of the shared index carries no thread.
+    expect(read('src/core/search/build.ts')).not.toMatch(/thread/i)
+  })
+
+  it('no source but the thread indexing writes a thread document, and none names the shared index for one', () => {
+    const writers = sources('src').filter((p) => /\bthreadToDocs\(/.test(read(p)))
+      .filter((p) => p !== path.join('src', 'core', 'search', 'thread-docs.ts'))
+    expect(writers).toEqual([path.join('src', 'core', 'search', 'thread-index.ts')])
+    expect(read('src/core/search/wiring.ts')).not.toMatch(/\bthread: \{ weight/)
+    // The search's thread lane reads the thread index.
+    const searchSrc = read('src/core/search.ts')
+    expect(searchSrc).toMatch(/threadSearchLane\(normalizedQuery/)
+    expect(searchSrc).not.toMatch(/hybridLane\(\['thread'\]\)/)
   })
 })

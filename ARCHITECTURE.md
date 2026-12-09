@@ -223,6 +223,7 @@ There is exactly ONE field and one spelling: read `task.unread`, write `{ unread
 ~/.open-walnut/
 ├── MEMORY.md                          # Global memory (preferences, facts)
 ├── search.sqlite                      # Hybrid search index over memory, notes, tasks, sessions, skills (rebuildable)
+├── cache/thread-search.sqlite         # Threads' own search index (threads_search), apart so threads never move other rankings
 └── memory/
     ├── daily/                         # Time-indexed activity
     │   └── YYYY-MM-DD.md             # One file per day, timestamped entries

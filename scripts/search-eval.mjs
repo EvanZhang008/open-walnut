@@ -76,8 +76,8 @@ const CHECK = flag('--check');
 // warmup query runs untimed).
 const SEMANTIC = flag('--semantic');
 // v2 backend: search only these kinds (comma list), as one lane of the app's search asks; default
-// every kind the index holds. `--search-kinds task,memory,session` is the agents' default search,
-// which leaves threads out (src/core/search.ts DEFAULT_SEARCH_TYPES).
+// every kind the index holds. `--search-kinds task,memory,session` is the agents' default search
+// (src/core/search.ts DEFAULT_SEARCH_TYPES).
 const SEARCH_KINDS = opt('--search-kinds', '').split(',').filter(Boolean);
 // Which embedding model the semantic rescore uses. The index's vectors MUST
 // have been backfilled with the same model (the meta gate wipes doc_vec on a
@@ -94,7 +94,6 @@ const KIND_WEIGHTS = {
   session: { weight: 0.9, passages: { overflow: 'tail' } },
   note: { weight: 1.0 },
   skill: { weight: 1.0 },
-  thread: { weight: 0.9 },
 };
 
 const EMBEDDER_MODELS = {

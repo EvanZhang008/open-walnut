@@ -4,7 +4,8 @@
  * the row names the thread, the request and its first message; the default search (agents' `search`
  * op) leaves threads out; a merge moves the hit to the thread that holds the request now; a closed
  * thread is found marked closed, and once the sweep deletes it, it is gone; the switch off finds
- * nothing and removes the documents. Meaning is checked on the library with the text embedder
+ * nothing and deletes the thread index's file. Every thread document is in the thread index
+ * (src/core/search/thread-search-index.ts), none in the shared one. Meaning is checked on the library with the text embedder
  * (tests/core/search/thread-docs.test.ts): an isolated server runs keyword only.
  *
  * Real: server, threads store, search index and wiring, routes. Mocked: constants.
@@ -22,6 +23,7 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, mergeThread, patchThread, sweepClosedThreads } from '../../src/core/org/threads-store.js'
 import { getSearchV2Index } from '../../src/core/search/wiring.js'
 import { THREAD_DOC_KIND } from '../../src/core/search/thread-docs.js'
+import { getThreadSearchIndex, threadSearchIndexPath } from '../../src/core/search/thread-search-index.js'
 
 let server: Server
 let port = 0
@@ -48,7 +50,9 @@ async function switchTo(on: boolean): Promise<void> {
   expect((await api('PUT', '/api/config', { experimental: { threads_search: on } })).status).toBe(200)
 }
 
-const threadDocCount = () => getSearchV2Index().docCounts().byKind[THREAD_DOC_KIND] ?? 0
+const threadDocCount = () => getThreadSearchIndex().docCounts().byKind[THREAD_DOC_KIND] ?? 0
+const sharedThreadDocs = () => getSearchV2Index().docCounts().byKind[THREAD_DOC_KIND] ?? 0
+const fileThere = () => fs.stat(threadSearchIndexPath()).then(() => true, () => false)
 
 beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
@@ -78,6 +82,8 @@ describe('thread search on a real server', () => {
     expect(hit.taskId).toBe(lead)
     expect(hit.snippet.toLowerCase()).toContain('blueberry')
     expect(hit.thread!.at).toMatch(/^\d{4}-\d\d-\d\dT/)
+    expect(threadDocCount()).toBeGreaterThan(0)
+    expect(sharedThreadDocs()).toBe(0)
   }, 30_000)
 
   it('leaves threads out of the default search, and the slim rows carry the thread', async () => {
@@ -110,12 +116,13 @@ describe('thread search on a real server', () => {
     await vi.waitFor(async () => expect(await threadRows('blueberry pine mulch')).toEqual([]), { timeout: 15_000, interval: 100 })
   }, 40_000)
 
-  it('the switch off finds nothing and removes the thread documents; on again brings them back', async () => {
+  it('the switch off finds nothing and deletes the thread index; on again brings it back', async () => {
     await fileThreadMessage(lead, { text: 'Do the raspberry canes need a trellis wire?', via: 'chat', at: new Date().toISOString() })
     await vi.waitFor(async () => expect((await threadRows('raspberry trellis')).length).toBe(1), { timeout: 15_000, interval: 100 })
+    expect(await fileThere()).toBe(true)
     await switchTo(false)
     expect(await threadRows('raspberry trellis')).toEqual([])
-    await vi.waitFor(() => expect(threadDocCount()).toBe(0), { timeout: 15_000, interval: 100 })
+    await vi.waitFor(async () => expect(await fileThere()).toBe(false), { timeout: 15_000, interval: 100 })
     await switchTo(true)
     await vi.waitFor(async () => expect((await threadRows('raspberry trellis')).length).toBe(1), { timeout: 15_000, interval: 100 })
   }, 60_000)

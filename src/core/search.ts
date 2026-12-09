@@ -1331,14 +1331,24 @@ async function searchInner(
     }
   }
 
-  // Thread search (experiment threads_search): one row per request of a thread. Only when asked by
-  // type (DEFAULT_SEARCH_TYPES leaves it out) and only while the switch is on: off, no thread row
-  // even from an index an earlier run left them in.
-  if (types.includes('thread') && searchEnabled) {
+  // Thread search (experiment threads_search): one row per request of a thread, from the thread
+  // index (search/thread-search-index.ts), never the shared one. Only when asked by type
+  // (DEFAULT_SEARCH_TYPES leaves it out) and only while the switch is on. A follower holds no
+  // thread index (its copy is of the shared index): it finds none, and the companion's console
+  // asks the leader while it answers (web/routes/search.ts).
+  if (types.includes('thread') && searchEnabled && !isFollower()) {
     try {
-      const { threadsSearchOn } = await import('./search/threads-search-switch.js');
+      const [{ threadsSearchOn }, { threadSearchLane }] = await Promise.all([
+        import('./search/threads-search-switch.js'),
+        import('./search/thread-search-index.js'),
+      ]);
       if (await threadsSearchOn()) {
-        for (const hit of await hybridLane(['thread'])) {
+        const lane = await threadSearchLane(normalizedQuery, {
+          limit: Math.max(limit, HYBRID_CANDIDATE_FLOOR),
+          semanticDeadlineMs: options.semanticDeadlineMs,
+          onSemantic: (state) => { if (INCOMPLETE_SEMANTIC.has(state)) run.semanticIncomplete = true; },
+        });
+        for (const hit of lane) {
           const thread = threadHitOf(hit.ref, hit.meta);
           if (!thread) continue;
           results.push({

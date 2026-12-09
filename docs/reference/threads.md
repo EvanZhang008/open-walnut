@@ -336,14 +336,23 @@ bug among them, all three decisions opened beside an answered thread.
   the title column, his words in the summary, every reply under it (and the thread's summary, under
   the request it serves) in the note, and in meta the agent's name, `Request #n`, the status and
   Closed. A merged or moved thread's pointer has none. Key `<node>/<thread>/<first message id>`
-  (`opener`, `thread` for the other two shapes). No second index and no second ranking: the same
-  hybrid index as tasks; keyword at once, meaning once the vector backfill reaches it.
+  (`opener`, `thread` for the other two shapes).
+- **Where**: an index of its own, `~/.open-walnut/cache/thread-search.sqlite`
+  (`src/core/search/thread-search-index.ts`), never the shared `search.sqlite`: every document of an
+  index counts in its corpus statistics, so threads in the shared index moved the ranking of every
+  task, memory and session search (measured on a copy of real data, 2026-12-09), and a search that
+  does not ask for `thread` now reads exactly what it read before (proof:
+  `tests/core/search/thread-index-isolation.test.ts`). The same library and ranking; keyword at once,
+  meaning once its own vector backfill reaches it, with the shared index's model (a borrowed
+  embedder: no second model, one query embedding for both, the rescore read in the shared index's
+  query worker; no recall lane of its own). Derived from the thread files and machine-local (`cache/`:
+  never synced, never backed up); a sweep removes any thread document the shared index holds.
 - **When**: the one threads write tells `src/core/org/threads-written.ts` after it stored
   (`mutateThreads`; guard `tests/core/search/thread-index-guard.test.ts`); the node is re-synced
   (`src/core/search/thread-index.ts`): its documents upserted, every other key of the node removed,
   so a merge, a move, a split, a delete and a numbering all land with no case of their own. A sweep
-  of every node runs at start, when the switch flips, and with the 10-minute file sweep; a full
-  rebuild carries threads too.
+  of every node runs at start, when the switch flips, and with the 10-minute file sweep; a fresh or
+  version-wiped thread index is written whole by the next sweep.
 - **Search**: result type `thread` with `thread: { node, threadId, req, messageId, status, closed, done, at }`
   and `taskId` the node. `GET /api/search`, `GET /api/v1/search` and the `search` op accept it; their
   default stays task, memory and session. While the switch is on, the phone search layer asks for it
@@ -352,8 +361,13 @@ bug among them, all three decisions opened beside an answered thread.
   `home.searchThreads`; on, the list holds `ThreadSearchRows`: title, `#n` and the agent, the
   matching words, Closed or Done). A hit opens the node's Threads at the thread through
   `useOpenThread` (not at the request: the opener takes a thread only).
-- **Off**: no thread is indexed or found; the sweep removes the documents already written. An older
-  release never asks the index for kind `thread`, so documents left in it are never shown there.
+- **Off**: no thread is indexed or found, and the sweep deletes the thread index's file.
+- **A follower** (the cloud companion, a server on a host) holds no thread index: its search copy is
+  of the shared index alone. Asked for `thread`, the companion's console asks the leader while it
+  answers (`web/routes/search.ts`, the forward its copy uses for what it leaves out); otherwise, and
+  on `/api/v1/search`, it finds no thread and the answer is marked `partial`.
+- **An older release** never opens `cache/thread-search.sqlite` (it does not know the name), so the
+  file sits unused in `cache/` until this version's next sweep; it never asks for kind `thread`.
 
 ## Experiments that change Threads
 

@@ -1,5 +1,6 @@
 /**
- * Threads in the search index (experiment threads_search): the node is the unit of every write.
+ * Threads in the thread index (experiment threads_search, thread-search-index.ts: a file of its own,
+ * so the shared index's corpus never holds them): the node is the unit of every write.
  *
  *   - every write of a node's threads (org/threads-written.ts, told by the one threads write) queues
  *     that node; its sync serializes the node's threads (thread-docs.ts), upserts each document (an
@@ -8,12 +9,13 @@
  *   - a sweep over every node with threads and every node the index still holds: at start, when the
  *     switch turns on or off, after a rebuild, and with the periodic file sweep (a node whose shared
  *     parsed threads did not change since its last sync costs nothing there)
- *   - switch off: the sync and the sweep remove the thread documents and write none
+ *   - switch off: the sync writes nothing and the sweep deletes the thread index's file
+ *   - every sweep removes any thread document the SHARED index holds (none is ever written there)
  *
- * Keyword search finds a document as soon as it is written; the vector backfill embeds it later like
- * every other kind (README: a doc without vectors ranks by keyword alone).
+ * Keyword search finds a document as soon as it is written; this index's own vector backfill embeds
+ * it later with the shared index's model (README: a doc without vectors ranks by keyword alone).
  */
-import type { Doc, SearchIndex } from '../../lib/hybrid-search/index.js';
+import { docStampsOfKind, MISSING_VEC_SCAN_LIMIT, type Doc, type MissingVecCursor, type SearchIndex } from '../../lib/hybrid-search/index.js';
 import { readThreads, threadTaskIds } from '../org/threads-store.js';
 import { taskStoreSnapshot } from '../task-manager.js';
 import { onThreadsWritten } from '../org/threads-written.js';
@@ -22,6 +24,7 @@ import { log } from '../../logging/index.js';
 import { createIncrementalQueue } from './incremental-queue.js';
 import { THREAD_DOC_KIND, threadNodePrefix, threadToDocs } from './thread-docs.js';
 import { threadsSearchOn } from './threads-search-switch.js';
+import { getThreadSearchIndex, onThreadIndexEmptied, removeThreadSearchIndex } from './thread-search-index.js';
 
 export type DocWriter = (doc: Doc) => void;
 
@@ -106,13 +109,38 @@ export async function sweepThreadDocs(index: SearchIndex, write: DocWriter, on: 
   return total;
 }
 
-/** Every thread document, for a full build (search/build.ts iterateAllDocs). */
-export async function* iterateThreadDocs(): AsyncGenerator<Doc> {
-  const nodes = await threadTaskIds();
-  const titles = await nodeTitles(nodes);
-  for (const node of nodes) {
-    const file = await readThreads(node);
-    for (const t of file.threads) yield* threadToDocs(t, { taskId: node, title: titles.get(node) });
+/**
+ * The shared index never holds a thread document; one that does (written by a build before threads
+ * had an index of their own) has them removed, a hundred at a time with a yield between.
+ */
+export async function purgeSharedThreadDocs(shared: SearchIndex): Promise<number> {
+  let removed = 0;
+  for (const ref of docStampsOfKind(shared.db, THREAD_DOC_KIND).keys()) {
+    shared.remove(THREAD_DOC_KIND, ref);
+    if (++removed % 100 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  return removed;
+}
+
+/** Wall-clock budget of one vector batch, and the pause between two (wiring.ts paces the same way). */
+const THREAD_VEC_BATCH_BUDGET_MS = 15_000;
+const THREAD_VEC_PAUSE_MS = 250;
+
+/**
+ * Embed the thread index's documents that have no vectors yet, batch by batch until drained, with
+ * the shared index's model (a borrowed embedder: no second model). A held walk (memory pressure, no
+ * model library) or a stalled worker stops; the next sync or sweep starts it again.
+ */
+export async function backfillThreadVectors(index: SearchIndex, stopped: () => boolean): Promise<number> {
+  let cursor: MissingVecCursor | null = null;
+  let embedded = 0;
+  for (;;) {
+    if (stopped()) return embedded;
+    const r = await index.backfillVectors({ batchDocs: 16, cursor, scanLimit: MISSING_VEC_SCAN_LIMIT, budgetMs: THREAD_VEC_BATCH_BUDGET_MS });
+    embedded += r.embedded;
+    if (r.drained || r.stalled || (r.scanned === undefined && r.embedded === 0)) return embedded;
+    cursor = r.cursor;
+    await new Promise<void>((resolve) => setTimeout(resolve, THREAD_VEC_PAUSE_MS).unref?.());
   }
 }
 
@@ -128,14 +156,31 @@ export interface ThreadIndexing {
 const THREAD_SYNC_DEBOUNCE_MS = 500;
 
 /**
- * The live half (search/wiring.ts startSearchV2Wiring): a node's sync after each write of its
- * threads, and a forced sweep when the switch flips. The switch is read at each sync, so a sync
- * queued before it went off removes instead of writing.
+ * The live half (search/wiring.ts startSearchV2Wiring, given the SHARED index only to clear it): a
+ * node's sync after each write of its threads, and a forced sweep when the switch flips. The switch
+ * is read at each sync, so a sync queued before it went off writes nothing (the sweep after the
+ * flip deletes the file).
  */
-export function startThreadIndexing(index: SearchIndex, write: DocWriter, bus: EventBus): ThreadIndexing {
+export function startThreadIndexing(shared: SearchIndex, bus: EventBus): ThreadIndexing {
+  let stopped = false;
+  let embedding: Promise<unknown> | null = null;
+  const embedLater = (index: SearchIndex) => {
+    if (embedding || stopped) return;
+    embedding = backfillThreadVectors(index, () => stopped)
+      .catch((err) => log.memory.warn('search-v2 thread vector backfill failed', { error: err instanceof Error ? err.message : String(err) }))
+      .finally(() => { embedding = null; });
+  };
+  const write = (index: SearchIndex): DocWriter => (doc) => { index.upsert(doc); };
+  // A fresh (or gate-wiped) file holds nothing: the next sweep writes every node again.
+  const offEmptied = onThreadIndexEmptied(() => lastSynced.clear());
   const queue = createIncrementalQueue({
     debounceMs: THREAD_SYNC_DEBOUNCE_MS,
-    dispatch: async (nodes) => { await syncThreadNodes(index, nodes, write, await threadsSearchOn()); },
+    dispatch: async (nodes) => {
+      if (!(await threadsSearchOn())) return;
+      const index = getThreadSearchIndex();
+      const c = await syncThreadNodes(index, nodes, write(index), true);
+      if (c.written) embedLater(index);
+    },
     onError: (err, retryInMs) => log.memory.warn('search-v2 thread sync failed; retry scheduled', {
       error: err instanceof Error ? err.message : String(err), retryInMs,
     }),
@@ -145,7 +190,19 @@ export function startThreadIndexing(index: SearchIndex, write: DocWriter, bus: E
   const sweep = async (force = false): Promise<ThreadSyncCounts> => {
     // One sweep at a time; a forced one asked during another runs after it.
     while (sweeping) await sweeping.catch(() => undefined);
-    sweeping = (async () => sweepThreadDocs(index, write, await threadsSearchOn(), { force }))();
+    sweeping = (async () => {
+      const purged = await purgeSharedThreadDocs(shared);
+      if (purged) log.memory.info('search-v2 removed thread documents from the shared index', { purged });
+      if (!(await threadsSearchOn())) {
+        lastSynced.clear();
+        await removeThreadSearchIndex();
+        return { written: 0, removed: 0 };
+      }
+      const index = getThreadSearchIndex();
+      const c = await sweepThreadDocs(index, write(index), true, { force });
+      embedLater(index);
+      return c;
+    })();
     try { return await sweeping; } finally { sweeping = null; }
   };
   let lastOn: boolean | null = null;
@@ -165,9 +222,12 @@ export function startThreadIndexing(index: SearchIndex, write: DocWriter, bus: E
     sweep,
     flushNow: () => queue.flushNow(),
     async stop() {
+      stopped = true;
       off();
+      offEmptied();
       bus.unsubscribe('search-v2-thread-switch');
       await queue.stop();
+      await embedding;
     },
   };
 }
