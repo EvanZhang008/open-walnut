@@ -37,6 +37,7 @@ import { openAsks, type UserAsksFile } from '../../src/core/sessions/user-asks-m
 import { bus } from '../../src/core/event-bus.js'
 import { withTestRun } from '../../src/core/test-run.js'
 import { STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
+import { allFilingsSettled } from '../../src/core/org/thread-filings.js'
 
 const WORKER_SID = '66666666-7777-4888-9999-000000000001'
 const LEAD_SID = '66666666-7777-4888-9999-000000000002'
@@ -105,8 +106,12 @@ describe('the user asks a task owes', () => {
     expect(open[0]).toMatchObject({ via: 'chat', sid: WORKER_SID, key: 'qm-1', state: 'open' })
     await typeIntoChat(LEAD_SID, 'how is the tunnel going?')
     await expect(fs.access(path.join(WALNUT_HOME, 'user-asks', `${leadId}.json`))).rejects.toThrow()
+    // The thread filing runs after the send answers (core/org/thread-filings.ts): these raw reads of
+    // the lead's threads file wait for it, so a message left out is left out, not still on its way.
+    await allFilingsSettled()
     expect((await fs.stat(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`))).isFile()).toBe(true)
     await withTestRun('ios-uitest', () => typeIntoChat(LEAD_SID, 'Pineapple status, please.'))
+    await allFilingsSettled()
     expect(await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')).not.toContain('Pineapple')
   })
 
