@@ -276,12 +276,6 @@ html :is(.fb-group-title, .fb-layout-title).wn-menu-heading { padding: 4px 8px 2
   .fb-chip-menu { width: min(240px, calc(100vw - 16px)); }
 }
 
-/* ── Dark theme: selected text stays >= 4.5:1 (accent-text is the bare accent there) ── */
-:root[data-theme='dark'] .fb-toggle[aria-pressed='true'] { color: var(--fg); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .fb-toggle[aria-pressed='true'] { color: var(--fg); }
-}
-
 /* ── Reduced motion: no transitions or animations at all (C42) ── */
 @media (prefers-reduced-motion: reduce) {
   .fb-menu,

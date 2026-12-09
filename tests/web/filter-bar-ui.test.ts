@@ -453,9 +453,25 @@ describe('FilterBar: the filter row', () => {
     expect(withDone.querySelector('.fb-row-lead')?.textContent).toBe('In all tasks')
     const scoped = bar(controller({ state: withState({ projects: ['Garden'] }), search: { active: true, includeComplete: null } }))
     expect(scoped.querySelector('.fb-row-lead')?.textContent).toBe('Search uses these filters')
-    const toggle = search.querySelector('.fb-toggle')!
+    const toggle = search.querySelector('[data-testid="fb-include-completed"]')!
     expect(toggle.textContent).toBe('Include completed (3)')
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('Include completed and Threads are the same key of the button family, each with its own pressed state', () => {
+    const both = bar(controller({ search: {
+      active: true,
+      includeComplete: { count: 3, on: true, toggle: () => {} },
+      threads: { count: 4, on: false, toggle: () => {} },
+    } }))
+    const inc = both.querySelector('[data-testid="fb-include-completed"]')!
+    const threads = both.querySelector('[data-testid="fb-threads-toggle"]')!
+    expect(inc.className).toBe('btn btn-round')
+    expect(threads.className).toBe(inc.className)
+    expect(inc.getAttribute('aria-pressed')).toBe('true')
+    expect(threads.getAttribute('aria-pressed')).toBe('false')
+    expect(threads.textContent).toBe('Threads (4)')
+    expect(both.querySelector('.fb-toggle')).toBeNull()
   })
 })
 

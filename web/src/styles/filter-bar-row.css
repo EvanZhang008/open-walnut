@@ -49,8 +49,7 @@
 @keyframes fb-chip-in { from { opacity: 0; } to { opacity: 1; } }
 .fb-chip-body,
 .fb-chip-x,
-.fb-view-item,
-.fb-toggle {
+.fb-view-item {
   display: inline-flex;
   align-items: center;
   border: none;
@@ -97,15 +96,6 @@
 .fb-chip-plus:hover { background: var(--bg-hover); color: var(--fg); }
 .fb-view-item { gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px dashed var(--border-strong); color: var(--fg-secondary); }
 .fb-view-item:hover { background: var(--bg-hover); }
-.fb-toggle {
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border);
-  color: var(--fg-secondary);
-}
-.fb-toggle[aria-pressed='true'] { background: var(--accent-subtle); border-color: var(--accent); color: var(--accent-text); }
 /* The tail: count, then Clear, at the top right, outside the chip box. */
 .fb-row-tail { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 24px; margin-left: auto; }
 .fb-clear { height: 24px; }
@@ -126,7 +116,6 @@
 .fb-chip-x:focus-visible,
 .fb-chip-plus:focus-visible,
 .fb-view-item:focus-visible,
-.fb-toggle:focus-visible,
 .fb-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Overflow list of the chips past two lines (5.4). */

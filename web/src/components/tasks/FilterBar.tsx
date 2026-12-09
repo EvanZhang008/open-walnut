@@ -284,7 +284,8 @@ export function FilterBar({ controller: c }: FilterBarProps) {
           <span className="fb-row-lead">{searchLead}</span>
         )}
         {inc && (
-          <button type="button" className="fb-toggle" tabIndex={0} aria-pressed={inc.on} onClick={inc.toggle}>
+          // Include completed and Threads are one kind of key, the family's small on/off key.
+          <button type="button" className="btn btn-round" tabIndex={0} aria-pressed={inc.on} data-testid="fb-include-completed" onClick={inc.toggle}>
             <span>{`Include completed (${inc.count})`}</span>
           </button>
         )}

@@ -870,7 +870,7 @@
     "components/tasks/ChangeDeployView.tsx": 4,
     "components/tasks/DisplaySections.tsx": 3,
     "components/tasks/DisplaySortRows.tsx": 2,
-    "components/tasks/FilterBar.tsx": 4,
+    "components/tasks/FilterBar.tsx": 3,
     "components/tasks/FilterChipMenu.tsx": 1,
     "components/tasks/FilterHome.tsx": 2,
     "components/tasks/FilterMenu.tsx": 1,
