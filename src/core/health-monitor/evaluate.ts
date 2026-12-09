@@ -158,11 +158,15 @@ export interface Evaluation {
  * the machine has been awake long enough to see.
  */
 export function evaluateAlarm(
-  def: AlarmDef, index: RowIndex, key: string, nowMs: number, alsoKey?: string, asleepMs?: AsleepMs,
+  def: AlarmDef, index: RowIndex, key: string, nowMs: number, alsoKey?: string, asleepMs?: AsleepMs, notToldMs?: AsleepMs,
 ): Evaluation {
-  const unseen = unseenPeriods(def, def.evaluationPeriods, nowMs, asleepMs)
-  const periods = periodValues(index, key, def.kind, def.stat, def.periodMin, def.evaluationPeriods, nowMs)
-    .map((v, i) => (unseen[i] ? null : v))
+  const raw = periodValues(index, key, def.kind, def.stat, def.periodMin, def.evaluationPeriods, nowMs)
+  // `notToldMs`: time no row could carry a gauge its owner tells (a restart: the server down, then
+  // its owner's first pass). Only a period with no value is left out for it: a value is what it is.
+  const slept = unseenPeriods(def, def.evaluationPeriods, nowMs, asleepMs)
+  const notTold = notToldMs ? unseenPeriods(def, def.evaluationPeriods, nowMs, notToldMs) : slept.map(() => false)
+  const unseen = slept.map((s, i) => s || (raw[i] === null && notTold[i]))
+  const periods = raw.map((v, i) => (unseen[i] ? null : v))
   const alsoPeriods = def.also
     ? periodValues(index, alsoKey ?? def.also.metric, 'gauge', def.also.stat, def.periodMin, def.evaluationPeriods, nowMs)
     : null

@@ -60,11 +60,23 @@ const MAX_LOG_ALARMS = 60
 const REOPEN_AFTER_MS = 6 * 3_600_000
 /** A failed fix-task step is tried again after this. */
 const RETRY_MS = 30 * 60_000
+/**
+ * After a start, how long a gauge another module sets (collect.ts setGauge: real use's bad-argument
+ * shares, a host staying down) may still be missing because its owner has not told it yet: real use
+ * tells its first about a minute after the server listens, a slow owner later. Only a period with no
+ * value waits for it (evaluate.ts notToldMs): a value read at boot rings or clears at once.
+ */
+export const BOOT_GRACE_MS = 10 * 60_000
 
 export type { EngineDeps, FixMode, FixTaskInput, TellTaskInput, TellTaskResult } from './types.js'
 
 export class HealthMonitor {
   private rows: MinuteRow[] = []
+  /**
+   * The minutes no row could see across this start: from the minute after the last row the earlier
+   * server wrote (the time no server ran) to BOOT_GRACE_MS after this one started.
+   */
+  private bootGap: { from: number; to: number } | null = null
   private state: StateFile = { version: 1, alarms: {}, overrides: {}, events: [], fixes: [] }
   private logHours: LogHoursFile = { version: 1, hours: {}, meta: {} }
   /** Per-minute log kinds of the last hour (spike rule), in memory. */
@@ -88,6 +100,8 @@ export class HealthMonitor {
       this.deps.lastPlannedStop?.().catch(() => null) ?? null,
     ])
     this.rows = rows
+    const lastRow = rows[rows.length - 1]
+    this.bootGap = { from: lastRow ? Math.min(now, lastRow.t + MINUTE_MS) : now, to: now + BOOT_GRACE_MS }
     this.state = state
     this.logHours = hours
     // The spike rule's last hour survives a restart: a spike still going on stays in ALARM.
@@ -211,12 +225,26 @@ export class HealthMonitor {
     for (const def of defs) {
       for (const { id, key, labels } of this.instancesOf(def, index, now)) {
         const d = this.effectiveDef(def, id)
-        const ev = evaluateAlarm(d, index, key, now, undefined, this.deps.asleepMs)
+        const ev = evaluateAlarm(d, index, key, now, undefined, this.deps.asleepMs, this.notToldMs)
         const verdict = ev.undetermined ? (this.state.alarms[id]?.state ?? 'INSUFFICIENT_DATA') : ev.state
         await this.apply(d, id, labels, verdict, ev.value, `${ev.breaching} of ${d.evaluationPeriods} periods crossed ${d.comparison} ${d.threshold} ${d.unit}`.trim(), now)
       }
     }
     await this.evaluateLogs(now)
+  }
+
+  /**
+   * Milliseconds of `[from, to)` inside the gap across this start (bootGap), when no row could carry
+   * a gauge its owner tells. A sampled gauge's period with no value that is mostly this gap neither
+   * crosses nor clears (evaluate.ts), so a restart never reads as a recovery. 2026-12-09, 07:18 UTC:
+   * a deploy left skill_read's bad-argument share out of seven minutes of rows and the first one
+   * after the start; the alarm read OK on "no data", told its task it had recovered, and rang again
+   * at 07:25 on the same calls.
+   */
+  private readonly notToldMs = (from: number, to: number): number => {
+    const g = this.bootGap
+    if (!g || from >= g.to || to <= g.from) return 0
+    return Math.min(to, g.to) - Math.max(from, g.from)
   }
 
   private instancesOf(def: AlarmDef, index: RowIndex, now: number): Array<{ id: string; key: string; labels?: Record<string, string> }> {
