@@ -57,7 +57,9 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   // The carried note's entry behind Earlier: its time line ("before <the summary's time>") and its unread dot.
   'before', 'unread', 'shared', 'entry', 'exchange',
   // A read holding box behind Earlier (threads_holding_ack), still counted by the compact card's line.
-  'heldRead']
+  'heldRead',
+  // A box of his the node's later result answered (stillWaits): its time line is its time alone.
+  'waits']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as

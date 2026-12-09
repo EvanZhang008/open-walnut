@@ -66,7 +66,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-audit-merge.ts': 'losesNothing and keepState: a card with a word still owed is no finished one',
   'src/core/org/thread-question.ts': 'ownQuestionRefusal and mergedState: his question with only holding words still waits',
   'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',
-  'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer is still owed (whatever the state)',
+  'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer still waits, whatever the state (heldStillWaits: no result of the node\'s since)',
   'src/core/sessions/status-thread-line.ts': 'answerInReply: a status answer does not mark answered a thread whose newest message of his that asks (asksAnswer) still waits',
   'src/core/org/thread-done-kind.ts': 'doneKind and owesAnswer: a card with a question still owed never reads finished',
   'src/core/org/thread-handed-on.ts': 'waitingMessageIds: a hand-off covers the messages of his still owed their answer',
@@ -109,7 +109,9 @@ describe('one rule for "his last message has no reply"', () => {
   })
 
   it('every reader of "still owed" with holding words is listed', () => {
-    const found = FILES.filter((f) => /\b(?:heldOpen|waitsForAnswer)\(/.test(code(read(f))))
+    // heldStillWaits is the same rule told (the node's later results read too); its readers of stillWaits
+    // alone are listed in tests/core/org/still-waits-readers-guard.test.ts.
+    const found = FILES.filter((f) => /\b(?:heldOpen|waitsForAnswer|heldStillWaits)\(/.test(code(read(f))))
     expect(found.sort()).toEqual(Object.keys(HELD_READERS).sort())
   })
 

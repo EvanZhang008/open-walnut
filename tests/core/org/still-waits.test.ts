@@ -5,8 +5,9 @@
  * node's last RESULT (thread-answer-facts.ts lastResultAt): his message, or the holding words under it,
  * still waits only while nothing the node said as a result is newer than it (stillWaits), a hand-off by
  * its own settle. Read the same by the box foot (boxFootOf), the card's top line (overdueLine through
- * toldOverdue), the node's reminder (thread-recheck.ts) and the answer view's `interim` mark. The
- * record's schedule (threadOverdue: what lists a card, so its group) is unchanged. The shape of the
+ * toldOverdue) and the answer view's `interim` mark. The record's schedule (threadOverdue: what lists
+ * a card, so its group, and the node's reminder, which still makes it answer a held question, review
+ * round 3's M3) is unchanged. The shape of the
  * reported card, in invented garden words, and the opposite of each rule. Which readers ask which
  * reading is guarded from the source: still-waits-readers-guard.test.ts.
  */
@@ -227,14 +228,14 @@ describe('the card\'s top line reads the same fact', () => {
   })
 })
 
-describe('the node\'s reminder and the answer view tell the same fact', () => {
+describe('the answer view tells the same fact; the node\'s reminder keeps the record', () => {
   const asOrg = (t: T) => t as unknown as OrgThread
 
-  it('the reported card, answered, is not due a reminder; holding words with nothing after them are, by their words', () => {
-    expect(threadsDueRecheck([asOrg(reported())], LATER)).toEqual([])
-    const due = threadsDueRecheck([asOrg(heldAlone())], LATER)
-    expect(due).toHaveLength(1)
-    expect(threadRecheckBody(due, LATER)).toContain('his question "where do the tomatoes go?" has only your holding words')
+  it('the node is still reminded of holding words the record owes, by their words, though his card says nothing of waiting', () => {
+    const due = threadsDueRecheck([asOrg(reported())], LATER)
+    expect(due.map((d) => d.thread.id)).toEqual(['th-bed1'])
+    expect(threadRecheckBody(due, LATER)).toContain('only your holding words')
+    expect(overdueLine(reported(), NAME, LATER)).toBeNull()
   })
 
   it('the answer view marks holding words interim only while they still wait', () => {

@@ -4,7 +4,7 @@
  * message's answer being there (`!m.answer`, `!!m.answer`, `m.answer?.text`, `if (m.answer)`,
  * `m.answer && ...`, a ternary or a `??` on it), in any form and in any loop, is found from the source by the
  * function it is in, never from a list of today's callers. Each one either asks the held fact in the
- * same function (heldOpen, waitsForAnswer, isInterim or mayFillHeld), or is listed below with why
+ * same function (heldOpen, waitsForAnswer, isInterim, mayFillHeld, or the told stillWaits), or is listed below with why
  * holding words are right as "an answer is there" for what it decides (the node said something, a
  * time, a read mark, the stored shape). A new reader fails until it is one or the other.
  */
@@ -31,7 +31,7 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 /** A decision from the answer being there, however it is written. */
 const PRESENCE = /!!?\w+\.answer\b(?![.?\w])|\w+\.answer\?\.text\b|if \(\w+\.answer\)|\w+\.answer &&|\w+\.answer \?(?!\.)|\w+\.answer\)\s*\?/
 /** The held fact, asked in the same function (called, or passed by name: `.find(isInterim)`). */
-const HELD = /\b(?:heldOpen|waitsForAnswer|isInterim|mayFillHeld)\b/
+const HELD = /\b(?:heldOpen|waitsForAnswer|isInterim|mayFillHeld|stillWaits|heldStillWaits)\b/
 const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/
 const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*=|interface\b|type\b)/
 
@@ -131,7 +131,7 @@ describe('every reader of a message\'s answer in the thread code asks the held f
     expect(Object.keys(NOT_OWED).filter((k) => !plain.includes(k)), 'listed but no longer a plain reader: take it off').toEqual([])
     // The readers that ask the held fact, found the same way (at least the rule's own readers).
     expect([...all].filter(([, held]) => held).map(([k]) => k)).toEqual(expect.arrayContaining([
-      'src/core/org/thread-view.ts > cardView', 'src/core/org/thread-view.ts > threadOverdue', 'src/core/org/thread-answered-check.ts > answerOne',
+      'src/core/org/thread-view.ts > cardView', 'src/core/org/thread-view.ts > overdueBy', 'src/core/org/thread-answered-check.ts > answerOne',
     ]))
     for (const why of Object.values(NOT_OWED)) expect(why.length).toBeGreaterThan(20)
   })

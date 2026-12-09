@@ -57,8 +57,9 @@ describe('every reader of the reply clock takes the handed work', () => {
     const found = new Map<string, string[]>()
     for (const f of ALL) {
       const src = code(f)
-      for (const m of src.matchAll(/\bthreadOverdue\(/g)) {
-        if (/function threadOverdue\($/.test(src.slice(Math.max(0, m.index! - 30), m.index! + m[0].length))) continue
+      // The record's clock and the told one (toldOverdue) are one clock: both take the handed work.
+      for (const m of src.matchAll(/\b(?:threadOverdue|toldOverdue)\(/g)) {
+        if (/function (?:threadOverdue|toldOverdue)\($/.test(src.slice(Math.max(0, m.index! - 30), m.index! + m[0].length))) continue
         const key = `${f} ${fnAt(src, m.index!)}`
         found.set(key, args(src, m.index! + m[0].length - 1))
       }

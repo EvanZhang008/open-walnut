@@ -4,7 +4,7 @@
  * said an answer was awaited though the node had answered minutes before). Read from the source, in
  * every file of src and web/src that reads the answer facts:
  *
- *  1. What he (or the node, reminded) is TOLD asks the one fact: stillWaits / heldStillWaits /
+ *  1. What he is TOLD asks the one fact: stillWaits / heldStillWaits /
  *     lastResultAt / toldOverdue (thread-answer-facts.ts, thread-view.ts). The files that do are listed;
  *     a new one fails until it is listed here.
  *  2. The record's reading (waitsForAnswer, heldOpen, holdReplaced, mayFillHeld) stays for what writes,
@@ -49,7 +49,6 @@ const STORE_NAMES = ['waitsForAnswer', 'heldOpen', 'holdReplaced', 'mayFillHeld'
 /** What he or the node is told: the one fact. */
 const TELLS: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the card\'s top line (overdueLine through toldOverdue)',
-  'src/core/org/thread-recheck.ts': 'the node\'s reminder: when it is due and which held questions it names',
   'src/ops/org-answer-shapes.ts': 'the answer view marks holding words `interim` only while they still wait',
   'web/src/components/org/thread-card-boxes-model.ts': 'a box\'s time line (boxFootOf through CardBox.waits)',
   'web/src/components/org/thread-reply-entries.tsx': 'the holding row of a card without boxes says "Still waiting for its answer" only while it does',
@@ -69,6 +68,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',
   'src/core/org/thread-one-reply.ts': 'a merge: it joins cards that say one reply',
   'src/core/org/thread-question.ts': 'a writer: whether a question may be merged or kept as its own',
+  'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3)',
   'src/core/org/thread-settle.ts': 'the rule that closes a card by itself: a group move the fact must not make',
   'src/core/org/threads-model.ts': 'the store\'s own writes (a holding part filled by a result, a state move)',
   'src/core/org/thread-view.ts': 'what is read (holdReplaced marks exchanges known), which boxes a card draws (cardView), and the schedule that lists a card (threadOverdue, overdueShown)',
@@ -92,6 +92,7 @@ describe('what he is told asks the one fact', () => {
 
   /** Files whose words say a message still waits by the record, each with why. */
   const SAYS_BY_RECORD: Record<string, string> = {
+    'src/core/org/thread-recheck.ts': 'the node\'s reminder names the questions the record still owes it (heldOpen): work for the node, never a line he reads',
     'src/core/org/threads-model.ts': 'the close refusal (checkClose): whether the node may close moves a card to Done, so it names the record\'s hold',
     'src/core/org/thread-question.ts': 'a merge refusal: whether two cards become one moves data, so it reads the record',
     'src/core/org/thread-dup-words.ts': 'why a pair was kept apart (his_question, from thread-audit-merge.ts): the merge\'s own reading, the record',
@@ -112,14 +113,14 @@ describe('the record\'s reading stays where its question is another one', () => 
     for (const [f, why] of Object.entries(RECORD)) expect(why.length, f).toBeGreaterThan(15)
   })
 
-  it('the card\'s top line reads the told schedule; what lists a card, and the status line\'s picks, read the record\'s', () => {
+  it('the card\'s top line reads the told schedule; what lists a card, the node\'s reminder and the status line\'s picks read the record\'s', () => {
     const view = code.get('src/core/org/thread-view.ts')!
     const body = (name: string) => new RegExp(`function ${name}\\b[\\s\\S]*?\\n\\}`).exec(view)?.[0] ?? ''
     expect(body('overdueLine')).toMatch(/\btoldOverdue\(/)
     expect(body('overdueLine')).not.toMatch(/\bthreadOverdue\(/)
     expect(body('overdueShown')).toMatch(/\bthreadOverdue\(/)
     expect(body('overdueShown')).not.toMatch(/\btoldOverdue\(/)
-    for (const f of SOURCES.filter((x) => x.startsWith('src/core/sessions/'))) expect(code.get(f)!, f).not.toMatch(/\btoldOverdue\(/)
+    for (const f of [...SOURCES.filter((x) => x.startsWith('src/core/sessions/')), 'src/core/org/thread-recheck.ts']) expect(code.get(f)!, f).not.toMatch(/\btoldOverdue\(/)
   })
 })
 
