@@ -21,10 +21,12 @@ const SRC = path.resolve(__dirname, '../../src')
 /** Where agents build (checkouts, installs, derived data), and what reclaims it. */
 const CLEANUPS = { pruneTaskBuilds, pruneWorkspaceBuilds, pruneCacheEntries, pruneHostCaches } as const
 type Covered = { cleanup: keyof typeof CLEANUPS }
-type Place = Covered | { none: string }
+/** A cleanup a script runs itself: the script, and a line of it that does the removing. */
+type ScriptCovered = { script: string; marker: string }
+type Place = Covered | ScriptCovered | { none: string }
 
 /** Folders named `.open-walnut-*` in the account's home. */
-const HOME_FOLDERS: Record<string, Place> = {
+const HOME_FOLDERS: Record<string, Covered | { none: string }> = {
   '.open-walnut-worktrees': { cleanup: 'pruneWorkspaceBuilds' },
   '.open-walnut-host': { none: 'replicas of another machine\'s Walnut: its data copies and the program it runs, no session works in them' },
   '.open-walnut-standby': { none: 'a standby\'s copy of the leader\'s data home, written only by the standby receive; no session works in it' },
@@ -73,24 +75,53 @@ const OUTSIDE_DIRS: Record<string, Place> = {
   'home.host-replica': { none: 'same as .open-walnut-host' },
 }
 
+/**
+ * Folders under ~/.cache that src/ or scripts/ name (2026-12-09: the deploy's kept installs in
+ * ~/.cache/open-walnut-deploy-deps, 1.6 GB each and kept a day whatever the disk, were in no list
+ * above: three held 4.8 GB on a Mac at 23 GB free).
+ */
+const CACHE_FOLDERS: Record<string, Place> = {
+  'open-walnut': { none: 'the daemon dir (daemon-dir.ts): its own files, sessions and logs' },
+  'open-walnut-deploy-deps': { script: 'scripts/deploy-committed.sh', marker: 'prune_kept_installs() {' },
+  'open-walnut-images': { none: 'pasted images sent to a remote host, beside its daemon dir when /tmp is unusable' },
+  'open-walnut-test': { none: 'a test run\'s isolated home on a remote host, removed by the run' },
+  'walnut-cloud': { none: 'the maintainer\'s private land tooling, outside this repo; it prunes its own clones' },
+  'walnut-components': { none: 'npm tarballs of the component recipes, one per pinned version' },
+  'walnut-flaky': { none: 'one log of flaky tests, a line per event' },
+  'walnut-net-target': { none: 'one cargo target folder, rebuilt in place by build-walnut-net.sh' },
+  'walnut-push-gate': { none: 'passing verdicts, a small file per tree, 14 days' },
+}
+
 /** Tool caches a host's agents fill (each exported `*CacheDirs` finder in src/), by finder. */
 const HOST_CACHES: Record<string, Covered> = {
   bunTranspilerCacheDirs: { cleanup: 'pruneHostCaches' },
   bunInstallCacheDirs: { cleanup: 'pruneCacheEntries' },
 }
 
-const sources = (() => {
+const REPO = path.resolve(SRC, '..')
+function read(root: string, exts: RegExp): Array<{ file: string; text: string }> {
   const out: Array<{ file: string; text: string }> = []
   const walk = (dir: string) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name)
-      if (e.isDirectory()) walk(p)
-      else if (/\.(ts|tsx|mjs|cjs|js)$/.test(e.name)) out.push({ file: path.relative(SRC, p), text: fs.readFileSync(p, 'utf8') })
+      if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p) }
+      else if (exts.test(e.name)) out.push({ file: path.relative(SRC, p), text: fs.readFileSync(p, 'utf8') })
     }
   }
-  walk(SRC)
+  walk(root)
   return out
-})()
+}
+const sources = read(SRC, /\.(ts|tsx|mjs|cjs|js)$/)
+const scripts = read(path.join(REPO, 'scripts'), /\.(sh|ts|mjs|cjs|js)$/)
+
+function cacheFolders(): string[] {
+  const found = new Set<string>()
+  for (const { text } of [...sources, ...scripts]) {
+    // `~/.cache/<name>`, `${XDG_CACHE_HOME:-$HOME/.cache}/<name>` and path.join(home, '.cache', '<name>').
+    for (const m of text.matchAll(/\.cache(?:\}?\/|['"`],\s*['"`])([a-z0-9.-]*walnut[a-z0-9-]*)/g)) found.add(m[1])
+  }
+  return [...found].sort()
+}
 
 function homeFolderLiterals(): string[] {
   const found = new Set<string>()
@@ -127,9 +158,16 @@ describe('every place Walnut keeps on a host is classified for build output', ()
     }
   })
 
+  it('every Walnut folder under ~/.cache that src/ or scripts/ name', () => {
+    const found = cacheFolders()
+    expect(found.filter((n) => !(n in CACHE_FOLDERS)), 'add each to CACHE_FOLDERS: the cleanup that bounds it, or why it stays small').toEqual([])
+    expect(Object.keys(CACHE_FOLDERS).filter((n) => !found.includes(n))).toEqual([])
+  })
+
   it('names a cleanup that exists, and no stale entry', () => {
-    for (const place of [...Object.values(HOME_FOLDERS), ...Object.values(OUTSIDE_DIRS), ...Object.values(HOST_CACHES)]) {
+    for (const place of [...Object.values(HOME_FOLDERS), ...Object.values(OUTSIDE_DIRS), ...Object.values(HOST_CACHES), ...Object.values(CACHE_FOLDERS)]) {
       if ('cleanup' in place) expect(typeof CLEANUPS[place.cleanup], place.cleanup).toBe('function')
+      if ('script' in place) expect(fs.readFileSync(path.join(REPO, place.script), 'utf8'), place.script).toContain(place.marker)
     }
     const literals = new Set(homeFolderLiterals())
     expect(Object.keys(HOME_FOLDERS).filter((n) => !literals.has(n))).toEqual([])

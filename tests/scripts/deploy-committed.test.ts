@@ -359,6 +359,39 @@ out="$(cd "$here" && bun -e "console.log(require('leftpad'))" 2>&1)"; rc=$?
     expect(kept()).toHaveLength(2)
   })
 
+  // 2026-12-09, the Mac: three kept installs (1.6 GB each, real files, not clones) held 4.8 GB at
+  // 23 GB free. A kept install keeps its day only while the disk has room; under the line it goes
+  // after two hours unused, like the mirrors.
+  it('a kept install unused for hours goes on a low disk, and keeps its day while the disk has room', () => {
+    const { f, bun, bin } = patchedFixture('base\ntail\n')
+    installsPatched(bun, bin)
+    const deps = fs.realpathSync(path.join(f.tmp, '..')) + '/deps'
+    const kept = () => fs.readdirSync(deps).filter((n) => /^lock-[0-9a-f]{16}$/.test(n)).sort()
+    const age = (name: string, hours: number) => { const t = new Date(Date.now() - hours * 3_600_000); fs.utimesSync(path.join(deps, name), t, t) }
+    const patchAgain = (msg: string) => {
+      fs.appendFileSync(path.join(f.repo, 'patches', 'leftpad@1.0.0.patch'), '\n')
+      git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', msg, '--', 'patches')
+    }
+    const roomy = { WALNUT_DEVPROD_DRY_RUN: '1', WALNUT_BUN: bun, WALNUT_DEPLOY_DEPS_MIRROR: '1', WALNUT_DEPLOY_KEEP_INSTALL_MIN_FREE_GB: '0' }
+    expect(run(f, roomy).status).toBe(0)
+    const [first] = kept()
+    age(first, 3)
+    patchAgain('patch two')
+    expect(run(f, roomy).status).toBe(0)
+    expect(kept()).toHaveLength(2) // three hours unused, a day allowed: it stays
+    const second = kept().find((n) => n !== first)!
+    age(first, 3); age(second, 3)
+    patchAgain('patch three')
+    const low = { ...roomy, WALNUT_DEPLOY_KEEP_INSTALL_MIN_FREE_GB: '100000' }
+    const r = run(f, low)
+    expect(r.status, r.stderr).toBe(0)
+    // Both older installs went; the one this deploy made and links stays.
+    expect(kept()).toHaveLength(1)
+    expect(kept()).not.toContain(first)
+    expect(kept()).not.toContain(second)
+    expect(r.report!.dep.startsWith(path.join(deps, kept()[0]))).toBe(true)
+  })
+
   it('a kept install that no longer passes the patch check is not linked: the deploy installs afresh', () => {
     const { f, bun, bin } = patchedFixture('base\ntail\n')
     installsPatched(bun, bin)

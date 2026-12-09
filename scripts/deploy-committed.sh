@@ -316,7 +316,7 @@ clone_tree() { # copy-on-write copy of a node_modules dir without its dot caches
   done
 }
 mirror_deps() {
-  local key dir tmp old pid probe age
+  local key dir tmp old pid probe
   [[ -d "$SERVE_ROOT/node_modules" ]] || return 1
   mkdir -p "$deps_root" || return 1
   # Only a clone on the same volume costs no disk: macOS cp -c copies in full across volumes,
@@ -348,13 +348,11 @@ mirror_deps() {
   fi
   touch "$dir"
   # Older mirrors go once nothing has used them for two hours: a deploy that bypasses the
-  # queue (a dry run, WALNUT_DEVPROD_FORCE) may still be building from one.
-  # An install a deploy kept (lock-*, keep_install below) stays a day: a quiet night must not
-  # cost the morning's first deploy a fresh install.
+  # queue (a dry run, WALNUT_DEVPROD_FORCE) may still be building from one. Kept installs
+  # (lock-*) have their own rule: prune_kept_installs, once this deploy knows which it links.
   for old in "$deps_root"/*; do
-    [[ "$old" != "$dir" && -d "$old" && "${old##*/}" =~ ^(lock-)?[0-9a-f]{16}$ ]] || continue
-    if [[ "${old##*/}" == lock-* ]]; then age=1440; else age=120; fi
-    [[ -n "$(find "$old" -maxdepth 0 -mmin +"$age" 2>/dev/null)" ]] && rm -rf "$old"
+    [[ "$old" != "$dir" && -d "$old" && "${old##*/}" =~ ^[0-9a-f]{16}$ ]] || continue
+    [[ -n "$(find "$old" -maxdepth 0 -mmin +120 2>/dev/null)" ]] && rm -rf "$old"
   done
   deps_src="$dir"
 }
@@ -487,6 +485,21 @@ process.stdout.write(h.digest('hex').slice(0, 16))
 JS
   )
 }
+# An install a deploy kept (lock-*, keep_install below) stays a day: a quiet night must not cost
+# the morning's first deploy a fresh install. Unlike a mirror it is a real install (1.6 GB of its
+# own), so while the disk is under 30 GB free it goes after two hours unused, like the mirrors
+# (2026-12-09: three kept installs held 4.8 GB on a Mac at 23 GB free). $1: the one this deploy links.
+prune_kept_installs() {
+  local old keep_min=1440 free_gb
+  [[ -d "$deps_root" ]] || return 0
+  free_gb=$(df -kP "$deps_root" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}') || free_gb=""  # a failed probe never stops a deploy
+  [[ "$free_gb" =~ ^[0-9]+$ ]] && (( free_gb < ${WALNUT_DEPLOY_KEEP_INSTALL_MIN_FREE_GB:-30} )) && keep_min=120
+  for old in "$deps_root"/lock-*; do
+    [[ "$old" != "${1:-}" && -d "$old" && "${old##*/}" =~ ^lock-[0-9a-f]{16}$ ]] || continue
+    [[ -n "$(find "$old" -maxdepth 0 -mmin +"$keep_min" 2>/dev/null)" ]] && rm -rf "$old"
+  done
+  return 0
+}
 keep_install() { # move the clone's fresh install to $1 (a rename, never a copy) and link it from there
   local tmp="$deps_root/.copy.$$"
   [[ -d "$BUILD/node_modules" && ! -L "$BUILD/node_modules" ]] || return 1
@@ -512,6 +525,7 @@ kept=""
 if [[ -n "$missing" && "${WALNUT_DEPLOY_DEPS_MIRROR:-1}" != 0 ]] && key="$(lock_key)" && [[ "$key" =~ ^[0-9a-f]{16}$ ]]; then
   kept="$deps_root/lock-$key"
   if [[ -d "$kept/node_modules" ]]; then
+    touch "$kept"   # in use from here: a parallel deploy's prune_kept_installs leaves it
     rm -rf "$BUILD/node_modules"; rm -f "$BUILD/web/node_modules"
     again="$(link_deps "$kept" "$kept")" || again="unreadable"
     if [[ -z "$again" ]]; then
@@ -527,6 +541,7 @@ if [[ -n "$missing" && "${WALNUT_DEPLOY_DEPS_MIRROR:-1}" != 0 ]] && key="$(lock_
     fi
   fi
 fi
+[[ "${WALNUT_DEPLOY_DEPS_MIRROR:-1}" == 0 ]] || prune_kept_installs "$kept"
 if [[ -n "$missing" ]]; then
   echo "The checkout's node_modules lacks what this commit declares ($(echo "$missing" | tr '\n' ' ')); installing the commit's lockfile in the clone."
   bun_bin="${JS_RUN[0]}"
