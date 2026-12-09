@@ -97,5 +97,10 @@ describe('sub-threads on the new Threads screen, on a real server', () => {
     expect(parentsHere(list, true).get(subId)).toMatchObject({ id: SOURCE })
     expect(branchesOf(list, SOURCE, true).map((t) => t.id)).toEqual([subId])
     expect(threadTree(list, true).map((x) => [x.id, x.branches.map((b) => b.id)])).toEqual([[SOURCE, [subId]]])
+    // One level is stored: the sub-thread's later request does not branch out (409), and nothing moves.
+    const nested = await api('POST', `/api/v1/tasks/${node}/threads/${subId}/split`, { message: 'tm-b0b1b203', request: true, keep_open: true })
+    expect(nested.status).toBe(409)
+    expect(JSON.stringify(nested.json)).toContain('sub-thread already')
+    expect(entriesOf((await threads()).find((t) => t.id === subId)!).map((e) => e.r.no)).toEqual([57, 58])
   })
 })

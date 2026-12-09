@@ -21,7 +21,9 @@ import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
-import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
+import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
+import { NESTED_STAYS } from '../../../src/core/org/thread-branch-out.js'
+import { requestWords, wordsMark } from '../../../src/core/org/thread-readable.js'
 import { BRANCH_OUT, boxOfWire } from '../../../src/core/org/box-ref.js'
 import { ThreadError } from '../../../src/core/org/threads-model.js'
 
@@ -112,5 +114,51 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await store.readThreads(NODE)).threads.filter((t) => t.branchOf)).toHaveLength(0)
     // His words from a card are a request of their own, never the tail of #3 (unanswered, the one before them).
     expect(requestsOf(src).map((r) => [r.no, r.messageIds.length])).toEqual([[1, 1], [2, 1], [3, 1], [4, 1]])
+  })
+  it('the node told of his Branch out from A1 hears it is a sub-thread to keep apart, which question his words follow, and no thread to merge it into', async () => {
+    const box = boxOfWire({ threadRe: 'tm-a1b2c301', threadReplies: `${BRANCH_OUT},A1` })
+    const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Do climbing roses need the same soil?', inChat: true, threadId: SOURCE, box: box! })
+    expect(cap!.hint.branchedOut).toEqual({ id: SOURCE, title: 'Rose bed' })
+    expect(cap!.hint.open, 'no open thread offered: a merge would undo his Branch out').toEqual([])
+    expect(cap!.hint.related ?? []).toEqual([])
+    expect(cap!.hint.box, 'the question of the card his words were typed under').toMatchObject({ kind: 'his', words: 'Which roses survive clay soil?' })
+    const text = threadHintText(cap!.hint)
+    expect(text).toContain(`a sub-thread he branched out of ${SOURCE}`)
+    expect(text).not.toContain('merge_into')
+    expect(text).not.toContain('merge=')
+  })
+
+  it('two Replies in a row on the same card, no answer between, stay one request; a Reply on another card is a request of its own', async () => {
+    const reply = async (text: string, re: string, names: string) => {
+      const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: SOURCE, box: boxOfWire({ threadRe: re, threadReplies: names })! })
+      await cap!.commit({ told: false })
+    }
+    await reply('Check the drainage first.', 'tm-a1b2c301', 'A1')
+    await reply('And the pH too.', 'tm-a1b2c301', 'A1')
+    let reqs = requestsOf((await read(SOURCE))!)
+    expect(reqs.map((r) => [r.no, r.messageIds.length]), 'his two lines on A1 are #4').toEqual([[1, 1], [2, 1], [3, 1], [4, 2]])
+    await reply('Loose, then.', 'tm-a1b2c302', 'A0')
+    reqs = requestsOf((await read(SOURCE))!)
+    expect(reqs.map((r) => r.no), 'another box: a request of its own').toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('a request moved by a Branch out keeps the readable version started before the move: it is found where it is now', async () => {
+    const out = await store.splitThread(NODE, SOURCE, 'tm-a1b2c302', 'human', { request: true })
+    const file = await store.readThreads(NODE)
+    const words = requestWords(file, SOURCE, 2)
+    expect(words?.threadId, 'followed to the sub-thread').toBe(out.thread.id)
+    const version = { title: 'Compost for the rose bed', summary: 'How much compost the bed needs.', lang: 'his own', at: new Date().toISOString(), of: wordsMark(words!.text) }
+    expect(await store.setRequestReadable(NODE, SOURCE, 2, undefined, version)).toBe(true)
+    const head = (await read(out.thread.id))!.messages.find((m) => m.id === 'tm-a1b2c302') as { readable?: { title: string } }
+    expect(head.readable?.title).toBe('Compost for the rose bed')
+  })
+
+  it('nothing branches out of a sub-thread (one level is stored): 409, and nothing is written', async () => {
+    const out = await store.splitThread(NODE, SOURCE, 'tm-a1b2c302', 'human', { request: true })
+    const before = (await read(out.thread.id))!.messages.length
+    const err = await store.splitThread(NODE, out.thread.id, 'tm-a1b2c303', 'human', { request: true }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ThreadError)
+    expect((err as ThreadError).message).toBe(NESTED_STAYS)
+    expect((await read(out.thread.id))!.messages).toHaveLength(before)
   })
 })

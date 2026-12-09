@@ -125,15 +125,23 @@ export function checkPassed(answer: string): boolean {
   return /^\s*faithful\s*\.?\s*$/i.test(answer);
 }
 
-/** The words of one request on a thread (every message carrying its number, in order), its head's id and its messages. */
-export function requestWords(file: ThreadsFile, threadId: string, req: number, reqNode?: string): { text: string; head: string; messages: ThreadMessage[] } | null {
-  const t = file.threads.find((x) => x.id === threadId);
-  if (!t) return null;
+/**
+ * The words of one request (every message carrying its number, in order), its head's id, its messages
+ * and the thread holding it now: `threadId`, or the live thread it moved to since (a Branch out, a split
+ * or a merge: numbers are unique per node and travel with the messages), so a version started before
+ * the move is still made. Null when no live thread holds it.
+ */
+export function requestWords(file: ThreadsFile, threadId: string, req: number, reqNode?: string): { text: string; head: string; messages: ThreadMessage[]; threadId: string } | null {
   const key = requestKey(req, reqNode);
-  const msgs = t.messages.filter((m) => { const f = m as RequestFields; return f.req !== undefined && requestKey(f.req, f.reqNode) === key; });
-  if (!msgs.length) return null;
+  const of = (t: ThreadsFile['threads'][number]) => t.messages.filter((m) => { const f = m as RequestFields; return f.req !== undefined && requestKey(f.req, f.reqNode) === key; });
+  const named = file.threads.find((x) => x.id === threadId);
+  let t = named && of(named).length ? named : undefined;
+  // A closed record of a merge or a move to another node is no home: the words live where it points.
+  t ??= file.threads.find((x) => x.id !== threadId && !(x.closed && (x.movedTo || x.mergedInto)) && of(x).length > 0);
+  if (!t) return null;
+  const msgs = of(t);
   const head = msgs.find((m) => (m as RequestFields).replies !== undefined || (m as RequestFields).round !== undefined) ?? msgs[0]!;
-  return { text: msgs.map((m) => m.text).join('\n\n'), head: head.id, messages: msgs };
+  return { text: msgs.map((m) => m.text).join('\n\n'), head: head.id, messages: msgs, threadId: t.id };
 }
 
 /** The vias that are always his own words; a post on a node's Threads (`import`) is his only when the write said so. */

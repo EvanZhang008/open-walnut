@@ -273,6 +273,16 @@ function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
   return key && r ? { key, name: r.name } : null;
 }
 
+/**
+ * His message `m` may join the request of `prev` right before it: a plain line, or a line typed in the
+ * same card's box as `prev` (same `re` and the same reply names). Pure.
+ */
+function joinsAfter(prev: Pick<Msg, 're' | 'reReplies'>, m: Pick<Msg, 're' | 'reReplies'>): boolean {
+  if (!m.reReplies?.length) return true;
+  const a = prev.reReplies ?? [];
+  return !!m.re && prev.re === m.re && a.length === m.reReplies.length && m.reReplies.every((n) => a.includes(n));
+}
+
 function sameAnswer(a: Msg['answer'], b: Msg['answer']): boolean {
   if (!a || !b) return !a && !b;
   return a.at === b.at && a.text === b.text;
@@ -305,13 +315,15 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
       const prev = e.msgs[i - 1];
       // His words from one card of the new Threads screen (a Reply, a Follow up, a Branch out: `reReplies`)
-      // are a request of their own, never the tail of the request before them (it may be another one he
-      // has no answer to yet): they say which request they follow up.
-      if (prev && prev.req !== undefined && !m.reReplies?.length && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
+      // are a request of their own, never the tail of another request before them (it may be one he has
+      // no answer to yet): they say which request they follow up. His lines in a row on the same card
+      // (the same box and replies) are one request, as his lines in a row always are.
+      if (prev && prev.req !== undefined && joinsAfter(prev, m) && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
         e.setMessage(i, { req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) });
         return;
       }
-      if (pending && !m.reReplies?.length && sameAnswer(e.msgs[pending.msgs[pending.msgs.length - 1]!]!.answer, m.answer)) { pending.msgs.push(i); return; }
+      const last = pending ? e.msgs[pending.msgs[pending.msgs.length - 1]!]! : null;
+      if (pending && last && joinsAfter(last, m) && sameAnswer(last.answer, m.answer)) { pending.msgs.push(i); return; }
       pending = { e, at: m.at, msgs: [i], opener: false };
       groups.push(pending);
     });

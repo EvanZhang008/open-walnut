@@ -20,10 +20,11 @@
  * Pure (the switch is passed in).
  */
 import { splitThreadMessage, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { actSettlesDecision, requestsOf, type RequestThread } from './thread-requests.js';
+import { requestsOf, type RequestThread } from './thread-requests.js';
+import { branchSetOf } from './thread-branch-set.js';
 import { BRANCH_OUT, REPLY_NAME } from './box-ref.js';
 import { branchFor, withBranch } from './thread-layers.js';
-import type { BranchFrom } from './thread-layers-view.js';
+import { PARENT_ID_RE, type BranchFrom } from './thread-layers-view.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 
 export { BRANCH_OUT };
@@ -34,43 +35,16 @@ export const asksBranchOut = (replies: readonly string[] | undefined): boolean =
 /** Why a request is not branched out: it opened the thread, so it is the thread itself. */
 export const FIRST_REQUEST_STAYS = 'This request opened the thread: it is the thread itself, so it does not branch out. Branch out a later request, or one reply.';
 
+/** Why nothing branches out of a sub-thread: one level is stored, so it would hang on the root, not under it. */
+export const NESTED_STAYS = 'This thread is a sub-thread already: one level of sub-threads is kept, so nothing branches out of it. Branch out from its parent instead.';
+
 /** Why a request is not branched out while a decision of it waits on him. */
 export const DECISION_STAYS = 'A decision of this request still waits on his answer, and it lives on this thread: branch it out once he has answered it.';
 
 type Msg = ThreadMessage & { req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; re?: string; reReplies?: string[] };
 
-/**
- * The messages a request branched out takes with it, oldest first: every message of the request
- * `messageId` belongs to, his reactions to it, and the requests that follow it up (his words typed
- * under one of its cards, their `re`), theirs too. A message of no request (a thread before numbers)
- * goes alone. `first`: the request is the thread's first (nothing to branch: FIRST_REQUEST_STAYS);
- * `asking`: one of them holds a decision still waiting on him (DECISION_STAYS). Pure.
- */
-export function requestMessageIds(t: OrgThread, messageId: string): { ids: string[]; first: boolean; asking: boolean } {
-  const msgs = t.messages as Msg[];
-  const reqs = requestsOf(t as unknown as RequestThread);
-  const start = reqs.find((r) => r.messageIds.includes(messageId));
-  if (!start || start.no === undefined) return { ids: msgs.some((m) => m.id === messageId) ? [messageId] : [], first: false, asking: false };
-  const going = new Set<string>();
-  const todo = [start];
-  const taken = new Set<typeof start>();
-  while (todo.length) {
-    const r = todo.pop()!;
-    if (taken.has(r)) continue;
-    taken.add(r);
-    for (const id of r.messageIds) going.add(id);
-    for (const m of msgs) if (m.reactsTo && m.reactsTo.req === r.no && (m.reactsTo.reqNode ?? undefined) === r.node) going.add(m.id);
-    // The requests that follow this one up: their first message's box is one of its messages.
-    for (const x of reqs) {
-      if (taken.has(x) || !x.messageIds.length) continue;
-      const head = msgs.find((m) => m.id === x.messageIds[0]);
-      if (head?.re && r.messageIds.includes(head.re)) todo.push(x);
-    }
-  }
-  // A decision of it still waiting on him: its question and choices live on the thread's record, so it stays.
-  const asking = [...taken].some((r) => r.replies.some((x) => x.kind === 'ask' && !actSettlesDecision(x.acted?.how)));
-  return { ids: msgs.filter((m) => going.has(m.id)).map((m) => m.id), first: reqs[0] === start, asking };
-}
+/** The messages a request's Branch out takes, and whether it may go (thread-branch-set.ts, the rule the screen reads too). Pure. */
+export const requestMessageIds = (t: OrgThread, messageId: string) => branchSetOf(t as unknown as RequestThread, messageId);
 
 /**
  * Where a sub-thread branched out from one reply started: the request whose box his words were typed
@@ -98,6 +72,16 @@ export function filedBranchOut(file: Pick<ThreadsFile, 'threads'>, threadId: str
   return t && m ? { t, m } : null;
 }
 
+/**
+ * The thread hangs under a parent here (a named parent, or a live thread of this node): a sub-thread,
+ * which branches nothing out (the screen offers no Branch out there either). Pure.
+ */
+export function isSubThread(file: Pick<ThreadsFile, 'threads'>, t: OrgThread): boolean {
+  const p = t.branchOf?.id;
+  if (!p) return false;
+  return PARENT_ID_RE.test(p) || file.threads.some((x) => x.id === p && !(x.closed && (x.movedTo || x.mergedInto)));
+}
+
 export interface BranchOutOptions {
   /** The new thread's id, chosen ahead (the node is told it before the write: thread-capture.ts). */
   newId?: string;
@@ -122,6 +106,7 @@ export function branchOutRequest(file: ThreadsFile, threadId: string, messageId:
   if (!ids.length) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
   if (first) throw new ThreadError('first_request', 409, FIRST_REQUEST_STAYS);
   if (asking) throw new ThreadError('bad_input', 409, DECISION_STAYS);
+  if (o.hang && isSubThread(file, t)) throw new ThreadError('bad_input', 409, NESTED_STAYS);
   const split = splitThreadMessage(file, threadId, ids[0]!, by, at, o.newId, o.lang ?? 'en', { keepOpen: true, along: ids.slice(1) });
   const title = branchTitleOf(split.thread);
   let next: ThreadsFile = title ? { ...split.file, threads: split.file.threads.map((x) => (x.id === split.thread.id ? { ...x, title } : x)) } : split.file;

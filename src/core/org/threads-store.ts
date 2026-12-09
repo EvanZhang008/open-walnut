@@ -575,7 +575,8 @@ export async function setRequestReadable(taskId: string, threadId: string, req: 
       const { readable: _gone, ...rest } = m as ThreadMessage & { readable?: ReadableVersion };
       return rest as ThreadMessage;
     };
-    return { file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, messages: t.messages.map(put) } : t)) }, out: true };
+    // Where the request lives now (requestWords follows one that moved since the version was started).
+    return { file: { ...cur, threads: cur.threads.map((t) => (t.id === words.threadId ? { ...t, messages: t.messages.map(put) } : t)) }, out: true };
   }, { heard: false });
 }
 
@@ -623,11 +624,15 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
   if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');
-  if (!res.duplicate) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
+  // His words from a card's Branch out (thread-branch-out.ts): filed as a Reply there, now their own
+  // sub-thread. The screen hears of it once both writes are done, so it never reads them as a reply
+  // that stayed (request-view-tree-model.ts branchResult) between the two.
+  const asksBranch = !res.duplicate && !res.created && !!input.threadId && asksBranchOut(input.reReplies);
+  if (!res.duplicate && !asksBranch) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
   // Joined only for its timing: its subject is checked now, and it leaves for a thread of its own unless it is that one (thread-join-check.ts).
   if (!res.duplicate && res.joined === 'recent' && !answeredAsk) void import('./thread-join-check.js').then((m) => m.checkJoinedMessage(taskId, res.thread.id, res.message.id));
-  // His words from a card's Branch out (thread-branch-out.ts): filed as a Reply there, now their own sub-thread.
-  const branched = !res.duplicate && !res.created && input.threadId && asksBranchOut(input.reReplies) ? await branchOutFiled(taskId, res.thread.id, res.message.id, input) : null;
+  const branched = asksBranch ? await branchOutFiled(taskId, res.thread.id, res.message.id, input) : null;
+  if (asksBranch) emit({ taskId, kind: 'filed', threadId: res.thread.id });
   return { ...res, ...(branched ? { thread: branched } : {}), node: taskId };
 }
 

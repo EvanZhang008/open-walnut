@@ -15,7 +15,7 @@ import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
 import {
   fileMessage, FOLLOW_UP_REOPENS_MS, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
-  type FileMessageInput, type ThreadCloseHow, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
+  type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -76,6 +76,11 @@ export interface ThreadHintState {
   question?: boolean;
   /** Typed in one box of its card (threads_box_input): the question it follows, in a few words (thread-box-follow-up.ts). */
   box?: { kind: 'his' | 'opener' | 'description'; words: string };
+  /**
+   * The new thread is a sub-thread he branched out of this one from one reply card
+   * (thread-branch-out.ts): nothing is offered to merge, which would undo his Branch out.
+   */
+  branchedOut?: { id: string; title: string };
 }
 
 export interface ThreadCapture {
@@ -133,12 +138,12 @@ type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
  * (threads-store.ts branchOutFiled, thread-branch-out.ts) when the box asks one: the node is told
  * the sub-thread his words open, under the id the store will give it. Anything else is the plan as filed. Pure but for the switch.
  */
-function branchOutPlan(plan: ReturnType<typeof fileMessage>, draft: FileMessageInput, at: string): ReturnType<typeof fileMessage> {
+function branchOutPlan(plan: ReturnType<typeof fileMessage>, draft: FileMessageInput, at: string): ReturnType<typeof fileMessage> & { branchedOut?: OrgThread } {
   if (plan.duplicate || plan.created || !draft.threadId || !asksBranchOut(draft.reReplies) || !threadsLayersNow()) return plan;
   try {
     const from = branchFromOf(plan.thread, plan.message);
     const r = branchOutRequest(plan.file, plan.thread.id, plan.message.id, 'human', at, { hang: true, ...(draft.newThreadId ? { newId: draft.newThreadId } : {}), ...(from ? { from } : {}), ...(draft.lang ? { lang: draft.lang } : {}) });
-    return { ...plan, file: r.file, thread: r.thread, created: true };
+    return { ...plan, file: r.file, thread: r.thread, created: true, branchedOut: r.from };
   } catch {
     return plan;
   }
@@ -273,11 +278,15 @@ export async function prepareThreadCapture(input: {
   const nowMs = Date.parse(at);
   // A thread this message opened again is no close to tell.
   const closed = cur.threads.filter((t) => t.closed && !t.closed.told && t.id !== planned.thread.id && nowMs - Date.parse(t.closed.at) < CLOSE_NEWS_MS);
-  const open = sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id).slice(0, HINT_OPEN_MAX);
+  // A Branch out: his words are a sub-thread by his own press, so no open or related thread is offered to merge it into.
+  const branched = planned.branchedOut;
+  const open = branched ? [] : sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id).slice(0, HINT_OPEN_MAX);
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
-  const related = planned.created && !planned.duplicate && input.related !== false ? await relatedOf(task.id, words.text, planned.thread.id, nowMs, cur.threads) : [];
+  const related = planned.created && !planned.duplicate && !branched && input.related !== false ? await relatedOf(task.id, words.text, planned.thread.id, nowMs, cur.threads) : [];
   // The box the store takes it for (fileMessage kept `re`): the node hears which question it follows.
-  const about = planned.message.re && !planned.duplicate ? boxQuestionOf(cur.threads.find((t) => t.id === planned.thread.id) ?? planned.thread, planned.message.re) : null;
+  // A Branch out's box is a card of the thread it branched out of, where that message stays.
+  const boxThread = cur.threads.find((t) => t.id === (branched ? draft.threadId : planned.thread.id)) ?? planned.thread;
+  const about = planned.message.re && !planned.duplicate ? boxQuestionOf(boxThread, planned.message.re) : null;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
@@ -289,6 +298,7 @@ export async function prepareThreadCapture(input: {
     ...(await cardLineAsked(task) ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }) } : {}),
     ...(planned.created && isQuestionThread(planned.thread) ? { question: true } : {}),
     ...(about ? { box: about } : {}),
+    ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
   return {
     hint,
@@ -392,7 +402,10 @@ export function threadHintText(s: ThreadHintState): string {
   } else if (s.joined === 'reaction') {
     text = `filed under thread ${s.threadId} ${q(s.title)}: a bare reaction to your newest answer there.`;
   }
-  else if (s.created) {
+  else if (s.created && s.branchedOut) {
+    // His Branch out made it a sub-thread: no merge offered, which would undo it.
+    text = `filed as new thread ${s.threadId}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
+  } else if (s.created) {
     // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
     const one = !!s.card && oneMatterNow();
     text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${one ? ' for now' : ''}.`;
