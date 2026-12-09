@@ -34,7 +34,7 @@ final class OrgThreadLayersTests: XCTestCase {
     func testEveryBranchNamesItsParentAndTheParentNamesNone() throws {
         let (all, _) = try fixture()
         let parents = OrgThreadLayers.threadParents(all)
-        // Each thread its own card: a branch's card names its parent (its one "Part of" line), the
+        // Each thread its own card: a branch's card names its parent (its one "Parent:" line), the
         // parent's own card and a loose thread name none (2026-12-03: no nested drawing).
         for id in ["th-b01", "th-b02", "th-b05", "th-b20"] {
             XCTAssertEqual(parents[id], .init(id: "th-p0", title: "Kitchen remodel", named: false), id)
@@ -82,16 +82,50 @@ final class OrgThreadLayersTests: XCTestCase {
             try thread("th-f", extra: legacy),
         ]
         let on = OrgThreadLayers.parentLines(all, walnutOn: true)
-        XCTAssertEqual(on["th-a"], .init(id: "th-p0", title: "Kitchen remodel", named: false, linkable: true, walnut: false))
-        XCTAssertEqual(on["th-b"]?.linkable, false)
-        XCTAssertEqual(on["th-c"]?.linkable, false)
-        XCTAssertEqual(on["th-d"], .init(id: "tp-1234567", title: "Garden", named: true, linkable: false, walnut: false))
+        XCTAssertEqual(on["th-a"], .init(id: "th-p0", title: "Kitchen remodel", named: false, held: true, siblings: ["th-e", "th-f"], walnut: false))
+        XCTAssertEqual(on["th-b"]?.held, false)
+        XCTAssertEqual(on["th-c"]?.held, false)
+        XCTAssertEqual(on["th-d"], .init(id: "tp-1234567", title: "Garden", named: true, held: false, siblings: [], walnut: false))
         XCTAssertEqual(on["th-e"]?.walnut, true)
         XCTAssertEqual(on["th-f"]?.walnut, true)
         let off = OrgThreadLayers.parentLines(all, walnutOn: false)
         XCTAssertNil(off["th-e"])
         XCTAssertNil(off["th-f"])
-        XCTAssertEqual(off["th-a"]?.linkable, true)
+        XCTAssertEqual(off["th-a"]?.held, true)
+    }
+
+    /// The web's `parentTarget`: a held parent takes every tap to its card; a parent not held here
+    /// (named, or not in this list) takes the taps to the other cards under it, in order, round
+    /// again; with none the title goes nowhere (a disabled button).
+    func testAParentLinesTapsGoToItsCardOrRoundTheOtherCardsUnderIt() throws {
+        let all = [
+            try thread("th-n1", extra: branch(of: "tp-7654321", name: "Garden")),
+            try thread("th-n2", extra: branch(of: "tp-7654321", name: "Garden")),
+            try thread("th-n3", extra: branch(of: "tp-7654321", name: "Garden")),
+            try thread("th-lone", extra: branch(of: "tp-1111111", name: "Shed")),
+            try thread("th-p0", title: "Kitchen remodel"),
+            try thread("th-k1", extra: branch(of: "th-p0")),
+            try thread("th-gone", extra: branch(of: "th-zz9999", name: "Old kitchen")),
+            try thread("th-gone2", extra: branch(of: "th-zz9999", name: "Old kitchen")),
+        ]
+        let lines = OrgThreadLayers.parentLines(all, walnutOn: true)
+        let n1 = try XCTUnwrap(lines["th-n1"])
+        XCTAssertEqual(n1.siblings, ["th-n2", "th-n3"])
+        XCTAssertEqual((0..<5).map { OrgThreadLayers.target(n1, click: $0) }, ["th-n2", "th-n3", "th-n2", "th-n3", "th-n2"])
+        XCTAssertEqual(OrgThreadLayers.target(try XCTUnwrap(lines["th-n3"]), click: 0), "th-n1")
+        let lone = try XCTUnwrap(lines["th-lone"])
+        XCTAssertNil(OrgThreadLayers.target(lone, click: 0), "a parent of one has somewhere to go")
+        XCTAssertEqual(OrgThreadLayers.target(try XCTUnwrap(lines["th-k1"]), click: 3), "th-p0", "a held parent's taps leave its card")
+        XCTAssertEqual(OrgThreadLayers.target(try XCTUnwrap(lines["th-gone"]), click: 0), "th-gone2", "a parent moved away is not held")
+        // Only cards count as siblings: a thread of a task below and a merged record do not.
+        let mixed = [
+            try thread("th-s1", extra: branch(of: "tp-2222222", name: "Porch")),
+            try thread("th-s2", extra: branch(of: "tp-2222222", name: "Porch") + #","owner":{"task_id":"t1"}"#),
+            try thread("th-s3", extra: branch(of: "tp-2222222", name: "Porch") + #","closed":{"how":"merged","at":"2026-12-02T09:30:00.000Z","by":"node"},"mergedInto":{"id":"th-s1","at":"2026-12-02T09:30:00.000Z"}"#),
+        ]
+        XCTAssertEqual(OrgThreadLayers.parentLines(mixed, walnutOn: true)["th-s1"]?.siblings, [], "a thread that is no card here counts as a sibling")
+        XCTAssertEqual(OrgThreadLayers.parentLabel, "Parent")
+        XCTAssertEqual(OrgThreadLayers.noOtherUnderParent, "No other thread under this parent here")
     }
 
     func testAChainHangsUnderItsRootAndACycleReadEndsOnAMember() throws {

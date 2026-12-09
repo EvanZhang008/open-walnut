@@ -27,11 +27,28 @@ enum OrgThreadLayers {
         /// The real thread's title, or the named parent's name.
         let title: String
         let named: Bool
-        /// The parent is drawn as a card of this list (not a thread of a task below, not a merged
-        /// record), so its title can take him there: a link never ends nowhere.
-        var linkable = true
+        /// The parent is a thread this list draws as a card (not named, not a thread of a task below,
+        /// not a merged record): its title takes him to that card (server `held`).
+        var held = true
+        /// The other cards under the same parent, in the list's order (server `siblings`): where the
+        /// title goes, one per tap, when the parent is not held here.
+        var siblings: [String] = []
         /// Walnut put the thread there by itself: the line offers a one-tap Take out.
         var walnut = false
+    }
+
+    /// The line's word before the parent's title (server thread-card-words.ts PARENT_LABEL).
+    static let parentLabel = "Parent"
+    /// Why the title takes him nowhere (server NO_OTHER_UNDER_PARENT).
+    static let noOtherUnderParent = "No other thread under this parent here"
+
+    /// Where the `click`-th tap (from 0) on a parent line's title goes (server parentTarget): the
+    /// parent's own card when this list holds it; else the other cards under that parent, one per
+    /// tap, round again; nil with none (the title is a disabled button saying why). Pure.
+    static func target(_ p: Parent, click: Int) -> String? {
+        if p.held { return p.id }
+        guard !p.siblings.isEmpty else { return nil }
+        return p.siblings[((click % p.siblings.count) + p.siblings.count) % p.siblings.count]
     }
 
     /// Who put it there as this version reads it (the server's `branchViaOf`): an older version
@@ -59,9 +76,13 @@ enum OrgThreadLayers {
         let shown = drawn(all, walnutOn: walnutOn)
         let cards = Set(shown.filter { $0.owner == nil && !($0.closed != nil && $0.mergedInto != nil) }.map(\.id))
         var out = threadParents(shown)
+        // The cards under each parent, in the list's order.
+        var under: [String: [String]] = [:]
+        for t in shown { if let p = out[t.id], cards.contains(t.id) { under[p.id, default: []].append(t.id) } }
         for t in shown {
             guard var p = out[t.id] else { continue }
-            p.linkable = !p.named && cards.contains(p.id)
+            p.held = !p.named && cards.contains(p.id)
+            p.siblings = (under[p.id] ?? []).filter { $0 != t.id }
             p.walnut = t.branchOf.map(viaOf) == "walnut"
             out[t.id] = p
         }

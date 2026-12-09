@@ -36,6 +36,8 @@ struct OrgThreadsView: View {
     private var focusThreadId: String? { activeFocus?.threadId }
     /// A card's parent line was tapped: the parent's card comes into view as a push brings one.
     @State private var ownFocus: OrgThreadFocus?
+    /// Taps on each card's parent line, by thread and parent id: where its next tap goes (`OrgThreadLayers.target`).
+    @State private var parentClicks: [String: Int] = [:]
     /// The newer of the page's request (a push, a link) and a parent line's tap.
     private var activeFocus: OrgThreadFocus? {
         [focus, ownFocus].compactMap { $0 }.max { $0.at < $1.at }
@@ -496,7 +498,7 @@ struct OrgThreadsView: View {
             testMarked: testMark?.threadId == t.id,
             refused: store.refusedThreadId == t.id,
             parent: parent,
-            onOpenParent: parent.flatMap { p in p.linkable ? { openParent(p) } : nil },
+            onOpenParent: parent.flatMap { p in OrgThreadLayers.target(p, click: 0) == nil ? nil : { openParent(t, p) } },
             onTakeOut: parent.flatMap { p in p.walnut ? { move(t, under: nil) } : nil },
             // A card standing as its grey box writes nothing (a box's seen mark as it goes, a late tap).
             leaving: leaving,
@@ -1040,10 +1042,15 @@ struct OrgThreadsView: View {
     }
 
     /// A card's parent line, tapped: the parent's own card comes into view (its fold opens for the
-    /// visit, as a push opens one) and is marked a moment.
-    private func openParent(_ p: OrgThreadLayers.Parent) {
-        guard p.linkable else { return }
-        ownFocus = OrgThreadFocus(threadId: p.id, at: Date(), fromPage: true)
+    /// visit, as a push opens one) and is marked a moment; a parent this list does not hold takes him
+    /// to the other cards under it, one per tap, round again (`OrgThreadLayers.target`).
+    private func openParent(_ t: OrgThread, _ p: OrgThreadLayers.Parent) {
+        // Counted per card and parent: a card moved under another parent starts at its first card.
+        let key = "\(t.id) \(p.id)"
+        let click = parentClicks[key] ?? 0
+        guard let to = OrgThreadLayers.target(p, click: click) else { return }
+        parentClicks[key] = click + 1
+        ownFocus = OrgThreadFocus(threadId: to, at: Date(), fromPage: true)
     }
 
     /// Moves a thread under another (or out of its parent, ""), and offers its Undo.
@@ -1598,14 +1605,14 @@ struct OrgThreadCard: View {
         }
     }
 
-    /// "Part of <parent's title>", the title a link to the parent's card, as the web's thread card
-    /// writes it; no description (2026-12-03, the user: "add the parent ttiel in the card and can be
-    /// clciked. no description needed").
+    /// "Parent: <parent's title>", the title always a button, as the web's thread card writes it; no
+    /// description (2026-12-03, the user asked for the parent's title on the card, tappable, with no
+    /// description; 2026-12-08 for the word Parent). With nowhere to go it is disabled and says why.
     @ViewBuilder
     private func parentLine(_ p: OrgThreadLayers.Parent) -> some View {
         // The parent's title is never cut (it is the only name of where the link goes): a long one
         // wraps inside the card, as the web's line does.
-        let words = (Text("Part of ").foregroundStyle(.secondary)
+        let words = (Text("\(OrgThreadLayers.parentLabel): ").foregroundStyle(.secondary)
             + Text(p.title)
                 .foregroundStyle(onOpenParent == nil ? Color.secondary : Theme.tint)
                 .fontWeight(onOpenParent == nil ? .regular : .medium))
@@ -1621,17 +1628,13 @@ struct OrgThreadCard: View {
 
     @ViewBuilder
     private func parentLink(_ words: some View, _ p: OrgThreadLayers.Parent) -> some View {
-        if let onOpenParent {
-            Button(action: onOpenParent) { words.walnutTouchTarget() }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Part of \(p.title)")
-                .accessibilityHint("Shows the parent thread")
-                .accessibilityIdentifier("org.thread.parent")
-        } else {
-            words
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("org.thread.parent")
-        }
+        Button(action: { onOpenParent?() }) { words.walnutTouchTarget() }
+            .buttonStyle(.plain)
+            .disabled(onOpenParent == nil)
+            .accessibilityLabel("\(OrgThreadLayers.parentLabel): \(p.title)")
+            .accessibilityHint(onOpenParent == nil ? OrgThreadLayers.noOtherUnderParent
+                               : p.held ? "Shows the parent thread" : "Shows the next thread under this parent")
+            .accessibilityIdentifier("org.thread.parent")
     }
 
     /// Walnut read it as part of that matter by itself: one tap takes it out (with the list's Undo).

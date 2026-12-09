@@ -561,10 +561,9 @@ final class ThreadsModesUITests: XCTestCase {
         state.releaseWrites()
     }
 
-    /// Threads with parents (2026-12-03, the user: "we jsut need to show the thread each one as
-    /// isolated, but we can add the parent ttiel in the card and can be clciked. no description
-    /// needed. So no more visuli nested as it is confusing"): every thread its own card, a branch's
-    /// card says "Part of <parent>" and the title brings the parent's card into view; a thread moves
+    /// Threads with parents (2026-12-03, the user asked for each thread as its own card, the parent's
+    /// title on it, tappable, no nesting): every thread its own card, a branch's card says
+    /// "Parent: <parent>" and the title brings the parent's card into view; a thread moves
     /// under a parent from its card's menu, with Undo.
     func testABranchNamesItsParentInOneTappableLineAndAThreadMovesUnderItWithUndo() throws {
         state.layers = true
@@ -577,7 +576,7 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "branches")).firstMatch.exists, "a branch count is still drawn")
         let line = tiles.descendants(matching: .any)["org.thread.parent"]
         XCTAssertTrue(line.waitForExistence(timeout: 5), "the branch's card does not name its parent")
-        XCTAssertEqual(settledLabel(line, "Part of Kitchen remodel"), "Part of Kitchen remodel")
+        XCTAssertEqual(settledLabel(line, "Parent: Kitchen remodel"), "Parent: Kitchen remodel")
         XCTAssertTrue(bringIntoSight(app, line), "the parent line is not in sight")
         shot(app, "13-branch-names-parent")
         // The parent's title brings its own card into view (it is in a fold: the fold opens for the visit).
@@ -626,7 +625,7 @@ final class ThreadsModesUITests: XCTestCase {
         while Date() < moved, movesWritten() < 2 { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertEqual(movesWritten(), 2, "the second move was not written")
         XCTAssertTrue(movedLine.waitForExistence(timeout: 5), "the moved thread's card does not name its new parent")
-        XCTAssertEqual(settledLabel(movedLine, "Part of Kitchen remodel"), "Part of Kitchen remodel")
+        XCTAssertEqual(settledLabel(movedLine, "Parent: Kitchen remodel"), "Parent: Kitchen remodel")
         XCTAssertTrue(light.exists, "the moved thread lost its own card")
         shot(app, "16-moved-under")
     }
