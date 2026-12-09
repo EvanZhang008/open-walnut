@@ -72,6 +72,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/reply-part.ts': 'turnMessages: with no turn start known, his newest message counts only while it is still owed',
   'src/core/org/reply-part-answers.ts': 'heldBackAnswers: a refused line\'s words go under a message of his still owed its answer',
   'web/src/components/org/card-stream-model.ts': 'answeredByLive: the words being written go under his newest message still owed its answer',
+  'web/src/components/org/ack-stay.ts': 'unreadAnswerLeft: after his press on one box, an answer he has not read keeps the card live in place; a message still owed its answer is no unread answer',
   'src/core/org/thread-handed-result.ts': 'heldAsks and withResultOf: only the requests of holding words still owed are read and linked',
   'src/core/org/thread-recheck.ts': 'threadRecheckBody: the reminder quotes only the held questions still owed',
   'src/core/sessions/user-asks-threads.ts': 'threadWordsOf: an ask whose message on a thread holds only holding words is still owed to the lead\'s note, the Stop hook and the wake',
