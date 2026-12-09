@@ -33,7 +33,8 @@ describe('every threads write reaches the search index', () => {
   it('the funnel tells the listeners after its database or JSON write, before any refusal is thrown', () => {
     const store = read(STORE)
     const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function rememberRefusedJoin('))
-    const written = fn.indexOf('noteThreadsWritten(taskId)')
+    // A statement of its own line (a commented-out call does not count).
+    const written = fn.search(/\n {2}noteThreadsWritten\(taskId\);\n/)
     expect(written).toBeGreaterThan(0)
     expect(written).toBeGreaterThan(fn.indexOf('dbMutateThreads(taskId, step,'))
     expect(written).toBeGreaterThan(fn.indexOf('updateJsonFile<unknown>(file, null'))
