@@ -22,6 +22,7 @@ import { netReadText, readNetUpdateRecord, type NetUpdateConn } from './daemon-n
 import { tailSteppedIn } from './daemon-update-tail.js'
 import { judgeUpdateRecord, unreadUpdates, UPDATE_RUNNER_MAX_MS } from './daemon-update-readback.js'
 import { STAGING } from './daemon-update-staging.js'
+import { updateStillDue, type FileBuildGap } from './one-service-file-build.js'
 
 /** Away this long during its update (the swap and the tail take a few minutes at worst): it has not come back yet. */
 export const NET_UPDATE_LOST_AFTER_MS = 10 * 60_000
@@ -41,6 +42,7 @@ export interface DaemonUpdateView {
   message?: string
 }
 
+/** `expected`: the update's key (one-service-file-build.ts updateKeyOf), a walnut file due included. */
 interface Launched { at: number; directory: string; expected: string; from: string | null }
 
 export class LaunchedNetUpdate {
@@ -94,12 +96,13 @@ export class LaunchedNetUpdate {
   }
 
   /**
-   * `running`: the build the host's daemon answers with. A failure is not shown once the host
+   * `running`: the build the host's daemon answers with, and `gap` the walnut file its one service
+   * runs where that differs from this leader's (null: none). A failure is not shown once the host
    * runs the build it was about (another way put it there). "Lost" counts from when a status
    * first saw the link down, not from the launch: busy retries may take minutes before the swap.
    * Called on every status frame, so it only compares fields it holds.
    */
-  view(connected: boolean, running: string | null = null): DaemonUpdateView | null {
+  view(connected: boolean, running: string | null = null, gap: FileBuildGap | null = null): DaemonUpdateView | null {
     if (this.launched) {
       // Back on the link: its record is read on the next check, which decides (readBack).
       if (connected) { this.downSince = null; return null }
@@ -107,22 +110,23 @@ export class LaunchedNetUpdate {
       return { state: this.now() - this.downSince >= NET_UPDATE_LOST_AFTER_MS ? 'lost' : 'updating', at: this.launched.at }
     }
     const f = this.failure
-    if (connected && f && running !== f.expected) return { state: 'failed', at: f.at, message: f.message }
+    if (connected && f && updateStillDue(f.expected, running, gap)) return { state: 'failed', at: f.at, message: f.message }
     return null
   }
 
   /**
    * The host is back: read what the runner left, log it, remove the dir, and keep its
    * outcome as the last one (a failure stays on the host's status until a later update of
-   * this build goes through). `running` is the build the host's daemon answers with now.
+   * this build goes through). `running` is the build the host's daemon answers with now, `gap` the
+   * walnut file its one service runs where that differs (view).
    */
-  readBack(conn: NetUpdateConn, running: string | null, remove: (directory: string) => Promise<unknown>): Promise<void> {
+  readBack(conn: NetUpdateConn, running: string | null, remove: (directory: string) => Promise<unknown>, gap: FileBuildGap | null = null): Promise<void> {
     // A reconnect's read and the next check's may meet: one read, both wait for it.
-    this.reading ??= this.read(conn, running, remove).finally(() => { this.reading = null })
+    this.reading ??= this.read(conn, running, remove, gap).finally(() => { this.reading = null })
     return this.reading
   }
 
-  private async read(conn: NetUpdateConn, running: string | null, remove: (directory: string) => Promise<unknown>): Promise<void> {
+  private async read(conn: NetUpdateConn, running: string | null, remove: (directory: string) => Promise<unknown>, gap: FileBuildGap | null): Promise<void> {
     const l = this.launched
     if (!l) return
     // A read the link could not answer is no answer: the record is read on a later check.
@@ -139,7 +143,7 @@ export class LaunchedNetUpdate {
       this.answered()
       log.session.warn('DaemonConnection: host network daemon update left no record (the host may have restarted)', { host: this.host, expected: l.expected, from: l.from, running, startedAt: l.at, scriptLeft: script !== null })
       if (script !== null && STAGING.test(l.directory)) await remove(l.directory).catch(() => {})
-      this.failure = running === l.expected ? null
+      this.failure = !updateStillDue(l.expected, running, gap) ? null
         : { at: l.at, expected: l.expected, message: `the update left no record on the host (it may have restarted), and its Walnut server is still ${running ?? 'of an unknown build'}` }
       return
     }
@@ -154,7 +158,7 @@ export class LaunchedNetUpdate {
     const verdict = superseded ? null : judgeUpdateRecord(record)
     // Held or deferred on the host before it changed anything: nothing failed, the next check asks again.
     // The host already runs the build it was about (another way put it there): nothing is missing.
-    const failed = !verdict?.nothingDone && running !== l.expected
+    const failed = !verdict?.nothingDone && updateStillDue(l.expected, running, gap)
       && (superseded || !ok || tail?.outcome === 'restored' || tail?.outcome === 'standin' || tail?.outcome === 'down')
     const fields = { host: this.host, expected: l.expected, from: l.from, running, startedAt: l.at, done: record.done.trim(), tail: tail?.outcome ?? null, tailWords: tail?.words ?? null }
     if (failed) log.session.error('DaemonConnection: host network daemon update did not go through (read back once the host returned)', { ...fields, answer: record.out.slice(-600) })

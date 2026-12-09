@@ -70,7 +70,7 @@ import { bootLines } from './daemon-update-shell.js'
 import { parseProbing, probingCheckScript } from './daemon-update-probation.js'
 import { updateRemoteDaemonService, type ServiceDaemonSource } from './daemon-service-update.js'
 import { fileBuildFromHello, platformOf, serviceModeAsk, serviceModeDue, serviceModeWantNow, servesAsHere, servesFromHello, servesThisWalnut, type ServesAs, type ServiceModeAsk, type ServiceModeWant } from './one-service-mode.js'
-import { fileBuildDiffers, fileBuildDue, fileBuildGapOf, fileBuildSentTo, leaderFileBuild, noteFileBuildSent, peekLeaderFileBuild, runningKeyOf, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildFacts, type FileBuildGap } from './one-service-file-build.js'
+import { fileBuildDiffers, fileBuildDue, fileBuildGapOf, fileBuildSentTo, leaderFileBuild, noteFileBuildSent, onDaemonVersion, peekLeaderFileBuild, runningKeyOf, updateDue, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildFacts, type FileBuildGap } from './one-service-file-build.js'
 import { hostServiceOfferWanted, serviceLauncherWanted } from './service-launcher-flag.js'
 import { readBackUpdate, sshUpdateHost, unreadUpdates, type ReadBack, type UnreadUpdate } from './daemon-update-readback.js'
 import { reviveServes, reviveServiceOn } from './local-daemon-service.js'
@@ -1730,7 +1730,7 @@ export class DaemonConnection {
       running: () => runningKeyOf(this._daemonVersion, this.fileBuildGap),
       expected: () => {
         const expected = this.getExpectedDaemonVersion()
-        return expected && this._daemonVersion === expected ? updateKeyOf(expected, this.fileBuildGap) : expected
+        return expected && this.updateKeyNow(expected)
       },
       // The ask stays with its build (UpdateGapHold.ask): a safety hold that puts it off now does not hand it to the gap after.
       ask: (expected, s, g) => this._gap.ask(expected, s, g),
@@ -1792,10 +1792,25 @@ export class DaemonConnection {
     return f ? fileBuildDiffers(f) : null
   }
 
-  /** The file build an update is due for on the daemon version the host runs (the one rule of both paths). */
-  private async fileBuildNow(requested: boolean): Promise<FileBuildDue> {
-    const f = this._helloFileBuild ? this.fileBuildFacts(await leaderFileBuild()) : null
-    return f ? fileBuildDue({ ...f, hostKey: this.hostKey, sent: fileBuildSentTo(this.hostKey), requested }) : { due: false }
+  /** The file build gap that counts for an update to `expected` while the host runs `running`: only on that daemon version. */
+  private fileGapOn(running: string | null | undefined, expected: string | null): FileBuildGap | null {
+    return onDaemonVersion(running, expected) ? this.fileBuildGap : null
+  }
+
+  /** The key of the update to `expected` (updateKeyOf): with the walnut file that differs on that daemon version. Fields only. */
+  private updateKeyNow(expected: string, running: string | null = this._daemonVersion): string {
+    return updateKeyOf(expected, this.fileGapOn(running, expected))
+  }
+
+  /**
+   * The file build an update is due for on the daemon version the host runs (`running`, the hello's
+   * unless a probe read it since): the one rule of both paths. Whether this leader build already
+   * went there is asked of every name of the daemon (noteFileBuildSent), as its update claim is.
+   */
+  private async fileBuildNow(requested: boolean, running: string | null = this._daemonVersion): Promise<FileBuildDue> {
+    if (!this._helloFileBuild || !onDaemonVersion(running, this.getExpectedDaemonVersion())) return { due: false }
+    const f = this.fileBuildFacts(await leaderFileBuild())
+    return f ? fileBuildDue({ ...f, hostKey: this.hostKey, sent: fileBuildSentTo(await this.daemonNamesOrOwn()), requested }) : { due: false }
   }
 
   /** The hello's facts for the file build rule; none for the cloud box (its daemon comes from the companion) or a hello that names no file build. */
@@ -5189,7 +5204,7 @@ export class DaemonConnection {
     if (!serviceModeDue(want, this._servesAs.serves)) {
       // The current daemon version, and a one-service host that runs another walnut file: a new build too (one-service-file-build.ts).
       const expected = this.getExpectedDaemonVersion()
-      const file = expected && this._daemonVersion === expected ? await this.fileBuildNow(false) : { due: false as const }
+      const file = expected ? await this.fileBuildNow(false) : { due: false as const }
       const gap = fileBuildGapOf(file)
       if (!file.due) {
         // Not sent again by itself: said as a wait, never read as current.
@@ -6098,7 +6113,7 @@ export class DaemonConnection {
   /** Claim this daemon's update for this call before the first byte goes up; true: another name holds it. */
   private async claimOrHold(expected: string, remoteVersion: string, held: { claim: UpdateClaim | null }): Promise<boolean> {
     if (held.claim) return false
-    const got = await claimDaemonUpdate(this.hostKey, () => this.daemonNamesOrOwn(), Date.now(), { overdue: this._overdueMs > 0 })
+    const got = await claimDaemonUpdate(this.hostKey, () => this.daemonNamesOrOwn(), Date.now(), { overdue: this._overdueMs > 0, overBusy: this._overBusyAsked })
     if ('heldBy' in got) return this.peerUpdateHolds(expected, remoteVersion, got.heldBy)
     held.claim = got
     return false
@@ -6142,18 +6157,18 @@ export class DaemonConnection {
       const runningServes = markAt === -1 ? null : parseServes(head.slice(markAt + SERVES_MARK.length))
       // A one-service host on this daemon version may run another walnut file (one-service-file-build.ts):
       // that is another build, whose records go by its own key; asked as that key (RequestedUpdate) or as the version.
-      const fileGap = remoteVersion && remoteVersion === expected ? (await leaderFileBuild(), this.fileBuildGap) : null
+      const fileGap = this._helloFileBuild && onDaemonVersion(remoteVersion, expected) ? (await leaderFileBuild(), this.fileGapOn(remoteVersion, expected)) : null
       const key = updateKeyOf(expected, fileGap)
       const isAsked = asked !== undefined && (asked === expected || asked === key)
-      const file = fileGap ? await this.fileBuildNow(isAsked) : { due: false as const }
+      const file = fileGap ? await this.fileBuildNow(isAsked, remoteVersion) : { due: false as const }
       // Another build runs there than this server would put there: another daemon version, or another walnut file due.
-      const drift = remoteVersion !== expected || file.due
+      const drift = updateDue(remoteVersion, expected, file.due)
       // The asked build runs there: its ask is done (UpdateGapHold.runs), and so are its forced swaps.
-      this._gap.runs(remoteVersion, key)
+      this._gap.runs(remoteVersion, key, fileGap)
 
       // The new build runs: a later build's busy asks start from the first again, and a record
       // an update left on the host when its answer came late is read and removed.
-      if (remoteVersion === expected && !fileGap) {
+      if (!updateStillDue(key, remoteVersion, fileGap)) {
         this.clearUpgradeRecheck(); endBusyRefusals(this.hostKey)
         endUpdateWait(this.hostKey)
         if (this._unreadUpdate !== null) void this.readBackUnreadUpdate()
@@ -6179,7 +6194,9 @@ export class DaemonConnection {
       // or each server would put its own build back on every connect (daemon-shared.ts).
       if (remoteVersion && remoteVersion !== expected && !isAsked && await this.keepSharedDaemon(runningServes, remoteVersion, expected)) return false
       // The bound on the whole update (daemon-update-behind.ts): behind this long, every hold below gives way.
-      this.noteOverdue(key, remoteVersion, daemonUpdateOverdue(this.hostKey, remoteVersion, !!remoteVersion && drift))
+      // Only another daemon version is ever overdue: each deploy is a new walnut file, so a file build alone
+      // would force a swap over a busy host's work every 3 h. A request still goes over (over_busy below).
+      this.noteOverdue(key, remoteVersion, daemonUpdateOverdue(this.hostKey, remoteVersion, !!remoteVersion && remoteVersion !== expected))
       // Asked with over_busy (host_daemon_update): this build goes over the host's work, as an overdue one does.
       this._overBusyAsked = drift && this._gap.overBusy(key)
       if (this._overBusyAsked) log.session.info('DaemonConnection: daemon update asked over busy; it goes over the work in progress there', { host: this.hostKey, expected, remoteVersion: remoteVersion || '(missing)' })
@@ -6280,7 +6297,7 @@ export class DaemonConnection {
       if (await this.acpTurnsOpen(expected, remoteVersion)) return false
       // A host_exec run ends with the daemon: asked before the upload too, so a 2 h run is not paid an upload a minute.
       if (await this.execRunsOpen(expected, remoteVersion)) return false
-      if (this.peerUpdateHolds(expected, remoteVersion, await daemonUpdateHeldBy(this.hostKey, () => this.daemonNamesOrOwn(), Date.now(), { overdue: this._overdueMs > 0 }))) return false
+      if (this.peerUpdateHolds(expected, remoteVersion, await daemonUpdateHeldBy(this.hostKey, () => this.daemonNamesOrOwn(), Date.now(), { overdue: this._overdueMs > 0, overBusy: this._overBusyAsked }))) return false
       if (await this.holdUpgrade(gate, expected, remoteVersion)) return false
       // The new daemon goes onto the host first, while the old one still serves:
       // stopping first left the host with no daemon for the whole upload (minutes
@@ -6750,7 +6767,7 @@ export class DaemonConnection {
       log.session.warn('DaemonConnection: postponed daemon update check failed', { host: this.hostKey, error: msg })
       // Its wait goes by the update's key (a walnut file due too: one-service-file-build.ts).
       const version = this.getExpectedDaemonVersion()
-      const expected = version && this._daemonVersion === version ? updateKeyOf(version, this.fileBuildGap) : version
+      const expected = version && this.updateKeyNow(version)
       // A managed update that failed is asked again once its cooldown ends; anything else (a stop
       // the daemon refused, an ssh error) sooner, with a backoff.
       if (expected && live() && err instanceof DaemonServiceNotReadyError) {
@@ -6875,7 +6892,7 @@ export class DaemonConnection {
     this._swapAttachable = false
     this._swapAttached = false
     // A failure the update left while the link already serves the build it wanted is over.
-    if (this._connected && this._updateFailure && this._daemonVersion === this._updateFailure.expected) this._updateFailure = null
+    if (this._connected && this._updateFailure && !updateStillDue(this._updateFailure.expected, this._daemonVersion, this.fileBuildGap)) this._updateFailure = null
     const settle = this._swapSettle
     this._swapSettle = null
     this._swapInFlight = null
@@ -7077,7 +7094,8 @@ export class DaemonConnection {
         chunk: (data, directory, index) => this.pipeChunk(data, directory, index),
         detached: {
           onLaunched: (directory) => {
-            ran.launched = { at: Date.now(), directory, expected }
+            // By the update's key: its read back judges and holds that build (a walnut file due too), never the daemon version alone.
+            ran.launched = { at: Date.now(), directory, expected: key }
             this._updateWaiting = true
             void unreadUpdates.write(unreadKey, ran.launched)
           },
@@ -7157,7 +7175,7 @@ export class DaemonConnection {
       if (left.keepStaging === true && typeof left.directory === 'string') {
         // Dated at its launch: the runner's time runs from there (readBackUpdate).
         const kept = ran.launched
-        this._unreadUpdate = kept?.directory === left.directory ? kept : { at: Date.now(), directory: left.directory, expected }
+        this._unreadUpdate = kept?.directory === left.directory ? kept : { at: Date.now(), directory: left.directory, expected: key }
         void unreadUpdates.write(unreadKey, this._unreadUpdate)
       }
       // A double without the hook never asked: the attempt still counts against the cooldown.
@@ -7175,7 +7193,8 @@ export class DaemonConnection {
     // The switch went with an update that ran: not asked again with this build, whatever the host chose (M1).
     if (asked && swapping) this.recordModeAsked({ expected, want: asked })
     // So did this leader's walnut file: a host still on another one after it is not sent it again by itself.
-    if (file && swapping) noteFileBuildSent(this.hostKey, file.leader)
+    // By every name of the daemon (the claim's), so another name of the same service does not send it once more.
+    if (file && swapping) noteFileBuildSent(await this.daemonNamesOrOwn(), file.leader)
     return true
   }
 
@@ -7399,11 +7418,12 @@ export class DaemonConnection {
       this._daemonDir = typeof res.dir === 'string' && res.dir.startsWith('/') && res.dir.length <= 1024 ? res.dir : null
       this._daemonVersion = typeof res.version === 'string' && res.version.length <= 64 ? res.version : null
       this._servesAs = servesFromHello(res)
-      // A one-service host's walnut file, server code included (one-service-file-build.ts): this leader's build is read once with it.
+      // A one-service host's walnut file, server code included (one-service-file-build.ts). This leader's build is
+      // read ahead, never awaited here (a hello waits for nothing slow); the hello peeks, the decision awaits it.
       this._helloFileBuild = fileBuildFromHello(res)
-      if (this._helloFileBuild) await leaderFileBuild()
+      if (this._helloFileBuild) void leaderFileBuild()
       const expectedNow = this.getExpectedDaemonVersion()
-      const fileGap = expectedNow && this._daemonVersion === expectedNow ? this.fileBuildGap : null
+      const fileGap = this.fileGapOn(this._daemonVersion, expectedNow)
       // Every hello says which build runs there: the update wait and the behind clock end here, on any path
       // (a reconnect after a swap makes no update decision of its own: daemon-update-wait.ts noteRunningBuild).
       // A one-service host on this daemon version with another walnut file runs another build.

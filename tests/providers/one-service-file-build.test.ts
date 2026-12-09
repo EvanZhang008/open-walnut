@@ -7,10 +7,13 @@
  * network updater are in daemon-update-gap.test.ts and daemon-net-update-mode.test.ts, and the guard that
  * no update path decides "current" from the daemon version alone is in one-service-file-build-guard.test.ts.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
-  cleanBuildId, fileBuildDiffers, fileBuildDue, fileBuildGapOf, isFileBuildKey, runningKeyOf, updateKeyBuild, updateKeyOf, updateStillDue, type FileBuildFacts,
+  _resetFileBuildSentForTest, _setLeaderFileBuildForTest, cleanBuildId, fileBuildDiffers, fileBuildDue, fileBuildGapOf, fileBuildSentTo, isFileBuildKey,
+  leaderFileBuild, noteFileBuildSent, onDaemonVersion, peekLeaderFileBuild, runningKeyOf, updateDue, updateKeyBuild, updateKeyOf, updateStillDue, type FileBuildFacts,
 } from '../../src/providers/one-service-file-build.js'
+import { NoHostFile } from '../../src/core/host-server/host-file.js'
+import { hostUpdateGap } from '../../src/providers/daemon-update-gap.js'
 import { fileBuildFromHello } from '../../src/providers/one-service-mode.js'
 import { decideNetUpdate, type NetUpdateFacts } from '../../src/providers/daemon-net-update.js'
 import { reportNamesBuild } from '../../src/core/companion-build/wire.js'
@@ -103,6 +106,72 @@ describe('the key a file build update\'s records go by', () => {
     expect(updateStillDue(k, 'walnut-daemon-older000000', null)).toBe(true)
     expect(updateStillDue(E, E, null)).toBe(false)
     expect(updateStillDue(E, 'walnut-daemon-older000000', null)).toBe(true)
+    // The host runs the leader build the key names, though a newer leader now sees it differ: that update is done.
+    expect(updateStillDue(k, E, { host: LEADER, leader: '0.9.5-77aa88bb' })).toBe(false)
+  })
+
+  it('an update is due for another daemon version, or for the walnut file on this one; the file alone counts only on it', () => {
+    expect(updateDue(E, E, false)).toBe(false)
+    expect(updateDue(E, E, true)).toBe(true)
+    expect(updateDue('walnut-daemon-older000000', E, false)).toBe(true)
+    expect(updateDue('', E, false)).toBe(true)
+    expect(onDaemonVersion(E, E)).toBe(true)
+    for (const [running, expected] of [['walnut-daemon-older000000', E], ['', E], [null, E], [E, null]] as const) expect(onDaemonVersion(running, expected)).toBe(false)
+  })
+
+  // Review of 52278abb03: runs() compared the plain version with the key, so a file build's ask never ended.
+  it('the gap\'s ask of a walnut file ends once the host runs it, under whatever key the next decision reads', () => {
+    const k = updateKeyOf(E, { leader: LEADER })
+    const gap = hostUpdateGap('fb-runs-ask')
+    gap.ask(k, { overBusy: true })
+    gap.runs(E, k, { host: OTHER, leader: LEADER })
+    expect(gap.asked(k)).toBe(true)
+    expect(gap.overBusy(k)).toBe(true)
+    // The host now runs this leader's walnut file: the decision reads the plain key, and the ask is done.
+    gap.runs(E, E, null)
+    expect(gap.asked(k)).toBe(false)
+    expect(gap.overBusy(k)).toBe(false)
+  })
+})
+
+describe('the build sent there goes by every name of the daemon', () => {
+  afterEach(() => _resetFileBuildSentForTest())
+  it('one name\'s update is the other names\' too', () => {
+    noteFileBuildSent(['devbox', 'devbox-net'], LEADER)
+    expect(fileBuildSentTo(['devbox-net'])).toBe(LEADER)
+    expect(fileBuildSentTo(['laptop', 'devbox'])).toBe(LEADER)
+    expect(fileBuildSentTo(['laptop'])).toBeNull()
+  })
+})
+
+// Review of 52278abb03: one failed read of this leader's build was kept as "none" for the server's life.
+describe('this leader\'s build is kept once known, never after a read that failed for now', () => {
+  afterEach(() => _setLeaderFileBuildForTest(undefined))
+
+  it('a transient error is read again next time; a success is kept', async () => {
+    let calls = 0
+    _setLeaderFileBuildForTest(undefined, async () => { calls++; if (calls === 1) throw new Error('EMFILE: too many open files'); return { id: LEADER } })
+    expect(await leaderFileBuild()).toBeNull()
+    expect(peekLeaderFileBuild()).toBeNull()
+    expect(await leaderFileBuild()).toBe(LEADER)
+    expect(await leaderFileBuild()).toBe(LEADER)
+    expect(calls).toBe(2)
+  })
+
+  it('no build to send (NoHostFile: a source run, an uncommitted tree) is kept as none', async () => {
+    let calls = 0
+    _setLeaderFileBuildForTest(undefined, async () => { calls++; throw new NoHostFile('this server was built from a tree with uncommitted changes') })
+    expect(await leaderFileBuild()).toBeNull()
+    expect(await leaderFileBuild()).toBeNull()
+    expect(calls).toBe(1)
+  })
+
+  it('reads in flight are one read; a dirty build is kept as none', async () => {
+    let calls = 0
+    _setLeaderFileBuildForTest(undefined, async () => { calls++; return { id: `${LEADER}-d0a1b2c` } })
+    expect(await Promise.all([leaderFileBuild(), leaderFileBuild()])).toEqual([null, null])
+    expect(await leaderFileBuild()).toBeNull()
+    expect(calls).toBe(1)
   })
 })
 

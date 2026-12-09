@@ -95,6 +95,36 @@ describe('turns: a refused try never holds the other names for good (2026-11-24)
     expect(await daemonUpdateHeldBy('clouddev', both, Date.now())).toBe('newdev')
   })
 
+  it('an ask over the work (over_busy) goes past the other name\'s refused tries, never past one under way (2026-12-09)', async () => {
+    const t0 = Date.now()
+    const a = await claimDaemonUpdate('newdev', both, t0)
+    if ('heldBy' in a) throw new Error('unexpected')
+    expect(await daemonUpdateHeldBy('clouddev', both, t0 + 1_000, { overBusy: true })).toBe('newdev')
+    const under = await claimDaemonUpdate('clouddev', both, t0 + 1_000, { overBusy: true })
+    expect(under).toEqual({ heldBy: 'newdev' })
+    a.release('held')
+    expect(await daemonUpdateHeldBy('clouddev', both, Date.now())).toBe('newdev')
+    expect(await daemonUpdateHeldBy('clouddev', both, Date.now(), { overBusy: true })).toBeNull()
+    const mine = await claimDaemonUpdate('clouddev', both, Date.now(), { overBusy: true })
+    expect('heldBy' in mine).toBe(false)
+    if (!('heldBy' in mine)) mine.release(true)
+  })
+
+  it('every claim of an update path says whether its ask goes over the work (class guard)', () => {
+    const root = path.resolve(__dirname, '../../src')
+    const files = fs.readdirSync(path.join(root, 'providers')).filter((f) => f.endsWith('.ts')).map((f) => path.join(root, 'providers', f))
+    const calls: string[] = []
+    for (const file of files) {
+      const text = fs.readFileSync(file, 'utf8')
+      for (const m of text.matchAll(/(?:claimDaemonUpdate|daemonUpdateHeldBy)\(([^\n]*)/g)) {
+        if (file.endsWith('daemon-update-claim.ts')) continue
+        calls.push(`${path.basename(file)}: ${m[1]}`)
+      }
+    }
+    expect(calls.length).toBeGreaterThanOrEqual(4)
+    for (const call of calls) expect(call, call).toMatch(/overBusy:/)
+  })
+
   it('one name whose every try is refused, asking again every two minutes, and the other asking every minute: the other gets its turn by UPDATE_CLAIM_TURN_MS', async () => {
     // newdev claims, is refused after a minute (service.handover: active ACP workers), and asks again a minute later.
     vi.useFakeTimers()

@@ -35,6 +35,7 @@ import { HOST_DEPENDENT_CAPABILITIES } from './daemon-shared.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from './daemon-capabilities.js'
 import { sinceTime } from './daemon-update-wait.js'
 import { log } from '../logging/index.js'
+import { updateStillDue, type FileBuildGap } from './one-service-file-build.js'
 
 export const DAEMON_UPDATE_MIN_GAP_MS = 2 * 60 * 60_000
 
@@ -278,11 +279,15 @@ export class UpdateGapHold {
    * What the host runs, as a decision read it (`running`; empty: no daemon). The asked build running
    * there ends its ask: a later decision of it after the host went back to another build (another
    * Walnut sharing the daemon swapped it) is an automatic one again, never forced with nobody asking.
-   * Running it, or nothing, ends its forced swaps too.
+   * Running it, or nothing, ends its forced swaps too. `expected` and the ask go by update keys
+   * (one-service-file-build.ts updateKeyOf), so whether the host runs one is updateStillDue's, with
+   * `gap` the walnut file its one service runs where that differs (null: none).
    */
-  runs(running: string | null | undefined, expected: string): void {
-    if (!running || running === expected) this.forcedTries = null
-    if (running === expected) this.unask(expected)
+  runs(running: string | null | undefined, expected: string, gap: FileBuildGap | null = null): void {
+    const runsIt = (key: string) => !!running && !updateStillDue(key, running, gap)
+    if (!running || runsIt(expected)) this.forcedTries = null
+    // The ask of a walnut file due ends once the host runs it, whatever key this decision reads now.
+    if (this.askedFor && runsIt(this.askedFor.expected)) this.askedFor = null
   }
 
   /** A swap of `expected` that goes over the host's work is starting (counted against MAX_FORCED_TRIES). */

@@ -8,11 +8,16 @@
  * All SSH is stubbed at sshExec; no process, socket or tunnel is created.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
-import { DAEMON_UPDATE_MIN_GAP_MS } from '../../src/providers/daemon-update-gap.js'
-import { _resetFileBuildSentForTest, _setLeaderFileBuildForTest, noteFileBuildSent, updateKeyOf } from '../../src/providers/one-service-file-build.js'
+import { DAEMON_UPDATE_MIN_GAP_MS, hostUpdateGap } from '../../src/providers/daemon-update-gap.js'
+import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
+import { setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { _resetFileBuildSentForTest, _setLeaderFileBuildForTest, noteFileBuildSent, peekLeaderFileBuild, updateKeyOf } from '../../src/providers/one-service-file-build.js'
 import { EXPECTED, MANAGED, TARGET, priv, state, stub } from '../helpers/daemon-connection-update-stubs.js'
 
 const LEADER = '0.9.4-1a2b3c4d'
@@ -96,7 +101,7 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
 
   it('after an update that sent this leader\'s file it still runs another: not sent again by itself, said as a wait; a request sends it', async () => {
     const { c, managed } = serviceHost('fb-stuck', OTHER, '02:05:00')
-    noteFileBuildSent('fb-stuck', LEADER)
+    noteFileBuildSent(['fb-stuck'], LEADER)
     await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
     await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
     expect(managed).not.toHaveBeenCalled()
@@ -116,5 +121,70 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
     state(c)._helloFileBuild = LEADER
     await c.checkServiceMode()
     expect(recheck).toHaveBeenCalledTimes(1)
+  })
+
+  // Review of 52278abb03: every deploy is a new walnut file, so a file build alone counted toward the 3 h
+  // bound forced a swap over a busy host's work every 3 h.
+  it('a walnut file alone is never overdue: behind on it past the 3 h bound, the gap and the host\'s work still hold it; a request still goes over', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fb-overdue-'))
+    setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
+    try {
+      const now = Date.now()
+      // Checked all along for longer than the bound, as every round of a host on another walnut file is.
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('fb-overdue', EXPECTED, true, t)
+      const { c, managed } = serviceHost('fb-overdue', OTHER, '00:30')
+      vi.spyOn(priv(c), 'postponeUpgrade').mockImplementation(() => {})
+      await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+      expect(managed).not.toHaveBeenCalled()
+      expect(state(c)._overdueMs).toBe(0)
+      expect(state(c)._overBusyAsked).toBe(false)
+      // Asked with over_busy (host_daemon_update): past the gap, and over the host's work.
+      hostUpdateGap('fb-overdue').ask(KEY, { overBusy: true })
+      await expect(priv(c).shouldUpgradeDaemon(PATH, undefined, undefined, undefined, KEY)).resolves.toBe(true)
+      expect(managed).toHaveBeenCalledTimes(1)
+      expect(state(c)._overBusyAsked).toBe(true)
+      expect(state(c)._overdueMs).toBe(0)
+    } finally {
+      hostUpdateGap('fb-overdue').release()
+      hostUpdateGap('fb-overdue').unask(KEY)
+      setAcpUpgradeHoldFileForTest(null)
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  // Review of 52278abb03: the build sent was kept per host name, so a second name of the same daemon sent it once more.
+  it('a leader build sent through one name of the daemon is not sent again by itself through another', async () => {
+    noteFileBuildSent(['fb-name-a'], LEADER)
+    const { c, managed } = serviceHost('fb-name-b', OTHER, '02:05:00')
+    vi.spyOn(c, 'sameDaemonHosts').mockResolvedValue(['fb-name-b', 'fb-name-a'])
+    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+    expect(managed).not.toHaveBeenCalled()
+    state(c)._connected = true
+    expect(c.daemonUpdateWait).toMatchObject({ kind: 'contested', expected: KEY })
+  })
+})
+
+// Review of 52278abb03: the hello awaited this leader's build, so a slow read held the whole handshake.
+describe('the hello names a file build', () => {
+  it('reads this leader\'s build ahead and never waits for it; the hello peeks', async () => {
+    let answer: (b: { id: string }) => void = () => {}
+    const read = vi.fn(() => new Promise<{ id: string }>((r) => { answer = r }))
+    _setLeaderFileBuildForTest(undefined, read)
+    const c = new DaemonConnection('fb-hello', TARGET)
+    conns.push(c)
+    vi.spyOn(priv(c), 'getExpectedDaemonVersion').mockReturnValue(EXPECTED)
+    vi.spyOn(priv(c), '_sendHandshake').mockResolvedValue({ ok: true, capabilities: [], version: EXPECTED, serves: 'walnut-serve', serviceHome: WALNUT_HOME, fileBuild: OTHER })
+    const done = await Promise.race([
+      Promise.resolve(priv(c).verifyCapabilities()).then(() => 'done'),
+      new Promise((r) => setTimeout(() => r('waited for the leader build'), 2_000)),
+    ])
+    expect(done).toBe('done')
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(state(c)._helloFileBuild).toBe(OTHER)
+    expect(c.fileBuildGap).toBeNull()
+    // Once read, the next look sees it (the decision awaits it itself).
+    answer({ id: LEADER })
+    await vi.waitFor(() => expect(peekLeaderFileBuild()).toBe(LEADER))
+    expect(c.fileBuildGap).toEqual({ host: OTHER, leader: LEADER })
   })
 })

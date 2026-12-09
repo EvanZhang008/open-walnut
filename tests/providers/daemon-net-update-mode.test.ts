@@ -8,6 +8,9 @@
  * MACHINE SAFETY: no process, socket or host is touched; the link and the host's runner are played.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 const { followerFact } = vi.hoisted(() => ({ followerFact: vi.fn(() => ({ kind: 'replica' })) }))
 vi.mock('../../src/core/host-server/index.js', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), hostFollowerFact: followerFact }))
@@ -22,6 +25,8 @@ import { MACOS_OFF_WHY } from '../../src/providers/one-service-targets.js'
 import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
 import { _resetFileBuildSentForTest, _setLeaderFileBuildForTest, fileBuildDue, fileBuildSentTo, updateKeyOf, type FileBuildDue } from '../../src/providers/one-service-file-build.js'
 import { MAX_AUTO_FAILURES } from '../../src/providers/daemon-update-gap.js'
+import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
+import { setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 
 const OLD = 'walnut-daemon-0ld000000000'
 const NEW = 'walnut-daemon-new000000000'
@@ -340,7 +345,7 @@ describe('NetDaemonUpdater with a one-service host\'s walnut file due', () => {
   /** The rule as DaemonConnection.fileBuildNow reads it for the host, the host's file build as `running` says. */
   const fileBuild = (running: () => string) => async (requested: boolean): Promise<FileBuildDue> => fileBuildDue({
     serves: { serves: 'walnut-serve', serviceHome: WALNUT_HOME }, home: WALNUT_HOME, host: running(), leader: FB_LEADER,
-    hostKey: 'olddev', sent: fileBuildSentTo('olddev'), requested,
+    hostKey: 'olddev', sent: fileBuildSentTo(['olddev']), requested,
   })
   const gap = { host: FB_OTHER, leader: FB_LEADER }
 
@@ -385,6 +390,36 @@ describe('NetDaemonUpdater with a one-service host\'s walnut file due', () => {
     u.schedule(0)
     await vi.waitFor(() => expect(u.state).toMatchObject({ phase: 'skipped', skip: 'gave-up' }), { timeout: 5_000 })
     expect(failing).toHaveBeenCalledTimes(MAX_AUTO_FAILURES)
+    u.stop()
+  })
+
+  // Review of 52278abb03: every deploy is a new walnut file, so a file build alone counted toward the 3 h
+  // bound forced a swap over a busy host's work every 3 h.
+  it('a walnut file alone is never overdue: behind on it past the 3 h bound, the gap still holds it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-fb-overdue-'))
+    setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
+    try {
+      const now = Date.now()
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('olddev', NEW, true, t)
+      const { u, update } = updater({ mode: mode({ due: false, serve: ON }), fileBuild: fileBuild(() => FB_OTHER), minGapMs: 7_200_000 },
+        link({ fileBuildGap: gap, daemonStartedAt: Date.now() - 60_000 }))
+      u.schedule(0)
+      await vi.waitFor(() => expect(u.state).toMatchObject({ phase: 'skipped', skip: 'recent' }))
+      expect(update).not.toHaveBeenCalled()
+      u.stop()
+    } finally {
+      setAcpUpgradeHoldFileForTest(null)
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  // Review of 52278abb03: the build sent was kept per host name, so a second name of the same daemon sent it once more.
+  it('the walnut file sent is kept for every name of the daemon', async () => {
+    const { u, update } = updater({ mode: mode({ due: false, serve: ON }), fileBuild: fileBuild(() => FB_OTHER), sameDaemon: async () => ['olddev', 'olddev-ssh'] }, link({ fileBuildGap: gap }))
+    u.schedule(0)
+    await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(fileBuildSentTo(['olddev-ssh'])).toBe(FB_LEADER)
     u.stop()
   })
 })

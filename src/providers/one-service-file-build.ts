@@ -22,7 +22,15 @@
  * daemon version that runs, nor of the next file build.
  *
  * No loop: an update that ran with a file build due and left the host on another file build is not
- * tried again by itself with that leader build (noteFileBuildSent); a newer build, or a request, is.
+ * tried again by itself with that leader build (noteFileBuildSent, for every name of the daemon); a
+ * newer build, or a request, is. Nor is a file build alone ever overdue: the 3 h bound
+ * (daemon-update-behind.ts) counts only another daemon version, so a busy host is never swapped
+ * over its work every 3 h just because each deploy is a new file build.
+ *
+ * Every comparison of what a host runs with what the update brings, in the decision and in its
+ * records, goes through this module: updateDue (is an update due), updateStillDue (does a record of
+ * one still stand), onDaemonVersion (can the walnut file alone differ). The guard is
+ * tests/providers/one-service-file-build-guard.test.ts.
  */
 import { reportNamesBuild } from '../core/companion-build/wire.js'
 import { servesThisWalnut, type ServesAs } from './one-service-mode.js'
@@ -120,28 +128,64 @@ export function isFileBuildKey(key: string): boolean {
   return key.includes(KEY_MARK)
 }
 
+/** The leader build a file build key names (null for a plain build's key). */
+function updateKeyLeader(key: string): string | null {
+  const at = key.indexOf(KEY_MARK)
+  return at === -1 ? null : key.slice(at + KEY_MARK.length)
+}
+
 /**
- * An update recorded under `key` (a wait, a failure) still stands while the host runs `version`, with
- * `gap` its file build that differs now (null: none): a plain build until the host runs it, a file
- * build until the host runs that daemon version with no other file build.
+ * The host runs the daemon version this leader sends: only then can its walnut file alone differ
+ * (another daemon version is another build anyway).
  */
-export function updateStillDue(key: string, version: string | null, gap: FileBuildGap | null): boolean {
-  return isFileBuildKey(key) ? version !== updateKeyBuild(key) || gap !== null : version !== key
+export function onDaemonVersion(running: string | null | undefined, expected: string | null | undefined): boolean {
+  return !!running && !!expected && running === expected
+}
+
+/**
+ * An update is due to another build than the host runs: another daemon version (`running` '' or
+ * null when none runs), or, on this one, the walnut file fileBuildDue says is due.
+ */
+export function updateDue(running: string | null | undefined, expected: string, fileDue: boolean): boolean {
+  return running !== expected || fileDue
+}
+
+/**
+ * An update recorded under `key` (a wait, a failure, its launch) still stands while the host runs
+ * `version`, with `gap` its file build that differs now (null: none): a plain build until the host
+ * runs it, a file build until the host runs that daemon version from that leader build (no other
+ * file build, or the one the key names).
+ */
+export function updateStillDue(key: string, version: string | null | undefined, gap: FileBuildGap | null | undefined): boolean {
+  const leader = updateKeyLeader(key)
+  if (leader === null) return version !== key
+  return version !== updateKeyBuild(key) || (!!gap && !sameFileBuild(gap.host, leader))
 }
 
 /**
  * The build this leader sends a host's one service, cached for the process (its build does not
- * change while it runs). Read only for a host whose hello names a file build.
+ * change while it runs) once it is known: read, or NoHostFile (a source run, an uncommitted tree:
+ * no build to compare). Any other error (a read that failed for now) is not kept, so the next
+ * call reads it again. Read ahead on a hello that names a file build; the hello itself only peeks.
  */
 let leaderId: string | null | undefined
 let leaderRead: Promise<string | null> | null = null
+type LeaderRead = () => Promise<{ id: string }>
+const readLeaderBuild: LeaderRead = async () => (await import('../core/host-server/index.js')).sharedHostFileSource().buildId()
+let readLeader: LeaderRead = readLeaderBuild
 export function leaderFileBuild(): Promise<string | null> {
   if (leaderId !== undefined) return Promise.resolve(leaderId)
-  leaderRead ??= import('../core/host-server/index.js')
-    .then((m) => m.sharedHostFileSource().buildId())
-    .then((b) => b.id, () => null)
-    .then((id) => (leaderId = id && cleanBuildId(id) ? id : null))
-  return leaderRead
+  if (leaderRead) return leaderRead
+  const read: Promise<string | null> = readLeader().then(
+    (b) => (leaderId = b.id && cleanBuildId(b.id) ? b.id : null),
+    async (err: unknown) => {
+      const { NoHostFile } = await import('../core/host-server/host-file.js')
+      if (err instanceof NoHostFile) leaderId = null
+      return null
+    },
+  ).finally(() => { if (leaderRead === read) leaderRead = null })
+  leaderRead = read
+  return read
 }
 
 /** The leader build once read (leaderFileBuild); null before. */
@@ -149,21 +193,31 @@ export function peekLeaderFileBuild(): string | null {
   return leaderId ?? null
 }
 
-/** Tests only: the build this leader sends (undefined: read it again). */
-export function _setLeaderFileBuildForTest(id: string | null | undefined): void {
+/** Tests only: the build this leader sends (undefined: read it again), and how it is read (null: the real source). */
+export function _setLeaderFileBuildForTest(id: string | null | undefined, read: LeaderRead | null = null): void {
   leaderId = id
   leaderRead = null
+  readLeader = read ?? readLeaderBuild
 }
 
-/** Per host, for the server's life: the leader build an update that ran sent there for its file build. */
+/**
+ * For the server's life, by every host name of the daemon (sameDaemonHosts, as the update claim
+ * goes): the leader build an update that ran sent there for its file build. Two names of one
+ * daemon are one service: neither sends that build again by itself. In memory: a new server tries
+ * once more, and the gap between replacements bounds that.
+ */
 const sent = new Map<string, string>()
 
-export function noteFileBuildSent(host: string, leader: string): void {
-  sent.set(host, leader)
+export function noteFileBuildSent(names: readonly string[], leader: string): void {
+  for (const name of names) sent.set(name, leader)
 }
 
-export function fileBuildSentTo(host: string): string | null {
-  return sent.get(host) ?? null
+export function fileBuildSentTo(names: readonly string[]): string | null {
+  for (const name of names) {
+    const leader = sent.get(name)
+    if (leader) return leader
+  }
+  return null
 }
 
 /** Tests only. */

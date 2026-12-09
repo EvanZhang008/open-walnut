@@ -7,7 +7,7 @@ import { thisMachine } from '../core/own-machine.js'
 import type { NetUpdateSource } from './daemon-net-update-source.js'
 import type { DaemonLinkKind } from './daemon-update-paths.js'
 import { daemonUpdateGapHold, MAX_AUTO_FAILURES } from './daemon-update-gap.js'
-import { updateKeyOf } from './one-service-file-build.js'
+import { updateDue, updateKeyOf } from './one-service-file-build.js'
 
 export type NetUpdateSkip =
   | 'not-net' | 'local' | 'test-server' | 'follower' | 'no-build-version' | 'current' | 'unmanaged'
@@ -93,7 +93,9 @@ export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
   if (!f.expected) return no('no-build-version', 'this server runs from source and names no Walnut build')
   // The key of this update (one-service-file-build.ts): the daemon version, and the file build where one is due.
   const key = updateKeyOf(f.expected, f.fileBuild ? { leader: f.fileBuild } : null)
-  if (f.running === f.expected && !f.modeDue && !f.fileBuild) {
+  // Another build is due (another daemon version, or the walnut file of this one), or a switch of the mode alone.
+  const due = updateDue(f.running, f.expected, !!f.fileBuild)
+  if (!due && !f.modeDue) {
     return f.fileBuildHeld ? no('contested', f.fileBuildHeld) : no('current', `its Walnut server is this build (${f.expected})`)
   }
   if (f.startup !== 'service' || !f.serviceExecutable || !f.has('service-update-v1')) {
@@ -126,7 +128,7 @@ export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
   // The gap is between builds (as on the SSH path): a switch of the mode does not wait for it, with
   // another build too (a rollback put the old one back in the old mode: daemon-update-gap.ts). Another
   // file build is another build: it waits for it.
-  const gap = f.requested || (f.running === f.expected && !f.fileBuild) ? null : daemonUpdateGapHold({
+  const gap = f.requested || !due ? null : daemonUpdateGapHold({
     host: f.host, ageMs: f.daemonAgeMs, gapMs: f.minGapMs ?? 0, heldForMs: f.gapHeldForMs ?? 0, overdue: f.overdue, needs: f.capNeeded, asked: f.gapAsked, modeDue: f.modeDue, now: f.now,
   })
   if (gap) return { go: false, skip: 'recent', why: gap.why, retryInMs: gap.waitMs, until: gap.until }

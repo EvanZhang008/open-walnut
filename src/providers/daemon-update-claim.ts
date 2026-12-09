@@ -77,8 +77,14 @@ export type NothingChanged = 'held' | 'own-path'
 /** How a claim ends: true went through (or may still run), a NothingChanged, or false failed (frees it, as 'own-path'). */
 export type ClaimEnd = boolean | NothingChanged
 
-/** Options of the ask: `overdue`, this name's update is past its bound and a refused try of another name no longer holds it. */
-export interface ClaimAsk { overdue?: boolean }
+/**
+ * Options of the ask; with either, a refused try of another name no longer holds this one (an update
+ * under way still does). `overdue`: this name's update is past its bound. `overBusy`: someone asked
+ * this name to go over the host's work (host_daemon_update over_busy), which the other name's plain
+ * tries, refused as busy, would never do (2026-12-09: an over_busy ask on clouddev waited behind
+ * newdev's refused tries of the same service).
+ */
+export interface ClaimAsk { overdue?: boolean; overBusy?: boolean }
 
 export interface UpdateClaim {
   /**
@@ -108,7 +114,7 @@ function holder(host: string, names: readonly string[], ask: ClaimAsk, now: numb
     const c = name === host ? undefined : claims.get(name)
     if (!c) continue
     const within = turnHolds(host, now)
-    if (c.state === 'held' && (ask.overdue || !within)) continue
+    if (c.state === 'held' && (ask.overdue || ask.overBusy || !within)) continue
     return c.by
   }
   return null
