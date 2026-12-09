@@ -57,6 +57,15 @@ const lastSynced = new Map<string, unknown>();
 
 export interface ThreadSyncCounts { written: number; removed: number }
 
+/**
+ * Documents written or removed between two yields of a node's sync. A node can hold thousands of
+ * requests (a first build, a gate wipe, the switch turned on), and each changed document is a
+ * transaction with its full-text and substring columns: the event loop answers in between.
+ */
+export const THREAD_SYNC_YIELD_EVERY = 50;
+
+const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 /** Write the documents of `nodes` as their threads read now (none with the switch off). */
 export async function syncThreadNodes(
   index: SearchIndex,
@@ -67,6 +76,12 @@ export async function syncThreadNodes(
 ): Promise<ThreadSyncCounts> {
   const counts: ThreadSyncCounts = { written: 0, removed: 0 };
   const titles = on ? await nodeTitles(nodes) : new Map<string, string>();
+  let sinceYield = 0;
+  const step = async () => {
+    if (++sinceYield < THREAD_SYNC_YIELD_EVERY) return;
+    sinceYield = 0;
+    await yieldToLoop();
+  };
   for (const node of nodes) {
     const keep = new Set<string>();
     if (on) {
@@ -77,6 +92,7 @@ export async function syncThreadNodes(
           write(doc);
           keep.add(doc.ref);
           counts.written++;
+          await step();
         }
       }
       lastSynced.set(node, file);
@@ -87,6 +103,7 @@ export async function syncThreadNodes(
       if (keep.has(ref)) continue;
       index.remove(THREAD_DOC_KIND, ref);
       counts.removed++;
+      await step();
     }
   }
   return counts;
