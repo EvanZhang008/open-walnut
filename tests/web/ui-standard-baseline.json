@@ -224,6 +224,7 @@
     "styles/router-settings.css": 2,
     "styles/routines-groups.css": 1,
     "styles/search-ask.css": 1,
+    "styles/search-mark.css": 1,
     "styles/session-browser-card.css": 6,
     "styles/session-commit.css": 5,
     "styles/session-raw-view.css": 1,

@@ -9,13 +9,12 @@ import { useMemo } from 'react';
 import { backingNode } from '@open-walnut/thread-groups';
 import { listedForHim } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
-import type { ThreadHitState } from '@/components/tasks/thread-search-hits';
 import { useTaskListSelect } from '@/contexts/TasksContext';
 import { useAtWork } from './at-work-hooks';
-import { threadBadge } from './thread-badge';
+import { threadBadge, type ThreadBadge } from './thread-badge';
 
 /** `on`: the hits are drawn; off, nothing is worked out. */
-export function useThreadHitStates(node: string, threads: readonly OrgThread[] | null, on: boolean): ReadonlyMap<string, ThreadHitState> | undefined {
+export function useThreadHitStates(node: string, threads: readonly OrgThread[] | null, on: boolean): ReadonlyMap<string, ThreadBadge> | undefined {
   const working = useAtWork();
   const owner = useTaskListSelect(({ tasks }) => tasks.find((t) => t.id === node) ?? null);
   return useMemo(() => {
@@ -23,11 +22,10 @@ export function useThreadHitStates(node: string, threads: readonly OrgThread[] |
     const now = Date.now();
     const listed = new Set(listedForHim(threads, now).map((t) => t.id));
     const backing = backingNode(owner);
-    const out = new Map<string, ThreadHitState>();
+    const out = new Map<string, ThreadBadge>();
     for (const t of threads) {
-      const badge = threadBadge(t, listed.has(t.id), now, working, backing);
       // A thread of a task below is found under that task (hitListedHere); the node's own, under the node.
-      out.set(`${t.owner?.task_id ?? node}/${t.id}`, { label: badge.label, dot: badge.dot });
+      out.set(`${t.owner?.task_id ?? node}/${t.id}`, threadBadge(t, listed.has(t.id), now, working, backing));
     }
     return out;
   }, [on, threads, node, owner, working]);

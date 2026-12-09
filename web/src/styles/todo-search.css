@@ -34,9 +34,9 @@
    row's gap is dropped and the separator keeps its own spaces. */
 .thread-search-row .todo-search-meta-row { gap: 0; }
 .thread-search-sep { flex: none; white-space: pre; }
-.thread-search-state { flex: none; display: inline-flex; align-items: center; gap: 4px; }
-/* The state's dot, as a Threads card draws it (org-threads.css .org-thread-state i). */
-.thread-search-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* The state is the card's own piece (ThreadState: its group's dot and word, org-threads.css), in the line's muted words. */
+.thread-search-state { flex: none; display: inline-flex; }
+.thread-search-state > .org-thread-state { color: inherit; }
 .thread-search-snippet {
   font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted);
   overflow-wrap: anywhere;

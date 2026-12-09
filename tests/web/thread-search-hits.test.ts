@@ -6,7 +6,7 @@
  * a row lacks left out.
  */
 import { describe, expect, it } from 'vitest';
-import { ENDED_DOT, foundThreadsLabel, foundThreadsWords, hitStateOf, matchWordsOf, threadHitKey, threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
+import { foundThreadsLabel, foundThreadsWords, matchWordsOf, threadHitKey, threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
 
 const hit = (threadId: string, req: number | undefined, over: Record<string, unknown> = {}) => ({
   type: 'thread', title: `Bed ${threadId}`, snippet: `about ${threadId}`,
@@ -69,10 +69,7 @@ describe('the second line of a thread row', () => {
     expect(foundThreadsWords(1, true)).toBe('1+ threads');
   });
 
-  it('gives a hit with no card its own end state as a dot and a word, and none while it is open', () => {
-    expect(hitStateOf({ closed: true, done: true })).toEqual({ label: 'Closed', dot: ENDED_DOT });
-    expect(hitStateOf({ closed: false, done: true })).toEqual({ label: 'Done', dot: ENDED_DOT });
-    expect(hitStateOf({ closed: false, done: false })).toBeUndefined();
+  it('keys a hit by its agent and thread', () => {
     expect(threadHitKey({ node: 'node-garden', threadId: 'th-bed' })).toBe('node-garden/th-bed');
   });
 

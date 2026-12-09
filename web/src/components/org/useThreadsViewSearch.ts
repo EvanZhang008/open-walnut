@@ -18,7 +18,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { searchThreadRows, type ThreadSearchAnswer } from '@/api/thread-search';
-import type { ThreadHitRow, ThreadHitState } from '@/components/tasks/thread-search-hits';
+import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
+import type { ThreadBadge } from './thread-badge';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
@@ -49,7 +50,7 @@ export interface ThreadsViewSearch {
   /** The hits' head line's note on where it looks (a scope cut to the node alone), else ''. */
   scopeNote: string;
   /** Where each listed thread stands, as its card says (thread-hit-states.ts), for its hit row. */
-  states: ReadonlyMap<string, ThreadHitState> | undefined;
+  states: ReadonlyMap<string, ThreadBadge> | undefined;
   keyRef: RefObject<HTMLButtonElement | null>;
   fieldRef: RefObject<HTMLInputElement | null>;
   hostRef: RefObject<HTMLDivElement | null>;

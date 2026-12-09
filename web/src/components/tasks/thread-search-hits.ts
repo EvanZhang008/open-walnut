@@ -101,22 +101,6 @@ export function foundThreadsWords(count: number, more: boolean): string {
   return `${foundThreadsLabel(count, more)} ${count === 1 && !more ? 'thread' : 'threads'}`;
 }
 
-/** What a thread row says of where the thread stands: its card's word and dot (org/ThreadState.tsx). */
-export interface ThreadHitState {
-  label: string;
-  /** The dot's colour, as the card's (org/thread-badge.ts GROUP_DOT). */
-  dot: string;
-}
-
-/** The dot of a thread at its end (Closed, Done): the card's quiet one (GROUP_DOT.done). */
-export const ENDED_DOT = 'var(--fg-muted, #86868B)';
-
-/** The state the hit itself carries, for a screen that has no card of the thread: Closed or Done, else none. */
-export function hitStateOf(row: Pick<ThreadHitRow, 'closed' | 'done'>): ThreadHitState | undefined {
-  const word = threadStateWord(row);
-  return word ? { label: word, dot: ENDED_DOT } : undefined;
-}
-
 /** The words of a search a row marks where they appear (HighlightedTitle marks the whole phrase first). */
 export function matchWordsOf(query: string): string[] {
   return [...new Set(query.trim().toLowerCase().split(/\s+/).filter((w) => w.length >= 2))];

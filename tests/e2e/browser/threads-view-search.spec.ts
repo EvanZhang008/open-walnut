@@ -196,7 +196,7 @@ test('the pane searches its own threads, opens a hit in place, and gives the lis
   // searched word is marked with the one search mark.
   for (const id of herbHits()) {
     const hit = pane.getByTestId('threads-search-layer').locator(`[data-thread-hit="${id}"]`)
-    await expect(hit.locator('.thread-search-state .thread-search-dot')).toHaveCount(1)
+    await expect(hit.locator('.thread-search-state [data-testid="org-thread-state"] > i')).toHaveCount(1)
     const cardState = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"] [data-testid="org-thread-state"]`).first()
     if (await cardState.count()) await expect(hit.locator('.thread-search-state')).toHaveText((await cardState.textContent())!.trim())
     await expect(hit.locator('.thread-search-snippet mark.search-mark')).toHaveText(WORD)
