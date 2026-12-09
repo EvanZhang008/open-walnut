@@ -241,7 +241,7 @@ export const ICON_SECTION_TASKS = <svg width="13" height="13" viewBox="0 0 24 24
 export const ICON_SECTION_NOTES = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/><path d="M8.5 13h7M8.5 17h4.5"/></svg>;
 
 /** Side panel: shows / hides the home task panel (the rail toggle draws the same shape). */
-export const ICON_SIDE_PANEL = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>;
+export const ICON_SIDE_PANEL = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>;
 
 /** Media skip: an arrow turning back (rewind a few seconds). */
 export const ICON_SKIP_BACK = <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><polyline points="2.5 2 2.5 5 5.5 5"/></svg>;

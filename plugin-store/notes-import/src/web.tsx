@@ -16,7 +16,7 @@ export async function activate(walnut: WalnutWebApi) {
 
   function ImportIcon({ size = 18 }: { size?: number }) {
     return (
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M6 3.8h8.2L18.5 8v12.2H6z" />
         <path d="M14 3.8V8h4.5" />
         <path d="M12.2 10.6v6.2M9.4 14.2l2.8 2.8 2.8-2.8" />

@@ -1,5 +1,10 @@
 interface IconProps { size?: number }
 
+// One set, one line: every icon here is drawn on a 24 box with a line of 2, round caps and joins
+// (standard "Choice controls": icons that sit side by side; tests/web/app-icon-line-guard.test.ts).
+// They sit side by side on the rail at 16 px, where a 1.7 line read thinner than its neighbours;
+// a plugin's app icon draws the same line.
+
 export function HomeIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -90,7 +95,7 @@ export function AppsIcon({ size = 18 }: IconProps) {
 // Apps page's tiles draw these same ones.
 export function TaskPanelIcon({ size = 18 }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="3" />
       <path d="M9 4v16" />
     </svg>
@@ -107,7 +112,7 @@ export function ChatBubbleIcon({ size = 18 }: IconProps) {
 
 export function OrgChartIcon({ size = 18 }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="9" y="3" width="6" height="5" rx="1" />
       <rect x="3" y="16" width="6" height="5" rx="1" />
       <rect x="15" y="16" width="6" height="5" rx="1" />
@@ -120,7 +125,7 @@ export function OrgChartIcon({ size = 18 }: IconProps) {
 // side by side on the rail.
 export function ScratchpadIcon({ size = 18 }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 20h9" />
       <path d="M16.4 3.6a2.1 2.1 0 0 1 3 3L7.4 18.6a2 2 0 0 1-.9.5l-2.9.8.8-2.9a2 2 0 0 1 .5-.9z" />
       <path d="M15 5l3 3" />
@@ -132,7 +137,7 @@ export function ScratchpadIcon({ size = 18 }: IconProps) {
 // Calendar app keeps the plain calendar, so the two never look the same on the rail.
 export function AgendaIcon({ size = 18 }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5" />
       <path d="M16 2v4M8 2v4M3 10h5" />
       <circle cx="16" cy="16" r="6" />

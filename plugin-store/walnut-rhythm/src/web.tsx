@@ -38,9 +38,9 @@ export async function activate(walnut: WalnutWebApi) {
   function RhythmIcon({ size = 18 }: { size?: number }) {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="13" r="7.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-        <path d="M12 9.2V13l2.6 1.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M9.6 3.4h4.8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="12" cy="13" r="7.6" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M12 9.2V13l2.6 1.7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M9.6 3.4h4.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
     )
   }

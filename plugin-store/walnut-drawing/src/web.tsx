@@ -35,7 +35,7 @@ export function activate(walnut: WalnutWebApi): void {
   }
 
   function DrawingIcon({ size = 18 }: { size?: number }) {
-    return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 17 2-6L17 2l5 5-12 11-6 1zM6 11l4 7M15 4l5 5M3 22h18" /></svg>
+    return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 17 2-6L17 2l5 5-12 11-6 1zM6 11l4 7M15 4l5 5M3 22h18" /></svg>
   }
 
   function Editor(props: DrawingViewProps) {

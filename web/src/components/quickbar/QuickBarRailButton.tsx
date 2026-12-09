@@ -20,7 +20,7 @@ export function QuickBarRailButton() {
       title="Talk to the CEO, a VP or a task (Control-Option-Command-Space)"
       data-testid="sidebar-quick-bar"
     >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <circle cx="11" cy="11" r="6.5" />
         <path d="m20 20-4.2-4.2" />
       </svg>

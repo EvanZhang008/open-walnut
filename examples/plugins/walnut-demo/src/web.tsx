@@ -91,8 +91,8 @@ export async function activate(walnut: WalnutWebApi) {
   function DemoIcon({ size = 18 }: { size?: number }) {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-        <path d="M8 15V9l4 4 4-4v6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M8 15V9l4 4 4-4v6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
     )
   }

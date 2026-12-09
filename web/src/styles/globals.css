@@ -464,6 +464,17 @@ textarea::placeholder { max-width: 100%; }
   flex-shrink: 0;
 }
 
+/* One line for every line icon on the rail: a 24 box with a line of 2 (standard: icons that sit
+   side by side draw one line). The app set and the shipped plugins declare 2; a plugin the user
+   installed may declare any line, on its svg or on its shapes, and reads the same here. A shape
+   that is filled keeps its own outline, and an app whose icon is a picture (an <img>) is not reached. */
+.sidebar-link svg[viewBox='0 0 24 24'][stroke-width][fill='none'],
+.sidebar-link svg[viewBox='0 0 24 24'][stroke-width]:not([fill]),
+.sidebar-link svg[viewBox='0 0 24 24'] [stroke-width][fill='none'],
+.sidebar-link svg[viewBox='0 0 24 24'][fill='none'] [stroke-width]:not([fill]) {
+  stroke-width: 2;
+}
+
 /* Sidebar panel toggle buttons (Chat / Todo) */
 .sidebar-panel-toggle {
   background: none;

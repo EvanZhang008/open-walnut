@@ -335,6 +335,13 @@ by its words (a chip's mark, a state mark, a zoom key), takes `wn-text-icon` on 
 is 1em tall on the words' middle, so the host's box does not change. An icon in a slot of its own
 takes `wn-glyph` (the icon at its own 14 px); a family icon key (`btn btn-icon`) sizes its own.
 Under 12 px draw the heavier icon made for that size (`ICON_GEAR_BOLD`, `ICON_STOP_FULL`).
+Icons that sit side by side draw one line. The app icons (`web/src/apps/icons.tsx`: the rail, the
+Apps page) are one set: a 24 box, a line of 2, round caps and joins; the rail's own keys, the side
+panel icon and a plugin's app icon (the icon of its `web.tsx`, its `icon.svg`) draw the same line.
+On the rail a line icon reads that line whatever it declares (the rail's rule in `globals.css`: a
+plugin the user installed); an app whose icon is a picture of its own (an `<img>`) stays a picture
+(`tests/web/app-icon-line-guard.test.ts`). Source: the audit of 2026-12-09 on the user's data, when
+6 of the rail's 13 icons drew a 1.13 px line beside 7 at 1.33 px, on every page.
 A symbol that says a state or names a thing is an icon wherever it comes from: alone in an element,
 held in a table of data or a prop, or before or after words. The mark that was there stays, drawn.
 Beside words the icon sits in a span of its own,
