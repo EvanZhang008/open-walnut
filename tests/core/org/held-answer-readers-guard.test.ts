@@ -108,6 +108,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > normalizeMessage': 'the stored shape of an answer',
   'src/core/org/thread-open-tags.ts > cleanMessage': 'the stored words of an answer, a raw opening tag taken off on read',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
+  'src/core/org/threads-model.ts > preserveReaction': 'an old known mark gives read times to the answers it covered; holding words with real words are left to his own act there (heldForHisAct), and the held fact is asked when reading',
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
   'src/core/org/turn-queued.ts > queuedOnThreads': 'a message with any answer, holding words included, was taken by the CLI: never one its queue holds back nor one he took back unanswered',
   'src/core/org/turn-queued.ts > hasOpenAsk': 'whether a queue can hold one of the thread\'s messages back: one with any answer, holding words included, was taken by the CLI',
