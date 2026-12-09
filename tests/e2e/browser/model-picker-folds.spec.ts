@@ -80,6 +80,7 @@ async function open(page: Page, budgetState: 'active' | 'paused' = 'active', cos
   } }));
   await page.setContent(`<a href="http://localhost:${PORT}/sessions?id=${SID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session', exact: true }).click();
+  await page.waitForLoadState('load');
   const panel = page.locator(`.session-panel[data-session-id="${SID}"]`);
   // The first spec to reach a cold fixture waits on Vite compiling the app (dev mode).
   await expect(panel).toBeVisible({ timeout: 90_000 });

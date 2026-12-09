@@ -635,6 +635,7 @@ test('waiting follows the versioned status when session details arrive after per
       if (stage === 'request') {
         await observer.setContent(`<a href="http://localhost:${TEST_PORT}/sessions?id=${sessionId}">Open session</a>`)
         await observer.getByRole('link', { name: 'Open session', exact: true }).click()
+        await observer.waitForLoadState('load')
       } else {
         await observer.reload()
       }

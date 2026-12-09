@@ -128,6 +128,7 @@ test.describe('session open — instant (idb tier + coalescing)', () => {
     const savedSessionUrl = new URL(`/sessions?id=${SESSION_ID}`, test.info().project.use.baseURL).href;
     await page.setContent(`<a href="${savedSessionUrl}">Open saved session</a>`);
     await page.getByRole('link', { name: 'Open saved session', exact: true }).click();
+    await page.waitForLoadState('load');
     await waitForWs(page);
     await page.waitForSelector('.session-msg', { timeout: 30000 });
     await expect(page.locator('.session-history')).toContainText('instant answer 5');
@@ -301,6 +302,7 @@ test('a readable first screen does not wait for a delayed IndexedDB open', async
   try {
     await page.setContent(`<a href="${url}">Open saved session</a>`);
     await page.getByRole('link', { name: 'Open saved session', exact: true }).click();
+    await page.waitForLoadState('load');
     await page.waitForFunction(() => (window as any).__historyDbHeld === true);
     held = true;
     // This assertion fails on the old serial IDB-before-network load path.
@@ -333,6 +335,7 @@ test('a late IndexedDB copy fills in when the full read fails after the first sc
   const url = new URL(`/sessions?id=${SESSION_ID}`, test.info().project.use.baseURL).href;
   await page.setContent(`<a href="${url}">Open saved session</a>`);
   await page.getByRole('link', { name: 'Open saved session', exact: true }).click();
+  await page.waitForLoadState('load');
   await expect(page.locator('.session-history')).toContainText('instant question 0', { timeout: 30_000 });
   await waitForSavedCopy(page, SESSION_ID);
 
@@ -384,6 +387,7 @@ test('a refetch before the first load lands still shows the cached copy first', 
   const url = new URL(`/sessions?id=${SESSION_ID}`, test.info().project.use.baseURL).href;
   await page.setContent(`<a href="${url}">Open saved session</a>`);
   await page.getByRole('link', { name: 'Open saved session', exact: true }).click();
+  await page.waitForLoadState('load');
   await expect(page.locator('.session-history')).toContainText('instant answer 29', { timeout: 30_000 });
   await waitForSavedCopy(page, SESSION_ID);
 

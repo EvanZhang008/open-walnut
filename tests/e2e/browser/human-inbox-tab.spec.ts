@@ -513,6 +513,7 @@ test('a pasted /sessions?tab=inbox&letter= URL lands on the letter in the sessio
     (element as HTMLAnchorElement).href = href
   }, `http://localhost:${TEST_PORT}/sessions?id=${sid}&tab=inbox&letter=${letterId}`)
   await page.locator('#fixture-deep-link').click()
+  await page.waitForLoadState('load')
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
 
   const panel = page.locator(`.session-panel[data-session-id="${sid}"]`)

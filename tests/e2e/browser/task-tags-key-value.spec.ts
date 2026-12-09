@@ -320,6 +320,7 @@ test('Settings, Tags: a key gets a link, one tag turns it off and back on, and t
   try {
     await page.setContent(`<a href="${test.info().project.use.baseURL}/settings#tags">Open Tags</a>`)
     await page.getByRole('link', { name: 'Open Tags' }).click()
+    await page.waitForLoadState('load')
     const keyRow = page.locator(`[data-tag-pattern="${key}:*"]`)
     await expect(keyRow).toBeVisible({ timeout: 30_000 })
     await keyRow.scrollIntoViewIfNeeded()
@@ -373,6 +374,7 @@ test('Settings, Tags: a key gets a link, one tag turns it off and back on, and t
     // Back in Settings, "Use your … link" undoes the turn-off: B 2 links again, encoded.
     await page.setContent(`<a href="${test.info().project.use.baseURL}/settings#tags">Open Tags</a>`)
     await page.getByRole('link', { name: 'Open Tags' }).click()
+    await page.waitForLoadState('load')
     await expect(exactRow).toBeVisible({ timeout: 30_000 })
     await page.getByTestId(`tag-link-edit-${key}:B 2`).click()
     await expect(exactEditor.getByTestId('tag-link-clear')).toHaveText(`Use your ${key}: link`)

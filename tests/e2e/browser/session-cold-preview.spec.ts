@@ -38,6 +38,7 @@ test('first open shows the latest preview while the ten-turn refresh is still he
     });
     await page.setContent(`<a href="${baseURL}/sessions?id=${sid}">Open the conversation</a>`);
     await page.getByRole('link', { name: 'Open the conversation' }).click();
+    await page.waitForLoadState('load');
     await preview;
     const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`);
     await expect(panel).toContainText('Newest preview answer');

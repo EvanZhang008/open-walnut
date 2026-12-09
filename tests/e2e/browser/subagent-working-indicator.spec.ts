@@ -46,6 +46,7 @@ async function open(page: Page, cold = false) {
   await page.route(`**/api/sessions/${SID}/subagent/**/history**`, route => route.fulfill({ json: { messages: [] } }));
   await page.setContent(`<a href="http://localhost:${PORT}/sessions?id=${SID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session', exact: true }).click();
+  await page.waitForLoadState('load');
   // The first spec to reach a cold fixture waits on Vite compiling the app (dev mode).
   await expect(page.locator(`.session-panel[data-session-id="${SID}"]`)).toBeVisible({ timeout: 60_000 });
   await page.waitForFunction(() => (window as any).__indicatorWs?.readyState === WebSocket.OPEN);

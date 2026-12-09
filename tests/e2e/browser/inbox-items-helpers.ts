@@ -35,6 +35,7 @@ export async function home(page: Page) {
   await page.setContent('<a id="fixture-entry" href="/">Open fixture console</a>');
   await page.locator('#fixture-entry').evaluate((a, url) => { (a as HTMLAnchorElement).href = url; }, test.info().project.use.baseURL as string);
   await page.locator('#fixture-entry').click();
+  await page.waitForLoadState('load');
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 });
 }
 export async function openLetter(page: Page, subject: string): Promise<Locator> {

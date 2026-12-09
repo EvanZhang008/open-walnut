@@ -161,6 +161,7 @@ async function openHome(page: Page, baseURL: string) {
   await page.setContent('<a id="open-app">Open Walnut</a>')
   await page.locator('#open-app').evaluate((node, url) => { (node as HTMLAnchorElement).href = url }, baseURL)
   await page.locator('#open-app').click()
+  await page.waitForLoadState('load')
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 })
 }
 

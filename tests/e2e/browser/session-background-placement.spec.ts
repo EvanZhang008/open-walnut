@@ -78,6 +78,7 @@ async function open(page: Page, sid: string) {
   await page.route(`**/api/sessions/${sid}/subagent/**/history**`, route => route.fulfill({ json: { messages: [] } }));
   await page.setContent(`<a href="http://localhost:${PORT}/sessions?id=${sid}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session', exact: true }).click();
+  await page.waitForLoadState('load');
   const panel = page.locator(`.session-panel[data-session-id="${sid}"]`);
   // The first spec to reach a cold fixture waits on Vite compiling the app (dev mode).
   await expect(panel).toBeVisible({ timeout: 60_000 });

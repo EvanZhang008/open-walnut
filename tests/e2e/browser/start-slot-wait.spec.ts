@@ -61,6 +61,7 @@ for (const kind of ['task', 'routine'] as const) test(`${kind} slot wait is expl
     // Open a fresh page by a real link so the direct fixture write is read again.
     await page.setContent(`<a href="${baseURL}/">Open Walnut again</a>`)
     await page.getByRole('link', { name: 'Open Walnut again' }).click()
+    await page.waitForLoadState('load')
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
     await selectSection(page, 'All')
     await page.locator('.todo-search-input').fill(title)

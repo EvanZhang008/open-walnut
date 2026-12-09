@@ -177,6 +177,7 @@ async function openCancelledComposer(page: Page, baseURL: string) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.setContent(`<a href="${baseURL}/sessions?id=${SESSION_ID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session', exact: true }).click();
+  await page.waitForLoadState('load');
   return page.locator(`.session-panel[data-session-id="${SESSION_ID}"] .session-history`);
 }
 

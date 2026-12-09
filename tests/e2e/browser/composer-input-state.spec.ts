@@ -98,6 +98,7 @@ async function openComposer(page: Page, cwd = '/fixture', host?: string) {
     `http://localhost:${process.env.PW_TEST_PORT ?? 3457}/__composer-input-test?cwd=${encodeURIComponent(cwd)}${host ? `&host=${encodeURIComponent(host)}` : ''}`)
   const loaded = page.waitForResponse('**/__composer-input-test.js')
   await page.getByRole('link').click()
+  await page.waitForLoadState('load')
   expect((await loaded).status()).toBe(200)
   await expect(page.locator('.chat-input-textarea')).toBeVisible({ timeout: 20_000 })
   return page.locator('.chat-input-textarea')

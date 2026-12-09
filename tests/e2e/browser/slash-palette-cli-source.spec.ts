@@ -61,6 +61,7 @@ test('a live session palette lists the CLI-advertised commands, hides terminal-o
   await page.getByRole('link').evaluate((el, url) => { (el as HTMLAnchorElement).href = url },
     `http://localhost:${process.env.PW_TEST_PORT ?? 3457}/`)
   await page.getByRole('link').click()
+  await page.waitForLoadState('load')
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
 
   const cwd = `${fixtureRoot}/projects/walnut`

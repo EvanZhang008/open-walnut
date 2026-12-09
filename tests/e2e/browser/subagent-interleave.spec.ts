@@ -171,6 +171,7 @@ test('agent settings show passed effort, recorded effort, and no guessed default
   // Enter Home through a link, then the normal chip opens its reader.
   await page.setContent(`<a href="http://localhost:3457/sessions?id=${SESSION_ID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session' }).click();
+  await page.waitForLoadState('load');
   await waitForWs(page);
   const sessionPanel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`);
   await expect(sessionPanel).toBeVisible();
@@ -234,6 +235,7 @@ test('a long agent transcript: the reader waits out the host building its view, 
   });
   await page.setContent(`<a href="http://localhost:3457/sessions?id=${SESSION_ID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session' }).click();
+  await page.waitForLoadState('load');
   await waitForWs(page);
   const sessionPanel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`);
   await expect(sessionPanel).toBeVisible();

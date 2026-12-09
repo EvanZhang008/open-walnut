@@ -253,6 +253,7 @@ test('phone: no Board row in the kebab for a plain task, one for a lead', async 
     await page.setContent(`<a href="${api.base}/?s1=${t.sid}">Open session</a>`)
     const list = taskListLoad(page)
     await page.getByRole('link', { name: 'Open session', exact: true }).click()
+    await page.waitForLoadState('load')
     const bar = page.locator('.phone-topbar')
     await expect(bar.getByRole('button', { name: 'More actions' })).toBeVisible({ timeout: 60_000 })
     // Let the record and the task list (whose open subtasks decide the row) land before the menu is judged.
