@@ -414,7 +414,7 @@ function StayLabel({ on, scope, place, word = ACK_WORD, undo }: { on: boolean; s
   if (!undo) return label;
   // His Undo of the press that greyed it, beside the word, on the side away from the row's edge: the one
   // key in it that works (quietControls lets the label's own through). The word keeps its place.
-  const key = <button type="button" className="thread-ack-stay-undo" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button>;
+  const key = <button type="button" className="btn btn-sm thread-ack-stay-undo" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button>;
   return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{key}{label}</> : <>{label}{key}</>}</span>;
 }
 

@@ -30,13 +30,13 @@
 }
 /* One grey for every word in it (a link, a chip, the state), and every box in it on the ground. */
 .org-thread[data-ack-stay],
-.org-thread[data-ack-stay] *,
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-undo),
 [data-ack-stay-box],
-[data-ack-stay-box] * {
+[data-ack-stay-box] *:not(.thread-ack-stay-undo) {
   color: var(--ack-stay-words) !important;
 }
-.org-thread[data-ack-stay] *,
-[data-ack-stay-box] * {
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-undo),
+[data-ack-stay-box] *:not(.thread-ack-stay-undo) {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
@@ -54,7 +54,7 @@
 }
 /* The card stays text he can select, copy and find; what is left to click in it takes no pointer
    (useAckStay.tsx quietControls takes it out of the keyboard's way). */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button, summary, input, select, textarea, [role="button"]) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-undo), summary, input, select, textarea, [role="button"]) {
   pointer-events: none;
   cursor: default;
 }
@@ -91,11 +91,11 @@
 }
 .thread-ack-stay-label.is-start { left: 0; top: 0; transform: none; }
 .thread-ack-stay-label.is-end { right: 0; }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label * { color: inherit !important; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label *:not(.thread-ack-stay-undo) { color: inherit !important; }
 
 /* With his Undo (useAckStay.tsx StayLabel): the label is a slot placed as the label is, holding the
    word's own pill where it stood and, on the side away from the row's edge, one grey round key
-   (standard: the card's Action key, at the label's height). The key is the one control in the greyed
+   (standard: the card's Action key, the family's .btn .btn-sm). The key is the one control in the greyed
    card or box that takes the pointer and the keyboard. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot {
   gap: 6px;
@@ -107,28 +107,9 @@
   position: static;
   transform: none;
 }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo {
-  pointer-events: auto;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  box-sizing: border-box;
-  padding: 2px 12px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background-color: var(--bg-secondary) !important;
-  color: var(--fg) !important;
-  font: inherit;
-  font-weight: 500;
-}
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo:hover {
-  background-color: color-mix(in srgb, var(--fg) 8%, var(--bg-secondary)) !important;
-}
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
+/* The key is the family's own small key (buttons.css .btn .btn-sm), untouched: the stay's grey rules
+   above leave it out by name, and here it only takes the pointer back from the label that holds it. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo { pointer-events: auto; }
 /* An Undo that did not go says so where the card's own failure line is, in the row the stay hides. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-write-failed[data-how="undo"] { visibility: visible; }
 
