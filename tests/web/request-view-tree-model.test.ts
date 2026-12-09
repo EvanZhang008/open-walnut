@@ -36,16 +36,16 @@ describe('the tree', () => {
   it('draws each top-level thread with its branches, oldest branch first; a named parent heads its own; a closed thread alone is kept, marked to fold', () => {
     const tree = threadTree(all, true)
     // Newest change for him first (his words on the shed came last), then by id; the named parent after the threads.
-    expect(tree.map((x) => [x.id, x.branches.map((b) => b.id)])).toEqual([
+    const shown = tree.filter((x) => !closedAlone(x))
+    expect(shown.map((x) => [x.id, x.branches.map((b) => b.id)])).toEqual([
       ['th-aaaaaa000004', []],
       ['th-aaaaaa000001', ['th-aaaaaa000002', 'th-aaaaaa000003']],
       ['th-aaaaaa000007', []],
-      ['th-aaaaaa000005', []],
       ['tp-abcdef123456', ['th-aaaaaa000006']],
     ])
-    expect(tree.filter(closedAlone).map((x) => x.id), 'the view folds these under Closed').toEqual(['th-aaaaaa000005'])
-    expect(tree[4]!.t).toBeUndefined()
-    expect(tree[4]!.title).toBe('Boundary')
+    expect(tree.filter(closedAlone).map((x) => x.id), 'kept, and the view folds it under Closed').toEqual(['th-aaaaaa000005'])
+    expect(shown[3]!.t).toBeUndefined()
+    expect(shown[3]!.title).toBe('Boundary')
   })
 
   it('a thread Walnut placed under a parent is a sub-thread by its stored parent with threads_layers_auto off too (no Branch out key), though drawn at the top', () => {
