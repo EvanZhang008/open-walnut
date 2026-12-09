@@ -844,6 +844,23 @@ function computeMessageParts() {
   const said = `Hello! I processed your message: ${rawEcho ? message : effectiveMessage}${flags}`;
   // A tag switch moves on to an older question (`[Qn]`, the fixtures' old protocol).
   resultText = strictAsk && !tagSwitch ? askAnswerOf(strictAsk, said) : `${tagPart}${said}`;
+  // `SUGGEST_CARD_FIXTURE <taskId>` (action-cards-and-time.spec.ts): a `<suggest>` card offering a
+  // real registry op on that task, the way a quick question in the Ask Walnut slot answers with one.
+  // Flush left: an indented body line would read as a markdown code block to the card parser.
+  const suggest = /^SUGGEST_CARD_FIXTURE\s+(\S+)$/.exec(effectiveMessage.trim());
+  if (suggest) {
+    resultText = [
+      'That task is not pinned yet.',
+      '',
+      '<suggest title="Pin this task">',
+      'Pinning keeps it in the working set.',
+      `<action tool="task_pin_set" args='{"id":"${suggest[1]}","pinned":true}' label="Pin it" style="primary"/>`,
+      '<action label="Not now"/>',
+      '</suggest>',
+      '',
+      'Ask again if you want it unpinned.',
+    ].join('\n');
+  }
 }
 
 /** A strict question's answer as the model writes it: inside its tag (unless the

@@ -3,8 +3,8 @@
  * `<suggest>` action cards in the Personal AI chat, and two-clock time tracking.
  *
  * Both are verified as a human uses them — no route mocks, no seeded localStorage,
- * no synthetic DOM events. The only stand-in is the fixture's mock main-agent CLI
- * (tests/providers/mock-main-agent.mjs), which answers a message carrying
+ * no synthetic DOM events. The only stand-in is the mock Claude CLI a quick question
+ * runs on (tests/providers/mock-claude.mjs), which answers a message carrying
  * `SUGGEST_CARD_FIXTURE <taskId>` with a card offering a real registry op. The
  * click, the invoke route, the op, and the persisted receipt are all real.
  *
