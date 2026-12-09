@@ -583,6 +583,9 @@ async function herbsA1(rail: Locator): Promise<{ herbs: Locator; a1: Locator }> 
   await listOf(rail).locator(`[data-testid="org-request-thread"][data-thread-id="${HERBS}"] [data-testid="org-request-thread-open"]`).first().click()
   const herbs = pageOf(rail, HERBS)
   await expect(herbs).toBeVisible()
+  // A Branch out from A1 reads it: after the first one it is behind the "1 read reply" fold, opened here.
+  const fold = herbs.locator('[data-testid="org-request"][data-no="104"] [data-testid="org-request-read-toggle"]')
+  if (await fold.count() && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
   return { herbs, a1: herbs.locator('[data-testid="org-request"][data-no="104"] [data-testid="org-request-card"][data-name="A1"]') }
 }
 
