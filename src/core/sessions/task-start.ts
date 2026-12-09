@@ -736,6 +736,27 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     let seeded = false;
     // Until the session starts on the message, no edge of the task speaks for its request.
     let delivered: (() => void) | undefined;
+    // A start is an ask too: one from outside the task's team is its VP's to know, as a message is
+    // (team-asks.ts; org_send `task` starts a team task that has no session), and a leader's
+    // direction is the worker's leader's (org/direction-notice.ts). Told once the start is under
+    // way, under the id it got (an engine may assign it only then): never for a start that failed.
+    let toldTeam = false;
+    const tellTeam = (startedSid: string | null | undefined): void => {
+      if (toldTeam || !startedSid || area || caller?.kind !== 'session' || !launch.message) return;
+      toldTeam = true;
+      const words = launch.message;
+      void (async () => {
+        const { buildPeerWrapper } = await import('../peers/peer-wrapper.js');
+        const { senderTitleOf } = await import('../peers/sender-name.js');
+        const envelope = buildPeerWrapper(words, {
+          title: await senderTitleOf(caller.record), shortId: caller.record.claudeSessionId.slice(0, 8),
+          sessionId: caller.record.claudeSessionId, taskId: caller.record.taskId, host: 'local',
+          ...(requestId ? { requestId } : {}),
+        });
+        const { noteTeamAsk } = await import('../org/team-asks.js');
+        await noteTeamAsk(startedSid, words, envelope, 'peer', `qm-start-${attempt.id}`, undefined, task.id);
+      })().catch(() => {});
+    };
     const result: SessionStartResult = { taskId: task.id, title: task.title, sessionId: sid, requestId, started: false,
       applied: appliedLaunchFields(task, params, launch), ...(placement ? { placement } : {}),
       ...(fallback ? { fallback: fallback.note } : {}),
@@ -781,18 +802,6 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
           if ('cwdByPerson' in launch && launch.cwdByPerson) await updateSessionRecord(sid, { cwdByPerson: launch.cwdByPerson });
           seeded = true;
           await linkSession(task.id, sid);
-          // A start is an ask too: one from outside the task's team is its VP's to know, as a
-          // message is (team-asks.ts; org_send `task` starts a team task that has no session).
-          if (!area && caller?.kind === 'session' && launch.message) {
-            const { buildPeerWrapper } = await import('../peers/peer-wrapper.js');
-            const { senderTitleOf } = await import('../peers/sender-name.js');
-            const envelope = buildPeerWrapper(launch.message, {
-              title: await senderTitleOf(caller.record), shortId: caller.record.claudeSessionId.slice(0, 8),
-              sessionId: caller.record.claudeSessionId, taskId: caller.record.taskId, host: 'local',
-              ...(requestId ? { requestId } : {}),
-            });
-            void import('../org/team-asks.js').then((m) => m.noteTeamAsk(sid, launch.message, envelope, 'peer')).catch(() => {});
-          }
         }
         const { sessionRunner } = await import('../../providers/claude-code-session.js');
         // The first line says who started the task: a session's peer note, or Walnut's, never a person's typing.
@@ -827,6 +836,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         }
         const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
+          tellTeam(ready.claudeSessionId);
           await settle({ state: 'started', session_id: ready.claudeSessionId });
           return { ...result, sessionId: ready.claudeSessionId, started: true };
         }, async (error) => {
@@ -853,6 +863,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         // for its caller or its asker. The runner took it on before it reported the failure.
         const recovering = !uncertain && !!sid && await recoveryHolds(sid);
         if (recovering) {
+          tellTeam(sid); // under way: recovery sends its first line again
           log.session.info('task start: its host could not be reached; restart recovery starts it again', { taskId: task.id, sessionId: sid, error: message.slice(0, 200) });
           await settle({ state: 'unconfirmed', error: message });
           // Not left at awaiting_spawn: the session did not start, and its host is the reason.
@@ -865,6 +876,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
           return { ...result, sessionId: sid, started: false, starting: true };
         }
         if (!uncertain) spawnFailed = true;
+        // Its answer timed out: the process may well be running (and is told once if it answers late).
+        else tellTeam(sid);
         await settle({ state: uncertain ? 'unconfirmed' : 'failed', error: message });
         if (seeded && sid) {
           await updateSessionRecord(sid, {

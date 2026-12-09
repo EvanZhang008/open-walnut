@@ -111,7 +111,7 @@ describe('every path of a task\'s note reaches the leader\'s notice', () => {
   const KNOWN: Record<string, string> = {
     'src/core/sessions/session-send-core.ts': 'queued by sendMessageToSession: session-message-queue.ts calls noteTeamAsk',
     'src/core/sessions/send-frame.ts': 'frames a queued row inside session-message-queue.ts, which calls noteTeamAsk',
-    'src/core/sessions/task-start.ts': 'a start carrying a message calls noteTeamAsk itself',
+    'src/core/sessions/task-start.ts': 'a start carrying a message calls noteTeamAsk itself (tellTeam), once under way',
     'src/providers/offline-host-core.ts': 'written by deliverPeer, whose journal record carries peerOfText; offline-handover.ts calls noteTeamAsk',
     'src/replica/away-sends.ts': 'sent to the host as follower.peer, written there by deliverPeer',
   }
@@ -126,7 +126,11 @@ describe('every path of a task\'s note reaches the leader\'s notice', () => {
 
   it('each named way is wired', () => {
     expect(read('src/core/session-message-queue.ts')).toMatch(/noteTeamAsk\(sessionId, message, rawBody/)
-    expect(read('src/core/sessions/task-start.ts')).toMatch(/noteTeamAsk\(sid, launch\.message, envelope, 'peer'\)/)
+    // A start tells once it is under way, under the id it got: never before the spawn, never for one that failed.
+    const start = read('src/core/sessions/task-start.ts')
+    expect(start).toMatch(/const tellTeam = [\s\S]{0,900}noteTeamAsk\(startedSid, words, envelope, 'peer'/)
+    expect(start.match(/noteTeamAsk\(/g)).toHaveLength(1)
+    expect(start).toMatch(/markTold\(ready\.claudeSessionId\);\s*tellTeam\(ready\.claudeSessionId\)/)
     expect(read('src/core/org/team-asks.ts')).toMatch(/noticeDirection\(tasks, /)
     // Parked behind a permission prompt is sent too (deliverToSession's raw enqueue).
     expect(read('src/core/sessions/session-send-core.ts')).toMatch(/const parked = await enqueueMessage[\s\S]{0,600}noteTeamAsk\(sid, opts\.busText, opts\.enqueueText/)
