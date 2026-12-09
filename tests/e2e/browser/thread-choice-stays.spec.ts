@@ -308,12 +308,16 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   // Pressing it follows the box rules (it greys, or the card greys whole when the server reads it as the
   // card's last), the server's answer landed: the decision box still says what he chose, and the card's
   // top and height do not move on any frame for two seconds (2026-12-09 review M1: the card moved).
+  // The server may refuse it (409: his choice is a question of his still waiting for its answer): the
+  // box is live again then, and the card still holds as at his choice.
   const pressed = (await boxOfCard(card))!
-  expect(await press(page, other.getByTestId('org-thread-entry-ack'), tid(OWN_TWO))).toBe(200)
-  heldPlace('two seconds after the server read the other box', pressed, await framesOfCard(page, cardSel(tid(OWN_TWO))))
+  const status = await press(page, other.getByTestId('org-thread-entry-ack'), tid(OWN_TWO))
+  expect([200, 409], 'the server answered the press').toContain(status)
+  heldPlace(`two seconds after the server answered the other box (${status})`, pressed, await framesOfCard(page, cardSel(tid(OWN_TWO))))
   const greyed = card.locator(`[data-testid="org-thread-entry"][data-ack-id="${mid(OWN_TWO, 2)}"][data-ack-stay-box]`)
   const whole = (await card.getAttribute('data-ack-stay')) !== null
-  expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
+  if (status === 200) expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
+  else await expect(other.getByTestId('org-thread-entry-ack'), 'refused: the box is live again').toBeVisible()
   await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('The far bed'))
   // Greyed whole by his choice, its state word says what the stay says.
   if (whole) await expect(card.getByTestId('org-thread-state').first()).toHaveText(choseWord('The far bed'))
