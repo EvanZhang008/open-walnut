@@ -29,7 +29,7 @@ import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 export const SAME_REPLY_MS = 2 * 60_000;
 const CONTAINS_MIN = 40;
 
-interface ReplyEvent { at: string; text: string; kind: ReplyKind; from: ThreadReply['from']; ask?: string; options?: string[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[] }
+interface ReplyEvent { at: string; text: string; kind: ReplyKind; from: ThreadReply['from']; ask?: string; options?: string[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string }
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -93,7 +93,11 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       return;
     }
     const sig = `${a.at}\u0001${a.text}`;
-    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ev: { at: a.at, text: a.text, kind: answerKind(a), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}) } }).get(sig)!;
+    // The slot was filed before with other words (the node rewrote its answer: a correction): the
+    // new reply replaces the one filed from it, found by the time the old mark keeps.
+    const was = m.answerFiled ? m.answerFiled.slice(0, m.answerFiled.lastIndexOf('#')) : null;
+    const replaced = was ? have.find((r) => r.from === 'answer' && r.kind !== 'ask' && r.at === was) : undefined;
+    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ev: { at: a.at, text: a.text, kind: answerKind(a), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...(replaced ? { replaces: replaced.name } : {}) } }).get(sig)!;
     if (!one.keys.includes(key)) one.keys.push(key);
     one.at.push(i);
   });
@@ -167,6 +171,8 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string): v
     const r = replies[i]!;
     const text = keepWords ? r.text : holds(r.text, ev.text) ? (norm(ev.text).length > norm(r.text).length ? ev.text : r.text) : ev.text;
     replies[i] = { ...r, ...withoutUndef(ev), text, kind: higherKind(r.kind, ev.kind), name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' ? ev.at : r.at };
+    // Merged into the reply it replaces (its words grew): no reply replaces itself.
+    if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = rest; }
   };
   const append = () => {
     const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;

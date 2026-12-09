@@ -400,6 +400,20 @@ describe('review round 2: identity by a mark, moves by any door', () => {
     expect(requestsOf(get(fixed.file, T))[0]!.replies.map((x) => x.text)).toEqual(['Done, and the clippings went to the tip.'])
   })
 
+  it('a corrected answer names the reply it replaces; a second answer of another slot replaces nothing (round 3)', () => {
+    let f = write(file([]), (x) => put(x, thread(T, 1, [msg('tm-k00041', 1, 'How tall is the hedge?'), msg('tm-k00042', 2, 'And how wide?')]))).file
+    f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-k00041'], 'About two metres.', 5)), M, 5).file
+    // The node rewrites the same slot: a correction.
+    f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-k00041'], 'About two and a half metres, I measured again.', 8)), M, 8).file
+    const reqs = requestsOf(get(f, T))
+    const first = reqs.find((q) => q.messageIds.includes('tm-k00041'))!
+    expect(first.replies.map((r) => [r.name, r.replaces ?? null])).toEqual([['A1', null], ['A2', 'A1']])
+    // Another message's answer in the same request is a second valid answer: it replaces nothing.
+    f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-k00042'], 'One metre wide.', 9)), M, 9).file
+    const all = requestsOf(get(f, T)).flatMap((q) => q.replies)
+    expect(all.find((r) => r.text === 'One metre wide.')!.replaces).toBeUndefined()
+  })
+
   it('back over its closed copy, by a door that does not say move: its own thread number, its own requests home, the other node\'s kept as that node\'s, no act (N4, N5, N8)', () => {
     const mine = msg('tm-k00031', 1, 'Stake the dahlias?', { req: 7, round: 'A' } as Partial<ThreadMessage>)
     const copy = { ...thread(T, 1, [mine]), tno: 3, closed: { how: 'dropped', at: at(2), by: 'human' }, movedTo: { task: 'node-other', title: 'Other', at: at(2), by: 'human' } } as OrgThread

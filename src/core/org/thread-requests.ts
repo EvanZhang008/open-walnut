@@ -68,6 +68,12 @@ export interface ThreadReply {
    * them reads it as its own reply too.
    */
   for?: number[];
+  /**
+   * A correction: the name of the reply of the same request this one replaces (the node rewrote the
+   * answer slot that reply was filed from). Only a reply that names another this way folds it under
+   * its Earlier on the new Threads screen; two answers that do not are both shown (round 3).
+   */
+  replaces?: string;
 }
 
 /** Added to ThreadMessage and ThreadOpener. */
@@ -203,6 +209,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
+  if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   return out;
 }
 
