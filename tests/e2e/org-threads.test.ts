@@ -45,6 +45,7 @@ import { buildLetterDeliveryText } from '../../src/core/human-inbox/letter-ops.j
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { _resetFollowUpIntents } from '../../src/core/org/thread-follow-up-intent.js'
+import { allFilingsSettled } from '../../src/core/org/thread-filings.js'
 
 const LEAD_SID = '55555555-6666-4777-8888-999999999999'
 const WORKER_SID = '55555555-6666-4777-8888-000000000001'
@@ -273,7 +274,10 @@ describe('Org Threads', () => {
     // session record still names the task (prod 2026-11-01: none of 60 older messages got an answer).
     expect((await listTasksByIds([leadId]))[0].session_id).toBeUndefined()
     await typeIntoChat(LEAD_SID, ask)
-    // The shape the threads filed before this build have: no session on the message.
+    // The shape the threads filed before this build have: no session on the message. The filing
+    // runs after the send answers (core/org/thread-filings.ts); the store's readers wait for it,
+    // this raw read of the file does not, so it waits for the filing first.
+    await allFilingsSettled()
     const file = path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`)
     const raw = JSON.parse(await fs.readFile(file, 'utf8')) as { threads: OrgThread[] }
     const t = raw.threads.find((x) => x.messages[0]?.text === ask)!
