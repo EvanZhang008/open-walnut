@@ -25,8 +25,10 @@ export interface DemoActionRunner {
 
 /** What the demo will not do as asked: a refusal with its status and code, never a fault of the plugin's. */
 class DemoInputError extends Error {
-  readonly status = 409
-  readonly code = 'demo_refused'
+  /** 400 for an argument it does not take, 409 for a state that refuses the step. */
+  constructor(message: string, readonly status: 400 | 409 = 409, readonly code = status === 400 ? 'bad_input' : 'demo_refused') {
+    super(message)
+  }
 }
 
 export function safeActionError(action: string, error: unknown): string {
@@ -291,11 +293,11 @@ export function createDemoActions(deps: ActionDeps): DemoActionRunner {
       try {
         target = new URL(rawUrl)
       } catch {
-        throw new DemoInputError('Enter a valid absolute URL')
+        throw new DemoInputError('Enter a valid absolute URL', 400)
       }
-      if (target.username || target.password) throw new DemoInputError('Credentials are not allowed in the probe URL')
+      if (target.username || target.password) throw new DemoInputError('Credentials are not allowed in the probe URL', 400)
       if (target.href !== 'https://example.com/') {
-        throw new DemoInputError('The public demo only fetches the fixed URL https://example.com/')
+        throw new DemoInputError('The public demo only fetches the fixed URL https://example.com/', 400)
       }
       const response = await walnut.http.fetch(target.href, { method: 'GET', timeoutMs: 5_000 })
       const body = await response.text()

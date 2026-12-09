@@ -71,7 +71,7 @@ import { HOOK_POINT_DOMAIN, type HookFilter, type HookPoint } from '../session-h
 // duplicate — a failure ESM caches for the life of the process.
 import '../../ops/index.js'
 import { executeOp } from '../../ops/executor.js'
-import { API_ERROR_OPENING } from '../../ops/own-refusal.js'
+import { refusalOfAnswer } from '../../ops/own-refusal.js'
 import { countOwnerOps, definePluginOp, listOpEntries, type HttpBinding, type WalnutOp } from '../../ops/registry.js'
 import { registerTimelineSource } from '../time-tracking/timeline/registry.js'
 import { registerMentionSource, type MentionSourceSpec } from '../mention-sources/registry.js'
@@ -284,27 +284,15 @@ export async function callPluginOp<T = unknown>(
     : checked.kind === 'person'
       ? { callerMode: 'human' }
       : checked.sid ? { callerSid: checked.sid } : {}
-  return refusalInItsWords(await executeOp(name, args ?? {}, {
+  return await executeOp(name, args ?? {}, {
     apiBase: configuredApiBase,
     ...who,
     callerPluginId: pluginId,
     ...(reader === 'plugin-code' ? { answerReader: 'program' as const } : {}),
     origin,
-  }) as { ok: true; result: T } | { ok: false; message: string; code?: string })
+  }) as { ok: true; result: T } | { ok: false; message: string }
 }
 
-/**
- * A refusal an op threw with its own code reaches a plugin's door (its page, its code, a replica's
- * relay) in its words alone, its `code` beside them: a plugin's page shows `message` to the person
- * as it is, and the "Walnut API error (<code>): " opening is for an agent reading text. An agent's
- * op call goes through the gateway (capability-router.ts) and keeps it; one an agent sends to this
- * door reads the same code in `code`.
- */
-export function refusalInItsWords<O extends { ok: boolean; message?: string; code?: string }>(out: O): O {
-  if (out.ok || typeof out.code !== 'string' || typeof out.message !== 'string') return out
-  const opening = `${API_ERROR_OPENING}${out.code}): `
-  return out.message.startsWith(opening) ? { ...out, message: out.message.slice(opening.length) } : out
-}
 
 /** Who a plugin op runs for: a person (never a session id), or an agent (its session, else none). */
 export interface PluginOpCaller { sid?: string; kind: 'person' | 'agent' }
@@ -835,13 +823,15 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
       async call<T = unknown>(
         name: string,
         args: Record<string, unknown> = {},
-      ): Promise<{ ok: true; result: T } | { ok: false; message: string }> {
+      ): Promise<{ ok: true; result: T } | { ok: false; message: string; code?: string; status?: number }> {
         // The plugin's own code reads the answer: plain, never framed for it. Inside a call the
         // leader forwarded here, it acts for someone off this machine (forwarded-call.ts).
         return callPluginOp<T>(pluginId, name, args, inForwardedCall() ? REMOTE_HTTP_ORIGIN : LOCAL_ORIGIN, undefined, 'plugin-code')
       },
-      unwrap<T>(result: { ok: true; result: T } | { ok: false; message: string }): T {
-        if (!result.ok) throw new Error(result.message)
+      unwrap<T>(result: { ok: true; result: T } | { ok: false; message: string; code?: string; status?: number }): T {
+        // A refusal stays one when the plugin's handler lets it go on: rethrown bare, the outer op
+        // would read `internal` and real use would count it as the plugin's own fault.
+        if (!result.ok) throw refusalOfAnswer(result, { nested: true })
         return result.result
       },
       async list() {

@@ -836,7 +836,8 @@ export interface LettersService {
 
 export type OpResult<T = unknown> =
   | { ok: true; result: T }
-  | { ok: false; message: string }
+  /** A refusal carries the `code` and `status` it was thrown with; `message` opens with `Walnut API error (<code>): `. */
+  | { ok: false; message: string; code?: string; status?: number }
 
 export interface OpSummary {
   name: string

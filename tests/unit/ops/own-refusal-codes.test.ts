@@ -226,22 +226,37 @@ describe('an executor refusal is read by its code everywhere', () => {
       registering.push(dir)
       const door = ONE_DOOR[dir]
       if (door) {
-        // The door is really in front of every op the plugin registers.
+        // The door is in front of every op the plugin registers: as many doors as registrations.
         const all = texts.map(([, src]) => src).join('\n')
-        expect([...all.matchAll(door[0])].length, `${dir}: ${door[1]}`).toBeGreaterThan(0)
+        expect([...all.matchAll(door[0])].length, `${dir}: ${door[1]}`).toBeGreaterThanOrEqual([...all.matchAll(/\bregistry\.op\(/g)].length)
         continue
       }
       for (const [file, src] of texts) {
-        const n = [...src.matchAll(/throw (?:new )?Error\(/g)].length
+        const n = [...src.matchAll(/(?:throw\s+|reject\(\s*)(?:new\s+)?(?:Type|Range|Syntax)?Error\(/g)].length
         if (n) found[file] = n
-        for (const m of src.matchAll(/class (\w+) extends Error\b[^{]*\{(\}|[\s\S]*?\n\})/g)) {
-          if (!/\bstatus\b/.test(m[2])) uncodedClasses.push(`${file}: ${m[1]}`)
+        for (const m of src.matchAll(/class (\w+) extends (?:Type|Range)?Error\b[^{]*\{(\}|[\s\S]*?\n\})/g)) {
+          if (!/\bstatus\b/.test(m[2]) || !/\bcode\b/.test(m[2])) uncodedClasses.push(`${file}: ${m[1]}`)
         }
       }
     }
     expect(registering.length).toBeGreaterThanOrEqual(5)
     expect(uncodedClasses, 'an error class a plugin op can throw carries a status (and a code) or names why it is a fault').toEqual([])
     expect(found).toEqual(Object.fromEntries(Object.entries(FAULTS).map(([file, [n]]) => [file, n])))
+  })
+
+  it('a refusal passed on (a plugin\'s ops.unwrap, a forwarded backend op) stays a refusal under its code', async () => {
+    const { refusalOfAnswer, refusalWords } = await import('../../../src/ops/own-refusal.js')
+    const { codedRefusalOf } = await import('../../../src/lib/coded-refusal.js')
+    const answer = { ok: false, code: 'bed_closed', status: 409, message: 'Walnut API error (bed_closed): That bed is closed for the winter' }
+    // Its words alone: the op that rethrows it puts the opening back once.
+    expect(codedRefusalOf(refusalOfAnswer(answer))).toEqual({ status: 409, code: 'bed_closed', message: 'That bed is closed for the winter' })
+    expect(refusalWords(answer.message, 'other')).toBe(answer.message)
+    // An op a handler called itself with arguments it did not take is the handler's mistake, not its caller's.
+    expect(codedRefusalOf(refusalOfAnswer({ ...answer, code: 'bad_input', status: 400 }, { nested: true }))).toBeNull()
+    expect(codedRefusalOf(refusalOfAnswer(answer, { nested: true }))?.status).toBe(409)
+    // No status, or a server error: a bare error, a fault, as before.
+    expect(codedRefusalOf(refusalOfAnswer({ message: 'pump failed', code: 'internal' }))).toBeNull()
+    expect(codedRefusalOf(refusalOfAnswer({ message: 'Walnut API error (500): boom', code: 'http_500', status: 500 }))).toBeNull()
   })
 
   it('a reworded refusal keeps its class, code and status', () => {

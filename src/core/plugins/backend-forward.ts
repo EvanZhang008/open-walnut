@@ -27,6 +27,7 @@ import {
 import { BACKEND_OP_PATH, BACKEND_OPS_PATH, PLUGIN_BACKEND_PURPOSE } from '../../lib/plugin-backend-names.js'
 import { pluginBackendElsewhere, pluginBackendHeldOn } from './backend-elsewhere.js'
 import type { PluginHttpRelayRequest, PluginHttpRelayResponse } from '../../web/routes/plugin-runtime-bridge.js'
+import { refusalOfAnswer } from '../../ops/own-refusal.js'
 
 /** How long a forward waits with nothing moving, as a plugin job's route does (plugin-jobs/serve.ts). */
 export const BACKEND_FORWARD_TIMEOUT_MS = 10_000
@@ -165,7 +166,8 @@ export async function callBackendOp(
 ): Promise<unknown> {
   const { status, json } = await postJson(deps, pluginId, BACKEND_OP_PATH, { pluginId, opName, args, ...(o.caller ? { caller: o.caller } : {}), ...(o.origin ? { origin: o.origin } : {}), ...(o.callId ? { callId: o.callId } : {}) }, o.readonly ? 'GET' : 'POST')
   if (status === 200 && json.ok === true) return json.result
-  throw new Error(typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : `${opName} failed on the other machine (${status})`)
+  // A refusal there is the same refusal here, under its status and code (own-refusal.ts refusalOfAnswer).
+  throw refusalOfAnswer({ ...json, message: typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : `${opName} failed on the other machine (${status})` })
 }
 
 /** The production deps: the runner's answer, the host-server link, the registry's names. */

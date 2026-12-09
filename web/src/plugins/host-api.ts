@@ -21,6 +21,7 @@ import type {
   PluginFetchInit,
   PluginFetchResponse,
   PluginLogger,
+  PluginOpResult,
   PluginPageContribution,
   PluginSettingsContribution,
   PluginSlotContribution,
@@ -30,6 +31,22 @@ import type {
 import { PLUGIN_SLOT_TARGETS } from './types'
 import { openPluginDialog } from './dialog-store'
 import { deadlineSignal } from '../utils/deadline-signal'
+
+/** How a refusal's message opens for an agent (src/ops/own-refusal.ts API_ERROR_OPENING). */
+const REFUSAL_OPENING = 'Walnut API error ('
+
+/**
+ * A refusal an op threw with its code, as the plugin's page shows it to the person: its own words,
+ * its `code` beside them. The "Walnut API error (<code>): " opening is for an agent reading text
+ * (2026-12-09: Rhythm's and notes-import's refusals gained their codes, and their pages show
+ * `message` as it is). Only an opening that names the answer's own code is taken off: a server
+ * error's opening names its status number and stays.
+ */
+export function refusalInItsWords<T>(answer: PluginOpResult<T>): PluginOpResult<T> {
+  if (answer.ok || typeof answer.code !== 'string') return answer
+  const opening = `${REFUSAL_OPENING}${answer.code}): `
+  return answer.message.startsWith(opening) ? { ...answer, message: answer.message.slice(opening.length) } : answer
+}
 
 const LOCAL_EVENT = 'walnut:plugin-web-event'
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
@@ -253,12 +270,11 @@ export function createWebPluginApi(
       },
     },
     ops: {
-      call<T = unknown>(name: string, args: Record<string, unknown> = {}) {
-        return apiPost(`/api/plugin-runtime/${encodeURIComponent(pluginId)}/ops/${encodeURIComponent(name)}`, args) as Promise<
-          { ok: true; result: T } | { ok: false; message: string }
-        >
+      async call<T = unknown>(name: string, args: Record<string, unknown> = {}) {
+        const answer = await apiPost(`/api/plugin-runtime/${encodeURIComponent(pluginId)}/ops/${encodeURIComponent(name)}`, args) as PluginOpResult<T>
+        return refusalInItsWords(answer)
       },
-      unwrap<T>(result: { ok: true; result: T } | { ok: false; message: string }): T {
+      unwrap<T>(result: PluginOpResult<T>): T {
         if (!result.ok) throw new Error(result.message)
         return result.result
       },

@@ -129,9 +129,10 @@ export function registerCalendarRoutes(
     const fresh = firstQuery(request.query.fresh)
     const includeHiddenRaw = firstQuery(request.query.include_hidden)
     const badRange = dayRangeRefusal(from, to)
+    // `!from || !to` only narrows the types: dayRangeRefusal already refuses a missing day.
     if (badRange !== null || !from || !to) return { status: 400, json: { error: badRange ?? 'from and to are required', code: 'usage' } }
     if (includeHiddenRaw !== undefined && !QUERY_BOOLEANS.has(includeHiddenRaw)) {
-      return { status: 400, json: { error: 'include_hidden must be 1, true, 0 or false' } }
+      return { status: 400, json: { error: 'include_hidden must be 1, true, 0 or false', code: 'usage' } }
     }
     const force = fresh === '1' || fresh === 'true'
     const includeHidden = includeHiddenRaw === '1' || includeHiddenRaw === 'true'

@@ -144,14 +144,20 @@ export function mergeReport(prev: JobState, next: JobState): void {
  * What the person (or an agent) must do first, or an argument the importer does not take: thrown
  * with its status so every client reads it as a refusal, never as a fault of the plugin's own
  * (docs/reference/plugin-development.md, "Refuse with a status and a code"). 409 by default, 400 for
- * an argument.
+ * an argument, 501 for what only the main Walnut does; `code` says which.
  */
 class UserError extends Error {
-  readonly code = 'user'
-  constructor(message: string, readonly status: 400 | 409 = 409) {
+  constructor(message: string, readonly status: 400 | 409 | 501 = 409, readonly code = 'user') {
     super(message)
   }
 }
+
+/** Busy with another change: try again when it ends. */
+const busy = (message: string) => new UserError(message, 409, 'busy')
+/** What this box never does: imports change the main Walnut's notes only. */
+const onlyOnMain = (message: string) => new UserError(message, 501, 'replica')
+/** An automated test run never changes the person's notes. */
+const testRun = (message: string) => new UserError(message, 409, 'test_run')
 
 export class Runtime {
   private saved: Saved = {}
@@ -243,14 +249,14 @@ export class Runtime {
   }
 
   private take(kind: NonNullable<Runtime['busy']>): void {
-    if (this.busy === 'import' || this.importAbort) throw new UserError(kind === 'import' ? 'An import is already running.' : 'Wait for the import to finish.')
-    if (this.busy) throw new UserError(this.busy === 'undo' ? 'Walnut is undoing the last organize.' : 'Walnut is already organizing.')
+    if (this.busy === 'import' || this.importAbort) throw busy(kind === 'import' ? 'An import is already running.' : 'Wait for the import to finish.')
+    if (this.busy) throw busy(this.busy === 'undo' ? 'Walnut is undoing the last organize.' : 'Walnut is already organizing.')
     this.busy = kind
   }
 
   private guardWrite(): void {
-    if (this.walnut.replica) throw new UserError('Imports run on your main Walnut, not on a replica.')
-    if (this.walnut.testRun?.()) throw new UserError('An automated test run cannot import into your notes.')
+    if (this.walnut.replica) throw onlyOnMain('Imports run on your main Walnut, not on a replica.')
+    if (this.walnut.testRun?.()) throw testRun('An automated test run cannot import into your notes.')
     if (!this.walnut.notes) throw new UserError('This Walnut is too old for imports: update it first.')
   }
 
@@ -277,8 +283,8 @@ export class Runtime {
   }
 
   async connect(token: string): Promise<PublicState> {
-    if (this.walnut.replica) throw new UserError('Connect Notion on your main Walnut.')
-    if (this.walnut.testRun?.()) throw new UserError('An automated test run cannot connect your Notion.')
+    if (this.walnut.replica) throw onlyOnMain('Connect Notion on your main Walnut.')
+    if (this.walnut.testRun?.()) throw testRun('An automated test run cannot connect your Notion.')
     const trimmed = String(token ?? '').trim()
     if (/^(ntn_|secret_)/.test(trimmed) && !/^(ntn_|secret_)\S{20,}$/.test(trimmed)) {
       throw new UserError(/\s/.test(trimmed) ? 'A Notion secret has no spaces in it: copy it again from the connection\'s Configuration tab.' : 'That secret looks too short: copy the whole secret from the connection\'s Configuration tab (Show, then Copy).', 400)
@@ -300,7 +306,7 @@ export class Runtime {
   }
 
   async disconnect(): Promise<PublicState> {
-    if (this.walnut.testRun?.()) throw new UserError('An automated test run cannot disconnect your Notion.')
+    if (this.walnut.testRun?.()) throw testRun('An automated test run cannot disconnect your Notion.')
     if (this.importAbort) throw new UserError('Stop the import first.')
     await this.walnut.secrets.delete(TOKEN_SECRET)
     this.saved.account = null
@@ -321,7 +327,7 @@ export class Runtime {
    */
   async removeGone(paths: string[]): Promise<PublicState> {
     this.guardWrite()
-    if (this.busy) throw new UserError('Wait for the import or organize to finish.')
+    if (this.busy) throw busy('Wait for the import or organize to finish.')
     const job = this.saved.job
     const listed = new Set(job?.gonePaths ?? [])
     const wanted = [...new Set(paths)].filter((p) => listed.has(p))
@@ -418,7 +424,7 @@ export class Runtime {
    */
   async restoreGone(): Promise<PublicState> {
     this.guardWrite()
-    if (this.busy) throw new UserError('Wait for the import or organize to finish.')
+    if (this.busy) throw busy('Wait for the import or organize to finish.')
     const job = this.saved.job
     const notes = this.walnut.notes!
     const back: string[] = []

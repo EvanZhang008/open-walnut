@@ -189,7 +189,7 @@ export function registerOps(walnut: WalnutServerApi, runtime: RhythmRuntime | nu
       handler: (args) => {
         // Read inside the request: an op is the only way in, so this covers every change.
         const run = spec.readonly ? undefined : walnut.testRun?.()
-        if (run) return Promise.reject(new Error(testRunRefusal(run)))
+        if (run) return Promise.reject(refuse('test_run', testRunRefusal(run)))
         return handler(args ?? {})
       },
     }

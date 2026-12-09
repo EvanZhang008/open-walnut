@@ -59,6 +59,31 @@ export function badInput(message: string): OwnRefusalError {
   return new OwnRefusalError(BAD_INPUT_CODE, message, { invalidArgs: true })
 }
 
+/** A failed answer's words without the opening its code put before them. */
+export function refusalWords(message: string, code: string | undefined): string {
+  return code && message.startsWith(`${API_ERROR_OPENING}${code}): `) ? message.slice(`${API_ERROR_OPENING}${code}): `.length) : message
+}
+
+/**
+ * The error to throw for a failed op answer a caller passes on (a plugin's `walnut.ops.unwrap`, a
+ * forwarded backend op): a refusal with its status and code when the answer carried them, so the op
+ * that rethrows it answers the same refusal, never a bare `internal`; else a bare error. `nested`:
+ * the answer is of an op the handler called on its own (unwrap), so its bad arguments are not the
+ * caller's.
+ */
+export function refusalOfAnswer(answer: { message?: string; code?: unknown; status?: unknown }, o: { nested?: boolean } = {}): Error {
+  const message = typeof answer.message === 'string' ? answer.message : 'the op failed'
+  const code = typeof answer.code === 'string' ? answer.code : undefined
+  const status = answer.status
+  // An op the handler called itself with arguments it did not take is the handler's own mistake,
+  // never its caller's bad argument: a fault, bare.
+  if (o.nested && (status === 400 || status === 422)) return new Error(message)
+  if (code && typeof status === 'number' && ((status >= 400 && status <= 499) || status === 501)) {
+    return Object.assign(new Error(refusalWords(message, code)), { status, code })
+  }
+  return new Error(message)
+}
+
 /** A copy of `err` (its class, its own fields such as status and code, its stack) with other words. */
 export function reworded(err: Error, message: string): Error {
   const copy = Object.assign(Object.create(Object.getPrototypeOf(err) as object) as Error, err)

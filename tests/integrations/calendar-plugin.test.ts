@@ -214,10 +214,9 @@ describe('calendar plugin lifecycle over a real server', () => {
     }
 
     // A refused call is a failed op, not a successful one carrying error text.
-    // Its page reads the calendar's own words, the code beside them (server-api.ts refusalInItsWords).
     const refused = await callOp('calendar_event_visibility', { id: 'ev-nope#1770000000', hidden: true }) as { ok: boolean; message?: string; code?: string };
-    expect(refused).toMatchObject({ ok: false, code: 'not_found' });
-    expect(refused.message).not.toMatch(/^Walnut API error/);
+    expect(refused).toMatchObject({ ok: false, code: 'not_found', status: 404 });
+    expect(refused.message).toMatch(/\(not_found\)/);
   });
 
   it('a refused calendar op is the caller\'s to fix in real use, never a thrown error of the plugin', async () => {

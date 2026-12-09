@@ -22,7 +22,7 @@
  * and the old stand-up break (`stand`) are still read from a stored state, so an
  * upgrade mid-run lands in the right place.
  */
-import { badInput, refuse } from './refuse'
+import { refuse } from './refuse'
 
 export type FocusPhase = 'idle' | 'focus' | 'break_due' | 'break'
 export type BreakKind = 'short' | 'long' | 'stand'
@@ -199,7 +199,7 @@ export const MAX_PHASE_MINUTES = 240
 export function extendPhase(state: FocusState, input: { now: number; minutes: number }): FocusState {
   if (state.phase !== 'focus' && state.phase !== 'break') throw refuse('nothing_running', 'Nothing is running to extend. Start a focus block or a rest first.')
   const endsAt = Math.max(state.endsAt, input.now) + input.minutes * MIN
-  if (endsAt - state.startedAt > MAX_PHASE_MINUTES * MIN) throw badInput(`A ${state.phase === 'focus' ? 'block' : 'break'} runs at most ${MAX_PHASE_MINUTES} minutes.`)
+  if (endsAt - state.startedAt > MAX_PHASE_MINUTES * MIN) throw refuse('phase_too_long', `A ${state.phase === 'focus' ? 'block' : 'break'} runs at most ${MAX_PHASE_MINUTES} minutes.`)
   // `minutes` stays the person's pick, so the next block runs it again; the log counts the time it ran.
   return { ...state, endsAt }
 }

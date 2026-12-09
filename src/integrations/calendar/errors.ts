@@ -2,7 +2,8 @@
  * What the calendar refuses and how each door answers it: one table of the helper's codes, read by
  * the routes (routes.ts errorReply), the op (op-errors.ts) and the tool's text (tools.ts errText).
  *
- * A leaf module: it imports nothing of the calendar's own, so every door reads it without a cycle.
+ * A leaf module: of the calendar's own it imports only api.ts (the helper code), so every door reads
+ * it without a cycle.
  */
 import { doorRefusalMessage, isIsolationRefusal, isPermitRefusal } from '../../core/leader/switch/doors.js';
 import { calendarErrorCode } from './api.js';

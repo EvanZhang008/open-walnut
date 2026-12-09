@@ -110,7 +110,8 @@ export interface PluginFetchResponse {
 
 export type PluginOpResult<T = unknown> =
   | { ok: true; result: T }
-  | { ok: false; message: string }
+  /** A refusal's own words, with the `code` and `status` it was thrown with (host-api.ts ops.call). */
+  | { ok: false; message: string; code?: string; status?: number }
 
 export interface PluginPageContribution {
   id: string

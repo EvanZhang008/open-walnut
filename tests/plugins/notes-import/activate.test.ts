@@ -73,13 +73,14 @@ describe('notes-import activate', () => {
     await activate(testRun.api)
     await expect(op(testRun, 'notion_connect')({ token: fakeSecret('abc') })).rejects.toThrow(/test run/)
     await expect(op(testRun, 'import_start')({})).rejects.toThrow(/test run/)
+    await expect(op(testRun, 'import_start')({})).rejects.toMatchObject({ status: 409, code: 'test_run' })
     deactivate()
     const replica = createFakeWalnut({ pluginId: 'notes-import' })
     ;(replica.api as { replica: boolean }).replica = true
     await activate(replica.api)
     await expect(op(replica, 'import_start')({})).rejects.toThrow(/main Walnut/)
     // A refusal, with its status and code: never counted as the plugin's own fault (2026-12-09).
-    await expect(op(replica, 'import_start')({})).rejects.toMatchObject({ status: 409, code: 'user' })
+    await expect(op(replica, 'import_start')({})).rejects.toMatchObject({ status: 501, code: 'replica' })
     expect((await op(replica, 'status')()).replica).toBe(true)
   })
 

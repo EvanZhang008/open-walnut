@@ -14,8 +14,8 @@ import { calendarDoorRefusal, calendarErrorCode, calendarErrorStatus, calendarEr
  * An error that already carries its status and code (the calendar's own argument check, a core
  * call inside an action) goes as it is. A helper's refusal is its own 4xx under its code in snake
  * case. What the route answers 503, a calendar this box does not run now, is a 501 when this box
- * never does it (a follower, not a Mac, a copy of the person's data) and a 409 when it passes (a
- * calendar turned off or not set up yet, a leader switch under way). Anything else stays a fault, in
+ * never does it (a follower, not a Mac) and a 409 when it passes (a calendar turned off or not set
+ * up yet, a write a door holds: a leader switch, a server stopping). Anything else stays a fault, in
  * its own words and code.
  */
 export function calendarOpError(err: unknown): Error {
@@ -23,7 +23,8 @@ export function calendarOpError(err: unknown): Error {
   const door = calendarDoorRefusal(err);
   if (door) return refusal(snake(door.code), door.message, BY_DESIGN.has(door.code) ? 501 : 409);
   const code = calendarErrorCode(err);
-  if (!code) return err instanceof Error ? err : new Error(String(err));
+  // Not the calendar's: as it came, its words cut as the tool cuts them (a crash's text can be long).
+  if (!code) return err instanceof Error && err.message.length <= 300 ? err : new Error((err instanceof Error ? err.message : String(err)).slice(0, 300));
   const status = calendarErrorStatus(code);
   const words = calendarErrorWords(err, code);
   if (status < 500) return refusal(snake(code), words, status);
@@ -32,6 +33,8 @@ export function calendarOpError(err: unknown): Error {
 }
 
 /** What this box never does, whatever the person sets: the one 501 a coded refusal takes. */
-const BY_DESIGN: ReadonlySet<string> = new Set(['cloud', 'unsupported-platform', 'isolated']);
+// Not `isolated`: doors.ts names every held write that way (a server stopping, a ledger that could
+// not be written, a leader away), and those pass.
+const BY_DESIGN: ReadonlySet<string> = new Set(['cloud', 'unsupported-platform']);
 
 const snake = (code: string): string => code.replace(/-/g, '_');

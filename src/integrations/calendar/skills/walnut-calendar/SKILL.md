@@ -217,8 +217,9 @@ revoked; its events read before still show), tell the user to choose "Sign in ag
 The calendar's ops (`walnut tools call calendar_query ...`) answer the same refusals under the same
 code in snake case (`not_found`, `human_approval_required`, `usage`) with the same 4xx status. Of
 the 503 ones, `disabled` and `not_configured` answer 409 (they pass once the person sets the
-calendar up) and `cloud` and `unsupported_platform` 501 (this box never reads calendars). A 502
-failure answers `internal`.
+calendar up) and `cloud` and `unsupported_platform` 501 (this box never reads calendars). A write
+an outward door holds answers 409 `not_leader` (a leader switch under way) or `isolated` (a server
+stopping, a copy of the person's data): try again later. A 502 failure answers `internal`.
 
 ## Tips
 
