@@ -7,6 +7,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { apiGet } from '@/api/client';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { taskIdsFromSearchResults } from '@/components/tasks/search-results';
 import { queryTerms, serverRowShowsQuery } from '@/components/tasks/search-relevance';
 import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
@@ -69,7 +70,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
   const requestGenerationRef = useRef(0);
 
   /** The thread request of `q` (its own, so a failure or a slow answer leaves the task rows as they are). */
-  const fetchThreads = useCallback((q: string, generation: number) => {
+  const fetchThreads = useLeanCallback((q: string, generation: number) => {
     threadAbortRef.current?.abort();
     const controller = new AbortController();
     threadAbortRef.current = controller;
@@ -84,13 +85,13 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     });
   }, []);
 
-  const stopThreads = useCallback(() => {
+  const stopThreads = useLeanCallback(() => {
     threadAbortRef.current?.abort();
     threadAbortRef.current = null;
     setThreadsFailed(false);
   }, []);
 
-  const retryThreads = useCallback(() => {
+  const retryThreads = useLeanCallback(() => {
     const q = queryRef.current.trim();
     if (!q || !threadsRef.current) return;
     setThreadResults(null);
