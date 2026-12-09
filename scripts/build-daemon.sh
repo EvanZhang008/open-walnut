@@ -387,6 +387,7 @@ SOURCES=(
   src/providers/file-pool-deadline.ts
   src/providers/registry-writer-core.ts
   src/providers/log-appender-core.ts
+  src/providers/state-file-writer-core.ts
   src/binary/service-entry.ts
   src/providers/stop-followers.ts
   src/binary/service-mode.ts

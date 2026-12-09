@@ -207,7 +207,9 @@ describe('walnut-trigger', () => {
     expect(pruneBody).toMatch(/TRIGGER_STATE_TTL_MS/)
     expect(pruneBody, 'an armed id is never pruned, whatever its mtime').toMatch(/triggerStateFileName/)
     expect(pruneBody, 'age, not identity, is what reclaims a file').toMatch(/mtimeMs/)
-    expect(pruneBody).toMatch(/unlinkSync/)
+    // Removed in the file's own write queue (off the event loop, after any write asked before it).
+    expect(pruneBody).toMatch(/stateFiles\.remove\(file\)/)
+    expect(pruneBody, 'a file with a write still queued is never pruned').toMatch(/stateFiles\.unsaved\(file\) !== undefined\) continue/)
   })
 
   // The configure replay only covers a reconnect. A server that stayed connected

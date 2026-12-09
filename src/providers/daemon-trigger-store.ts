@@ -13,6 +13,8 @@ import path from 'node:path'
 import type { PendingFire, TriggerCheckedEvent, TriggerDef, TriggerHostState } from './trigger-check-core.js'
 import { checksToResend, settleChecksOnWire, type CheckOnWire, type CheckWireView } from './trigger-unsent-checks.js'
 import { DaemonSessionGate } from './daemon-cron-runtime.js'
+import { armFilePoolDeadline } from './file-pool-deadline.js'
+import { createStateFileWriter } from './state-file-writer-core.js'
 import type { createWalnutScope } from './walnut-scope-core.js'
 import type { DaemonEnv, DaemonLog, DaemonSendEvent, HostTriggerJudge } from './daemon-module-deps.js'
 
@@ -160,6 +162,28 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
    */
   const hostDeliveriesInFlight = new Map<string, Set<number>>()
   /**
+   * The seqs of new fires whose state is not on disk yet, by triggerKey (as hostDeliveriesInFlight,
+   * so a re-arm mid-write, which makes a new entry from the unsaved state, still holds them back): no
+   * replay sends them; each goes once its write lands (daemon-trigger-runs.ts sendFireOnceSaved).
+   */
+  const firesBeingSaved = new Map<string, Set<number>>()
+  function fireBeingSaved(home: string, id: string, seq: number): boolean {
+    return firesBeingSaved.get(triggerKey(home, id))?.has(seq) === true
+  }
+  /** A takeover moved a trigger to another home (takeInheritedTriggers): its marks go with it. */
+  function rekeyFiresBeingSaved(from: string, to: string, id: string): void {
+    const seqs = firesBeingSaved.get(triggerKey(from, id))
+    if (!seqs) return
+    firesBeingSaved.delete(triggerKey(from, id))
+    for (const seq of seqs) markFireSaving(to, id, seq, true)
+  }
+  function markFireSaving(home: string, id: string, seq: number, saving: boolean): void {
+    const key = triggerKey(home, id)
+    const seqs = firesBeingSaved.get(key)
+    if (saving) { if (seqs) seqs.add(seq); else firesBeingSaved.set(key, new Set([seq])) }
+    else if (seqs) { seqs.delete(seq); if (!seqs.size) firesBeingSaved.delete(key) }
+  }
+  /**
    * The entries whose check process is running right now. Held apart from the maps:
    * a configure that disarms a trigger mid-check deletes its entry from armedTriggers
    * while the script still runs, and triggers.state.snapshot must still see it.
@@ -183,6 +207,19 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
 
   const triggersConfigureGate = new DaemonSessionGate()
 
+  /**
+   * Every trigger file this store writes (each trigger's state, its shared copy, each Walnut's
+   * triggers.json) goes through one writer, off the thread (state-file-writer-core.ts): the newest
+   * content per file, one write in flight per file. Reads ask it first (unsaved), so the newest
+   * state wins over the file; what must be on disk before it is said (a fire on the wire, a host
+   * delivery's batch id, a configure's or a claim's reply) waits for its write; and the runtime's
+   * stop writes what is still queued (flushTriggerWrites), so a restart loses nothing.
+   */
+  const stateFiles = createStateFileWriter({
+    fs, dirname: path.dirname, armDeadline: armFilePoolDeadline,
+    log: (level, msg, meta) => logMsg(level, msg, meta),
+  })
+
   /** Where a Walnut's trigger memory is kept: the unnamed scope keeps the old dir. */
   function triggerStateDirOf(home: string): string {
     return walnutScope.dirFor(TRIGGER_STATE_DIR, home)
@@ -192,8 +229,18 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
     return path.join(triggerStateDirOf(home), triggerStateFileName(id))
   }
 
+  /** A file with a write still queued is as new as that write was asked (and gone when its removal is queued). */
   function mtimeOf(file: string): number | undefined {
+    const pending = stateFiles.unsaved(file)
+    if (pending !== undefined) return pending === null ? undefined : stateFiles.pendingSince(file)
     try { return fs.statSync(file).mtimeMs } catch { return undefined }
+  }
+
+  /** A state file's newest content: what is still queued for it, else what the file holds. */
+  function readStateText(file: string): string {
+    const pending = stateFiles.unsaved(file)
+    if (pending === null) throw Object.assign(new Error('ENOENT: removal queued'), { code: 'ENOENT' })
+    return pending ?? fs.readFileSync(file, 'utf-8')
   }
 
   /** Another named Walnut already keeps the shared copy of this id. */
@@ -208,7 +255,7 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
     const own = triggerStatePath(home, id)
     let mine: TriggerHostState | null = null
     try {
-      mine = coerceHostState(JSON.parse(fs.readFileSync(own, 'utf-8')), nowMs)
+      mine = coerceHostState(JSON.parse(readStateText(own)), nowMs)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return emptyHostState(nowMs)
     }
@@ -219,9 +266,9 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
       const shared = path.join(TRIGGER_STATE_DIR, triggerStateFileName(id))
       if ((mtimeOf(shared) ?? 0) > (mtimeOf(own) ?? 0) + 1) {
         try {
-          const state = coerceHostState(JSON.parse(fs.readFileSync(shared, 'utf-8')), nowMs)
+          const state = coerceHostState(JSON.parse(readStateText(shared)), nowMs)
           state.sharedCopy = true
-          persistTriggerState(home, id, state)
+          void persistTriggerState(home, id, state)
           logMsg('info', 'trigger state read back from the shared copy', { id, scope: walnutScope.label(home) })
           return state
         } catch { /* unreadable: keep this Walnut's own */ }
@@ -238,13 +285,15 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
     for (const dir of from) {
       const legacy = path.join(dir, triggerStateFileName(id))
       let raw: unknown
-      try { raw = JSON.parse(fs.readFileSync(legacy, 'utf-8')) } catch { continue }
+      try { raw = JSON.parse(readStateText(legacy)) } catch { continue }
       const state = coerceHostState(raw, nowMs)
       if (home) state.sharedCopy = true
-      persistTriggerState(home, id, state)
-      if (!home && fs.existsSync(own)) {
-        try { fs.unlinkSync(legacy) } catch {}
-        logMsg('info', 'trigger state moved to its durable dir', { id, from: dir, to: triggerStateDirOf(home) })
+      const written = persistTriggerState(home, id, state)
+      // The older copy goes once this one is on disk.
+      if (!home) {
+        void written.then((ok) => ok && stateFiles.remove(legacy)).then((removed) => {
+          if (removed) logMsg('info', 'trigger state moved to its durable dir', { id, from: dir, to: triggerStateDirOf(home) })
+        })
       }
       return state
     }
@@ -255,34 +304,55 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
     return fresh
   }
 
-  function persistTriggerState(home: string, id: string, state: TriggerHostState): void {
+  /**
+   * Save a trigger's state: taken as it is now, written off the thread (stateFiles). Resolves when
+   * the write that covers it ended, true when the file landed. In-memory state stays authoritative
+   * for this daemon's life; a persist failure only costs the dedup set across a restart, so it is
+   * logged rather than fatal.
+   */
+  function persistTriggerState(home: string, id: string, state: TriggerHostState): Promise<boolean> {
     const file = triggerStatePath(home, id)
-    const tmp = file + '.tmp'
-    try {
-      fs.mkdirSync(triggerStateDirOf(home), { recursive: true, mode: 0o700 })
-      fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 })
-      fs.renameSync(tmp, file)
-    } catch (err) {
-      // In-memory state stays authoritative for this daemon's life; a persist
-      // failure only costs the dedup set across a restart, so it must be visible
-      // rather than fatal.
-      logMsg('warn', 'trigger state persist failed', { id, scope: walnutScope.label(home), error: (err as Error).message })
-      try { fs.unlinkSync(tmp) } catch {}
+    const meta = { id, scope: walnutScope.label(home) }
+    const saved = stateFiles.write(file, { text: JSON.stringify(state), mkdir: true, failMsg: 'trigger state persist failed', meta })
+    // The same memory where an older daemon reads it, for the Walnut that took it over, in that file's
+    // own queue (the unnamed scope's writes of it stay in order), with this Walnut's own mtime, so only
+    // an older daemon's later write reads as newer.
+    if (home && state.sharedCopy && !heldTrigger('', id)) {
+      void stateFiles.write(path.join(TRIGGER_STATE_DIR, triggerStateFileName(id)), {
+        text: JSON.stringify({ ...state, sharedCopy: undefined }), mkdir: true, failMsg: 'trigger shared copy write failed', meta, sameMtimeAs: file,
+      })
     }
-    // The same memory where an older daemon reads it, for the Walnut that took it over.
-    if (!home || !state.sharedCopy || heldTrigger('', id)) return
-    const shared = path.join(TRIGGER_STATE_DIR, triggerStateFileName(id))
-    try {
-      fs.mkdirSync(TRIGGER_STATE_DIR, { recursive: true, mode: 0o700 })
-      fs.writeFileSync(shared + '.tmp', JSON.stringify({ ...state, sharedCopy: undefined }), { mode: 0o600 })
-      fs.renameSync(shared + '.tmp', shared)
-      // Same mtime as this Walnut's own, so only an older daemon's later write reads as newer.
-      const at = fs.statSync(file)
-      fs.utimesSync(shared, at.atime, at.mtime)
-    } catch (err) {
-      logMsg('warn', 'trigger shared copy write failed', { id, scope: walnutScope.label(home), error: (err as Error).message })
-      try { fs.unlinkSync(shared + '.tmp') } catch {}
-    }
+    return saved
+  }
+
+  /** How long a reply waits for the writes it promises (a configure, a snapshot): never for good. */
+  const TRIGGER_WRITES_WAIT_MS = 10_000
+
+  /**
+   * Resolves true once the trigger file writes asked for before the call (every file, or those of
+   * one trigger id in any scope) have landed; false after TRIGGER_WRITES_WAIT_MS or when one failed,
+   * logged.
+   */
+  async function triggerWritesLanded(opts: { id?: string } = {}): Promise<boolean> {
+    const name = opts.id !== undefined ? triggerStateFileName(opts.id) : ''
+    const ok = await stateFiles.landed({ ...(name ? { match: (file: string) => path.basename(file) === name } : {}), timeoutMs: TRIGGER_WRITES_WAIT_MS })
+    if (!ok) logMsg('warn', 'trigger file writes did not all land (still in flight, or failed): answering anyway', { waitedMs: TRIGGER_WRITES_WAIT_MS, ...(opts.id ? { id: opts.id } : {}) })
+    return ok
+  }
+
+  /** The stop and exit paths: every trigger file write still queued or in flight, made now. */
+  function flushTriggerWrites(): number {
+    return stateFiles.flushSync()
+  }
+
+  /** A zombie's stop (its dir is a successor's): nothing it queued is written, now or later. */
+  function abandonTriggerWrites(): void {
+    stateFiles.abandon()
+  }
+
+  /** Whether a trigger file still has a write queued or in flight (a snapshot or a seed must not race it). */
+  function triggerFileUnsaved(file: string): boolean {
+    return stateFiles.unsaved(file) !== undefined
   }
 
   /**
@@ -312,13 +382,17 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
       try { names = fs.readdirSync(dir) } catch { continue }
       const armedFiles = held.get(dir) ?? new Set<string>()
       for (const name of names) {
-        if (!name.endsWith('.json') || armedFiles.has(name)) continue
+        // A temp a crash left mid-write (a live write's temp is seconds old) goes at the same age.
+        const temp = name.endsWith('.tmp')
+        if ((!temp && !name.endsWith('.json')) || armedFiles.has(name)) continue
         const file = path.join(dir, name)
+        if (stateFiles.unsaved(file) !== undefined) continue
         try {
           if (nowMs - fs.statSync(file).mtimeMs <= TRIGGER_STATE_TTL_MS) continue
-          fs.unlinkSync(file)
-          logMsg('info', 'trigger state pruned: unarmed and stale', { file: name, ...(dir !== TRIGGER_STATE_DIR ? { dir } : {}) })
-        } catch { /* raced a write, or already gone */ }
+        } catch { continue /* already gone */ }
+        void stateFiles.remove(file).then((removed) => {
+          if (removed && !temp) logMsg('info', 'trigger state pruned: unarmed and stale', { file: name, ...(dir !== TRIGGER_STATE_DIR ? { dir } : {}) })
+        })
       }
     }
   }
@@ -334,20 +408,19 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
    * split, unless it is still the inherited copy (then it stays unmarked, so a restart
    * still hands it to the first named push).
    */
-  function persistTriggersFile(home: string): void {
-    const file = triggersFileOf(home)
-    const tmp = file + '.tmp'
+  function persistTriggersFile(home: string): Promise<boolean> {
     const scope = triggerScopes.get(home)
-    try {
-      if (home) fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-      const draining = fireHolders(home).filter((e) => drainingTriggers.get(triggerKey(home, e.def.id)) === e).map((e) => e.def)
-      const mark = home ? { home } : scope?.inherited ? {} : { scoped: 1 }
-      fs.writeFileSync(tmp, JSON.stringify({ version: 1, ...mark, triggers: scope?.configured ?? [], ...(draining.length ? { draining } : {}), ...(scope?.push ? { push: scope.push } : {}) }), { mode: 0o600 })
-      fs.renameSync(tmp, file)
-    } catch (err) {
-      logMsg('warn', 'triggers persist failed (in-memory only)', { scope: walnutScope.label(home), error: (err as Error).message })
-      try { fs.unlinkSync(tmp) } catch {}
-    }
+    const draining = fireHolders(home).filter((e) => drainingTriggers.get(triggerKey(home, e.def.id)) === e).map((e) => e.def)
+    const mark = home ? { home } : scope?.inherited ? {} : { scoped: 1 }
+    return stateFiles.write(triggersFileOf(home), {
+      text: JSON.stringify({ version: 1, ...mark, triggers: scope?.configured ?? [], ...(draining.length ? { draining } : {}), ...(scope?.push ? { push: scope.push } : {}) }),
+      mkdir: !!home, failMsg: 'triggers persist failed (in-memory only)', meta: { scope: walnutScope.label(home) },
+    })
+  }
+
+  /** A Walnut's triggers.json removed, in order after its writes. */
+  function removeTriggersFile(home: string): Promise<boolean> {
+    return stateFiles.remove(triggersFileOf(home))
   }
 
   /**
@@ -472,9 +545,10 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
 
   return {
     TRIGGERS_BASE_DIR, TRIGGERS_FILE, TRIGGER_STATE_DIR, TRIGGER_TICK_MS,
-    armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggersConfigureGate,
+    armedTriggers, drainingTriggers, hostDeliveriesInFlight, fireBeingSaved, markFireSaving, rekeyFiresBeingSaved, triggerChecksRunning, triggerScopes, triggersConfigureGate,
     triggerKey, heldTrigger, triggerFor, fireHolders, triggerScopeOf,
-    triggerStateDirOf, triggerStatePath, mtimeOf, readTriggerState, persistTriggerState, pruneTriggerStateFiles, persistTriggersFile,
+    triggerStateDirOf, triggerStatePath, mtimeOf, readTriggerState, persistTriggerState, pruneTriggerStateFiles, persistTriggersFile, removeTriggersFile,
+    triggerWritesLanded, flushTriggerWrites, abandonTriggerWrites, triggerFileUnsaved, pendingTriggerWrites: () => stateFiles.pending(),
     sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain, canonicalTriggerDef, triggerOwnerOf,
   }
 }

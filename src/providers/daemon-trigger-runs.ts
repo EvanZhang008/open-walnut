@@ -112,7 +112,7 @@ export function slowTickReport(t: TickTimes, steps: Record<'start' | 'deliver' |
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg } = deps
   const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
-  const { TRIGGER_TICK_MS, armedTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerKey, heldTrigger, fireHolders, readTriggerState, persistTriggerState, sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain } = triggerStore
+  const { TRIGGER_TICK_MS, armedTriggers, hostDeliveriesInFlight, fireBeingSaved, markFireSaving, triggerChecksRunning, triggerKey, heldTrigger, fireHolders, readTriggerState, persistTriggerState, sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain } = triggerStore
 
   // The clock: startTriggers (Main) sets it, stopTriggers (cleanup) clears it.
   let triggerTickTimer: ReturnType<typeof setInterval> | null = null
@@ -177,7 +177,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       entry.state.clock = clock
       // A new handover: runs nobody took under an older one are not this clock's.
       if (!keepFires) dropStaleClockFires(entry.state, spec.fromMs)
-      persistTriggerState(entry.home, entry.def.id, entry.state)
+      void persistTriggerState(entry.home, entry.def.id, entry.state)
       logMsg('info', 'clock routine armed', {
         id: entry.def.id, fromMs: spec.fromMs, nextRunAtMs: clock.nextRunAtMs,
         handover: !prev ? 'first' : prev.fromMs === spec.fromMs ? 'past-last-run' : 'new',
@@ -206,13 +206,37 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     // Arbitrated (a server claims it, else the host takes it) when the host can deliver
     // the run itself: into a session here, or by starting the routine's session here.
     const fire = owed ? null : applyClockFire(entry.state, now, slotMs, !!entry.def.deliver || !!entry.def.start, clock.fromMs)
-    persistTriggerState(entry.home, entry.def.id, entry.state)
+    const saved = persistTriggerState(entry.home, entry.def.id, entry.state)
     logMsg('info', 'clock routine run', {
       id: entry.def.id, outcome: fire ? 'fired' : 'held', slotMs, manual,
       ...(fire ? { seq: fire.seq } : {}), nextRunAtMs: entry.state.clock?.nextRunAtMs ?? null,
     })
-    if (fire) sendTriggerFire(entry, fire, false)
+    if (fire) {
+      const home = entry.home
+      markFireSaving(home, entry.def.id, fire.seq, true)
+      void saved.then(() => sendFireOnceSaved(entry, fire, home))
+    }
     return fire ? 'fired' : 'held'
+  }
+
+  /**
+   * A new fire goes on the wire only once the state that holds it is on disk (written off the
+   * thread, daemon-trigger-store.ts): a restart before that write would number its next fire with
+   * the same (epoch, seq), which the server takes as a replay of this one. Until then no replay sends
+   * it (fireBeingSaved). Sent from whatever holds the trigger then (a configure may have re-armed it
+   * from that state); a trigger nobody holds any more leaves it in its file, as a run a disarm
+   * discards. A stop meanwhile (a Demo's, or the daemon's own) sends nothing: the fire is kept, and
+   * the next daemon replays it.
+   */
+  function sendFireOnceSaved(entry: ArmedTrigger, fire: PendingFire, markedHome: string): void {
+    // Unmarked under the key it was marked with (a takeover moves the mark with the entry: rekeyFiresBeingSaved).
+    markFireSaving(markedHome, entry.def.id, fire.seq, false)
+    markFireSaving(entry.home, entry.def.id, fire.seq, false)
+    if (demoQuiesce.fenced || triggerChecksEnded) return
+    const holder = heldTrigger(entry.home, entry.def.id)
+    if (!holder || holder.state.epoch !== entry.state.epoch) return
+    const held = holder.state.pendingFires.find((f) => f.seq === fire.seq)
+    if (held) sendTriggerFire(holder, held, false)
   }
 
   /** Errors keep the trigger armed (the server disables it) but slow it down. */
@@ -284,13 +308,16 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         // Kept until a server is known to have read it (reportCheck), written with the run.
         keepUnsentCheck(entry.state, entry.state.lastCheck)
         settleChecks(entry)
-        persistTriggerState(entry.home, entry.def.id, entry.state)
+        const saved = persistTriggerState(entry.home, entry.def.id, entry.state)
         logMsg('warn', 'trigger run', {
           id: entry.def.id, outcome: 'error', error, durationMs: proc.durationMs,
           consecutiveErrors: entry.state.consecutiveErrors, nextRunAtMs: entry.nextRunAtMs,
           ...(fault ? { fault } : {}),
         })
-        reportCheck(entry, { ...entry.state.lastCheck, ...(fault ? { fault } : {}) })
+        const report = { ...entry.state.lastCheck, ...(fault ? { fault } : {}) }
+        // Reported once its state is on disk, as a fire is (the entry stays `running` meanwhile).
+        await saved
+        if (!demoQuiesce.fenced && !triggerChecksEnded) reportCheck(entry, report)
         return { outcome: 'error', error }
       }
       // checkErrorOf already reported every failed parse above; this is the narrow.
@@ -311,20 +338,25 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       // Kept until a server is known to have read it (reportCheck), written with the run.
       if (!fire && entry.state.lastCheck) keepUnsentCheck(entry.state, entry.state.lastCheck)
       settleChecks(entry)
-      persistTriggerState(entry.home, entry.def.id, entry.state)
+      const saved = persistTriggerState(entry.home, entry.def.id, entry.state)
+      const markedHome = entry.home
+      if (fire) markFireSaving(markedHome, entry.def.id, fire.seq, true)
       logMsg('info', 'trigger run', {
         id: entry.def.id, outcome: fire ? 'fired' : 'quiet',
         ...(fire ? { seq: fire.seq, items: fire.items.length } : { reason: decision.kind === 'quiet' ? decision.reason : undefined }),
         ...(output.warnings?.length ? { warnings: output.warnings } : {}),
         durationMs: proc.durationMs, nextRunAtMs: entry.nextRunAtMs,
       })
+      // `idle` rides the event only, never the state file (trigger-check-core.ts TriggerCheckedEvent.idle).
+      const report = fire ? null : { ...entry.state.lastCheck!, ...(checkIdleOf(output, decision, entry.state) ? { idle: true } : {}) }
+      // The fire or the report goes once its state is on disk (the entry stays `running` meanwhile).
+      await saved
       if (fire) {
-        sendTriggerFire(entry, fire, false)
+        sendFireOnceSaved(entry, fire, markedHome)
         return { outcome: 'fired' }
       }
       const reason = decision.kind === 'quiet' ? decision.reason : undefined
-      // `idle` rides the event only, never the state file (trigger-check-core.ts TriggerCheckedEvent.idle).
-      reportCheck(entry, { ...entry.state.lastCheck!, ...(checkIdleOf(output, decision, entry.state) ? { idle: true } : {}) })
+      if (!demoQuiesce.fenced && !triggerChecksEnded) reportCheck(entry, report!)
       return { outcome: 'quiet', ...(reason ? { reason } : {}) }
     } finally {
       entry.running = false
@@ -352,6 +384,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         for (const seq of [...entry.fireSentAt.keys()]) if (!live.has(seq)) entry.fireSentAt.delete(seq)
       }
       for (const fire of entry.state.pendingFires) {
+        // A new fire whose state is still being written goes once it is on disk (sendFireOnceSaved).
+        if (fireBeingSaved(entry.home, entry.def.id, fire.seq)) continue
         const sentAt = entry.fireSentAt.get(fire.seq)
         if (sentAt !== undefined && now - sentAt < interval) continue
         if (!sendTriggerFire(entry, fire, true)) { unreached.add(entry.home); break }
@@ -375,7 +409,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const home = entry.home
       const key = triggerKey(home, id)
       if ((!spec && !entry.def.start) || hostDeliveriesInFlight.has(key)) continue
-      const due = entry.state.pendingFires.filter((f) => fireDueOnHost(f, now, entry.armedAtMs, grace, HOST_DELIVERY_RETRY_MS))
+      // A fire whose state is still being written is not let out here either (sendFireOnceSaved).
+      const due = entry.state.pendingFires.filter((f) => !fireBeingSaved(home, id, f.seq) && fireDueOnHost(f, now, entry.armedAtMs, grace, HOST_DELIVERY_RETRY_MS))
       if (due.length === 0) continue
       if (!spec) { startUnclaimedRun(entry, due[0], now); continue }
       const epoch = entry.state.epoch
@@ -385,7 +420,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const batch = hostBatch(due, id, epoch)
       const { seqs, messageId } = batch
       markHostBatch(entry.state, seqs, messageId)
-      persistTriggerState(home, id, entry.state)
+      const saved = persistTriggerState(home, id, entry.state)
       const text = entry.def.clock
         ? buildScheduledMessage(entry.def.name, spec.prompt, {
           dueAtMs: Math.min(...batch.fires.map((f) => f.clock?.slotMs ?? f.atMs)), slotMs: Math.max(...batch.fires.map((f) => f.clock?.slotMs ?? f.atMs)), deliveredAtMs: now,
@@ -393,8 +428,20 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         })
         : buildTriggerMessage({ name: entry.def.name }, batch.fires, spec.prompt, { deliveredAtMs: now })
       hostDeliveriesInFlight.set(key, new Set(seqs))
-      // The host's own Walnut server picks the session while its leader is away; else this daemon's copy does.
-      void followerTriggers.deliver({ home: spec.home, triggerId: id, taskId: spec.taskId, text, messageId }).then((r) => {
+      // The batch id is on disk before the write (a restart then writes the same batch again); a save
+      // that failed is logged and the delivery goes on, as it always did. A stop meanwhile leaves it to
+      // the next daemon. The host's own Walnut server picks the session while its leader is away; else
+      // this daemon's copy does.
+      void saved.then(() => {
+        if (demoQuiesce.fenced || triggerChecksEnded) return null
+        // A configure during the save may have disarmed it, or handed its clock back: not delivered here then.
+        // Its target or prompt changed meanwhile: the next tick builds it again from the new def.
+        const holder = heldTrigger(home, id)
+        const target = holder?.def.deliver
+        if (!holder || holder.state.epoch !== epoch || !target || target.home !== spec.home || target.taskId !== spec.taskId || target.prompt !== spec.prompt) return null
+        return followerTriggers.deliver({ home: spec.home, triggerId: id, taskId: spec.taskId, text, messageId })
+      }).then(async (r) => {
+        if (!r) return
         // Recorded on whatever holds this trigger's state NOW: a configure may have
         // re-armed it, released it into the draining set, or disarmed it.
         const current = heldTrigger(home, id)
@@ -410,9 +457,9 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
           for (const fire of state.pendingFires) if (seqs.includes(fire.seq)) fire.hostTriedAt = now
           logMsg('info', 'trigger host delivery skipped', { id, seqs, taskId: spec.taskId, reason: r.reason })
         }
-        persistTriggerState(home, id, state)
+        await persistTriggerState(home, id, state)
         // A server that is connected but slow records it now instead of a minute later.
-        if (r.ok && current) {
+        if (r.ok && current && heldTrigger(home, id) === current) {
           for (const fire of current.state.pendingFires) if (seqs.includes(fire.seq)) sendTriggerFire(current, fire, true)
         }
       }).catch((err) => {
@@ -441,7 +488,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     const seqs = [fire.seq]
     hostDeliveriesInFlight.set(key, new Set(seqs))
     const tz = def.clock?.schedule.kind === 'cron' ? def.clock.schedule.tz : undefined
-    void clockHostStart.start({ id, name: def.name, start, ...(tz ? { tz } : {}) }, fire).then((r) => {
+    void clockHostStart.start({ id, name: def.name, start, ...(tz ? { tz } : {}) }, fire).then(async (r) => {
       const current = heldTrigger(home, id)
       const state = current ? current.state : readTriggerState(home, id, Date.now())
       if (state.epoch !== epoch) {
@@ -455,9 +502,9 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       } else {
         return
       }
-      persistTriggerState(home, id, state)
+      await persistTriggerState(home, id, state)
       // A server that is connected but slow records it now instead of a minute later.
-      if (r.ok && current) {
+      if (r.ok && current && heldTrigger(home, id) === current) {
         for (const f of current.state.pendingFires) if (seqs.includes(f.seq)) sendTriggerFire(current, f, true)
       }
     }).catch((err) => {
@@ -489,7 +536,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     // The kept check reports a server has read since go from the trigger's file (one small write a
     // report, when its read is proven; a report the file still held after a restart is sent once more,
     // which the server takes as nothing).
-    for (const entry of armedTriggers.values()) if (settleChecks(entry)) { persistTriggerState(entry.home, entry.def.id, entry.state); tick.persists++ }
+    // Written off the thread (daemon-trigger-store.ts): the tick only queues them.
+    for (const entry of armedTriggers.values()) if (settleChecks(entry)) { void persistTriggerState(entry.home, entry.def.id, entry.state); tick.persists++ }
     const slow = slowTickReport(tick, { start: t1 - t0, deliver: t2 - t1, replay: t3 - t2, settle: performance.now() - t3 })
     if (slow) logMsg('warn', 'trigger tick slow', slow)
   }

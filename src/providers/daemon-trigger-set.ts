@@ -36,7 +36,7 @@ export interface DaemonTriggerSetDeps<W extends TriggerSocket> extends DaemonRep
 export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTriggerSetDeps<W>) {
   const { triggerStore, triggerRuns, offlineHost, walnutScope, gatewayClientHomes, sendEvent, logMsg, sendOk, sendError } = deps
   const { triggersSetHash, validateTriggerDef, validateTriggerSet, applyTriggersDelta } = deps.judge
-  const { TRIGGERS_BASE_DIR, TRIGGERS_FILE, TRIGGER_STATE_DIR, TRIGGER_TICK_MS, armedTriggers, drainingTriggers, triggerScopes, triggersConfigureGate, triggerKey, heldTrigger, fireHolders, triggerScopeOf, triggerStatePath, mtimeOf, readTriggerState, persistTriggerState, pruneTriggerStateFiles, persistTriggersFile, sendTriggerFire, sendCheck, canonicalTriggerDef, triggerOwnerOf } = triggerStore
+  const { TRIGGERS_BASE_DIR, TRIGGERS_FILE, TRIGGER_STATE_DIR, TRIGGER_TICK_MS, armedTriggers, drainingTriggers, triggerScopes, triggersConfigureGate, triggerKey, heldTrigger, fireHolders, triggerScopeOf, triggerStatePath, mtimeOf, readTriggerState, persistTriggerState, pruneTriggerStateFiles, persistTriggersFile, removeTriggersFile, triggerWritesLanded, fireBeingSaved, rekeyFiresBeingSaved, sendTriggerFire, sendCheck, canonicalTriggerDef, triggerOwnerOf } = triggerStore
   const { newArmedTrigger, armClock } = triggerRuns
 
   // A newly armed trigger waits before its first run: configure arrives in a burst
@@ -205,7 +205,7 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
       state.consecutiveErrors = 0
       armedTriggers.set(key, newArmedTrigger(home, def, state, now + TRIGGER_FIRST_RUN_DELAY_MS, now, !!draining))
     }
-    if (drainingChanged) persistTriggersFile(home)
+    if (drainingChanged) void persistTriggersFile(home)
     return released
   }
 
@@ -276,6 +276,7 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
         drainingTriggers.delete(key)
       }
       entry.home = home
+      rekeyFiresBeingSaved('', home, tid)
       entry.state.sharedCopy = true
       from.set(key, entry)
       taken.push(tid)
@@ -290,9 +291,9 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
     inherited.hash = triggersSetHash(inherited.configured)
     if (inherited.configured.length === 0 && fireHolders('').length === 0) {
       triggerScopes.delete('')
-      try { fs.unlinkSync(TRIGGERS_FILE) } catch {}
+      void removeTriggersFile('')
     } else {
-      persistTriggersFile('')
+      void persistTriggersFile('')
     }
     logMsg('info', 'triggers: inherited set taken over', { scope: walnutScope.label(home), taken: taken.length, left: inherited.configured.length })
     return taken
@@ -305,7 +306,7 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
   function settleTakenTriggers(home: string, taken: readonly string[]): void {
     for (const tid of taken) {
       const entry = heldTrigger(home, tid)
-      if (entry) persistTriggerState(home, tid, entry.state)
+      if (entry) void persistTriggerState(home, tid, entry.state)
     }
   }
 
@@ -376,11 +377,17 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
     const pushMoved = (push?.hash ?? null) !== (scope.push?.hash ?? null)
     if (push) scope.push = push
     else delete scope.push
-    if (changed || claimed || taken.length || pushMoved) persistTriggersFile(home)
+    if (changed || claimed || taken.length || pushMoved) void persistTriggersFile(home)
     settleTakenTriggers(home, taken)
-    // Fires of this Walnut's set go to this socket from now on.
-    if (ws.data) ws.data.triggerScope = home
     pruneTriggerStateFiles(now)
+    // The reply says what this host now holds (a released clock is the server's again): the set and
+    // the state it wrote are on disk before it goes, so a restart never arms what the server took back.
+    // Written off the thread: the configure waits (for every file, the inherited set's and the shared
+    // copies a takeover wrote included), the event loop does not.
+    await triggerWritesLanded()
+    // Fires of this Walnut's set go to this socket from now on: from the reply on, as when the configure
+    // took one turn (a run whose save landed during the wait reported to the sockets it had).
+    if (ws.data) ws.data.triggerScope = home
     const clocks = clockReports(home)
     // What this home still holds after the push: a set move empties it and waits for 0 and 0.
     const armedCount = armedOf(home).length
@@ -395,7 +402,8 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
     // down) is redelivered now that a trusted client is provably here. The server
     // dedups on (id, epoch, seq).
     for (const entry of fireHolders(home)) {
-      for (const fire of entry.state.pendingFires) sendTriggerFire(entry, fire, true)
+      // A new fire still being written goes once it is on disk (daemon-trigger-runs.ts sendFireOnceSaved).
+      for (const fire of entry.state.pendingFires) if (!fireBeingSaved(entry.home, entry.def.id, fire.seq)) sendTriggerFire(entry, fire, true)
     }
     // A quiet host kept checking too. Only a server that dedups checked replays asks for them.
     if (cmd.replayChecks === true) {

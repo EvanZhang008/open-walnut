@@ -43,7 +43,7 @@ export interface DaemonTriggerCommandsDeps<W extends TriggerSocket> {
 export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: DaemonTriggerCommandsDeps<W>) {
   const { triggerStore, triggerRuns, demoQuiesce, checkCallers, GATEWAY_SOCK_PATH, clockHostStart, walnutScope, gatewayClientHomes, foreignHomeRefusal, logMsg } = deps
   const { ackFire, buildCheckStdin, checkErrorOf, claimFires, clampTimeoutSeconds, decideCheck, emptyHostState, markHostDelivered, newItemsOf, parseCheckStdout, runCheckProcess, triggerStateFileName, MIN_EVERY_MS, checkCallerEnv, testCheckCaller, takeTriggerStateSnapshot, seedTriggerState } = deps.judge
-  const { TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggersConfigureGate, triggerKey, heldTrigger, triggerFor, triggerStateDirOf, triggerStatePath, persistTriggerState, persistTriggersFile, triggerOwnerOf } = triggerStore
+  const { TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggersConfigureGate, triggerKey, heldTrigger, triggerFor, triggerStateDirOf, triggerStatePath, persistTriggerState, persistTriggersFile, triggerWritesLanded, triggerFileUnsaved, triggerOwnerOf } = triggerStore
   const { checkRunFence, otherWalnutDataOf, runClock, runTrigger } = triggerRuns
 
   const TRIGGER_STDOUT_TAIL = 2_000
@@ -184,6 +184,9 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
    */
   function cmdTriggersStateSnapshot(cmd: Record<string, unknown>, from: W): Promise<Answer> {
     return triggersConfigureGate.run('triggers.configure', async () => {
+      // The file is read as it is on disk: its writes still queued (written off the thread) land first,
+      // and one still in flight after the wait answers as a delivery in flight does (busy, ask again).
+      if (typeof cmd.triggerId === 'string') await triggerWritesLanded({ id: cmd.triggerId })
       const home = walnutScope.askedHome(cmd)
       const reply = takeTriggerStateSnapshot({
         fs,
@@ -203,7 +206,8 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
             draining: drainingTriggers.has(key),
             heldUnnamed: !!heldTrigger('', tid),
             checkRunning: [...triggerChecksRunning].some((e) => e.def.id === tid && (e.home === h || e.home === '')),
-            hostDeliveryInFlight: hostDeliveriesInFlight.has(key) || hostDeliveriesInFlight.has(triggerKey('', tid)),
+            hostDeliveryInFlight: hostDeliveriesInFlight.has(key) || hostDeliveriesInFlight.has(triggerKey('', tid))
+              || triggerFileUnsaved(triggerStatePath(h, tid)) || triggerFileUnsaved(path.join(TRIGGER_STATE_DIR, triggerStateFileName(tid))),
           }
         },
         statePath: (h, tid) => triggerStatePath(h, tid),
@@ -234,6 +238,9 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
     const foreign = foreignHomeRefusal(from, cmd, 'triggers.state.seed')
     if (foreign) return foreign
     return triggersConfigureGate.run('triggers.configure', async () => {
+      // Never over a file: one still being written (off the thread) is on disk first, and one still in
+      // flight after the wait answers as a delivery in flight does.
+      if (typeof cmd.triggerId === 'string') await triggerWritesLanded({ id: cmd.triggerId })
       const home = walnutScope.askedHome(cmd)
       const reply = seedTriggerState({
         fs,
@@ -248,7 +255,7 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
             armed: armedTriggers.has(key),
             draining: drainingTriggers.has(key),
             checkRunning: [...triggerChecksRunning].some((e) => e.def.id === tid && e.home === h),
-            hostDeliveryInFlight: hostDeliveriesInFlight.has(key),
+            hostDeliveryInFlight: hostDeliveriesInFlight.has(key) || triggerFileUnsaved(triggerStatePath(h, tid)),
           }
         },
         stateDir: (h) => triggerStateDirOf(h),
@@ -271,7 +278,7 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
    * with `unknown` (acked, trimmed or disarmed: the server's own dedup decides).
    * A socket of another Walnut cannot take a fire of this one's trigger.
    */
-  function cmdTriggersClaim(cmd: Record<string, unknown>, from: W): Answer {
+  function cmdTriggersClaim(cmd: Record<string, unknown>, from: W): Answer | Promise<Answer> {
     const asked = triggerCommandHome(from, cmd, 'triggers.claim')
     if (typeof asked !== 'string') return asked
     const tid = triggerIdOf(cmd)
@@ -290,8 +297,10 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
     }
     const marked = markStartedRuns(entry, seqs)
     const { reply, changed } = claimFires(entry.state, seqs, Date.now(), inFlight)
-    if (changed || marked) persistTriggerState(entry.home, tid, entry.state)
-    return ok(reply as unknown as Record<string, unknown>)
+    if (!changed && !marked) return ok(reply as unknown as Record<string, unknown>)
+    // The claim is on disk before the server hears it is its: a restart must not deliver a claimed
+    // fire here. Written off the thread; the reply waits, the event loop does not.
+    return persistTriggerState(entry.home, tid, entry.state).then(() => ok(reply as unknown as Record<string, unknown>))
   }
 
   /**
@@ -315,7 +324,7 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
     return changed
   }
 
-  function cmdTriggersAck(cmd: Record<string, unknown>, from: W): Answer {
+  function cmdTriggersAck(cmd: Record<string, unknown>, from: W): Answer | Promise<Answer> {
     const home = triggerCommandHome(from, cmd, 'triggers.ack')
     if (typeof home !== 'string') return home
     const tid = triggerIdOf(cmd)
@@ -323,18 +332,18 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
     const entry = tid ? triggerFor(home, tid) : undefined
     if (!entry || !Number.isFinite(seq)) return ok({ acked: false })
     const acked = ackFire(entry.state, seq)
-    if (acked) {
-      entry.fireSentAt.delete(seq)
-      persistTriggerState(entry.home, tid, entry.state)
-      // The last fire of a released clock is recorded: nothing of it is left here.
-      const key = triggerKey(entry.home, tid)
-      if (drainingTriggers.get(key) === entry && entry.state.pendingFires.length === 0) {
-        drainingTriggers.delete(key)
-        persistTriggersFile(entry.home)
-        logMsg('info', 'clock routine drained', { id: tid })
-      }
+    if (!acked) return ok({ acked })
+    entry.fireSentAt.delete(seq)
+    const saved = [persistTriggerState(entry.home, tid, entry.state)]
+    // The last fire of a released clock is recorded: nothing of it is left here.
+    const key = triggerKey(entry.home, tid)
+    if (drainingTriggers.get(key) === entry && entry.state.pendingFires.length === 0) {
+      drainingTriggers.delete(key)
+      saved.push(persistTriggersFile(entry.home))
+      logMsg('info', 'clock routine drained', { id: tid })
     }
-    return ok({ acked })
+    // Answered once the ack is on disk (written off the thread), as it was answered after a sync write.
+    return Promise.all(saved).then(() => ok({ acked }))
   }
 
   const answers: Answers<W> = {

@@ -558,7 +558,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
     const entry = { home: '/h', def: { id: 't1', name: 'T', everyMs: 60_000, check: { run: 'stub' } }, state: core.emptyHostState(1), nextRunAtMs: 0, running: false, fireSentAt: new Map(), armedAtMs: 0 }
     const armedTriggers = new Map([['/h\nt1', entry]])
     const off = offPath(['applyMachineFault', 'buildScheduledMessage', 'buildTriggerMessage', 'checkIdleOf', 'followerTriggers', 'heldTrigger', 'hostBatch',
-      'keepUnsentCheck', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'triggerChecksEnded'])
+      'keepUnsentCheck', 'markFireSaving', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'sendFireOnceSaved', 'triggerChecksEnded'])
     const env: Record<string, unknown> = {
       demoQuiesce: fence, armedTriggers, triggerKey: (h: string, id: string) => `${h}\n${id}`,
       // The bun binary's checkRunFence hands its runtime's child-process use to the check.
@@ -582,7 +582,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       sendTriggerFire: () => true, logMsg: () => {}, settleChecks: () => false,
       replayPendingFires: () => { events.push('replay') },
       fireHolders: () => holders,
-      hostDeliveryGraceMs: () => 0, hostDeliveriesInFlight: new Map(),
+      hostDeliveryGraceMs: () => 0, hostDeliveriesInFlight: new Map(), fireBeingSaved: () => false,
       fireDueOnHost: () => true, HOST_DELIVERY_RETRY_MS: 0,
       offlineHost: { deliverTrigger: () => { delivered.push('deliver'); return new Promise(() => {}) } },
       clockHostStart: { start: () => { delivered.push('routine'); return new Promise(() => {}) } },

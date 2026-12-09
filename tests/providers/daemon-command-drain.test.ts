@@ -792,7 +792,11 @@ describe('daemon command drain', () => {
     const kill = vi.fn()
     const usageBudget = { close: vi.fn(() => { order.push('budget-close') }) }
     const budgetControl = { close: vi.fn(() => { order.push('budget-control-close') }) }
+    // The trigger files still queued are written at the stop (the dir is this daemon's: its pid file names it).
+    const flushTriggerWrites = vi.fn(() => 0)
+    const abandonTriggerWrites = vi.fn()
     const cleanup = compile<() => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, {
+      flushTriggerWrites, abandonTriggerWrites, triggerWritesOurs: true,
       sessions, cronRuntime: null, usageBudget, budgetControl, stopBridges: vi.fn(), vscodeServerCore: null, triggerRuns: { stopTriggers: vi.fn() },
       runtimeKeepTimer: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
       codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
@@ -811,6 +815,8 @@ describe('daemon command drain', () => {
     expect([...sessions.values()].every((session) => session.offset === 100)).toBe(true)
     expect(reapAllSessionGroupsSync).not.toHaveBeenCalled()
     expect(kill).not.toHaveBeenCalled()
+    expect(flushTriggerWrites).toHaveBeenCalledOnce()
+    expect(abandonTriggerWrites).not.toHaveBeenCalled()
     expect(usageBudget.close).toHaveBeenCalledOnce()
     expect(budgetControl.close).toHaveBeenCalledOnce()
     expect(order.indexOf('budget-close')).toBeLessThan(order.indexOf('persist'))

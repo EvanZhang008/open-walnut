@@ -224,4 +224,27 @@ describe('event-loop blocking ratchet', () => {
     }
     expect(count(daemonRuntimeText(), /\bappendFileSync\(/g), 'a new appendFileSync( in daemon-standalone.ts: append through log-appender-core.ts or fs.promises').toBeLessThanOrEqual(4);
   });
+
+  // 2026-12-09 on the Mac: the trigger tick's state writes held the loop 6.6 s (8 files) and 7.3 s
+  // (11 files), 98% in writeFileSync/renameSync. Every trigger file now goes through
+  // state-file-writer-core.ts (off the thread; its one synchronous path is the stop's flush). The
+  // trigger area modules are clean of synchronous writes, and stay so.
+  it('trigger area modules: no synchronous file write (write through state-file-writer-core.ts)', async () => {
+    const fs = await import('node:fs');
+    const clean = [
+      'src/providers/daemon-trigger-store.ts',
+      'src/providers/daemon-trigger-runs.ts',
+      'src/providers/daemon-trigger-set.ts',
+      'src/providers/daemon-trigger-commands.ts',
+    ];
+    const problems: string[] = [];
+    for (const f of clean) {
+      const text = fs.readFileSync(path.join(repoRoot, f), 'utf8');
+      for (const call of ['writeFileSync', 'renameSync', 'utimesSync', 'unlinkSync', 'appendFileSync', 'copyFileSync', 'rmSync']) {
+        const n = (text.match(new RegExp(`\\b${call}\\(`, 'g')) ?? []).length;
+        if (n > 0) problems.push(`${f}: ${n} ${call}( call(s); a trigger file is written through state-file-writer-core.ts, off the event loop`);
+      }
+    }
+    expect(problems, problems.join('\n')).toEqual([]);
+  });
 });

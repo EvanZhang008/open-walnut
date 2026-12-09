@@ -407,12 +407,13 @@ const demoQuiesce = createDemoDaemonQuiesce({
   oneShot: () => oneShot.liveChildren(),
   acpRuntimes: () => acp.listWorkers(),
   // The daemon's own automatic work for the Demo's data: its trigger checks end, its plugin jobs retire.
-  stopInternalWork: (home) => { demoTriggerChecks.abort(); pluginJobs.quiesce(home) },
+  // The trigger files still queued (written off the thread) go now too: the Demo's data is reset next.
+  stopInternalWork: (home) => { demoTriggerChecks.abort(); pluginJobs.quiesce(home); flushTriggerWrites() },
   background: (home) => {
     const jobs = pluginJobs.pending(home)
     return {
       triggerChecks: demoTriggerCheckPids.size, triggerRuns: triggerChecksRunning.size, triggerTests: triggerCommands.triggerTestsRunning,
-      triggerDeliveries: hostDeliveriesInFlight.size, pluginJobRuns: jobs.runs, pluginJobsDraining: jobs.draining, pluginJobTimers: jobs.timers,
+      triggerDeliveries: hostDeliveriesInFlight.size, triggerWrites: pendingTriggerWrites(), pluginJobRuns: jobs.runs, pluginJobsDraining: jobs.draining, pluginJobTimers: jobs.timers,
     }
   },
 })
@@ -2951,7 +2952,7 @@ function foldTriggerScope(from: string, to: string): void {
   if (scope.push) target.push = scope.push
   else delete target.push
   armTriggerSet(to, effectiveTriggerDefs(to, scope.configured), Date.now())
-  persistTriggersFile(to)
+  void persistTriggersFile(to)
   logMsg('info', 'triggers: the set of a new home armed as its Walnut\'s', { scope: walnutScope.label(to), count: scope.configured.length })
 }
 
@@ -6129,7 +6130,12 @@ const { hookActions, HOOKS_DIR, daemonHooksByHome, loadDaemonHooksAtBoot, persis
 // The store (daemon-trigger-store.ts), the runs and the clock (daemon-trigger-runs.ts), the set
 // (daemon-trigger-set.ts) and the other commands (daemon-trigger-commands.ts).
 const triggerStore = createDaemonTriggerStore({ judge: hostTriggerJudge, daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, walnutScope, gatewayClientHomes, wsClients, isServerClient, sendEvent, logMsg })
-const { TRIGGERS_BASE_DIR, TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggerScopeOf, persistTriggersFile } = triggerStore
+const { TRIGGERS_BASE_DIR, TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggerScopeOf, persistTriggersFile, flushTriggerWrites, abandonTriggerWrites, pendingTriggerWrites } = triggerStore
+// Trigger files are written off the thread (daemon-trigger-store.ts): a program that exits through
+// process.exit (a crash, a CLI action) writes what is still queued on the way out, as the log does,
+// unless its stop found the dir a successor's (cleanup: a zombie's memory never replaces its successor's).
+let triggerWritesOurs = true
+options.onExitFlush?.(() => { try { if (triggerWritesOurs) flushTriggerWrites() } catch { /* exiting */ } })
 const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg })
 const { demoTriggerChecks, demoTriggerCheckPids } = triggerRuns
 const triggerSet = createDaemonTriggerSet({ judge: hostTriggerJudge, triggerStore, triggerRuns, offlineHost, walnutScope, gatewayClientHomes, sendEvent, logMsg, sendOk, sendError })
@@ -6672,6 +6678,19 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
   // writes again only when something changed since. Only while the dir is ours: a zombie's old
   // inventory must never replace its successor's.
   if (ownsFiles) { try { persistRegistryNow({ unlessClean: opts.registrySaved === true }) } catch {} }
+  // The trigger files still queued (written off the thread, daemon-trigger-store.ts), now and
+  // synchronously: a restart reads every fire, seen id and cursor this daemon saved. Only while the
+  // dir is ours, as the registry: a zombie's memory must never replace its successor's.
+  if (ownsFiles) {
+    try {
+      const flushed = flushTriggerWrites()
+      if (flushed > 0) logMsg('info', 'trigger files written at stop', { files: flushed })
+    } catch {}
+  } else {
+    // A zombie: what it queued is dropped and its writes in flight given up (the successor's files).
+    triggerWritesOurs = false
+    try { abandonTriggerWrites() } catch {}
+  }
 
   // Stop all agent subs
   for (const [, sub] of agentSubs) {
@@ -7633,6 +7652,7 @@ return {
   saveNow: () => {
     try { persistRegistryNow() } catch (error) { logMsg('error', 'saveNow: registry write failed', { error: String(error) }) }
     for (const session of sessions.values()) { try { checkpointSessionFold(session, true) } catch { /* the next boot folds from the last one */ } }
+    if (triggerWritesOurs) { try { flushTriggerWrites() } catch { /* the next write takes it */ } }
     logAppender?.flushSync()
   },
   requestStop: () => {

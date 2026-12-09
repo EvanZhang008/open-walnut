@@ -534,10 +534,11 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/host-start-core.ts',
   // What the Walnut server on a host asks its daemon (follower.*): same import-or-inline rule.
   'src/providers/follower-entry-core.ts',
-  // Registry writes and log appends (both twins: import or inline): same rule.
+  // Registry writes, log appends and the trigger files (both twins: import or inline): same rule.
   'src/providers/file-pool-deadline.ts',
   'src/providers/registry-writer-core.ts',
   'src/providers/log-appender-core.ts',
+  'src/providers/state-file-writer-core.ts',
   // What the --service entry runs, the daemon or the Walnut service in either role, its mode file
   // (bundled in daemon-service-cli.cjs), its start hooks and the ready watch of a leading service.
   'src/binary/service-entry.ts',

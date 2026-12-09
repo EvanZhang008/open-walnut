@@ -661,6 +661,7 @@ afterwards:
 | Consumes what it reads at the source | A restart after the check consumed items but before its state was saved loses them |
 | Fires (`fire: true`) without items | Whether it fires again depends only on the script's own state |
 | First run, or its state was lost | Unreadable state is replaced by empty state; state unused for 30 days is deleted; a failed save is only logged; nothing is fsynced |
+| A save still being written | Saves are written off the event loop (`state-file-writer-core.ts`), newest content per file; reads take the unsaved state first; a fire, a check report, a host delivery and the replies to configure, claim and ack wait for their save; a stop writes what is queued. A kill or a power cut before a save lands loses it, and nothing that waits for it has gone out yet: the next daemon goes on from the state before it. A save that fails is logged and what waited for it goes on, as before |
 | Clock routines | Missed runs catch up once, merged into one run |
 | Ids pushed out of the `seen` list | Fire again (a duplicate, never a loss) |
 | More than 50 undelivered fires (`PENDING_FIRES_MAX`) | The oldest are dropped |
