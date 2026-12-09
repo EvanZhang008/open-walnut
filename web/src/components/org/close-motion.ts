@@ -11,7 +11,8 @@
  *  - it fades out steadily over OUT_MS from the moment it goes, never standing still;
  *  - once it is as faint as COVER_OPACITY, the cards below start to glide up, slow start and slow
  *    end (motion.css --ease-glide), for a time that grows with the distance (GLIDE_MS_PER_PX, at
- *    least GLIDE_MIN_MS), so no frame moves a card more than about 20 px;
+ *    least GLIDE_MIN_MS), so no frame moves a card more than about 20 px, and never longer than
+ *    GLIDE_MAX_MS (a card taller than GLIDE_MAX_PX glides faster: its copy holds its place above);
  *  - work of the page's on threads still out when it goes holds the fade at its start, the card whole,
  *    until that work has landed and was painted, at most SETTLE_MAX_MS (threads-work.ts,
  *    leave-motion-settle.ts): a redraw his action brings never lands mid-fade;
@@ -35,6 +36,18 @@ export const COVER_OPACITY = 0.15;
 /** The glide's length per pixel it covers, and its least length (ms). */
 export const GLIDE_MS_PER_PX = 1.35;
 export const GLIDE_MIN_MS = 220;
+/**
+ * About one screen of a list (px). A correction of the rows' place further than this (the scroll
+ * keeper's room glide, room-glide.ts) takes its place at once: nothing he saw at its start is still in
+ * view at its end, so a glide no longer shows where the rows went (2026-12-09: a focus's jump of
+ * 36,570 px was glided back over 49 s). The rows below a card that leaves still glide, faster (a jump
+ * would draw them over the card's copy holding its place: thread-close-keeps-copies.spec.ts).
+ */
+export const GLIDE_MAX_PX = 900;
+/** The longest any glide plays (ms): GLIDE_MAX_PX at GLIDE_MS_PER_PX, about 1.2 s. */
+export const GLIDE_MAX_MS = GLIDE_MAX_PX * GLIDE_MS_PER_PX;
+/** Whether a correction of `distance` px is past the cap, taken at once (room-glide.ts). Pure. */
+export const pastGlideCap = (distance: number): boolean => Math.abs(distance) > GLIDE_MAX_PX;
 /** Reduce Motion: the fade, never slowed. */
 export const REDUCED_FADE_MS = MOTION_MS.fast;
 /** The glide's curve (motion.css --ease-glide). */
@@ -44,9 +57,12 @@ export const SETTLE_MAX_MS = 2_000;
 /** The copy leaves the flow this long before its fade, the cards below held by a transform until the glide (leave-motion.ts). */
 export const FLIP_AHEAD_MS = 150;
 
-/** How long the cards below take to cover `distance` px. Pure. */
+/**
+ * How long the cards below take to cover `distance` px, at most GLIDE_MAX_MS. Every glide of a list
+ * takes its length from here (room-glide.ts, leave-glide.ts, closePlan), so none plays longer. Pure.
+ */
 export function glideMs(distance: number): number {
-  return Math.max(GLIDE_MIN_MS, Math.abs(distance) * GLIDE_MS_PER_PX);
+  return Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, Math.abs(distance) * GLIDE_MS_PER_PX));
 }
 
 /** When the fade has made the card COVER_OPACITY faint: it fades linearly from FADE_AT_MS. Pure. */

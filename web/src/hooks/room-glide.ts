@@ -5,12 +5,15 @@
  * (`shift` px below where it stands now; above for a negative one) back to its place, at the speed
  * and on the curve of a card's close (close-motion.ts), so one list never moves two ways.
  */
-import { GLIDE_EASE, glideMs } from '@/components/org/close-motion';
+import { GLIDE_EASE, glideMs, pastGlideCap } from '@/components/org/close-motion';
 import { fullMotion } from '@/utils/motion';
 
-/** The glides started: every child of `box` with a box of its own. None under reduced or no motion, or for less than half a pixel. */
+/**
+ * The glides started: every child of `box` with a box of its own. None under reduced or no motion,
+ * for less than half a pixel, or past the glide's cap (pastGlideCap: the rows are at their place at once).
+ */
 export function glideRows(box: HTMLElement, shift: number): Animation[] {
-  if (Math.abs(shift) < 0.5 || !fullMotion()) return [];
+  if (Math.abs(shift) < 0.5 || pastGlideCap(shift) || !fullMotion()) return [];
   const ms = glideMs(shift);
   const out: Animation[] = [];
   for (const el of Array.from(box.children)) {
