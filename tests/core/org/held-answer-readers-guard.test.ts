@@ -56,6 +56,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'src/core/org/choice-card-at.ts > olderUnreadPossible': 'threads_choice_reads_box: a stored-marks check that can only say no; an answer it counts as maybe unread, holding words too, only sends the question on to cardView, which asks the held fact',
   'src/core/org/thread-requests.ts > derivedOf': 'threads_requests: a thread from before numbers read as requests; an answer slot, holding words too, is a reply of the node (its kind says which), as the stored shape keeps it',
   'src/core/org/thread-requests-write.ts > numberRequests': 'threads_requests: an answer slot already there becomes the request\'s first reply (its kind says holding words), and the same answer joins messages into one request: the stored shape',
   'src/core/org/thread-requests-write.ts > exchangeKeys': 'threads_requests: the messages one answer covers are one box, holding words or not; it only groups them, as exchangesOf does, and decides nothing that is owed',
