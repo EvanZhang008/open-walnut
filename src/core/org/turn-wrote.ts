@@ -11,7 +11,8 @@
  * `add_tasks`, a title, a watch or a snooze leaves no mark.
  * The doors a turn writes through mark their write by running it inside `writtenByTurn`
  * (TURN_WRITE_DOORS lists every door and why it marks or not; tests/core/org/turn-wrote-guard.test.ts
- * fails on a door it does not name).
+ * fails on a door it does not name, and tests/core/org/turn-wrote-callers.test.ts on any caller of a
+ * store writer that runs outside writtenByTurn without its reason).
  *
  * The read side (reply-thread-index.ts): a mark is placed on the chat row that is the last words of
  * the turn holding its time (`turnReplyRows`), so it holds after a reload, a restart, and a turn end
@@ -42,6 +43,7 @@ export const TURN_WRITE_DOORS: Readonly<Record<string, string>> = {
   'POST /tasks/:id/threads/:thread/split': 'links: thread_split (a new thread of its own; into another one only with a new summary or state)',
   'reply card lines': 'links: the card lines of the turn\'s last words, applied at its end',
   'reply card lines at stop': 'links: a decision line the check before the turn\'s end puts up',
+  'inbox update filed as a thread': 'links: a human_inbox_send update filed as its thread\'s new summary or a new thread (human-inbox/letter-to-thread.ts)',
   'POST /tasks/:id/threads': 'quiet: thread_file files his own words, the node writes no answer there',
   'PUT /tasks/:id/threads/:thread/follow-ups/:messageId': 'quiet: his follow-up from a card, never a session\'s',
   'POST /tasks/:id/threads/:thread/move': 'quiet: thread_move hands the thread on, its summary and state unchanged',

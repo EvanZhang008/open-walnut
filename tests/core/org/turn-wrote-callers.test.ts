@@ -1,0 +1,160 @@
+/**
+ * Guard: every call of a thread writer of the store (each exported writer of
+ * src/core/org/threads-store.ts) anywhere in src/ either runs inside writtenByTurn on its own line
+ * (`writtenByTurn(<turn>, () => patchThread(...))`, src/core/org/turn-wrote.ts), so a session's turn
+ * that writes through it links its reply, or is listed below with why it links nothing. Enumerated
+ * from the source: a new writer, a new caller, or one more unwrapped call in a listed file fails here.
+ * A wrap elsewhere in the same handler does not count: only the call's own line does.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const STORE = 'src/core/org/threads-store.ts'
+/** Exports of the store that write nothing. */
+const READERS = new Set(['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'askReadSig', 'askThreadsPlaced'])
+
+const INSIDE_CARDS = 'inside: reached only from writeCards or applyNeedsCard, which the turn\'s end and its Stop check run inside writtenByTurn'
+const INSIDE_OPEN = 'inside: reached only from POST /threads/open, which runs it inside writtenByTurn'
+const BOOK = 'quiet: Walnut\'s own bookkeeping (a read, told, buzzed or recheck mark, a delivery, kept quotes or ids): no summary, state or new thread'
+const SETTLE = 'quiet: Walnut\'s own settle, close or sweep, never a thread op of a turn'
+const MERGE = 'quiet: a merge, which closes a thread and never links'
+const MOVE = 'quiet: a move or hand-on, its summary and state unchanged'
+const HIS = 'quiet: his own words filed in a thread, not a session\'s reply'
+const PLACE = 'quiet: add_tasks or a placement (branch_of, a parent, the thread opened for his message), no summary or state'
+const ANSWER = 'quiet: an answer filed under his message: the reply already carries that thread as its own line'
+const REPORT = 'quiet: a task\'s report ask, placed by Walnut from the report, never a reply of the chat that keeps it'
+const PENDING = 'quiet: a move back to pending, which never links'
+const GAP = 'not linked yet: a decision letter\'s or Board choice\'s held thread, written by its own route, not a thread op'
+
+/** `<file> <writer>`: how many calls there run outside writtenByTurn, and why each links nothing. */
+const UNWRAPPED: Record<string, [number, string]> = {
+  'src/web/routes/org-threads-v1.ts fileThreadMessage': [1, HIS],
+  'src/web/routes/org-threads-v1.ts mergeThread': [1, MERGE],
+  'src/core/sessions/status-threads.ts writeOwnThreads': [1, 'quiet: a status answer\'s lines, not a turn\'s chat reply'],
+  'src/core/sessions/owed-waits.ts patchThread': [1, PENDING],
+  'src/core/push/thread-push.ts markNeedsBuzzed': [1, BOOK],
+  'src/core/org/thread-audit.ts joinOneReplyCards': [1, MERGE],
+  'src/core/org/held-threads.ts writeThreadsFor': [1, GAP],
+  'src/core/org/reply-card.ts mergeThread': [1, MERGE],
+  'src/core/org/reply-card.ts patchThread': [1, PLACE],
+  'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
+  'src/core/org/thread-reply.ts updateReplyDeliveries': [8, BOOK],
+  'src/core/org/thread-settle-run.ts writeThreadsFor': [2, SETTLE],
+  'src/core/org/thread-follow.ts fileThreadMessage': [1, HIS],
+  'src/core/org/thread-follow.ts moveThread': [2, MOVE],
+  'src/core/org/thread-report-ask.ts writeThreadsFor': [1, REPORT],
+  'src/core/org/thread-report-ask.ts placeTaskAsk': [3, REPORT],
+  'src/core/org/thread-handed-settle.ts setThreadAnswers': [1, SETTLE],
+  'src/core/org/thread-handed-settle.ts writeThreadsFor': [1, SETTLE],
+  'src/core/org/thread-one-object-join.ts patchThread': [1, INSIDE_OPEN],
+  'src/core/org/thread-ended.ts writeThreadsFor': [1, SETTLE],
+  'src/core/org/card-full-told.ts markFullTold': [1, BOOK],
+  'src/core/org/thread-one-id-view.ts moveThread': [1, MOVE],
+  'src/core/org/reply-part-answers.ts setThreadAnswers': [1, ANSWER],
+  'src/core/org/thread-reply-follow.ts updateReplyDeliveries': [2, BOOK],
+  'src/core/org/thread-hand-quote-settle.ts takeHandQuoted': [1, BOOK],
+  'src/core/org/thread-hand-quote-settle.ts keepQuoted': [1, BOOK],
+  'src/core/org/thread-handoff-run.ts holdHandedAnswers': [1, BOOK],
+  'src/core/org/thread-handoff-run.ts patchThread': [3, PLACE],
+  'src/core/org/thread-handoff-run.ts noteHandQuoted': [1, BOOK],
+  'src/core/org/card-owed-doors.ts markAskRead': [1, BOOK],
+  'src/core/org/reply-card-decision.ts patchThread': [3, INSIDE_CARDS],
+  'src/core/org/reply-card-decision.ts openNodeThreadChecks': [1, INSIDE_CARDS],
+  'src/core/org/reply-card-decision.ts openNodeThread': [1, INSIDE_CARDS],
+  'src/core/org/thread-audit-merge.ts mergeThread': [2, MERGE],
+  'src/core/org/thread-audit-merge.ts writeThreadsFor': [1, MERGE],
+  'src/core/org/thread-ack.ts writeThreadsFor': [1, 'quiet: his Acknowledge, a person\'s write'],
+  'src/core/org/thread-supersede.ts writeThreadsFor': [2, SETTLE],
+  'src/core/org/thread-supersede.ts patchThread': [1, PENDING],
+  'src/core/org/ask-thread-open.ts placeTaskAsk': [1, 'inside: reached from the ask-only branch of POST /threads/open, which runs it inside writtenByTurn'],
+  'src/core/org/thread-merged-ids.ts keepMergedIdsOn': [1, BOOK],
+  'src/core/org/thread-parents.ts writeThreadsFor': [2, PLACE],
+  'src/core/org/thread-tree-merge.ts mergeThread': [1, MERGE],
+  'src/core/org/thread-tree-merge.ts markMergedThere': [1, MERGE],
+  'src/core/org/thread-readable-write.ts setRequestReadable': [3, BOOK],
+  'src/core/org/thread-entry-read.ts writeThreadsFor': [1, BOOK],
+  'src/core/org/thread-answered-check.ts writeThreadsFor': [1, ANSWER],
+  'src/core/org/thread-recheck.ts noteThreadsRechecked': [2, BOOK],
+  'src/core/org/reply-card-stop.ts rememberRefusedJoin': [1, BOOK],
+  'src/core/org/thread-join-check.ts writeThreadsFor': [1, HIS],
+  'src/core/org/thread-capture.ts fileThreadMessage': [3, HIS],
+  'src/core/org/thread-capture.ts noteClosesTold': [1, BOOK],
+  'src/core/org/thread-answers.ts setThreadAnswers': [1, ANSWER],
+  'src/core/org/thread-answers.ts sweepClosedThreads': [1, SETTLE],
+  'src/core/org/thread-for-now.ts writeThreadsFor': [1, PLACE],
+  'src/core/org/thread-for-now.ts mergeThread': [1, MERGE],
+  'src/core/topics/topic-host.ts openNodeThread': [1, 'quiet: a topic host\'s own thread, opened by Walnut'],
+  'src/core/topics/topic-host.ts moveThread': [1, MOVE],
+}
+
+/** The store's writers, from its exports. */
+function writers(): string[] {
+  const src = fs.readFileSync(path.join(ROOT, STORE), 'utf8')
+  return [...src.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]!).filter((n) => !READERS.has(n))
+}
+
+function sourceFiles(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) sourceFiles(rel, out)
+    else if (rel.endsWith('.ts')) out.push(rel)
+  }
+  return out
+}
+
+/** `<file> <writer>` → calls on lines that do not run it inside writtenByTurn. Pure over the texts given. */
+function unwrappedCalls(files: ReadonlyArray<{ rel: string; text: string }>, names: readonly string[]): Map<string, number> {
+  const res = names.map((w) => ({ w, head: `${w}(`, call: new RegExp(`(?<![\\w$])${w}\\(`), def: new RegExp(`function ${w}\\(`), wrap: new RegExp(`writtenByTurn\\(.*=>\\s*(?:[\\w.()' /-]+\\.)?${w}\\(`) }))
+  const out = new Map<string, number>()
+  for (const { rel, text } of files) {
+    if (rel === STORE) continue
+    for (const line of text.split('\n')) {
+      if (!line.includes('(') || /^\s*(\*|\/\/|import\b)/.test(line)) continue
+      for (const r of res) {
+        if (!line.includes(r.head) || !r.call.test(line) || r.def.test(line) || r.wrap.test(line)) continue
+        out.set(`${rel} ${r.w}`, (out.get(`${rel} ${r.w}`) ?? 0) + 1)
+      }
+    }
+  }
+  return out
+}
+
+describe('every caller of a thread writer is seen by the link', () => {
+  const names = writers()
+  const files = sourceFiles('src').map((rel) => ({ rel, text: fs.readFileSync(path.join(ROOT, rel), 'utf8') }))
+  const found = unwrappedCalls(files, names)
+
+  it('the store\'s writers are enumerated from its exports', () => {
+    for (const w of ['patchThread', 'openNodeThread', 'splitThread', 'fileThreadMessage', 'writeThreadsFor', 'mergeThread']) expect(names).toContain(w)
+  })
+
+  it('each call runs inside writtenByTurn on its line, or is listed with why it links nothing', () => {
+    for (const [key, n] of found) {
+      expect(UNWRAPPED[key], `${key}: run it inside writtenByTurn(<turn>, () => ...) on its own line, or list it here with why it links nothing`).toBeDefined()
+      expect(n, `${key}: ${n} calls outside writtenByTurn, ${UNWRAPPED[key]![0]} listed`).toBe(UNWRAPPED[key]![0])
+    }
+    for (const [key, [, why]] of Object.entries(UNWRAPPED)) {
+      expect(found.has(key), `${key} is listed but has no unwrapped call: drop it`).toBe(true)
+      expect(why).toMatch(/^(quiet|inside|not linked yet): \S/)
+    }
+  })
+
+  it('the thread ops\' doors and the inbox update run their writes inside writtenByTurn', () => {
+    for (const w of ['patchThread', 'openNodeThread', 'splitThread']) expect(found.has(`src/web/routes/org-threads-v1.ts ${w}`), `org-threads-v1.ts ${w}`).toBe(false)
+    expect([...found.keys()].some((k) => k.startsWith('src/core/human-inbox/letter-to-thread.ts'))).toBe(false)
+  })
+
+  it('an unwrapped call fails it, and a wrap elsewhere in the handler is no wrap', () => {
+    const handler = [
+      "router.post('/x', async () => {",
+      '  const a = await writtenByTurn(turn, () => patchThread(id, t, p, by))',
+      '  const b = await patchThread(id, t, p, by)',
+      '  await store.openNodeThread(id, input, by)',
+      '})',
+    ].join('\n')
+    const got = unwrappedCalls([{ rel: 'src/web/routes/new-door.ts', text: handler }], names)
+    expect([...got]).toEqual([['src/web/routes/new-door.ts patchThread', 1], ['src/web/routes/new-door.ts openNodeThread', 1]])
+  })
+})

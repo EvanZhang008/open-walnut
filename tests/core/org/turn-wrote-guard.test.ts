@@ -44,7 +44,7 @@ describe('every way a turn writes a thread is seen by the link', () => {
     }
     // No door is named that no longer exists (a card-line door is checked below).
     const doors = new Set(routes.map((r) => r.door))
-    for (const d of named) if (!d.startsWith('reply card lines')) expect(doors.has(d), `${d} is named but is no route`).toBe(true)
+    for (const d of named) if (/^(POST|PATCH|PUT|DELETE) /.test(d)) expect(doors.has(d), `${d} is named but is no route`).toBe(true)
   })
 
   it('every thread op a session calls is named with the door it writes through', () => {
@@ -74,6 +74,9 @@ describe('every way a turn writes a thread is seen by the link', () => {
     expect(stopWrites).toEqual(['applyCloseCard'])
     expect(TURN_WRITE_DOORS['reply card lines']).toMatch(/^links/)
     expect(TURN_WRITE_DOORS['reply card lines at stop']).toMatch(/^links/)
+    // The inbox update a session files as a thread (every other caller: turn-wrote-callers.test.ts).
+    expect(read('src/core/human-inbox/letter-to-thread.ts')).toMatch(/opTurn\(source, 'human_inbox_send'\)/)
+    expect(TURN_WRITE_DOORS['inbox update filed as a thread']).toMatch(/^links/)
   })
 
   it('only a new thread, a new summary, or a move to answered or needs links', () => {
