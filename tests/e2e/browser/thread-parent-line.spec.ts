@@ -11,7 +11,7 @@
  *  2. the same on Home's Threads pane beside a task's chat (a task's own threads: the same button in
  *     both kinds, each click on a marked card in the pane).
  * On both surfaces a title that can be pressed is drawn in the theme's link colour and a disabled one in
- * the muted text colour with the default cursor (2026-12-09: inside a chat the pane's chat palette greyed
+ * the standard's off key colour with the default cursor (2026-12-09: inside a chat the pane's chat palette greyed
  * the link, so an enabled and a disabled title looked alike).
  * PARENTLINE_OUT=<dir>: two stills of the rail at 1280 wide, the line before its click and the parent's
  * marked card after it.
@@ -98,8 +98,8 @@ async function markedIds(scope: Page | Locator): Promise<string[]> {
   return ids
 }
 
-/** The look of an enabled and a disabled parent title, and the theme's link and muted colours as the page root resolves them. */
-type TitleLook = { enabled: Rgba; disabled: Rgba; disabledCursor: string; link: Rgba; muted: Rgba }
+/** The look of an enabled and a disabled parent title, and the theme's link and off key colours as the page root resolves them. */
+type TitleLook = { enabled: Rgba; disabled: Rgba; disabledCursor: string; link: Rgba; off: Rgba }
 const looks: Record<string, TitleLook> = {}
 
 async function titleLook(page: Page, enabled: Locator, disabled: Locator): Promise<TitleLook> {
@@ -114,7 +114,7 @@ async function titleLook(page: Page, enabled: Locator, disabled: Locator): Promi
       probe.remove()
       return rgba
     }
-    return { link: read('--accent-text'), muted: read('--fg-muted') }
+    return { link: read('--accent-text'), off: read('--btn-off-text') }
   }))
   return {
     enabled: await enabled.evaluate(colourOf),
@@ -124,10 +124,10 @@ async function titleLook(page: Page, enabled: Locator, disabled: Locator): Promi
   }
 }
 
-/** An enabled title reads as a link, a disabled one as the line's muted words: the two never look alike. */
+/** An enabled title reads as a link, a disabled one as every key that is off (buttons.css): the two never look alike. */
 function expectTitleLook(look: TitleLook, where: string): void {
   expect(look.enabled, `${where}: an enabled parent title is the theme's link colour`).toEqual(look.link)
-  expect(look.disabled, `${where}: a disabled parent title is the muted text colour`).toEqual(look.muted)
+  expect(look.disabled, `${where}: a disabled parent title is the off key colour`).toEqual(look.off)
   expect(look.disabled, `${where}: a disabled parent title does not look like an enabled one`).not.toEqual(look.enabled)
   expect(look.disabledCursor, `${where}: a disabled parent title keeps the default cursor`).toBe('default')
 }
