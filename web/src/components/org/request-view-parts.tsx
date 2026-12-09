@@ -10,8 +10,9 @@ import type { OnFollowUp } from './thread-follow-up-send';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { StayLabel } from './useAckStay';
-import { ackSeenOf, namesOf, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
-import type { RequestStay } from './useRequestStay';
+import { ACK_WORD, SNOOZED_WORD } from './stay-words';
+import { ackSeenOf, namesOf, pagePressOf, patchBoxes, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
+import type { RequestStay, StayRecord } from './useRequestStay';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 
 /**
@@ -31,8 +32,12 @@ export interface RequestActs {
   entries: (t: OrgThread) => readonly LegacyEntry[] | undefined;
   /** He acted on these replies of this request: greyed now (useRequestStay.ts); the undo takes it off. */
   press: (e: RequestEntry, names: readonly string[], word: string) => () => void;
-  /** His Undo of the Acknowledge that greyed these replies, while the server keeps its record (thread-ack-undo.ts); none otherwise. */
-  undoOf: (e: RequestEntry, names: readonly string[], patch?: OrgThreadPatch) => (() => void) | undefined;
+  /** His Undo of the press that greyed these replies (an Acknowledge, his Snooze), by the record the page kept of it (useRequestStay.ts `file`); none otherwise. */
+  undoOf: (e: RequestEntry, names: readonly string[]) => (() => void) | undefined;
+  /** The server answered his press on these replies: what its Undo takes back. */
+  filed: (e: RequestEntry, names: readonly string[], record: StayRecord | undefined) => void;
+  /** Open the thread page of `threadId`, at request `no` when given (a "#57" link; on that page already, brings it into view). */
+  open: (threadId: string, no?: number) => void;
   /** Before a press greys the card `name` of request `key`: the focus goes on to the next key he can press (useAckStay.tsx focusOnwardFrom). */
   focusOn: (key: string, name: string) => void;
 }
@@ -44,6 +49,31 @@ export async function pressed(undo: () => void, write: Promise<boolean>): Promis
   const ok = await write.catch(() => false);
   if (!ok) undo();
   return ok;
+}
+
+/**
+ * His Acknowledge of these replies: greyed at once, written through the card's one way (useLeaveCard.ts),
+ * and once the server answered, the record its Undo takes back kept with the grey (pagePressOf: the
+ * server's record of this press, or the page's own of one it read nothing of). Resolves whether it went.
+ */
+export function ackPress(acts: RequestActs, leave: CardLeave, e: RequestEntry, names: readonly string[], patch: OrgThreadPatch): Promise<boolean> {
+  const before = new Set((e.t.ackUndo ?? []).map((r) => r.at));
+  let saved: OrgThread | undefined;
+  return pressed(acts.press(e, names, ACK_WORD), leave.patch(patch, undefined, (t) => { saved = t; }).then((ok) => {
+    if (ok) acts.filed(e, names, pagePressOf(before, saved, patchBoxes(patch), Date.now()));
+    return ok;
+  }));
+}
+
+/**
+ * His Snooze from a card (`write`, ThreadTools' own): the card greys "Snoozed" in place and the thread
+ * keeps its place till the stay ends; its Undo unsnoozes it through the same card path.
+ */
+export function snoozePress(acts: RequestActs, leave: CardLeave, e: RequestEntry, names: readonly string[], write: () => Promise<boolean>): void {
+  void pressed(acts.press(e, names, SNOOZED_WORD), write().then((ok) => {
+    if (ok) acts.filed(e, names, { snooze: true, take: () => leave.patch({ snooze: '' }) });
+    return ok;
+  }));
 }
 
 /**

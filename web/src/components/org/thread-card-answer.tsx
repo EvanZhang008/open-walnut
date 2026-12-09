@@ -97,10 +97,12 @@ export function AskedIn({ a }: { a: NonNullable<OrgThread['askedIn']> }) {
 }
 
 /** A card's Snooze (with Unsnooze while put aside), its Watch eye (the task header's WatchButton look) and its menu: every card's foot, a held ask's card with the ask's own Snooze in place of the thread's. */
-export function ThreadTools({ t, snoozed, state, watched, snooze = true }: {
+export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnoozed }: {
   t: OrgThread; snoozed: boolean; state: OrgThreadsState; watched: boolean;
   /** False on a card holding its task's ask: its Snooze is the ask's own (it puts the ask aside everywhere it shows). */
   snooze?: boolean;
+  /** A list that holds its cards through a stay (the new Threads screen, useRequestStay.ts): told of his Snooze with its write, which it runs. */
+  onSnoozed?: (until: string, write: () => Promise<boolean>) => void;
 }) {
   // A snooze takes the card away (an unsnooze brings it back): through the one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
@@ -108,7 +110,7 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true }: {
     {snooze && <OrgThreadSnooze
       title={t.title}
       current={snoozed ? t.snoozed?.until : undefined}
-      onSnooze={(until) => void leave.patch({ snooze: until })}
+      onSnooze={(until) => { const write = () => leave.patch({ snooze: until }); if (onSnoozed && until) onSnoozed(until, write); else void write(); }}
     />}
     {/* An icon: the row keeps one line in the side bar (the label is its name and tooltip). */}
     <button

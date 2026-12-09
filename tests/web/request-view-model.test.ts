@@ -6,7 +6,7 @@
  * readable version shown only for the words it was made from. Invented garden data.
  */
 import { describe, expect, it } from 'vitest';
-import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, entriesOf, followUpOf, followUpsOf, groupCounts, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
+import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, earlierChoicesOf, entriesOf, pagePressOf, patchBoxes, followUpOf, followUpsOf, groupCounts, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
 import { wordsMark } from '../../src/core/org/thread-readable';
 import { heardOn } from '../../web/src/components/org/thread-drawn-now';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -97,12 +97,32 @@ describe('the cards under a request', () => {
     expect(c.holding?.name).toBe('A1');
   });
 
-  it('a corrected answer is the card, the old one folded under its Earlier', () => {
-    const e = entry([reply('A1', 30, 'answer', 'Mint in the shade.'), reply('A2', 10, 'answer', 'Correction: mint in half sun.')]);
+  it('a correction (its `replaces` names the answer it corrects) is the card, the old one folded under its Earlier', () => {
+    const e = entry([reply('A1', 30, 'answer', 'Mint in the shade.'), reply('A2', 10, 'answer', 'Correction: mint in half sun.', { replaces: 'A1' })]);
     const c = requestCards(e.r, NOW);
     expect(c.cards.map((x) => x.name)).toEqual(['A2']);
     const card = c.cards[0]!;
     expect(card.kind === 'reply' && card.earlier.map((r) => r.name)).toEqual(['A1']);
+  });
+
+  it('two answers that both stand are two cards: a newer answer alone never folds an older one', () => {
+    const e = entry([reply('A1', 30, 'answer', 'Mint goes in the shade bed.'), reply('A2', 10, 'answer', 'Basil goes in the sunny bed.')]);
+    const c = requestCards(e.r, NOW);
+    expect(c.cards.map((x) => x.name)).toEqual(['A1', 'A2']);
+    expect(c.cards.every((x) => x.kind === 'reply' && !x.earlier.length)).toBe(true);
+  });
+
+  it('a correction of a correction folds the whole chain under the newest, oldest first; another answer beside it stays its own card', () => {
+    const e = entry([
+      reply('A1', 40, 'answer', 'Sow the beans in May.'),
+      reply('A2', 30, 'answer', 'The peas go in March.'),
+      reply('A3', 20, 'answer', 'Sow the beans in late April.', { replaces: 'A1' }),
+      reply('A4', 10, 'answer', 'Sow the beans after the last frost.', { replaces: 'A3' }),
+    ]);
+    const c = requestCards(e.r, NOW);
+    expect(c.cards.map((x) => x.name)).toEqual(['A2', 'A4']);
+    const last = c.cards[1]!;
+    expect(last.kind === 'reply' && last.earlier.map((r) => r.name)).toEqual(['A1', 'A3']);
   });
 
   it('unread cards left two hours fold into one card A(1,2,3); younger ones stay apart; a decision never folds', () => {
@@ -249,6 +269,42 @@ describe('review round 1 of slice A: what stays put and what one rule counts', (
     expect(choiceOf(a!, a!.r.replies[0]!)).toBe('180');
     expect(pressBoxes(a!, ['A1', 'A2'])).toEqual(['#57 A1', '#57 A2']);
     expect(pressBoxes({ r: { ...a!.r, node: 'nd-2' } }, ['A1'])).toEqual(['nd-2#57 A1']);
+  });
+
+  it('his changed answer: the final choice is the message at acted.at, the earlier ones listed oldest first', () => {
+    const t = thread('th-c', [
+      msg('tm-1', 300, 'How much compost?', { req: 58, round: 'B', replies: [reply('B1', 200, 'ask', '180 or 240 litres?', { from: 'ask', options: ['180 litres', '240 litres'], acted: { at: at(100), how: 'choice' } })] }),
+      { ...msg('tm-c1', 150, '180 litres'), reactsTo: { req: 58 } } as Msg,
+      { ...msg('tm-c2', 100, '240 litres'), reactsTo: { req: 58 } } as Msg,
+    ]);
+    const [e] = entriesOf(t);
+    expect(choiceOf(e!, e!.r.replies[0]!)).toBe('240 litres');
+    expect(earlierChoicesOf(e!, e!.r.replies[0]!)).toEqual(['180 litres']);
+  });
+
+  it('the Undo of an Acknowledge takes back the server\'s record of THIS press, else the page\'s own; never an older record of the same boxes', () => {
+    const boxes = patchBoxes({ ack_replies: [{ req: 57, name: 'A1' }] });
+    expect(boxes).toEqual(['#57 A1']);
+    expect(patchBoxes({ ack_answers: [{ id: 'tm-1', at: at(5) }] })).toEqual(['tm-1']);
+    const old = { at: at(60), boxes: ['#57 A1'] };
+    // Filed by this write: the record the thread did not hold before.
+    expect(pagePressOf(new Set([old.at]), { ackUndo: [old, { at: at(0), boxes: ['#57 A1'] }] }, boxes, NOW)).toEqual({ at: at(0), boxes: ['#57 A1'] });
+    // The server read nothing (it filed no record): the page's own, never the old press of the same box.
+    expect(pagePressOf(new Set([old.at]), { ackUndo: [old] }, boxes, NOW)).toEqual({ at: new Date(NOW).toISOString(), boxes: ['#57 A1'], local: true });
+    // A request from before the numbers names its old entry: kept the same way.
+    expect(pagePressOf(new Set(), { ackUndo: [{ at: at(0), boxes: ['tm-1'] }] }, ['tm-1'], NOW)).toEqual({ at: at(0), boxes: ['tm-1'] });
+    expect(pagePressOf(new Set(), undefined, [], NOW)).toBeUndefined();
+  });
+
+  it('a thread he snoozes in this stay keeps its place in its groups and is not in the Snoozed list till the stay ends', () => {
+    const base = [msg('tm-1', 30, 'Water the tulips?', { req: 1, round: 'A', replies: [] })];
+    const drawn = thread('th-tulips', base);
+    const placed = new Map(entriesOf(drawn).map((e) => [e.key, e.r.status] as const));
+    const snoozedNowT = thread('th-tulips', base, { snoozed: { until: at(-60), at: at(0), by: 'human' } });
+    expect(requestGroups([snoozedNowT], NOW, placed).working.map((x) => x.t.id), 'held where it was').toEqual(['th-tulips']);
+    expect(snoozedThreads([snoozedNowT], NOW, placed)).toEqual([]);
+    expect(requestGroups([snoozedNowT], NOW).working).toEqual([]);
+    expect(snoozedThreads([snoozedNowT], NOW).map((t) => t.id), 'after the stay: in Snoozed').toEqual(['th-tulips']);
   });
 
   it('lists his snoozed threads apart, soonest back first', () => {

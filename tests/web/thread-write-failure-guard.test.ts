@@ -64,6 +64,8 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',
   // The new Threads screen (threads_request_view): its cards write through useLeaveCard; a refused write is said under its thread's header (ThreadWriteFailure) and in the box that sent words.
   'web/src/components/org/request-view-cards.tsx': 'web/src/components/org/request-view-cards.tsx',
+  // The new Threads screen's one Acknowledge (ackPress) and the Undo of his Snooze (snoozePress), through useLeaveCard; a refused one is said under the thread's header.
+  'web/src/components/org/request-view-parts.tsx': 'web/src/components/org/request-view-cards.tsx',
   // The new Threads screen's page itself: its Undo (unack) and Reopen; a refused one is said under the thread's header (ThreadWriteFailure, request-view-cards.tsx).
   'web/src/components/org/OrgRequestView.tsx': 'web/src/components/org/request-view-cards.tsx',
 }

@@ -22,6 +22,11 @@
   color: var(--fg);
 }
 .org-request-count { font-weight: 400; color: var(--fg-muted); }
+/* The head stays one line whatever it says: the stay's note beside a count of 0 is cut, never wrapped
+   (a second line would move everything below the card he just answered). */
+.org-request-group-head { white-space: nowrap; min-width: 0; }
+.org-request-group-head > * { flex: none; }
+.org-request-group-head > .org-request-stay-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Needs you is red, as every Needs you mark (notice-card.css [data-tone='error'] > .wn-dot). */
 .org-request-dot { display: inline-flex; align-items: center; }
 .org-request-threads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -60,14 +65,10 @@
 .org-request-note { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
 .org-request-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .org-request-card { position: relative; min-width: 0; }
-/* One rounded frame for every reply card, normal and greyed (the old card's own: org-threads.css .org-thread). */
-li.org-request-card {
-  display: flex; flex-direction: column; gap: 8px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg);
-}
-/* A decision (actions/AskCard.tsx AskCardFrame) is a reply card too: the same frame, normal and greyed;
-   it keeps the ask card's own layout. */
-.ask-card.org-request-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg); }
+/* Every reply card and decision takes the one card frame, normal and greyed (org-threads.css
+   .org-thread, .org-request-frame); a reply card lays its parts out in a column. A decision keeps the
+   ask card's own layout (actions/AskCard.tsx AskCardFrame). */
+li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 /* Its x inside the frame, as on every framed ask card (actions/ask-card.css .org-ask). */
 .ask-card.org-request-card.has-close > .ask-card-close { top: 6px; right: 6px; }
 /* The reply's words sit in the card itself, never as a quote line inside it. */
@@ -76,11 +77,15 @@ li.org-request-card {
 .org-requests .org-thread-answer-by[data-tone='live'] > .wn-dot { background: var(--error); }
 .org-request-name { font-weight: 600; }
 .org-request-earlier { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-xs); }
-.org-request-earlier-list { list-style: none; margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 4px; color: var(--fg-secondary); }
-.org-request-question { font-weight: 600; }
+.org-request-earlier-list { list-style: none; margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 2px; color: var(--fg-secondary); }
+/* A decision's field comes after its choices, at full width with the tools on its line (the ask
+   card's order: actions/ask-card.css .org-answer-words). */
+.ask-card-answer > .org-request-field { order: 3; flex: 1 1 240px; margin-block: 4px; }
+.ask-card-answer > [data-testid='org-request-change'] { order: 3; }
 .org-request-slot { list-style: none; min-width: 0; }
 .org-request-foot { justify-content: flex-end; }
-.org-request-read { display: flex; flex-direction: column; gap: 8px; }
+.org-request-read { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.org-request-read > .org-request-cards { flex: 1 1 100%; }
 .org-request-page-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .org-request-page-title { margin: 0; font-size: var(--font-size-md); overflow-wrap: anywhere; }
 .org-request-page-counts { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }

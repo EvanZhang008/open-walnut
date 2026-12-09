@@ -13,8 +13,12 @@
 .org-threads-empty-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .org-thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 /* Packed tight (2026-11-20, the user: "shoudl be narrow"): small padding and gaps, the words whole. */
-.org-thread {
+/* The card frame, one for the old screen's thread card and the new Threads screen's reply and
+   decision cards (.org-request-frame, request-view-cards.tsx, request-view-decision.tsx): never drawn twice. */
+.org-thread, .org-request-frame {
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg);
+}
+.org-thread {
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
 }
 /* A thread card in the one ask card (PoppedThreadCard, a thread of a task below) shows what it asks

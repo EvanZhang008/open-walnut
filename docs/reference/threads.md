@@ -335,12 +335,20 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   pictures (no card: nothing to press), its readable version first when stored for these words
   (`readable.of` is their `wordsMark`), his words one click away, and "Show in chat" where its chat
   is on screen. Under it the node's replies, each a card with its stored name (A1, A2, B1), in the
-  same rounded frame read or greyed; one red dot only for unread or pending. Holding words make no
-  card: one quiet line. A newer answer is the card and the answers before it fold under its Earlier.
+  same rounded frame read or greyed (the old card's own frame, `org-threads.css` `.org-request-frame`);
+  one dot only, red, for a reply unread or a decision waiting on him, none on a greyed card. Holding
+  words make no card: one quiet line. An answer folds an earlier one under its Earlier only when it
+  replaces it (`ThreadReply.replaces` names it: the node corrected that answer, its slot written
+  over); a newer answer alone replaces nothing, so two answers that both stand are two cards.
   Unread cards left two hours fold into one card A(1,2,3) drawn with the newest's words and saying so
   ("A3, newest of 3", never a summary), all its originals one click away, one Acknowledge for the
-  fold. Folds use the shared disclosure and keep their state per node (`usePageViewOf`). A decision
-  is one card: its choices, then its field, Snooze and Watch beside it.
+  fold, each original one line. Folds use the shared disclosure and keep their state per node
+  (`usePageViewOf`). A decision is one card in the shared ask card's layout (`AskCardFrame`): its
+  by-line with the one dot (`.ask-card-by`, so the question takes no second dot or indent), what it
+  asks, the why, its choices, then its field at full width with Snooze and Watch on the field's line.
+  Empty fields show no placeholder; each keeps its accessible name. His words in the decision's own
+  field go with its box (`re` its request, `replies` the decision), so the server reads them as his
+  answer to that decision and to no other request's.
 - **Reply** on a card sends his words to that card's request: the box is his last message of the
   request (or `opener`) and the send names the card's replies (`threadReplies`, `BoxRef.replies`
   in `core/org/box-ref.ts`, additive on every hop). The server keeps that box whatever
@@ -349,19 +357,36 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   a newer reply of the same request stays his to read) and their old entries
   (`thread-requests-ack.ts replyBoxSeen`, the same lookup as Acknowledge by name). A decision is never
   read by a Reply. His Reply field keeps its height through the stay.
-- **A greyed card** keeps its receipt where its keys were, with Undo (an Acknowledge, by main's
-  `unack`) or Change answer (a choice) beside it; the chosen option stays drawn and marked, and Reply
-  still takes a click. The focus goes on to the next key after a press (`focusOnward`), never onto a
-  card inside the one he pressed. Card keys survive a newer answer and the fold, so an open Reply box
-  and its draft survive too.
-- **The thread page**: the thread's title opens it, every request in order with its number, its
-  status as the list counts it, "Follow-up to #n" and "Follow-ups: #n", "Still working on the rest",
-  an answered decision's final choice ("Your answer: X"), the replies he read folded behind one line;
+- **A greyed card** keeps its receipt where its keys were, with Undo or Change answer beside it; the
+  chosen option stays drawn and marked, and Reply still takes a click. Every greyed card whose press
+  can be taken back has its Undo, by the record the page keeps of THAT press (`useRequestStay.ts`
+  `file`, `pagePressOf`): the server's record of the Acknowledge (main's `unack`), or the page's own of
+  a press the server read nothing of (its Undo writes nothing and puts the card back), for a request
+  from before the numbers too; never an older record of the same boxes (main's 11502480fb and
+  57f0e56b20 on the old screen). The focus goes on to the next key after a press (`focusOnward`),
+  never onto a card inside the one he pressed. Card keys survive a correction and the fold, so an
+  open Reply box and its draft survive too. A group whose count is 0 while the stay keeps a card he
+  answered in it says so beside the count; the count is never recounted.
+- **Change answer** (on a greyed decision, and on an answered one): the choices live again, his
+  earlier answer named ("Your earlier answer: X ... a new answer is sent as a correction"). A choice or
+  his typed words then go to the decision's own box, and the server files them as his new answer (it
+  moves the decision's `acted.at` to that message; the earlier message stays with its `reactsTo`).
+  After the stay the card says "Your answer: Y" (`choiceOf`, the message at `acted.at`) and "Earlier:
+  X" (`earlierChoicesOf`, his other messages acting on the request since it asked).
+- **The thread page**: the thread's title opens it, at its title (brought to the top, never left
+  where the list was scrolled), or at the request a "#n" link named. Every request in order with its
+  number (a link: on the list it opens the page at that request), its status as the list counts it,
+  "Follow-up to #n" and "Follow-ups: #n" (links to those requests), "Still working on the rest", an
+  answered decision's final choice ("Your answer: X", kept on the folded line of the replies he read
+  too), the replies he read folded behind one line;
   Snooze, Watch and Reopen on the page. Back gives the focus to the thread's title in the list.
-- **One way of leaving** (`useRequestStay.ts`): every press (Acknowledge, a choice, Reply) greys its
+- **One way of leaving** (`useRequestStay.ts`): every press (Acknowledge, a choice, Reply, Snooze) greys its
   card in place with a label of what he did; one stay of `ACK_STAY_MS` for the page, started again at
   each press, holds every request in the group it was drawn in. When it ends the list is drawn as the
-  server has it. Nothing animates away. A refused write takes its grey off.
+  server has it. Nothing animates away. A refused write takes its grey off. His Snooze (the thread's
+  snooze, written as on the old card) greys its card "Snoozed" with Undo (Unsnooze) and the thread
+  keeps its place in every group it stands in while the stay runs (`drawnHere` with `placed`); when it
+  ends the thread moves to Snoozed.
 - **Acknowledge by name**: a card's Acknowledge sends `ack_replies: [{req, node?, name}]` (PATCH of a
   thread, additive; `thread_update` takes it too, a session's on his word only), and the requests layer
   marks exactly those replies acted (`thread-requests-write.ts actOnNamed`; never a decision). It is one
@@ -406,7 +431,6 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   - the order of news before and after a decision;
   - "Nothing here" in an empty group;
   - the header count before the list loads (it reads `row.threads` by the old rule until then);
-  - the "Recommended" text contrast on a decision's choice (a shared style, changed for every card).
 
 ## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
 

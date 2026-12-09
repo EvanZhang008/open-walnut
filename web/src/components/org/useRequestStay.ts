@@ -6,13 +6,24 @@
  * from his last press, started again at every press, so the list never moves under his hand while he
  * goes down it. While it runs, every request keeps the group it was drawn in at his first press and the
  * cards he acted on stay drawn, greyed, saying what he did. When it ends, the list is drawn as the
- * server has it, with no motion. A press the server refused takes its grey off again.
+ * server has it, with no motion. A press the server refused takes its grey off again. His Snooze is
+ * one more press: the thread keeps its place, its card greyed "Snoozed", and moves to Snoozed when
+ * the stay ends (request-view-model.ts drawnHere).
+ *
+ * Every greyed card that can be taken back keeps the record its Undo needs, per press (`file`): the
+ * server's record of that Acknowledge, the page's own of one the server read nothing of, or his
+ * Snooze. Never another press's record of the same boxes (main's 11502480fb, 57f0e56b20).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS } from './ack-stay';
 import { armDeadline } from './stay-clock';
-import { REQUEST_GROUPS, rowOrder, type RequestGroups } from './request-view-model';
+import { REQUEST_GROUPS, rowOrder, type PagePress, type RequestGroups } from './request-view-model';
+
+/** What the Undo of one greyed press takes back: his Acknowledge (the server's record or the page's own), or his Snooze. */
+export type StayRecord = PagePress | { snooze: true; take: () => Promise<boolean> };
+
+const recordKey = (key: string, names: readonly string[]) => `${key}\u0000${[...names].sort().join(',')}`;
 
 interface StayState {
   /** Each request's group as drawn at his first press. */
@@ -21,6 +32,8 @@ interface StayState {
   order: Map<string, number>;
   /** Per request key: the reply names he acted on, with the words the grey says. */
   kept: Map<string, Map<string, string>>;
+  /** Per press (request key and the names it greyed): what its Undo takes back. */
+  records: Map<string, StayRecord>;
   deadline: number;
   /** The clock the folds read while it stays (a card never folds under his hand). */
   at: number;
@@ -45,6 +58,10 @@ export interface RequestStay {
   press: (groups: RequestGroups, key: string, names: readonly string[], word: string, drawnAt: number) => () => void;
   /** His Undo went: these replies of this request are no longer greyed, whatever they said (the stay itself runs on). */
   release: (key: string, names: readonly string[]) => void;
+  /** The server answered his press on these replies: what its Undo takes back (none: no Undo). */
+  file: (key: string, names: readonly string[], record: StayRecord | undefined) => void;
+  /** What the Undo of his press on these replies takes back, while it stays greyed. */
+  record: (key: string, names: readonly string[]) => StayRecord | undefined;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -62,7 +79,9 @@ export function useRequestStay(): RequestStay {
       const mine = new Map(kept.get(key) ?? []);
       for (const n of names) mine.set(n, word);
       kept.set(key, mine);
-      return { placed, order, kept, deadline: now + ACK_STAY_MS, at: cur?.at ?? drawnAt };
+      const records = new Map(cur?.records ?? []);
+      records.delete(recordKey(key, names));
+      return { placed, order, kept, records, deadline: now + ACK_STAY_MS, at: cur?.at ?? drawnAt };
     });
     return () => setS((cur) => {
       if (!cur) return cur;
@@ -70,7 +89,9 @@ export function useRequestStay(): RequestStay {
       const mine = new Map(kept.get(key) ?? []);
       for (const n of names) if (mine.get(n) === word) mine.delete(n);
       if (mine.size) kept.set(key, mine); else kept.delete(key);
-      return { ...cur, kept };
+      const records = new Map(cur.records);
+      records.delete(recordKey(key, names));
+      return { ...cur, kept, records };
     });
   }, []);
   const release = useCallback((key: string, names: readonly string[]) => setS((cur) => {
@@ -79,7 +100,16 @@ export function useRequestStay(): RequestStay {
     const mine = new Map(kept.get(key) ?? []);
     for (const n of names) mine.delete(n);
     if (mine.size) kept.set(key, mine); else kept.delete(key);
-    return { ...cur, kept };
+    const records = new Map(cur.records);
+    records.delete(recordKey(key, names));
+    return { ...cur, kept, records };
+  }), []);
+  const file = useCallback((key: string, names: readonly string[], record: StayRecord | undefined) => setS((cur) => {
+    // Filed only while its card still stays greyed (an Undo or a refusal since takes it off).
+    if (!cur || !record || !names.some((n) => cur.kept.get(key)?.has(n))) return cur;
+    const records = new Map(cur.records);
+    records.set(recordKey(key, names), record);
+    return { ...cur, records };
   }), []);
   return useMemo<RequestStay>(() => ({
     placed: s?.placed,
@@ -90,5 +120,7 @@ export function useRequestStay(): RequestStay {
     clock: (now) => s?.at ?? now,
     press,
     release,
-  }), [s, press, release]);
+    file,
+    record: (key, names) => s?.records.get(recordKey(key, names)),
+  }), [s, press, release, file]);
 }

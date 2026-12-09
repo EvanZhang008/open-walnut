@@ -17,7 +17,7 @@ import type { Task } from '@open-walnut/core';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { cardView, replyIsCardIn, sharedAnswers, watchedNow } from '@open-walnut/thread-view';
-import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import type { OrgThread } from '@/api/org-threads';
 import { usePageViewOf } from '@/utils/view-memory';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { LoadingState } from '@/components/common/EmptyState';
@@ -26,13 +26,15 @@ import type { OnFollowUp } from './thread-card-answer';
 import { ThreadTools } from './thread-card-answer';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { focusOnwardFrom } from './useAckStay';
-import { useRequestStay } from './useRequestStay';
-import { entriesOf, groupCounts, pageThread, pressBoxes, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
+import { useRequestStay, type RequestStay } from './useRequestStay';
+import { entriesOf, groupCounts, pageThread, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
 import { DisclosureButton } from '@/components/controls';
 import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
 import { pageCounts } from './request-view-watching';
 import { useFocusedThread } from './thread-focus';
 import '@/styles/notice-card.css';
+// The one card frame its reply cards share with the old screen's (.org-request-frame).
+import '@/styles/org-threads.css';
 import '@/styles/org-requests.css';
 
 const PAGE = REQUEST_VIEW_PAGE;
@@ -71,7 +73,8 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   const [snoozedUnfolded, setSnoozedUnfolded] = usePageViewOf(PAGE, 'snoozed', node, false, isFlag);
   const groups = useMemo(() => requestGroups(all ?? [], now, stay.placed, stay.order), [all, now, stay.placed, stay.order]);
   const counts = groupCounts(groups);
-  const snoozed = useMemo(() => snoozedThreads(all ?? [], now), [all, now]);
+  // A thread he snoozed in this stay keeps its place till the stay ends (request-view-model.ts drawnHere), then moves here.
+  const snoozed = useMemo(() => snoozedThreads(all ?? [], now, stay.placed), [all, now, stay.placed]);
 
   // What the server's card holds now (thread-view.ts cardView): an Acknowledge names only those entries.
   const replyCard = replyIsCardIn(useExperimentalFlags());
@@ -88,7 +91,9 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   const acts = useMemo<RequestActs>(() => ({
     state, onFollowUp, canSend: !!onFollowUp, entries: entriesFor, node, chatSid: owner ? resolveTaskSessionId(owner) : null,
     press: (e, names, word) => stay.press(groups, e.key, names, word, now),
-    undoOf: (e, names, patch) => undoOfPress(state, e, names, patch, stay.release),
+    undoOf: (e, names) => undoOfPress(state, e, names, stay),
+    filed: (e, names, record) => stay.file(e.key, names, record),
+    open: (id, no) => go(id, no),
     focusOn: (key, cardName) => {
       const root = rootRef.current;
       const request = root?.querySelector<HTMLElement>(`[data-testid=org-request][data-key="${CSS.escape(key)}"]`);
@@ -102,12 +107,22 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   // (never on a load that only restores the page he had open).
   const back = useRef<string | null>(null);
   const moved = useRef(false);
-  const go = (id: string) => { moved.current = true; setThreadId(id); };
+  // The request he named by its number (a "#57" link): the page opens at it instead of at its title.
+  const aim = useRef<number | null>(null);
+  const openRef = useRef<string | undefined>(undefined);
+  const go = (id: string, no?: number) => {
+    aim.current = no ?? null;
+    // A link to a request of the page he is on: brought into view there, nothing else changes.
+    if (id && id === openRef.current) { showOnPage(rootRef.current, aim.current); aim.current = null; return; }
+    moved.current = true;
+    setThreadId(id);
+  };
   useEffect(() => {
     const root = rootRef.current;
     const his = moved.current;
     moved.current = false;
-    if (open) { if (his) root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]')?.focus({ preventScroll: true }); back.current = open.id; return; }
+    openRef.current = open?.id;
+    if (open) { if (his) showOnPage(root, aim.current); aim.current = null; back.current = open.id; return; }
     const was = back.current;
     back.current = null;
     if (was && his) root?.querySelector<HTMLElement>(`[data-testid=org-request-thread][data-thread-id="${CSS.escape(was)}"] [data-testid=org-request-thread-open]`)?.focus({ preventScroll: true });
@@ -152,7 +167,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
           <h4 className="org-request-group-head">
             {g === 'done'
               ? <DisclosureButton expanded={doneUnfolded} data-testid="org-request-done-toggle" trailing={<span className="org-request-count">{countWords(counts[g])}</span>} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]}</DisclosureButton>
-              : <>{g === 'needs' && counts.needs > 0 && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count" data-testid="org-request-count">{countWords(counts[g])}</span></>}
+              : <>{g === 'needs' && counts.needs > 0 && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count" data-testid="org-request-count">{countWords(counts[g])}</span>{counts[g] === 0 && stay.until && <span className="org-request-count org-request-stay-note" data-testid="org-request-stay-note">{STAY_NOTE}</span>}</>}
           </h4>
           {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={go} />}
         </section>
@@ -180,17 +195,32 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
 }
 
 /**
- * His Undo of the Acknowledge that greyed `names` of request `e`: the server's record of that press
- * (OrgThread.ackUndo, the boxes it named: threads-store.ts pressBoxesOf), taken back as main's Undo
- * does (`unack`); once it went, the grey comes off (`release`). None while no record is in reach.
+ * The page opened at the thread's title, or at request `no` when he named one: brought to the top of
+ * its view (never left scrolled where the list was), the focus on it without a second scroll.
  */
-function undoOfPress(state: OrgThreadsState, e: RequestEntry, names: readonly string[], patch: OrgThreadPatch | undefined, release: (key: string, names: readonly string[]) => void): (() => void) | undefined {
-  const boxes = e.r.no !== undefined ? pressBoxes(e, names) : (patch?.ack_answers?.map((a) => a.id) ?? []);
-  if (!boxes.length) return undefined;
-  const t = state.threads?.find((x) => x.id === e.t.id);
-  const rec = [...(t?.ackUndo ?? [])].reverse().find((r) => r.boxes.length === boxes.length && boxes.every((b) => r.boxes.includes(b)));
+function showOnPage(root: HTMLElement | null, no: number | null): void {
+  const at = no !== null ? root?.querySelector<HTMLElement>(`[data-testid=org-request][data-no="${no}"]`) : null;
+  const el = at ?? root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]');
+  if (!el) return;
+  el.scrollIntoView({ block: 'start' });
+  (at ? at.querySelector<HTMLElement>('[data-testid=org-request-no]') ?? at : el).focus({ preventScroll: true });
+}
+
+/**
+ * His Undo of the press that greyed `names` of request `e`, by the record the page kept of THAT press
+ * (useRequestStay.ts `file`; main's 11502480fb and 57f0e56b20): the server's record of his
+ * Acknowledge, taken back as main's Undo does (`unack`); the page's own of a press the server read
+ * nothing of, put back with no write; his Snooze, taken back by Unsnooze. Once it went, the grey comes
+ * off (`release`). So every greyed card of a press that can be taken back has its Undo, a request
+ * from before the numbers too, and never takes back another press of the same boxes. None while the
+ * server has not answered the press.
+ */
+function undoOfPress(state: OrgThreadsState, e: RequestEntry, names: readonly string[], stay: RequestStay): (() => void) | undefined {
+  const rec = stay.record(e.key, names);
   if (!rec) return undefined;
-  return () => { void state.update(e.t.id, { unack: { at: rec.at, boxes: [...rec.boxes] } }).then((ok) => { if (ok) release(e.key, names); }); };
+  if ('snooze' in rec) return () => { void rec.take().then((ok) => { if (ok) stay.release(e.key, names); }); };
+  if (rec.local) return () => stay.release(e.key, names);
+  return () => { void state.update(e.t.id, { unack: { at: rec.at, boxes: [...rec.boxes] } }).then((ok) => { if (ok) stay.release(e.key, names); }); };
 }
 
 function GroupThreads({ groups, g, name, now, stay, acts, owner, onOpen }: { groups: RequestGroups; g: keyof RequestGroups; name: string; now: number; stay: ReturnType<typeof useRequestStay>; acts: RequestActs; owner: Task | undefined; onOpen: (id: string) => void }) {
@@ -206,5 +236,8 @@ function GroupThreads({ groups, g, name, now, stay, acts, owner, onOpen }: { gro
     </ul>
   );
 }
+
+/** Beside a group's count of 0 while the stay keeps what he answered drawn in it: why it is still there. */
+const STAY_NOTE = '\u00b7 kept here a few minutes';
 
 const countWords = (n: number) => `${n} ${n === 1 ? 'request' : 'requests'}`;

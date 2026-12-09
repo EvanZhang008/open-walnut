@@ -18,6 +18,8 @@ export const CLOSED_WORD = 'Closed';
 export const CHOSE_WORD = 'Chose';
 /** His words typed in a decision's own field. */
 export const REPLIED_WORD = 'Replied';
+/** His Snooze of the thread (the new Threads screen keeps the card in place, greyed, till the stay ends). */
+export const SNOOZED_WORD = 'Snoozed';
 /** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */
 export const UNDO_WORD = 'Undo';
 

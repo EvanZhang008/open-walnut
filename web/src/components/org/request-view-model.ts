@@ -8,8 +8,9 @@
  *   group, saying how many of its requests stand in another group. One thread can stand in several.
  * - Under a request, each reply of the node is a card named as stored (A1, A2; B1 for the next round).
  *   Holding words ("OK, understood", kind working) make no card: the request stays In progress, its
- *   newest holding words one quiet line. A newer answer replaces the answers before it: the new one
- *   is the card, the old ones fold under its Earlier. Unread cards left for COMPACT_AFTER_MS fold
+ *   newest holding words one quiet line. An answer that replaces an earlier one (its `replaces`
+ *   names it: the node corrected that answer) is the card, the one it replaces folds under its
+ *   Earlier; two answers that both stand are two cards. Unread cards left for COMPACT_AFTER_MS fold
  *   into one card A(1,2,3), the originals one click away.
  * - The decision a request waits on is one card with its choices (never a second card for it).
  *
@@ -85,13 +86,25 @@ function liveHere(t: OrgThread): boolean {
 /** Put aside by his Snooze until a later time (the Snoozed list draws it instead). */
 export const snoozedNow = (t: OrgThread, now: number): boolean => !!t.snoozed && !t.closed && Date.parse(t.snoozed.until) > now;
 
-function drawnHere(t: OrgThread, now: number): boolean {
-  return liveHere(t) && !snoozedNow(t, now);
+/** A request of thread `t` is held where it was drawn by the page's stay (`placed`, useRequestStay.ts). */
+const heldHere = (t: Pick<OrgThread, 'id'>, placed?: ReadonlyMap<string, RequestStatus>): boolean => {
+  if (!placed) return false;
+  const head = `${t.id}|`;
+  for (const k of placed.keys()) if (k.startsWith(head)) return true;
+  return false;
+};
+
+/**
+ * Drawn in the groups: a live thread not snoozed, or one the stay holds where it was drawn at his first
+ * press (his Snooze keeps the thread in its place, greyed, till the stay ends; then it moves to Snoozed).
+ */
+function drawnHere(t: OrgThread, now: number, placed?: ReadonlyMap<string, RequestStatus>): boolean {
+  return liveHere(t) && (!snoozedNow(t, now) || heldHere(t, placed));
 }
 
-/** His snoozed threads, the soonest back first (the Snoozed list at the bottom). Pure. */
-export function snoozedThreads(threads: readonly OrgThread[], now: number): OrgThread[] {
-  return threads.filter((t) => liveHere(t) && snoozedNow(t, now)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until));
+/** His snoozed threads, the soonest back first (the Snoozed list at the bottom); one the stay still holds in its group is not here yet. Pure. */
+export function snoozedThreads(threads: readonly OrgThread[], now: number, placed?: ReadonlyMap<string, RequestStatus>): OrgThread[] {
+  return threads.filter((t) => liveHere(t) && snoozedNow(t, now) && !heldHere(t, placed)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until));
 }
 
 /**
@@ -134,7 +147,7 @@ export function requestGroups(threads: readonly OrgThread[], now: number, placed
   const out: RequestGroups = { needs: [], fyi: [], working: [], done: [] };
   const newest = new Map<ThreadInGroup, string>();
   for (const t of threads) {
-    if (!drawnHere(t, now)) continue;
+    if (!drawnHere(t, now, placed)) continue;
     const entries = entriesOf(t);
     const by = new Map<RequestStatus, RequestEntry[]>();
     for (const e of entries) {
@@ -246,8 +259,10 @@ export function requestCards(r: ThreadRequestView, now: number, keep: ReadonlySe
       continue;
     }
     if (x.kind === 'answer') {
-      // A newer answer replaces the answers before it: they fold under its Earlier.
-      const prev = all.findIndex((c) => c.kind === 'reply' && c.reply.kind === 'answer');
+      // An answer that replaces an earlier one (`replaces`, set where the node corrected that answer)
+      // folds it, and what it had folded, under its Earlier; a newer answer alone replaces nothing.
+      const gone = x.replaces;
+      const prev = gone ? all.findIndex((c) => c.kind === 'reply' && namesOf(c).includes(gone)) : -1;
       if (prev >= 0) {
         const old = all.splice(prev, 1)[0] as Extract<ReplyCard, { kind: 'reply' }>;
         pendingEarlier = [...old.earlier, old.reply];
@@ -414,11 +429,51 @@ export function followUpsOf(e: Pick<RequestEntry, 't' | 'r'>): string[] {
   return no ? entriesOf(e.t).filter((x) => x.r.no !== e.r.no && followUpOf(x) === no).map((x) => `#${x.r.no}`) : [];
 }
 
-/** His final choice on a decision he answered: the words of his message that acted on it, or none. Pure. */
+/** His messages that act on request `e` (`reactsTo`: a choice, a change of it, a plain reaction), in order. */
+const reactionsTo = (e: Pick<RequestEntry, 't' | 'r'>) => e.t.messages.filter((x) => e.r.no !== undefined && (x as OrgThreadMessage & { reactsTo?: { req: number } }).reactsTo?.req === e.r.no);
+
+/**
+ * His final choice on a decision he answered: the words of his message that acted on it last (the
+ * server sets `acted.at` to his newest answer: a Change answer overwrites it), or none. Pure.
+ */
 export function choiceOf(e: Pick<RequestEntry, 't' | 'r'>, reply: ThreadReply): string | null {
   if (reply.kind !== 'ask' || reply.acted?.how !== 'choice') return null;
-  const m = e.t.messages.find((x) => (x as OrgThreadMessage & { reactsTo?: { req: number } }).reactsTo?.req === e.r.no && x.at === reply.acted!.at);
+  const m = reactionsTo(e).find((x) => x.at === reply.acted!.at);
   return m?.text.trim() || null;
+}
+
+/**
+ * His earlier answers to a decision he changed since (Change answer): his messages acting on its
+ * request after it was asked and before his final choice, oldest first. Pure.
+ */
+export function earlierChoicesOf(e: Pick<RequestEntry, 't' | 'r'>, reply: ThreadReply): string[] {
+  if (reply.kind !== 'ask' || reply.acted?.how !== 'choice') return [];
+  const final = reply.acted.at;
+  return reactionsTo(e).filter((x) => x.at >= reply.at && x.at < final).map((x) => x.text.trim()).filter(Boolean);
+}
+
+/** One press of his, as the page keeps it for its Undo (useAckStay.tsx's FiledPress): the server's record, or the page's own (`local`) when the server read nothing of it. */
+export interface PagePress { at: string; boxes: readonly string[]; local?: true }
+
+/**
+ * What the Undo of his Acknowledge takes back (main's rule, useAckStay.tsx pressRecordOf), from the
+ * server's answer to it: its record of THIS press (the last of `saved.ackUndo` naming exactly `boxes`,
+ * filed by this write: absent from `before`, the record times the thread held before the press), else
+ * the page's own record of a press the server took reading nothing (it files no record then: what he
+ * saw was read already, by his choice, or filed anew since), whose Undo writes nothing and puts the
+ * card back. Never an older record of the same boxes (an old screen's press of the same message). Pure.
+ */
+export function pagePressOf(before: ReadonlySet<string>, saved: Pick<OrgThread, 'ackUndo'> | undefined, boxes: readonly string[], now: number): PagePress | undefined {
+  if (!boxes.length) return undefined;
+  const r = saved?.ackUndo?.at(-1);
+  if (r && !before.has(r.at) && r.boxes.length === boxes.length && boxes.every((b) => r.boxes.includes(b))) return { at: r.at, boxes: [...r.boxes] };
+  return { at: new Date(now).toISOString(), boxes: [...boxes], local: true };
+}
+
+/** The boxes the server records for the Acknowledge `patch` (threads-store.ts pressBoxesOf): its replies by name ("#57 A1"), else the old entries it names. Pure. */
+export function patchBoxes(patch: OrgThreadPatch): string[] {
+  if (patch.ack_replies?.length) return patch.ack_replies.map((x) => `${x.node ? `${x.node}#` : '#'}${x.req} ${x.name}`);
+  return patch.ack_answers?.map((x) => x.id) ?? [];
 }
 
 /** The boxes the server records for his Acknowledge by reply name (threads-store.ts pressBoxesOf): one per reply, "#57 A1" (another node's: "node#57 A1"). */

@@ -43,15 +43,16 @@
   content: ''; position: absolute; left: 0; top: 6.5px; width: 7px; height: 7px; border-radius: 50%;
   background: var(--warning);
 }
-/* A node's list has the dot on its title's line already. */
-.ask-card:has(.org-ask-mark) .ask-card-question { padding-left: 0; }
-.ask-card:has(.org-ask-mark) .ask-card-question::before { content: none; }
+/* A node's list has the dot on its title's line already, and so does a card whose title is its
+   by-line (.ask-card-by: a thread's decision on the new Threads screen, red while it waits on him). */
+.ask-card:has(:is(.org-ask-mark, .ask-card-by)) .ask-card-question { padding-left: 0; }
+.ask-card:has(:is(.org-ask-mark, .ask-card-by)) .ask-card-question::before { content: none; }
 .ask-card-detail {
   min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow-wrap: anywhere; font-size: var(--font-size-md); line-height: 19px; color: var(--fg-secondary);
 }
 .ask-card-question + .ask-card-detail { padding-left: 15px; }
-.ask-card:has(.org-ask-mark) .ask-card-detail { padding-left: 0; }
+.ask-card:has(:is(.org-ask-mark, .ask-card-by)) .ask-card-detail { padding-left: 0; }
 .ask-card :is(.ask-card-question, .ask-card-detail) a:not(.btn) { color: var(--accent-text); }
 .ask-card-status { color: var(--fg-muted); font-size: var(--font-size-sm); }
 
@@ -60,7 +61,7 @@
    scrolls past 40% of the window, so its answer stays in reach. */
 .ask-card-more { align-self: flex-start; }
 .ask-card :is(.ask-card-question, .ask-card-detail) + .ask-card-more { margin-left: 12px; }
-.ask-card:has(.org-ask-mark) .ask-card-more { margin-left: -4px; }
+.ask-card:has(:is(.org-ask-mark, .ask-card-by)) .ask-card-more { margin-left: -4px; }
 .ask-card.is-whole :is(.ask-card-question, .ask-card-detail) { display: block; -webkit-line-clamp: unset; }
 .ask-card.is-whole :is(.ask-card-question, .ask-card-detail) { max-height: 40vh; overflow-y: auto; }
 
@@ -150,7 +151,9 @@
 /* A narrow card: the words keep the row's width and the mark goes under them at the right, never
    squeezing the words into a column beside it (2026-11-26, the Home rail: four lines of a short label). */
 .ask-card-answer .org-answer-options .btn[data-recommended] { flex-wrap: wrap; }
-.ask-card-answer .org-answer-options .btn[data-recommended]::after { order: 2; flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: inherit; opacity: 0.82; }
+/* Its word in the row's own text colour, never faded: white on the blue row reads at 4.5:1 only at
+   full strength (--btn-primary-fill; 0.82 read about 4.0:1, review of 2026-12-09). */
+.ask-card-answer .org-answer-options .btn[data-recommended]::after { order: 2; flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: inherit; opacity: 1; }
 /* Several may be picked: the same rows, a box to tick in each, the picked ones edged in blue. */
 .ask-card .org-answer-check { min-height: 34px; padding: 4px 12px; border: none; border-radius: var(--radius-sm); font-size: var(--font-size-md); font-weight: 500; gap: 8px; cursor: pointer; }
 .ask-card .org-answer-check.is-on { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--accent); }

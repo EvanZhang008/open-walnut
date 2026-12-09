@@ -29,8 +29,8 @@ import { StayLabel } from './useAckStay';
 import { ACK_WORD, REPLIED_WORD } from './stay-words';
 import { replyAcks } from './thread-card-actions';
 import { ackRepliesLabel } from './thread-card-ack';
-import { ackAllOf, ackPatchOf, ackSeenOf, askedBy, cardKey, followUpOf, followUpsOf, namesOf, readableOf, readByAck, requestCards, requestMessages, requestNo, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type ReplyCard, type RequestEntry } from './request-view-model';
-import { cardData, KIND_LABEL, pressed, sendTo, sourceOf, Stayed, type CardProps, type RequestActs } from './request-view-parts';
+import { ackAllOf, ackPatchOf, ackSeenOf, askedBy, cardKey, choiceOf, followUpOf, followUpsOf, namesOf, readableOf, readByAck, requestCards, requestMessages, requestNo, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type ReplyCard, type RequestEntry } from './request-view-model';
+import { ackPress, cardData, KIND_LABEL, pressed, sendTo, sourceOf, Stayed, type CardProps, type RequestActs } from './request-view-parts';
 import { DecisionCard } from './request-view-decision';
 
 export type { RequestActs } from './request-view-parts';
@@ -104,7 +104,7 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const folded = c.kind === 'compact' ? c.replies : c.earlier;
   const undo = word === ACK_WORD ? acts.undoOf(e, reads) : undefined;
   return (
-    <li className={`ask-card org-request-card${c.unread && !word ? ' is-unread' : ''}`} data-testid="org-request-card" data-key={cardKey(c)} {...cardData(c, word, stay.until)}>
+    <li className={`ask-card org-request-card org-request-frame${c.unread && !word ? ' is-unread' : ''}`} data-testid="org-request-card" data-key={cardKey(c)} {...cardData(c, word, stay.until)}>
       <Answer text={newest.text} at={newest.at} by={label} known={!c.unread || !!word} now={now} testId="org-request-reply" source={sourceOf(newest)} />
       {folded.length > 0 && (
         <div className="org-request-earlier" data-testid={c.kind === 'compact' ? 'org-request-originals' : 'org-request-earlier'}>
@@ -112,13 +112,13 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
             {c.kind === 'compact' ? `All ${folded.length} replies` : `Earlier (${folded.length})`}
           </DisclosureButton>
           {more && <ul className="org-request-earlier-list">{folded.map((r) => (
-            <li key={r.name} data-testid="org-request-earlier-item" data-name={r.name}><span className="org-request-name">{r.name}</span> <AgentText text={r.text} className="org-request-earlier-text" {...sourceOf(r)} /></li>
+            <li key={r.name} data-testid="org-request-earlier-item" data-name={r.name}><span className="org-request-name">{r.name}</span> <AgentText text={r.text} compact inline className="org-request-earlier-text" {...sourceOf(r)} /></li>
           ))}</ul>}
         </div>
       )}
       <div className="ask-card-answer org-request-keys">
         <Stayed word={word} {...(undo ? { undo } : {})} />
-        {replyAck && <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="org-request-ack" onClick={() => { acts.focusOn(e.key, c.name); void pressed(acts.press(e, reads, ACK_WORD), leave.patch(patch!)); }}>Acknowledge</button>}
+        {replyAck && <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="org-request-ack" onClick={() => { acts.focusOn(e.key, c.name); void ackPress(acts, leave, e, reads, patch!); }}>Acknowledge</button>}
         {/* Reply stays on a greyed card too (the design's rule 12): the one key there besides its Undo. */}
         {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={writing} onClick={() => setWriting((v) => !v)}>Reply</button>}
       </div>
@@ -155,12 +155,13 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
   const leave = useLeaveCard(acts.state, e.t.id);
   const [readOn, setReadOn] = usePageViewOf(REQUEST_VIEW_PAGE, 'read', `${acts.node}|${e.key}`, false, isFlag);
   const [following, setFollowing] = useState(false);
-  const [footPressed, setFootPressed] = useState(false);
+  // The names his "Acknowledge n replies" greyed, while they stay (its Undo is that press's).
+  const [footPressed, setFootPressed] = useState<readonly string[] | null>(null);
   const greyed = (c: ReplyCard) => !!stay.word(e.key, namesOf(c));
   const all = ackAllOf(e, cards.filter((c) => !greyed(c)), acts.entries(e.t));
   // The row as it stood at his press, kept (its key hidden) while the stay runs: nothing below it moves.
   const held = !all && stay.until ? ackAllOf(e, cards.map((c) => (greyed(c) ? { ...c, unread: true } as ReplyCard : c)), acts.entries(e.t)) : null;
-  useEffect(() => { if (!stay.until) setFootPressed(false); }, [stay.until]);
+  useEffect(() => { if (!stay.until) setFootPressed(null); }, [stay.until]);
   const replyable = cards.some((c) => c.kind !== 'decision');
   const no = requestNo(e.r);
   const asking = cards.some((c) => c.kind === 'decision' && c.open);
@@ -169,22 +170,24 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
   const card = (c: ReplyCard, i: number, primary: boolean) => (c.kind === 'decision'
     ? <DecisionCard key={cardKey(c)} e={e} c={c} now={now} stay={stay} acts={acts} owner={owner} />
     : <ReplyCardView key={cardKey(c)} e={e} c={c} now={now} stay={stay} acts={acts} owner={owner} leave={leave} primary={primary && i === primaryAt} />);
-  const follows = page ? followUpOf(e) : null;
-  const followUps = page ? followUpsOf(e) : [];
-  const allUndo = footPressed && held ? acts.undoOf(e, held.names) : undefined;
+  const follows = page ? noOf(followUpOf(e)) : null;
+  const followUps = page ? followUpsOf(e).map(noOf).filter((n): n is number => n !== null) : [];
+  // His final choice on an answered decision among the cards he has read.
+  const answered = read.reduce<string | null>((m, c) => (c.kind === 'decision' && !c.open ? choiceOf(e, c.reply) ?? m : m), null);
+  const allUndo = footPressed && held ? acts.undoOf(e, footPressed) : undefined;
   return (
     <section className="org-request" data-testid="org-request" data-key={e.key} data-no={e.r.no ?? ''} data-round={e.r.round} data-status={e.r.status}>
       <header className="org-request-head">
-        <span className="org-request-who" data-testid="org-request-who">{askedBy(e, name)}{no ? ` · ${no}` : ''} · {clock(e.r.at, now)}</span>
+        <span className="org-request-who" data-testid="org-request-who">{askedBy(e, name)}{no ? <>{' · '}<RequestLink t={e.t} no={e.r.no!} acts={acts} testId="org-request-no" /></> : ''} · {clock(e.r.at, now)}</span>
         {page && <span data-testid="org-request-status" data-status={e.r.status}><NoticeStatus tone={STATUS_TONE[e.r.status]} whole>{REQUEST_GROUP_LABEL[e.r.status]}</NoticeStatus></span>}
         {!replyable && acts.canSend && !e.t.closed && <button type="button" className="btn btn-link org-request-link" data-testid="org-request-follow" aria-expanded={following} onClick={() => setFollowing((v) => !v)}>Follow up</button>}
       </header>
-      {follows && <p className="org-request-note" data-testid="org-request-follows">Follow-up to {follows}</p>}
+      {follows && <p className="org-request-note" data-testid="org-request-follows">Follow-up to <RequestLink t={e.t} no={follows} acts={acts} /></p>}
       <HisWords e={e} acts={acts} />
       {following && <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} box={{ key: e.key, name: no ?? e.r.round }} onSend={async (text, images) => { const ok = await sendTo(acts, leave, e, null, text, images).catch(() => false); if (ok) setFollowing(false); return ok; }} />}
       {e.r.shared?.length ? <p className="org-request-note" data-testid="org-request-shared">Answered with {e.r.shared.map((s) => `#${s.no} ${s.name}`).join(', ')}</p> : null}
       {cards.length > 0 && <ol className="org-request-cards">{cards.map((c, i) => card(c, i, true))}</ol>}
-      {all && <div className="ask-card-answer org-request-foot"><button type="button" className={`btn${asking ? '' : ' btn-primary'}`} data-testid="org-request-ack-all" onClick={() => { setFootPressed(true); acts.focusOn(e.key, ''); void pressed(acts.press(e, all.names, ACK_WORD), leave.patch(all.patch)); }}>{ackRepliesLabel(all.n)}</button></div>}
+      {all && <div className="ask-card-answer org-request-foot"><button type="button" className={`btn${asking ? '' : ' btn-primary'}`} data-testid="org-request-ack-all" onClick={() => { setFootPressed(all.names); acts.focusOn(e.key, ''); void ackPress(acts, leave, e, all.names, all.patch); }}>{ackRepliesLabel(all.n)}</button></div>}
       {held && (
         <div className="ask-card-answer org-request-foot is-stayed" data-testid="org-request-foot-held">
           {footPressed && <StayLabel on scope=".org-request-foot" place="end" word={`${held.n} replies acknowledged`} {...(allUndo ? { undo: allUndo } : {})} />}
@@ -194,17 +197,27 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
       {!cards.length && holding && <p className="org-request-note" data-testid="org-request-holding">{name} said: {holding.text}</p>}
       {!cards.length && !holding && !read.length && e.r.status === 'working' && <p className="org-request-note" data-testid="org-request-no-reply">No reply yet</p>}
       {page && e.r.status === 'working' && cards.length > 0 && <p className="org-request-note" data-testid="org-request-still">Still working on the rest</p>}
-      {followUps.length > 0 && <p className="org-request-note" data-testid="org-request-followups">Follow-ups: {followUps.join(', ')}</p>}
+      {followUps.length > 0 && <p className="org-request-note" data-testid="org-request-followups">Follow-ups: {followUps.map((n, i) => <span key={n}>{i ? ', ' : ''}<RequestLink t={e.t} no={n} acts={acts} /></span>)}</p>}
       {read.length > 0 && (page || !cards.length) && (
-        <div className="org-request-read" data-testid="org-request-read">
+        <div className={`org-request-read${readOn ? ' is-open' : ''}`} data-testid="org-request-read">
           <DisclosureButton expanded={readOn} className="org-request-read-toggle" data-testid="org-request-read-toggle" onClick={() => setReadOn((v) => !v)}>
             {`${read.length} read ${read.length === 1 ? 'reply' : 'replies'}`}
           </DisclosureButton>
+          {/* His answer to a decision stays in sight on the folded line (the decision itself is behind it). */}
+          {!readOn && answered && <span className="org-request-note" data-testid="org-request-read-choice">Your answer: {answered}</span>}
           {readOn && <ol className="org-request-cards is-read">{read.map((c, i) => card(c, i, false))}</ol>}
         </div>
       )}
     </section>
   );
+}
+
+/** "#57" of a request drawn as "#57" (followUpOf), as its number. */
+const noOf = (drawn: string | null): number | null => { const n = drawn ? Number(drawn.slice(1)) : NaN; return Number.isSafeInteger(n) ? n : null; };
+
+/** A request's number as a link: opens its thread's page at that request (on that page, brings it into view). */
+function RequestLink({ t, no, acts, testId = 'org-request-ref' }: { t: OrgThread; no: number; acts: RequestActs; testId?: string }) {
+  return <button type="button" className="btn btn-link org-request-no" data-testid={testId} data-no={no} onClick={() => acts.open(t.id, no)}>#{no}</button>;
 }
 
 /** A request's status on the thread page: a dot and its word (NoticeStatus), red only where it needs him. */
