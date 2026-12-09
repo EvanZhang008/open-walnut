@@ -109,3 +109,23 @@ describe('the HTTP shape', () => {
     expect(ackSeenOf({})).toBeNull()
   })
 })
+
+describe('his own press on one box read already (2026-12-09: his choice read the answers above it)', () => {
+  // His choice filed on the card read both answers above it; the stay still draws the second box with its Acknowledge.
+  const chosen = thread([
+    ...twoAnswered.messages.map((m) => ({ ...m, readAt: at(20) })),
+    { id: 'tm-c3', at: at(20), text: 'The rubber liner' },
+  ], { state: 'working', known: { through: 'tm-b2', at: at(20) } })
+  const press = [{ id: 'tm-b2', at: at(3) }]
+
+  it('is taken and reads nothing: the box greys, never a refusal no retry can clear', () => {
+    const own = ackAnswersOn(chosen, press, at(21), undefined, true)
+    expect(own).toMatchObject({ ok: true, none: true, last: false, skipped: [{ id: 'tm-b2', code: 'already_read' }] })
+    expect(own.ok && own.messages).toBe(chosen.messages)
+  })
+
+  it('any other press keeps the refusal: a node\'s write, an older client, Acknowledge all', () => {
+    expect(ackAnswersOn(chosen, press, at(21))).toMatchObject({ ok: false, code: 'already_read', status: 409 })
+    expect(ackAnswersOn(chosen, [{ id: 'tm-a1', at: at(1) }, ...press], at(21), undefined, true)).toMatchObject({ ok: false, code: 'already_read', status: 409 })
+  })
+})

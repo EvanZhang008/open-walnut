@@ -220,13 +220,13 @@ async function framesOfCard(page: Page, sel: string, ms = 2_000): Promise<{ fram
   }), { sel, ms })
 }
 
-/** Every frame read kept the card's top and height as at his press, within a pixel. */
-function heldPlace(label: string, before: { top: number; height: number }, f: { frames: number; missing: number; tops: number[]; heights: number[] }): void {
+/** Every frame read kept the card's top and height as at his press, within `px` (a pixel; 0: exactly). */
+function heldPlace(label: string, before: { top: number; height: number }, f: { frames: number; missing: number; tops: number[]; heights: number[] }, px = 1): void {
   expect(f.frames, `${label}: frames read`).toBeGreaterThan(10)
   expect(f.missing, `${label}: frames with no card`).toBe(0)
   const off = (xs: number[], y: number) => Math.max(...xs.map((x) => Math.abs(x - y)))
-  expect(off(f.tops, before.top), `${label}: its top as at his press`).toBeLessThanOrEqual(1)
-  expect(off(f.heights, before.height), `${label}: its height as at his press`).toBeLessThanOrEqual(1)
+  expect(off(f.tops, before.top), `${label}: its top as at his press`).toBeLessThanOrEqual(px)
+  expect(off(f.heights, before.height), `${label}: its height as at his press`).toBeLessThanOrEqual(px)
 }
 
 type Act = { kind: 'option'; label: string } | { kind: 'typed'; words: string }
@@ -260,7 +260,7 @@ async function chooseAndHold(page: Page, request: import('@playwright/test').API
   else await decision.getByTestId('org-thread-popped-send').click()
   // The server filed it: the thread waits on him no more.
   await expect.poll(async () => (await rowOf(request, id, node))?.state ?? '', { timeout: 30_000 }).not.toBe('needs')
-  heldPlace('two seconds after the server filed it', before, await framesOfCard(page, sel))
+  heldPlace('two seconds after the server filed it', before, await framesOfCard(page, sel), 0)
   if (stills) await still(page, `${stills}-after-2s`)
   await read
   heldPlace('after the page read the list again', before, await framesOfCard(page, sel, 500))
@@ -308,16 +308,15 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   // Pressing it follows the box rules (it greys, or the card greys whole when the server reads it as the
   // card's last), the server's answer landed: the decision box still says what he chose, and the card's
   // top and height do not move on any frame for two seconds (2026-12-09 review M1: the card moved).
-  // The server may refuse it (409: his choice is a question of his still waiting for its answer): the
-  // box is live again then, and the card still holds as at his choice.
+  // His filed choice read that answer already: the server takes his press on its box, reading nothing
+  // (thread-answer-ack.ts ackAnswersOn `own`), never a "Not saved" line that grew the card 8 px.
   const pressed = (await boxOfCard(card))!
-  const status = await press(page, other.getByTestId('org-thread-entry-ack'), tid(OWN_TWO))
-  expect([200, 409], 'the server answered the press').toContain(status)
-  heldPlace(`two seconds after the server answered the other box (${status})`, pressed, await framesOfCard(page, cardSel(tid(OWN_TWO))))
+  expect(await press(page, other.getByTestId('org-thread-entry-ack'), tid(OWN_TWO)), 'the server took the press').toBe(200)
+  heldPlace('two seconds after the server answered the other box', pressed, await framesOfCard(page, cardSel(tid(OWN_TWO))), 0)
+  await expect(card.getByTestId('org-thread-write-failed'), 'no refusal said on it').toHaveCount(0)
   const greyed = card.locator(`[data-testid="org-thread-entry"][data-ack-id="${mid(OWN_TWO, 2)}"][data-ack-stay-box]`)
   const whole = (await card.getAttribute('data-ack-stay')) !== null
-  if (status === 200) expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
-  else await expect(other.getByTestId('org-thread-entry-ack'), 'refused: the box is live again').toBeVisible()
+  expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
   await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('The far bed'))
   // Greyed whole by his choice, its state word says what the stay says.
   if (whole) await expect(card.getByTestId('org-thread-state').first()).toHaveText(choseWord('The far bed'))

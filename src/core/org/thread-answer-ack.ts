@@ -148,6 +148,9 @@ function previousEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[]
   return entries.find((e) => !!e.previous && (at === undefined || e.previous.at === at));
 }
 
+/** The refusals his own press on one box is taken with, reading nothing (ackAnswersOn `own`). */
+const OWN_PRESS_TAKEN: ReadonlySet<AckRefusal> = new Set<AckRefusal>(['thread_changed', 'already_read']);
+
 /**
  * `t` with each answer in `seen` read at `at`, exactly those: one already read, filed anew since he
  * saw it (`thread_changed`) or gone from the thread is skipped and named (`skipped`), the rest stay read. Refused
@@ -161,15 +164,19 @@ function previousEntryOf<M extends ViewMessage>(entries: readonly CardEntry<M>[]
  * His own press on one box (`own`: ownBoxPress) is about that box only: when what he saw there was
  * filed anew since (`thread_changed`), the press is taken and reads nothing (`none`, the entry named in
  * `skipped`), so what replaced it stays unread as its own box and the card stays (2026-12-07: three
- * presses on an update box were refused as changed, none counted and nothing told him why). Every other
+ * presses on an update box were refused as changed, none counted and nothing told him why). The same
+ * when it is read already (`already_read`): his choice filed on the card reads the answers above it, so
+ * the box he still sees with its Acknowledge in the stay (ack-stay.ts stayChose) is read; his press is
+ * taken, reads nothing and greys that box, never a "Not saved. Try again." no retry can clear
+ * (2026-12-09: the card grew 8 px with it). Every other
  * press keeps the guard: a node's or an agent's write, the older one-answer field (`ack_answer`, an
  * older phone app), and a press that names several entries (the card's "Acknowledge all"): a stale one
  * is skipped, and with nothing left to read it is refused, so no press reads words he never saw. Pure.
  */
 export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string> = NONE, own = false): AnswersAck<M> {
   const acked = answersRead(t, seen, at, shared);
-  if (!own || acked.ok || acked.code !== 'thread_changed' || seen.length !== 1) return acked;
-  return { ok: true, messages: t.messages, answers: [], last: false, skipped: [{ id: seen[0]!.id, code: 'thread_changed' }], none: true };
+  if (!own || acked.ok || !OWN_PRESS_TAKEN.has(acked.code) || seen.length !== 1) return acked;
+  return { ok: true, messages: t.messages, answers: [], last: false, skipped: [{ id: seen[0]!.id, code: acked.code }], none: true };
 }
 
 /**
