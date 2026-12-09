@@ -5,7 +5,8 @@
  * what he waits for). The three shapes the reported cards had, each made through the real turn end,
  * chat read and store (tests/helpers/reply-card-flow.ts):
  *   1. a reply with words for him under a working line: listed for him in the results group with an
- *      Acknowledge (the one-thread read too); his Acknowledge reads the words, the card is in
+ *      Acknowledge (the one-thread read too); the node's ack_answer of them is refused (he_has_it,
+ *      thread-answer-facts.ts heldForHisAct) and they stay unread; his Acknowledge reads the words, the card is in
  *      Working and not closed; the final answer, in a turn he did not start, is his to read again;
  *   2. a reply that hands his question to a task, with words of its own: his to read the same way;
  *      his follow-up typed in their box reads those words, and his new question waits; his
@@ -118,6 +119,18 @@ describe('holding words he can read get their own Acknowledge', () => {
     expect(await one(beds)).toMatchObject({ shown: true })
     expect(boxes(t)).toEqual([{ kind: 'holding', messages: [t.messages[0]!.id], ack: t.messages[0]!.id }])
   }, 60_000)
+
+  it("the node's ack_answer naming only those words is refused (he_has_it): the box stays unread with its Acknowledge", async () => {
+    const t = await listed(beds)
+    const q = t.messages[0]!
+    const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${beds}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ ack_answers: [{ id: q.id, at: q.answer!.at }] }) })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { error?: { code?: string } }).error?.code).toBe('he_has_it')
+    const after = await listed(beds)
+    expect(after.messages[0]!.readAt).toBeUndefined()
+    expect(after).toMatchObject({ shown: true, group: 'read' })
+    expect(boxes(after)).toEqual([{ kind: 'holding', messages: [q.id], ack: q.id }])
+  }, 30_000)
 
   it('his Acknowledge reads the words: Working, not closed, no Acknowledge left; the final answer is his to read again', async () => {
     const t = await listed(beds)
