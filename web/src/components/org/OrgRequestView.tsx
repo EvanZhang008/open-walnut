@@ -22,6 +22,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { usePageViewOf } from '@/utils/view-memory';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { LoadingState } from '@/components/common/EmptyState';
+import { ICON_ARROW_LEFT } from '@/components/common/Icons';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-card-answer';
 import { ThreadTools } from './thread-card-answer';
@@ -152,7 +153,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     return (
       <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="thread" data-thread-id={open.id} data-focused={focused === open.id ? 'true' : undefined}>
         <header className="org-request-page-head" data-thread-id={open.id}>
-          <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}>{'←'} All threads</button>
+          <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           <p className="org-request-page-counts" data-testid="org-request-page-counts">{pageCounts(entries)}</p>
           {isSnoozed && open.snoozed && <SnoozedUntil until={open.snoozed.until} now={now} />}
