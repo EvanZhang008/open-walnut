@@ -141,6 +141,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
   'web/src/components/org/useLeaveCard.ts': { kind: 'moves nothing', uses: 6, why: 'tells the close motion the press was his (a box\'s Follow up too, threads_box_input), and when the server took it or read nothing of it; the stay decides what stays' },
   'web/src/components/org/leave-motion-parts.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays' },
   'web/src/components/org/request-view-model.ts': { kind: 'moves nothing', uses: 1, why: 'the new Threads screen\'s patch for a request written before numbers (ackPatchOf, through ackAnswersPatch): the screen greys its card in place itself for its one stay (useRequestStay.ts), and draws no row with data-ack-id' },
+  'web/src/components/org/OrgRequestView.tsx': { kind: 'moves nothing', uses: 1, why: 'the new Threads screen\'s Undo of a press on a request written before numbers: the boxes its patch named, to find the server\'s record of it (undoOfPress); the grey is the page\'s own stay' },
   'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 2, why: 'the patch\'s type and its write' },
 }
 

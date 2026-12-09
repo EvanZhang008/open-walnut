@@ -19,7 +19,7 @@
  *            team and never sees the Inbox's tasks), no Brief and no Threads. A VP gets none of it.
  */
 import { countRender } from '@/utils/render-count';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { minuteNow, useMinuteValue } from '@/utils/minute-clock';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePendingApprovals } from '@/components/approvals/ApprovalRow';
@@ -27,6 +27,7 @@ import { approvalsForNode } from '@/components/approvals/approvals-store';
 import { readOrgPlace, writeOrgPlace } from './org-place';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
 import { useExperimental } from '@/hooks/useExperimental';
+import { requestHeadCounts } from './request-view-model';
 import { oneOf } from '@/hooks/usePersistentState';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
@@ -358,7 +359,17 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   useEffect(() => { if (threadsShown && threadsId && threadsNews) markThreadsSeen(threadsId, threadsNews); }, [threadsShown, threadsId, threadsNews]);
   const threadsNew = !threadsShown && !!threadsId && threadsUnread(threadsId, threadsNews);
   // The live list when it is read here, else the node's own status (the count every surface shows).
-  const threadsCounted = useMemo<ThreadCounts | undefined>(() => (threads.threads ? threadCounts(threads.threads) : row.threads), [threads.threads, row.threads]);
+  // With the new Threads screen (threads_request_view) its figures are its requests' (request-view-model.ts requestHeadCounts): the one rule its groups and pages read.
+  const requestView = useExperimental('threads_request_view');
+  const readHead = useCallback((now: number) => { if (!requestView || !threads.threads) return ''; const c = requestHeadCounts(threads.threads, now); return `${c.shown}|${c.needs}`; }, [requestView, threads.threads]);
+  const head = useMinuteValue(readHead);
+  const threadsCounted = useMemo<ThreadCounts | undefined>(() => {
+    if (!threads.threads) return row.threads;
+    const base = threadCounts(threads.threads);
+    if (!head) return base;
+    const [shown, needs] = head.split('|').map(Number);
+    return { ...base, shown: shown!, needs: needs! };
+  }, [threads.threads, row.threads, head]);
   const threadsCount = threadsCounted?.shown ?? 0;
   const followUp = sessionId ? threadFollowUp(send, sessionId) : null;
   /** The chat's thread lines (reply-thread-line.tsx) open this node's own Threads in the side bar. */

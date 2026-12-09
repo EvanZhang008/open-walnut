@@ -92,6 +92,7 @@ function membersIn(code: string) {
 /** The callers of a box's own send, by file: how many, and which way it is. */
 const BOX_WORDS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-card-boxes.tsx': { n: 1, why: 'a box\'s own field (BoxField): Enter and the send button are its composer\'s one send; a send held while a host is away resolves that same send' },
+  'web/src/components/org/request-view-parts.tsx': { n: 1, why: 'the new Threads screen (threads_request_view): his words from one card (its Reply, a decision\'s Change answer) go to that card\'s request (sendTo, re: his message of it), the card read as its Acknowledge reads it' },
 }
 /** The calls of `heard` that carry his box, by file. */
 const HEARD_WITH_BOX: Record<string, { n: number; why: string }> = {

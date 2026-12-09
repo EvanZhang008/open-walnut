@@ -8,6 +8,8 @@
   gap: 16px;
   min-width: 0;
   overflow-x: hidden;
+  /* The side panel's room around the list and the thread page, as the old screen's (org-threads.css .org-threads). */
+  padding: 12px 16px 16px;
 }
 .org-request-group { display: flex; flex-direction: column; gap: 8px; }
 .org-request-group-head {
@@ -58,10 +60,19 @@
 .org-request-note { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
 .org-request-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .org-request-card { position: relative; min-width: 0; }
-li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
+/* One rounded frame for every reply card, normal and greyed (the old card's own: org-threads.css .org-thread). */
+li.org-request-card {
+  display: flex; flex-direction: column; gap: 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg);
+}
+/* The reply's words sit in the card itself, never as a quote line inside it. */
+.org-request-card .org-thread-answer { margin-left: 0; padding: 0; border-left: 0; }
+/* One red dot: a reply or a decision new to him (never a blue or amber second mark). */
+.org-requests .org-thread-answer-by[data-tone='live'] > .wn-dot { background: var(--error); }
+.org-request-card [data-chosen='true'] { box-shadow: 0 0 0 2px var(--accent); }
 .org-request-name { font-weight: 600; }
 .org-request-earlier { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-xs); }
-.org-request-earlier-list { margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 4px; color: var(--fg-secondary); }
+.org-request-earlier-list { list-style: none; margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 4px; color: var(--fg-secondary); }
 .org-request-question { font-weight: 600; }
 .org-request-slot { list-style: none; min-width: 0; }
 .org-request-foot { justify-content: flex-end; }
@@ -69,7 +80,21 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-page-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .org-request-page-title { margin: 0; font-size: var(--font-size-md); overflow-wrap: anywhere; }
 .org-request-page-counts { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
+.org-request-page-tools { display: flex; align-items: center; gap: 8px; }
+.org-request-thread-head .org-request-reopen { margin-left: auto; }
 
 /* Greyed in place: the look of every greyed box (thread-ack-stay.css [data-ack-stay-box]), its size
    kept. What he could do on it gives its room to the label (useAckStay.tsx StayLabel), so nothing moves. */
-.org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label), .org-request-earlier-toggle, .ask-card-close) { visibility: hidden; }
+.org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label, [data-stay-live], .org-answer-options), .org-request-field:not([data-stay-live]), .ask-card-close) { visibility: hidden; }
+/* "Acknowledge n replies" after his press: its row kept, its key hidden, the stay's label in its place. */
+.org-request-foot.is-stayed > .btn { visibility: hidden; }
+/* The stay's label sits in the card's key row, at its start; Reply keeps the row's end. */
+.org-request-keys { position: relative; }
+.org-request-keys [data-testid='org-request-reply-key'] { margin-left: auto; }
+.org-request-foot.is-stayed { position: relative; }
+/* A greyed decision: the receipt and Change answer over the field's kept room. */
+.org-request-field { position: relative; min-width: 0; }
+.org-request-stayed-slot { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; }
+.org-request-stayed-slot > * { visibility: visible; }
+.org-request-stayed-slot .thread-ack-stay-label { position: static; transform: none; }
+

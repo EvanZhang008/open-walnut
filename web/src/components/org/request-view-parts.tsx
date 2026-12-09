@@ -1,0 +1,89 @@
+/**
+ * What the cards of the new Threads screen share (request-view-cards.tsx, request-view-decision.tsx):
+ * the controls they write through, the greyed look and its label, and the one way his words go from
+ * a card (to that card's request, so the server reads that card and files the new round under it).
+ */
+import type { ImageAttachment } from '@/api/chat';
+import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import { threadAnswerSource } from './thread-text-source';
+import type { OnFollowUp } from './thread-follow-up-send';
+import type { CardLeave } from './useLeaveCard';
+import type { OrgThreadsState } from './useOrgThreads';
+import { StayLabel } from './useAckStay';
+import { ackSeenOf, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
+import type { RequestStay } from './useRequestStay';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+
+/**
+ * What a card's controls need: the node's thread store and its send, each written through the one way
+ * a card's control writes (useLeaveCard.ts), and the page's stay that greys the card in place.
+ */
+export interface RequestActs {
+  state: OrgThreadsState;
+  onFollowUp: OnFollowUp;
+  /** Whether the node has a chat to send to yet. */
+  canSend: boolean;
+  /** The node the page is of: where its folds are kept (view-memory.ts usePageViewOf). */
+  node: string;
+  /** The session its chat runs in, for "Show in chat" on his words (thread-chat-jump.ts), or none. */
+  chatSid: string | null;
+  /** The entries the server's card holds now (what an Acknowledge may name), or undefined with threads_reply_is_card off. */
+  entries: (t: OrgThread) => readonly LegacyEntry[] | undefined;
+  /** He acted on these replies of this request: greyed now (useRequestStay.ts); the undo takes it off. */
+  press: (e: RequestEntry, names: readonly string[], word: string) => () => void;
+  /** His Undo of the Acknowledge that greyed these replies, while the server keeps its record (thread-ack-undo.ts); none otherwise. */
+  undoOf: (e: RequestEntry, names: readonly string[], patch?: OrgThreadPatch) => (() => void) | undefined;
+  /** Before a press greys the card `name` of request `key`: the focus goes on to the next key he can press (useAckStay.tsx focusOnwardFrom). */
+  focusOn: (key: string, name: string) => void;
+}
+
+export interface CardProps { e: RequestEntry; now: number; stay: RequestStay; acts: RequestActs }
+
+/** His press, greyed at once (`undo` takes the grey off): the write, and the grey off again when it did not go. */
+export async function pressed(undo: () => void, write: Promise<boolean>): Promise<boolean> {
+  const ok = await write.catch(() => false);
+  if (!ok) undo();
+  return ok;
+}
+
+/**
+ * The box his words from card `c` name (thread-follow-up-send.ts ThreadBox `re`): his last message of
+ * the request, or the first post for a request the node opened. The server reads that request's
+ * replies said by then (thread-requests-write.ts boxReplies) and files his words as the next round.
+ */
+export function replyRe(e: RequestEntry): string | null {
+  const mine = e.r.messageIds;
+  if (mine.length) return mine[mine.length - 1]!;
+  return e.t.opener ? 'opener' : null;
+}
+
+/**
+ * His words sent from a card. From one card (`c`): to that card's request (its box, `re`), the card
+ * read as its Acknowledge reads it (useLeaveCard.ts boxWords), so a Reply on A1 never leaves A1 unread
+ * and his words on one request never move another. Else (his follow-up on a request, the decision's
+ * own field) as every card sends them (useLeaveCard.ts words).
+ */
+export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[]): Promise<boolean> {
+  const re = c ? replyRe(e) : null;
+  const go = acts.onFollowUp;
+  const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re }) : go(e.t.id, text, images));
+  if (!c || !re) return leave.words(c ? 'reply' : 'follow-up', text, send);
+  const seen = c.kind === 'decision' || e.r.no !== undefined ? null : ackSeenOf(e, c, acts.entries(e.t));
+  return leave.boxWords({ re, seen }, text, send);
+}
+
+/** A decision still waiting on him, as its card's by-line says it. */
+export const OPEN_DECISION = 'Needs your choice';
+export const KIND_LABEL: Record<ThreadReply['kind'], string> = { working: 'Working', update: 'Update', answer: 'Answer', ask: OPEN_DECISION };
+
+/** A card's attributes: its name and kind, and while it stays after his press, the greyed look every greyed box takes (thread-ack-stay.css). */
+export function cardData(c: ReplyCard, word: string | undefined, until: number | null): Record<`data-${string}`, string | undefined> {
+  return { 'data-name': c.name, 'data-kind': c.kind, ...(word ? { 'data-ack-stay': '', 'data-ack-stay-box': '', ...(until ? { 'data-ack-until': String(until) } : {}) } : {}) };
+}
+
+/** What a greyed card says where its keys were, with its Undo when the press can be taken back: the one label of a greyed card (useAckStay.tsx StayLabel). */
+export const Stayed = ({ word, undo }: { word: string | undefined; undo?: () => void }) => <StayLabel on={!!word} scope=".org-request-card" place="start" {...(word ? { word } : {})} {...(undo ? { undo } : {})} />;
+
+export function sourceOf(r: ThreadReply) {
+  return threadAnswerSource({ text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) });
+}

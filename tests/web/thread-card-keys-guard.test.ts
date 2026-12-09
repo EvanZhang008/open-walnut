@@ -93,4 +93,24 @@ describe('every Acknowledge button in the web goes through the rule', () => {
     expect(popped).toMatch(/const carriedAck = poppedCardAck\(t, group, badge\.stands\);/)
     expect(fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/thread-card-ack.ts'), 'utf8')).toMatch(/return !!t\.carries && group === 'read' && !stands;/)
   })
+
+  it('every "Acknowledge n replies" key goes through a rule too (review 2026-12-09, F6: the foot ignored a closed thread)', () => {
+    const loose: string[] = []
+    for (const file of walk(path.join(process.cwd(), 'web/src'))) {
+      const lines = fs.readFileSync(file, 'utf8').split('\n')
+      lines.forEach((line, i) => {
+        if (!/ackRepliesLabel\(/.test(line) || /export function ackRepliesLabel/.test(line)) return
+        // A kept row's hidden key (it holds the row's height through the stay): no key at all.
+        if (/tabIndex=\{-1\} aria-hidden="true"/.test(line)) return
+        // The old card's key (CardAckAll.tsx): gated by its caller's ackEach rule, inside the button below.
+        if (file.endsWith('CardAckAll.tsx')) return
+        // The new screen's foot: drawn only from ackAllOf, which takes the reply's rule (replyAcks, asserted below).
+        if (file.endsWith('request-view-cards.tsx') && /\{all && <div/.test(line)) return
+        loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)
+      })
+    }
+    expect(loose).toEqual([])
+    const model = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/request-view-model.ts'), 'utf8')
+    expect(model).toMatch(/export function ackAllOf[\s\S]*?replyAcks\(e\.t,/)
+  })
 })

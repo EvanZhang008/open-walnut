@@ -562,7 +562,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
  */
 export function OrgThreads(props: Props) {
   const requestView = useExperimental('threads_request_view');
-  return requestView ? <OrgRequestView name={props.name} state={props.state} onFollowUp={props.onFollowUp} {...(props.owner ? { owner: props.owner } : {})} {...(props.now !== undefined ? { now: props.now } : {})} /> : <OrgThreadsCards {...props} />;
+  return requestView ? <OrgRequestView name={props.name} state={props.state} onFollowUp={props.onFollowUp} {...(props.owner ? { owner: props.owner } : {})} {...(props.now !== undefined ? { now: props.now } : {})} {...(props.pending ? { pending: props.pending } : {})} /> : <OrgThreadsCards {...props} />;
 }
 
 function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {

@@ -30,7 +30,8 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
   'web/src/components/org/thread-card-decision.tsx': { n: 1, why: 'a boxed card\'s held ask answered in its decision box (its AskCard\'s parts): the answer takes the card away' },
   'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and one box\'s own Follow up field (threads_box_input, leave.boxWords): that box read as its Acknowledge reads it' },
-  'web/src/components/org/request-view-cards.tsx': { n: 3, why: 'the new Threads screen (threads_request_view): a reply card\'s Acknowledge and its request\'s "Acknowledge n replies" (leave.patch), and one leave.words (sendWords) for every send of his words there: a request\'s Follow up, a card\'s Reply, a decision\'s field; its choices go through useThreadChoice' },
+  'web/src/components/org/request-view-cards.tsx': { n: 2, why: 'the new Threads screen (threads_request_view): a reply card\'s Acknowledge and its request\'s "Acknowledge n replies" (leave.patch); its choices go through useThreadChoice' },
+  'web/src/components/org/request-view-parts.tsx': { n: 2, why: 'the new Threads screen\'s one send of his words (sendTo): from a card to its request (leave.boxWords), else a request\'s Follow up or a decision\'s field (leave.words)' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }
 /** The path itself and the store under it. */
