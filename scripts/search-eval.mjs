@@ -75,6 +75,10 @@ const CHECK = flag('--check');
 // + the built dist embed worker; the first query pays the model load, so a
 // warmup query runs untimed).
 const SEMANTIC = flag('--semantic');
+// v2 backend: search only these kinds (comma list), as one lane of the app's search asks; default
+// every kind the index holds. `--search-kinds task,memory,session` is the agents' default search,
+// which leaves threads out (src/core/search.ts DEFAULT_SEARCH_TYPES).
+const SEARCH_KINDS = opt('--search-kinds', '').split(',').filter(Boolean);
 // Which embedding model the semantic rescore uses. The index's vectors MUST
 // have been backfilled with the same model (the meta gate wipes doc_vec on a
 // model swap) — pair --model qwen3 with --index-db <qwen3-backfilled copy>.
@@ -90,6 +94,7 @@ const KIND_WEIGHTS = {
   session: { weight: 0.9, passages: { overflow: 'tail' } },
   note: { weight: 1.0 },
   skill: { weight: 1.0 },
+  thread: { weight: 0.9 },
 };
 
 const EMBEDDER_MODELS = {
@@ -214,11 +219,13 @@ async function getV2FixtureIndex() {
   return v2FixtureIndex;
 }
 
+const kindsOpt = () => (SEARCH_KINDS.length ? { kinds: SEARCH_KINDS } : {});
+
 async function runV2(index, query) {
   const t0 = performance.now();
   const hits = SEMANTIC
-    ? await index.searchSemantic(query.query, { limit: LIMIT, semanticDeadlineMs: 1000 })
-    : index.search(query.query, { limit: LIMIT });
+    ? await index.searchSemantic(query.query, { limit: LIMIT, semanticDeadlineMs: 1000, ...kindsOpt() })
+    : index.search(query.query, { limit: LIMIT, ...kindsOpt() });
   const ms = performance.now() - t0;
   return {
     hits: hits.map((h) => ({

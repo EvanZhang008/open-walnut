@@ -23,6 +23,7 @@
  *   ... --n 300 --seed 7 --kinds task,note --json out.json --show typo-1
  *   ... --compare before.json              per-class delta vs an earlier --json run
  *   ... --lib-dir /tmp/head/hybrid-search  run another copy of the library (A/B on the same data)
+ *   ... --search-kinds task,memory,session  search only these kinds (default: every kind)
  *
  * Point --index-db at a COPY: opening an index can run its version gates, and a
  * gate may rewrite the file.
@@ -56,6 +57,8 @@ const SHOW = opt('--show', null);
 const JSON_OUT = opt('--json', null);
 const COMPARE = opt('--compare', null);
 const ONLY = opt('--classes', null)?.split(',');
+const SEARCH_KINDS = opt('--search-kinds', '').split(',').filter(Boolean);
+const kindsOpt = () => (SEARCH_KINDS.length ? { kinds: SEARCH_KINDS } : {});
 
 if (!INDEX_DB || !fs.existsSync(INDEX_DB)) {
   console.error('pass --index-db <a COPY of search.sqlite> (also used to sample docs for the http backend)');
@@ -359,7 +362,7 @@ async function runLib(query) {
       // Mirrors SEARCH_V2_KIND_WEIGHTS in src/core/search/wiring.ts.
       kinds: {
         task: { weight: 1.0, noteOnlyCoverage: 0.5 }, memory: { weight: 1.1 }, session: { weight: 0.9, passages: { overflow: 'tail' } },
-        note: { weight: 1.0 }, skill: { weight: 1.0 },
+        note: { weight: 1.0 }, skill: { weight: 1.0 }, thread: { weight: 0.9 },
       },
       embedder: SEMANTIC ? {
         // Must match the model the index was backfilled with (meta.embed_model),
@@ -377,8 +380,8 @@ async function runLib(query) {
   }
   const t0 = performance.now();
   const hits = SEMANTIC
-    ? await libIndex.searchSemantic(query, { limit: LIMIT, semanticDeadlineMs: DEADLINE })
-    : libIndex.search(query, { limit: LIMIT });
+    ? await libIndex.searchSemantic(query, { limit: LIMIT, semanticDeadlineMs: DEADLINE, ...kindsOpt() })
+    : libIndex.search(query, { limit: LIMIT, ...kindsOpt() });
   return { ms: performance.now() - t0, refs: hits.map((h) => `${h.kind}:${h.ref}`), titles: hits.map((h) => h.title) };
 }
 
