@@ -419,3 +419,41 @@ test('his Acknowledge of another box after his choice greys that box with its Un
   const after = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string }> }> }).threads ?? []).find((t) => t.id === id)
   expect(after?.messages.find((m) => m.id === mid(B_FRESH, 1))?.readAt, 'unread on the server again').toBeUndefined()
 })
+
+/**
+ * His choice reads the decision's own box only (threads_choice_reads_box, core/org/choice-reads.ts):
+ * on a card of a task below holding two answers to questions he asked from its card, not read, beside
+ * the decision (drawn from the node's update), after his choice and past the stay (the page's clock
+ * moved, never a real wait) both answer boxes are still drawn with their own Acknowledge, and the card
+ * held its place to 0 px while the stay held. Before, his choice read them all and the card left.
+ */
+test('after his choice and past the stay, the card\'s other unread boxes are still there with their Acknowledge', async ({ page, request }) => {
+  await releaseServer?.(request)
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries([...SERVER_FLAGS, 'threads_choice_reads_box'].map((f) => [f, true])))
+  const k = 'd1'
+  const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pea rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
+  made.push(node)
+  await send(request, 'patch', `/api/tasks/${node}`, { threads_on: true })
+  const thread = {
+    ...asks(k, `Pea supports ${STAMP}`, 'Netting or pea sticks for the peas?', ['Netting', 'Pea sticks']),
+    // Both asked from its card before either answer came: each answer is unread, its own box.
+    messages: [
+      { id: mid(k, 1), at: at(30), text: 'How high do they climb?', via: 'follow-up', answer: { text: 'About five feet by midsummer.', at: at(20), part: true } },
+      { id: mid(k, 2), at: at(28), text: 'Do they need tying in?', via: 'follow-up', answer: { text: 'No, their tendrils hold on by themselves.', at: at(18), part: true } },
+    ],
+  }
+  fs.writeFileSync(`${walnutHomeOfRun}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [thread] }))
+  const { card, decision } = await chooseAndHold(page, request, k, { kind: 'option', label: 'Netting' }, node, undefined, TALL)
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(card.locator('[data-ack-stay-box]'), 'the stay ended').toHaveCount(0, { timeout: 15_000 })
+  await expect(card, 'the card is still drawn').toHaveCount(1)
+  for (const ack of [mid(k, 1), mid(k, 2)]) {
+    await expect(boxOf(card, ack).getByTestId('org-thread-entry-ack'), `box ${ack} keeps its Acknowledge`).toBeVisible()
+  }
+  // On the server too: the answer he never acknowledged is unread.
+  const stored = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string; chose?: boolean }> }> }).threads ?? []).find((t) => t.id === tid(k))
+  expect(stored?.messages.find((m) => m.id === mid(k, 1))?.readAt, 'the answer unread on the server').toBeUndefined()
+  expect(stored?.messages.some((m) => m.chose), 'his choice filed reading its box alone').toBe(true)
+  await stillOf(card, 'choice-reads-after-stay')
+})
